@@ -285,7 +285,7 @@ class ActionExecutor:
             selected = ""
             if not world.target_alive() and mob_id is not None:
                 selected = self._select(mob_id) + ", "  # a skill needs a selected target
-            self._send(packets.build_use_skill(decision.skill_id, ctrl_pressed=True))
+            self._send(packets.build_use_skill(decision.skill_id))
             self._send(packets.build_request_skill_cool_time())
             self._last_cooldown_sync = now
             self.encoder.note_skill_used(decision.skill_id, now)
@@ -325,7 +325,7 @@ class ActionExecutor:
             selected = ""
             if not decision.pet_on_owner and not world.target_alive() and mob_id is not None:
                 selected = self._select(mob_id) + ", "  # a summon skill hits the owner's target
-            self._send(packets.build_request_action_use(decision.pet_action_id, ctrl_pressed=True))
+            self._send(packets.build_request_action_use(decision.pet_action_id))
             self.encoder.note_combat(now)
             return f"{selected}summon skill {skill_data.get_skill_name(decision.skill_id) or decision.skill_id}"
 

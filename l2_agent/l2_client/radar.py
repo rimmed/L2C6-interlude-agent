@@ -114,11 +114,14 @@ class Radar:
         """
         if not npc.get("is_attackable") or npc.get("is_alike_dead"):
             return
+        # Another player's summon: hitting it flags the character for PvP and starts the agents killing each other.
+        did = npc.get("display_id", 0)
+        if npc_data.is_summon(did - 1000000 if did > 1000000 else did):
+            return
 
         name = self._resolve_name(npc)
         level = self._resolve_level(npc)
 
-        did = npc.get("display_id", 0)
         self._entries[npc["object_id"]] = {
             "object_id": npc["object_id"],
             "npc_id": did - 1000000 if did > 1000000 else did,

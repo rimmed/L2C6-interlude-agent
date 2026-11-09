@@ -119,6 +119,12 @@ def is_boss(template_id: int) -> bool:
     return _npc_type.get(template_id) in ("RaidBoss", "GrandBoss")
 
 
+def is_summon(template_id: int) -> bool:
+    """A player's pet or servitor: never a farming target, though the server shows another player's summon as
+    attackable while its owner is PvP flagged or has karma."""
+    return _npc_type.get(template_id) in ("Pet", "BabyPet", "Servitor")
+
+
 def get_npc_race(template_id: int) -> str:
     """Return the race of an NPC template (``UNDEAD``, ``ANIMAL`` ...), or ``""`` if unknown."""
     return _npc_race.get(template_id, "")
