@@ -41,6 +41,8 @@ import org.l2jmobius.gameserver.model.actor.Player;
 import org.l2jmobius.gameserver.model.actor.enums.creature.Race;
 import org.l2jmobius.gameserver.model.actor.enums.player.PlayerClass;
 import org.l2jmobius.gameserver.model.actor.instance.Monster;
+import org.l2jmobius.gameserver.model.item.Weapon;
+import org.l2jmobius.gameserver.model.item.type.WeaponType;
 import org.l2jmobius.gameserver.model.spawns.Spawn;
 
 /**
@@ -160,7 +162,7 @@ final class RLFarmAreas
 	 */
 	synchronized Location pickSpot(Player player)
 	{
-		final int level = player.getLevel();
+		final int level = farmLevel(player);
 		// Undead hunters (support casters) go where undead live; without such an area, anywhere that fits.
 		final boolean undead = RLAgentManager.buildOf(player) == RLAgentManager.Build.UNDEAD_MAGE;
 		Area area = null;
@@ -199,7 +201,7 @@ final class RLFarmAreas
 		final String key = _assignments.get(player.getObjectId());
 		final Area area = key == null ? null : _byKey.get(key);
 		final boolean undead = RLAgentManager.buildOf(player) == RLAgentManager.Build.UNDEAD_MAGE;
-		return (area == null) || ((area.fittingMonsters(player.getLevel()) == 0) && (!undead || (area.fittingUndead(player.getLevel()) == 0)));
+		return (area == null) || ((area.fittingMonsters(farmLevel(player)) == 0) && (!undead || (area.fittingUndead(farmLevel(player)) == 0)));
 	}
 	
 	/**
@@ -209,7 +211,7 @@ final class RLFarmAreas
 	 */
 	synchronized Location relocate(Player player)
 	{
-		final int level = player.getLevel();
+		final int level = farmLevel(player);
 		final boolean undead = RLAgentManager.buildOf(player) == RLAgentManager.Build.UNDEAD_MAGE;
 		final String current = _assignments.get(player.getObjectId());
 		final Area area = pick(player, undead, current);
@@ -305,6 +307,18 @@ final class RLFarmAreas
 		return poor ? kills + "/" + deaths : null;
 	}
 	
+	/**
+	 * The level an agent's farm area is chosen for: a dagger fighter's is RLFarmDaggerLevelShift lower, so it meets no monster above its own level. In light armor it took 1.9-2.8 times the fleet's damage in a won fight and fought 1.4-1.9 times as long (Elven Scout, Rogue in rl_bc_v11q).
+	 * @param player the agent
+	 * @return the level its area has to suit
+	 */
+	static int farmLevel(Player player)
+	{
+		final Weapon weapon = player.getActiveWeaponItem();
+		final boolean dagger = (weapon != null) && (weapon.getItemType() == WeaponType.DAGGER);
+		return Math.max(1, player.getLevel() - (dagger ? RLAgentEnvironmentConfig.RL_FARM_DAGGER_LEVEL_SHIFT : 0));
+	}
+	
 	/** The share of aggressive monsters an agent's area may have: a mystic without a profession dies to them. */
 	private static int maxAggressive(Player player)
 	{
@@ -315,7 +329,7 @@ final class RLFarmAreas
 	/** An area for the agent, without the excluded one: within its share of aggressive monsters first, then any; of undead first for an undead hunter. */
 	private Area pick(Player player, boolean undead, String excluded)
 	{
-		final int level = player.getLevel();
+		final int level = farmLevel(player);
 		final int limit = maxAggressive(player);
 		Area area = null;
 		if (limit < 100)

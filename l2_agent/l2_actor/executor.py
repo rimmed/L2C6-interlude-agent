@@ -36,6 +36,10 @@ MAGE_CLASS_IDS = frozenset((10, 11, 12, 13, 14, 15, 16, 17, 25, 26, 27, 28, 29, 
 HEALING_POTION_IDS = (1539, 1061, 1060)
 
 
+#: Rogue, Treasure Hunter, Elven Scout, Plains Walker, Assassin, Abyss Walker, Adventurer, Wind Rider, Ghost Hunter.
+DAGGER_CLASSES: frozenset[int] = frozenset((7, 8, 22, 23, 35, 36, 93, 101, 108))
+
+
 @dataclass
 class ExecutorConfig:
     """Timings and distances of the executor's safeguards."""
@@ -63,6 +67,10 @@ class ExecutorConfig:
     caster_classes: frozenset[int] = frozenset()
     #: ... or of HP ...
     rest_hp: float = 0.4
+    #: ... of HP for these classes: dagger fighters in light armor lose 15-22 % of their HP in a won fight, and 42 %
+    #: of the Rogue's deaths began below half HP (rl_bc_v11q)
+    rest_hp_dagger: float = 0.6
+    dagger_classes: frozenset[int] = DAGGER_CLASSES
     #: ... ask for a full restore (.heal) once seated, again after this time when it did not come ...
     rest_heal: bool = True
     rest_heal_retry_s: float = 2.0
@@ -145,6 +153,7 @@ class ActionExecutor:
         mp = char.cur_mp / char.max_mp if char.max_mp else 1.0
         hp = char.cur_hp / char.max_hp if char.max_hp else 1.0
         rest_mp = cfg.rest_mp_caster if char.class_id in cfg.caster_classes else cfg.rest_mp
+        rest_hp = cfg.rest_hp_dagger if char.class_id in cfg.dagger_classes else cfg.rest_hp
         if world.sitting:
             self.rest_s += now - self._rest_tick if self._rest_tick else 0.0
             self._rest_tick = now
@@ -160,8 +169,8 @@ class ActionExecutor:
             return True  # until ChangeWaitType says it stands
         self._rest_tick = 0.0
         if now - self._toggle_at < cfg.rest_retry_s:
-            return now - self._toggle_at < 1.0 and (mp < rest_mp or hp < cfg.rest_hp)  # a sit on its way
-        if attacked or world.target_alive() or self.busy(now) or (mp >= rest_mp and hp >= cfg.rest_hp):
+            return now - self._toggle_at < 1.0 and (mp < rest_mp or hp < rest_hp)  # a sit on its way
+        if attacked or world.target_alive() or self.busy(now) or (mp >= rest_mp and hp >= rest_hp):
             return False
         self._send(packets.build_request_action_use(0))
         self._toggle_at = now
