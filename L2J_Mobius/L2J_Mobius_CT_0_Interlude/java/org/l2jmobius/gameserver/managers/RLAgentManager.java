@@ -1426,6 +1426,25 @@ public class RLAgentManager
 		{
 			return;
 		}
+		final List<Skill> summons = new ArrayList<>();
+		for (Skill skill : player.getAllSkills())
+		{
+			if (!skill.isPassive() && summonsServitor(skill) && !RLAgentEnvironmentConfig.RL_AUTO_SUMMON_EXCLUDED.contains(skill.getId()))
+			{
+				summons.add(skill);
+				// The crystals of the summon and of the servitor's upkeep, kept topped up: a servitor eats them while
+				// summoned (C-grade for Kai the Cat and Merrow) and is dismissed once they run out, and the supplies
+				// came only with a respawn, so a long-lived summoner of level 56+ fought up to 352 fights without one.
+				if ((skill.getItemConsumeId() > 0) && (player.getInventory().getInventoryItemCount(skill.getItemConsumeId(), -1) < (RLAgentEnvironmentConfig.RL_SKILL_ITEM_COUNT / 2)))
+				{
+					topUp(player, skill.getItemConsumeId(), Math.max(RLAgentEnvironmentConfig.RL_SKILL_ITEM_COUNT, skill.getItemConsumeCount() * 10));
+				}
+			}
+		}
+		if (summons.isEmpty())
+		{
+			return;
+		}
 		final Summon current = player.getSummon();
 		if (current != null)
 		{
@@ -1436,18 +1455,6 @@ public class RLAgentManager
 			// A dead servitor stays summoned until its body decays (several seconds): the owner fought on without one.
 			current.stopDecay();
 			current.onDecay();
-		}
-		final List<Skill> summons = new ArrayList<>();
-		for (Skill skill : player.getAllSkills())
-		{
-			if (!skill.isPassive() && summonsServitor(skill) && !RLAgentEnvironmentConfig.RL_AUTO_SUMMON_EXCLUDED.contains(skill.getId()))
-			{
-				summons.add(skill);
-			}
-		}
-		if (summons.isEmpty())
-		{
-			return;
 		}
 		// The class's preferred servitor (RLAutoSummonPreferred) when it knows one, else any of them.
 		Skill skill = null;
