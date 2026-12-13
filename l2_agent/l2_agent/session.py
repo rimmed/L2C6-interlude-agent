@@ -114,12 +114,14 @@ class Session:
 
     def __init__(self, cfg: SessionConfig, knowledge: Knowledge | None = None):
         self.cfg = cfg
-        self.knowledge = knowledge or Knowledge()
+        self.knowledge = knowledge or Knowledge.shared()
         self.encoder: CombatPolicy | None = None
         self.conn: GameConnection | None = None
         self.world: WorldState | None = None
         self.executor: ActionExecutor | None = None
         self.npcs: dict[int, Npc] = {}
+        #: the other players in sight: object id -> (x, y), where they stand or walk to (CharInfo, moves)
+        self.players: dict[int, tuple[int, int]] = {}
         self.motion: Motion | None = None
         self.dialog: Dialog | None = None
         self.buy_list: dict | None = None
@@ -190,6 +192,10 @@ class Session:
     def idle(self, seconds: float) -> None:
         self.wait_until(lambda: False, seconds)
 
+    def players_near(self, x: float, y: float, radius: float) -> int:
+        """How many other players are within ``radius`` of the spot (those the server shows the character)."""
+        return sum(1 for px, py in self.players.values() if math.hypot(px - x, py - y) <= radius)
+
     def _handle(self, body: bytes, now: float) -> None:
         pid = body[0]
         char = self.world.char
@@ -199,10 +205,15 @@ class Session:
                 did = npc["display_id"]
                 self.npcs[npc["object_id"]] = Npc(npc["object_id"], did - 1000000 if did > 1000000 else did, npc["x"],
                                                   npc["y"], npc["z"], npc["is_attackable"], bool(npc.get("is_alike_dead")), now)
+        elif pid == G.CHAR_INFO and len(body) >= 21:
+            x, y, _z, _vehicle, oid = struct.unpack_from("<iiiii", body, 1)
+            if oid != char.object_id:
+                self.players[oid] = (x, y)
         elif pid == G.DELETE_OBJECT:
             gone = packets.parse_delete_object(body)
             if gone:
                 self.npcs.pop(gone["object_id"], None)
+                self.players.pop(gone["object_id"], None)
         elif pid == G.DIE:
             die = packets.parse_die(body)
             if die and die["object_id"] in self.npcs:
@@ -215,6 +226,8 @@ class Session:
             elif oid in self.npcs:
                 npc = self.npcs[oid]
                 npc.x, npc.y, npc.z = tx, ty, tz
+            elif oid in self.players:
+                self.players[oid] = (tx, ty)
         elif pid == MOVE_TO_PAWN and len(body) >= 37:
             # The server is to walk the character to an NPC or monster it clicked. Where it really goes comes in the
             # CharMoveToLocation legs that follow (a blocked way leaves it short of the target); this packet only
@@ -231,8 +244,13 @@ class Session:
                 self.world.pos = (x, y, z)
                 char.x, char.y, char.z = x, y, z
         elif pid == G.TELEPORT_TO_LOCATION:
-            self.motion = None
-            self.npcs.clear()
+            tp = packets.parse_teleport_to_location(body)
+            if tp and tp["object_id"] == char.object_id:  # the character itself: a new place, new surroundings
+                self.motion = None
+                self.npcs.clear()
+                self.players.clear()
+            elif tp:  # another player (a respawn in the village, a gatekeeper): only it is gone from here
+                self.players.pop(tp["object_id"], None)
         elif pid == G.NPC_HTML_MESSAGE:
             msg = packets.parse_npc_html_message(body)
             self.dialog = Dialog(msg["npc_object_id"], msg["html"], now, parse_links(msg["html"]))

@@ -45,6 +45,10 @@ class Area:
         return self.x_min <= x <= self.x_max and self.y_min <= y <= self.y_max
 
 
+#: an aggressive monster this many levels above the character within DANGER_RADIUS makes a spot dangerous
+DANGER_LEVELS = 1
+DANGER_RADIUS = 1200.0
+
 #: Talking Island with its village; the test region of the agent.
 TALKING_ISLAND = Area("Talking Island", -118000, -60000, 200000, 262000)
 
@@ -52,9 +56,23 @@ TALKING_ISLAND = Area("Talking Island", -118000, -60000, 200000, 262000)
 class Knowledge:
     """Lazy access to the Parquet tables; each table is read on first use."""
 
+    _shared: "Knowledge | None" = None
+
     def __init__(self, data_dir: Path | str = DATA_DIR, prefix: str = "l2jc6_"):
         self.data_dir = Path(data_dir)
         self.prefix = prefix
+
+    @classmethod
+    def shared(cls) -> "Knowledge":
+        """The one instance of the process: the fleet reads its tables once and forks its agents with them."""
+        if cls._shared is None:
+            cls._shared = cls()
+        return cls._shared
+
+    def preload(self) -> None:
+        """Read every table now (before a fork, so the agents share them)."""
+        for name in ("npcs", "items", "spawns", "buylists", "teleports", "skill_trees", "trainers", "zones", "quests"):
+            getattr(self, name)
 
     def _read(self, name: str) -> pd.DataFrame:
         return pd.read_parquet(self.data_dir / f"{self.prefix}{name}.parquet")
@@ -137,14 +155,37 @@ class Knowledge:
                               right_index=True, how="left")
         return joined if types is None else joined[joined["type"].isin(types)]
 
-    def hunting_grounds(self, area: Area, level: int, spread: int = 2) -> pd.DataFrame:
+    def hunting_grounds(self, area: Area, level: int, spread: int = 2, below: int | None = None,
+                        above: int | None = None, passive_only: bool = False) -> pd.DataFrame:
         """
-        Monster spawns of ``area`` whose level is within ``spread`` of ``level`` (passive ones first), with how many
-        monsters each holds: the places to hunt at that level.
+        Monster spawns of ``area`` whose level is within ``spread`` of ``level`` (or ``below`` under / ``above`` over
+        it; passive ones first), with how many monsters each holds, without those where an aggressive monster above
+        the character's level lives near (:meth:`dangerous`): the places to hunt at that level.
         """
         mobs = self.npcs_in(area, ("Monster",))
-        mobs = mobs[(mobs["level"] - level).abs() <= spread]
+        lo, hi = level - (spread if below is None else below), level + (spread if above is None else above)
+        mobs = mobs[mobs["level"].between(lo, hi)]
+        if passive_only:
+            mobs = mobs[~mobs["is_aggressive"].astype(bool)]
+        safe = [not self.dangerous(x, y, level) for x, y in zip(mobs["cx"], mobs["cy"])]
+        mobs = mobs[pd.Series(safe, index=mobs.index, dtype=bool)]  # a plain empty list would select no columns
         return mobs.sort_values(["is_aggressive", "count"], ascending=[True, False])
+
+    @cached_property
+    def _aggressive(self) -> pd.DataFrame:
+        """Spawn centres of the aggressive monsters with their level."""
+        mobs = self.spawns.merge(self.npcs[["type", "level", "is_aggressive"]], left_on="npc_id", right_index=True)
+        mobs = mobs[(mobs["type"] == "Monster") & mobs["is_aggressive"].astype(bool) & mobs["cx"].notna()]
+        return mobs[["cx", "cy", "level"]].reset_index(drop=True)
+
+    def dangerous(self, x: float, y: float, level: int, radius: float = DANGER_RADIUS) -> bool:
+        """
+        An aggressive monster more than ``DANGER_LEVELS`` above ``level`` lives within ``radius``: werewolves of
+        level 10-12 by the Stone Golems killed the level 10 humans of quest 152 over 900 times in an evening.
+        """
+        a = self._aggressive
+        near = ((a["cx"] - x) ** 2 + (a["cy"] - y) ** 2) <= radius * radius
+        return bool((a.loc[near, "level"] > level + DANGER_LEVELS).any())
 
     # ------------------------------------------------------------------
     # Trade and quests

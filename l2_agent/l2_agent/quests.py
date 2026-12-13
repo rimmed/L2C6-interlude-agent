@@ -15,12 +15,19 @@ from functools import cached_property
 
 from l2_client import packets
 
-from .combat import Fighter
+from .combat import Fighter, HuntResult
 from .dialog import Talker, html_text
 from .knowledge import Area, Point
 from .session import Dialog, Link, Session
 
 log = logging.getLogger(__name__)
+
+#: a quest's hunting ground that gave no kill for this long is left for another of its monsters' spawns
+SPOT_S = 180.0
+#: a quest monster this many levels above the character is left until it is stronger
+QUEST_LEVELS = 2
+#: players within this radius of a spawn count as hunting there
+CROWD_RADIUS = 1500.0
 
 #: links that only close a dialog or go back
 _DEAD_ENDS = re.compile(r"\b(close|back|return|quit|cancel|no\b|later)", re.I)
@@ -152,15 +159,82 @@ class QuestRunner:
         if not spawns:
             log.warning("[%s] no spawn of its monsters %s known", facts.name, facts.kill_npcs)
             return False
-        home = pick_spawn(spawns, *s.position[:2])
-        log.info("[%s] hunting %s for %d x %s at %s", facts.name, [s.knowledge.npc_name(m) for m in facts.kill_npcs],
-                 count, s.knowledge.item_name(item_id), home)
-        if not self.talker.nav.move_to(home, arrive=600, timeout=900):
-            log.warning("[%s] could not reach the hunting ground", facts.name)
-        result = self.fighter.hunt(home, until=lambda: s.item_count(item_id) >= count, timeout=timeout,
-                                   monsters=set(facts.kill_npcs), max_deaths=5)
+        log.info("[%s] hunting %s for %d x %s", facts.name, [s.knowledge.npc_name(m) for m in facts.kill_npcs],
+                 count, s.knowledge.item_name(item_id))
+        result = self.hunt_spread(facts, until=lambda: s.item_count(item_id) >= count, timeout=timeout, max_deaths=5)
         log.info("[%s] hunt: %s, %d/%d", facts.name, result, s.item_count(item_id), count)
         return s.item_count(item_id) >= count
+
+    def hunt_spread(self, facts: QuestFacts, until, timeout: float, max_deaths: int = 5,
+                    spot_s: float = SPOT_S) -> HuntResult:
+        """
+        Hunt the quest's monsters until ``until()``, moving to another of their spawns when one gave no kill for
+        ``spot_s``: dozens of agents on the same quest emptied the few nearest spawns (2-3 monsters each) and the
+        last to come waited there 20 minutes for nothing. A spawn is drawn by its monsters, the players already
+        there and the way to it.
+        """
+        s = self.session
+        spots = self._spawns(facts)
+        total = HuntResult(reason="no spawn")
+        if not spots:
+            return total
+        deadline = time.time() + timeout
+        tried: set[Point] = set()
+        home = None
+        while time.time() < deadline and not until():
+            if home is None:
+                left = [sp for sp in spots if sp[0] not in tried] or spots
+                if len(left) == len(spots):
+                    tried.clear()
+                home = self._draw_spot(left)
+                log.info("[%s] hunting ground %s (%d monsters, %d players near)", facts.name, home,
+                         dict(spots).get(home, 0), s.players_near(home.x, home.y, CROWD_RADIUS))
+                self.talker.nav.move_to(home, arrive=600, timeout=min(900.0, max(deadline - time.time(), 1.0)))
+            r = self.fighter.hunt(home, until=until, monsters=set(facts.kill_npcs),
+                                  timeout=min(spot_s, max(deadline - time.time(), 1.0)),
+                                  max_deaths=max(max_deaths - total.deaths, 1))
+            total.kills += r.kills
+            total.deaths += r.deaths
+            total.picked += r.picked
+            total.left += r.left
+            total.refused += r.refused
+            total.reason = r.reason
+            if r.reason in ("done", "deaths"):
+                break
+            if r.kills == 0:  # nothing here for a while: another spawn
+                tried.add(home)
+                home = None
+        if until():
+            total.reason = "done"
+        return total
+
+    def _spawns(self, facts: QuestFacts) -> list[tuple[Point, int]]:
+        """(spawn point, monsters there) of the quest's monsters in the area, alike points merged."""
+        k, level = self.session.knowledge, self.session.char.level
+        # only monsters the character can take (up to QUEST_LEVELS above it), in no aggressive stronger company
+        fit = [m for m in facts.kill_npcs if m in k.npcs.index and int(k.npcs.at[m, "level"]) <= level + QUEST_LEVELS]
+        rows = k.spawns[k.spawns["npc_id"].isin(fit)]
+        out: dict[Point, int] = {}
+        for r in rows.itertuples():
+            if r.cx != r.cx:
+                continue
+            p = Point(int(r.cx), int(r.cy), int(r.cz) if r.cz == r.cz else 0)
+            if (self.area is None or self.area.contains(p.x, p.y)) and not k.dangerous(p.x, p.y, level):
+                out[p] = out.get(p, 0) + int(r.count or 1)
+        return list(out.items())
+
+    def too_hard(self, quest_id: int) -> bool:
+        """The quest has monsters to hunt but none the character can take yet, where they live: later."""
+        facts = self.book.facts(quest_id)
+        return bool(facts.kill_npcs) and not self._spawns(facts)
+
+    def _draw_spot(self, spots: list[tuple[Point, int]]) -> Point:
+        """A spawn by its monsters per player already there, the nearer ones likelier."""
+        s = self.session
+        x, y = s.position[:2]
+        weights = [n / (1.0 + s.players_near(p.x, p.y, CROWD_RADIUS)) / (1.0 + p.distance(x, y) / 4000.0)
+                   for p, n in spots]
+        return random.choices([p for p, _ in spots], weights=weights)[0]
 
     @cached_property
     def plans(self) -> dict:
@@ -202,34 +276,11 @@ def run_plan(runner: QuestRunner, quest_id: int) -> bool:
                 return False
         elif step[0] == "hunt_any":
             items, count = step[1], step[2]
-            home = _home(runner, facts)
-            if home is None:
-                return False
-            ok = runner.fighter.hunt(home, until=lambda: sum(s.item_count(i) for i in items) >= count,
-                                     monsters=set(facts.kill_npcs), timeout=3600, max_deaths=5)
+            ok = runner.hunt_spread(facts, until=lambda: sum(s.item_count(i) for i in items) >= count,
+                                    timeout=3600, max_deaths=5)
             if ok.reason != "done":
                 return False
     return True
-
-
-def _home(runner: QuestRunner, facts: QuestFacts) -> Point | None:
-    s = runner.session
-    spawns = [p for m in facts.kill_npcs for p in s.knowledge.spawn_points(m, runner.area)]
-    if not spawns:
-        return None
-    home = pick_spawn(spawns, *s.position[:2])
-    runner.talker.nav.move_to(home, arrive=600, timeout=900)
-    return home
-
-
-def pick_spawn(spawns: list[Point], x: float, y: float) -> Point:
-    """
-    A random one of the (up to 4) spawns not much farther than the nearest: players spread over the hunting places
-    instead of crowding the same monsters (whose drops go to whoever hit them most).
-    """
-    spawns = sorted(spawns, key=lambda p: p.distance(x, y))
-    nearest = spawns[0].distance(x, y)
-    return random.choice([p for p in spawns if p.distance(x, y) <= nearest + 2500][:4])
 
 
 # ----------------------------------------------------------------------
@@ -318,8 +369,7 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6) -> str:
         stale += 1
         if facts.kill_npcs:
             need = {i: n for i, n in targets.items() if s.item_count(i) < n}
-            home = _home(runner, facts)
-            if home is None:
+            if not runner._spawns(facts):
                 log.info("[%s] its monsters do not live in the area", facts.name)
                 return "stuck"
             # the items the script counts, or the cond moving on (kills it counts in its state; the server telling
@@ -327,7 +377,7 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6) -> str:
             def until(need=need, cond=cond) -> bool:
                 return s.quests.get(quest_id, -1) != cond or bool(need) and all(
                     s.item_count(i) >= n for i, n in need.items())
-            result = runner.fighter.hunt(home, until=until, monsters=set(facts.kill_npcs), timeout=1200, max_deaths=3)
+            result = runner.hunt_spread(facts, until=until, timeout=1200, max_deaths=3)
             log.info("[%s] hunt for %s: %s", facts.name, {s.knowledge.item_name(i): n for i, n in need.items()} or "the cond",
                      result)
     log.info("[%s] no progress after %d rounds", facts.name, max_rounds)

@@ -89,11 +89,15 @@ class Trader:
         if not order:
             return {}
         before = {i: s.item_count(i) for i, _ in order}
+        asked = time.time()
         self._transaction(packets.build_request_buy_item(shop["list_id"], order))
         s.wait_until(lambda: any(s.item_count(i) > before[i] for i, _ in order), 4.0)
         bought = {i: s.item_count(i) - before[i] for i, _ in order}
         log.info("Bought from %s: %s", s.knowledge.npc_name(npc_id),
                  {s.knowledge.item_name(i): c for i, c in bought.items()})
+        if not any(bought.values()):  # what the server said instead (weight, slots, ...)
+            log.warning("Nothing bought from %s; system messages %s", s.knowledge.npc_name(npc_id),
+                        [m for t, m in s.system_messages if t >= asked])
         return bought
 
     def sell(self, npc_id: int, keep: set[int]) -> int:
