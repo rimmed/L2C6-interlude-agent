@@ -28,6 +28,8 @@ TRAIL_LENGTH = 40
 ROUTE_MIN = 150.0
 #: a turn point of a geodata route counts as reached this close
 ROUTE_ARRIVE = 60.0
+#: a longer walk goes in legs of this length, each planned on its own (the path search keeps to a small box)
+LEG = 6000.0
 
 
 @dataclass
@@ -40,6 +42,8 @@ class NavConfig:
     #: progress (units) that counts as moving
     min_progress: float = 40.0
     detours: int = 6
+    #: a stalled walk sends its move again this often at most
+    resend_s: float = 1.0
     detour_offset: float = 600.0
 
 
@@ -61,6 +65,7 @@ class Navigator:
         #: returns ``True`` when it did something, then the walk plans again from where the character is
         self.guard: Callable[[], bool] | None = None
         self._teleports = session.world.teleports if session.world is not None else 0
+        self._leg_at = 0.0
 
     def move_to(self, target: Point, arrive: float = 120.0, timeout: float = 600.0,
                 interrupt=None) -> bool:
@@ -71,6 +76,9 @@ class Navigator:
         """
         s = self.session
         deadline = time.time() + timeout
+        if self.geomap is not None and s.distance(target.x, target.y) > LEG * 1.5:
+            if not self._legs(target, deadline, interrupt):
+                return False
         for _ in range(3):  # a stall on the route replans from where the character is
             if s.distance(target.x, target.y) <= arrive:
                 return True
@@ -92,6 +100,24 @@ class Navigator:
                              for p in route[:-1]):
                 return self._walk(target, arrive, deadline - time.time(), interrupt, self.cfg.detours)
         return False
+
+    def _legs(self, target: Point, deadline: float, interrupt) -> bool:
+        """Walk towards a far ``target`` leg by leg until it is within one leg (or stop as ``move_to`` would)."""
+        s = self.session
+        while s.distance(target.x, target.y) > LEG * 1.5:
+            if time.time() >= deadline or s.world.dead or (interrupt is not None and interrupt()):
+                return False
+            x, y, z = s.position
+            share = LEG / s.distance(target.x, target.y)
+            wx, wy = int(x + (target.x - x) * share), int(y + (target.y - y) * share)
+            wz = self.geomap.height_near(wx, wy, z)
+            leg = Point(wx, wy, wz if wz is not None else int(z))
+            log.info("Leg towards %s: %s (%.0f left)", target, leg, s.distance(target.x, target.y))
+            before = s.distance(target.x, target.y)
+            if not self.move_to(leg, arrive=400.0, timeout=min(deadline - time.time(), 300.0), interrupt=interrupt) \
+                    and s.distance(target.x, target.y) > before - LEG / 2:
+                return False
+        return True
 
     def _route(self, target: Point) -> list[Point] | None:
         if self.geomap is None:
@@ -130,7 +156,9 @@ class Navigator:
             if dist < best - cfg.min_progress:
                 best, last_progress = dist, time.time()
             moving = s.motion is not None and not s.motion.arrived(time.time())
-            if not moving and time.time() - last_progress > 0.6:
+            if not moving and time.time() - last_progress > 0.6 and time.time() - self._leg_at >= cfg.resend_s:
+                # once a second at most: each move makes the server search a path (250 agents sending one every
+                # tick of 0.1 s while stalled kept its packet threads busy)
                 self._send_leg(waypoint or target)
             if time.time() - last_progress > cfg.stall_s * (1 + detours):
                 if detours >= max_detours:
@@ -162,6 +190,7 @@ class Navigator:
 
     def _send_leg(self, target: Point) -> None:
         s = self.session
+        self._leg_at = time.time()
         if s.world.sitting:  # a sitting character does not walk: stand up first
             s.send(packets.build_request_action_use(0))
             s.wait_until(lambda: not s.world.sitting, 3.0)

@@ -5,17 +5,20 @@ The server finds no path for some walks a player can make (into a shop whose cou
 a building whose cell holds only the roof, around the village fence), so the agent plans its own and sends the turns
 as ordinary moves. The cells of the box around start and goal become a graph, built with numpy: a node per layer of
 a cell, an edge per step the server allows - out of a cell only in its open directions (NSWE), onto the neighbour's
-layer nearest in height, at most ``MAX_STEP`` up or down - and scipy's breadth-first search finds the way; straight
+layer nearest in height, at most ``MAX_CLIMB`` up and ``MAX_STEP`` down - and scipy's breadth-first search finds the way; straight
 legs between its turns make the route.
 
 The geodata has the sea bottom as ground, but a character in the water swims and cannot climb a steep bank, so the
 paths never go into the water zones (``l2jc6_zones.parquet``); a character already in the water may only leave it.
-Regions are read from the table when a path needs them, one row group each.
+Regions are read from the table when a path needs them, one row group each, and kept as ``.npy`` files in a shared
+cache (``L2_GEO_CACHE``, default ``/dev/shm/l2_geocache``) that every agent maps into memory: a region takes about
+300 MB, held once by the system for a whole fleet instead of once per agent.
 """
 
 from __future__ import annotations
 
 import logging
+import os
 from collections import OrderedDict
 from pathlib import Path
 
@@ -32,15 +35,24 @@ CELL = 16
 REGION_CELLS = 2048
 TILE_ZERO_X, TILE_ZERO_Y = 20, 18
 EAST, WEST, SOUTH, NORTH = 1, 2, 4, 8
-#: the highest step (world units) between neighbour cells the character can climb
+#: the deepest step down (world units) between neighbour cells the agent takes ...
 MAX_STEP = 48
+#: ... and the highest climb: the server stops a move whose ground rises more than this from one cell to the next
+#: (GeoEngine.HEIGHT_INCREASE_LIMIT); routes with steps of 41-48 up stalled in the Elven Village
+MAX_CLIMB = 40
 #: cells of room around start and goal in the searched box; a failed search tries again with this many times more
 MARGIN = 96
 GROW = 3
 #: a goal cell may be wrong (a roof): the reachable cell nearest to it within this many cells will do
 GOAL_CELLS = 8
-#: regions kept in memory
+#: regions kept mapped
 CACHE = 6
+#: the searched box is at most this many cells a side (a box across a whole region took several GB and a minute);
+#: a longer walk goes in legs (Navigator)
+MAX_SIDE = 800
+#: the regions as .npy files, mapped by every agent (written once by the first that needs one), in a directory per
+#: state of the geodata table: a repaired table is not read from the old files
+CACHE_DIR = Path(os.environ.get("L2_GEO_CACHE", "/dev/shm/l2_geocache"))
 _MOVES = ((1, 0, EAST, WEST), (-1, 0, WEST, EAST), (0, 1, SOUTH, NORTH), (0, -1, NORTH, SOUTH))
 
 
@@ -50,6 +62,8 @@ class GeoMap:
     def __init__(self, path: Path | str = DATA_DIR / "l2jc6_geodata.parquet",
                  zones: Path | str | None = DATA_DIR / "l2jc6_zones.parquet"):
         self.file = pq.ParquetFile(path)
+        stat = Path(path).stat()
+        self.cache_dir = CACHE_DIR / f"{stat.st_mtime_ns:x}_{stat.st_size:x}"
         names = self.file.read(columns=["rx", "ry"]).to_pylist()
         groups = [g for g in range(self.file.num_row_groups) for _ in range(self.file.metadata.row_group(g).num_rows)]
         offsets = [i - groups.index(g) for i, g in enumerate(groups)]
@@ -73,16 +87,36 @@ class GeoMap:
         where = self.index.get(key)
         if where is None:
             return None
-        group, offset = where
-        row = self.file.read_row_group(group).slice(offset, 1).to_pylist()[0]
-        k, shape = row["max_layers"], (REGION_CELLS, REGION_CELLS)
-        data = (np.frombuffer(row["layers"], np.uint8).reshape(shape),
-                np.frombuffer(row["height"], "<i2").reshape(*shape, k),
-                np.frombuffer(row["nswe"], np.uint8).reshape(*shape, k))
+        data = self._mapped(key, *where)
         self._regions[key] = data
         while len(self._regions) > CACHE:
             self._regions.popitem(last=False)
         return data
+
+    def _mapped(self, key: tuple[int, int], group: int, offset: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The region's arrays mapped from the shared cache, written there first when missing."""
+        names = ("layers", "height", "nswe")
+        paths = [self.cache_dir / f"{key[0]}_{key[1]}_{n}.npy" for n in names]
+        if not all(p.exists() for p in paths):
+            row = self.file.read_row_group(group, columns=["max_layers", *names]).slice(offset, 1).to_pylist()[0]
+            k, shape = row["max_layers"], (REGION_CELLS, REGION_CELLS)
+            arrays = (np.frombuffer(row["layers"], np.uint8).reshape(shape),
+                      np.frombuffer(row["height"], "<i2").reshape(*shape, k),
+                      np.frombuffer(row["nswe"], np.uint8).reshape(*shape, k))
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            for path, array in zip(paths, arrays):
+                if not path.exists():  # another agent may be writing it too: each writes its own and renames
+                    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+                    with open(tmp, "wb") as f:
+                        np.save(f, array)
+                    os.replace(tmp, path)
+            del row, arrays
+        return tuple(np.load(p, mmap_mode="r") for p in paths)
+
+    def height_near(self, x: float, y: float, z: float) -> int | None:
+        """The ground height at ``(x, y)`` nearest to ``z``, ``None`` off the map."""
+        here = self.layer(*self.cell(x, y), z)
+        return here[0] if here is not None else None
 
     @staticmethod
     def cell(x: float, y: float) -> tuple[int, int]:
@@ -123,7 +157,7 @@ class GeoMap:
                 if not here[1] & out:
                     return None
                 there = self.layer(cx + dx, cy + dy, here[0])
-                if there is None or not there[1] & into or abs(there[0] - here[0]) > MAX_STEP:
+                if there is None or not there[1] & into or not -MAX_STEP <= there[0] - here[0] <= MAX_CLIMB:
                     return None
                 if self.wet(cx + dx, cy + dy, there[0]) and not self.wet(cx, cy, here[0]):
                     return None  # no way into the water
@@ -207,6 +241,8 @@ class GeoMap:
         s, g = self.cell(start.x, start.y), self.cell(goal.x, goal.y)
         margin = MARGIN
         for _ in range(3):
+            if max(abs(s[0] - g[0]), abs(s[1] - g[1])) + 2 * margin + 1 > MAX_SIDE:
+                break
             cells = self._search(s, start.z, g, goal.z, margin)
             if cells is not None:
                 return self._turns(cells) if len(cells) > 1 else [Point(*self.centre(*cells[0][0]), cells[0][1])]
@@ -233,7 +269,7 @@ class GeoMap:
             nearest = np.argmin(np.abs(far[b][:, :, None, :] - h[..., None]), axis=3)
             hn = np.take_along_axis(height[b], nearest, axis=2)
             nn = np.take_along_axis(nswe[b], nearest, axis=2)
-            ok = valid[a] & open_out & (layers[b][..., None] > 0) & ((nn & into) > 0) & (np.abs(hn - h) <= MAX_STEP)
+            ok = valid[a] & open_out & (layers[b][..., None] > 0) & ((nn & into) > 0) & (hn - h <= MAX_CLIMB) & (h - hn <= MAX_STEP)
             if wet is not None:
                 ok &= ~(np.take_along_axis(wet[b], nearest, axis=2) & ~wet[a])
             src = index[a][ok]
