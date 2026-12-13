@@ -1,6 +1,6 @@
 """
-The agent's plan for a new character from Talking Island to level 20, scripted for now. Each round picks the first
-thing that is due, as a player starting the game would:
+The agent's plan for a new character from its race's starting village (:mod:`regions`) to level 20, scripted for now.
+Each round picks the first thing that is due, as a player starting the game would:
 
 1. the tutorial errands (the gemstone to the Newbie Helper, the recommendation to the guild master);
 2. the skills its class may learn at its level, at a trainer of the class;
@@ -8,8 +8,10 @@ thing that is due, as a player starting the game would:
 4. selling the loot (materials and recipes go to the warehouse instead) and buying potions, shots and better
    gear when the bag is full or the potions run out;
 5. the quests that start where it is and its level allows (a plan of :data:`quests.PLANS`, else the generic run);
-6. from level 15 on Talking Island, the teleport to Gludin, whose hunting grounds go on to level 20;
-7. hunting at the hunting ground of its level otherwise.
+6. from level 15 in the starting region, the teleport its gatekeeper offers on (Talking Island to Gludin, the elven
+   villages to Gludio; orcs and dwarves stay, their regions have hunting grounds up to level 20);
+7. hunting at a hunting ground of its level otherwise: one of the fitting ones at random (by how many monsters it
+   holds), another one when more players than monsters are there already.
 
 It stops at level 20. What the character has done is kept in a small JSON file per character, so a restart goes on
 where it stopped; ``status_<account>.json`` beside it tells what it is doing (for the fleet's report).
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +36,7 @@ from .geomap import GeoMap
 from .knowledge import DATA_DIR, TALKING_ISLAND, Area, Point
 from .navigation import Navigator
 from .quests import PLANS, QuestRunner, run_generic, run_plan
+from .regions import RECOMMENDATIONS, REGIONS, StartRegion, region_of
 from .session import Session
 from .skills import SkillTrainer
 from .trade import Trader
@@ -42,13 +46,6 @@ from .tutorial import Tutorial
 log = logging.getLogger(__name__)
 
 GEODATA = DATA_DIR / "l2jc6_geodata.parquet"
-GLUDIN = Area("Gludin", -100000, -60000, 130000, 175000)
-#: the tutorial's Newbie Helpers (fighter hall, mystic hall) and guild masters (Roien, Gallint)
-#: the Newbie Helper and the guild master of the tutorial: fighters' in the fighter hall, mystics' in the school
-NEWBIE_HELPER = {"fighter": 30009, "mystic": 30019}
-GUILD_MASTER = {"fighter": 30008, "mystic": 30017}
-NEWBIE_GUIDE = 30598  # Talking Island village
-GATEKEEPER_TI = 30006  # Roxxy
 TRAVEL_LEVEL = 15
 GOAL_LEVEL = 20
 #: quests the quest loop leaves alone: the tutorial (it runs them itself) and those needing what the agent cannot do
@@ -57,7 +54,6 @@ SKIPPED_QUESTS = {255, 999, 426}
 GREMLIN = 18342
 
 BLUE_GEM = 6353
-RECOMMENDATION = 1067
 LESSER_HEALING_POTION = 1060
 SOULSHOT_NO_GRADE = 1835
 SOULSHOT_BEGINNER = 5789
@@ -67,8 +63,12 @@ SPIRITSHOT_NO_GRADE = 2509
 NEWBIE_BUFF_LEVELS = (8, 24)
 NEWBIE_BUFF_SKILLS = {4322, 4323, 4324, 4325, 4326, 4327, 4328, 4329, 4330, 4331}
 
+#: classes without an attack spell until this level (the Orc Mystic's first is Life Drain at 7): they fight with
+#: the staff in a robe and died 400 times in an evening against 18 deaths of the Orc Fighters
+WEAK_UNTIL = {49: 7}
+
 #: items the agent never sells
-KEEP = {57, BLUE_GEM, RECOMMENDATION, LESSER_HEALING_POTION, SOULSHOT_NO_GRADE, SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER,
+KEEP = {57, BLUE_GEM, *RECOMMENDATIONS, LESSER_HEALING_POTION, SOULSHOT_NO_GRADE, SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER,
         SPIRITSHOT_NO_GRADE, 5588}
 
 
@@ -86,6 +86,11 @@ class BrainConfig:
     reserve: int = 300
     #: a hunt lasts this long before the agent looks at its plan again
     hunt_round_s: float = 600.0
+    #: a hunting ground is drawn from this many of the fitting ones nearest to the character ...
+    hunt_choices: int = 6
+    #: ... and left for another when more players than this share of its monsters hunt within this radius
+    crowd_share: float = 0.5
+    crowd_radius: float = 1500.0
 
 
 @dataclass
@@ -113,6 +118,7 @@ class Brain:
         self.session = session
         self.cfg = cfg or BrainConfig()
         self.nav = Navigator(session, geomap=GeoMap() if GEODATA.exists() else None)
+        self.rng = random.Random()
         self.talker = Talker(session, self.nav, self.cfg.area)
         self.fighter = Fighter(session)
         self.nav.guard = self._guard
@@ -126,6 +132,11 @@ class Brain:
         self.state_path = self.cfg.state_dir / f"state_{session.cfg.account}.json"
         self.status_path = self.cfg.state_dir / "status" / f"{session.cfg.account}.json"
         self.state = self._load()
+        #: the step under way and when the status file was written last: a long step (a hunt, a walk) rewrites it
+        #: every minute, so the monitor sees where the character really is
+        self._step: tuple = ()
+        self._status_at = 0.0
+        session.listeners.append(self._refresh_status)
         self.trader.no_warehouse = set(self.state.no_warehouse)
         if not self.state.started:
             self.state.started = time.time()
@@ -144,8 +155,13 @@ class Brain:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.state_path.write_text(json.dumps(self.state.__dict__, indent=1))
 
+    def _refresh_status(self, _body: bytes, now: float) -> None:
+        if self._step and now - self._status_at >= 60.0:
+            self._status(self._step)
+
     def _status(self, step: tuple, result: str = "") -> None:
         s = self.session
+        self._status_at = time.time()
         status = {"account": s.cfg.account, "name": s.conn.character_name, "class_id": s.char.class_id,
                   "level": s.char.level, "exp": getattr(s.char, "exp", 0), "sp": getattr(s.char, "sp", 0),
                   "adena": s.adena, "area": self.area.name, "position": list(s.position), "step": list(step),
@@ -158,10 +174,27 @@ class Brain:
         tmp.replace(self.status_path)
 
     @property
+    def region(self) -> StartRegion:
+        """The starting region of the character's race."""
+        return region_of(self.session.char.class_id)
+
+    @property
     def area(self) -> Area:
-        """Where the character is: Talking Island, else Gludin."""
+        """
+        Where the character is: its starting region, the area its gatekeeper took it to, another starting region (a
+        town respawn may land there), else its starting region.
+        """
         x, y, _ = self.session.position
-        return TALKING_ISLAND if TALKING_ISLAND.contains(x, y) else GLUDIN
+        home = self.region
+        if home.area.contains(x, y):
+            return home.area
+        if home.travel_area is not None and home.travel_area.contains(x, y):
+            return home.travel_area
+        for other in REGIONS.values():
+            for area in (other.area, other.travel_area):
+                if area is not None and area.contains(x, y):
+                    return area
+        return home.area
 
     def _set_area(self) -> None:
         area = self.area
@@ -186,6 +219,7 @@ class Brain:
             step = self.next_step()
             log.info("=== %s (level %d, %d adena, %d potions, %s, at %s)", step, s.char.level, s.adena,
                      s.item_count(LESSER_HEALING_POTION), self.area.name, s.position)
+            self._step = step
             self._status(step)
             if step[0] == "finished":
                 log.info("Level %d reached: done", s.char.level)
@@ -223,28 +257,29 @@ class Brain:
         level = s.char.level
         if level >= GOAL_LEVEL:
             return ("finished",)
-        on_island = self.area is TALKING_ISLAND
-        if on_island and level < 6 and not st.tutorial_done and not st.gem_done and not s.item_count(BLUE_GEM) \
+        region = self.region
+        at_home = self.area == region.area
+        if at_home and level < 6 and not st.tutorial_done and not st.gem_done and not s.item_count(BLUE_GEM) \
                 and not s.item_count(SOULSHOT_BEGINNER) and not s.item_count(SPIRITSHOT_BEGINNER) \
-                and not s.item_count(RECOMMENDATION) and st.failed.get("gemstone", 0) < 3:
+                and not self._recommendation() and st.failed.get("gemstone", 0) < 3:
             return ("gemstone",)
-        if s.item_count(BLUE_GEM) and on_island:
+        if s.item_count(BLUE_GEM) and at_home:
             return ("errand", self._helper())
-        if s.item_count(RECOMMENDATION) and on_island and st.failed.get("errand/master", 0) < 3:
+        if self._recommendation() and at_home and st.failed.get("errand/master", 0) < 3:
             return ("errand", "master")
         if self._books() and st.failed.get(f"books/{level}", 0) < 2:
             return ("books", level)
         if self.trainer.due() and st.failed.get(f"skills/{level}", 0) < 2:
             return ("skills", level)
-        if NEWBIE_BUFF_LEVELS[0] <= level <= NEWBIE_BUFF_LEVELS[1] and on_island and not self._has_newbie_buffs() \
-                and st.failed.get(f"buffs/{level}", 0) < 2:
+        if NEWBIE_BUFF_LEVELS[0] <= level <= NEWBIE_BUFF_LEVELS[1] and not self._has_newbie_buffs() \
+                and self._guide() is not None and st.failed.get(f"buffs/{level}", 0) < 2:
             return ("buffs", level)
         if self._needs_shopping():
-            return ("shop",)
+            return ("shop", level)
         for quest_id in self._quest_order():
             return ("quest", quest_id)
-        if on_island and level >= TRAVEL_LEVEL and st.failed.get(f"travel/{level}", 0) < 2 \
-                and s.adena >= (self.traveller.fee(GATEKEEPER_TI, "The Village of Gludin") or 0) + self.cfg.reserve:
+        if at_home and region.travel_to and level >= TRAVEL_LEVEL and st.failed.get(f"travel/{level}", 0) < 2 \
+                and s.adena >= (self.traveller.fee(region.gatekeeper, region.travel_to) or 0) + self.cfg.reserve:
             return ("travel", level)
         return ("hunt",)
 
@@ -254,7 +289,7 @@ class Brain:
         quests = s.knowledge.quests_starting_in(self.area, s.char.level)
         ids = [int(q) for q in quests.sort_index().sort_values("min_level", kind="stable").index]
         return [q for q in ids if q not in SKIPPED_QUESTS and q not in st.done_quests
-                and st.failed.get(f"quest/{q}", 0) < 2]
+                and st.failed.get(f"quest/{q}", 0) < 2 and not self.quests.too_hard(q)]
 
     def _nearest(self, npc_ids) -> int | None:
         """The NPC of ``npc_ids`` whose spawn in the area is nearest, ``None`` when none spawns there."""
@@ -272,7 +307,7 @@ class Brain:
         s, before = self.session, list(self.session.char.items)
         master = npc_id == "master"
         if master:  # the recommendation goes to the guild master of the class's hall
-            npc_id = GUILD_MASTER[self._kind()]
+            npc_id = self.region.master[self._kind()]
         gem = bool(s.item_count(BLUE_GEM))
         dialog = self.talker.talk(npc_id)
         for _ in range(3):
@@ -281,9 +316,12 @@ class Brain:
             if link is None:
                 break
             dialog = self.talker.follow(link)
-        s.idle(1.0)
-        changed = sorted(i["item_id"] for i in s.char.items) != sorted(i["item_id"] for i in before)
-        if master and changed:
+        before_ids = sorted(i["item_id"] for i in before)
+        # the reward comes a moment after the reply: wait for the bag to change (1 s was too short, a second talk
+        # found the letter gone and the tutorial never counted as done)
+        s.wait_until(lambda: sorted(i["item_id"] for i in s.char.items) != before_ids, 3.0)
+        changed = sorted(i["item_id"] for i in s.char.items) != before_ids
+        if master and (changed or not self._recommendation()):
             self.state.tutorial_done = True
         if gem and changed and not s.item_count(BLUE_GEM):
             self.state.gem_done = True
@@ -294,7 +332,18 @@ class Brain:
 
     def _helper(self) -> int:
         """The Newbie Helper of the character's hall: the other one sends it away."""
-        return NEWBIE_HELPER[self._kind()]
+        return self.region.helper[self._kind()]
+
+    def _recommendation(self) -> bool:
+        """The Newbie Helper's letter for the guild master is in the bag."""
+        return any(self.session.item_count(i) for i in RECOMMENDATIONS)
+
+    def _guide(self) -> int | None:
+        """The nearest Newbie Guide of the area (the newbie buffs), ``None`` when the area has none."""
+        k = self.session.knowledge
+        folk = k.npcs_in(self.area, ("Folk",))
+        guides = sorted({int(n) for n, name in zip(folk["npc_id"], folk["name"]) if name == "Newbie Guide"})
+        return self._nearest(guides) if guides else None
 
     def do_gemstone(self) -> bool:
         """The tutorial's first task: gremlins in the training hall drop the blue gemstone for the Newbie Helper."""
@@ -354,11 +403,14 @@ class Brain:
         return bool(learned) or not self.trainer.due()
 
     def do_travel(self, _level: int) -> bool:
-        return self.traveller.teleport(GATEKEEPER_TI, "The Village of Gludin")
+        return self.traveller.teleport(self.region.gatekeeper, self.region.travel_to)
 
     def do_buffs(self, _level: int = 0) -> bool:
         s = self.session
-        dialog = self.talker.talk(NEWBIE_GUIDE)
+        guide = self._guide()
+        if guide is None:
+            return False
+        dialog = self.talker.talk(guide)
         for _ in range(3):
             # The page link first leads to the page with the actual "_SupportMagic" bypass.
             link = self.talker.choose(dialog, r"_SupportMagic$", r"SupportMagic")
@@ -373,7 +425,7 @@ class Brain:
         log.info("Buffs: %s", sorted(b["skill_id"] for b in s.char.buffs))
         return self._has_newbie_buffs()
 
-    def do_shop(self) -> bool:
+    def do_shop(self, _level: int = 0) -> bool:
         s, cfg, k = self.session, self.cfg, self.session.knowledge
         self._wear_best()  # rewards and drops first, so the better pieces are not sold
         grocer = self._merchant(LESSER_HEALING_POTION)
@@ -402,7 +454,9 @@ class Brain:
             self.trader.buy(grocer, wanted)
         self._upgrade_gear()
         self._auto_shots()
-        return True
+        # still a full bag (what no merchant here buys) or no potions: a failure, three at a level and the agent
+        # stops shopping until the next level (it went back to the shop over a hundred times)
+        return not self._needs_shopping()
 
     def do_quest(self, quest_id: int) -> bool:
         if quest_id in PLANS:
@@ -419,16 +473,28 @@ class Brain:
 
     def do_hunt(self) -> bool:
         s = self.session
-        grounds = s.knowledge.hunting_grounds(self.area, s.char.level)
+        if s.char.class_id in WEAK_UNTIL and s.char.level < WEAK_UNTIL[s.char.class_id]:
+            # no attack spell yet: passive monsters not above its level
+            grounds = s.knowledge.hunting_grounds(self.area, s.char.level, below=4, above=0, passive_only=True)
+        else:
+            grounds = s.knowledge.hunting_grounds(self.area, s.char.level)
         if grounds.empty:
             log.warning("No hunting ground for level %d", s.char.level)
             return False
         x, y, _ = s.position
         grounds = grounds.assign(d=((grounds.cx - x) ** 2 + (grounds.cy - y) ** 2) ** 0.5)
-        best = grounds.sort_values(["is_aggressive", "d"]).iloc[0]
-        home = Point(int(best.cx), int(best.cy), int(best.cz) if best.cz == best.cz else s.position[2])
-        log.info("Hunting %s (level %d) at %s", best["name"], best["level"], home)
-        self.nav.move_to(home, arrive=600, timeout=900)
+        grounds = grounds.sort_values(["is_aggressive", "d"]).head(self.cfg.hunt_choices)
+        choices = grounds.to_dict("records")
+        for _ in range(3):  # a crowded ground for another one, at most twice
+            best = self.rng.choices(choices, weights=[max(float(g["count"]), 1.0) for g in choices])[0]
+            home = Point(int(best["cx"]), int(best["cy"]), int(best["cz"]) if best["cz"] == best["cz"] else s.position[2])
+            log.info("Hunting %s (level %d, %d of them) at %s", best["name"], best["level"], best["count"], home)
+            self.nav.move_to(home, arrive=600, timeout=900)
+            players = s.players_near(home.x, home.y, self.cfg.crowd_radius)
+            if players <= max(1.0, self.cfg.crowd_share * float(best["count"])) or len(choices) == 1:
+                break
+            log.info("%d players already hunt %s: another ground", players, best["name"])
+            choices.remove(best)
         level = s.char.level
         result = self.fighter.hunt(home, until=lambda: s.char.level > level or self._needs_shopping(),
                                    timeout=self.cfg.hunt_round_s, max_deaths=3)
@@ -455,7 +521,7 @@ class Brain:
         s = self.session
         bag = sum(1 for i in s.char.items if i["item_id"] not in KEEP and i["item_id"] not in self._skill_items()
                   and not i.get("equipped"))
-        if self.state.failed.get("shop", 0) >= 3:
+        if self.state.failed.get(f"shop/{s.char.level}", 0) >= 3:
             return False
         low_potions = s.item_count(LESSER_HEALING_POTION) < self.cfg.potions_min and s.adena >= 500
         return bag >= 15 or low_potions

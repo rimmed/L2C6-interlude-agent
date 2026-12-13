@@ -15,10 +15,8 @@ from l2_client import packets
 
 from .brain import Brain, BrainConfig
 from .explore import explore
+from .regions import RACES
 from .session import Session, SessionConfig
-
-#: CharacterCreate race of each starting class
-RACES = {0: 0, 10: 0, 18: 1, 25: 1, 31: 2, 38: 2, 44: 3, 49: 3, 53: 4}
 
 
 def main(argv: list[str] | None = None) -> int:
