@@ -34,6 +34,9 @@ class CombatConfig:
     buff_potions: bool = True
     #: items on the ground within this distance are picked up between fights (the model loots only now and then)
     pickup_range: float = 900.0
+    #: a monster another player fights is left to it for this long (not the character's target, not one attacking
+    #: it): with many agents in a hunting ground 4-8 of them went for the same monster
+    others_mob_s: float = 15.0
 
 
 #: farther items the agent walks to before it asks the server to pick them up
@@ -120,6 +123,7 @@ class Fighter:
             self._on_dead(now)
             return
         self._restart_sent = 0.0
+        self._leave_others_mobs(now)
         if monsters is not None:
             for entry in list(world.char.radar.entries.values()):
                 # a monster that attacks the agent is fought back whatever it is
@@ -142,6 +146,21 @@ class Fighter:
         decision = s.encoder.act(obs, sample=not self.cfg.greedy, rng=self.rng)
         executor.execute(decision, now)
         self._last_decision = now
+
+    def _leave_others_mobs(self, now: float) -> None:
+        """Off the radar with the monsters other players fight; back on it with those left alone long enough."""
+        world = self.session.world
+        if self.cfg.others_mob_s <= 0:
+            return
+        for entry in list(world.char.radar.entries.values()):
+            if entry.get("by_other_until", 0.0) > now and entry["object_id"] != world.target_id \
+                    and entry.get("attacking_me_until", 0.0) <= now:
+                world.ignore_target(entry["object_id"], self.cfg.others_mob_s, now)
+                entry["by_other_until"] = 0.0
+        for oid, entry in list(world._ignored_entries.items()):
+            if world.ignored.get(oid, 0.0) <= now:
+                del world._ignored_entries[oid]
+                world.char.radar.entries.setdefault(oid, entry)
 
     def _pick_up(self, now: float) -> bool:
         """

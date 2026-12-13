@@ -33,6 +33,8 @@ log = logging.getLogger(__name__)
 CAST_MARGIN_S = 0.15
 #: A monster another player hit counts as "attacked by another player" this long (game seconds).
 OTHER_ATTACKER_MEMORY_S = 10.0
+#: a drop of a monster the character killed this long ago (real seconds) is still its own
+KILL_DROP_S = 5.0
 #: A monster that hit the character counts as attacking it this long (game seconds): the ``attacking_me`` feature.
 ATTACKER_MEMORY_S = 5.0
 #: system messages "You have failed to pick up $s1 adena / $s1 / $s2 $s1(s)"
@@ -97,6 +99,8 @@ class WorldState:
         #: object id -> real time until which the monster is ignored (unreachable)
         self.ignored: dict[int, float] = {}
         self._ignored_entries: dict[int, dict] = {}
+        #: monsters the character (or its summon) killed lately: object id -> time of the Die
+        self._kills_at: dict[int, float] = {}
         self.teleports = 0
         #: real time of the last "You have failed to pick up ..." (the drop belongs to another player)
         self.pickup_failed_at = 0.0
@@ -213,7 +217,10 @@ class WorldState:
             if item:
                 # the server sends the drop before the Die of the monster: it is ours while that is our target
                 pet_target = char.pet.get("target_id") if char.pet else None
-                item["mine"] = bool(item.get("dropper_id")) and item["dropper_id"] in (self.target_id, pet_target)
+                # ... or one killed lately: a quest script drops its item after the Die (the tutorial's blue gemstone)
+                dropper = item.get("dropper_id")
+                item["mine"] = bool(dropper) and (dropper in (self.target_id, pet_target)
+                                                  or now - self._kills_at.get(dropper, -1e9) <= KILL_DROP_S)
                 self.pending_loot.append(item)
 
         elif pid == GameServerPacket.GET_ITEM:
@@ -306,6 +313,7 @@ class WorldState:
         if not die:
             return []
         oid, char = die["object_id"], self.char
+        self._ignored_entries.pop(oid, None)  # a dead one does not come back on the radar
         pet = char.pet
         if pet and oid == pet["object_id"]:
             pet["dead"] = True
@@ -316,6 +324,7 @@ class WorldState:
             self.encoder.record_event(char, self.target_id, self.xy, now)
             self.events.kills += 1
             char.radar.remove(oid)
+            self._note_kill(oid, now)
             pet["target_id"] = 0
             return ["kill"]
         if oid == char.object_id:
@@ -331,10 +340,15 @@ class WorldState:
             self.encoder.record_event(char, self.target_id, self.xy, now)
             self.events.kills += 1
             char.radar.remove(oid)
+            self._note_kill(oid, now)
             self.target_id = 0
             return ["kill"]
         char.radar.remove(oid)
         return []
+
+    def _note_kill(self, object_id: int, now: float) -> None:
+        self._kills_at = {oid: t for oid, t in self._kills_at.items() if now - t <= KILL_DROP_S}
+        self._kills_at[object_id] = now
 
     def _note_attack_on_me(self, attacker_id: int, target_ids: list[int], now: float) -> None:
         """A monster on the radar attacked the character: it counts as attacking it for a while."""
