@@ -63,6 +63,7 @@ import org.l2jmobius.gameserver.config.custom.TransmogConfig;
 import org.l2jmobius.gameserver.config.custom.WalkerBotProtectionConfig;
 import org.l2jmobius.gameserver.config.custom.WarehouseSortingConfig;
 import org.l2jmobius.gameserver.config.custom.WeddingConfig;
+import org.l2jmobius.gameserver.config.custom.WorldMapConfig;
 
 /**
  * Central configuration loader for initializing all server configuration components.<br>
@@ -135,5 +136,6 @@ public class ConfigLoader
 		WalkerBotProtectionConfig.load();
 		WarehouseSortingConfig.load();
 		WeddingConfig.load();
+		WorldMapConfig.load();
 	}
 }

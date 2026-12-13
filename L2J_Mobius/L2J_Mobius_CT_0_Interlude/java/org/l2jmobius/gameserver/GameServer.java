@@ -50,6 +50,7 @@ import org.l2jmobius.gameserver.config.custom.PremiumSystemConfig;
 import org.l2jmobius.gameserver.config.custom.RLAgentEnvironmentConfig;
 import org.l2jmobius.gameserver.config.custom.SellBuffsConfig;
 import org.l2jmobius.gameserver.config.custom.WeddingConfig;
+import org.l2jmobius.gameserver.config.custom.WorldMapConfig;
 import org.l2jmobius.gameserver.data.AugmentationData;
 import org.l2jmobius.gameserver.data.MerchantPriceConfigTable;
 import org.l2jmobius.gameserver.data.SchemeBufferTable;
@@ -139,6 +140,7 @@ import org.l2jmobius.gameserver.managers.SellBuffsManager;
 import org.l2jmobius.gameserver.managers.ServerRestartManager;
 import org.l2jmobius.gameserver.managers.SiegeManager;
 import org.l2jmobius.gameserver.managers.WalkingManager;
+import org.l2jmobius.gameserver.managers.WorldMapExporter;
 import org.l2jmobius.gameserver.managers.ZoneManager;
 import org.l2jmobius.gameserver.managers.games.LotteryManager;
 import org.l2jmobius.gameserver.managers.games.MonsterRaceManager;
@@ -272,6 +274,11 @@ public class GameServer
 		{
 			LOGGER.info("RLAgentManager: RL agent environment is enabled.");
 			RLAgentManager.getInstance();
+		}
+		
+		if (WorldMapConfig.WORLD_MAP_ENABLED)
+		{
+			WorldMapExporter.getInstance();
 		}
 		
 		printSection("Clans");

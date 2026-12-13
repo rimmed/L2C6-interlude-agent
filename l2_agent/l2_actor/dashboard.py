@@ -18,13 +18,17 @@ Usage (from ``l2_agent/``)::
 
     uv run python -m l2_actor.dashboard                    # http://<this host>:8050
     uv run python -m l2_actor.dashboard --port 8050 --redis redis://localhost:6379/1 --run rl_bc_v4
+    uv run python -m l2_actor.dashboard --host 192.168.1.144 \\
+        --worldmap-url http://192.168.1.200:8060/worldmap/players   # /map with the online characters
 """
 
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import math
+import os
 import re
 import threading
 import time
@@ -34,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import bc_page, buff_sets, skill_panels, training_panels
+from . import bc_page, buff_sets, map_page, skill_panels, training_panels, world_map
 from .report import ACTION_COLUMNS, CLASS_LIST, DATAPACK_SKILLS, class_names
 
 CHECKPOINTS = Path(__file__).resolve().parents[1] / "checkpoints"
@@ -54,6 +58,8 @@ FLEET_STALE_S = 300
 #: K/D of the recent fights: the last this many seconds of the fight records.
 RECENT_S = 900
 LEVEL_STEP = 10
+#: the token of the game server's world map exporter (outside git, chmod 600)
+DEFAULT_TOKEN_FILE = Path("~/.config/l2_worldmap/token").expanduser()
 
 
 def class_tiers(path: Path = CLASS_LIST) -> dict[int, int]:
@@ -388,6 +394,38 @@ def handler_for(dashboard: Dashboard) -> type[BaseHTTPRequestHandler]:
                     self.reply(200, "image/png", icon.read_bytes(), cache=True)
                 else:
                     self.reply(404, "text/plain", b"no icon")
+            elif url.path == "/map":
+                self.reply(200, "text/html; charset=utf-8", map_page.PAGE.encode("utf-8"))
+            elif url.path.startswith("/map/static/"):
+                path = (world_map.STATIC / url.path[len("/map/static/"):]).resolve()
+                kinds = {".js": "text/javascript", ".css": "text/css", ".png": "image/png"}
+                if path.is_relative_to(world_map.STATIC) and path.is_file() and path.suffix in kinds:
+                    self.reply(200, kinds[path.suffix], path.read_bytes(), cache=True)
+                else:
+                    self.reply(404, "text/plain", b"not found")
+            elif url.path.startswith("/map/tiles/"):
+                m = re.fullmatch(r"/map/tiles/(\d+)/(\d+)/(\d+)\.png", url.path)
+                tile = world_map.WorldMap.tile(*(int(v) for v in m.groups())) if m else None
+                if tile is None:
+                    self.reply(404, "text/plain", b"no tile")
+                else:
+                    self.reply(200, "image/png", tile, cache=True)
+            elif url.path == "/api/map/static":
+                try:
+                    self.reply_gz(dashboard.world_map.static_gz())
+                except Exception as exc:  # noqa: BLE001
+                    self.reply(500, "application/json", json.dumps({"error": repr(exc)}).encode("utf-8"))
+            elif url.path == "/api/map/players":
+                self.reply_gz(dashboard.world_map.players_gz())
+            elif url.path == "/api/map/track":
+                wanted = parse_qs(url.query).get("id", [""])[0]
+                if wanted.lstrip("-").isdigit():
+                    body = dashboard.world_map.track(int(wanted))
+                    self.reply(200, "application/json", json.dumps(body).encode("utf-8"))
+                else:
+                    self.reply(400, "application/json", b'{"error": "id"}')
+            elif url.path == "/api/map/events":
+                self.reply(200, "application/json", json.dumps(dashboard.world_map.events()).encode("utf-8"))
             elif url.path == "/api/status":
                 query = parse_qs(url.query)
                 try:
@@ -402,6 +440,19 @@ def handler_for(dashboard: Dashboard) -> type[BaseHTTPRequestHandler]:
             self.send_response(code)
             self.send_header("Content-Type", content_type)
             self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def reply_gz(self, body: bytes) -> None:
+            """Gzipped JSON, unpacked for a client that does not take gzip."""
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            if "gzip" in self.headers.get("Accept-Encoding", ""):
+                self.send_header("Content-Encoding", "gzip")
+            else:
+                body = gzip.decompress(body)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -476,6 +527,7 @@ PAGE = r"""<!doctype html>
   <a href="/buffs" class="muted">agent buffs →</a>
   <a href="/panels" class="muted">training panels →</a>
   <a href="/skills" class="muted">class skill trees →</a>
+  <a href="/map" class="muted">world map →</a>
 </header>
 <main>
   <div class="tiles" id="tiles"></div>
@@ -692,9 +744,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=8050)
     p.add_argument("--redis", default="redis://localhost:6379/1", help="Redis of the run (model version, queue)")
     p.add_argument("--run", default=None, help="Run shown first (default: the most recently updated)")
+    p.add_argument("--worldmap-url", default=os.environ.get("L2_WORLDMAP_URL"),
+                   help="The game server's world map exporter, e.g. http://192.168.1.200:8060/worldmap/players "
+                        "(default: $L2_WORLDMAP_URL; without it /map shows no characters)")
+    p.add_argument("--worldmap-token-file", default=os.environ.get("L2_WORLDMAP_TOKEN_FILE", str(DEFAULT_TOKEN_FILE)),
+                   help="File (chmod 600) with the exporter's token (default: $L2_WORLDMAP_TOKEN_FILE or "
+                        "~/.config/l2_worldmap/token; $L2_WORLDMAP_TOKEN when the file does not exist)")
     args = p.parse_args(argv)
 
+    token_file = Path(args.worldmap_token_file).expanduser() if args.worldmap_token_file else None
+    token = world_map.read_token(str(token_file) if token_file and token_file.exists() else None)
+    if args.worldmap_url and not token:
+        p.error("--worldmap-url needs a token (--worldmap-token-file or $L2_WORLDMAP_TOKEN)")
     dashboard = Dashboard(args.redis, args.run)
+    dashboard.world_map = world_map.WorldMap(args.worldmap_url, token)
     server = ThreadingHTTPServer((args.host, args.port), handler_for(dashboard))
     print(f"Dashboard on http://{args.host}:{args.port} (Ctrl+C to stop)")
     try:
