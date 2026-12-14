@@ -118,6 +118,24 @@ class GameServerPacket(IntEnum):
     CONFIRM_DLG = 0xED
     ETC_STATUS_UPDATE = 0xF3
     GAME_GUARD_QUERY = 0xF9
+    TRADE_START = 0x1E
+    TRADE_OWN_ADD = 0x20
+    TRADE_OTHER_ADD = 0x21
+    TRADE_DONE = 0x22
+    ASK_JOIN_PARTY = 0x39
+    JOIN_PARTY = 0x3A
+    PARTY_SMALL_WINDOW_ALL = 0x4E
+    PARTY_SMALL_WINDOW_ADD = 0x4F
+    PARTY_SMALL_WINDOW_DELETE_ALL = 0x50
+    PARTY_SMALL_WINDOW_DELETE = 0x51
+    PARTY_SMALL_WINDOW_UPDATE = 0x52
+    SEND_TRADE_REQUEST = 0x5E
+    TRADE_PRESS_OWN_OK = 0x75
+    TRADE_PRESS_OTHER_OK = 0x7C
+    PARTY_MEMBER_POSITION = 0xA7
+    MULTI_SELL_LIST = 0xD0
+    RADAR_CONTROL = 0xEB
+    PARTY_SPELLED = 0xEE
     EX_PACKET = 0xFE
 
 
@@ -158,6 +176,22 @@ class GameClientPacket(IntEnum):
     NET_PING = 0xA8
     DLG_ANSWER = 0xC5
     GAME_GUARD_REPLY = 0xCA
+    UN_EQUIP_ITEM = 0x11
+    REQUEST_DROP_ITEM = 0x12
+    TRADE_REQUEST = 0x15
+    ADD_TRADE_ITEM = 0x16
+    TRADE_DONE = 0x17
+    SOCIAL_ACTION = 0x1B
+    REQUEST_JOIN_PARTY = 0x29
+    REQUEST_ANSWER_JOIN_PARTY = 0x2A
+    REQUEST_WITHDRAWAL_PARTY = 0x2B
+    REQUEST_TARGET_CANCEL = 0x37
+    ANSWER_TRADE_REQUEST = 0x44
+    REQUEST_DESTROY_ITEM = 0x59
+    REQUEST_QUEST_ABORT = 0x64
+    REQUEST_CRYSTALLIZE_ITEM = 0x72
+    MULTI_SELL_CHOOSE = 0xA7
+    BYPASS_USER_CMD = 0xAA
     EX_PACKET = 0xD0
 
 
@@ -498,6 +532,92 @@ def build_tutorial_question_mark(number: int) -> bytes:
 def build_tutorial_client_event(event_id: int) -> bytes:
     """RequestTutorialClientEvent (0x7E): a client event the tutorial asked for (TutorialEnableClientEvent)."""
     return pack(bytearray([GameClientPacket.REQUEST_TUTORIAL_CLIENT_EVENT]) + struct.pack("<i", event_id))
+
+
+def build_quest_abort(quest_id: int) -> bytes:
+    """RequestQuestAbort (0x64): give up a started quest."""
+    return pack(bytearray([GameClientPacket.REQUEST_QUEST_ABORT]) + struct.pack("<i", quest_id))
+
+
+def build_user_command(command: int) -> bytes:
+    """BypassUserCmd (0xAA): a chat command of the client by its number, e.g. 52 /unstuck."""
+    return pack(bytearray([GameClientPacket.BYPASS_USER_CMD]) + struct.pack("<i", command))
+
+
+def build_unequip_item(slot: int) -> bytes:
+    """
+    RequestUnEquipItem (0x11): take off what is worn on a paperdoll slot (the server's numbers: 1, 2 ears, 3 neck,
+    4, 5 fingers, 6 head, 7 right hand, 8 left hand, 9 gloves, 10 chest, 11 legs, 12 feet).
+    """
+    return pack(bytearray([GameClientPacket.UN_EQUIP_ITEM]) + struct.pack("<i", slot))
+
+
+def build_destroy_item(object_id: int, count: int) -> bytes:
+    """RequestDestroyItem (0x59): the trash bin of the inventory."""
+    return pack(bytearray([GameClientPacket.REQUEST_DESTROY_ITEM]) + struct.pack("<ii", object_id, count))
+
+
+def build_drop_item(object_id: int, count: int, x: int, y: int, z: int) -> bytes:
+    """RequestDropItem (0x12): drop an item on the ground next to the character."""
+    return pack(bytearray([GameClientPacket.REQUEST_DROP_ITEM]) + struct.pack("<iiiii", object_id, count, x, y, z))
+
+
+def build_crystallize_item(object_id: int, count: int = 1) -> bytes:
+    """RequestCrystallizeItem (0x72): break an item into crystals (needs the Crystallize skill)."""
+    return pack(bytearray([GameClientPacket.REQUEST_CRYSTALLIZE_ITEM]) + struct.pack("<ii", object_id, count))
+
+
+def build_multisell_choose(list_id: int, entry_id: int, amount: int = 1) -> bytes:
+    """MultiSellChoose (0xA7): exchange entry ``entry_id`` of the open MultiSellList."""
+    return pack(bytearray([GameClientPacket.MULTI_SELL_CHOOSE]) + struct.pack("<iii", list_id, entry_id, amount))
+
+
+def build_social_action(action_id: int) -> bytes:
+    """RequestSocialAction (0x1B): a gesture (2 greeting, 3 victory, 4 advance, 5 no, 6 yes, 7 bow, ...)."""
+    return pack(bytearray([GameClientPacket.SOCIAL_ACTION]) + struct.pack("<i", action_id))
+
+
+def build_target_cancel(cast_too: bool = False) -> bytes:
+    """RequestTargetCancel (0x37): Escape; 0 stops a running cast first, 1 drops the target."""
+    return pack(bytearray([GameClientPacket.REQUEST_TARGET_CANCEL]) + struct.pack("<h", 0 if cast_too else 1))
+
+
+def build_request_join_party(name: str, distribution: int = 0) -> bytes:
+    """
+    RequestJoinParty (0x29): invite the player ``name``. ``distribution``: 0 finders keepers, 1 random, 2 random with
+    spoil, 3 by turn, 4 by turn with spoil.
+    """
+    return pack(bytearray([GameClientPacket.REQUEST_JOIN_PARTY]) + _utf16(name) + struct.pack("<i", distribution))
+
+
+def build_answer_join_party(accept: bool) -> bytes:
+    """RequestAnswerJoinParty (0x2A): the answer to AskJoinParty."""
+    return pack(bytearray([GameClientPacket.REQUEST_ANSWER_JOIN_PARTY]) + struct.pack("<i", int(accept)))
+
+
+def build_withdraw_party() -> bytes:
+    """RequestWithdrawalParty (0x2B): leave the party."""
+    return pack(bytearray([GameClientPacket.REQUEST_WITHDRAWAL_PARTY]))
+
+
+def build_trade_request(object_id: int) -> bytes:
+    """TradeRequest (0x15): ask a player standing near for a trade."""
+    return pack(bytearray([GameClientPacket.TRADE_REQUEST]) + struct.pack("<i", object_id))
+
+
+def build_answer_trade_request(accept: bool) -> bytes:
+    """AnswerTradeRequest (0x44): the answer to SendTradeRequest."""
+    return pack(bytearray([GameClientPacket.ANSWER_TRADE_REQUEST]) + struct.pack("<i", int(accept)))
+
+
+def build_add_trade_item(object_id: int, count: int, trade_id: int = 1) -> bytes:
+    """AddTradeItem (0x16): put an item into the open trade window."""
+    return pack(bytearray([GameClientPacket.ADD_TRADE_ITEM]) + struct.pack("<iii", trade_id, object_id, count))
+
+
+def build_trade_done(confirm: bool) -> bytes:
+    """TradeDone (0x17): the OK (or Cancel) button of the trade window."""
+    return pack(bytearray([GameClientPacket.TRADE_DONE]) + struct.pack("<i", int(confirm)))
 
 
 def build_auto_soulshot(item_id: int, enable: bool = True) -> bytes:
@@ -1130,7 +1250,8 @@ def parse_quest_list(body: bytes) -> dict:
             break
         quest_id, cond = struct.unpack_from("<ii", body, pos)
         pos += 8
-        quests[quest_id] = cond
+        # with the top bit set each bit is a step (some were skipped) and the highest one is the current
+        quests[quest_id] = cond if cond >= 0 else (cond & 0x7FFFFFFF).bit_length()
     return {"quests": quests}
 
 
@@ -1171,3 +1292,104 @@ def parse_warehouse_list(body: bytes) -> dict:
         items.append({"object_id": object_id, "item_id": item_id, "count": item_count, "type1": type1, "type2": type2,
                       "body_part": body_part, "enchant": enchant})
     return {"warehouse_type": warehouse_type, "adena": adena, "items": items}
+
+
+def parse_multisell_list(body: bytes) -> dict:
+    """
+    MultiSellList (0xD0): ``list_id``, ``page``, ``finished`` and the ``entries`` ({id, products, ingredients}; a
+    product or ingredient is {item_id, count, enchant}). A long list comes in several packets, 40 entries each.
+    """
+    if len(body) < 21:
+        return {}
+    list_id, page, finished, _, count = struct.unpack_from("<iiiii", body, 1)
+    entries, pos = [], 21
+    for _ in range(count):
+        entry_id, _, _, _, n_products, n_ingredients = struct.unpack_from("<iiiBHH", body, pos)
+        pos += 17
+        products, ingredients = [], []
+        for _ in range(n_products):
+            item_id, _body_part, _type2, amount, enchant, _, _ = struct.unpack_from("<HiHiHii", body, pos)
+            pos += 22
+            products.append({"item_id": item_id, "count": amount, "enchant": enchant})
+        for _ in range(n_ingredients):
+            item_id, _type2, amount, enchant, _, _ = struct.unpack_from("<HHiHii", body, pos)
+            pos += 18
+            ingredients.append({"item_id": item_id, "count": amount, "enchant": enchant})
+        entries.append({"id": entry_id, "products": products, "ingredients": ingredients})
+    return {"list_id": list_id, "page": page, "finished": bool(finished), "entries": entries}
+
+
+def parse_ask_join_party(body: bytes) -> dict:
+    """AskJoinParty (0x39): ``name`` invites the character to a party with the loot rule ``distribution``."""
+    name, pos = _read_utf16le_string(body, 1)
+    return {"name": name, "distribution": struct.unpack_from("<i", body, pos)[0]}
+
+
+_PARTY_STATS = ("cur_cp", "max_cp", "cur_hp", "max_hp", "cur_mp", "max_mp", "level", "class_id")
+
+
+def _parse_party_member(body: bytes, pos: int) -> tuple[dict, int]:
+    object_id = struct.unpack_from("<i", body, pos)[0]
+    name, pos = _read_utf16le_string(body, pos + 4)
+    stats = struct.unpack_from("<8i", body, pos)
+    return {"object_id": object_id, "name": name, **dict(zip(_PARTY_STATS, stats))}, pos + 32
+
+
+def parse_party_all(body: bytes) -> dict:
+    """PartySmallWindowAll (0x4E): ``leader_id``, ``distribution`` and the other ``members`` of the party."""
+    leader_id, distribution, count = struct.unpack_from("<iii", body, 1)
+    members, pos = [], 13
+    for _ in range(count):
+        member, pos = _parse_party_member(body, pos)
+        pos += 8  # 0, race
+        members.append(member)
+    return {"leader_id": leader_id, "distribution": distribution, "members": members}
+
+
+def parse_party_add(body: bytes) -> dict:
+    """PartySmallWindowAdd (0x4F): ``leader_id``, ``distribution`` and the new ``member``."""
+    leader_id, distribution = struct.unpack_from("<ii", body, 1)
+    return {"leader_id": leader_id, "distribution": distribution, "member": _parse_party_member(body, 9)[0]}
+
+
+def parse_party_update(body: bytes) -> dict:
+    """PartySmallWindowUpdate (0x52): the state of one member."""
+    return _parse_party_member(body, 1)[0]
+
+
+def parse_party_positions(body: bytes) -> dict[int, tuple[int, int, int]]:
+    """PartyMemberPosition (0xA7): object id -> (x, y, z) of the members."""
+    count = struct.unpack_from("<i", body, 1)[0]
+    rows = (struct.unpack_from("<iiii", body, 5 + 16 * i) for i in range(count))
+    return {oid: (x, y, z) for oid, x, y, z in rows}
+
+
+def parse_party_spelled(body: bytes) -> dict:
+    """PartySpelled (0xEE): the ``effects`` ({skill_id, level, seconds}) on a member, its servitor or pet."""
+    kind, object_id, count = struct.unpack_from("<iii", body, 1)
+    effects = [struct.unpack_from("<iHi", body, 13 + 10 * i) for i in range(count) if 23 + 10 * i <= len(body)]
+    return {"kind": kind, "object_id": object_id,
+            "effects": [{"skill_id": i, "level": lvl, "seconds": t} for i, lvl, t in effects]}
+
+
+def parse_radar_control(body: bytes) -> dict:
+    """RadarControl (0xEB): an arrow on the map, as quests set it (``show`` 0 adds, 1 removes one, 2 removes all)."""
+    show, kind, x, y, z = struct.unpack_from("<iiiii", body, 1)
+    return {"show": show, "kind": kind, "x": x, "y": y, "z": z}
+
+
+def parse_storage_max(body: bytes) -> dict:
+    """ExStorageMaxCount (0xFE 0x2E): how many slots the inventory, the warehouse and the private shops have."""
+    names = ("inventory", "warehouse", "clan_warehouse", "sell_shop", "buy_shop", "dwarf_recipes", "recipes")
+    return dict(zip(names, struct.unpack_from("<7i", body, 3)))
+
+
+def parse_int(body: bytes) -> int:
+    """The single number of JoinParty (0x3A: 1 accepted), SendTradeRequest (0x5E: who asks), TradeDone (0x22: 1 done)."""
+    return struct.unpack_from("<i", body, 1)[0]
+
+
+def parse_trade_add(body: bytes) -> dict:
+    """TradeOwnAdd (0x20) / TradeOtherAdd (0x21): an item put into the trade window."""
+    object_id, item_id, count = struct.unpack_from("<iii", body, 5)
+    return {"object_id": object_id, "item_id": item_id, "count": count}
