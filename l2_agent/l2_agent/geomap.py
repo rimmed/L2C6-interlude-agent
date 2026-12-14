@@ -3,13 +3,11 @@ Path finding on the geodata (``l2jc6_geodata.parquet``, see ``l2_NN/tools/geodat
 
 The server finds no path for some walks a player can make (into a shop whose counter shuts the merchant in, out of
 a building whose cell holds only the roof, around the village fence), so the agent plans its own and sends the turns
-as ordinary moves. The cells of the box around start and goal become a graph, built with numpy: a node per layer of
-a cell, an edge per step the server allows - out of a cell only in its open directions (NSWE), onto the neighbour's
-layer nearest in height, at most ``MAX_CLIMB`` up and ``MAX_STEP`` down - and scipy's breadth-first search finds the way; straight
-legs between its turns make the route.
+as ordinary moves. The search itself (``pathfinder.py``) is an A* compiled with numba that follows the server's rules for
+a step; straight legs between its turns make the route.
 
-The geodata has the sea bottom as ground, but a character in the water swims and cannot climb a steep bank, so the
-paths never go into the water zones (``l2jc6_zones.parquet``); a character already in the water may only leave it.
+The geodata has the sea bottom as ground, but a character in the water swims: slowly, for as long as its breath lasts.
+So the paths go through the water zones (``l2jc6_zones.parquet``) only where the way around them is much longer.
 Regions are read from the table when a path needs them, one row group each, and kept as ``.npy`` files in a shared
 cache (``L2_GEO_CACHE``, default ``/dev/shm/l2_geocache``) that every agent maps into memory: a region takes about
 300 MB, held once by the system for a whole fleet instead of once per agent.
@@ -19,14 +17,15 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
 import pyarrow.parquet as pq
-from scipy.sparse import csr_matrix
-from scipy.sparse.csgraph import breadth_first_order
+from numba.typed import List
 
+from . import pathfinder
 from .knowledge import DATA_DIR, Point
 
 log = logging.getLogger(__name__)
@@ -34,26 +33,29 @@ log = logging.getLogger(__name__)
 CELL = 16
 REGION_CELLS = 2048
 TILE_ZERO_X, TILE_ZERO_Y = 20, 18
-EAST, WEST, SOUTH, NORTH = 1, 2, 4, 8
 #: the deepest step down (world units) between neighbour cells the agent takes ...
 MAX_STEP = 48
 #: ... and the highest climb: the server stops a move whose ground rises more than this from one cell to the next
 #: (GeoEngine.HEIGHT_INCREASE_LIMIT); routes with steps of 41-48 up stalled in the Elven Village
 MAX_CLIMB = 40
-#: cells of room around start and goal in the searched box; a failed search tries again with this many times more
-MARGIN = 96
-GROW = 3
+#: cells of room around start and goal the search may use; a failed search tries again with the next
+MARGINS = (256, 1024)
+#: sizes (powers of two) of the search's node table, the next when one is full (the last one full: no way)
+NODE_BITS = (18, 21)
+#: the longest straight walk between two turns (cells)
+LONGEST = 150
 #: a goal cell may be wrong (a roof): the reachable cell nearest to it within this many cells will do
-GOAL_CELLS = 8
+GOAL_CELLS = 14
+NO_WAY_S = 600.0
+#: ... from the same square of so many cells
+NO_WAY_CELLS = 64
 #: regions kept mapped
 CACHE = 6
-#: the searched box is at most this many cells a side (a box across a whole region took several GB and a minute);
-#: a longer walk goes in legs (Navigator)
-MAX_SIDE = 800
+#: the farthest goal (cells along an axis) a path is searched to; a longer one needs a gatekeeper
+MAX_SIDE = 6000
 #: the regions as .npy files, mapped by every agent (written once by the first that needs one), in a directory per
 #: state of the geodata table: a repaired table is not read from the old files
 CACHE_DIR = Path(os.environ.get("L2_GEO_CACHE", "/dev/shm/l2_geocache"))
-_MOVES = ((1, 0, EAST, WEST), (-1, 0, WEST, EAST), (0, 1, SOUTH, NORTH), (0, -1, NORTH, SOUTH))
 
 
 class GeoMap:
@@ -71,6 +73,9 @@ class GeoMap:
         self.index = {(r["rx"], r["ry"]): (groups[i], offsets[i]) for i, r in enumerate(names)}
         self._regions: OrderedDict[tuple[int, int], tuple[np.ndarray, np.ndarray, np.ndarray]] = OrderedDict()
         self.water = _water_zones(zones) if zones is not None and Path(zones).exists() else []
+        self._views: OrderedDict[tuple[int, int, int, int], tuple] = OrderedDict()
+        #: goal cells found out of reach, until when to take that for granted
+        self._no_way: dict[tuple, float] = {}
         self._wet: dict[tuple[int, int, int], bool] = {}
         log.info("Geodata: %d region(s), %d water zone(s)", len(self.index), len(self.water))
 
@@ -147,30 +152,6 @@ class GeoMap:
         i = int(np.argmin(np.abs(h - int(z)))) if n > 1 else 0
         return int(h[i]), int(nswe[lx, ly, i])
 
-    def _step(self, cx: int, cy: int, z: int, dx: int, dy: int) -> int | None:
-        """Height after one step from cell ``(cx, cy)`` at ``z`` by ``(dx, dy)``, ``None`` when it is blocked."""
-        here = self.layer(cx, cy, z)
-        if here is None:
-            return None
-        for mx, my, out, into in _MOVES:
-            if (mx, my) == (dx, dy):
-                if not here[1] & out:
-                    return None
-                there = self.layer(cx + dx, cy + dy, here[0])
-                if there is None or not there[1] & into or not -MAX_STEP <= there[0] - here[0] <= MAX_CLIMB:
-                    return None
-                if self.wet(cx + dx, cy + dy, there[0]) and not self.wet(cx, cy, here[0]):
-                    return None  # no way into the water
-                return there[0]
-        # Diagonal: both ways round the corner must be open.
-        a = self._step(cx, cy, z, dx, 0)
-        b = self._step(cx, cy, z, 0, dy)
-        if a is None or b is None:
-            return None
-        c = self._step(cx + dx, cy, a, 0, dy)
-        d = self._step(cx, cy + dy, b, dx, 0)
-        return c if c is not None and d is not None else None
-
     def wet(self, cx: int, cy: int, height: int) -> bool:
         """Whether a character on the layer at ``height`` of cell ``(cx, cy)`` is in a water zone (swims)."""
         key = (cx, cy, height >> 3)
@@ -182,165 +163,78 @@ class GeoMap:
         return wet
 
     # ------------------------------------------------------------------
-    # The grid of a box
-    # ------------------------------------------------------------------
-
-    def grid(self, cx0: int, cy0: int, nx: int, ny: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """(layers (nx, ny), height (nx, ny, k), nswe (nx, ny, k)) of the cells of a box, across regions."""
-        parts = []
-        for rx in range((cx0 >> 11), ((cx0 + nx - 1) >> 11) + 1):
-            for ry in range((cy0 >> 11), ((cy0 + ny - 1) >> 11) + 1):
-                region = self.region(rx + TILE_ZERO_X, ry + TILE_ZERO_Y)
-                if region is not None:
-                    parts.append((rx, ry, region))
-        k = max((p[2][1].shape[2] for p in parts), default=1)
-        layers = np.zeros((nx, ny), np.uint8)
-        height = np.zeros((nx, ny, k), np.int32)
-        nswe = np.zeros((nx, ny, k), np.uint8)
-        for rx, ry, (rl, rh, rn) in parts:
-            ox, oy = rx << 11, ry << 11
-            ax, bx = max(cx0, ox), min(cx0 + nx, ox + REGION_CELLS)
-            ay, by = max(cy0, oy), min(cy0 + ny, oy + REGION_CELLS)
-            if ax >= bx or ay >= by:
-                continue
-            dst = (slice(ax - cx0, bx - cx0), slice(ay - cy0, by - cy0))
-            src = (slice(ax - ox, bx - ox), slice(ay - oy, by - oy))
-            layers[dst] = rl[src]
-            height[dst][..., :rh.shape[2]] = rh[src]
-            nswe[dst][..., :rn.shape[2]] = rn[src]
-        return layers, height, nswe
-
-    def _wet_grid(self, cx0: int, cy0: int, nx: int, ny: int, height: np.ndarray) -> np.ndarray | None:
-        """Per node (nx, ny, k): in a water zone. ``None`` when no water zone touches the box."""
-        x0, y0 = cx0 * CELL, cy0 * CELL
-        x1, y1 = x0 + nx * CELL, y0 + ny * CELL
-        zones = [z for z in self.water if z.box[0] <= x1 and z.box[1] >= x0 and z.box[2] <= y1 and z.box[3] >= y0]
-        if not zones:
-            return None
-        xs = (cx0 + np.arange(nx)) * CELL + CELL // 2
-        ys = (cy0 + np.arange(ny)) * CELL + CELL // 2
-        gx, gy = np.meshgrid(xs, ys, indexing="ij")
-        wet = np.zeros(height.shape, bool)
-        for zone in zones:
-            inside = zone.contains_many(gx, gy)
-            if inside.any():
-                wet |= inside[..., None] & (height >= zone.min_z) & (height <= zone.max_z)
-        return wet
-
-    # ------------------------------------------------------------------
     # Paths
     # ------------------------------------------------------------------
 
-    def find_path(self, start: Point, goal: Point) -> list[Point] | None:
+    def _compiled(self, x0: int, y0: int, x1: int, y1: int):
+        """The regions and water zones that touch the cells of a box, as the compiled search takes them."""
+        gx0, gy0, gx1, gy1 = x0 >> 11, y0 >> 11, x1 >> 11, y1 >> 11
+        key = (gx0, gy0, gx1, gy1)
+        if key in self._views:
+            self._views.move_to_end(key)
+            return self._views[key]
+        grid = np.full((gx1 - gx0 + 1, gy1 - gy0 + 1), -1, np.int64)
+        lists = (List(), List(), List())
+        for gx in range(gx0, gx1 + 1):
+            for gy in range(gy0, gy1 + 1):
+                region = self.region(gx + TILE_ZERO_X, gy + TILE_ZERO_Y)
+                if region is not None:
+                    grid[gx - gx0, gy - gy0] = len(lists[0])
+                    for items, array in zip(lists, region):
+                        items.append(np.asarray(array))
+        bx0, by0, bx1, by1 = (gx0 << 11) * CELL, (gy0 << 11) * CELL, ((gx1 + 1) << 11) * CELL, ((gy1 + 1) << 11) * CELL
+        zones, nodes = [], []
+        for z in self.water:
+            if z.box[0] <= bx1 and z.box[1] >= bx0 and z.box[2] <= by1 and z.box[3] >= by0:
+                kind = {"Cylinder": 1, "NPoly": 2}.get(z.shape, 0)
+                zones.append((kind, *z.box, z.min_z, z.max_z, z.radius, len(nodes), len(nodes) + len(z.nodes)))
+                nodes.extend(z.nodes)
+        water = (np.array(zones, np.int64).reshape(-1, 10), np.array(nodes, np.int64).reshape(-1, 2))
+        view = ((*lists, grid, gx0, gy0), water)
+        self._views[key] = view
+        while len(self._views) > CACHE:
+            self._views.popitem(last=False)
+        return view
+
+    def find_path(self, start: Point, goal: Point, danger: list[tuple] = ()) -> list[Point] | None:
         """
         Turn points from ``start`` to ``goal`` (to the reachable cell nearest to the goal within ``GOAL_CELLS`` when
-        the goal's own cell is out of reach), or ``None`` when there is no way.
+        the goal's own cell is out of reach), or ``None`` when there is no way. ``danger``: (x, y, z, range) of the
+        monsters to keep away from where there is another way.
         """
         if not (self.covers(start.x, start.y) and self.covers(goal.x, goal.y)):
             return None
         s, g = self.cell(start.x, start.y), self.cell(goal.x, goal.y)
-        margin = MARGIN
-        for _ in range(3):
-            if max(abs(s[0] - g[0]), abs(s[1] - g[1])) + 2 * margin + 1 > MAX_SIDE:
-                break
-            cells = self._search(s, start.z, g, goal.z, margin)
-            if cells is not None:
-                return self._turns(cells) if len(cells) > 1 else [Point(*self.centre(*cells[0][0]), cells[0][1])]
-            margin *= GROW
+        tried = (s[0] // NO_WAY_CELLS, s[1] // NO_WAY_CELLS, g)  # from elsewhere there may be a way
+        if max(abs(s[0] - g[0]), abs(s[1] - g[1])) > MAX_SIDE or time.time() < self._no_way.get(tried, 0.0):
+            return None
+        started = time.time()
+        threats = np.array([(*self.cell(x, y), z, r / CELL) for x, y, z, r in danger], np.float64).reshape(-1, 4)
+        for margin in MARGINS:
+            box = (min(s[0], g[0]) - margin, min(s[1], g[1]) - margin,
+                   max(s[0], g[0]) + margin + 1, max(s[1], g[1]) + margin + 1)
+            regs, water = self._compiled(box[0], box[1], box[2] - 1, box[3] - 1)
+            for bits in NODE_BITS:
+                way, status = pathfinder.search(regs, water, threats, *s, int(start.z), *g, int(goal.z), box, GOAL_CELLS,
+                                                MAX_CLIMB, MAX_STEP, bits)
+                if status >= 0:
+                    break
+            if status > 0:
+                picks = pathfinder.turns(regs, water, threats, way, MAX_CLIMB, MAX_STEP, LONGEST) if len(way) > 1 else [0]
+                return [Point(*self.centre(int(way[i, 0]), int(way[i, 1])), int(way[i, 2])) for i in picks]
+        if time.time() - started > 1.0:  # the whole surroundings searched: do not do it again for every try
+            self._no_way[tried] = time.time() + NO_WAY_S
         log.info("Geodata: no way from %s to %s", start, goal)
         return None
 
-    def _search(self, s: tuple[int, int], sz: float, g: tuple[int, int], gz: float, margin: int):
-        cx0, cy0 = min(s[0], g[0]) - margin, min(s[1], g[1]) - margin
-        nx, ny = abs(s[0] - g[0]) + 2 * margin + 1, abs(s[1] - g[1]) + 2 * margin + 1
-        layers, height, nswe = self.grid(cx0, cy0, nx, ny)
-        k = height.shape[2]
-        valid = np.arange(k)[None, None, :] < layers[..., None]
-        index = np.full(valid.shape, -1, np.int64)
-        index[valid] = np.arange(int(valid.sum()))
-        wet = self._wet_grid(cx0, cy0, nx, ny, height)
-        far = np.where(valid, height, 1 << 20)  # an empty layer never is the nearest
-        src_all, dst_all = [], []
-        for dx, dy, out, into in _MOVES:
-            a = (slice(max(-dx, 0), nx - max(dx, 0)), slice(max(-dy, 0), ny - max(dy, 0)))
-            b = (slice(max(dx, 0), nx - max(-dx, 0)), slice(max(dy, 0), ny - max(-dy, 0)))
-            h, open_out = height[a], (nswe[a] & out) > 0
-            # the neighbour's layer nearest in height to each layer here
-            nearest = np.argmin(np.abs(far[b][:, :, None, :] - h[..., None]), axis=3)
-            hn = np.take_along_axis(height[b], nearest, axis=2)
-            nn = np.take_along_axis(nswe[b], nearest, axis=2)
-            ok = valid[a] & open_out & (layers[b][..., None] > 0) & ((nn & into) > 0) & (hn - h <= MAX_CLIMB) & (h - hn <= MAX_STEP)
-            if wet is not None:
-                ok &= ~(np.take_along_axis(wet[b], nearest, axis=2) & ~wet[a])
-            src = index[a][ok]
-            dst = np.take_along_axis(index[b], nearest, axis=2)[ok]
-            src_all.append(src)
-            dst_all.append(dst)
-        src, dst = np.concatenate(src_all), np.concatenate(dst_all)
-        n_nodes = int(valid.sum())
-        graph = csr_matrix((np.ones(len(src), np.int8), (src, dst)), shape=(n_nodes, n_nodes))
-        si, sj = s[0] - cx0, s[1] - cy0
-        if not layers[si, sj]:
-            return None
-        sl = int(np.argmin(np.abs(np.where(valid[si, sj], height[si, sj], 1 << 20) - int(sz))))
-        start_node = int(index[si, sj, sl])
-        order, pred = breadth_first_order(graph, start_node, directed=True, return_predecessors=True)
-        reached = np.zeros(n_nodes, bool)
-        reached[order] = True
-        # the reached node nearest to the goal (and to its height) within GOAL_CELLS
-        gi, gj = g[0] - cx0, g[1] - cy0
-        best, best_key = -1, None
-        for di in range(-GOAL_CELLS, GOAL_CELLS + 1):
-            for dj in range(-GOAL_CELLS, GOAL_CELLS + 1):
-                i, j = gi + di, gj + dj
-                if not (0 <= i < nx and 0 <= j < ny) or di * di + dj * dj > GOAL_CELLS * GOAL_CELLS:
-                    continue
-                for li in range(int(layers[i, j])):
-                    node = int(index[i, j, li])
-                    if reached[node]:
-                        key = (di * di + dj * dj, abs(int(height[i, j, li]) - int(gz)))
-                        if best_key is None or key < best_key:
-                            best, best_key = node, key
-        if best < 0:
-            return None
-        coords = np.argwhere(valid)  # node -> (i, j, l), in index order
-        cells = []
-        node = best
-        while node >= 0:
-            i, j, li = coords[node]
-            cells.append(((cx0 + int(i), cy0 + int(j)), int(height[i, j, li])))
-            node = int(pred[node]) if node != start_node else -1
-        cells.reverse()
-        return cells
-
-    def _turns(self, cells: list[tuple[tuple[int, int], int]]) -> list[Point]:
-        """The path's cells cut down to the points where a straight walk would leave the free cells."""
-        points: list[Point] = []
-        i = 0
-        while i < len(cells) - 1:
-            j = min(len(cells) - 1, i + 160)
-            while j > i + 1 and not self._straight(cells[i], cells[j]):
-                j = max(i + 1, j - 8) if j - i > 16 else j - 1
-            (cx, cy), z = cells[j]
-            x, y = self.centre(cx, cy)
-            points.append(Point(x, y, z))
-            i = j
-        return points
-
-    def _straight(self, a: tuple[tuple[int, int], int], b: tuple[tuple[int, int], int]) -> bool:
-        """Whether a straight walk from cell ``a`` to cell ``b`` stays on open cells."""
-        (x0, y0), z = a
-        (x1, y1), _ = b
-        n = max(abs(x1 - x0), abs(y1 - y0))
-        cx, cy = x0, y0
-        for k in range(1, n + 1):
-            nx = x0 + round((x1 - x0) * k / n)
-            ny = y0 + round((y1 - y0) * k / n)
-            z = self._step(cx, cy, z, nx - cx, ny - cy)
-            if z is None:
-                return False
-            cx, cy = nx, ny
-        return True
+    def straight(self, start: Point, goal: Point, strict: bool = True) -> bool:
+        """Whether the server lets a character walk straight from ``start`` to ``goal`` (``strict``: over open cells)."""
+        a, b = self.cell(start.x, start.y), self.cell(goal.x, goal.y)
+        if max(abs(a[0] - b[0]), abs(a[1] - b[1])) > MAX_SIDE:
+            return False
+        regs, water = self._compiled(min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+        end = pathfinder.line(regs, water, *a, int(start.z), *b, MAX_CLIMB, MAX_STEP, strict)
+        return end != -99999 and abs(end - goal.z) <= MAX_STEP
 
 
 class _Zone:
