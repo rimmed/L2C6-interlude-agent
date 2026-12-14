@@ -23,10 +23,12 @@ import time
 
 from l2_client import packets
 
+from ..combat import Fighter
 from ..dialog import Talker
 from ..geomap import GeoMap
 from ..navigation import Navigator
 from ..session import Session, SessionConfig
+from ..travel import Traveller
 from . import server
 
 GM_ACCESS = 30  # General GM: //gmspeed, no aggro
@@ -90,7 +92,9 @@ def main(argv: list[str] | None = None) -> int:
                     if args.mode == "click":
                         ok = click(s, npc)
                     else:
-                        ok = Talker(s, Navigator(s, geomap=geomap)).talk(npc_id, timeout=120, attempts=2) is not None
+                        nav = Navigator(s, geomap=geomap)
+                        traveller = Traveller(s, nav, Talker(s), Fighter(s, nav))
+                        ok = traveller.visit(npc_id, timeout=120, attempts=2) is not None
                     result, secs, dist = ("dialog" if ok else "no_dialog"), round(time.time() - asked, 1), \
                         round(s.distance(npc.x, npc.y))
                 out.writerow([t["spawn_file"], npc_id, t["x"], t["y"], t["z"], result, secs, dist, s.position])
