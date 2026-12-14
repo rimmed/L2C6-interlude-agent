@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections import defaultdict
 
 import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
 
 from . import l2j
 from .repair import DIRECTIONS
@@ -96,6 +98,59 @@ def traps(nodes, edges, max_size: int = 400) -> list[set]:
                 has_exit[comp_of[u]] = True
                 has_entry[comp_of[v]] = True
     return [c for i, c in enumerate(comps) if has_entry[i] and not has_exit[i] and len(c) <= max_size]
+
+
+def _areas(region: l2j.Region):
+    """
+    The layers of a whole region as arrays ``cx, cy, height``, the steps between them as arrays of indices ``u, v``
+    and for every layer the number of its area: layers one can walk between both ways.
+    """
+    k = region.height.shape[2]
+    valid = np.arange(k)[None, None, :] < region.layers[:, :, None]
+    height = np.where(valid, region.height, 1 << 20).astype(np.int32)
+    number = np.full(valid.shape, -1, np.int64)
+    number[valid] = np.arange(int(valid.sum()))
+    cx, cy, li = np.nonzero(valid)
+    h, ns = height[valid], region.nswe[valid]
+    sources, targets = [], []
+    for bit, dx, dy, _opp in DIRECTIONS:
+        a, b = cx + dx, cy + dy
+        u = np.nonzero((ns & bit > 0) & (a >= 0) & (b >= 0) & (a < l2j.REGION_CELLS) & (b < l2j.REGION_CELLS))[0]
+        hs = height[a[u], b[u]]
+        m = np.abs(hs - h[u, None]).argmin(1)
+        good = hs[np.arange(len(u)), m] - h[u] <= STEP_UP_LIMIT
+        sources.append(u[good])
+        targets.append(number[a[u], b[u], m][good])
+    u, v = np.concatenate(sources), np.concatenate(targets)
+    _n, comp = connected_components(csr_matrix((np.ones(len(u), np.int8), (u, v)), (len(h), len(h))), connection="strong")
+    return cx, cy, h, u, v, comp
+
+
+def added_apart(before: l2j.Region, after: l2j.Region, min_size: int = 400) -> set[tuple[int, int, int]]:
+    """
+    The layers (cx, cy, height) of ``after`` that ``before`` does not have and that one cannot walk to and back from:
+    their area holds fewer than ``min_size`` layers of ``before``. Such floor lies behind the rock a cave is lined with.
+    """
+    cx, cy, h, _u, _v, comp = _areas(after)
+    k = np.arange(before.height.shape[2])[None, :] < before.layers[cx, cy][:, None]
+    old = ((before.height[cx, cy] == h[:, None]) & k).any(1)
+    apart = ~old & (np.bincount(comp, weights=old)[comp] < min_size)
+    return set(zip(cx[apart].tolist(), cy[apart].tolist(), h[apart].tolist()))
+
+
+def region_pockets(region: l2j.Region, max_size: int = 400) -> list[set[tuple[int, int, int]]]:
+    """The pockets (see ``traps``) of a whole region as sets of (cx, cy, height)."""
+    cx, cy, h, u, v, comp = _areas(region)
+    n = int(comp.max(initial=-1)) + 1
+    across = comp[u] != comp[v]
+    entry, leave = np.zeros(n, bool), np.zeros(n, bool)
+    leave[comp[u[across]]] = True
+    entry[comp[v[across]]] = True
+    pocket = entry & ~leave & (np.bincount(comp, minlength=n) <= max_size)
+    out: dict[int, set] = defaultdict(set)
+    for node in np.nonzero(pocket[comp])[0]:
+        out[int(comp[node])].add((int(cx[node]), int(cy[node]), int(h[node])))
+    return list(out.values())
 
 
 def close_pockets(region: l2j.Region, box: tuple[int, int, int, int], band: tuple[int, int], rounds: int = 20) -> dict[str, int]:

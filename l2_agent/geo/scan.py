@@ -20,6 +20,7 @@ import glob
 import os
 import xml.etree.ElementTree as ET
 from collections import defaultdict
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +29,7 @@ from . import l2j
 from .compare import DATA
 
 
+@cache
 def monster_ids() -> set[int]:
     ids = set()
     for f in glob.glob(str(DATA / "stats" / "npcs" / "*.xml")):
@@ -52,6 +54,14 @@ def npc_points():
         for n in root.iter("npc"):
             if n.get("x") is not None and int(n.get("id")) not in mids:
                 yield rel, int(n.get("id")), int(n.get("x")), int(n.get("y")), int(n.get("z"))
+
+
+def monster_points(spawn_file: str):
+    """(npc id, x, y, z) of the fixed spawn points of the monsters of one spawn file."""
+    mids = monster_ids()
+    for n in ET.parse(DATA / "spawns" / spawn_file).getroot().iter("npc"):
+        if n.get("x") is not None and int(n.get("id")) in mids:
+            yield int(n.get("id")), int(n.get("x")), int(n.get("y")), int(n.get("z"))
 
 
 def load_overlay(folders: list[str], key: str) -> l2j.Region | None:

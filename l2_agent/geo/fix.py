@@ -11,6 +11,10 @@ Usage (from ``l2_agent/``)::
     python -m geo.fix Gludio/Wasteland.xml [more spawn files ...]
     python -m geo.fix --npcs TalkingIsland/TalkingIslandNPCs.xml
     python -m geo.fix --interiors Giran/GiranNPCs.xml   # the town's houses, from their doorways
+    python -m geo.fix --monsters DwarvenTerritory/MithrilMines.xml   # fixed monster points of a cave
+
+No step is opened through a wall of the client (``walls``). ``--out`` writes to another folder than
+``geodata_work/fixed``, ``--base`` starts from other folders; check the result with ``geo.audit`` before using it.
 """
 
 from __future__ import annotations
@@ -18,12 +22,15 @@ from __future__ import annotations
 import argparse
 import json
 from collections import defaultdict
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 
-from . import l2j, repair, scene
-from .scan import NPC_DZ, inside, npc_points, territories
+from . import l2j, repair, scene, topology
+from .scan import NPC_DZ, inside, load_overlay, monster_points, npc_points, territories
+from .walls import Walls
 
 ROOT = Path(__file__).resolve().parents[2]
 STAZIS = ROOT / "geodata_work" / "stazis"
@@ -35,14 +42,26 @@ REACH = 2
 NPC_REACH = 48
 #: how far the client floor under an NPC may lie from the NPC's height to seed the flood
 NPC_SEED_DZ = 24
+#: the same for monsters: their z comes from a coarser source, and a cave has sloping floors
+MONSTER_REACH, MONSTER_SEED_DZ, MONSTER_BAND = 96, 64, 600
 
 
-def load_region(reg: str) -> l2j.Region:
-    path = FIXED / f"{reg}.l2j"
-    return l2j.read(path if path.exists() else STAZIS / f"{reg}.l2j")
+@dataclass
+class Folders:
+    """Where the regions come from (later folders replace earlier ones) and where the repaired ones go."""
+
+    base: list[Path]
+    out: Path
+
+    def load(self, reg: str) -> l2j.Region:
+        return load_overlay([*map(str, self.base), str(self.out)], reg)
+
+    def save(self, region: l2j.Region, reg: str) -> None:
+        self.out.mkdir(parents=True, exist_ok=True)
+        l2j.write(region, self.out / f"{reg}.l2j")
 
 
-def fix_spawn_file(spawn_file: str) -> list[dict]:
+def fix_spawn_file(spawn_file: str, folders: Folders) -> list[dict]:
     """Repair the regions of one spawn file; returns a report entry per touched region."""
     terrs = [t for t in territories() if t[0] == spawn_file]
     by_region = defaultdict(list)
@@ -54,7 +73,8 @@ def fix_spawn_file(spawn_file: str) -> list[dict]:
     for reg, ts in sorted(by_region.items()):
         if not (scene.CLIENT / "maps" / f"{reg}.unr").exists() or not (STAZIS / f"{reg}.l2j").exists():
             continue
-        g = load_region(reg)
+        g = folders.load(reg)
+        walls = Walls(reg)
         ox, oy = g.origin
         cells: dict[tuple[int, int], int] = {}
         seeds_total = 0
@@ -98,69 +118,86 @@ def fix_spawn_file(spawn_file: str) -> list[dict]:
                 grown[:, 1:] |= allowed[:, :-1]
                 grown[:, :-1] |= allowed[:, 1:]
                 allowed = grown
-            flooded = repair.flood_floors(surf.walkable_bsp, seeds, (0, 0, nx, ny), (lo - 300, hi + 300), allowed)
+            flooded = repair.flood_floors(surf.walkable_bsp, seeds, (0, 0, nx, ny), (lo - 300, hi + 300), allowed,
+                                           walls, ((x0 - ox) // 16, (y0 - oy) // 16))
             for (i, j), h in flooded.items():
                 cells.setdefault(((x0 - ox) // 16 + i, (y0 - oy) // 16 + j), h)
         if not cells:
             continue
-        stats = repair.add_layers(g, cells)
+        stats = repair.add_layers(g, cells, walls=walls)
         if stats["layers_added"]:
-            FIXED.mkdir(parents=True, exist_ok=True)
-            l2j.write(g, FIXED / f"{reg}.l2j")
+            folders.save(g, reg)
         reports.append({"spawn_file": spawn_file, "region": reg, "seeds": seeds_total, **stats})
         print(json.dumps(reports[-1]), flush=True)
     return reports
 
 
-def fix_npc_points(spawn_file: str) -> list[dict]:
-    """Repair the floors under the NPC points of one spawn file that have no layer near their z."""
+def fix_npc_points(spawn_file: str, folders: Folders, monsters: bool = False) -> list[dict]:
+    """Repair the floors under the NPC (or ``monsters``) points of one spawn file that have no layer near their z."""
+    reach, seed_dz, band = (MONSTER_REACH, MONSTER_SEED_DZ, MONSTER_BAND) if monsters else (NPC_REACH, NPC_SEED_DZ, 120)
+    found = monster_points(spawn_file) if monsters else (p[1:] for p in npc_points() if p[0] == spawn_file)
     by_region = defaultdict(list)
-    for rel, npc_id, x, y, z in npc_points():
-        if rel == spawn_file:
-            by_region["%d_%d" % l2j.region_of(x, y)].append((npc_id, x, y, z))
+    for npc_id, x, y, z in found:
+        by_region["%d_%d" % l2j.region_of(x, y)].append((npc_id, x, y, z))
     reports = []
     for reg, points in sorted(by_region.items()):
         if not (scene.CLIENT / "maps" / f"{reg}.unr").exists() or not (STAZIS / f"{reg}.l2j").exists():
             continue
-        g = load_region(reg)
+        g = folders.load(reg)
+        walls = Walls(reg)
         ox, oy = g.origin
         cells: dict[tuple[int, int], int] = {}
-        fixed_npcs = []
+        fixed_npcs, keep = [], set()
         for npc_id, x, y, z in points:
             cx, cy = g.cell_of(x, y)
             k = int(g.layers[cx, cy])
             if k and np.min(np.abs(g.height[cx, cy, :k] - z)) <= NPC_DZ:
                 continue
-            x0 = max(((x - NPC_REACH * 16) // 16) * 16, ox)
-            y0 = max(((y - NPC_REACH * 16) // 16) * 16, oy)
-            n = 2 * NPC_REACH + 1
-            surf = scene.client_surfaces(reg, x0, y0, n, n)
-            i, j = (x - x0) // 16, (y - y0) // 16
+            if (cx, cy) in cells and abs(cells[(cx, cy)] - z) <= seed_dz:  # an earlier point's floor reaches here
+                keep.add((cx, cy))
+                fixed_npcs.append(npc_id)
+                continue
             # The NPC stands on the geodata layer, 32 above the client's floor: a floor (BSP or a mesh top - town
             # houses are meshes) at its height is a real one, a mesh top is trusted no farther than that.
-            floors = [f for f in surf.walkable(i, j) if abs(repair.geo_height(f) - z) <= NPC_SEED_DZ]
+            point = scene.client_surfaces(reg, ox + cx * 16, oy + cy * 16, 1, 1)
+            floors = [f for f in point.walkable(0, 0) if abs(repair.geo_height(f) - z) <= seed_dz]
             if not floors:
-                print(json.dumps({"region": reg, "npc_id": npc_id, "point": [x, y, z], "skipped": "no client floor"}))
+                print(json.dumps({"region": reg, "npc_id": npc_id, "point": [x, y, z], "skipped": "no client floor"}), flush=True)
                 continue
             seed = repair.geo_height(min(floors, key=lambda f: abs(repair.geo_height(f) - z)))
+            x0 = max(((x - reach * 16) // 16) * 16, ox)
+            y0 = max(((y - reach * 16) // 16) * 16, oy)
+            n = 2 * reach + 1
+            surf = scene.client_surfaces(reg, x0, y0, n, n)
+            i, j = (x - x0) // 16, (y - y0) // 16
             # Through mesh floors too: the doorway, steps and counters of a house are static meshes; the reach box
             # and the z band keep the flood inside the NPC's storey.
-            flooded = repair.flood_floors(surf.walkable, [(i, j, seed)], (0, 0, n, n), (z - 120, z + 120))
+            flooded = repair.flood_floors(surf.walkable, [(i, j, seed)], (0, 0, n, n), (z - band, z + band),
+                                          walls=walls, origin=((x0 - ox) // 16, (y0 - oy) // 16))
             for (a, b), h in flooded.items():
                 cells.setdefault(((x0 - ox) // 16 + a, (y0 - oy) // 16 + b), h)
+            keep.add((cx, cy))
             fixed_npcs.append(npc_id)
         if not cells:
             continue
-        stats = repair.add_layers(g, cells)
+        apart = set()
+        if monsters:
+            # A cave is a box of plain floor lined with rock meshes, and some spawn points lie behind the rock: try the
+            # repair, then do without the floor nobody can walk to.
+            trial = folders.load(reg)
+            repair.add_layers(trial, cells, walls=walls)
+            apart = topology.added_apart(g, trial)
+            cells = {(cx, cy): h for (cx, cy), h in cells.items() if (cx, cy, h) not in apart}
+            keep = set()
+        stats = repair.add_layers(g, cells, walls=walls, keep=frozenset(keep)) | {"apart_skipped": len(apart)}
         if stats["layers_added"]:
-            FIXED.mkdir(parents=True, exist_ok=True)
-            l2j.write(g, FIXED / f"{reg}.l2j")
+            folders.save(g, reg)
         reports.append({"spawn_file": spawn_file, "region": reg, "npcs": fixed_npcs, **stats})
         print(json.dumps(reports[-1]), flush=True)
     return reports
 
 
-def fix_interiors(spawn_file: str, margin: int = 600, band: int = 250) -> list[dict]:
+def fix_interiors(spawn_file: str, folders: Folders, margin: int = 600, band: int = 250) -> list[dict]:
     """
     Give the town's houses their floors: client floor cells whose geodata has layers only higher up, under a
     client roof (a ceiling or a mesh surface between the floor and that layer), and that border on walkable geodata at the floor's height (a doorway) seed a flood over such cells; the flooded
@@ -173,7 +210,8 @@ def fix_interiors(spawn_file: str, margin: int = 600, band: int = 250) -> list[d
     for p in points:
         by_region["%d_%d" % l2j.region_of(p[0], p[1])].append(p)
     reg, points = max(by_region.items(), key=lambda kv: len(kv[1]))
-    g = load_region(reg)
+    g = folders.load(reg)
+    walls = Walls(reg)
     ox, oy = g.origin
     xs, ys, zs = [p[0] for p in points], [p[1] for p in points], [p[2] for p in points]
     x0, y0 = max(((min(xs) - margin) // 16) * 16, ox), max(((min(ys) - margin) // 16) * 16, oy)
@@ -212,17 +250,18 @@ def fix_interiors(spawn_file: str, margin: int = 600, band: int = 250) -> list[d
             a, b = i + dx, j + dy
             if 0 <= a < nx and 0 <= b < ny and not roof_only[a, b]:
                 hs = layers(a, b)
-                if len(hs) and (np.abs(hs - h) <= repair.MAX_STEP).any():
+                if len(hs) and (np.abs(hs - h) <= repair.MAX_STEP).any() and not walls.blocked(
+                        (x0 - ox) // 16 + i, (y0 - oy) // 16 + j, dx, dy, h, int(hs[np.abs(hs - h).argmin()])):
                     seeds.append((i, j, h))
                     break
-    flooded = repair.flood_floors(floors, seeds, (0, 0, nx, ny), (zlo, zhi), roof_only) if seeds else {}
+    flooded = repair.flood_floors(floors, seeds, (0, 0, nx, ny), (zlo, zhi), roof_only,
+                                  walls, ((x0 - ox) // 16, (y0 - oy) // 16)) if seeds else {}
     cells = {((x0 - ox) // 16 + i, (y0 - oy) // 16 + j): h for (i, j), h in flooded.items()}
     if not cells:
         return []
-    stats = repair.add_layers(g, cells)
+    stats = repair.add_layers(g, cells, walls=walls)
     if stats["layers_added"]:
-        FIXED.mkdir(parents=True, exist_ok=True)
-        l2j.write(g, FIXED / f"{reg}.l2j")
+        folders.save(g, reg)
     report = {"spawn_file": spawn_file, "region": reg, "roof_only_cells": int(roof_only.sum()),
               "doorway_seeds": len(seeds), **stats}
     print(json.dumps(report), flush=True)
@@ -234,13 +273,20 @@ def main() -> None:
     ap.add_argument("spawn_files", nargs="+")
     ap.add_argument("--npcs", action="store_true", help="repair under the NPC points instead of the monster territories")
     ap.add_argument("--interiors", action="store_true", help="give the houses of the spawn file's town their floors")
+    ap.add_argument("--monsters", action="store_true", help="repair under the fixed monster points")
+    ap.add_argument("--base", nargs="+", type=Path, default=[STAZIS], help="geodata folders to start from, later ones first")
+    ap.add_argument("--out", type=Path, default=FIXED, help="folder of the repaired regions (one already there is taken further)")
     args = ap.parse_args()
-    name = "fix_interiors.jsonl" if args.interiors else "fix_npcs.jsonl" if args.npcs else "fix_layers.jsonl"
-    log = ROOT / "geodata_work" / "report" / name
+    folders = Folders(args.base, args.out)
+    name = "fix_interiors.jsonl" if args.interiors else "fix_npcs.jsonl" if args.npcs \
+        else "fix_monsters.jsonl" if args.monsters else "fix_layers.jsonl"
+    log = ROOT / "geodata_work" / "report" / name if args.out == FIXED else args.out / name
+    log.parent.mkdir(parents=True, exist_ok=True)
     with open(log, "a") as f:
         for sf in args.spawn_files:
-            fix = fix_interiors if args.interiors else fix_npc_points if args.npcs else fix_spawn_file
-            for entry in fix(sf):
+            fix = fix_interiors if args.interiors else fix_npc_points if args.npcs \
+                else partial(fix_npc_points, monsters=True) if args.monsters else fix_spawn_file
+            for entry in fix(sf, folders):
                 f.write(json.dumps(entry) + "\n")
 
 
