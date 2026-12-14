@@ -1,0 +1,273 @@
+"""
+The first class change: the class's test quest from level 19, then the grand master at level 20.
+
+Each quest is a function from its state (the cond and what is in the bag) to the next thing to do, taken from the
+quest scripts (``Q00401`` - ``Q00405``, ``Q00417``, ``Q00418``). So a character goes on from wherever it is: after a death, a restart, or with
+half of the items hunted.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field, replace
+from typing import Callable
+
+from .dialog import Talker
+from .hunting import Hunter
+from .journal import recorded
+from .quests import QuestRunner
+from .session import Session
+from .travel import Traveller
+
+log = logging.getLogger(__name__)
+
+QUEST_LEVEL, CHANGE_LEVEL = 19, 20
+
+
+@dataclass(frozen=True)
+class Talk:
+    """Talk to an NPC about the quest; ``prefer``: the events to choose where a page offers several."""
+
+    npc_id: int
+    prefer: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Hunt:
+    """
+    Kill ``monsters`` until ``count`` of ``item`` are carried, with ``weapon`` in hand when the quest wants it.
+    ``spoil``: the monsters that count only when the character spoiled them.
+    """
+
+    monsters: tuple[int, ...]
+    item: int
+    count: int
+    weapon: int = 0
+    spoil: tuple[int, ...] = ()
+
+
+Step = Talk | Hunt
+Has = Callable[[int], int]
+
+
+def warrior(cond: int, has: Has) -> Step:
+    auron, simplon = 30010, 30253
+    if cond == 2 and has(1140) < 10:
+        return Hunt((20035, 20042), 1140, 10)
+    if cond == 5 and has(1144) < 20:  # only kills with the mended sword count
+        return Hunt((20038, 20043), 1144, 20, weapon=1142)
+    return Talk(simplon if cond in (1, 2, 3) else auron)
+
+
+def knight(cond: int, has: Has) -> Step:
+    """Three of the six coins are enough; those of Gludio and Gludin are near each other."""
+    # (who gives the task and the coin, the coin, the mark of the task, the monsters, their item, how many)
+    tasks = ((30332, 1162, 1168, (20775,), 1169, 10), (30289, 1163, 1170, (27024,), 1171, 12),
+             (30379, 1164, 1172, (20038, 20043, 20050), 1173, 20))
+    for npc, coin, mark, monsters, item, count in tasks:
+        if has(coin):
+            continue
+        return Hunt(monsters, item, count) if has(mark) and has(item) < count else Talk(npc)
+    return Talk(30417, prefer=("30417-13.htm", "30417-14.htm"))  # finish; the first link goes on for more coins
+
+
+def rogue(cond: int, has: Has) -> Step:
+    bezique, neti, dagger = 30379, 30425, 1182
+    if cond == 2 and has(1183) < 10:
+        return Hunt((20035, 20042, 20045, 20051, 20054, 20060), 1183, 10, weapon=dagger)
+    if cond == 5:
+        missing = next((i for i in (1186, 1187, 1188, 1189) if not has(i)), 0)
+        if missing:
+            return Hunt((27038,), missing, 1, weapon=dagger)
+    return Talk(neti if cond in (1, 2, 3) else bezique)
+
+
+def wizard(cond: int, has: Has) -> Step:
+    parina, snake, lizardman, salamander, sylph, undine = 30391, 30409, 30410, 30411, 30412, 30413
+    if cond == 2:
+        return Hunt((20359,), 1281, 1)
+    if cond == 8:
+        return Hunt((27030,), 1287, 2)
+    if cond == 11:
+        return Hunt((20021,), 1290, 1)
+    return Talk({1: salamander, 3: salamander, 4: sylph, 5: lizardman, 6: sylph, 7: undine, 9: undine, 10: snake,
+                 12: snake}.get(cond, parina))
+
+
+def cleric(cond: int, has: Has) -> Step:
+    zigaunt, simplon, praga, vivyan, lionel, gallint = 30022, 30253, 30333, 30030, 30408, 30017
+    if cond == 1:
+        if not has(1195):
+            return Talk(simplon)
+        if not has(1194):
+            return Talk(vivyan)
+        if has(1199) and not has(1198):
+            return Hunt((20029, 20026), 1198, 1)
+        return Talk(praga)
+    return Talk({3: lionel, 4: gallint, 5: lionel}.get(cond, zigaunt))
+
+
+def scavenger(cond: int, has: Has) -> Step:
+    mion, toma, yasheni = 30519, 30556, 31958
+    if cond in (2, 3):
+        # errands for Mion until Mion trusts the character: a thing to bring to its buyer, the pay back to Mion
+        buyer = next((npc for item, npc in ((1647, 30525), (1648, 30517), (1649, 30538)) if has(item)), None)
+        return Talk(buyer) if buyer else Talk(mion)
+    if cond == 5 and has(1655) < 5:  # a Honey Bear comes after some twenty Hunter Bears
+        return Hunt((20777, 27058), 1655, 5, spoil=(27058,))
+    if cond == 7 and has(1656) < 20:
+        return Hunt((20403, 20508), 1656, 20, spoil=(20403, 20508))
+    if cond in (9, 10, 11):
+        return Talk(30557 if cond == 10 else 30316)
+    if cond == 12:
+        return Talk(yasheni)
+    # of the two buyers Toma names the near one, in Schuttgart, is one teleport away; the other sends to Giran and back
+    return Talk(mion) if cond == 1 else Talk(toma, prefer=("30556-06b.htm",))
+
+
+def artisan(cond: int, has: Has) -> Step:
+    silvera, kluto, pinter = 30527, 30317, 30298
+    if cond == 1:
+        return Hunt((20389,), 1636, 10) if has(1636) < 10 else Hunt((20390,), 1637, 2)
+    if cond == 5:
+        return Hunt((20017,), 1640, 1)
+    if cond in (4, 6):
+        return Talk(pinter)
+    if cond in (3, 7):
+        return Talk(kluto, prefer=("30317-10.htm",))
+    return Talk(silvera, prefer=("30527-08a.htm",))
+
+
+@dataclass(frozen=True)
+class Profession:
+    """A first class: its test quest and who changes the class for the proof of it."""
+
+    class_id: int
+    name: str
+    base: int
+    quest_id: int
+    start_npc: int
+    proof: int
+    script: str
+    masters: tuple[int, ...]
+    plan: Callable[[int, Has], Step] = field(compare=False)
+
+
+_FIGHTER = ("ElfHumanFighterChange1", (30373, 30288, 30066))
+_MYSTIC = ("ElfHumanWizardChange1", (30037, 30289, 30070))
+PROFESSIONS = {p.class_id: p for p in (
+    Profession(1, "Warrior", 0, 401, 30010, 1145, *_FIGHTER, warrior),
+    Profession(4, "Human Knight", 0, 402, 30417, 1161, *_FIGHTER, knight),
+    Profession(7, "Rogue", 0, 403, 30379, 1190, *_FIGHTER, rogue),
+    Profession(11, "Human Wizard", 10, 404, 30391, 1292, *_MYSTIC, wizard),
+    Profession(15, "Cleric", 10, 405, 30022, 1201, *_MYSTIC, cleric),
+    Profession(54, "Scavenger", 53, 417, 30524, 1642, "DwarfWarehouseChange1", (30498, 30503, 30594, 32092), scavenger),
+    Profession(56, "Artisan", 53, 418, 30527, 1635, "DwarfBlacksmithChange1", (30499, 30504, 30595, 32093), artisan),
+)}
+
+
+def choices(class_id: int) -> list[Profession]:
+    """The first classes a starting class may take (those the agent knows the quest of)."""
+    return [p for p in PROFESSIONS.values() if p.base == class_id]
+
+
+class Career:
+    """Takes the character through its test quest and the class change."""
+
+    def __init__(self, session: Session, profession: Profession, quests: QuestRunner, hunter: Hunter,
+                 traveller: Traveller, talker: Talker):
+        self.session = session
+        self.profession = profession
+        self.quests = quests
+        self.hunter = hunter
+        self.traveller = traveller
+        self.talker = talker
+
+    def has_proof(self) -> bool:
+        return self.session.item_count(self.profession.proof) > 0
+
+    def due(self) -> bool:
+        s = self.session
+        if s.char.class_id != self.profession.base:
+            return False
+        if self.has_proof():
+            return s.char.level >= CHANGE_LEVEL
+        # once taken it goes on even when a death cost the level
+        return s.char.level >= QUEST_LEVEL or self.profession.quest_id in s.quests
+
+    def next_step(self) -> Step | None:
+        """What the quest wants now; ``None`` when it is not started."""
+        cond = self.session.quests.get(self.profession.quest_id)
+        return None if cond is None else self.profession.plan(cond, self.session.item_count)
+
+    def fare(self) -> int | None:
+        """What it costs to get to whom the quest sends it next; ``None``: more than there is, it takes some saving."""
+        s, step = self.session, self.next_step() or Talk(self.profession.start_npc)
+        spawn = s.knowledge.nearest_spawn(step.npc_id, *s.position[:2]) if isinstance(step, Talk) else None
+        return 0 if spawn is None else self.traveller.fare(spawn)
+
+    @recorded("class_quest", lambda self: {"quest": self.profession.quest_id, "step": repr(self.next_step()),
+                                           "cond": self.session.quests.get(self.profession.quest_id)})
+    def advance(self) -> bool:
+        """Do the next step of the quest; whether it moved on (the cond, the quest items or the proof)."""
+        s, runner, quest_id = self.session, self.quests, self.profession.quest_id
+        facts = runner.book.facts(quest_id)
+        runner.refresh()
+        step = self.next_step() or Talk(self.profession.start_npc)
+        before = self._mark(facts)
+        log.info("[%s] cond %s: %s", facts.name, s.quests.get(quest_id), step)
+        if isinstance(step, Talk):
+            if not self._go_to(step.npc_id):
+                return False
+            runner.advance(step.npc_id, facts, prefer=step.prefer)
+            s.idle(0.5)
+        else:
+            self._hunt(step, facts)
+            runner.refresh()
+        return self._mark(facts) != before
+
+    def _go_to(self, npc_id: int) -> bool:
+        self.quests.area = None
+        return self.traveller.go_to_npc(npc_id)
+
+    def _mark(self, facts) -> tuple:
+        s = self.session
+        return s.quests.get(facts.id), self.has_proof(), tuple(s.item_count(i) for i in facts.quest_items)
+
+    def weapon(self) -> int:
+        """The weapon the next step wants in hand, 0: any. Whoever calls :meth:`advance` takes it in hand before."""
+        step = self.next_step()
+        return step.weapon if isinstance(step, Hunt) else 0
+
+    def _hunt(self, step: Hunt, facts) -> None:
+        s = self.session
+        area = self.hunter.go_to_monsters(step.monsters)
+        if area is None:
+            return
+        self.traveller.scope, self.quests.area = None, area
+        result = self.quests.hunt_spread(replace(facts, kill_npcs=list(step.monsters)), timeout=1200, spoil=step.spoil,
+                                         until=lambda: s.item_count(step.item) >= step.count, max_deaths=3)
+        log.info("[%s] %d of %d %s: %s", facts.name, s.item_count(step.item), step.count,
+                 s.knowledge.item_name(step.item), result)
+
+    @recorded("class_change", lambda self: {"to": self.profession.name, "level": self.session.char.level})
+    def change(self) -> bool:
+        """Take the proof to the nearest grand master and change the class."""
+        s, p, talker = self.session, self.profession, self.talker
+        master = self.traveller.nearest_anywhere(p.masters)
+        if master is None or not self._go_to(master):
+            return False
+        dialog = self.traveller.visit(master)
+        # the script's page, the page of the class, the change itself
+        for pattern in (rf"Script {p.script}$", rf"^(a )?{p.name}\.?$", rf"Script {p.script} {p.class_id}$"):
+            link = talker.choose(dialog, pattern)
+            if link is None:
+                log.warning("%s has no link %s: %s", s.knowledge.npc_name(master), pattern,
+                            [(lk.text, lk.command) for lk in (dialog.links if dialog else [])])
+                return False
+            dialog = talker.follow(link)
+        changed = s.wait_until(lambda: s.char.class_id == p.class_id, 5.0)
+        if changed:
+            log.info("Class changed to %s at level %d", p.name, s.char.level)
+            s.encoder.bind_character(s.char)
+        return changed

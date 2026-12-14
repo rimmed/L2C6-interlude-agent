@@ -1,7 +1,7 @@
 """
-Walking to a point. The server finds the path around walls (``PathFinding = 2``) for each move; the agent sends
-the target in legs of at most ``leg`` units (the server refuses far moves), checks that it gets closer and, when it
-does not, tries a detour to the side before giving up.
+Walking to a point. The agent plans the whole way on the geodata (``geomap.py``) and walks its turns; without
+geodata the server's own path finding bends each move. Moves go in legs of at most ``leg`` units (the server refuses
+far ones); when the character does not get closer it tries a detour, then plans again.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from l2_client import packets
 
 from .geomap import GeoMap
+from .journal import FAILED, INTERRUPTED, OK
 from .knowledge import Point
 from .session import Session
 
@@ -26,10 +27,19 @@ TRAIL_STEP = 250.0
 TRAIL_LENGTH = 40
 #: walks shorter than this go straight; longer ones follow a geodata route (a short one too: into a shop)
 ROUTE_MIN = 150.0
-#: a turn point of a geodata route counts as reached this close
-ROUTE_ARRIVE = 60.0
-#: a longer walk goes in legs of this length, each planned on its own (the path search keeps to a small box)
-LEG = 6000.0
+#: a turn of a route counts as reached this close when the way on is clear from there, or the character stands there ...
+TURN_ARRIVE = 20.0
+TURN_EXACT = 4.0
+#: ... or within this range, once the straight way to the next turn is clear
+PASS_RANGE = 250.0
+#: after a respawn farther than this from the target the walk ends
+FAR_OFF = 6000.0
+#: without a way on the geodata only a target this near is still walked at straight
+BLIND_WALK = 2500.0
+#: walks shorter than this take no notice of aggressive monsters
+DANGER_MIN = 1200.0
+#: plans of one walk without progress before it fails
+REPLANS = 3
 
 
 @dataclass
@@ -47,6 +57,20 @@ class NavConfig:
     detour_offset: float = 600.0
 
 
+def describe_walk(walker, target: Point, *_args, **_kw) -> dict:
+    return {"to": [target.x, target.y, target.z], "start": list(walker.session.position)}
+
+
+def judge_walk(walker, arrived: bool, details: dict) -> tuple[str, str]:
+    s, (x, y, _) = walker.session, details["to"]
+    details["left"] = round(s.distance(x, y))
+    if arrived:
+        return OK, ""
+    if s.world.dead or walker.interrupted:
+        return INTERRUPTED, "dead" if s.world.dead else "interrupted"
+    return FAILED, "not there"
+
+
 class Navigator:
     """Walks the character to points, with detours when it is stuck."""
 
@@ -55,82 +79,113 @@ class Navigator:
         self.session = session
         #: the agent's own path finding; without it the server's (which misses some ways) is all there is
         self.geomap = geomap
+        if geomap is not None:
+            session.ground = geomap.height_near
         self.cfg = cfg or NavConfig()
         self.rng = rng or random.Random()
         #: places where the agent got stuck (for the exploration report)
         self.stuck_spots: list[tuple[int, int, int]] = []
         #: spots the character walked through, newest last: known ways back out of a dead end
         self.trail: list[Point] = []
-        #: asked every tick of a walk: deals with what stops a player on the way (a monster attacking, death) and
-        #: returns ``True`` when it did something, then the walk plans again from where the character is
-        self.guard: Callable[[], bool] | None = None
         self._teleports = session.world.teleports if session.world is not None else 0
         self._leg_at = 0.0
+        #: the last walk was stopped on purpose (by its ``interrupt`` or a respawn far away), not by the ground
+        self.interrupted = False
 
     def move_to(self, target: Point, arrive: float = 120.0, timeout: float = 600.0,
                 interrupt=None) -> bool:
         """
         Walk until within ``arrive`` of ``target``, along the geodata path when there is one. ``interrupt()`` is asked
         every tick; when it returns ``True`` the walk stops (e.g. a monster attacks) and ``False`` is returned, as on
-        timeout or when stuck.
+        death, timeout or when stuck. What to do about it is the caller's matter (:meth:`travel.Traveller.walk`).
         """
         s = self.session
+        self.interrupted = False
         deadline = time.time() + timeout
-        if self.geomap is not None and s.distance(target.x, target.y) > LEG * 1.5:
-            if not self._legs(target, deadline, interrupt):
+        replans = 0
+        teleports = s.world.teleports
+        while replans < REPLANS:
+            if s.world.teleports != teleports and s.distance(target.x, target.y) > FAR_OFF:
+                # died and respawned in a town: whoever sent the character may know a better way back than on foot
+                self.interrupted = True
                 return False
-        for _ in range(3):  # a stall on the route replans from where the character is
-            if s.distance(target.x, target.y) <= arrive:
+            before = s.distance(target.x, target.y)
+            if before <= arrive:
                 return True
-            route = self._route(target) if s.distance(target.x, target.y) > ROUTE_MIN else None
+            route = self._route(target) if before > ROUTE_MIN else None
+            if not route and self.geomap is not None and before > BLIND_WALK:
+                return False  # no way there
             if not route:
                 return self._walk(target, arrive, deadline - time.time(), interrupt, self.cfg.detours)
-            ok = True
-            for point in route[:-1]:
-                if not self._walk(point, ROUTE_ARRIVE, min(deadline - time.time(), 60.0), interrupt, 2):
-                    ok = False
-                    break
-            if ok:
-                return self._walk(target, arrive, deadline - time.time(), interrupt, self.cfg.detours)
-            if interrupt is not None and interrupt() or s.world.dead or time.time() >= deadline:
+            # a stall first means another plan; detours off the route are the last try
+            if self._follow(route, target, arrive, deadline, interrupt, 0 if replans < REPLANS - 1 else 2):
+                return True
+            if self.interrupted or s.world.dead or time.time() >= deadline:
                 return False
-        if s.distance(target.x, target.y) > arrive and not s.world.dead and time.time() < deadline:
-            route = self._route(target)  # the last try after a fight or a respawn
-            if route and all(self._walk(p, ROUTE_ARRIVE, min(deadline - time.time(), 60.0), interrupt, 2)
-                             for p in route[:-1]):
-                return self._walk(target, arrive, deadline - time.time(), interrupt, self.cfg.detours)
+            # a stall on the way: plan again from where the character is; real progress earns new tries
+            replans = 0 if s.distance(target.x, target.y) < before - 500 else replans + 1
         return False
 
-    def _legs(self, target: Point, deadline: float, interrupt) -> bool:
-        """Walk towards a far ``target`` leg by leg until it is within one leg (or stop as ``move_to`` would)."""
+    def _follow(self, route: list[Point], target: Point, arrive: float, deadline: float, interrupt,
+                detours: int) -> bool:
+        """
+        Walk the turns of ``route``, then up to ``target``. Like a player who clicks ahead, the character heads for
+        the next turn as soon as the way to it is clear, instead of touching every turn.
+        """
         s = self.session
-        while s.distance(target.x, target.y) > LEG * 1.5:
-            if time.time() >= deadline or s.world.dead or (interrupt is not None and interrupt()):
-                return False
-            x, y, z = s.position
-            share = LEG / s.distance(target.x, target.y)
-            wx, wy = int(x + (target.x - x) * share), int(y + (target.y - y) * share)
-            wz = self.geomap.height_near(wx, wy, z)
-            leg = Point(wx, wy, wz if wz is not None else int(z))
-            log.info("Leg towards %s: %s (%.0f left)", target, leg, s.distance(target.x, target.y))
-            before = s.distance(target.x, target.y)
-            if not self.move_to(leg, arrive=400.0, timeout=min(deadline - time.time(), 300.0), interrupt=interrupt) \
-                    and s.distance(target.x, target.y) > before - LEG / 2:
-                return False
-        return True
+
+        def near() -> bool:
+            return s.distance(target.x, target.y) <= arrive
+
+        turn: Point | None = None  # the last one
+        for point, after in zip(route, [*route[1:], None]):
+            def passed(after=after) -> bool:
+                return near() or (after is not None and all(self.geomap.straight(p, after) for p in self._whereabouts()))
+
+            def walk_on(point: Point, passed=None) -> bool:
+                # right onto the turn: next to a wall the way on may be open from its cell only
+                if self._walk(point, TURN_EXACT, min(deadline - time.time(), 90.0), interrupt, detours, passed):
+                    return True
+                return not self.interrupted and not s.world.dead and s.distance(point.x, point.y) <= TURN_ARRIVE
+
+            if not walk_on(point, passed):
+                # cut the corner too early? Once more over the turn itself
+                if self.interrupted or s.world.dead or turn is None or not (walk_on(turn) and walk_on(point, passed)):
+                    return False
+            turn = point
+            if near():
+                return True
+        # the route ends at the reachable cell nearest to the target: the server may still get closer
+        return self._walk(target, arrive, min(deadline - time.time(), 30.0), interrupt, 1)
+
+    def _whereabouts(self) -> list[Point]:
+        """Where the server may have the character now: its own count runs a little behind or ahead of this one."""
+        s, now = self.session, time.time()
+        here = Point(*s.position)
+        if s.motion is None or s.motion.arrived(now):
+            return [here]
+        return [here, *(Point(*s.motion.position(now + shift)) for shift in (-0.35, 0.2))]
 
     def _route(self, target: Point) -> list[Point] | None:
         if self.geomap is None:
             return None
         x, y, z = self.session.position
         started = time.time()
-        route = self.geomap.find_path(Point(x, y, z), target)
+        here = Point(x, y, z)
+        # a longer walk keeps away from the aggressive monsters that are a match for the character
+        danger = self.session.knowledge.threats(here, target, self.session.char.level - 5) \
+            if here.distance(target.x, target.y) > DANGER_MIN else ()
+        route = self.geomap.find_path(here, target, danger)
         if route:
             log.info("Route to %s: %d turn(s), %.1fs", target, len(route), time.time() - started)
         return route
 
-    def _walk(self, target: Point, arrive: float, timeout: float, interrupt, max_detours: int) -> bool:
-        """A straight walk to ``target`` (the server may still bend it), with detours when it stalls."""
+    def _walk(self, target: Point, arrive: float, timeout: float, interrupt, max_detours: int,
+              passed: Callable[[], bool] | None = None) -> bool:
+        """
+        A straight walk to ``target`` (the server may still bend it), with detours when it stalls. ``passed()`` ends it
+        early, asked when the character is close to the target.
+        """
         s, cfg = self.session, self.cfg
         deadline = time.time() + max(timeout, 1.0)
         detours = 0
@@ -141,14 +196,14 @@ class Navigator:
         while time.time() < deadline:
             s.pump(0.1)
             if interrupt is not None and interrupt():
+                self.interrupted = True
                 return False
-            if self.guard is not None and self.guard():
-                return False
+            self.interrupted = False
             if s.world.dead:
                 return False
             self._note_trail()
             dist = s.distance(target.x, target.y)
-            if dist <= arrive:
+            if dist <= arrive or (passed is not None and dist <= PASS_RANGE and passed()):
                 return True
             if waypoint is not None and s.distance(waypoint.x, waypoint.y) <= arrive:
                 waypoint = None

@@ -1,0 +1,264 @@
+"""
+Hunting: which ground to go to, whom to fight there, what to do when nothing is in sight, the dwarves' Spoil and the
+way back after a death. The fight itself is :class:`combat.Fighter`'s.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import random
+import time
+from typing import Callable
+
+from l2_client import packets
+
+from .combat import Fighter, HuntResult, Tally, judge_hunt
+from .config import CharacterConfig
+from .journal import recorded
+from .knowledge import Area, Point
+from .session import Session
+from .travel import Traveller, hops_effort
+
+log = logging.getLogger(__name__)
+
+#: seconds without a monster to fight in sight before the character looks around, and how far from the spot it goes
+LOOK_AFTER_S, LOOK_RANGE = 5.0, (900.0, 2200.0)
+#: so many places of a quest's monsters are tried one after the other
+SPOTS_TRIED = 4
+#: monsters this near to a hunting ground are hunted from it too
+COMPANY = 2500.0
+#: the way to a hunting ground may cost one part in so many of the purse
+FARE_SHARE = 3
+#: a way this long makes a hunting ground about a third as attractive
+FAR = 8000.0
+#: grounds this near to one without a way to it are left out
+NO_WAY_AROUND = 1500.0
+#: grounds this near to one that killed the character are left to others: the way there is mostly the same
+DEADLY_AROUND = 6000.0
+#: the dwarves' skill, the system messages that it worked (now or before) and the casts at one monster at most
+SPOIL, SPOILED, SPOIL_TRIES = 254, (612, 357), 8
+#: a hunting ground's level is wanted this far around the character's
+GROUND_BELOW, GROUND_ABOVE = 4, 2
+#: classes without an attack spell until this level (the Orc Mystic's first is Life Drain at 7): they fight with
+#: the staff in a robe and died 400 times in an evening against 18 deaths of the Orc Fighters
+WEAK_UNTIL = {49: 7}
+
+
+class Hunter:
+    """Picks the hunting ground and hunts there."""
+
+    def __init__(self, session: Session, traveller: Traveller, fighter: Fighter, cfg: CharacterConfig):
+        self.session = session
+        self.traveller = traveller
+        self.fighter = fighter
+        self.cfg = cfg
+        self.rng = random.Random()
+        #: the hunting ground the character keeps to at the moment: its spawn row
+        self.ground: dict | None = None
+        #: spawns of quest monsters and hunting grounds without a way to them
+        self._unreachable: set[Point] = set()
+        #: hunting grounds where or on the way to which the character died
+        self._deadly: set[Point] = set()
+        #: when a monster to fight was last in sight
+        self._seen_at = 0.0
+        #: monsters to spoil in this hunt; the target being spoiled: (object id, casts, when the last was, it worked)
+        self._to_spoil: set[int] = set()
+        self._spoiling: tuple[int, int, float, bool] = (0, 0, 0.0, False)
+
+    # ------------------------------------------------------------------
+    # The ground
+    # ------------------------------------------------------------------
+
+    def hunt_ground(self, wanted: float, keep: bool, until: Callable[[], bool], timeout: float) -> HuntResult | None:
+        """
+        Hunt for a while on the ground the character keeps to, or on a new one with monsters of about ``wanted``
+        level; ``None`` when there is none or no way to it. ``keep=False``: the old one is boring by now.
+        """
+        s = self.session
+        ground = self._choose_ground(wanted, keep)
+        if ground is None:
+            log.warning("No hunting ground for level %d", s.char.level)
+            return None
+        home = Point(int(ground["cx"]), int(ground["cy"]), int(ground["cz"]) if ground["cz"] == ground["cz"] else s.position[2])
+        deaths = self.fighter.deaths
+        if not self.traveller.reach(home, arrive=600) and s.distance(home.x, home.y) > 1500:
+            self.ground = None
+            # the fare for another try would be lost as well
+            (self._deadly if self.fighter.deaths > deaths else self._unreachable).add(home)
+            return None
+        if s.players_near(home.x, home.y, self.cfg.crowd_radius) > max(1.0, self.cfg.crowd_share * float(ground["count"])):
+            log.info("Others already hunt %s: another ground", ground["name"])
+            self.ground = None
+        result = self.hunt(home, until=until, timeout=timeout, max_deaths=2)
+        log.info("Hunt: %s", result)
+        if result.deaths or not result.kills:
+            self.ground = None  # too hard or empty
+        if result.deaths:
+            self._deadly.add(home)
+        return result
+
+    def _choose_ground(self, wanted: float, keep: bool) -> dict | None:
+        s = self.session
+        level = s.char.level
+        weak = level < WEAK_UNTIL.get(s.char.class_id, 0)
+        here = self.traveller.here
+        if keep and self.ground is not None and level - GROUND_BELOW <= self.ground["level"] <= level + GROUND_ABOVE \
+                and here.contains(self.ground["cx"], self.ground["cy"]):  # not the one on the island it has left
+            return self.ground
+        grounds = s.knowledge.hunting_grounds(here, level, below=GROUND_BELOW,
+                                              above=0 if weak else GROUND_ABOVE, passive_only=weak)
+        if grounds.empty:
+            return None
+        rows = grounds.to_dict("records")
+        worth = [math.exp(-((g["level"] - wanted) ** 2) / 4.0) * max(float(g["count"]), 1.0) for g in rows]
+        weights = []
+        for g in rows:
+            # a place is worth all the fitting monsters around it, not only those of the one spawn
+            company = sum(w for w, q in zip(worth, rows) if math.hypot(q["cx"] - g["cx"], q["cy"] - g["cy"]) < COMPANY)
+            if any(p.distance(g["cx"], g["cy"]) < NO_WAY_AROUND for p in self._unreachable) \
+                    or any(p.distance(g["cx"], g["cy"]) < DEADLY_AROUND for p in self._deadly):
+                company = 0.0
+            weights.append(company / (1.0 + self._way(g) / FAR) ** 1.5 + 1e-9)
+        self.ground = self.rng.choices(rows, weights=weights)[0]
+        log.info("New hunting ground: %s (level %d, %d of them)", self.ground["name"], self.ground["level"],
+                 self.ground["count"])
+        return self.ground
+
+    def _way(self, ground: dict) -> float:
+        """The effort to get to ``ground``, in units walked: over the gatekeepers for a part of the purse, or on foot."""
+        x, y, z = self.session.position
+        goal = Point(int(ground["cx"]), int(ground["cy"]), int(ground["cz"]) if ground["cz"] == ground["cz"] else z)
+        hops = self.traveller.plan(goal, adena=self.session.adena // FARE_SHARE)
+        if hops is None:
+            return float("inf")
+        return hops_effort(hops) + (hops[-1].arrival if hops else Point(x, y, z)).distance(goal.x, goal.y)
+
+    def go_to_monsters(self, monsters) -> Area | None:
+        """Travel to a place where ``monsters`` live; the area around it to hunt them in, ``None``: not reached."""
+        for _ in range(SPOTS_TRIED):
+            spot = self._monster_spot(monsters)
+            if spot is None:
+                return None
+            if self.traveller.reach(spot, arrive=900):
+                return Area("quest hunt", spot.x - 7000, spot.x + 7000, spot.y - 7000, spot.y + 7000)
+            if self.traveller.interrupted or self.session.world.dead:
+                return None
+            self._unreachable.add(spot)  # the middle of a territory may lie in a rock: another one then
+        return None
+
+    def _monster_spot(self, monsters) -> Point | None:
+        """A spawn of ``monsters`` to go to: one of the near ones, else the one with company that is cheap to reach."""
+        s, k = self.session, self.session.knowledge
+        x, y, _ = s.position
+        spots = [p for m in monsters for p in k.spawn_points(m) if p not in self._unreachable]
+        spots = [p for p in spots if not k.dangerous(p.x, p.y, s.char.level)] or spots
+        if not spots:
+            return None
+        here = [p for p in spots if p.distance(x, y) < 6000]
+        if here:
+            return self.rng.choice(here)
+
+        def effort(p: Point) -> float:
+            hops = self.traveller.plan(p)
+            if hops is None:
+                return float("inf")
+            last = hops[-1].arrival if hops else Point(x, y, 0)
+            company = sum(1 for q in spots if q.distance(p.x, p.y) < 3000)
+            return (hops_effort(hops) + last.distance(p.x, p.y)) / math.sqrt(company)
+
+        spot = min(self.rng.sample(spots, min(12, len(spots))), key=effort)
+        return spot if effort(spot) < float("inf") else None
+
+    # ------------------------------------------------------------------
+    # The hunt
+    # ------------------------------------------------------------------
+
+    @recorded("hunt", lambda self, home, *a, monsters=None, **k: {"home": [home.x, home.y, home.z],
+                                                                "monsters": sorted(monsters or [])}, judge_hunt)
+    def hunt(self, home: Point, until: Callable[[], bool], timeout: float = 1800.0, max_deaths: int = 3,
+             monsters: set[int] | None = None, spoil: set[int] | None = None) -> HuntResult:
+        """
+        Fight around ``home`` until ``until()`` holds. ``monsters``: template ids the character may fight, see
+        :meth:`combat.Fighter.ready`. ``spoil``: those of them a dwarf must spoil before the kill (a quest counts no
+        other).
+        """
+        s, fighter = self.session, self.fighter
+        world = s.world
+        world.home = (home.x, home.y, home.z)
+        tally = Tally(fighter)
+        deadline = time.time() + timeout
+        was_dead = False
+        self._to_spoil = spoil or set()
+        while True:
+            if was_dead and not world.dead:
+                # respawned in town: back to the hunting ground (the walk fights back on the way)
+                s.idle(2.0)
+                log.info("Back to the hunting ground at %s", home)
+                fighter.recover()
+                self.traveller.reach(home, arrive=400)
+                world.home = (home.x, home.y, home.z)
+            was_dead = world.dead
+            if until():
+                return tally.result("done")
+            if time.time() > deadline:
+                return tally.result("timeout")
+            if fighter.deaths - tally.deaths >= max_deaths:
+                return tally.result("deaths")
+            s.pump(0.05)
+            now = time.time()
+            if fighter.ready(now, monsters) and not self._spoil(now):
+                fighter.decide(now)
+            if timeout > 60:
+                self._look_around(home, monsters, until, deadline)
+
+    def _look_around(self, home: Point, monsters: set[int] | None, until: Callable[[], bool], deadline: float) -> None:
+        """Nothing to fight in sight: walk about the hunting ground until there is (the spawns lie far apart there)."""
+        s, world = self.session, self.session.world
+        geomap = self.traveller.nav.geomap
+
+        def in_sight() -> bool:
+            return any(monsters is None or e.get("npc_id") in monsters for e in world.char.radar.entries.values())
+
+        now = time.time()
+        # other players' drops and its own far ones stay where they are: they must not hold the character
+        if in_sight() or self.fighter.attackers(now) or world.dead or world.sitting or self.fighter.loot_near():
+            self._seen_at = now
+            return
+        if geomap is None or now - self._seen_at < LOOK_AFTER_S:
+            return
+        for _ in range(5):
+            angle, far = self.rng.uniform(0, 2 * math.pi), self.rng.uniform(*LOOK_RANGE)
+            x, y = int(home.x + far * math.cos(angle)), int(home.y + far * math.sin(angle))
+            z = geomap.height_near(x, y, home.z)
+            if z is None or abs(z - home.z) > 600:
+                continue
+            if geomap.find_path(Point(*s.position), Point(x, y, z)):
+                self.traveller.walk(Point(x, y, z), arrive=150, timeout=min(60.0, max(deadline - now, 1.0)),
+                                    interrupt=lambda: in_sight() or until())
+                break
+        else:  # in a hole, or off the ground: back to its middle (out of the hole, if that is what it is)
+            self.traveller.walk(home, arrive=100, timeout=min(60.0, max(deadline - now, 1.0)))
+        self._seen_at = time.time() - LOOK_AFTER_S + 2.0
+
+    def _spoil(self, now: float) -> bool:
+        """Cast Spoil at a target whose kill counts only when spoiled; ``True`` while the fight waits for it."""
+        s, world = self.session, self.session.world
+        target = world.char.radar.entries.get(world.target_id) if world.target_id and world.target_alive() else None
+        if target is None or target.get("npc_id") not in self._to_spoil or not any(k["id"] == SPOIL for k in s.char.skills):
+            return False
+        target_id, tries, at, done = self._spoiling
+        if target_id != world.target_id:
+            target_id, tries, at, done = world.target_id, 0, 0.0, False
+        if not done and tries and any(t >= at and m in SPOILED for t, m in s.system_messages):
+            done = True
+            log.debug("Spoiled %s after %d", target.get("name"), tries)
+        self._spoiling = (target_id, tries, at, done)
+        if done or tries >= SPOIL_TRIES:
+            return False
+        far = world.distance_to(target["x"], target["y"])
+        if now - at > 3.0 + min(far, 1500.0) / 120.0 * (tries == 0):
+            s.send(packets.build_use_skill(SPOIL))  # the server walks up to the target first
+            self._spoiling = (target_id, tries + 1, now, False)
+            self.fighter.did.append((round(now % 1000, 1), "spoil", tries + 1))
+        return True

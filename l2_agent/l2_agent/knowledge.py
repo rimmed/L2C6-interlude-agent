@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 #: The Parquet files lie in the repository root, next to the ``l2_agent`` project.
@@ -43,6 +44,10 @@ class Area:
 
     def contains(self, x: float, y: float) -> bool:
         return self.x_min <= x <= self.x_max and self.y_min <= y <= self.y_max
+
+    def away(self, x: float, y: float) -> float:
+        """The distance from a spot outside to the rectangle's edge."""
+        return math.hypot(max(self.x_min - x, 0.0, x - self.x_max), max(self.y_min - y, 0.0, y - self.y_max))
 
 
 #: an aggressive monster this many levels above the character within DANGER_RADIUS makes a spot dangerous
@@ -143,6 +148,21 @@ class Knowledge:
         rows = self.spawns[self.spawns["npc_id"] == npc_id]
         points = [Point(int(r.cx), int(r.cy), int(r.cz)) for r in rows.itertuples()]
         return [p for p in points if area is None or area.contains(p.x, p.y)]
+
+    @cached_property
+    def _threats(self) -> np.ndarray:
+        """The spawns of aggressive monsters: x, y, z, range they attack in, level."""
+        npcs = self.npcs[self.npcs["is_aggressive"] & self.npcs["type"].isin(("Monster", "RaidBoss"))]
+        rows = self.spawns[self.spawns["npc_id"].isin(npcs.index)]
+        kind = npcs.loc[rows["npc_id"]]
+        return np.column_stack([rows["cx"], rows["cy"], rows["cz"], kind["aggro_range"], kind["level"]]).astype(float)
+
+    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0) -> list[tuple]:
+        """(x, y, z, range) of the aggressive monsters of ``level`` or higher round the way from ``a`` to ``b``."""
+        t = self._threats
+        near = t[(t[:, 0] >= min(a.x, b.x) - margin) & (t[:, 0] <= max(a.x, b.x) + margin)
+                 & (t[:, 1] >= min(a.y, b.y) - margin) & (t[:, 1] <= max(a.y, b.y) + margin) & (t[:, 4] >= level)]
+        return [tuple(row[:4]) for row in near]
 
     def nearest_spawn(self, npc_id: int, x: float, y: float, area: Area | None = None) -> Point | None:
         points = self.spawn_points(npc_id, area)

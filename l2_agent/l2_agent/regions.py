@@ -62,6 +62,11 @@ REGIONS: dict[int, StartRegion] = {
 RECOMMENDATIONS = frozenset(i for r in REGIONS.values() for i in r.recommendation.values())
 
 
+def is_mage(class_id: int) -> bool:
+    """Whether the class fights with spells: the starting mystics and what they become."""
+    return 10 <= class_id <= 17 or 25 <= class_id <= 30 or 38 <= class_id <= 43 or 49 <= class_id <= 52
+
+
 def region_of(class_id: int) -> StartRegion:
     """The starting region of a character's race (by its class's base race)."""
     return REGIONS[race_of(class_id)]

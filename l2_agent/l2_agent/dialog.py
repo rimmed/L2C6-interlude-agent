@@ -1,30 +1,27 @@
 """
-Talking to NPCs: walk up to one (its spawn from the knowledge, then the NPC itself once it is in sight), open its
-dialog and follow links. A dialog is the server's HTML; its links are bypasses or links to other HTML files.
+Talking to an NPC that stands next to the character: open its dialog and follow links. A dialog is the server's
+HTML; its links are bypasses or links to other HTML files. Walking up to the NPC is :class:`travel.Traveller`'s.
 """
 
 from __future__ import annotations
 
 import logging
-import math
+import random
 import re
 import time
 from typing import Callable
 
 from l2_client import packets
 
-from .knowledge import Area, Point
-from .navigation import Navigator
+from .journal import recorded
 from .session import Dialog, Link, Npc, Session
 
 log = logging.getLogger(__name__)
 
-#: the server answers an Action on an NPC farther than this with a walk to it first
-TALK_DISTANCE = 120
 #: the server drops a bypass that comes within FloodProtectorServerBypassInterval (300 ms) of the last one
 BYPASS_INTERVAL_S = 0.5
-#: the agent clicks an NPC from at most this far: the server's Npc.INTERACTION_DISTANCE (250), a little less
-CLICK_DISTANCE = 200
+#: a page is the last one when none followed for this long
+PAGE_SETTLE_S = 0.4
 
 
 def html_text(html: str) -> str:
@@ -35,89 +32,35 @@ def html_text(html: str) -> str:
 
 
 class Talker:
-    """Walks to NPCs, opens their dialogs and follows links."""
+    """Opens the dialogs of NPCs within reach and follows links."""
 
-    def __init__(self, session: Session, navigator: Navigator, area: Area | None = None):
+    def __init__(self, session: Session):
         self.session = session
-        self.nav = navigator
-        self.area = area
         #: every dialog seen: (npc id, html) - the exploration report reads it
         self.seen: list[tuple[int, str]] = []
         self._bypass_at = 0.0
+        self.rng = random.Random()
 
-    # ------------------------------------------------------------------
-    # Reaching an NPC
-    # ------------------------------------------------------------------
-
-    def approach(self, npc_id: int, timeout: float = 600.0) -> Npc | None:
-        """Walk to the nearest spawn of ``npc_id`` and return the NPC once it is in reach."""
+    def open(self, npc: Npc) -> Dialog | None:
+        """Click ``npc``, which stands within reach, and return its first dialog; ``None`` when it does not answer."""
         s = self.session
-        npc = s.find_npc(npc_id)
-        if npc is None:
-            spawn = s.knowledge.nearest_spawn(npc_id, *s.position[:2], area=self.area)
-            if spawn is None:
-                log.warning("No spawn of %s known", s.knowledge.npc_name(npc_id))
-                return None
-            log.info("Going to %s at %s", s.knowledge.npc_name(npc_id), spawn)
-            self.nav.move_to(spawn, arrive=400, timeout=timeout, interrupt=lambda: s.find_npc(npc_id) is not None
-                             and s.distance(s.find_npc(npc_id).x, s.find_npc(npc_id).y) < 900)
-            npc = s.find_npc(npc_id)
-            if npc is None and s.wait_until(lambda: s.find_npc(npc_id) is not None, 3.0):
-                npc = s.find_npc(npc_id)
-        if npc is None:
-            log.warning("%s is not where the knowledge puts it", s.knowledge.npc_name(npc_id))
-        return npc
+        asked = time.time()
+        x, y, z = s.position
+        s.send(packets.build_action(npc.object_id, x, y, z))  # selects the NPC (talks to it when it already is)
 
-    def _walk_around(self, npc: Npc) -> bool:
-        """
-        Walk next to ``npc`` through points around it: the server finds no path to a spot its geodata gets wrong
-        (e.g. only the roof of the building the NPC stands in), but to the floor beside it.
-        """
-        s = self.session
-        x, y, _ = s.position
-        start = math.atan2(y - npc.y, x - npc.x)  # the side facing the agent first
-        for radius in (80, 160):
-            for k in range(8):
-                angle = start + (k + 1) // 2 * (1 if k % 2 else -1) * math.pi / 4
-                spot = Point(int(npc.x + radius * math.cos(angle)), int(npc.y + radius * math.sin(angle)), npc.z)
-                self.nav.move_to(spot, arrive=40, timeout=25)
-                if s.distance(npc.x, npc.y) <= TALK_DISTANCE:
-                    return True
-        log.warning("Found no way to %s at %s", s.knowledge.npc_name(npc.npc_id), (npc.x, npc.y, npc.z))
-        return False
+        def opened() -> bool:
+            return s.dialog is not None and s.dialog.received >= asked
 
-    # ------------------------------------------------------------------
-    # Dialogs
-    # ------------------------------------------------------------------
-
-    def talk(self, npc_id: int, timeout: float = 600.0, attempts: int = 3) -> Dialog | None:
-        """Open the first dialog of ``npc_id`` (``attempts`` clicks, each with a walk around it when out of reach)."""
-        s = self.session
-        npc = self.approach(npc_id, timeout)
-        if npc is None:
+        if not s.wait_until(opened, 0.8):
+            s.send(packets.build_action(npc.object_id, x, y, z))  # ... and talks to it
+        # A second click on an open dialog would send the page again, and it would pass for the next answer.
+        if not s.wait_until(opened, 4.0 + s.distance(npc.x, npc.y) / 80.0):
             return None
-        for _ in range(attempts):
-            # Within INTERACTION_DISTANCE the server opens the dialog at once; from farther it walks the character to
-            # the NPC on its own path, and finds none to a merchant shut in behind his counter. So the agent walks
-            # its own route next to the NPC first and only then clicks.
-            if s.distance(npc.x, npc.y) > CLICK_DISTANCE:
-                self.nav.move_to(Point(npc.x, npc.y, npc.z), arrive=CLICK_DISTANCE - 50, timeout=120)
-            asked = time.time()
-            x, y, z = s.position
-            s.send(packets.build_action(npc.object_id, x, y, z))  # selects the NPC (talks to it when it already is)
-            opened = lambda: s.dialog is not None and s.dialog.received >= asked  # noqa: E731
-            if not s.wait_until(opened, 0.8):
-                s.send(packets.build_action(npc.object_id, x, y, z))  # ... and talks to it
-            # A second click on an open dialog would send the page again, and it would pass for the next answer.
-            walk = s.distance(npc.x, npc.y) / 80.0
-            if s.wait_until(lambda: s.dialog is not None and s.dialog.received >= asked, 4.0 + walk):
-                self._note(npc.npc_id)
-                return s.dialog
-            if s.distance(npc.x, npc.y) > TALK_DISTANCE:
-                self._walk_around(npc)
-        log.warning("%s does not answer", s.knowledge.npc_name(npc_id))
-        return None
+        self._read()
+        self._note(npc.npc_id)
+        return s.dialog
 
+    @recorded("link", lambda self, link, *a, **k: {"npc": self._dialog_npc_id(), "text": link.text, "command": link.command})
     def follow(self, link: Link, timeout: float = 4.0, expect: Callable[[], bool] | None = None) -> Dialog | None:
         """Click ``link``; return the next dialog (``expect`` instead decides what answer to wait for)."""
         s = self.session
@@ -133,8 +76,29 @@ class Talker:
         if not s.wait_until(done, timeout):
             return None
         if s.dialog is not None and s.dialog.received >= asked:
+            self._read()
             self._note(npc_id)
         return s.dialog
+
+    @recorded("quest_abort", lambda self, quest_id: {"quest": quest_id})
+    def abort_quest(self, quest_id: int) -> bool:
+        """Give up a started quest (the button of the quest journal)."""
+        s = self.session
+        s.send(packets.build_quest_abort(quest_id))
+        return s.wait_until(lambda: quest_id not in s.quests, 4.0)
+
+    def _read(self) -> None:
+        """
+        Wait until no newer page comes and as long as a player needs to skim it. An answer may be two or three pages
+        sent at once; the server takes a link of the last one only and drops the others without a word.
+        """
+        s = self.session
+        page = None
+        while page is not s.dialog:
+            page = s.dialog
+            s.idle(PAGE_SETTLE_S)
+        skim = min(0.3 + len(html_text(page.html)) / 350, 2.5) * self.rng.uniform(0.5, 1.5)
+        s.idle(max(skim - PAGE_SETTLE_S, 0.0))
 
     def choose(self, dialog: Dialog | None, *patterns: str) -> Link | None:
         """The first link whose text or command matches one of ``patterns`` (regular expressions, case ignored)."""

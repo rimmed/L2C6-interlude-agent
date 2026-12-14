@@ -7,44 +7,45 @@ list confirms it (the price there includes the tax).
 from __future__ import annotations
 
 import logging
+import math
 import re
+import statistics
 import time
 
 from l2_client import packets
 
 from .dialog import Talker
+from .journal import REFUSED, judge_result, recorded
 from .session import Dialog, Session
+from .travel import Traveller
 
 log = logging.getLogger(__name__)
 
 ADENA = 57
-
-
-#: the server drops a buy or sale within FloodProtectorTransactionInterval (1 s) of the last one
-TRANSACTION_INTERVAL_S = 1.2
+#: the prices of a town over the reference ones until its lists were seen: a castle takes up to 15-25 %
+TAX = 1.2
 
 
 class Trader:
     """Buys from and sells to NPC merchants."""
 
-    def __init__(self, session: Session, talker: Talker):
+    def __init__(self, session: Session, traveller: Traveller, talker: Talker):
         self.session = session
+        self.traveller = traveller
         self.talker = talker
-        self._transaction_at = 0.0
         #: NPCs of the Warehouse type without a private warehouse (a freightman)
         self.no_warehouse: set[int] = set()
+        #: merchant -> its prices over the reference ones (the castle's tax), as its lists showed
+        self.markup: dict[int, float] = {}
 
-    def _transaction(self, packet: bytes) -> None:
-        wait = self._transaction_at + TRANSACTION_INTERVAL_S - time.time()
-        if wait > 0:
-            self.session.idle(wait)
-        self.session.send(packet)
-        self._transaction_at = time.time()
+    def price(self, npc_id: int, base: float) -> int:
+        """What ``npc_id`` asks for goods of the ``base`` price: with its tax, a likely one until a list was seen."""
+        return math.ceil(base * self.markup.get(npc_id, TAX))
 
     def _open(self, npc_id: int, pattern: str, answer: str) -> dict | None:
         """Talk to the merchant and follow links matching ``pattern`` until the ``answer`` list arrives."""
         s, t = self.session, self.talker
-        dialog: Dialog | None = t.talk(npc_id)
+        dialog: Dialog | None = self.traveller.visit(npc_id)
         asked = time.time()
         for _ in range(3):
             link = t.choose(dialog, pattern)
@@ -66,16 +67,25 @@ class Trader:
         """The live BuyList ``list_id`` of ``npc_id`` (prices with the tax), without buying."""
         return self._open(npc_id, rf"_Buy {list_id}$", "buy_list")
 
+    @recorded("buy", lambda self, npc_id, wanted, *a, **k: {"npc": npc_id, "items": wanted, "adena": self.session.adena},
+              lambda self, result, d: judge_result(self, any(result.values()), d))
     def buy(self, npc_id: int, wanted: dict[int, int], list_id: int | None = None) -> dict[int, int]:
         """
-        Buy ``wanted`` (item id -> count) from ``npc_id`` (its list ``list_id``, else the first) as far as the adena
-        reach, in the order of ``wanted``. Returns what was bought.
+        Buy ``wanted`` (item id -> count) from ``npc_id`` (its list ``list_id``, else the one with the most of it) as far
+        as the adena reach, in the order of ``wanted``. Returns what was bought.
         """
         s = self.session
+        if list_id is None:  # some have dyes on the first list and the potions on the second
+            lists = s.knowledge.buylists_of(npc_id)
+            held = lists[lists["item_id"].isin(list(wanted))].groupby("list_id").size()
+            list_id = int(held.idxmax()) if len(held) > 0 else None
         shop = self._open(npc_id, rf"_Buy {list_id}$" if list_id else r"_Buy\b", "buy_list")
         if shop is None:
             return {}
         prices = {i["item_id"]: i["price"] for i in shop["items"]}
+        ratios = [p / s.knowledge.item_price(i) for i, p in prices.items() if s.knowledge.item_price(i) >= 100]
+        if ratios:
+            self.markup[npc_id] = statistics.median(ratios)
         adena, order = s.adena, []
         for item_id, count in wanted.items():
             price = prices.get(item_id)
@@ -87,10 +97,11 @@ class Trader:
                 order.append((item_id, count))
                 adena -= count * price
         if not order:
+            s.journal.hint(REFUSED, "too little adena or not on the list")
             return {}
         before = {i: s.item_count(i) for i, _ in order}
         asked = time.time()
-        self._transaction(packets.build_request_buy_item(shop["list_id"], order))
+        s.transact(packets.build_request_buy_item(shop["list_id"], order))
         s.wait_until(lambda: any(s.item_count(i) > before[i] for i, _ in order), 4.0)
         bought = {i: s.item_count(i) - before[i] for i, _ in order}
         log.info("Bought from %s: %s", s.knowledge.npc_name(npc_id),
@@ -100,6 +111,7 @@ class Trader:
                         [m for t, m in s.system_messages if t >= asked])
         return bought
 
+    @recorded("sell", lambda self, npc_id, *a, **k: {"npc": npc_id})
     def sell(self, npc_id: int, keep: set[int]) -> int:
         """Sell everything the merchant buys except ``keep`` (item ids) and equipped items; return the adena earned."""
         s = self.session
@@ -111,9 +123,10 @@ class Trader:
                  if i["item_id"] not in keep and i["item_id"] != ADENA and i["object_id"] not in equipped
                  and i["price"] > 0]
         if not order:
+            s.journal.hint(REFUSED, "nothing to sell")
             return 0
         before = s.adena
-        self._transaction(packets.build_request_sell_item(order))
+        s.transact(packets.build_request_sell_item(order))
         s.wait_until(lambda: s.adena > before, 4.0)
         log.info("Sold to %s: %s for %d adena", s.knowledge.npc_name(npc_id),
                  [s.knowledge.item_name(i) for _, i, _ in order], s.adena - before)
@@ -123,11 +136,12 @@ class Trader:
     def _warehouse(self, npc_id: int, kind: str) -> dict | None:
         """Open the private warehouse of ``npc_id`` for ``kind`` (``deposit`` or ``withdraw``)."""
         s, t = self.session, self.talker
-        dialog = t.talk(npc_id)
+        dialog = self.traveller.visit(npc_id)
         link = t.choose(dialog, r"_DepositP$" if kind == "deposit" else r"_WithdrawP$")
         if link is None:
             log.warning("%s offers no private warehouse", s.knowledge.npc_name(npc_id))
             self.no_warehouse.add(npc_id)
+            s.journal.hint(REFUSED, "no private warehouse here")
             return None
         asked = time.time()
         t.follow(link, expect=lambda: (s.warehouse or {}).get("received", 0) >= asked
@@ -135,6 +149,7 @@ class Trader:
         wh = s.warehouse
         return wh if wh and wh["received"] >= asked and wh["kind"] == kind else None
 
+    @recorded("deposit", lambda self, npc_id, item_ids: {"npc": npc_id, "items": sorted(item_ids)})
     def deposit(self, npc_id: int, item_ids: set[int]) -> list[int]:
         """Put the carried items of ``item_ids`` (all of each stack) into the private warehouse; the ids stored."""
         s = self.session
@@ -143,15 +158,40 @@ class Trader:
             return []
         order = [(i["object_id"], i["count"]) for i in wh["items"] if i["item_id"] in item_ids]
         if not order:
+            s.journal.hint(REFUSED, "none of the items there")
             return []
         ids = [i["item_id"] for i in wh["items"] if i["item_id"] in item_ids]
         before = {i: s.item_count(i) for i in ids}
-        self._transaction(packets.build_warehouse_deposit(order))
+        s.transact(packets.build_warehouse_deposit(order))
         s.wait_until(lambda: any(s.item_count(i) < before[i] for i in ids), 4.0)
         stored = [i for i in ids if s.item_count(i) < before[i]]
         log.info("Deposited at %s: %s", s.knowledge.npc_name(npc_id), [s.knowledge.item_name(i) for i in stored])
         return stored
 
+    @recorded("exchange", lambda self, npc_id, item_id, *a, **k: {"npc": npc_id, "item": item_id})
+    def exchange(self, npc_id: int, item_id: int, link: str = r"multisell") -> bool:
+        """
+        Get ``item_id`` from the multisell of ``npc_id`` (e.g. a weapon for newbie or shadow coupons): the first
+        entry that gives it and whose ingredients the character carries. ``link``: pattern of the dialog's link.
+        """
+        s = self.session
+        shop = self._open(npc_id, link, "multisell")
+        if shop is None:
+            return False
+        s.wait_until(lambda: s.multisell["finished"], 2.0)  # a long list comes in several packets
+        offers = [e for e in s.multisell["entries"] if any(p["item_id"] == item_id for p in e["products"])]
+        entry = next((e for e in offers if all(s.item_count(i["item_id"]) >= i["count"] for i in e["ingredients"])), None)
+        if entry is None:
+            s.journal.hint(REFUSED, "cannot pay for it" if offers else "not on the list")
+            return False
+        before = s.item_count(item_id)
+        s.transact(packets.build_multisell_choose(shop["list_id"], entry["id"]))
+        got = s.wait_until(lambda: s.item_count(item_id) > before, 4.0)
+        log.info("Exchange at %s for %s: %s", s.knowledge.npc_name(npc_id), s.knowledge.item_name(item_id),
+                 "done" if got else "nothing")
+        return got
+
+    @recorded("withdraw", lambda self, npc_id, item_ids: {"npc": npc_id, "items": sorted(item_ids)})
     def withdraw(self, npc_id: int, item_ids: set[int]) -> list[int]:
         """Take the stored items of ``item_ids`` (whole stacks) out of the private warehouse; the ids taken."""
         s = self.session
@@ -160,10 +200,11 @@ class Trader:
             return []
         order = [(i["object_id"], i["count"]) for i in wh["items"] if i["item_id"] in item_ids]
         if not order:
+            s.journal.hint(REFUSED, "none of the items there")
             return []
         ids = [i["item_id"] for i in wh["items"] if i["item_id"] in item_ids]
         before = {i: s.item_count(i) for i in ids}
-        self._transaction(packets.build_warehouse_withdraw(order))
+        s.transact(packets.build_warehouse_withdraw(order))
         s.wait_until(lambda: any(s.item_count(i) > before[i] for i in ids), 4.0)
         taken = [i for i in ids if s.item_count(i) > before[i]]
         log.info("Withdrew at %s: %s", s.knowledge.npc_name(npc_id), [s.knowledge.item_name(i) for i in taken])

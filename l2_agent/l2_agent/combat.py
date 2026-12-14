@@ -1,14 +1,18 @@
 """
 Fighting with the trained combat model: the same decision loop as the RL actor (``l2_actor.actor``), without the
 training records. The model picks the target among the monsters in sight, the skill or the attack, loot and
-potions; the executor sits down to regenerate between fights. On death the agent asks for the town respawn.
+potions; the executor sits down to regenerate between fights. On death the agent asks for the town respawn. Where to
+fight and against whom is :class:`hunting.Hunter`'s.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import time
-from dataclasses import dataclass
+from collections import deque
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from typing import Callable
 
 import numpy as np
@@ -16,7 +20,9 @@ import numpy as np
 from l2_actor.executor import find_healing_potion
 from l2_client import packets
 
+from .journal import FAILED, INTERRUPTED, OK, recorded
 from .knowledge import Point
+from .navigation import Navigator
 from .session import Session
 
 log = logging.getLogger(__name__)
@@ -39,6 +45,30 @@ class CombatConfig:
     others_mob_s: float = 15.0
 
 
+#: a target farther than this must have a clear straight way to it, else the agent walks around first ...
+CLOSE = 120.0
+#: ... checked this often, for targets at most this far by foot
+APPROACH_S, APPROACH_MAX = 1.5, 4000.0
+
+#: seconds without a hit on the target after which the character just strikes it
+HANDS_ON_S = 5.0
+
+#: in a fight the model may step aside this often at most
+MOVE_EVERY_S = 4.0
+#: a mystic casts first at an aggressive monster this close
+STRIKE_RANGE = 800.0
+#: a monster more than this many levels above the character is no match: on the way it runs past, it does not fight
+TOO_STRONG = 6
+#: the dwarves' Spoil, the system messages that a monster is spoiled, the casts at one monster at most
+SPOIL, SPOILED, SPOILS = 254, (612, 357), 2
+#: before that it rests this long at most; it walks on when there is no target for this long, and looks for the next
+#: monster to cast at only after a pause when the last one came to nothing
+STRIKE_REST_S, STRIKE_IDLE_S, STRIKE_AGAIN_S = 240.0, 6.0, 10.0
+#: share of HP below which the character rests before it goes on through a dangerous place
+CAREFUL_HP = 0.7
+#: no healing potion above this share of HP: the model drank three of four in full health
+POTION_HP = 0.7
+
 #: farther items the agent walks to before it asks the server to pick them up
 PICKUP_WALK = 150.0
 
@@ -57,71 +87,97 @@ class HuntResult:
     refused: int = 0
 
 
-class Fighter:
-    """The combat model's decision loop around a hunting spot."""
+def judge_hunt(_hunter, result: HuntResult, details: dict) -> tuple[str, str]:
+    details.update(kills=result.kills, deaths=result.deaths, picked=result.picked, left=result.left, end=result.reason)
+    if result.reason == "deaths":
+        return INTERRUPTED, "died too often"
+    if result.reason == "timeout" and not result.kills:
+        return FAILED, "no kill"
+    return OK, result.reason
 
-    def __init__(self, session: Session, cfg: CombatConfig | None = None, seed: int | None = None):
+
+class Tally:
+    """The kills, deaths and loot from here on."""
+
+    def __init__(self, fighter: "Fighter"):
+        self.fighter = fighter
+        self.kills, self.picked, self.deaths, self.left, self.refused = self._now()
+
+    def _now(self) -> tuple[int, int, int, int, int]:
+        f, events = self.fighter, self.fighter.session.world.events
+        return events.kills, events.items_picked, f.deaths, f.loot_left, f.loot_refused
+
+    def result(self, reason: str) -> HuntResult:
+        kills, picked, deaths, left, refused = self._now()
+        return HuntResult(kills - self.kills, deaths - self.deaths, reason, picked - self.picked, left - self.left,
+                          refused - self.refused)
+
+
+class Fighter:
+    """The combat model's decision loop: a fight, the loot and the rest after it, defence and the respawn."""
+
+    def __init__(self, session: Session, nav: Navigator, cfg: CombatConfig | None = None, seed: int | None = None):
         self.session = session
         self.cfg = cfg or CombatConfig()
         self.rng = np.random.default_rng(seed)
+        self.nav = nav
         self._last_decision = 0.0
         self._restart_sent = 0.0
         self._death_at = 0.0
         self._pickup: tuple[int, float] = (0, 0.0)
         self._pickup_distance = 0.0
         self._pickup_tries = 0
+        self._approach: tuple[int, float] = (0, 0.0)
+        #: the target and the least distance to it so far
+        self._nearest: tuple[int, float] = (0, 0.0)
+        self._hands_at = 0.0
+        #: the last monster the model spoiled: (object id, casts, when the last was)
+        self._spoiled: tuple[int, int, float] = (0, 0, 0.0)
+        self._moved_at = 0.0
+        self._looked_at = 0.0
+        #: what :meth:`threat_ahead` found: (npc id, name)
+        self._threat: tuple[int, str] | None = None
+        #: the last things done in the fight (for the report on a target that could not be hit)
+        self.did: deque[tuple] = deque(maxlen=40)
         self.loot_left = 0
         self.loot_refused = 0
-        self.kills = 0
         self.deaths = 0
-        #: walks back to the hunting ground after a respawn (set by the agent; ``None``: stays where it is)
-        self.nav = None
 
-    def hunt(self, home: Point, until: Callable[[], bool], timeout: float = 1800.0, max_deaths: int = 3,
-             monsters: set[int] | None = None) -> HuntResult:
-        """
-        Fight around ``home`` until ``until()`` holds. ``monsters``: template ids the agent may fight; others in
-        sight are ignored for a while (the model then picks among the allowed ones).
-        """
-        s = self.session
-        world = s.world
-        world.home = (home.x, home.y, home.z)
-        result = HuntResult()
-        kills0, deaths0, picked0, left0 = world.events.kills, self.deaths, world.events.items_picked, self.loot_left
-        refused0 = self.loot_refused
+    @recorded("hunt", lambda self, *a, monsters=None, **k: {"home": list(self.session.position),
+                                                          "monsters": sorted(monsters or [])}, judge_hunt)
+    def fight(self, until: Callable[[], bool], timeout: float, monsters: set[int] | None = None) -> HuntResult:
+        """Fight where the character stands until ``until()`` holds, it dies or ``timeout``; ``monsters`` as in :meth:`ready`."""
+        s, world = self.session, self.session.world
+        world.home = s.position
+        tally = Tally(self)
         deadline = time.time() + timeout
-        was_dead = False
         while True:
-            if was_dead and not world.dead and self.nav is not None:
-                # respawned in town: back to the hunting ground (the walk fights back on the way)
-                s.idle(2.0)
-                log.info("Back to the hunting ground at %s", home)
-                self.nav.move_to(home, arrive=400, timeout=min(600.0, max(deadline - time.time(), 1.0)))
-                world.home = (home.x, home.y, home.z)
-            was_dead = world.dead
             if until():
-                result.reason = "done"
-                break
+                return tally.result("done")
             if time.time() > deadline:
-                result.reason = "timeout"
-                break
-            if self.deaths - deaths0 >= max_deaths:
-                result.reason = "deaths"
-                break
+                return tally.result("timeout")
+            if self.deaths > tally.deaths:
+                return tally.result("deaths")
             s.pump(0.05)
             self.tick(time.time(), monsters)
-        result.kills = world.events.kills - kills0
-        result.picked, result.left = world.events.items_picked - picked0, self.loot_left - left0
-        result.refused = self.loot_refused - refused0
-        result.deaths = self.deaths - deaths0
-        return result
 
     def tick(self, now: float, monsters: set[int] | None = None) -> None:
+        """One round of the fight."""
+        if self.ready(now, monsters):
+            self.decide(now)
+
+    def ready(self, now: float, monsters: set[int] | None = None) -> bool:
+        """
+        Everything around a decision: death, loot, rest, the way to the target; ``True`` when the model may decide
+        now. ``monsters``: template ids the character may fight; others in sight are ignored for a while (the model
+        then picks among the allowed ones).
+        """
         s, world, executor = self.session, self.session.world, self.session.executor
+        _ = s.position  # brings the model's idea of where the character is up to date
         world.char.radar.prune(*world.xy)
         if world.dead:
             self._on_dead(now)
-            return
+            return False
         self._restart_sent = 0.0
         self._leave_others_mobs(now)
         if monsters is not None:
@@ -134,18 +190,135 @@ class Fighter:
         if self.cfg.buff_potions:
             executor.drink_buff_potions(now)
         executor.self_heal(now)
-        executor.drop_stuck_target(now)
-        if self._pick_up(now):
-            return
-        if executor.rest(now):
-            return
+        self._note_approach(now)
+        engaged = world.target_id
+        if executor.drop_stuck_target(now):
+            s.journal.write({"kind": "stuck_target", "status": "note", "target": engaged, "did": list(self.did),
+                             "mp": getattr(world.char, "cur_mp", None),
+                             "packets": [[round(t - now, 1), w, hex(op), head[:60]] for t, w, op, _, head in list(s.journal.ring)[-25:]]})
+            self.did.clear()
+        if self._pick_up(now) or executor.rest(now):
+            return False
+        if self.needs_rest() and not self.attackers(now) and not world.target_alive():
+            return False  # the sit on its way is not answered yet: no new fight on the last of the HP
         if now - self._last_decision < self.cfg.decision_interval or executor.busy(now):
-            return
+            return False
+        return not self._come_closer(now)
+
+    def decide(self, now: float) -> None:
+        """Ask the model what to do and do it."""
+        s, world, executor = self.session, self.session.world, self.session.executor
         obs = s.encoder.observe(world.char, world.target_id, world.xy, has_loot=any(i.get("mine") for i in world.pending_loot),
                                 has_potion=find_healing_potion(world.char) is not None, now=now)
+        fighting = world.target_alive() or bool(self.attackers(now))
+        if fighting and now - self._moved_at < MOVE_EVERY_S \
+                and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
+            # the model at times steps around its target forever instead of hitting it (a mystic of level 20 did)
+            obs.valid["moved"] = False
+        if self.attackers(now) and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
+            obs.valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
+        if s.char.cur_hp > POTION_HP * max(s.char.max_hp, 1):
+            obs.valid["used_item"] = False
         decision = s.encoder.act(obs, sample=not self.cfg.greedy, rng=self.rng)
-        executor.execute(decision, now)
+        if fighting and decision.action == "moved":
+            self._moved_at = now
+        if decision.action == "used_skill" and decision.skill_id == SPOIL and not self._may_spoil(now):
+            decision = replace(decision, action="attacked", skill_id=None)
+        here = s.position
+        did = executor.execute(decision, now)
+        world.pos = here  # the executor takes a move for done; where it really goes the server tells
+        if not self.did or self.did[-1][1] != did:
+            mob = world.char.radar.entries.get(world.target_id) or {}
+            self.did.append((round(now % 1000, 1), did, int(world.char.cur_hp), int(world.char.cur_mp),
+                              mob.get("name"), round(world.distance_to(mob["x"], mob["y"])) if mob else None,
+                              len(self.attackers(now)), len(world.char.radar.entries)))
         self._last_decision = now
+        self._hands_on(now)
+
+    def _may_spoil(self, now: float) -> bool:
+        """Whether a Spoil at the target makes sense: the model casts it on and on, and every cast costs a blow."""
+        s = self.session
+        target_id, casts, at = self._spoiled
+        if target_id != s.world.target_id:
+            target_id, casts, at = s.world.target_id, 0, now
+        if casts >= SPOILS or casts and any(t >= at and m in SPOILED for t, m in s.system_messages):
+            return False
+        self._spoiled = (target_id, casts + 1, now if casts == 0 else at)
+        return True
+
+    def _come_closer(self, now: float) -> bool:
+        """
+        Walk around to a target behind a cliff, a fence or a wall; the server only goes straight at it and the
+        character would stand there. A target without a way to it is left alone. ``True`` when it walked.
+        """
+        s, world = self.session, self.session.world
+        geomap = self.nav.geomap
+        target = world.char.radar.entries.get(world.target_id) if world.target_id else None
+        if geomap is None or target is None or target.get("attacking_me_until", 0.0) > now:
+            return False
+        spot = Point(int(target["x"]), int(target["y"]), int(target["z"]))
+        far = world.distance_to(spot.x, spot.y)
+        checked, at = self._approach
+        if (far <= CLOSE and abs(world.pos[2] - spot.z) <= CLOSE) or (checked == world.target_id and now - at < APPROACH_S):
+            return False
+        self._approach = (world.target_id, now)
+        here = Point(*s.position)
+        if geomap.straight(here, spot, strict=False):
+            return False
+        route = geomap.find_path(here, spot)
+        length = sum(a.distance(b.x, b.y) for a, b in zip([here, *(route or [])], route or []))
+        if not route or route[-1].distance(spot.x, spot.y) > CLOSE or length > APPROACH_MAX:
+            log.debug("No way to %s at %s", target.get("name"), spot)
+            world.ignore_target(world.target_id, s.executor.cfg.ignore_target_s, now)
+            s.encoder.reset_session()
+            return True
+        target_id = world.target_id
+
+        def clear() -> bool:
+            mob = world.char.radar.entries.get(target_id)
+            return mob is None or bool(self.attackers()) or geomap.straight(
+                Point(*s.position), Point(int(mob["x"]), int(mob["y"]), int(mob["z"])), strict=False)
+
+        self.nav.move_to(spot, arrive=CLOSE, timeout=10.0 + length / 80.0, interrupt=clear)
+        return True
+
+    def _note_approach(self, now: float) -> None:
+        """A far target is not stuck while the character gets closer to it."""
+        world, executor = self.session.world, self.session.executor
+        target = world.char.radar.entries.get(world.target_id) if world.target_id else None
+        if target is None or getattr(executor, "_engaged", 0) != world.target_id:
+            self._nearest = (0, 0.0)
+            return
+        x, y, _ = self.session.position
+        far = math.hypot(x - target["x"], y - target["y"])
+        target_id, least = self._nearest
+        if target_id != world.target_id or far < least - 60:
+            self._nearest = (world.target_id, far)
+            if target_id == world.target_id:
+                executor._engaged_at = now
+
+    def _hands_on(self, now: float) -> None:
+        """A target that took no hit for a while is attacked with the weapon in hand: no MP or no spell for it."""
+        s, world = self.session, self.session.world
+        executor = s.executor
+        if not world.target_alive() or getattr(executor, "_engaged", 0) != world.target_id:
+            return
+        idle = now - max(executor._engaged_at, world.last_hit_at)
+        if idle < HANDS_ON_S or now - self._hands_at < HANDS_ON_S or executor.busy(now):
+            return
+        self._hands_at = now
+        s.send(packets.build_attack_request(world.target_id, *s.position))
+        self.did.append((round(now % 1000, 1), "hands on"))
+
+    def needs_rest(self) -> bool:
+        """The character sits, or would like to after a fight: too little HP or MP for the next one."""
+        s = self.session
+        char, cfg = s.char, s.executor.cfg
+        if s.world.sitting:
+            return True
+        mp_min = cfg.rest_mp_caster if char.class_id in cfg.caster_classes else cfg.rest_mp
+        hp_min = cfg.rest_hp_dagger if char.class_id in cfg.dagger_classes else cfg.rest_hp
+        return (char.max_hp and char.cur_hp / char.max_hp < hp_min) or (char.max_mp and char.cur_mp / char.max_mp < mp_min)
 
     def _leave_others_mobs(self, now: float) -> None:
         """Off the radar with the monsters other players fight; back on it with those left alone long enough."""
@@ -208,17 +381,16 @@ class Fighter:
                 return False
             item = current
         else:
-            # only the drops of the agent's own kills: the others belong to whoever killed the monster
-            near = [i for i in world.pending_loot
-                    if i.get("mine") and world.distance_to(i["x"], i["y"]) <= self.cfg.pickup_range]
+            near = self.loot_near()
             if not near:
                 return False
             item = min(near, key=lambda i: world.distance_to(i["x"], i["y"]))
             self._pickup_tries = 0
         far = world.distance_to(item["x"], item["y"])
-        if far > PICKUP_WALK and self.nav is not None:
+        if far > PICKUP_WALK:
             # the server does not walk the character to a far item: the agent walks there itself
-            self.nav.move_to(Point(item["x"], item["y"], item["z"]), arrive=40, timeout=4.0 + far / speed)
+            self.nav.move_to(Point(item["x"], item["y"], item["z"]), arrive=40, timeout=4.0 + far / speed,
+                             interrupt=lambda: bool(self.attackers()))
             if not any(i["object_id"] == item["object_id"] for i in world.pending_loot):
                 return True  # someone took it meanwhile
             now = time.time()
@@ -230,6 +402,12 @@ class Fighter:
         self._pickup_distance = world.distance_to(item["x"], item["y"])
         return True
 
+    def loot_near(self) -> list[dict]:
+        """The drops to pick up: of the agent's own kills (the others belong to whoever killed the monster), not too far."""
+        world = self.session.world
+        return [i for i in world.pending_loot
+                if i.get("mine") and world.distance_to(i["x"], i["y"]) <= self.cfg.pickup_range]
+
     def _drop_loot(self, object_id: int) -> None:
         world = self.session.world
         world.pending_loot = [i for i in world.pending_loot if i["object_id"] != object_id]
@@ -240,6 +418,11 @@ class Fighter:
         now = time.time() if now is None else now
         return [m for m in self.session.world.char.radar.entries.values() if m.get("attacking_me_until", 0.0) > now]
 
+    def outclassed(self) -> bool:
+        """Something attacks that the character cannot beat: to run on is the better chance."""
+        return any((m.get("level") or 0) - self.session.char.level > TOO_STRONG for m in self.attackers())
+
+    @recorded("revive", lambda self, *a: {})
     def revive(self, timeout: float = 60.0) -> bool:
         """Dead: ask for the town respawn and wait until the character stands there again."""
         s = self.session
@@ -252,13 +435,85 @@ class Fighter:
         return not s.world.dead
 
     def defend(self, timeout: float = 180.0) -> HuntResult:
-        """Fight back the monsters attacking the character (as a player does on the way), then go on."""
+        """Fight back the monsters attacking the character (as a player does on the way), rest if it took much, then go on."""
         s = self.session
-        here = Point(*s.position)
         log.info("Attacked on the way by %s", [m.get("name") for m in self.attackers()])
-        result = self.hunt(here, until=lambda: not self.attackers() and not s.world.target_alive(),
-                           timeout=timeout, max_deaths=1)
-        return result
+        with self._careful():
+            return self.fight(until=lambda: not self.attackers() and not s.world.target_alive() and not self.loot_near()
+                              and not self.needs_rest(),
+                              timeout=timeout)
+
+    def threat_ahead(self) -> bool:
+        """An aggressive monster a mystic should cast at before it comes: in spell range with a clear line to it."""
+        s, now = self.session, time.time()
+        if now - self._looked_at < 0.5 or self.nav.geomap is None:
+            return False
+        self._looked_at = now
+        x, y, z = s.position
+        npcs, threats = s.knowledge.npcs, []
+        for entry in s.world.char.radar.entries.values():
+            npc_id, far = entry.get("npc_id"), math.hypot(entry["x"] - x, entry["y"] - y)
+            if far > STRIKE_RANGE or abs(entry["z"] - z) > 250 or npc_id not in npcs.index:
+                continue
+            if bool(npcs.at[npc_id, "is_aggressive"]) and -5 <= entry["level"] - s.char.level <= TOO_STRONG \
+                    and self.nav.geomap.straight(Point(x, y, z), Point(int(entry["x"]), int(entry["y"]), int(entry["z"])), False):
+                threats.append((far, npc_id, entry.get("name")))
+        self._threat = min(threats, key=lambda t: t[0])[1:] if threats else None
+        return self._threat is not None
+
+    def strike_first(self) -> bool:
+        """
+        A mystic does not wait until the monster of :meth:`threat_ahead` reaches it: it stops in spell range, healthy,
+        and casts first. ``True`` when it fought.
+        """
+        s, now = self.session, time.time()
+        if self._threat is None:
+            return False
+        (npc_id, name), self._threat = self._threat, None
+        x, y, z = s.position
+        log.info("Casting first at %s", name)
+        if s.motion is not None and not s.motion.arrived(now):
+            s.send(packets.build_move_to_location(x, y, z, x, y, z))  # stand still
+        # rest first: a character that sits picks no target, and the wait for a kill would run out
+        self.recover(timeout=STRIKE_REST_S)
+        if s.world.dead:
+            return True
+        kills, engaged_at = s.world.events.kills, time.time()
+
+        def over() -> bool:
+            nonlocal engaged_at
+            if self.attackers() or s.world.target_alive():
+                engaged_at = time.time()
+                return False
+            if s.world.events.kills > kills:
+                return not self.needs_rest() and not self.loot_near()
+            return time.time() - engaged_at > STRIKE_IDLE_S  # it walked off or cannot be reached
+
+        with self._careful():
+            self.fight(until=over, timeout=60.0, monsters={npc_id})
+        if s.world.events.kills == kills:
+            self._looked_at = time.time() + STRIKE_AGAIN_S  # nothing came of it: walk on
+        return True
+
+    @contextmanager
+    def _careful(self):
+        """Rest earlier: the next fight may come before the character wants it."""
+        cfg = self.session.executor.cfg
+        before = cfg.rest_hp, cfg.rest_hp_dagger
+        cfg.rest_hp = cfg.rest_hp_dagger = CAREFUL_HP
+        try:
+            yield
+        finally:
+            cfg.rest_hp, cfg.rest_hp_dagger = before
+
+    def recover(self, timeout: float = 120.0) -> None:
+        """Sit until healthy, e.g. in town after a death."""
+        s = self.session
+        deadline = time.time() + timeout
+        with self._careful():
+            while time.time() < deadline and not s.world.dead and not self.attackers() and self.needs_rest():
+                s.pump(0.1)
+                s.executor.rest(time.time())
 
     def _on_dead(self, now: float) -> None:
         world = self.session.world
@@ -266,6 +521,8 @@ class Fighter:
             self._death_at = world.dead_since
             self.deaths += 1
             log.warning("Died at %s", world.pos)
+            self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did),
+                                        "attackers": [m.get("name") for m in self.attackers(now)]})
         if now - world.dead_since >= self.cfg.respawn_after and now - self._restart_sent > 10.0:
             self.session.send(packets.build_request_restart_point(0))  # to the nearest town
             self._restart_sent = now

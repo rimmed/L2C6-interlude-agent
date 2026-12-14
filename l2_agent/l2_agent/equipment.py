@@ -1,0 +1,355 @@
+"""
+What the character carries: which weapon and armor it wears, what it buys next, the shots and potions for the hunt,
+what goes to the merchant and what to the warehouse.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+
+import pandas as pd
+
+from l2_client import packets
+
+from .config import CharacterConfig
+from .journal import recorded
+from .persona import clamp
+from .regions import RECOMMENDATIONS, is_mage
+from .session import Session
+from .trade import TAX, Trader
+from .travel import SCROLL_OF_ESCAPE, Traveller
+
+log = logging.getLogger(__name__)
+
+BLUE_GEM = 6353
+LESSER_HEALING_POTION = 1060
+SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER = 5789, 5790
+#: shots by the grade of the weapon ("": none); every grocer that has shots sells all grades
+SOULSHOTS = {"": 1835, "D": 1463, "C": 1464, "B": 1465, "A": 1466, "S": 1467}
+SPIRITSHOTS = {"": 2509, "D": 2510, "C": 2511, "B": 2512, "A": 2513, "S": 2514}
+#: scrolls that take one level of the death penalty away: up to which level of the character, the scroll
+RECOVERY = ((19, 8594), (39, 8595), (51, 8596), (60, 8597), (75, 8598), (85, 8599))
+#: seconds between two of them (their reuse is 10), and how long the effect may take
+RECOVERY_WAIT_S = 12.0
+
+#: items the character never sells
+KEEP = {57, BLUE_GEM, *RECOMMENDATIONS, LESSER_HEALING_POTION, SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER,
+        *SOULSHOTS.values(), *SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE, *(scroll for _, scroll in RECOVERY)}
+#: from this level on a few Scrolls of Escape are carried
+ESCAPE_LEVEL = 10
+#: from this level on a fight without potions is a gamble
+POTIONS_LEVEL = 12
+BAG_SLOTS = 80
+#: the need for a shop (0-1) above which a hunt is broken off for it
+MUST_SHOP = 0.6
+#: a better weapon up to this many times the purse is worth saving for; meanwhile a piece of armor may cost this share
+SAVE_FOR, SAVING_SHARE = 3.0, 0.1
+#: one-handed weapon types a fighter of the starting classes uses (no bow without arrows, no two-handed)
+FIGHTER_WEAPONS = {"SWORD", "BLUNT"}
+_SLOTS = {"rhand": "weapon", "lrhand": "weapon", "rear;lear": "ear", "rfinger;lfinger": "finger", "onepiece": "chest"}
+#: slots with a place for two pieces
+PAIRS = ("ear", "finger")
+
+
+class Equipment:
+    """Wears, buys and sells the character's things."""
+
+    def __init__(self, session: Session, traveller: Traveller, trader: Trader, cfg: CharacterConfig):
+        self.session = session
+        self.traveller = traveller
+        self.trader = trader
+        self.cfg = cfg
+        #: a weapon a quest wants in hand whatever else is better, 0: none
+        self._held = 0
+        #: adena the shops must leave: the fare of the next journey
+        self.kept = 0
+        self._upgrade_key: tuple | None = None
+        self._upgrade: dict | None = None
+
+    # ------------------------------------------------------------------
+    # Worn
+    # ------------------------------------------------------------------
+
+    def wear_best(self) -> None:
+        """Wear the strongest piece of the bag for each slot (quest rewards, drops) when it beats the worn one."""
+        if self._held:
+            return
+        s, k = self.session, self.session.knowledge
+        mage = is_mage(s.char.class_id)
+        worn = self._worn(mage)
+        best: dict[str, tuple[float, dict]] = {}
+        for item in s.char.items:
+            if item.get("equipped") or item["item_id"] not in k.items.index:
+                continue
+            row = k.items.loc[item["item_id"]]
+            if not _fits(row, mage):
+                continue
+            slot, strength = _slot(row), _strength(row, mage)
+            if strength > worn.get(slot, 0.0) and strength > best.get(slot, (0.0, None))[0]:
+                best[slot] = (strength, item)
+        for slot, (_, item) in best.items():
+            if slot in PAIRS:  # the server would swap always the same one of the two: make room for it
+                worn_here = [i for i in s.char.items if i.get("equipped") and i["item_id"] in k.items.index
+                             and _slot(k.items.loc[i["item_id"]]) == slot]
+                if len(worn_here) >= 2:
+                    self._take_off(min(worn_here, key=lambda i: _strength(k.items.loc[i["item_id"]], mage)))
+            self.wear(item, slot)
+
+    def _take_off(self, item: dict) -> bool:
+        s, oid = self.session, item["object_id"]
+        s.idle(0.4)
+        s.send(packets.build_use_item(oid))  # on a worn piece it takes it off
+        return s.wait_until(lambda: not any(i["object_id"] == oid and i.get("equipped") for i in s.char.items), 2.0)
+
+    def hold(self, item_id: int) -> bool:
+        """Keep ``item_id`` in hand whatever else is better (a quest wants it); 0: the best weapon again."""
+        s = self.session
+        self._held = 0
+        if not item_id:
+            self.wear_best()
+            return True
+        item = next(iter(s.items_of(item_id)), None)
+        if item is None or not item.get("equipped") and not self.wear(item, "weapon"):
+            return False
+        self._held = item_id
+        return True
+
+    def wear(self, item: dict, slot: str = "") -> bool:
+        """Put ``item`` of the bag on; ``True`` once the inventory shows it worn."""
+        s, oid = self.session, item["object_id"]
+        with s.journal.action("equip", item=item["item_id"], slot=slot) as action:
+            def on() -> bool:
+                return any(i["object_id"] == oid and i.get("equipped") for i in s.char.items)
+
+            s.idle(0.4)  # right after a purchase the server sends the whole bag once more, as it was before this
+            s.send(packets.build_use_item(oid))
+            worn = s.wait_until(on, 2.0)
+            if not worn:
+                s.send(packets.build_request_item_list())
+                worn = s.wait_until(on, 2.0)
+            log.info("%s %s (%s)", "Wearing" if worn else "Could not wear", s.knowledge.item_name(item["item_id"]), slot)
+            if not worn:
+                action.end("failed", "not worn")
+        s.idle(0.3)
+        return worn
+
+    def _worn(self, mage: bool) -> dict[str, float]:
+        """The strength worn in each slot; of two earrings or rings the weaker one, 0 while a place is free."""
+        k = self.session.knowledge
+        worn: dict[str, list[float]] = {}
+        for i in self.session.char.items:
+            # A worn piece the agent would not choose (a bow without arrows) counts as an empty slot.
+            if i.get("equipped") and i["item_id"] in k.items.index and _fits(k.items.loc[i["item_id"]], mage):
+                row = k.items.loc[i["item_id"]]
+                worn.setdefault(_slot(row), []).append(_strength(row, mage))
+        return {slot: 0.0 if slot in PAIRS and len(all_) < 2 else min(all_) for slot, all_ in worn.items()}
+
+    def best_upgrade(self) -> dict | None:
+        """The no-grade piece on sale here that adds most strength per adena over the worn one."""
+        s, k = self.session, self.session.knowledge
+        mage = is_mage(s.char.class_id)
+        merchants = set(k.npcs_in(self.traveller.town, ("Merchant",))["npc_id"].astype(int))
+        lists = k.buylists[k.buylists["npc_ids"].apply(lambda ids: bool(merchants & {int(n) for n in ids}))]
+        offer = lists.merge(k.items, left_on="item_id", right_index=True)
+        offer = offer[offer["crystal_type"].isna() & offer["type"].isin(("Weapon", "Armor"))]
+        # from the travelling age on some adena stays for the gatekeepers
+        budget = s.adena - self.kept - (self.cfg.reserve if s.char.level < 14 else max(self.cfg.reserve, 10000))
+        worn = self._worn(mage)
+        armor = sum(v for slot, v in worn.items() if slot != "weapon")
+        best = None
+        # a player far behind with the weapon saves for one: only cheap pieces of armor until then
+        dream = 0.0
+        for row in offer.itertuples():
+            item = k.items.loc[row.item_id]
+            if _slot(item) == "weapon" and _fits(item, mage) and _strength(item, mage) > 1.5 * worn.get("weapon", 0.0) \
+                    and budget < TAX * float(item["price"]) <= SAVE_FOR * s.adena:
+                dream = max(dream, float(item["price"]))
+        for row in offer.itertuples():
+            item = k.items.loc[row.item_id]
+            if not _fits(item, mage):
+                continue
+            sellers = [int(n) for n in row.npc_ids if int(n) in merchants]
+            price = max(self.trader.price(n, row.price_x if not pd.isna(row.price_x) else row.price_y) for n in sellers)
+            strength = worn.get(_slot(item), 0.0)
+            gain = _strength(item, mage) - strength
+            # how much more damage it deals or stops; a dearer piece saves buying the next one soon
+            better = 1.5 * math.log(1.0 + gain / max(strength, 6.0)) if _slot(item) == "weapon" \
+                else math.log(1.0 + gain / (60.0 + armor))
+            worth = better / math.sqrt(max(price, 1))
+            if 0 < price <= (budget * SAVING_SHARE if dream and _slot(item) != "weapon" else budget) and gain > 0 and (best is None or worth > best["worth"]):
+                best = {"worth": worth, "item": int(row.item_id), "price": price, "gain": gain, "worn": strength,
+                        "list": int(row.list_id), "npcs": sellers}
+        if best is not None:
+            best["merchant"] = self.traveller.nearest(best["npcs"])
+        return best
+
+    def upgrade(self) -> dict | None:
+        """:meth:`best_upgrade`, looked up once for the same purse: its gain, the worn piece's strength, the merchant."""
+        s = self.session
+        key = (s.char.level, s.adena // 200, len(s.char.items), self.kept)
+        if self._upgrade_key != key:
+            self._upgrade_key, self._upgrade = key, self.best_upgrade()
+        return self._upgrade
+
+    def buy_upgrades(self) -> bool:
+        """Buy and put on what is worth it, piece after piece while in the shops; whether something new is worn."""
+        self.wear_best()  # what is in the bag already needs no buying
+        before = self._equipped_ids()
+        for _ in range(8):
+            worn = self._equipped_ids()
+            best = self.best_upgrade()
+            if best is None or not self.trader.buy(best["merchant"], {best["item"]: 1}, best["list"]).get(best["item"]):
+                break
+            self.wear_best()
+            if self._equipped_ids() == worn:
+                break
+        return self._equipped_ids() != before
+
+    def _equipped_ids(self) -> set[int]:
+        return {i["object_id"] for i in self.session.char.items if i.get("equipped")}
+
+    # ------------------------------------------------------------------
+    # Shots
+    # ------------------------------------------------------------------
+
+    def _shot_item(self) -> int | None:
+        s = self.session
+        weapon = next((i for i in s.char.items if i.get("equipped") and i["item_id"] in s.knowledge.items.index
+                       and s.knowledge.items.at[i["item_id"], "type"] == "Weapon"), None)
+        if weapon is None:
+            return None
+        grade = s.knowledge.items.at[weapon["item_id"], "crystal_type"]
+        return (SPIRITSHOTS if is_mage(s.char.class_id) else SOULSHOTS).get(grade if isinstance(grade, str) else "")
+
+    def auto_shots(self) -> None:
+        """Let the server load the shots of the weapon by itself."""
+        s = self.session
+        for shot in {SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER, self._shot_item()} - {None}:
+            if s.item_count(shot):
+                s.send(packets.build_auto_soulshot(shot, True))
+
+    # ------------------------------------------------------------------
+    # The shops
+    # ------------------------------------------------------------------
+
+    def need_of_shop(self, care: float) -> float:
+        """
+        How much the character needs a shop, 0-1: a filling bag, no potions left, the death penalty (a tenth of the
+        attack and more per level). ``care``: how much the player minds the missing potions (its conscientiousness).
+        """
+        s = self.session
+        char = s.char
+        slots = sum(1 for i in char.items if not i.get("equipped")) / (s.storage.get("inventory") or BAG_SLOTS)
+        load = float(getattr(char, "cur_load", 0) or 0) / max(float(getattr(char, "max_load", 0) or 0), 1.0)
+        bag = clamp((slots - 0.25) / 0.45) ** 1.5
+        weight = clamp((load - 0.35) / 0.25)  # from half of the limit on a character regenerates and moves worse
+        potions = 0.0
+        if s.adena >= 500 and s.item_count(LESSER_HEALING_POTION) < self.cfg.potions_min:
+            potions = 0.4 + 0.5 * care + (0.1 if char.level >= POTIONS_LEVEL else 0.0)
+        penalty = s.char.death_penalty_buff_level
+        if penalty and s.adena - self.cfg.reserve >= self._recovery_price():
+            penalty = 0.45 + 0.1 * penalty
+        else:
+            penalty = 0.0
+        return clamp(max(bag, weight, potions, penalty))
+
+    # ------------------------------------------------------------------
+    # The death penalty
+    # ------------------------------------------------------------------
+
+    def _recovery(self) -> int:
+        """The Scroll: Recovery for the character's level."""
+        return next(scroll for level, scroll in RECOVERY if self.session.char.level <= level)
+
+    def _recovery_price(self) -> float:
+        return 0.0 if self.session.item_count(self._recovery()) else self.session.knowledge.item_price(self._recovery()) * 1.2
+
+    @recorded("recover", lambda self: {"penalty": self.session.char.death_penalty_buff_level})
+    def recover(self) -> bool:
+        """Read Scrolls: Recovery until the death penalty is gone or the scrolls are."""
+        s, char = self.session, self.session.char
+        while char.death_penalty_buff_level and not s.world.dead:
+            scroll = next(iter(s.items_of(self._recovery())), None)
+            if scroll is None:
+                break
+            before = char.death_penalty_buff_level
+            s.send(packets.build_use_item(scroll["object_id"]))
+            if not s.wait_until(lambda: char.death_penalty_buff_level < before, RECOVERY_WAIT_S):
+                break
+            log.info("Death penalty %d -> %d", before, char.death_penalty_buff_level)
+            if char.death_penalty_buff_level:
+                s.idle(RECOVERY_WAIT_S - 1.0)
+        return not char.death_penalty_buff_level
+
+    def _skill_items(self) -> set[int]:
+        """What the class's skills consume when learned (spellbooks): kept, not sold."""
+        tree = self.session.knowledge.skill_trees
+        rows = tree[tree["class_id"] == self.session.char.class_id]["items"]
+        return {int(i["item_id"]) for items in rows if items is not None for i in items}
+
+    def supply(self, care: float, gear: bool = True) -> bool:
+        """Sell the loot, stow the materials, buy potions, shots, scrolls and (``gear``) a better piece of gear."""
+        s, cfg, k = self.session, self.cfg, self.session.knowledge
+        self.wear_best()  # rewards and drops first, so the better pieces are not sold
+        grocer = self.traveller.merchant(LESSER_HEALING_POTION)
+        if grocer is None:
+            log.warning("No grocer in %s", self.traveller.here.name)
+            return False
+        stash = {i["item_id"] for i in s.char.items if i["item_id"] in k.items.index
+                 and k.items.at[i["item_id"], "etcitem_type"] in ("MATERIAL", "RECIPE")} if gear else set()
+        if stash:  # crafting materials and recipes are kept, as a player would, not sold (but when short of adena)
+            for _ in range(2):  # the nearest may be a freightman: then the next one
+                warehouse = self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse)
+                if warehouse is None or self.trader.deposit(warehouse, stash) or warehouse not in self.trader.no_warehouse:
+                    break
+        self.trader.sell(grocer, KEEP | stash | self._skill_items())
+        wanted = {}
+        if s.item_count(LESSER_HEALING_POTION) < cfg.potions_min:
+            wanted[LESSER_HEALING_POTION] = cfg.potions_buy
+        penalty = s.char.death_penalty_buff_level - s.item_count(self._recovery())
+        if penalty > 0:
+            wanted[self._recovery()] = penalty
+        shot = self._shot_item()
+        if shot and s.item_count(shot) + s.item_count(SOULSHOT_BEGINNER) + s.item_count(SPIRITSHOT_BEGINNER) < 100:
+            # at most a third of the spare adena: books, gear and the teleport need the rest
+            price = max(int(k.item_price(shot) * 1.2), 1)  # with the tax
+            count = min(cfg.shots_buy, max(s.adena - cfg.reserve - self.kept, 0) // 3 // price)
+            if count >= 50:
+                wanted[shot] = count
+        if s.char.level >= ESCAPE_LEVEL and s.adena > 5000 and s.item_count(SCROLL_OF_ESCAPE) < 2:
+            wanted[SCROLL_OF_ESCAPE] = 3
+        if wanted:
+            self.trader.buy(grocer, wanted)
+        if s.char.death_penalty_buff_level and s.item_count(self._recovery()):
+            self.recover()
+        best = self.best_upgrade() if gear else None
+        if best is not None and self.trader.buy(best["merchant"], {best["item"]: 1}, best["list"]).get(best["item"]):
+            self.wear_best()
+        self.auto_shots()
+        no_potions = s.item_count(LESSER_HEALING_POTION) < cfg.potions_min and s.adena >= 500
+        return not no_potions and self.need_of_shop(care) <= MUST_SHOP
+
+
+def _slot(item) -> str:
+    return _SLOTS.get(item["bodypart"], item["bodypart"])
+
+
+def _fits(item, mage: bool) -> bool:
+    """Whether the agent would wear ``item``: armor of the body slots, its archetype's weapons."""
+    if item["for_npc"] is True:
+        return False  # a pet's
+    if item["type"] == "Weapon":
+        if mage:
+            return bool(item["is_magic_weapon"])
+        return item["weapon_type"] in FIGHTER_WEAPONS and item["bodypart"] == "rhand"
+    if mage and item["armor_type"] in ("LIGHT", "HEAVY"):
+        return False  # only a robe goes with the mystics' armor mastery
+    return item["type"] == "Armor" and item["bodypart"] not in ("hair", "hairall", "underwear", "back", "alldress")
+
+
+def _strength(item, mage: bool) -> float:
+    stats = item["stats"] if isinstance(item["stats"], dict) else {}
+    if item["type"] == "Weapon":
+        return float(stats.get("mAtk" if mage else "pAtk", 0.0) or 0.0)
+    return float((stats.get("pDef", 0.0) or 0.0) + (stats.get("mDef", 0.0) or 0.0))

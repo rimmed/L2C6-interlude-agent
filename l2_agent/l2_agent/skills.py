@@ -13,19 +13,25 @@ import time
 from l2_client import packets
 
 from .dialog import Talker
-from .knowledge import Area
+from .journal import REFUSED, recorded
 from .session import Session
+from .travel import Traveller
 
 log = logging.getLogger(__name__)
+
+#: system messages instead of a list: no skill left at this level (607 names the level of the next)
+NOTHING_TO_LEARN = (607, 750)
 
 
 class SkillTrainer:
     """Finds the class's trainer and learns the skills that are due."""
 
-    def __init__(self, session: Session, talker: Talker, area: Area | None = None):
+    def __init__(self, session: Session, traveller: Traveller, talker: Talker):
         self.session = session
+        self.traveller = traveller
         self.talker = talker
-        self.area = area
+        #: NPCs of the trainer table whose dialog has no skill list (e.g. the traders of the Dwarven Village)
+        self._no_list: set[int] = set()
 
     def known(self) -> dict[int, int]:
         """Skill id -> level the character has."""
@@ -74,36 +80,48 @@ class SkillTrainer:
     def trainer(self) -> int | None:
         """The nearest NPC in the area that teaches the character's class."""
         s, k = self.session, self.session.knowledge
-        ids = [int(r.npc_id) for r in k.trainers.itertuples() if s.char.class_id in set(r.class_ids)]
+        ids = [int(r.npc_id) for r in k.trainers.itertuples()
+               if s.char.class_id in set(r.class_ids) and int(r.npc_id) not in self._no_list]
         x, y, _ = s.position
-        best = None
+        best, here = None, self.traveller.here
         for npc_id in ids:
-            spawn = k.nearest_spawn(npc_id, x, y, self.area)
+            spawn = k.nearest_spawn(npc_id, x, y, here)
             if spawn is not None and (best is None or spawn.distance(x, y) < best[1]):
                 best = (npc_id, spawn.distance(x, y))
         return best[0] if best else None
 
+    @recorded("learn", lambda self: {"due": self.due(), "sp": int(getattr(self.session.char, "sp", 0) or 0)})
     def learn(self) -> list[tuple[int, int]]:
         """Visit the trainer and learn every skill its list offers and the SP pay for; the (id, level) learned."""
         s = self.session
-        npc_id = self.trainer()
-        if npc_id is None:
-            log.warning("No trainer of class %d in the area", s.char.class_id)
-            return []
-        dialog = self.talker.talk(npc_id)
-        link = self.talker.choose(dialog, r"_SkillList$")
+        link = None
+        for _ in range(3):
+            npc_id = self.trainer()
+            if npc_id is None:
+                log.warning("No trainer of class %d in the area", s.char.class_id)
+                s.journal.hint(REFUSED, "no trainer in the area")
+                return []
+            dialog = self.traveller.visit(npc_id)
+            link = self.talker.choose(dialog, r"_SkillList$")
+            if link is not None:
+                break
+            if dialog is None:
+                return []  # not reached: that says nothing about the trainer
+            log.info("%s offers no skill list, trying another trainer", s.knowledge.npc_name(npc_id))
+            self._no_list.add(npc_id)
         if link is None:
-            log.warning("%s offers no skill list", s.knowledge.npc_name(npc_id))
             return []
         learned: list[tuple[int, int]] = []
         for _ in range(20):
             asked = time.time()
             self.talker.follow(link, expect=lambda: (s.skill_list or {}).get("received", 0) >= asked
-                               or (s.dialog is not None and s.dialog.received >= asked))
+                               or (s.dialog is not None and s.dialog.received >= asked)
+                               or any(at >= asked and msg in NOTHING_TO_LEARN for at, msg in s.system_messages))
             offer = [sk for sk in (s.skill_list or {}).get("skills", []) if (s.skill_list or {}).get("received", 0) >= asked]
             sp = int(getattr(s.char, "sp", 0) or 0)
             affordable = [sk for sk in offer if sk["sp"] <= sp and self._has_items(self._needs(sk["id"], sk["level"]))]
             if not affordable:
+                s.journal.hint(REFUSED, f"{len(offer)} on the trainer's list, none with the SP and books at hand")
                 break
             skill = affordable[0]
             before = self.known().get(skill["id"], 0)

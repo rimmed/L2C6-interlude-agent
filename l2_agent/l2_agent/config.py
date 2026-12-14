@@ -1,0 +1,65 @@
+"""What is set from outside for a character, and what it keeps between runs."""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+from .knowledge import TALKING_ISLAND, Area
+
+#: everything an agent writes: states, personas, journals, status files
+STATE_DIR = Path("checkpoints/agent")
+
+
+@dataclass
+class CharacterConfig:
+    """Thresholds of a character: when to shop, how much to buy, how long to hunt."""
+
+    area: Area = TALKING_ISLAND
+    state_dir: Path = STATE_DIR
+    #: potions bought when fewer are left
+    potions_min: int = 5
+    potions_buy: int = 20
+    shots_buy: int = 500
+    #: adena kept back when buying gear (for potions and shots)
+    reserve: int = 300
+    #: a hunt lasts about this long before the character looks at what else there is to do
+    hunt_round_s: float = 600.0
+    #: a hunting ground is left for another when more players than this share of its monsters hunt within this radius
+    crowd_share: float = 0.5
+    crowd_radius: float = 1500.0
+    #: //gmspeed asked for after the login (tests: the character must have GM access), 0: none
+    gm_speed: int = 0
+
+
+@dataclass
+class State:
+    """What a character has done, kept between runs in ``state_<account>.json``."""
+
+    done_quests: list[int] = field(default_factory=list)
+    failed: dict[str, int] = field(default_factory=dict)
+    deaths: int = 0
+    started: float = field(default_factory=time.time)
+    #: the first class it goes for (``profession.PROFESSIONS``), 0: not chosen yet
+    profession: int = 0
+    #: the tutorial's errands are over (the guild master gave the recommendation's gift)
+    tutorial_done: bool = False
+    #: the Newbie Helper gave the gemstone task
+    helper_met: bool = False
+    #: the blue gemstone was brought to the Newbie Helper
+    gem_done: bool = False
+    #: Warehouse NPCs without a private warehouse (freightmen)
+    no_warehouse: list[int] = field(default_factory=list)
+
+    @classmethod
+    def load(cls, path: Path) -> "State":
+        if not path.exists():
+            return cls()
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in json.loads(path.read_text()).items() if k in known})
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(asdict(self), indent=1))

@@ -13,10 +13,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from .dialog import Talker, html_text
+from .dialog import html_text
 from .knowledge import Area
 from .session import Session
 from .trade import Trader
+from .travel import Traveller
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +35,7 @@ def _save(visits: list[dict], shops: list[dict], out_dir: Path, area: Area) -> t
     return npc_path, shop_path
 
 
-def explore(session: Session, talker: Talker, trader: Trader, area: Area, out_dir: Path) -> tuple[Path, Path]:
+def explore(session: Session, traveller: Traveller, trader: Trader, area: Area, out_dir: Path) -> tuple[Path, Path]:
     """Visit the NPCs of ``area`` nearest first; write ``explore_npcs`` and ``explore_shops`` Parquet files."""
     k = session.knowledge
     npcs = k.npcs_in(area, TALK_TYPES).drop_duplicates("npc_id")
@@ -45,7 +46,7 @@ def explore(session: Session, talker: Talker, trader: Trader, area: Area, out_di
         npc_id = min(todo, key=lambda n: (todo[n][0] - x) ** 2 + (todo[n][1] - y) ** 2)
         todo.pop(npc_id)
         started = time.time()
-        dialog = talker.talk(npc_id, timeout=300, attempts=2)
+        dialog = traveller.visit(npc_id, timeout=300, attempts=2)
         live = session.find_npc(npc_id)
         visit = {
             "npc_id": npc_id, "name": k.npc_name(npc_id), "type": str(k.npcs.at[npc_id, "type"]),
@@ -76,7 +77,7 @@ def explore(session: Session, talker: Talker, trader: Trader, area: Area, out_di
                               else k.item_price(item["item_id"]),
                               "in_knowledge": item["item_id"] in known.index})
     npc_path, shop_path = _save(visits, shops, out_dir, area)
-    stuck = talker.nav.stuck_spots
+    stuck = traveller.nav.stuck_spots
     log.info("Explored %d NPCs (%d talked to), %d shop items, %d stuck spot(s): %s", len(visits),
              sum(v["talked"] for v in visits), len(shops), len(stuck), stuck)
     return npc_path, shop_path

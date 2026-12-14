@@ -1,0 +1,98 @@
+"""
+The player at the computer: one persona and one mood over all of its characters, each on an account of its own. The
+agent decides which character it plays now, when it takes a break and when it changes to another one; what a character
+does is :class:`character.Character`'s. One character is in the game at a time.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import random
+import time
+from pathlib import Path
+
+from .character import Character
+from .config import STATE_DIR, CharacterConfig
+from .geomap import GeoMap
+from .knowledge import DATA_DIR
+from .persona import Mood, Persona
+from .session import SessionConfig
+
+log = logging.getLogger(__name__)
+
+GEODATA = DATA_DIR / "l2jc6_geodata.parquet"
+#: the wish for a break (0-1) from which on it is taken, and how much that varies
+BREAK_AT, BREAK_NOISE = 0.6, 0.1
+#: a character is played at least this long before the player thinks of another one
+SWITCH_AFTER_S = 1200.0
+#: boredom or tilt from which on the player would rather play another character, and how likely it then does per round
+SWITCH_AT, SWITCH_CHANCE = 0.7, 0.5
+#: the server keeps a character for a while after it left in a fight
+LEAVE_S = 5.0
+
+
+class Agent:
+    """Plays its characters, one at a time."""
+
+    def __init__(self, name: str, logins: list[SessionConfig], cfg: CharacterConfig | None = None,
+                 state_dir: Path = STATE_DIR):
+        self.name = name
+        self.persona = Persona.load(state_dir / "persona" / f"{name}.json", name)
+        self.mood = Mood(self.persona)
+        self.rng = random.Random(f"{name}/{time.time()}")
+        geomap = GeoMap() if GEODATA.exists() else None
+        self.characters = [Character(login, self.persona, self.mood, geomap, cfg, agent=name) for login in logins]
+        self.playing: Character | None = None
+        self._since = 0.0
+        log.info("Persona of %s: %s", name, json.dumps({**self.persona.traits, **self.persona.motives}))
+
+    def run(self, max_minutes: float = 0.0) -> None:
+        """Play until every character has reached its goal or the time is over."""
+        end = time.time() + max_minutes * 60 if max_minutes else float("inf")
+        try:
+            self._play(self.characters[0])
+            while time.time() < end:
+                if not self.playing.play_round():
+                    left = self._others()
+                    if not left:
+                        return
+                    self._play(self.rng.choice(left))
+                elif self._wants_another():
+                    self._play(self.rng.choice(self._others()))
+                elif self._wants_break():
+                    self._take_break()
+        finally:
+            if self.playing is not None:
+                self.playing.log_out()
+
+    def _play(self, character: Character) -> None:
+        """Leave the game with the character played so far and enter it with ``character``."""
+        if self.playing is not None:
+            log.info("%s changes from %s to %s", self.name, self.playing.account, character.account)
+            self.playing.log_out()
+            self.mood.boredom *= 0.4  # something else to look at
+            time.sleep(LEAVE_S)
+        self.playing, self._since = character, time.time()
+        character.log_in()
+
+    def _others(self) -> list[Character]:
+        return [c for c in self.characters if c is not self.playing and not c.done]
+
+    def _wants_another(self) -> bool:
+        if not self._others() or time.time() - self._since < SWITCH_AFTER_S or self.playing.in_fight:
+            return False
+        return max(self.mood.boredom, self.mood.tilt) > SWITCH_AT and self.rng.random() < SWITCH_CHANCE
+
+    def _wants_break(self) -> bool:
+        mood = self.mood
+        if mood.break_due <= 0.8 or self.playing.in_fight:
+            return False
+        wish = 0.5 * mood.break_due + 0.2 * mood.fatigue + 0.2 * mood.tilt
+        return wish > self.rng.gauss(BREAK_AT, BREAK_NOISE)
+
+    def _take_break(self) -> None:
+        away = self.persona.break_min * 60.0 * self.rng.uniform(0.5, 1.6)
+        log.info("A break of %.0f s", away)
+        self.playing.pause(away)
+        self.mood.break_at = time.time()

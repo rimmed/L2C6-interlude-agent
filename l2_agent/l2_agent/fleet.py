@@ -1,5 +1,6 @@
 """
-A fleet of autonomous agents, each its own process (``python -m l2_agent``) with its own account and character:
+A fleet of autonomous agents, each its own process (``python -m l2_agent``) with its own account and character (with
+``--alts N`` each has N more characters on accounts of their own and changes between them):
 ``--count`` agents of each race of ``--races`` in its starting village, half fighters, half mystics (dwarves are all
 fighters), started a few seconds apart in turn over the races and restarted when one crashes; one that reached its
 goal level exits and stays out. ``--status`` prints the fleet's report from the agents' status files.
@@ -20,9 +21,10 @@ import signal
 import subprocess
 import sys
 import time
-from pathlib import Path
 
-STATE_DIR = Path("checkpoints/agent")
+from .config import STATE_DIR
+from .nicks import nick
+
 FLEET_DIR = STATE_DIR / "fleet"
 CLASSES = {0: "Fighter", 10: "Mystic", 18: "Elven Fighter", 25: "Elven Mystic", 31: "Dark Fighter", 38: "Dark Mystic",
            44: "Orc Fighter", 49: "Orc Mystic", 53: "Dwarf Fighter"}
@@ -52,6 +54,17 @@ def accounts(count: int, prefix: str, races: list[str] | None = None) -> list[tu
     return out
 
 
+def alts(account: str, class_id: int, count: int) -> list[str]:
+    """The ``--character`` arguments of an agent's further characters: accounts <account>b, c, ... of other classes."""
+    others = [c for c in CLASSES if c != class_id]
+    start = others.index(next((c for c in others if c > class_id), others[0]))
+    out = []
+    for i in range(count):
+        name = f"{account}{chr(ord('b') + i)}"
+        out += ["--character", f"{name},{name}pw,{nick(name)},{others[(start + i) % len(others)]}"]
+    return out
+
+
 class Forked:
     """An agent forked from the fleet process, with the part of ``subprocess.Popen`` the fleet uses."""
 
@@ -78,7 +91,7 @@ def preload() -> None:
     """
     from l2_client.tools.data import item_data, npc_data, skill_data
 
-    from . import brain  # noqa: F401 - the agent's modules
+    from . import agent  # noqa: F401 - the agent's modules
     from .knowledge import Knowledge
     from .session import DATAPACK
 
@@ -123,6 +136,9 @@ def start(account: str, name: str, class_id: int, extra: list[str], fork: bool =
 
 def run(args) -> int:
     fleet = accounts(args.count, args.prefix, [r for r in args.races.split(",") if r] if args.races else None)
+    if args.nicks:
+        fleet = [(account, nick(account), class_id) for account, _, class_id in fleet]
+    extra = {account: [*args.extra, *alts(account, class_id, args.alts)] for account, _, class_id in fleet}
     procs: dict[str, subprocess.Popen | Forked] = {}
     restarts: dict[str, int] = {}
     if args.fork:
@@ -134,7 +150,7 @@ def run(args) -> int:
     signal.signal(signal.SIGTERM, stop)  # a kill of the fleet stops its agents too (forked ones would be orphans)
     try:
         for account, name, class_id in fleet:
-            procs[account] = start(account, name, class_id, args.extra, args.fork)
+            procs[account] = start(account, name, class_id, extra[account], args.fork)
             print(f"started {account} {name} ({CLASSES[class_id]})", flush=True)
             time.sleep(args.stagger)
         while procs:
@@ -150,7 +166,7 @@ def run(args) -> int:
                     continue
                 if proc.returncode == -signal.SIGTERM:  # stopped on purpose (to load new code): straight back
                     print(f"{account} stopped: restart", flush=True)
-                    procs[account] = start(account, name, class_id, args.extra, args.fork)
+                    procs[account] = start(account, name, class_id, extra[account], args.fork)
                     continue
                 restarts[account] = restarts.get(account, 0) + 1
                 if restarts[account] > args.max_restarts:
@@ -159,7 +175,7 @@ def run(args) -> int:
                     continue
                 print(f"{account} exited {proc.returncode}: restart {restarts[account]}", flush=True)
                 time.sleep(args.restart_delay)
-                procs[account] = start(account, name, class_id, args.extra, args.fork)
+                procs[account] = start(account, name, class_id, extra[account], args.fork)
     except KeyboardInterrupt:
         for proc in procs.values():
             proc.terminate()
@@ -201,6 +217,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--races", default="", help="comma separated: human,elf,darkelf,orc,dwarf (default: the old "
                                                "Talking Island fleet)")
     p.add_argument("--prefix", default="aifleet")
+    p.add_argument("--nicks", action="store_true", help="names like players choose them instead of AiHumF01")
+    p.add_argument("--alts", type=int, default=0, help="further characters of each agent")
     p.add_argument("--goal", type=int, default=20)
     p.add_argument("--stagger", type=float, default=5.0, help="seconds between the starts")
     p.add_argument("--restart-delay", type=float, default=20.0)

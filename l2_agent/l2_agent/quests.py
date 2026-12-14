@@ -15,21 +15,30 @@ from functools import cached_property
 
 from l2_client import packets
 
-from .combat import Fighter, HuntResult
+from .combat import HuntResult
 from .dialog import Talker, html_text
+from .hunting import Hunter
 from .knowledge import Area, Point
 from .session import Dialog, Link, Session
+from .travel import Traveller
 
 log = logging.getLogger(__name__)
 
 #: a quest's hunting ground that gave no kill for this long is left for another of its monsters' spawns
 SPOT_S = 180.0
+#: the quest's monsters this near a spawn count for it: a lone one is no hunting ground
+SPOT_RANGE = 1500.0
 #: a quest monster this many levels above the character is left until it is stronger
 QUEST_LEVELS = 2
+#: so many hunting grounds in a row that could not be reached end the hunt; how near to one counts as there
+OUT_OF_REACH, THERE = 3, 2500.0
+#: a hunt is not worth starting with less than this left of its time
+LEAST_HUNT_S = 30.0
 #: players within this radius of a spawn count as hunting there
 CROWD_RADIUS = 1500.0
 
 #: links that only close a dialog or go back
+_WAYS_OUT = re.compile(r"^\W*(close|go back|back|return|quit|cancel|no)\W*$|\b(refuse|decline|quit)\b", re.I)
 _DEAD_ENDS = re.compile(r"\b(close|back|return|quit|cancel|no\b|later)", re.I)
 
 
@@ -69,11 +78,15 @@ class QuestBook:
 class QuestRunner:
     """Starts and advances quests through dialogs and hunts their items."""
 
-    def __init__(self, session: Session, talker: Talker, fighter: Fighter, area: Area | None = None):
+    def __init__(self, session: Session, traveller: Traveller, talker: Talker, hunter: Hunter):
         self.session = session
+        self.traveller = traveller
         self.talker = talker
-        self.fighter = fighter
-        self.area = area
+        self.hunter = hunter
+        #: the quests' NPCs and monsters are looked for in here (``None``: anywhere)
+        self.area: Area | None = None
+        #: spawns no way was found to: left alone from then on
+        self._unreachable: set[Point] = set()
         self.book = QuestBook(session)
 
     # ------------------------------------------------------------------
@@ -98,7 +111,7 @@ class QuestRunner:
     def open(self, npc_id: int, facts: QuestFacts | None = None) -> Dialog | None:
         """Talk to ``npc_id`` and open its quest dialog (of ``facts`` when it offers several)."""
         t = self.talker
-        dialog = t.talk(npc_id)
+        dialog = self.traveller.visit(npc_id)
         for _ in range(3):
             if dialog is None:
                 return None
@@ -110,14 +123,15 @@ class QuestRunner:
             dialog = t.follow(link)
         return dialog
 
-    def advance(self, npc_id: int, facts: QuestFacts, max_links: int = 6) -> Dialog | None:
+    def advance(self, npc_id: int, facts: QuestFacts, max_links: int = 6, prefer: tuple[str, ...] = ()) -> Dialog | None:
         """
         Talk to ``npc_id`` about the quest and follow its links forward (the start event first, never a dead end)
-        until the dialog has no more; return the last dialog.
+        until the dialog has no more; return the last dialog. ``prefer``: events to take where a page offers a choice.
         """
         dialog = self.open(npc_id, facts)
         for _ in range(max_links):
-            link = self._forward_link(dialog, facts)
+            link = next((lk for event in prefer for lk in (dialog.links if dialog else []) if lk.command.endswith(event)), None) \
+                or self._forward_link(dialog, facts)
             if link is None:
                 break
             dialog = self.talker.follow(link) or dialog
@@ -145,8 +159,12 @@ class QuestRunner:
             for lk in links:
                 if event in lk.command:
                     return lk
-        own = [lk for lk in links if facts.script in lk.command or re.search(r"\d{5}-\d+\w*\.htm", lk.command)]
-        return own[0] if own else None
+        def own(candidates: list[Link]) -> list[Link]:
+            return [lk for lk in candidates if facts.script in lk.command or re.search(r"\d{5}-\d+\w*\.htm", lk.command)]
+
+        # a page whose only way on reads like a way out ("I shall return!") is followed all the same
+        ways = own(links) or own([lk for lk in dialog.links if not _WAYS_OUT.search(lk.text)])
+        return ways[0] if ways else None
 
     # ------------------------------------------------------------------
     # Hunting for quest items
@@ -166,7 +184,7 @@ class QuestRunner:
         return s.item_count(item_id) >= count
 
     def hunt_spread(self, facts: QuestFacts, until, timeout: float, max_deaths: int = 5,
-                    spot_s: float = SPOT_S) -> HuntResult:
+                    spot_s: float = SPOT_S, spoil: tuple[int, ...] = ()) -> HuntResult:
         """
         Hunt the quest's monsters until ``until()``, moving to another of their spawns when one gave no kill for
         ``spot_s``: dozens of agents on the same quest emptied the few nearest spawns (2-3 monsters each) and the
@@ -180,7 +198,7 @@ class QuestRunner:
             return total
         deadline = time.time() + timeout
         tried: set[Point] = set()
-        home = None
+        home, missed = None, 0
         while time.time() < deadline and not until():
             if home is None:
                 left = [sp for sp in spots if sp[0] not in tried] or spots
@@ -188,11 +206,25 @@ class QuestRunner:
                     tried.clear()
                 home = self._draw_spot(left)
                 log.info("[%s] hunting ground %s (%d monsters, %d players near)", facts.name, home,
-                         dict(spots).get(home, 0), s.players_near(home.x, home.y, CROWD_RADIUS))
-                self.talker.nav.move_to(home, arrive=600, timeout=min(900.0, max(deadline - time.time(), 1.0)))
-            r = self.fighter.hunt(home, until=until, monsters=set(facts.kill_npcs),
-                                  timeout=min(spot_s, max(deadline - time.time(), 1.0)),
-                                  max_deaths=max(max_deaths - total.deaths, 1))
+                         sum(m for q, m in spots if q.distance(home.x, home.y) <= SPOT_RANGE), s.players_near(home.x, home.y, CROWD_RADIUS))
+                if not self.traveller.reach(home, arrive=600, interrupt=until) and not until() \
+                        and s.distance(home.x, home.y) > THERE:
+                    # hunting where the character happens to stand would find none of them
+                    if not self.traveller.interrupted and not s.world.dead:
+                        self._unreachable.add(home)
+                    spots = [sp for sp in spots if sp[0] != home]
+                    home, missed = None, missed + 1
+                    if missed >= OUT_OF_REACH or not spots:
+                        total.reason = "no way"
+                        break
+                    continue
+                missed = 0
+            if deadline - time.time() < LEAST_HUNT_S and not until():
+                total.reason = "timeout"  # the way took the rest of the time: not a hunt without a kill
+                break
+            r = self.hunter.hunt(home, until=until, monsters=set(facts.kill_npcs),
+                                 timeout=min(spot_s, max(deadline - time.time(), 1.0)),
+                                 max_deaths=max(max_deaths - total.deaths, 1), spoil=set(spoil))
             total.kills += r.kills
             total.deaths += r.deaths
             total.picked += r.picked
@@ -219,7 +251,7 @@ class QuestRunner:
             if r.cx != r.cx:
                 continue
             p = Point(int(r.cx), int(r.cy), int(r.cz) if r.cz == r.cz else 0)
-            if (self.area is None or self.area.contains(p.x, p.y)) and not k.dangerous(p.x, p.y, level):
+            if p not in self._unreachable and (self.area is None or self.area.contains(p.x, p.y)) and not k.dangerous(p.x, p.y, level):
                 out[p] = out.get(p, 0) + int(r.count or 1)
         return list(out.items())
 
@@ -229,11 +261,12 @@ class QuestRunner:
         return bool(facts.kill_npcs) and not self._spawns(facts)
 
     def _draw_spot(self, spots: list[tuple[Point, int]]) -> Point:
-        """A spawn by its monsters per player already there, the nearer ones likelier."""
+        """A spawn by the monsters around it per player already there, the nearer ones likelier."""
         s = self.session
         x, y = s.position[:2]
+        around = [sum(m for q, m in spots if abs(q.z - p.z) < 500 and q.distance(p.x, p.y) <= SPOT_RANGE) for p, _ in spots]
         weights = [n / (1.0 + s.players_near(p.x, p.y, CROWD_RADIUS)) / (1.0 + p.distance(x, y) / 4000.0)
-                   for p, n in spots]
+                   for (p, _), n in zip(spots, around)]
         return random.choices([p for p, _ in spots], weights=weights)[0]
 
     @cached_property
@@ -318,11 +351,12 @@ def item_targets(facts: QuestFacts, source: str, constants: dict[str, int]) -> d
     return targets
 
 
-def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6) -> str:
+def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=lambda: False) -> str:
     """
     A quest without a plan: start it at its start NPC, then by turns talk to its NPCs (the start NPC last) and,
     when no talk moves it on (no new cond, no new item), hunt its monsters for the quest items its script counts.
-    ``done`` when it left the quest list, ``refused`` when it did not start (level, race, class), ``stuck`` else.
+    ``done`` when it left the quest list, ``refused`` when it did not start (level, race, class), ``paused`` when
+    ``pause()`` broke a hunt off (the character needs a shop; the quest goes on later), ``stuck`` else.
     """
     s = runner.session
     facts = runner.book.facts(quest_id)
@@ -335,7 +369,9 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6) -> str:
         starts = [n for n in facts.start_npcs if s.knowledge.nearest_spawn(n, x, y, runner.area)]
         if not starts:
             return "refused"
-        runner.advance(min(starts, key=lambda n: s.knowledge.nearest_spawn(n, x, y, runner.area).distance(x, y)), facts)
+        if runner.advance(min(starts, key=lambda n: s.knowledge.nearest_spawn(n, x, y, runner.area).distance(x, y)),
+                          facts) is None:
+            return "stuck"  # its NPC was not reached: that says nothing about the quest
         if quest_id not in runner.refresh():
             log.info("[%s] did not start", facts.name)
             return "refused"
@@ -367,6 +403,8 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6) -> str:
             stale = 0
             continue
         stale += 1
+        if not facts.kill_npcs and stale >= 2:
+            break  # everybody was asked twice and nothing is there to hunt
         if facts.kill_npcs:
             need = {i: n for i, n in targets.items() if s.item_count(i) < n}
             if not runner._spawns(facts):
@@ -377,8 +415,12 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6) -> str:
             def until(need=need, cond=cond) -> bool:
                 return s.quests.get(quest_id, -1) != cond or bool(need) and all(
                     s.item_count(i) >= n for i, n in need.items())
-            result = runner.hunt_spread(facts, until=until, timeout=1200, max_deaths=3)
+            result = runner.hunt_spread(facts, until=lambda: until() or pause(), timeout=1200, max_deaths=3)
             log.info("[%s] hunt for %s: %s", facts.name, {s.knowledge.item_name(i): n for i, n in need.items()} or "the cond",
                      result)
-    log.info("[%s] no progress after %d rounds", facts.name, max_rounds)
+            if result.reason == "no way":
+                return "stuck"
+            if pause() and not until():
+                return "paused"
+    log.info("[%s] no progress after %d rounds", facts.name, stale)
     return "stuck"

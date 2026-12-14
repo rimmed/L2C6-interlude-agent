@@ -1,0 +1,450 @@
+"""
+One character of an agent: its account, what it goes for and what it has done, and what it does next.
+
+Each round the character looks at what it could do (:meth:`Character.options`) and scores each option 0-1 from the
+situation (a full bag, a skill to learn, a quest giver next to it) and from the persona and mood of the player behind
+it. One of the best is drawn, so two characters in the same spot go different ways and one character is not the same
+every day. How a thing is done is in the classes of the tasks; the fighting is the combat model's.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import random
+import time
+from dataclasses import dataclass
+
+from l2_client import packets
+
+from .combat import Fighter
+from .config import CharacterConfig, State
+from .dialog import Talker
+from .equipment import LESSER_HEALING_POTION, MUST_SHOP, Equipment
+from .errands import Errands
+from .geomap import GeoMap
+from .hunting import Hunter
+from .navigation import Navigator
+from .persona import Mood, Persona, clamp
+from .profession import PROFESSIONS, Career, choices
+from .quests import PLANS, QuestRunner, run_generic, run_plan
+from .session import Session, SessionConfig
+from .skills import SkillTrainer
+from .trade import Trader
+from .travel import Traveller
+
+log = logging.getLogger(__name__)
+
+GOAL_LEVEL = 20
+#: from this level on the starting region is left over its gatekeeper
+TRAVEL_LEVEL = 15
+#: quests left alone: the tutorial (the errands) and those needing what the character cannot do yet (426 Quest for
+#: Fishing Shot: fishing)
+SKIPPED_QUESTS = {255, 999, 426}
+#: the test quests of the first classes: the career's
+CLASS_QUESTS = range(401, 419)
+QUESTS_WEIGHED = 8
+#: a step that failed is this much less attractive per failure ...
+FAILURE_FACTOR = 0.45
+#: ... and half forgiven after this long
+FORGIVE_S = 2400.0
+#: how much each death on the test quest takes from the wish to go on with it at once
+CAREER_FEAR = 0.12
+#: a character that saves for a fare hunts monsters this many levels lower
+SAVING_BELOW = 2.5
+#: the step under way gets this much on top, so the player does not waver
+INERTIA = 0.06
+#: options this far below the best are not considered
+SPREAD = 0.25
+#: a ground is left for another one from this boredom on
+BORED = 0.7
+
+
+@dataclass
+class Option:
+    """One thing the character could do and how much the player wants to."""
+
+    step: tuple
+    score: float
+
+
+class Character:
+    """A character on its account, played by the persona and the mood of its agent."""
+
+    def __init__(self, login: SessionConfig, persona: Persona, mood: Mood, geomap: GeoMap | None,
+                 cfg: CharacterConfig | None = None, agent: str = ""):
+        self.login_cfg = login
+        self.persona = persona
+        self.mood = mood
+        self.geomap = geomap
+        self.cfg = cfg or CharacterConfig()
+        self.agent = agent or login.account
+        self.rng = random.Random(f"{login.account}/{time.time()}")
+        self.state_path = self.cfg.state_dir / f"state_{login.account}.json"
+        self.status_path = self.cfg.state_dir / "status" / f"{login.account}.json"
+        self.state = State.load(self.state_path)
+        self.done = False
+        #: step -> (failures, when the last was)
+        self.failures: dict[str, tuple[float, float]] = {}
+        #: (when, at which level) it died on the test quest without getting on
+        self._career_deaths: list[tuple[float, int]] = []
+        #: the step under way and when the status file was written last: a long step (a hunt, a walk) rewrites it
+        #: every minute, so the monitor sees where the character really is
+        self._step: tuple = ()
+        self._status_at = 0.0
+        self.session: Session | None = None
+
+    @property
+    def account(self) -> str:
+        return self.login_cfg.account
+
+    # ------------------------------------------------------------------
+    # Entering and leaving the game
+    # ------------------------------------------------------------------
+
+    def log_in(self) -> None:
+        """Enter the game (a new account gets its character first) and get ready to play."""
+        s = self.session = Session(self.login_cfg)
+        s.connect()
+        if self.cfg.gm_speed:
+            s.send(packets.build_bypass_build_cmd(f"gmspeed {self.cfg.gm_speed}"))
+            s.idle(1.0)
+        nav = Navigator(s, geomap=self.geomap)
+        self.talker = Talker(s)
+        self.fighter = Fighter(s, nav)
+        self.fighter.cfg.decision_interval = self.persona.reaction_s
+        self.traveller = Traveller(s, nav, self.talker, self.fighter)
+        self.hunter = Hunter(s, self.traveller, self.fighter, self.cfg)
+        self.trader = Trader(s, self.traveller, self.talker)
+        self.trader.no_warehouse = set(self.state.no_warehouse)
+        self.trainer = SkillTrainer(s, self.traveller, self.talker)
+        self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
+        self.quests = QuestRunner(s, self.traveller, self.talker, self.hunter)
+        self.errands = Errands(s, self.traveller, self.talker, self.trader, self.hunter, self.cfg, self.state)
+        self.career = self._choose_career()
+        s.listeners.append(self._refresh_status)
+        log.info("%s plays %s; wants %s", self.agent, self.account,
+                 self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
+        self.errands.settle(3.0)
+        self.equipment.wear_best()
+        self.equipment.auto_shots()
+
+    def log_out(self) -> None:
+        if self.session is not None:
+            self.session.close()
+            self.session = None
+
+    def _choose_career(self) -> Career | None:
+        """The first class the character goes for, chosen once."""
+        s = self.session
+        if not self.state.profession:
+            open_to = [p.class_id for p in choices(s.char.class_id)]
+            if not open_to:
+                return None
+            self.state.profession = random.Random(f"profession/{self.account}").choice(open_to)
+            self._save()
+        profession = PROFESSIONS.get(self.state.profession)
+        return Career(s, profession, self.quests, self.hunter, self.traveller, self.talker) if profession else None
+
+    # ------------------------------------------------------------------
+    # What is kept and reported
+    # ------------------------------------------------------------------
+
+    def _save(self) -> None:
+        self.state.no_warehouse = sorted(self.trader.no_warehouse)
+        self.state.save(self.state_path)
+
+    def _refresh_status(self, _body: bytes, now: float) -> None:
+        if self._step and now - self._status_at >= 60.0:
+            self._status(self._step)
+
+    def _status(self, step: tuple, result: str = "") -> None:
+        s = self.session
+        self._status_at = time.time()
+        status = {"account": self.account, "agent": self.agent, "name": s.conn.character_name,
+                  "class_id": s.char.class_id, "level": s.char.level, "exp": getattr(s.char, "exp", 0),
+                  "sp": getattr(s.char, "sp", 0), "adena": s.adena, "area": self.traveller.here.name,
+                  "position": list(s.position), "step": list(step), "result": result,
+                  "deaths": self.state.deaths + self.fighter.deaths, "done_quests": self.state.done_quests,
+                  "skills": len(s.char.skills), "time": time.time(), "started": self.state.started}
+        self.status_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.status_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(status))
+        tmp.replace(self.status_path)
+
+    # ------------------------------------------------------------------
+    # Playing
+    # ------------------------------------------------------------------
+
+    @property
+    def in_fight(self) -> bool:
+        return self.session.world.dead or bool(self.fighter.attackers())
+
+    def play_round(self) -> bool:
+        """Choose one thing to do and do it; ``False`` when the character has reached its goal."""
+        s = self.session
+        if s.world.dead:
+            self.fighter.revive()
+        self.traveller.scope = self.quests.area = self.traveller.here
+        self.quests.refresh()
+        self.mood.update(self._step[0] if self._step else None)
+        if self._finished():
+            self.done = True
+            log.info("Level %d reached: done", s.char.level)
+            s.journal.write({"kind": "finished", "status": "ok"})
+            self._status(("finished",))
+            return False
+        step = self._choose()
+        log.info("=== %s (level %d, %d adena, %d potions, %s, at %s)", step, s.char.level, s.adena,
+                 s.item_count(LESSER_HEALING_POTION), self.traveller.here.name, s.position)
+        self._step = step
+        self._status(step)
+        with s.journal.action("step", step=list(step), adena=s.adena, exp=getattr(s.char, "exp", 0)) as action:
+            ok = getattr(self, "_do_" + step[0])(*step[1:])
+            if not ok:
+                action.end(*(("interrupted", "dead") if s.world.dead else ("failed", "step not done")))
+        self._status(step, "ok" if ok else "failed")
+        self._note_result(step, ok)
+        self.state.deaths += self.fighter.deaths
+        self.fighter.deaths = 0
+        self._save()
+        return True
+
+    def pause(self, seconds: float) -> None:
+        """The player is away from the keyboard: the character sits until the time is over or a monster attacks."""
+        s = self.session
+        self._step = ("pause",)
+        self._status(self._step)
+        with s.journal.action("step", step=["pause"], seconds=round(seconds)):
+            if not s.world.sitting:
+                s.send(packets.build_request_action_use(0))
+            s.wait_until(lambda: self.in_fight, seconds)
+            if s.world.sitting:
+                s.send(packets.build_request_action_use(0))
+                s.wait_until(lambda: not s.world.sitting, 3.0)
+
+    def _finished(self) -> bool:
+        s = self.session
+        if self.career is not None:
+            return s.char.class_id == self.career.profession.class_id
+        return s.char.level >= GOAL_LEVEL
+
+    # ------------------------------------------------------------------
+    # Choosing
+    # ------------------------------------------------------------------
+
+    def _choose(self) -> tuple:
+        s, mood = self.session, self.mood
+        options = sorted(self._weighed(), key=lambda o: -o.score)
+        best = [o for o in options if o.score >= options[0].score - SPREAD]
+        weights = [math.exp((o.score - best[0].score) / mood.noise) for o in best]
+        chosen = self.rng.choices(best, weights=weights)[0]
+        log.info("Options: %s | tilt %.2f bored %.2f tired %.2f",
+                 ", ".join(f"{'/'.join(map(str, o.step))} {o.score:.2f}" for o in options[:6]),
+                 mood.tilt, mood.boredom, mood.fatigue)
+        s.journal.write({"kind": "choice", "status": "note", "step": list(chosen.step),
+                         "options": [[list(o.step), round(o.score, 2)] for o in options[:6]]})
+        return chosen.step
+
+    def _weighed(self) -> list[Option]:
+        now, out = time.time(), []
+        for option in self.options():
+            count, at = self.failures.get(_key(option.step), (0.0, now))
+            count *= 0.5 ** ((now - at) / FORGIVE_S)
+            score = option.score * FAILURE_FACTOR ** count
+            if option.step == self._step:
+                score += INERTIA
+            out.append(Option(option.step, clamp(score)))
+        return out
+
+    def _note_result(self, step: tuple, ok: bool) -> None:
+        """Remember how a step went: a failed one is left alone for a while."""
+        now, key = time.time(), _key(step)
+        if ok:
+            self.failures.pop(key, None)
+            return
+        count, at = self.failures.get(key, (0.0, now))
+        self.failures[key] = (count * 0.5 ** ((now - at) / FORGIVE_S) + 1.0, now)
+        failed = "/".join(str(x) for x in step)
+        self.state.failed[failed] = self.state.failed.get(failed, 0) + 1
+
+    def options(self) -> list[Option]:
+        """Everything the character could do now."""
+        s, p = self.session, self.persona
+        level = s.char.level
+        out = [Option(("hunt",), 0.42 + 0.22 * p.progress - 0.3 * self.mood.boredom)]
+        errand = self.errands.pending()
+        if errand:
+            out.append(Option(("errand", errand), 0.95))
+        elif self.errands.wants_gemstone():
+            out.append(Option(("gemstone",), 0.9))
+        career, saving = self.career is not None and self.career.due(), self._saving()
+        if career:
+            # the test quest leads through dangerous places: skills, gear and potions first (they score higher)
+            if self.career.has_proof():
+                out.append(Option(("change",), 0.97))
+            elif not saving:
+                out.append(Option(("career",), 0.74 - CAREER_FEAR * self._fear()))
+        due = self.trainer.due()
+        trainer = self.trainer.trainer() if due else None
+        if trainer is not None:
+            score = min(0.45 + 0.12 * len(due), 0.95)
+            out.append(Option(("skills", level), max(score, 0.9) if career else score * self._near(trainer, 0.6)))
+        books = self.errands.books(self.trainer.books_wanted())
+        if books:
+            out.append(Option(("books", level), 0.75 * self._near(next(iter(books.values())), 0.6)))
+        guide = self.errands.buff_guide()
+        if guide is not None:
+            if self._near(guide, 0.0) >= 0.5:  # within 4000: in the village anyway, so nearly everybody drops by
+                score = 0.55 + 0.35 * p.conscientiousness  # a careless one forgets it now and then
+            else:
+                score = (0.35 + 0.4 * p.conscientiousness) * self._near(guide, 0.35)
+            out.append(Option(("buffs", level), max(score, 0.82) if career else score))
+        shop = self.equipment.need_of_shop(p.conscientiousness)
+        if shop > 0.15:
+            low = career and s.item_count(LESSER_HEALING_POTION) < self.cfg.potions_min and s.adena >= 3000
+            out.append(Option(("shop", level), max(shop, 0.86) if low else shop))
+        # no new gear while the fare to the next one of the test quest is missing
+        upgrade = None if saving else self.equipment.upgrade()
+        if upgrade is not None:
+            gain = min(upgrade["gain"] / max(upgrade["worn"], 5.0), 1.0)
+            score = (0.3 + 0.2 * p.progress + 0.5 * gain) * self._near(upgrade["merchant"], 0.5 + 0.35 * gain)
+            out.append(Option(("gear", level), max(score, 0.85) if career and gain > 0.3 else score))
+        if career and any(o.step[0] in ("skills", "gear", "shop", "buffs") and o.score >= 0.8 for o in out):
+            # prepared first: the softmax would send one in three off as it stands
+            out = [Option(o.step, 0.6 * o.score) if o.step == ("career",) else o for o in out]
+        out += self._quest_options()
+        region = self.traveller.region
+        if self.traveller.here == region.area and region.travel_to and level >= TRAVEL_LEVEL and not career:
+            fee = self.traveller.fee(region.gatekeeper, region.travel_to) or 0
+            if s.adena >= fee + self.cfg.reserve:
+                out.append(Option(("travel", level), clamp(0.35 + 0.12 * (level - TRAVEL_LEVEL) + 0.2 * p.openness)))
+        return out
+
+    def _quest_options(self) -> list[Option]:
+        s, p, here = self.session, self.persona, self.traveller.here
+        out, saving = [], self._saving()
+        for quest_id in (int(q) for q in s.knowledge.quests_starting_in(here, s.char.level).index):
+            if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
+                    or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self.quests.too_hard(quest_id):
+                continue
+            started = quest_id in s.quests
+            facts = self.quests.book.facts(quest_id)
+            giver = self.traveller.nearest(facts.start_npcs)
+            if giver is None or not started and any(s.knowledge.nearest_spawn(n, 0, 0, here) is None
+                                                    for n in facts.talk_npcs):
+                continue  # leads out of the area
+            # a quest made for a much lower level pays little
+            stale = clamp((s.char.level - facts.min_level - 4) / 12.0)
+            want = 0.55 + 0.2 * p.conscientiousness if started else 0.42 + 0.3 * p.exploration
+            # short of the fare it does not go for it at all: monsters that much weaker drop nothing either
+            worth = 1.0 - (1.0 if saving else 0.5) * stale
+            out.append(Option(("quest", quest_id), want * worth * self._near(giver, 0.6)))
+        return sorted(out, key=lambda o: -o.score)[:QUESTS_WEIGHED]
+
+    def _near(self, npc_id: int, floor: float) -> float:
+        """1 for an NPC right here, falling to ``floor`` for one far away."""
+        s = self.session
+        spawn = s.knowledge.nearest_spawn(npc_id, *s.position[:2], self.traveller.here)
+        if spawn is None:
+            return floor
+        return floor + (1.0 - floor) / (1.0 + (spawn.distance(*s.position[:2]) / 4000.0) ** 2)
+
+    def _saving(self) -> bool:
+        """The fare to the next one of the test quest is missing: hunt for it and buy no gear until then."""
+        career = self.career
+        fare = career.fare() if career is not None and career.due() and not career.has_proof() else 0
+        self.equipment.kept = fare or 0  # what it has is not spent in the shop either
+        return fare is None
+
+    def _fear(self) -> float:
+        """Deaths on the way of the test quest without progress, at this level or (a death may cost one) above; old ones count less."""
+        now, level = time.time(), self.session.char.level
+        return min(sum(0.5 ** ((now - at) / FORGIVE_S) for at, lv in self._career_deaths if lv >= level), 5.0)
+
+    # ------------------------------------------------------------------
+    # The steps
+    # ------------------------------------------------------------------
+
+    def _do_hunt(self) -> bool:
+        s, p, mood = self.session, self.persona, self.mood
+        level, deaths = s.char.level, self.fighter.deaths
+        # short of adena it takes easy monsters: they cost fewer potions than they bring
+        easy = SAVING_BELOW if self._saving() else 0.0
+        result = self.hunter.hunt_ground(
+            wanted=level - 1.0 - easy + 3.0 * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
+            until=lambda: s.char.level > level or self._must_shop(),
+            timeout=self.rng.uniform(0.5, 1.5) * self.cfg.hunt_round_s)
+        for _ in range(self.fighter.deaths - deaths):
+            mood.died()
+        # "done" without a kill: the way there took the potions, or brought the next level
+        return result is not None and result.deaths < 2 and (result.kills > 0 or result.reason == "done")
+
+    def _must_shop(self) -> bool:
+        """The hunt cannot go on without a shop, and the last visit to one was no failure."""
+        count, at = self.failures.get("shop", (0.0, 0.0))
+        failed = count * 0.5 ** ((time.time() - at) / FORGIVE_S) > 0.5
+        return not failed and self.equipment.need_of_shop(self.persona.conscientiousness) > MUST_SHOP
+
+    def _do_errand(self, who: str) -> bool:
+        return self.errands.run(who)
+
+    def _do_gemstone(self) -> bool:
+        return self.errands.gemstone()
+
+    def _do_career(self) -> bool:
+        deaths, level = self.fighter.deaths, self.session.char.level
+        weapon = self.career.weapon()
+        if weapon and not self.equipment.hold(weapon):
+            return False
+        try:
+            moved_on = self.career.advance()
+        finally:
+            if weapon:
+                self.equipment.hold(0)
+        died = self.fighter.deaths - deaths
+        if moved_on:
+            self._career_deaths.clear()
+        self._career_deaths += [(time.time(), level)] * died
+        # a death is no dead end: gear, buffs and another level first, then again
+        return moved_on or died > 0
+
+    def _do_change(self) -> bool:
+        return self.career.change()
+
+    def _do_skills(self, _level: int) -> bool:
+        return bool(self.trainer.learn()) or not self.trainer.due()
+
+    def _do_books(self, _level: int) -> bool:
+        return self.errands.buy_books(self.trainer.books_wanted())
+
+    def _do_buffs(self, _level: int) -> bool:
+        return self.errands.buffs()
+
+    def _do_shop(self, _level: int) -> bool:
+        return self.equipment.supply(self.persona.conscientiousness, gear=not self._saving())
+
+    def _do_gear(self, _level: int) -> bool:
+        return self.equipment.buy_upgrades()
+
+    def _do_travel(self, _level: int) -> bool:
+        region = self.traveller.region
+        return self.traveller.teleport(region.gatekeeper, region.travel_to)
+
+    def _do_quest(self, quest_id: int) -> bool:
+        if quest_id in PLANS:
+            result = "done" if run_plan(self.quests, quest_id) else "stuck"
+        else:
+            result = run_generic(self.quests, quest_id, pause=self._must_shop)
+        log.info("Quest %d %s: %s", quest_id, self.session.knowledge.quests.at[quest_id, "name"], result)
+        if result == "done":
+            self.state.done_quests.append(quest_id)
+        elif result == "refused":  # not for this character: never again
+            self.state.failed[f"quest/{quest_id}"] = 99
+        return result in ("done", "paused")
+
+
+def _key(step: tuple) -> str:
+    """Failures are remembered per kind of step (and per quest), not per level."""
+    return "/".join(str(x) for x in (step if step[0] in ("quest", "errand") else step[:1]))

@@ -25,6 +25,7 @@ from l2_client.packets import GameServerPacket as G
 from l2_client.policy import CombatPolicy
 from l2_client.tools.data import item_data, npc_data, skill_data
 
+from .journal import Journal
 from .knowledge import Knowledge, Point
 
 log = logging.getLogger(__name__)
@@ -35,6 +36,16 @@ DATAPACK = Path(__file__).resolve().parents[2] / "L2J_Mobius" / "L2J_Mobius_CT_0
 STOP_MOVE = 0x47
 MOVE_TO_PAWN = 0x60
 VALIDATE_LOCATION = 0x61
+#: the server drops a transaction within FloodProtectorTransactionInterval (1 s) of the last one
+TRANSACTION_INTERVAL_S = 1.2
+#: the party window's packets: from PartySmallWindowAll to PartySmallWindowUpdate
+PARTY_PACKETS = (0x4E, 0x52)
+#: ExPackets the session reads
+EX_COMPASS_ZONE, EX_STORAGE_MAX_COUNT = 0x32, 0x2E
+#: incoming packets the session or the world state (l2_actor.world) reads
+HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_DONE), int(G.ASK_JOIN_ALLIANCE),
+                                 int(G.CONFIRM_DLG), int(G.EX_PACKET)} | {STOP_MOVE, MOVE_TO_PAWN, VALIDATE_LOCATION,
+                                                                       0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT}
 
 
 @dataclass
@@ -83,6 +94,26 @@ class Dialog:
     links: list["Link"] = field(default_factory=list)
 
 
+@dataclass
+class Party:
+    """The party the character is in: the other members by object id (``packets.parse_party_*`` entries)."""
+
+    leader_id: int
+    distribution: int
+    members: dict[int, dict] = field(default_factory=dict)
+
+
+@dataclass
+class Trade:
+    """An open trade window with the player ``partner_id``: what each side put in, who pressed OK."""
+
+    partner_id: int
+    own: list[dict] = field(default_factory=list)
+    other: list[dict] = field(default_factory=list)
+    own_ok: bool = False
+    other_ok: bool = False
+
+
 @dataclass(frozen=True)
 class Link:
     """A link of a dialog: ``kind`` is ``bypass`` (RequestBypassToServer) or ``link`` (RequestLinkHtml)."""
@@ -107,6 +138,8 @@ class SessionConfig:
     server_speed: float = 1.0
     device: str = "cpu"
     threads: int = 1
+    #: where the action journal goes (``<account>.jsonl``); ``None``: no journal
+    journal_dir: Path | None = None
 
 
 class Session:
@@ -123,6 +156,8 @@ class Session:
         #: the other players in sight: object id -> (x, y), where they stand or walk to (CharInfo, moves)
         self.players: dict[int, tuple[int, int]] = {}
         self.motion: Motion | None = None
+        #: ground height at (x, y) nearest to z, set by the navigator that has the geodata
+        self.ground: Callable[[float, float, float], int | None] | None = None
         self.dialog: Dialog | None = None
         self.buy_list: dict | None = None
         self.sell_list: dict | None = None
@@ -130,10 +165,28 @@ class Session:
         #: the last AcquireSkillList of a trainer and the last warehouse list, with their "received" time
         self.skill_list: dict | None = None
         self.warehouse: dict | None = None
+        #: the last MultiSellList, its pages joined
+        self.multisell: dict | None = None
+        self.party: Party | None = None
+        #: an open invitation to a party ({name, distribution, received}) and the server's answer to one sent
+        self.party_invite: dict | None = None
+        self.party_answer: tuple[int, float] | None = None
+        #: who asks for a trade (object id, time), the open trade and how the last one ended (1 done, 0 cancelled)
+        self.trade_request: tuple[int, float] | None = None
+        self.trade: Trade | None = None
+        self.trade_result: tuple[int, float] | None = None
+        #: where the quest arrow on the map points
+        self.radar_mark: tuple[int, int, int] | None = None
+        #: slots of the inventory and the warehouses (ExStorageMaxCount)
+        self.storage: dict[str, int] = {}
+        #: the zone of the compass (ExSetCompassZoneCode): 0x0C peace, 0x0E PvP, 0x0B siege, 0x0F none of them
+        self.compass_zone = 0x0F
         self.quests_at = 0.0
+        self._transaction_at = 0.0
         self.system_messages: list[tuple[float, int]] = []
         #: callbacks (packet body, now) run for every packet, e.g. the tutorial handler
         self.listeners: list[Callable[[bytes, float], None]] = []
+        self.journal = Journal(cfg.journal_dir / f"{cfg.account}.jsonl" if cfg.journal_dir else None)
 
     # ------------------------------------------------------------------
     # Connection
@@ -150,9 +203,11 @@ class Session:
         ticket = login(cfg.server_ip, cfg.account, cfg.password, port=cfg.login_port)
         self.conn = GameConnection(ticket, char_slot=cfg.char_slot, create=cfg.create)
         self.conn.enter_world()
-        self.world = WorldState(self.encoder, self.conn.send, cfg.server_speed)
+        self.world = WorldState(self.encoder, self.send, cfg.server_speed)
+        self.journal.context = self._journal_context
         # No .heal: the agent plays by the rules and regenerates sitting.
-        self.executor = ActionExecutor(self.conn.send, self.world, self.encoder, ExecutorConfig(rest_heal=False, caster_classes=BASE_MYSTICS))
+        self.executor = ActionExecutor(self.send, self.world, self.encoder,
+                                       ExecutorConfig(rest_heal=False, caster_classes=BASE_MYSTICS))
         if not self.wait_until(lambda: self.world.ready, ready_timeout):
             raise TimeoutError("no UserInfo / SkillList from the server")
         self.encoder.bind_character(self.world.char)
@@ -162,8 +217,21 @@ class Session:
         log.info("In the world as '%s': level %d, class %d, at %s", self.conn.character_name, char.level,
                  char.class_id, self.world.pos)
 
+    def _journal_context(self) -> dict:
+        char = self.world.char
+        return {"account": self.cfg.account, "class_id": char.class_id, "level": char.level, "at": list(self.world.pos)}
+
     def send(self, packet: bytes) -> None:
+        self.journal.note_sent(packet)
         self.conn.send(packet)
+
+    def transact(self, packet: bytes) -> None:
+        """Send a purchase, sale, trade or the like: the server drops one too soon after the last."""
+        wait = self._transaction_at + TRANSACTION_INTERVAL_S - time.time()
+        if wait > 0:
+            self.idle(wait)
+        self.send(packet)
+        self._transaction_at = time.time()
 
     def close(self) -> None:
         if self.conn is not None:
@@ -176,6 +244,7 @@ class Session:
     def pump(self, timeout: float = 0.05) -> None:
         for body in self.conn.poll(timeout):
             now = time.time()  # after the wait: an answer must not look older than the request it answers
+            self.journal.note_received(body, now, HANDLED)
             self.world.handle(body, now)
             self._handle(body, now)
             for listener in self.listeners:
@@ -263,14 +332,86 @@ class Session:
         elif pid in (G.WAREHOUSE_DEPOSIT_LIST, G.WAREHOUSE_WITHDRAW_LIST):
             kind = "deposit" if pid == G.WAREHOUSE_DEPOSIT_LIST else "withdraw"
             self.warehouse = {**packets.parse_warehouse_list(body), "kind": kind, "received": now}
+        elif pid == G.ETC_STATUS_UPDATE:
+            char.apply_etc_status_update(packets.parse_etc_status_update(body))
         elif pid == G.QUEST_LIST:
             self.quests = packets.parse_quest_list(body)["quests"]
             self.quests_at = now
+        elif pid == G.MULTI_SELL_LIST:
+            page = packets.parse_multisell_list(body)
+            if page.get("page", 1) > 1 and self.multisell and self.multisell["list_id"] == page["list_id"]:
+                page["entries"] = self.multisell["entries"] + page["entries"]
+            self.multisell = {**page, "received": now}
+        elif pid == G.RADAR_CONTROL:
+            mark = packets.parse_radar_control(body)
+            self.radar_mark = (mark["x"], mark["y"], mark["z"]) if mark["show"] == 0 else None
+        elif pid == G.EX_PACKET and len(body) >= 3:
+            sub = struct.unpack_from("<H", body, 1)[0]
+            if sub == EX_STORAGE_MAX_COUNT:
+                self.storage = packets.parse_storage_max(body)
+            elif sub == EX_COMPASS_ZONE:
+                self.compass_zone = struct.unpack_from("<i", body, 3)[0]
+        elif PARTY_PACKETS[0] <= pid <= PARTY_PACKETS[1] or pid in (G.ASK_JOIN_PARTY, G.JOIN_PARTY,
+                                                                    G.PARTY_MEMBER_POSITION, G.PARTY_SPELLED):
+            self._handle_party(pid, body, now)
+        elif pid in (G.SEND_TRADE_REQUEST, G.TRADE_START, G.TRADE_OWN_ADD, G.TRADE_OTHER_ADD, G.TRADE_PRESS_OWN_OK,
+                     G.TRADE_PRESS_OTHER_OK, G.TRADE_DONE):
+            self._handle_trade(pid, body, now)
         elif pid == G.SYSTEM_MESSAGE:
             msg = packets.parse_system_message(body)
             if msg:
                 self.system_messages.append((now, msg.get("msg_id", 0)))
                 del self.system_messages[:-50]
+
+    def _handle_party(self, pid: int, body: bytes, now: float) -> None:
+        if pid == G.ASK_JOIN_PARTY:
+            self.party_invite = {**packets.parse_ask_join_party(body), "received": now}
+        elif pid == G.JOIN_PARTY:
+            self.party_answer = (packets.parse_int(body), now)
+        elif pid == G.PARTY_SMALL_WINDOW_ALL:
+            all_ = packets.parse_party_all(body)
+            self.party = Party(all_["leader_id"], all_["distribution"], {m["object_id"]: m for m in all_["members"]})
+        elif pid == G.PARTY_SMALL_WINDOW_DELETE_ALL:
+            self.party = None
+        elif pid == G.PARTY_SMALL_WINDOW_ADD:
+            added = packets.parse_party_add(body)
+            if self.party is None:  # the one who invited gets no PartySmallWindowAll
+                self.party = Party(added["leader_id"], added["distribution"])
+            self.party.leader_id = added["leader_id"]
+            self.party.members[added["member"]["object_id"]] = added["member"]
+        elif self.party is None:
+            return
+        elif pid == G.PARTY_SMALL_WINDOW_DELETE:
+            self.party.members.pop(packets.parse_int(body), None)
+        elif pid == G.PARTY_SMALL_WINDOW_UPDATE:
+            member = packets.parse_party_update(body)
+            self.party.members.setdefault(member["object_id"], {}).update(member)
+        elif pid == G.PARTY_MEMBER_POSITION:
+            for oid, pos in packets.parse_party_positions(body).items():
+                if oid in self.party.members:
+                    self.party.members[oid]["pos"] = pos
+        elif pid == G.PARTY_SPELLED:
+            spelled = packets.parse_party_spelled(body)
+            if spelled["object_id"] in self.party.members:
+                self.party.members[spelled["object_id"]]["effects"] = spelled["effects"]
+
+    def _handle_trade(self, pid: int, body: bytes, now: float) -> None:
+        if pid == G.SEND_TRADE_REQUEST:
+            self.trade_request = (packets.parse_int(body), now)
+        elif pid == G.TRADE_START:
+            self.trade = Trade(packets.parse_int(body))
+        elif pid == G.TRADE_DONE:
+            self.trade, self.trade_result = None, (packets.parse_int(body), now)
+        elif self.trade is None:
+            return
+        elif pid == G.TRADE_OWN_ADD:
+            self.trade.own.append(packets.parse_trade_add(body))
+        elif pid == G.TRADE_OTHER_ADD:
+            self.trade.other.append(packets.parse_trade_add(body))
+        elif pid == G.TRADE_PRESS_OWN_OK:
+            self.trade.own_ok = True
+        elif pid == G.TRADE_PRESS_OTHER_OK:
+            self.trade.other_ok = True
 
     # ------------------------------------------------------------------
     # Queries
@@ -284,9 +425,13 @@ class Session:
     def position(self) -> tuple[int, int, int]:
         """Where the character is now: along its last move, else the last known spot."""
         if self.motion is not None:
-            pos = self.motion.position(time.time())
-            self.world.pos = pos
-            return pos
+            x, y, z = self.motion.position(time.time())
+            if self.ground is not None:  # the height comes from the ground, the move knows only its ends
+                z = self.ground(x, y, z) or z
+            self.world.pos = (x, y, z)
+            # the model leaves out monsters far above or below: after a long walk an old height hid all of them
+            self.char.x, self.char.y, self.char.z = x, y, z
+            return self.world.pos
         return self.world.pos
 
     def distance(self, x: float, y: float) -> float:
