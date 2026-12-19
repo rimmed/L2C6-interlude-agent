@@ -26,6 +26,7 @@ from . import party_play as _party_play
 from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .events import EventFeed
+from .hot import HotReload
 from .party_play import PartyPlay
 from .port import MindPort
 from .tuning import Tuning
@@ -117,6 +118,7 @@ class Mind:
         self._journal_context = s.journal.context
         s.journal.context = lambda: {**self._journal_context(), "directive": self.book.current_id()}
         s.tickers.append(self.tick)
+        self.hot = HotReload()
         self.feed.emit("agent_started", account=character.account, name=s.conn.character_name)
 
     # ------------------------------------------------------------------
@@ -336,6 +338,7 @@ class Mind:
         a = mode.args
         anchor = Point(int(a["x"]), int(a["y"]), int(a.get("z", s.position[2]))) if "x" in a else None
         way = {"hold": "hold", "party_play": "follow", "lead": "lead"}[kind]
+        self.hot_reload()
         fresh = _reload_party_play()
         if fresh or self.play is None or self.play.way != way or getattr(self, "_play_for", None) != mode.id:
             kind_of_play = _healer.HealerPlay if a.get("role") == "healer" else _party_play.PartyPlay
@@ -346,8 +349,16 @@ class Mind:
             self.play.say = lambda text: self.chatter.say("party", text, directive=mode.id)
             if anchor is not None and s.distance(anchor.x, anchor.y) > 300:
                 c.traveller.walk(anchor, arrive=150, interrupt=lambda: self.book.interrupt(generation))
-        why = self.play.run(stop=lambda: self.book.interrupt(generation), timeout=MODE_STEP_S)
+        why = self.play.run(stop=lambda: self.book.interrupt(generation) or self.hot.pending(), timeout=MODE_STEP_S)
         return why != "dead"
+
+    def hot_reload(self) -> list[str]:
+        """Load the mind's changed modules again (:mod:`hot`), between two steps; the names reloaded."""
+        s = self.session
+        done = self.hot.reload([self, self.book, self.feed, self.chatter, self.tuning], [s.listeners, s.tickers])
+        if done:
+            self.feed.emit("reloaded", modules=done)
+        return done
 
     def interrupt(self) -> bool:
         """For the utility AI's long steps in ``free`` mode: stop for a new command."""
@@ -355,6 +366,7 @@ class Mind:
 
     def run_actions(self) -> None:
         """Do the actions that wait, in their order."""
+        self.hot_reload()
         while True:
             directive = self.book.next_action()
             if directive is None:

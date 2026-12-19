@@ -50,9 +50,15 @@ since it last read come first). Nothing has to be restarted.
 ## Changing the play without a new login
 
 * the numbers: `mind/<account>/tuning.json` or `do '{"kind":"tune",...}'` (keys in `tuning.py`), read within 2 s;
-* the code of `party_play.py`: reloaded between two steps of a mode (at most 2 min) when the file changed;
-  a file that does not load leaves the old code playing (see the log);
-* everything else (the mind, the session, the combat) needs a new login: warn the party, then one invitation.
+* the code of `party_play.py` / `healer.py`: reloaded between two steps of a mode when the file changed, the play
+  is built anew;
+* the code of `tuning.py`, `directives.py`, `chat.py`, `events.py` and `mind.py` itself (`hot.py`): looked at every
+  3 s; a change ends the running step and is loaded before the next one (within a few seconds). The running objects
+  keep their state and take the new methods; the event and directive counters go on. An attribute added in an
+  `__init__` is missing on the old objects: give it a class-level default. The agent emits `reloaded {modules}`;
+* a file that does not load leaves the old code playing (see the log);
+* everything else (the session, the combat, the navigation, the character) needs a new login: warn the party, then
+  one invitation.
 
 ## Chat
 

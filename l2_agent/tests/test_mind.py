@@ -218,3 +218,28 @@ class ReloadTest(unittest.TestCase):
         self.assertTrue(mind._reload_party_play())
         self.assertIs(mind._healer.PartyPlay, mind._party_play.PartyPlay)  # the healer is built on the new one
         self.assertFalse(mind._reload_party_play())
+
+
+class HotReloadTest(unittest.TestCase):
+    def test_changed_module_moves_objects_names_and_hooks_to_the_new_code(self):
+        import sys
+
+        from l2_agent.mind import directives, hot, mind  # noqa: F401 (mind: a module that took names)
+
+        reloader = hot.HotReload(("directives",))
+        book = directives.DirectiveBook()
+        hook = [book.interrupt]
+        old_class, old_parse = type(book), directives.parse_command
+        counter = directives._ids
+        self.assertEqual(reloader.reload([book], [hook]), [])  # nothing changed
+        reloader._mtimes["directives"] -= 10  # as if the file changed since
+        self.assertTrue(reloader.pending(now=1e12))
+        self.assertEqual(reloader.reload([book], [hook]), ["directives"])
+        new = sys.modules["l2_agent.mind.directives"]
+        self.assertIsNot(type(book), old_class)
+        self.assertIs(type(book), new.DirectiveBook)
+        self.assertIs(mind.parse_command, new.parse_command)
+        self.assertIsNot(mind.parse_command, old_parse)
+        self.assertIs(new._ids, counter, "the ids keep counting")
+        self.assertIs(hook[0].__func__, new.DirectiveBook.interrupt)
+        self.assertFalse(reloader.pending(now=2e12))
