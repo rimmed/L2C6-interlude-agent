@@ -68,7 +68,6 @@ MODE_KEEP_S = 1800.0
 
 #: the modules of the party play loaded again when their file changes, in this order (healer builds on party_play)
 _PLAY_MODULES = {"party_play": _party_play, "healer": _healer}
-_play_mtimes: dict[str, float] = {}
 
 
 def _reload_party_play() -> bool:
@@ -84,12 +83,13 @@ def _reload_party_play() -> bool:
             mtime = Path(module.__file__).stat().st_mtime
         except OSError:
             continue
-        known = _play_mtimes.setdefault(name, mtime)
+        # kept on the module object: a hot reload of this file must not take a changed file for a loaded one
+        known = module.__dict__.setdefault("_mind_loaded_mtime", mtime)
         if mtime == known and not (fresh and name == "healer"):
             continue
-        _play_mtimes[name] = mtime
         try:
             _PLAY_MODULES[name] = importlib.reload(module)
+            _PLAY_MODULES[name]._mind_loaded_mtime = mtime
         except Exception:
             log.exception("%s.py does not load: the old code plays on", name)
             continue

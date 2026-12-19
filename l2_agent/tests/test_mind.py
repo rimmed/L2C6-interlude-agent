@@ -218,12 +218,23 @@ class ReloadTest(unittest.TestCase):
     def test_party_play_is_reloaded_when_the_file_changes(self):
         from l2_agent.mind import mind
 
-        mind._play_mtimes.clear()
+        for module in mind._PLAY_MODULES.values():
+            module.__dict__.pop("_mind_loaded_mtime", None)
         self.assertFalse(mind._reload_party_play())  # first look: remembers the time
-        mind._play_mtimes["party_play"] -= 10  # as if the file changed since
+        mind._party_play._mind_loaded_mtime -= 10  # as if the file changed since
         self.assertTrue(mind._reload_party_play())
         self.assertIs(mind._healer.PartyPlay, mind._party_play.PartyPlay)  # the healer is built on the new one
         self.assertFalse(mind._reload_party_play())
+
+    def test_a_reload_of_mind_does_not_forget_a_changed_play_file(self):
+        import importlib
+
+        from l2_agent.mind import mind
+
+        mind._reload_party_play()
+        mind._party_play._mind_loaded_mtime -= 10  # the file changed ...
+        mind = importlib.reload(mind)  # ... and mind.py was hot-reloaded before the next step of the mode
+        self.assertTrue(mind._reload_party_play())
 
 
 class HotReloadTest(unittest.TestCase):
