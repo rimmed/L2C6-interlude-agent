@@ -177,6 +177,12 @@ class ChatTextTest(unittest.TestCase):
         self.assertTrue(all(len(p) <= 100 for p in parts))
         self.assertEqual(" ".join(parts), long.strip())
 
+    def test_for_client(self):
+        from l2_agent.mind.chat import for_client
+
+        self.assertEqual(for_client("Ґанок, ґудзик"), "Ганок, гудзик")
+        self.assertEqual(for_client("Ґанок", cyrillic=False), "Ganok")
+
     def test_chatter_splits_long_lines(self):
         sent = []
         session = mock.Mock()
@@ -184,7 +190,7 @@ class ChatTextTest(unittest.TestCase):
         chatter = Chatter(session, persona=None, rng=__import__("random").Random(1))
         chatter.say("party", "дуже " * 40, now=0.0)
         self.assertGreater(len(chatter.pending), 1)
-        self.assertTrue(all(len(line.text) <= 100 and line.text.isascii() for line in chatter.pending))
+        self.assertTrue(all(len(line.text) <= 100 and "ґ" not in line.text for line in chatter.pending))
 
 
 class WatchTest(unittest.TestCase):

@@ -46,7 +46,8 @@ EX_COMPASS_ZONE, EX_STORAGE_MAX_COUNT = 0x32, 0x2E
 #: names of the chat channels (CreatureSay / Say2 chat types)
 CHANNELS = {packets.CHAT_ALL: "all", packets.CHAT_SHOUT: "shout", packets.CHAT_WHISPER: "whisper",
             packets.CHAT_PARTY: "party", packets.CHAT_CLAN: "clan", packets.CHAT_TRADE: "trade",
-            packets.CHAT_ALLIANCE: "alliance", packets.CHAT_HERO: "hero"}
+            packets.CHAT_ALLIANCE: "alliance", packets.CHAT_HERO: "hero",
+            10: "announce", 18: "announce", 19: "announce"}  # server announcements: no speaker, empty name
 #: chat lines kept
 CHAT_KEPT = 200
 #: incoming packets the session or the world state (l2_actor.world) reads

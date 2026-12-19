@@ -14,7 +14,7 @@ The mind's command line (run from ``l2_agent/``, where the agent runs)::
 dead, few supplies, a failed directive, the agent stopped) and prints what came: run it in the background and wake
 the mind with its end (see ``README.md``); ``report`` sums a day up. ``status`` prints the agent's state in short; ``wait`` blocks until new events come (or the timeout) and prints them
 with a line of state; ``do`` sends a command (see :mod:`directives`) and prints the agent's answer; ``say`` is
-``do`` with ``{"kind": "say"}`` (the client shows no Cyrillic: write it in Latin); ``tune`` changes the
+``do`` with ``{"kind": "say"}`` (Cyrillic goes out with г for ґ, see ``chat_cyrillic``); ``tune`` changes the
 running agent's numbers (:mod:`tuning`, also ``mind/<account>/tuning.json``) without a restart. Every look and decision goes to the data set (:mod:`recorder`).
 """
 

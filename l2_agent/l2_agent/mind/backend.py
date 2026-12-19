@@ -90,8 +90,8 @@ Answer with one JSON object only: {{"commands": [ ... ]}}, at most {MAX_COMMANDS
 change. Every command has "kind", "args" and "why" (your reason, one short sentence).
 Modes (kept until the next mode): {", ".join(MODES)}; party_play takes role one of {", ".join(ROLES)}.
 Biases of the free mode: {", ".join(BIASES)} {{"step", "weight"}}.
-Actions (done once): {", ".join(ACTIONS)}. say: channel one of {", ".join(CHANNELS)}, text in Latin letters only
-(the game shows no Cyrillic), at most {MAX_LEN} characters, short like a player types.
+Actions (done once): {", ".join(ACTIONS)}. say: channel one of {", ".join(CHANNELS)}, text in Ukrainian (Cyrillic is fine,
+the agent writes г for ґ; players may answer in Latin letters), at most {MAX_LEN} characters, short like a player types.
 tune: change the play's numbers, args {{key: number}}.
 Answer players who speak to you; do not repeat what is already going on."""
 

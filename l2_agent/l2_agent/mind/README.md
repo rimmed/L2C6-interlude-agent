@@ -62,7 +62,8 @@ since it last read come first). Nothing has to be restarted.
 
 ## Chat
 
-The game client shows no Cyrillic: the chat writes Cyrillic in Latin letters itself. The server drops a line longer
+The game client shows Cyrillic but has no glyph for ґ/Ґ: the chat writes г/Г instead (tuning `chat_cyrillic` 0
+writes all in Latin letters). The server drops a line longer
 than 105 characters, so lines are cut at 100.
 
 ## The data

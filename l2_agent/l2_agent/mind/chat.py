@@ -40,7 +40,9 @@ class Line:
     directive: str = ""
 
 
-#: Ukrainian (and Russian) letters in Latin: the game client shows no Cyrillic
+#: the letters the game client has no glyph for (it shows the rest of the Cyrillic), and what it writes instead
+NO_GLYPH = str.maketrans({"ґ": "г", "Ґ": "Г"})
+#: Ukrainian (and Russian) letters in Latin, for a client that shows no Cyrillic (tuning ``chat_cyrillic`` 0)
 TRANSLIT = dict(zip("абвгґдеєжзиіїйклмнопрстуфхцчшщьюяёэыъ",
                     ["a", "b", "v", "h", "g", "d", "e", "je", "zh", "z", "y", "i", "ji", "j", "k", "l", "m", "n", "o",
                      "p", "r", "s", "t", "u", "f", "kh", "c", "ch", "sh", "shch", "", "ju", "ja", "jo", "e", "y", ""]))
@@ -59,6 +61,11 @@ def latin(text: str) -> str:
     return "".join(out)
 
 
+def for_client(text: str, cyrillic: bool = True) -> str:
+    """The text as the game client can show it: Cyrillic without the letters it lacks, or all in Latin."""
+    return text.translate(NO_GLYPH) if cyrillic else latin(text)
+
+
 def split_line(text: str, size: int = MAX_LEN) -> list[str]:
     """Cut a line into chat lines of at most ``size`` characters, at spaces where it can (as a player types on)."""
     parts = []
@@ -72,6 +79,9 @@ def split_line(text: str, size: int = MAX_LEN) -> list[str]:
 
 class Chatter:
     """The chat of one character."""
+
+    #: write Cyrillic (the mind sets it from the tuning ``chat_cyrillic``); a class default for hot reload
+    cyrillic: bool = True
 
     def __init__(self, session: Session, persona: Persona, rng: random.Random | None = None,
                  on_said: Callable[[Line], None] | None = None):
@@ -94,7 +104,7 @@ class Chatter:
             raise ValueError(f"unknown channel {channel!r}")
         now = time.time() if now is None else now
         line = None
-        for part in split_line(latin(" ".join(text.split()))):  # the server drops a longer line without a word
+        for part in split_line(for_client(" ".join(text.split()), self.cyrillic)):  # the server drops a longer line without a word
             start = max(now, self.pending[-1].due if self.pending else now)
             line = Line(channel, part, start + self.typing_s(part), to, directive)
             self.pending.append(line)

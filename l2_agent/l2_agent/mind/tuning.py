@@ -62,6 +62,8 @@ DEFAULTS: dict[str, float] = {
     "adena_reserve": 30000,
     # without a word of the mind this long, the agent goes for shots itself when it has none (0: never)
     "self_supply_s": 300.0,
+    # chat: 1 Cyrillic as it is (but ґ as г: the client has no glyph for it), 0 all in Latin
+    "chat_cyrillic": 1.0,
 }
 
 
