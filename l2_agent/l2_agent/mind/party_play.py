@@ -12,8 +12,11 @@ Three ways to do it, one class:
   rest, do not go anywhere.
 
 The combat model still chooses how to fight; here only which monsters it may see is chosen (the others are kept off
-its radar for a moment, as ``Fighter.ready`` does with ``monsters``). A knight's Aggression is cast by a reflex when
-a monster hits a party member other than the character: the model does not know about the others.
+its radar for a moment, as ``Fighter.ready`` does with ``monsters``).
+
+Above everything stands the guard: a monster that hits another party member is taken at once, in every way of play,
+sitting or not. A knight casts Aggression on it (each such monster in turn), else the character attacks it, and while
+the guard lasts the model sees only those monsters. The model itself does not know about the others of the party.
 """
 
 from __future__ import annotations
@@ -42,11 +45,14 @@ LEADER_TARGET_S = 60.0
 HIDE_S = 1.5
 #: Aggression (knights)
 AGGRESSION = 28
+AGGRESSION_MP = 15  # about its cost at the levels a knight has it
 #: hold: back to the spot when farther than this
 HOLD_RADIUS = 300.0
 EMERGENCY_SKILLS = frozenset({92, 110})  # Shield Stun, Ultimate Defense
 #: back to "free" only this far above the limit, so the tier does not flicker
 MP_HYSTERESIS = 0.05
+#: lead: "beru <monster>" in the party chat at most this often
+PULL_SAY_S = 25.0
 #: classes that heal (for "the healer" when the lead directive names none)
 HEALERS = {15, 16, 17, 29, 30, 42, 43, 97, 105, 112}
 
@@ -75,7 +81,15 @@ class PartyPlay:
         #: monster -> when a party member (or the character) hit it
         self.party_hits: dict[int, float] = {}
         self.pull: int = 0
+        self._pull_at = 0.0
+        self._pulled_back = False
+        self._said_pull_at = 0.0
         self._aggression_at = 0.0
+        #: monster -> when the guard last cast Aggression on it
+        self._aggro_at: dict[int, float] = {}
+        self._guard_engaged_at = 0.0
+        #: monster -> (reachable, until when): the way to it, as the geodata says
+        self._reach: dict[int, tuple[bool, float]] = {}
         self._engaged_at = 0.0
         #: monsters the pull gave up on (the executor could not hit them): id -> until when
         self._skip: dict[int, float] = {}
@@ -187,8 +201,32 @@ class PartyPlay:
         self._engage(mob)
         return True
 
+    def threats(self, now: float) -> list[int]:
+        """
+        Living monsters that hit another party member a moment ago (``guard_s``) and are near enough to take
+        (``guard_range``): first the one the guard has not taken for the longest, then the latest hit.
+        """
+        s = self.session
+        me = s.char.object_id
+        x, y, _z = s.position
+        out = []
+        for mob, (who, at) in self.on_party.items():
+            if who == me or now - at > self.tuning["guard_s"]:
+                continue
+            npc = s.npcs.get(mob)
+            entry = self._unhide(mob)
+            if entry is None or (npc is not None and npc.dead):
+                continue
+            if math.hypot(entry["x"] - x, entry["y"] - y) > self.tuning["guard_range"]:
+                continue
+            out.append((self._aggro_at.get(mob, 0.0), -at, mob))
+        return [mob for *_, mob in sorted(out)]
+
     def wanted(self, now: float) -> set[int]:
         """The monsters the character may fight now (the ones kept off the radar come back on it)."""
+        threats = self.threats(now)
+        if threats:
+            return set(threats)  # the guard first: the model sees only the monsters on the party
         radar = self.session.char.radar.entries
         out = {m for m, (_who, at) in self.on_party.items() if now - at <= PARTY_FIGHT_S}
         out |= {m for m, at in self.party_hits.items() if now - at <= PARTY_FIGHT_S}
@@ -252,19 +290,14 @@ class PartyPlay:
     def tick(self, now: float, stop: Callable[[], bool] = lambda: False) -> None:
         s, fighter = self.session, self.fighter
         self._forget(now)
-        if self.way == "lead":
-            if self.pull and self.session.world.ignored.get(self.pull, 0.0) > now + HIDE_S + 1.0:
-                log.info("Gives up the pull %d: the executor cannot hit it", self.pull)
-                self._skip[self.pull] = now + 120.0
-                self.pull = 0
+        guarding = self._guard(now)
+        if self.way == "lead" and not guarding:
+            self._keep_pull(now)
             self._choose_pull(now)
-            if self.pull and not self.fighter.attackers(now) and s.world.target_id != self.pull \
-                    and now - self._engaged_at > 5.0:
-                self._engage(self.pull)  # the model let it go before it came
+            if self.pull and self._pull_back(now, stop):
+                return
         wanted = self.wanted(now)
         self.restrict(wanted, now)
-        if self.role == "tank":
-            self._aggression(now)
         fighting = bool(wanted) or s.world.target_alive()
         self._mp_budget()
         self._rest_rules(now, fighting)
@@ -359,33 +392,46 @@ class PartyPlay:
                 return Point(*map(int, spot))
         return self.anchor if self.way == "hold" else Point(*self.session.position)
 
-    def _aggression(self, now: float) -> None:
-        """A monster hits another party member: take it with Aggression (when the character knows it)."""
+    def _guard(self, now: float) -> bool:
+        """
+        The reflex above all: monsters hit another party member. Stand up, cast Aggression on the one taken the longest
+        ago (a knight), else attack one of them. Whether there is anything to guard.
+        """
+        threats = self.threats(now)
+        if not threats:
+            return False
         s = self.session
-        me = s.char.object_id
-        if now - self._aggression_at < self.tuning["aggression_every_s"] or s.executor.busy(now) or s.world.sitting:
-            return
-        if not any(sk.get("id", sk.get("skill_id")) == AGGRESSION for sk in s.char.skills):
-            return
-        if s.encoder._cooldown_until.get(AGGRESSION, 0.0) > now:
-            return
-        for mob, (who, at) in self.on_party.items():
-            if who == me or now - at > 3.0:
-                continue
-            entry = self._unhide(mob)
-            if entry is None:
-                continue
-            x, y, z = s.position
-            if math.hypot(entry["x"] - x, entry["y"] - y) > 600:
-                continue
+        world = s.world
+        x, y, z = s.position
+        if world.sitting:
+            s.send(packets.build_request_action_use(0))  # up: the party is attacked
+            self._sat_for_leader = False
+        mob = threats[0]
+        entry = world.char.radar.entries.get(mob, {})
+        if self.role == "tank" and self._can_aggression(now) \
+                and now - self._aggro_at.get(mob, 0.0) >= self.tuning["aggression_every_s"]:
             s.send(packets.build_action(mob, x, y, z))
-            s.world.target_id = mob
+            world.target_id = mob
             s.send(packets.build_use_skill(AGGRESSION))
-            self._aggression_at = now
+            self._aggro_at[mob] = self._aggression_at = now
             self.note = f"aggression on {entry.get('name')}"
             log.info("Aggression on %s (it hit a party member)", entry.get("name"))
             s.journal.write({"kind": "reflex", "status": "note", "skill": AGGRESSION, "target": mob})
-            return
+            return True
+        if world.target_id not in threats and now >= world.cast_until and now - self._guard_engaged_at > 1.5:
+            self._engage(mob)  # at least hit it: it turns to the one who hurts it
+            self._guard_engaged_at = now
+            self.note = f"guards: attacks {entry.get('name')}"
+            s.journal.write({"kind": "reflex", "status": "note", "skill": 0, "target": mob})
+        return True
+
+    def _can_aggression(self, now: float) -> bool:
+        s = self.session
+        if now < s.world.cast_until or now - self._aggression_at < 1.0:
+            return False
+        if not any(sk.get("id", sk.get("skill_id")) == AGGRESSION for sk in s.char.skills):
+            return False
+        return s.encoder._cooldown_until.get(AGGRESSION, 0.0) <= now and s.char.cur_mp >= AGGRESSION_MP
 
     def _follow(self, now: float, stop: Callable[[], bool]) -> None:
         s = self.session
@@ -434,41 +480,135 @@ class PartyPlay:
             return False
         return not m.get("max_mp") or m.get("cur_mp", 0) / m["max_mp"] >= self.tuning["healer_mp"]
 
+    def _healer_spot(self) -> Point:
+        """Where the healer is (the character's own spot without one in sight): the pulls are measured from it."""
+        spot = self.where(self.healer_id())
+        return Point(*map(int, spot)) if spot is not None else Point(*self.session.position)
+
+    def _reachable(self, mob: int, entry: dict, now: float) -> bool:
+        """Whether the geodata has a way to the monster no longer than ``detour_max`` times the straight line."""
+        known = self._reach.get(mob)
+        if known is not None and known[1] > now:
+            return known[0]
+        s = self.session
+        geomap = getattr(self.nav, "geomap", None)
+        ok = True
+        if geomap is not None:
+            start = Point(*map(int, s.position))
+            goal = Point(int(entry["x"]), int(entry["y"]), int(entry.get("z", start.z)))
+            way = geomap.find_path(start, goal)
+            if way is None:
+                ok = False
+            else:
+                points = [start, *way]
+                length = sum(math.hypot(b.x - a.x, b.y - a.y) for a, b in zip(points, points[1:]))
+                straight = math.hypot(goal.x - start.x, goal.y - start.y)
+                end = points[-1]
+                ok = math.hypot(goal.x - end.x, goal.y - end.y) <= 200 and length <= straight * self.tuning["detour_max"] + 300
+        self._reach[mob] = (ok, now + 30.0)
+        return ok
+
+    def _give_up(self, mob: int, now: float, why: str) -> None:
+        log.info("Gives up the pull %d: %s", mob, why)
+        self._skip[mob] = now + self.tuning["unreachable_s"]
+        self.session.journal.write({"kind": "pull_given_up", "status": "note", "target": mob, "why": why})
+        if self.pull == mob:
+            self.pull = 0
+
+    def _keep_pull(self, now: float) -> None:
+        """The pull stays the target until it dies; it is given up only when it cannot be reached or hurt."""
+        if not self.pull:
+            return
+        s = self.session
+        if s.world.ignored.get(self.pull, 0.0) > now + HIDE_S + 1.0:
+            self._give_up(self.pull, now, "the executor cannot hit it")
+            return
+        entry = s.world.char.radar.entries.get(self.pull, {})
+        on_me = entry.get("attacking_me_until", 0.0) > now or self.pull in self.party_hits
+        if not on_me and now - self._pull_at > self.tuning["pull_timeout_s"]:
+            self._give_up(self.pull, now, "not reached in time")
+            return
+        if not on_me and s.world.target_id != self.pull and now - self._engaged_at > 5.0:
+            self._engage(self.pull)  # the model let it go before it came
+
     def _choose_pull(self, now: float) -> None:
+        """
+        The next monster: the one nearest the healer (the room is cleared outwards from where the party stands), on
+        the same floor, within ``pull_radius`` of the healer, with a way to it. Not while resting with the room
+        clear: then the party rests until it is up or monsters come back.
+        """
         s = self.session
         if self.pull or s.world.target_alive() or self.fighter.attackers(now) or self.on_party:
             return
         char = s.char
         if char.max_hp and char.cur_hp / char.max_hp < self.tuning["pull_hp"] or not self._healer_ready():
             return
-        x, y, z = s.position
+        room = self.room_monsters(now)
+        if not room and self._recovering():
+            self.note = "rests (the room is clear)"
+            return
+        home = self._healer_spot()
+        z = s.position[2]
         candidates = []
         for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
             npc = s.npcs.get(oid)
             if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now:
                 continue
             if self._skip.get(oid, 0.0) > now:
-                continue  # the executor could not hit it a moment ago
+                continue  # given up a moment ago
             if abs(e.get("z", z) - z) > 250:
                 continue  # another floor: above ground, or a level down
-            far = math.hypot(e["x"] - x, e["y"] - y)
-            if far <= self.radius and math.hypot(e["x"] - self.anchor.x, e["y"] - self.anchor.y) <= self.radius * 1.5:
-                candidates.append((far, oid, e.get("name")))
-        if candidates:
+            far = math.hypot(e["x"] - home.x, e["y"] - home.y)
+            if far <= self.radius:
+                candidates.append((far, oid, e))
+        for far, oid, e in sorted(candidates, key=lambda c: c[0]):
+            if not self._reachable(oid, e, now):
+                self._give_up(oid, now, "no way to it")
+                continue
             if s.world.sitting:
                 s.send(packets.build_request_action_use(0))  # monsters came back: up
-            far, self.pull, name = min(candidates)
-            log.info("Pulls %s (%.0f away)", name, far)
-            self.note = f"pulls {name}"
+            self.pull, self._pull_at, self._pulled_back = oid, now, False
+            self.anchor = home
+            log.info("Pulls %s (%.0f from the healer)", e.get("name"), far)
+            self.note = f"pulls {e.get('name')}"
+            if self.say is not None and self.members() and now - self._said_pull_at > PULL_SAY_S:
+                self.say(f"beru {e.get('name')}")
+                self._said_pull_at = now
             self._engage(self.pull)
+            return
+
+    def _recovering(self) -> bool:
+        """Sitting (or about to) because HP or MP is not back yet."""
+        s, t = self.session, self.tuning
+        char = s.char
+        hp = char.cur_hp / char.max_hp if char.max_hp else 1.0
+        mp = char.cur_mp / char.max_mp if char.max_mp else 1.0
+        if s.world.sitting:
+            return min(hp, mp) < t["rest_until"]
+        return min(hp, mp) < t["sit_below"]
+
+    def _pull_back(self, now: float, stop: Callable[[], bool]) -> bool:
+        """The pulled monster is on the character: back to the healer once, so the fight is where the heals are."""
+        if self._pulled_back or not self.members():
+            return False
+        s = self.session
+        entry = s.world.char.radar.entries.get(self.pull, {})
+        if entry.get("attacking_me_until", 0.0) <= now:
+            return False
+        self._pulled_back = True
+        home = self._healer_spot()
+        if s.distance(home.x, home.y) <= self.tuning["pull_back"]:
+            return False
+        self.note = "pulls it to the healer"
+        self.nav.move_to(home, arrive=self.tuning["tank_stop"], timeout=8.0,
+                         interrupt=lambda: stop() or bool(self.threats(time.time())))
+        return True
 
     def _engage(self, mob: int) -> None:
         """Take the monster as the target and attack it: the model alone does not walk to a passive one far off."""
         s = self.session
         world = s.world
-        if mob not in world.char.radar.entries and mob in world._ignored_entries:
-            world.ignored.pop(mob, None)
-            world.char.radar.entries[mob] = world._ignored_entries.pop(mob)
+        self._unhide(mob)
         x, y, z = s.position
         s.send(packets.build_action(mob, x, y, z))
         world.target_id = mob

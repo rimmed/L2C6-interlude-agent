@@ -40,6 +40,25 @@ class Line:
     directive: str = ""
 
 
+#: Ukrainian (and Russian) letters in Latin: the game client shows no Cyrillic
+TRANSLIT = dict(zip("абвгґдеєжзиіїйклмнопрстуфхцчшщьюяёэыъ",
+                    ["a", "b", "v", "h", "g", "d", "e", "je", "zh", "z", "y", "i", "ji", "j", "k", "l", "m", "n", "o",
+                     "p", "r", "s", "t", "u", "f", "kh", "c", "ch", "sh", "shch", "", "ju", "ja", "jo", "e", "y", ""]))
+
+
+def latin(text: str) -> str:
+    """The text with its Cyrillic letters written in Latin ones (capitals kept), other characters as they are."""
+    out = []
+    for ch in text:
+        low = ch.lower()
+        if low in TRANSLIT:
+            lat = TRANSLIT[low]
+            out.append(lat.capitalize() if ch != low and lat else lat)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def split_line(text: str, size: int = MAX_LEN) -> list[str]:
     """Cut a line into chat lines of at most ``size`` characters, at spaces where it can (as a player types on)."""
     parts = []
@@ -75,7 +94,7 @@ class Chatter:
             raise ValueError(f"unknown channel {channel!r}")
         now = time.time() if now is None else now
         line = None
-        for part in split_line(" ".join(text.split())):  # the server drops a longer line without a word
+        for part in split_line(latin(" ".join(text.split()))):  # the server drops a longer line without a word
             start = max(now, self.pending[-1].due if self.pending else now)
             line = Line(channel, part, start + self.typing_s(part), to, directive)
             self.pending.append(line)

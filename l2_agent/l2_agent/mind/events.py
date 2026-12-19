@@ -119,8 +119,12 @@ class EventFeed:
         if now - self._heartbeat >= HEARTBEAT_S:
             self._heartbeat = now
             char = s.char
+            world_events = getattr(s.world, "events", None)
             self.emit("heartbeat", hp=_pct(char.cur_hp, char.max_hp), mp=_pct(char.cur_mp, char.max_mp),
-                      at=list(s.position))
+                      at=list(s.position), level=getattr(char, "level", 0), exp=getattr(char, "exp", 0),
+                      adena=s.adena, shots=sum(s.item_count(i) for i in (*SOULSHOTS, *SPIRITSHOTS)),
+                      potions=sum(s.item_count(i) for i in HEALING_POTIONS),
+                      kills=getattr(world_events, "kills", 0))
 
     def _name(self, object_id: int) -> str | None:
         s = self.session

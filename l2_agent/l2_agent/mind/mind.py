@@ -9,16 +9,19 @@ steps (:meth:`Mind.run_actions`); a step of a mode breaks off when a new command
 
 from __future__ import annotations
 
+import importlib
 import logging
 import math
 import random
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from l2_client import packets
 
 from ..knowledge import Point
 from ..social import Social
+from . import party_play as _party_play
 from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .events import EventFeed
@@ -36,12 +39,46 @@ MODE_STEP_S = 120.0
 #: a command name the mind may use for another
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
-FAST = ("attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture")
+FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture")
 #: tuning.json is looked at this often
 TUNING_EVERY_S = 2.0
 #: a player's line the mind leaves this long without an answer gets the stand-in "sek, afk" (once)
 STAND_IN_S = 60.0
+#: an invitation without an answer this long is over (the server's own wait is 15 s)
+INVITE_ANSWER_S = 20.0
+#: a friend in sight without a party is invited again at most this often
+AUTO_INVITE_S = 120.0
+#: the stand-in goes for shots below this many, at most this often
+SELF_SUPPLY_BELOW, SELF_SUPPLY_AGAIN_S = 50, 1800.0
 SCROLL_OF_ESCAPE = 736
+
+
+_party_play_mtime = 0.0
+
+
+def _reload_party_play() -> bool:
+    """
+    Load ``party_play.py`` again when the file changed since it was loaded (between two steps of a mode), so a change
+    of the party play needs no new login. Whether it was reloaded; a file that does not load keeps the old code.
+    """
+    global _party_play, _party_play_mtime
+    try:
+        mtime = Path(_party_play.__file__).stat().st_mtime
+    except OSError:
+        return False
+    if not _party_play_mtime:
+        _party_play_mtime = mtime
+        return False
+    if mtime == _party_play_mtime:
+        return False
+    _party_play_mtime = mtime
+    try:
+        _party_play = importlib.reload(_party_play)
+    except Exception:
+        log.exception("party_play.py does not load: the old code plays on")
+        return False
+    log.info("party_play.py reloaded")
+    return True
 
 
 class Mind:
@@ -62,6 +99,10 @@ class Mind:
         self.tuning.reload()
         self._tuning_at = 0.0
         self._mind_at = time.time()  # when the mind last sent a command
+        self._invited: tuple[str, float, str] | None = None  # (name, when, directive id) of the last invitation
+        self._auto_invited_at = 0.0
+        self._declined: set[str] = set()
+        self._supplied_at = 0.0
         self._stood_in = 0.0  # when the stand-in last answered
         #: players the character was in a party with: their invitations are taken without asking the mind
         self.friends: set[str] = set()
@@ -87,6 +128,9 @@ class Mind:
                 if self.tuning.reload():
                     self.feed.emit("tuned", values=dict(self.tuning))
             self._friends()
+            self._invite_answer(now)
+            self._auto_invite(now)
+            self._self_supply(now)
             self._stand_in(now)
             self.port.write_events([e.line() for e in self.feed.take()])
             if self.port.status_due(now):
@@ -107,6 +151,62 @@ class Mind:
                 self.chatter.say("whisper" if line["channel"] == "whisper" else "party", "sek, afk",
                                  to=line["name"] if line["channel"] == "whisper" else "", directive="", now=now)
                 return
+
+    def _invite_answer(self, now: float) -> None:
+        """The answer to the character's last invitation, as an event."""
+        if self._invited is None:
+            return
+        name, asked, did = self._invited
+        answer = self.session.party_answer
+        if answer is not None and answer[1] >= asked:
+            self.feed.emit("invite_answer", name=name, accepted=answer[0] == 1, directive=did)
+            if answer[0] != 1 and did == "auto":
+                self._declined.add(name.lower())  # asked again only after a word of the mind
+            self._invited = None
+        elif now - asked > INVITE_ANSWER_S:
+            self.feed.emit("invite_answer", name=name, accepted=False, why="no answer", directive=did)
+            self._invited = None
+
+    def _auto_invite(self, now: float) -> None:
+        """
+        Without a party, invite a friend (a player of an earlier party, or the mode's leader / healer) who is in sight,
+        as a player does after the other came back: at most every ``AUTO_INVITE_S``, and not when the other declined.
+        """
+        s = self.session
+        if s.party or self._invited is not None or now - self._auto_invited_at < AUTO_INVITE_S:
+            return
+        mode = self.book.mode.args
+        known = (self.friends | {str(mode.get(k, "")).lower() for k in ("leader", "healer")}) - {""}
+        for oid, info in s.player_info.items():
+            name = info.get("name") or ""
+            if oid in s.players and name.lower() in known and name.lower() not in self._declined:
+                self._auto_invited_at = now
+                s.send(packets.build_request_join_party(name, int(self.tuning["loot_distribution"])))
+                self._invited = (name, now, "auto")
+                self.feed.emit("auto_invited", name=name)
+                log.info("Invites %s again (a friend without a party)", name)
+                return
+
+    def _self_supply(self, now: float) -> None:
+        """
+        Out of shots and no word of the mind for ``self_supply_s``: tell the party and go for them (town, shop, back
+        to this spot), as a player would.
+        """
+        after = self.tuning["self_supply_s"]
+        if not after or now - self._mind_at < after or now - self._supplied_at < SELF_SUPPLY_AGAIN_S:
+            return
+        if self.book.actions or self.book.mode.kind == "free" or self.session.world.dead:
+            return
+        c = self.character
+        shot = c.equipment._shot_item()
+        if not shot or self.session.item_count(shot) >= SELF_SUPPLY_BELOW or self.session.adena < 10000:
+            return
+        self._supplied_at = now
+        if self.session.party:
+            self.chatter.say("party", "SS zakinchylys, sbigaju v misto i nazad, chekaj tut", now=now)
+        directive = parse_command({"kind": "resupply", "why": "stand-in: no shots and no word of the mind"})
+        self.book.add(directive)
+        self.feed.emit("self_supply", id=directive.id)
 
     def _friends(self) -> None:
         """Remember the party's players; take an invitation of one of them (or of the mode's leader / healer) at once."""
@@ -152,6 +252,11 @@ class Mind:
         if k == "gesture":
             self.social.gesture(GESTURES[a["name"]])
             return True, ""
+        if k == "invite":  # asked at once, also in a fight; the answer comes as an "invite_answer" event
+            s.send(packets.build_request_join_party(a["player"], int(a.get("distribution",
+                                                                            self.tuning["loot_distribution"]))))
+            self._invited = (a["player"], time.time(), d.id)
+            return True, "asked"
         if k == "attack":
             if self.play is None:
                 return False, "no party play running"
@@ -160,6 +265,7 @@ class Mind:
 
     def _take(self, command) -> None:
         self._mind_at = time.time()
+        self._declined.clear()
         if isinstance(command, dict) and command.get("kind") in ALIASES:
             command = {**command, "kind": ALIASES[command["kind"]]}
         cid = command.get("id") if isinstance(command, dict) else None
@@ -222,8 +328,9 @@ class Mind:
         a = mode.args
         anchor = Point(int(a["x"]), int(a["y"]), int(a.get("z", s.position[2]))) if "x" in a else None
         way = {"hold": "hold", "party_play": "follow", "lead": "lead"}[kind]
-        if self.play is None or self.play.way != way or getattr(self, "_play_for", None) != mode.id:
-            self.play = PartyPlay(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
+        fresh = _reload_party_play()
+        if fresh or self.play is None or self.play.way != way or getattr(self, "_play_for", None) != mode.id:
+            self.play = _party_play.PartyPlay(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
                                   role=a.get("role", "tank"), healer=a.get("healer", ""), anchor=anchor,
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning)
             self._play_for = mode.id
@@ -326,6 +433,16 @@ class Mind:
             return self._use(a["item_id"])
         if k == "town":
             return self._use(SCROLL_OF_ESCAPE)
+        if k == "resupply":  # to a town and back to this spot: scroll, shop, the way back over the gatekeepers
+            spot = Point(*map(int, s.position))
+            ok, note = self._use(SCROLL_OF_ESCAPE)
+            if not ok:
+                return False, note
+            s.wait_until(lambda: s.distance(spot.x, spot.y) > 2000, 30.0)
+            done = c.equipment.supply(1.0, gear=False)
+            shots = self._stock_shots()
+            back = c.traveller.reach(spot, arrive=300)
+            return bool(back), f"shop {'ok' if done else 'partly'}, shots {shots}, back {'ok' if back else 'failed'}"
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
             done = c.equipment.supply(1.0, gear=False)

@@ -35,12 +35,25 @@ DEFAULTS: dict[str, float] = {
     "dps_stop": 400.0,
     "support_keep": 700.0,
     "support_stop": 450.0,
+    # guard: a monster on another party member is taken by Aggression (at most this often per monster) or attacked
     "aggression_every_s": 4,
+    # ... when it hit the member within this many seconds and is within guard_range of the character
+    "guard_s": 3.0,
+    "guard_range": 900.0,
+    # lead: a pull the character has not reached / hurt in this long is given up (for unreachable_s)
+    "pull_timeout_s": 40.0,
+    "unreachable_s": 120.0,
+    # lead: a way to the monster longer than this many times the straight line counts as no way
+    "detour_max": 2.0,
+    # lead: with the monster on it, back to the healer when farther from it than this
+    "pull_back": 450.0,
     # party loot of Bramwell's invitations: 0 finders keepers, 1 random, 2 random with spoil, 3/4 by turn
     "loot_distribution": 1.0,
     # the shop action buys shots up to this many, keeping this much adena
     "ss_buy_target": 3000,
     "adena_reserve": 30000,
+    # without a word of the mind this long, the agent goes for shots itself when it has none (0: never)
+    "self_supply_s": 300.0,
 }
 
 

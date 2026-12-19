@@ -165,3 +165,55 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChatTextTest(unittest.TestCase):
+    def test_latin_and_split(self):
+        from l2_agent.mind.chat import latin, split_line
+
+        self.assertEqual(latin("Привіт, Їжак! Щось є?"), "Pryvit, Jizhak! Shchos je?")
+        long = "slovo " * 40
+        parts = split_line(long.strip())
+        self.assertTrue(all(len(p) <= 100 for p in parts))
+        self.assertEqual(" ".join(parts), long.strip())
+
+    def test_chatter_splits_long_lines(self):
+        sent = []
+        session = mock.Mock()
+        session.send = sent.append
+        chatter = Chatter(session, persona=None, rng=__import__("random").Random(1))
+        chatter.say("party", "дуже " * 40, now=0.0)
+        self.assertGreater(len(chatter.pending), 1)
+        self.assertTrue(all(len(line.text) <= 100 and line.text.isascii() for line in chatter.pending))
+
+
+class WatchTest(unittest.TestCase):
+    def test_what_wakes_the_mind(self):
+        self.assertTrue(cli.needs_mind({"kind": "chat", "channel": "party", "own": False}))
+        self.assertFalse(cli.needs_mind({"kind": "chat", "channel": "party", "own": True}))
+        self.assertFalse(cli.needs_mind({"kind": "heartbeat"}))
+        self.assertTrue(cli.needs_mind({"kind": "low_supplies"}))
+        self.assertTrue(cli.needs_mind({"kind": "invite_answer", "accepted": False}))
+        self.assertFalse(cli.needs_mind({"kind": "invite_answer", "accepted": True}))
+
+
+class ReportTest(unittest.TestCase):
+    def test_gains_over_runs_and_spending(self):
+        from l2_agent.mind.report import _gains, _spent
+
+        beats = [{"kills": 0, "run_start": True}, {"kills": 5}, {"kills": 9},
+                 {"kills": 0, "run_start": True}, {"kills": 3}]  # a new login: the counter starts again
+        self.assertEqual(_gains(beats, "kills"), 12)
+        shots = [{"shots": 3000}, {"shots": 2000}, {"shots": 0}, {"shots": 500}, {"shots": 300}]  # bought 500 between
+        self.assertEqual(_spent(shots, "shots"), 3200)
+
+
+class ReloadTest(unittest.TestCase):
+    def test_party_play_is_reloaded_when_the_file_changes(self):
+        from l2_agent.mind import mind
+
+        mind._party_play_mtime = 0.0
+        self.assertFalse(mind._reload_party_play())  # first look: remembers the time
+        mind._party_play_mtime -= 10  # as if the file changed since
+        self.assertTrue(mind._reload_party_play())
+        self.assertFalse(mind._reload_party_play())

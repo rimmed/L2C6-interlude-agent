@@ -7,8 +7,12 @@ The mind's command line (run from ``l2_agent/``, where the agent runs)::
     python -m l2_agent.mind <account> say party "pryvit" --why "..."
     python -m l2_agent.mind <account> do '{"kind": "tune", "args": {"mp_free": 0.7}}' --why "..."
     python -m l2_agent.mind <account> history [-n 30]
+    python -m l2_agent.mind <account> watch [--timeout 3600]
+    python -m l2_agent.mind <account> report [--date 2026-12-19]
 
-``status`` prints the agent's state in short; ``wait`` blocks until new events come (or the timeout) and prints them
+``watch`` blocks until something needs the mind (a player speaks, an invitation, a trade, a party member low or
+dead, few supplies, a failed directive, the agent stopped) and prints what came: run it in the background and wake
+the mind with its end (see ``README.md``); ``report`` sums a day up. ``status`` prints the agent's state in short; ``wait`` blocks until new events come (or the timeout) and prints them
 with a line of state; ``do`` sends a command (see :mod:`directives`) and prints the agent's answer; ``say`` is
 ``do`` with ``{"kind": "say"}`` (the client shows no Cyrillic: write it in Latin); ``tune`` changes the
 running agent's numbers (:mod:`tuning`, also ``mind/<account>/tuning.json``) without a restart. Every look and decision goes to the data set (:mod:`recorder`).
@@ -91,6 +95,19 @@ def render(status: dict | None, short: bool = False) -> str:
     return "\n".join(lines)
 
 
+#: what wakes the mind in ``watch``: whatever a player at the keyboard would answer or act on
+WAKE = {"party_invite", "trade_request", "member_low_hp", "member_died", "died", "low_supplies", "party_left",
+        "directive_failed", "self_supply", "agent_started", "agent_stopped", "level_up"}
+
+
+def needs_mind(e: dict) -> bool:
+    if e["kind"] == "chat":
+        return not e.get("own") and e.get("channel") in ("party", "whisper", "all", "shout", "trade")
+    if e["kind"] == "invite_answer":
+        return not e.get("accepted")
+    return e["kind"] in WAKE
+
+
 def render_event(e: dict) -> str:
     t = time.strftime("%H:%M:%S", time.localtime(e.get("time", 0)))
     rest = {k: v for k, v in e.items() if k not in ("id", "time", "kind")}
@@ -165,6 +182,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("text", nargs="+")
     s.add_argument("--to", default="")
     s.add_argument("--why", default="")
+    wt = sub.add_parser("watch", help="block until something needs the mind (a player speaks, an invitation, ...)")
+    wt.add_argument("--timeout", type=float, default=3600.0)
+    r = sub.add_parser("report", help="a summary of a day of play")
+    r.add_argument("--date", default=time.strftime("%Y-%m-%d"))
     h = sub.add_parser("history")
     h.add_argument("-n", type=int, default=30)
     args = p.parse_args(argv)
@@ -200,6 +221,31 @@ def main(argv: list[str] | None = None) -> int:
         print("--")
         print(render(status, short=True))
         recorder.observation("wait", status, events)
+    elif args.cmd == "watch":
+        cursor = Cursor(folder, args.reader)
+        deadline = time.time() + args.timeout
+        events: list[dict] = []
+        while time.time() < deadline:
+            events += cursor.read()
+            if any(needs_mind(e) for e in events):
+                break
+            agent = _read_json(folder / "agent.json") or {}
+            if not agent.get("pid") or not _alive(agent["pid"]):
+                print("(the agent is not running)")
+                break
+            time.sleep(1.0)
+        status = _read_json(status_path)
+        for e in events:
+            if e["kind"] != "heartbeat":
+                print(render_event(e))
+        print("--")
+        print(render(status, short=True) if status else "(no status)")
+        recorder.observation("watch", status, events)
+    elif args.cmd == "report":
+        from .report import render as render_report
+        from .report import summary
+
+        print(render_report(summary(args.account, args.date)))
     elif args.cmd in ("do", "say"):
         if args.cmd == "do":
             try:
