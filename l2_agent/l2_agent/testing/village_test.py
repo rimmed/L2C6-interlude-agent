@@ -263,7 +263,7 @@ def run_one(account: str, tasks_csv: str, out_csv: str) -> int:
     tester = VillageTester(account, GeoMap() if (DATA_DIR / "l2jc6_geodata.parquet").exists() else None)
     tester.log_in()
     level = tester.session.char.level
-    new = not Path(out_csv).exists()
+    new = not Path(out_csv).exists() or Path(out_csv).stat().st_size == 0  # a killed tester may leave it empty
     if not new:  # a restarted tester goes on after the tasks it already wrote
         done = pd.read_csv(out_csv, dtype={"arg": str}).fillna({"arg": ""})
         seen = set(zip(done["kind"], done["npc_id"].astype(int), done["arg"].astype(str)))
@@ -272,6 +272,7 @@ def run_one(account: str, tasks_csv: str, out_csv: str) -> int:
         out = csv.writer(f)
         if new:
             out.writerow(HEADER)
+            f.flush()
         try:
             for t in tasks.to_dict("records"):
                 if int(t["level"]) > level:
