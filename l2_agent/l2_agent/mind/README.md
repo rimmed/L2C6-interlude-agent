@@ -23,7 +23,7 @@ M=".venv/bin/python -m l2_agent.mind ptykn01"
 $M status                      # the whole state (~40 lines)
 $M watch --timeout 3600        # blocks until something needs the mind, prints it
 $M do '{"kind":"lead","args":{"healer":"Seliora"}}' --why "..."
-$M say party "beru 2 sprava" --why "..."
+$M say party "беру 2 справа" --why "..."
 $M do '{"kind":"tune","args":{"pull_radius":1100}}' --why "..."
 $M report                      # a summary of today
 ```
@@ -37,7 +37,7 @@ shopping, the agent started or stopped. A Claude Code session runs it in the bac
 
 The agent plays on by itself, as a player who stepped away:
 
-* a party or whisper line without an answer of the mind for 60 s gets one `sek, afk`;
+* a party or whisper line without an answer of the mind for 60 s gets one `сек, афк`;
 * invitations of friends (players of an earlier party, the mode's leader / healer) are taken at once, and a friend in
   sight without a party is invited again (every 2 min; not after it declined);
 * out of shots (below 50) with no word of the mind for `self_supply_s` (5 min): it says so in the party, scrolls to

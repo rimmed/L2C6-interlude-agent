@@ -259,8 +259,8 @@ class StandInTest(unittest.TestCase):
 
         me = SimpleNamespace(session=SimpleNamespace(conn=SimpleNamespace(character_name="Bramwell")))
         asks = lambda channel, text: Mind._asks(me, {"channel": channel, "text": text})  # noqa: E731
-        self.assertFalse(asks("party", "sidaju na manu"))
-        self.assertFalse(asks("party", "beru Lith Scout"))
+        self.assertFalse(asks("party", "сідаю на ману"))
+        self.assertFalse(asks("party", "беру Lith Scout"))
         self.assertTrue(asks("party", "kudy idemo?"))
         self.assertTrue(asks("party", "bramwell, chekaj"))
         self.assertTrue(asks("whisper", "hi"))

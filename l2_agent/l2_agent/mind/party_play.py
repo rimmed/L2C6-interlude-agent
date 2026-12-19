@@ -55,7 +55,7 @@ HOLD_FAR = 3000.0
 EMERGENCY_SKILLS = frozenset({92, 110})  # Shield Stun, Ultimate Defense
 #: back to "free" only this far above the limit, so the tier does not flicker
 MP_HYSTERESIS = 0.05
-#: lead: "beru <monster>" in the party chat at most this often
+#: lead: "беру <monster>" in the party chat at most this often
 PULL_SAY_S = 25.0
 #: classes that heal (for "the healer" when the lead directive names none)
 HEALERS = {15, 16, 17, 29, 30, 42, 43, 97, 105, 112}
@@ -356,7 +356,7 @@ class PartyPlay:
             cfg.rest_until = t["rest_until"]
         resting = s.world.sitting and not busy
         if resting and not self._resting_said and self.say is not None:
-            self.say("kimnata chysta, sidaju vidnovytys")
+            self.say("кімната чиста, сідаю відновитись")
             self._resting_said = True
         elif busy:
             self._resting_said = False
@@ -588,7 +588,7 @@ class PartyPlay:
             log.info("Pulls %s (%.0f from the healer)", e.get("name"), far)
             self.note = f"pulls {e.get('name')}"
             if self.say is not None and self.members() and now - self._said_pull_at > PULL_SAY_S:
-                self.say(f"beru {e.get('name')}")
+                self.say(f"беру {e.get('name')}")
                 self._said_pull_at = now
             self._engage(self.pull)
             return

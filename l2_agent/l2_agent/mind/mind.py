@@ -51,7 +51,7 @@ HIT_SOULSHOT = 0x10
 SHOTS_UNSHOT_HITS, SHOTS_WINDOW_S, SHOTS_AGAIN_S = 3, 10.0, 30.0
 #: tuning.json is looked at this often
 TUNING_EVERY_S = 2.0
-#: a player's line the mind leaves this long without an answer gets the stand-in "sek, afk" (once)
+#: a player's line the mind leaves this long without an answer gets the stand-in "сек, афк" (once)
 STAND_IN_S = 60.0
 #: actions that take the character elsewhere: the mode starts again from there
 MOVES = ("go_to", "town", "resupply")
@@ -203,14 +203,14 @@ class Mind:
             if line["channel"] in ("party", "whisper") and now - line["time"] >= STAND_IN_S \
                     and line["time"] > self._stood_in and self._asks(line):
                 self._stood_in = now
-                self.chatter.say("whisper" if line["channel"] == "whisper" else "party", "sek, afk",
+                self.chatter.say("whisper" if line["channel"] == "whisper" else "party", "сек, афк",
                                  to=line["name"] if line["channel"] == "whisper" else "", directive="", now=now)
                 return
 
     def _asks(self, line: dict) -> bool:
         """
         A line that wants an answer: a whisper, or a party line with a question or the character's name in it
-        ("beru X", "sidaju na manu" of the party's agents tell, they do not ask).
+        ("беру X", "сідаю на ману" of the party's agents tell, they do not ask).
         """
         if line["channel"] == "whisper":
             return True
@@ -269,7 +269,7 @@ class Mind:
             return
         self._supplied_at = now
         if self.session.party:
-            self.chatter.say("party", "SS zakinchylys, sbigaju v misto i nazad, chekaj tut", now=now)
+            self.chatter.say("party", "СС закінчились, збігаю в місто і назад, чекай тут", now=now)
         directive = parse_command({"kind": "resupply", "why": "stand-in: no shots and no word of the mind"})
         self.book.add(directive)
         self.feed.emit("self_supply", id=directive.id)

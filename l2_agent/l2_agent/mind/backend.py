@@ -8,7 +8,7 @@ One step of a mind (:func:`step`): read the agent's status and the new events, b
 The answer is one JSON object (:data:`ANSWER_SCHEMA`)::
 
     {"commands": [{"kind": "lead", "args": {"healer": "Mirena"}, "why": "..."},
-                  {"kind": "say", "args": {"channel": "party", "text": "beru 2 sprava"}, "why": "..."}]}
+                  {"kind": "say", "args": {"channel": "party", "text": "беру 2 справа"}, "why": "..."}]}
 
 ``{"commands": []}`` is a valid answer: nothing to change. A model may wrap the object in a code fence or put a line
 of text before it; the first JSON object in the text is taken.

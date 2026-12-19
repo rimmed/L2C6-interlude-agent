@@ -32,7 +32,7 @@ BUFFS = {MIGHT: 1200.0, SHIELD: 1200.0, WIND_WALK: 1200.0}
 CAST_RANGE = 600.0
 #: a skill is not sent again within this long of its last cast (the server's reuse comes on top)
 RECAST_S = 1.5
-#: "sidaju na manu" at most this often
+#: "сідаю на ману" at most this often
 SAY_SIT_S = 300.0
 
 
@@ -112,7 +112,7 @@ class HealerPlay(PartyPlay):
                 self._busy_until = now + 1.0
                 if self.say is not None and self.members() and now - self._said_sit_at > SAY_SIT_S:
                     self._said_sit_at = now
-                    self.say("sidaju na manu")
+                    self.say("сідаю на ману")
                 self.note = "sits for MP"
                 return
             if s.world.sitting and mp < t["rest_until"]:
