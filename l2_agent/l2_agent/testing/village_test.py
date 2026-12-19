@@ -174,9 +174,14 @@ class VillageTester:
     def sell(self, npc_id: int, _arg: str) -> Result:
         s = self.session
         goods = [i for i in self.bought if s.item_count(i) and s.knowledge.items.at[i, "is_sellable"] is not False]
+        shop = self.trader._open(npc_id, r"_Sell\b|\bsell\b", "sell_list")
+        if shop is None:
+            return Result("fail", "the sell list did not open")
+        # the server's list, not the client's inventory: that may still show an item sold before
+        listed = {int(i["item_id"]) for i in shop["items"] if i["price"] > 0}
+        goods = [i for i in goods if i in listed]
         if not goods:
-            return Result("ok", "nothing bought to sell (list only)") if self.trader._open(npc_id, r"_Sell\b|\bsell\b", "sell_list") \
-                else Result("fail", "the sell list did not open")
+            return Result("ok", "nothing bought to sell (list only)")
         keep = {int(i["item_id"]) for i in s.char.items} - {goods[0]}
         earned = self.trader.sell(npc_id, keep)
         return Result("ok", f"sold {s.knowledge.item_name(goods[0])} for {earned}") if earned > 0 \
