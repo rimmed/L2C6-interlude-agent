@@ -39,6 +39,8 @@ ALIASES = {"stop": "hold", "follow": "party_play"}
 FAST = ("attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture")
 #: tuning.json is looked at this often
 TUNING_EVERY_S = 2.0
+#: a player's line the mind leaves this long without an answer gets the stand-in "sek, afk" (once)
+STAND_IN_S = 60.0
 SCROLL_OF_ESCAPE = 736
 
 
@@ -59,6 +61,8 @@ class Mind:
         self.tuning = Tuning(self.port.dir / "tuning.json")
         self.tuning.reload()
         self._tuning_at = 0.0
+        self._mind_at = time.time()  # when the mind last sent a command
+        self._stood_in = 0.0  # when the stand-in last answered
         #: players the character was in a party with: their invitations are taken without asking the mind
         self.friends: set[str] = set()
         self._journal_context = s.journal.context
@@ -83,11 +87,26 @@ class Mind:
                 if self.tuning.reload():
                     self.feed.emit("tuned", values=dict(self.tuning))
             self._friends()
+            self._stand_in(now)
             self.port.write_events([e.line() for e in self.feed.take()])
             if self.port.status_due(now):
                 self.port.write_status(self.status())
         except Exception:  # the mind must never stop the game
             log.exception("Mind tick")
+
+    def _stand_in(self, now: float) -> None:
+        """A player spoke to the character and the mind has not answered for a minute: say so, once, as a player would."""
+        if now - self._mind_at < STAND_IN_S:
+            return
+        for line in reversed(self.session.chat):
+            if line["own"]:
+                return  # the character has spoken since
+            if line["channel"] in ("party", "whisper") and now - line["time"] >= STAND_IN_S \
+                    and line["time"] > self._stood_in:
+                self._stood_in = now
+                self.chatter.say("whisper" if line["channel"] == "whisper" else "party", "sek, afk",
+                                 to=line["name"] if line["channel"] == "whisper" else "", directive="", now=now)
+                return
 
     def _friends(self) -> None:
         """Remember the party's players; take an invitation of one of them (or of the mode's leader / healer) at once."""
@@ -140,6 +159,7 @@ class Mind:
         return False, f"not a fast action: {k}"
 
     def _take(self, command) -> None:
+        self._mind_at = time.time()
         if isinstance(command, dict) and command.get("kind") in ALIASES:
             command = {**command, "kind": ALIASES[command["kind"]]}
         cid = command.get("id") if isinstance(command, dict) else None
@@ -303,6 +323,10 @@ class Mind:
             return self._use(a["item_id"])
         if k == "town":
             return self._use(SCROLL_OF_ESCAPE)
+        if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
+            before = s.adena
+            done = c.equipment.supply(1.0, gear=False)
+            return done, f"adena {before} -> {s.adena}"
         if k == "log_out":
             self.logout = True
             return True, ""

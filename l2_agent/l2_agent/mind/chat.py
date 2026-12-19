@@ -25,7 +25,8 @@ THINK_S = (0.6, 2.2)
 #: at most this many lines in RATE_WINDOW_S
 RATE_LINES, RATE_WINDOW_S = 6, 60.0
 #: the server takes at most this many characters
-MAX_LEN = 300
+#: the server drops a chat line longer than this (Say2: 105 characters for a player)
+MAX_LEN = 100
 
 
 @dataclass
@@ -37,6 +38,17 @@ class Line:
     due: float
     to: str = ""
     directive: str = ""
+
+
+def split_line(text: str, size: int = MAX_LEN) -> list[str]:
+    """Cut a line into chat lines of at most ``size`` characters, at spaces where it can (as a player types on)."""
+    parts = []
+    while len(text) > size:
+        cut = text.rfind(" ", 0, size + 1)
+        cut = cut if cut > size // 2 else size
+        parts.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    return parts + [text] if text else parts or [""]
 
 
 class Chatter:
@@ -62,10 +74,11 @@ class Chatter:
         if channel not in CHANNEL_TYPES:
             raise ValueError(f"unknown channel {channel!r}")
         now = time.time() if now is None else now
-        text = " ".join(text.split())[:MAX_LEN]
-        start = max(now, self.pending[-1].due if self.pending else now)
-        line = Line(channel, text, start + self.typing_s(text), to, directive)
-        self.pending.append(line)
+        line = None
+        for part in split_line(" ".join(text.split())):  # the server drops a longer line without a word
+            start = max(now, self.pending[-1].due if self.pending else now)
+            line = Line(channel, part, start + self.typing_s(part), to, directive)
+            self.pending.append(line)
         return line
 
     def tick(self, now: float | None = None) -> None:

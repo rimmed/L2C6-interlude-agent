@@ -247,12 +247,16 @@ class Equipment:
         potions = 0.0
         if s.adena >= 500 and s.item_count(LESSER_HEALING_POTION) < self.cfg.potions_min:
             potions = 0.4 + 0.5 * care + (0.1 if char.level >= POTIONS_LEVEL else 0.0)
+        shot = self._shot_item()
+        shots = 0.0
+        if shot and s.adena >= 5000 and s.item_count(shot) < 100:  # a fighter without shots hits much softer
+            shots = 0.4 + 0.4 * care
         penalty = s.char.death_penalty_buff_level
         if penalty and s.adena - self.cfg.reserve >= self._recovery_price():
             penalty = 0.45 + 0.1 * penalty
         else:
             penalty = 0.0
-        return clamp(max(bag, weight, potions, penalty))
+        return clamp(max(bag, weight, potions, shots, penalty))
 
     # ------------------------------------------------------------------
     # The death penalty

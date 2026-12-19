@@ -40,6 +40,7 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "take_break": {"min": ((int, float), True)},
     "use_item": {"item_id": (int, True)},
     "town": {},
+    "shop": {},
     "log_out": {},
     "say": {"channel": (str, True), "text": (str, True), "to": (str, False)},
     "cancel": {"id": (str, True)},
