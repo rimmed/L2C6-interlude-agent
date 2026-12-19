@@ -264,6 +264,10 @@ def run_one(account: str, tasks_csv: str, out_csv: str) -> int:
     tester.log_in()
     level = tester.session.char.level
     new = not Path(out_csv).exists()
+    if not new:  # a restarted tester goes on after the tasks it already wrote
+        done = pd.read_csv(out_csv, dtype={"arg": str}).fillna({"arg": ""})
+        seen = set(zip(done["kind"], done["npc_id"].astype(int), done["arg"].astype(str)))
+        tasks = tasks[[(k, int(n), str(a)) not in seen for k, n, a in zip(tasks["kind"], tasks["npc_id"], tasks["arg"])]]
     with open(out_csv, "a", newline="") as f:
         out = csv.writer(f)
         if new:
@@ -307,19 +311,23 @@ def prepare(accounts: list[str], tasks_csv: str) -> None:
         assert server.set_position(tester.name, x, y, z, access_level=0), tester.name
 
 
-def run(accounts: list[str], tasks_csv: str, out_dir: Path) -> None:
-    """One process per tester; each writes its own result file ``<out_dir>/<account>.csv``."""
+def run(accounts: list[str], tasks_csv: str, out_dir: Path, parallel: int) -> None:
+    """
+    One process per tester, at most ``parallel`` at a time (each takes 0.4-0.7 GB); each writes its own result file
+    ``<out_dir>/<account>.csv``.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     (STATE_DIR / "village.pid").write_text(str(os.getpid()))
-    procs = {}
+    procs, waiting = {}, list(accounts)
     try:
-        for account in accounts:
-            log_file = open(out_dir / f"{account}.log", "a")
-            procs[account] = subprocess.Popen(
-                [sys.executable, "-u", "-W", "ignore", "-m", "l2_agent.testing.village_test", "one", "--account", account,
-                 "--tasks", tasks_csv, "--out", str(out_dir / f"{account}.csv")], stdout=log_file, stderr=subprocess.STDOUT)
-            time.sleep(5.0)
-        while any(p.poll() is None for p in procs.values()):
+        while waiting or any(p.poll() is None for p in procs.values()):
+            if waiting and sum(p.poll() is None for p in procs.values()) < parallel:
+                account = waiting.pop(0)
+                log_file = open(out_dir / f"{account}.log", "a")
+                procs[account] = subprocess.Popen(
+                    [sys.executable, "-u", "-W", "ignore", "-m", "l2_agent.testing.village_test", "one", "--account",
+                     account, "--tasks", tasks_csv, "--out", str(out_dir / f"{account}.csv")],
+                    stdout=log_file, stderr=subprocess.STDOUT)
             time.sleep(5.0)
         print({a: p.returncode for a, p in procs.items()})
     except KeyboardInterrupt:
@@ -333,12 +341,13 @@ if __name__ == "__main__":
     parser.add_argument("--only", nargs="*", default=None, help="accounts (default: all testers)")
     parser.add_argument("--account", help="for 'one'")
     parser.add_argument("--tasks", default="village_tasks.csv")
+    parser.add_argument("--parallel", type=int, default=10, help="testers at a time ('run')")
     parser.add_argument("--out", default=str(STATE_DIR / "village"), help="result directory ('run') or file ('one')")
     args = parser.parse_args()
     accounts = args.only or list(TESTERS)
     if args.what == "prepare":
         prepare(accounts, args.tasks)
     elif args.what == "run":
-        run(accounts, args.tasks, Path(args.out))
+        run(accounts, args.tasks, Path(args.out), args.parallel)
     else:
         raise SystemExit(run_one(args.account, args.tasks, args.out))
