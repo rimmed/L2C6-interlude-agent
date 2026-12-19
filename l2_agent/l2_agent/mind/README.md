@@ -66,3 +66,31 @@ than 105 characters, so lines are cut at 100.
 * `checkpoints/agent/journal/<account>.jsonl`: the agent's actions and notes, with the directive they served;
 * `checkpoints/agent/mind/<account>/events.jsonl`: the events, the heartbeats (level, exp, adena, shots, potions,
   kills) the report is made of.
+
+## Backends (who decides)
+
+`backend.py` puts any decider behind one interface, so the hand-driven loop above and a local LLM are the same step:
+
+1. the status (`status.json`) and the new events (a reader's cursor) become chat messages: the rules (commands,
+   chat limits) as `system`, the state and what happened since the last look as `user` (`build_prompt`);
+2. a `Backend` answers with text (`decide(messages) -> str`);
+3. `parse_answer` takes the first JSON object of it, `{"commands": [...]}` (`ANSWER_SCHEMA`, one JSON Schema per
+   kind from `directives.py` and `tuning.py`), checks each command as the agent would and leaves the wrong ones out
+   with their error; at most 5 commands per answer, `[]` = nothing to change;
+4. `step(folder, backend, events, recorder)` appends the commands to `commands.jsonl` and writes the look and the
+   decisions to the data set.
+
+Backends, made by `from_config`:
+
+| config | what it is |
+|---|---|
+| `{"backend": "cli", "argv": ["claude", "-p"]}` | a command line: prompt on stdin, answer on stdout (`claude -p`, `ollama run <model>`, a script) |
+| `{"backend": "http", "url": "http://<host>:11434", "model": "<name>", "api": "ollama"}` | Ollama `/api/chat`, answer constrained by `format` = the schema |
+| `{"backend": "http", "url": "http://<host>:8000", "model": "<name>", "api": "openai"}` | OpenAI-compatible `/v1/chat/completions` with `response_format` = the schema |
+
+The HTTP backend is a stub: it builds the request and reads the answer, but sends only through a `transport` given to
+it (`transport(url, body, timeout) -> dict`); without one `decide` raises `NotImplementedError`. Connecting and
+testing a real model is a separate task.
+
+The Claude Code session that drives an agent today is the `cli` loop done by hand (`status` / `watch` / `do`); its
+decisions go to the same data set with `L2_MIND_BACKEND=claude-code`.
