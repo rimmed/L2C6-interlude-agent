@@ -35,7 +35,9 @@ DEFAULTS: dict[str, float] = {
     "dps_stop": 400.0,
     "support_keep": 700.0,
     "support_stop": 450.0,
-    "aggression_every_s": 4.0,
+    "aggression_every_s": 4,
+    # party loot of Bramwell's invitations: 0 finders keepers, 1 random, 2 random with spoil, 3/4 by turn
+    "loot_distribution": 1.0,
 }
 
 

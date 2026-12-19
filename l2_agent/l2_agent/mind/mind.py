@@ -36,7 +36,7 @@ MODE_STEP_S = 120.0
 #: a command name the mind may use for another
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
-FAST = ("accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture")
+FAST = ("attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture")
 #: tuning.json is looked at this often
 TUNING_EVERY_S = 2.0
 SCROLL_OF_ESCAPE = 736
@@ -133,6 +133,10 @@ class Mind:
         if k == "gesture":
             self.social.gesture(GESTURES[a["name"]])
             return True, ""
+        if k == "attack":
+            if self.play is None:
+                return False, "no party play running"
+            return (True, "") if self.play.focus(a["target_id"]) else (False, "not a known monster")
         return False, f"not a fast action: {k}"
 
     def _take(self, command) -> None:
@@ -256,7 +260,7 @@ class Mind:
             ok = c.traveller.walk(target, arrive=150)
             return bool(ok), f"at {s.position}"
         if k == "invite":
-            return social.invite(a["player"]), ""
+            return social.invite(a["player"], int(a.get("distribution", self.tuning["loot_distribution"]))), ""
         if k in ("accept_invite", "decline_invite"):
             if social.invited_by is None:
                 return False, "no invitation"

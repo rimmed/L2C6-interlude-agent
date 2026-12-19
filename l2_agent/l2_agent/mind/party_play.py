@@ -77,6 +77,10 @@ class PartyPlay:
         self.pull: int = 0
         self._aggression_at = 0.0
         self._engaged_at = 0.0
+        #: monsters the pull gave up on (the executor could not hit them): id -> until when
+        self._skip: dict[int, float] = {}
+        #: a monster the mind named to fight: (id, until when)
+        self._focus: tuple[int, float] = (0, 0.0)
         self._budget = ""
         self._resting_said = False
         #: says a line in the party chat (set by the mind), e.g. when it sits down for MP
@@ -148,22 +152,43 @@ class PartyPlay:
         party = set(self.members()) | {me}
         if attacker in party:
             for t in targets:
-                if t in s.npcs or t in s.char.radar.entries:
+                if t in s.npcs or t in s.char.radar.entries or t in s.world._ignored_entries:
                     self.party_hits[t] = now
-        elif attacker in s.npcs or attacker in s.char.radar.entries:
+        elif attacker in s.npcs or attacker in s.char.radar.entries or attacker in s.world._ignored_entries:
             for t in targets:
                 if t in party:
                     self.on_party[attacker] = (t, now)
+                    if t != me:
+                        self._unhide(attacker)  # a monster on a party member is never kept off the radar
 
     def leader_target(self, now: float) -> int | None:
         oid = self.member_id(self.leader)
         chosen = self.session.player_targets.get(oid) if oid is not None else None
-        if chosen and now - chosen[1] <= LEADER_TARGET_S and chosen[0] in self.session.char.radar.entries:
+        world = self.session.world
+        if chosen and now - chosen[1] <= LEADER_TARGET_S and (chosen[0] in world.char.radar.entries
+                                                               or chosen[0] in world._ignored_entries):
             return chosen[0]
         return None
 
+    def _unhide(self, mob: int) -> dict | None:
+        """Put a monster kept off the radar back on it; its radar entry (``None`` when it is not known)."""
+        world = self.session.world
+        radar = world.char.radar.entries
+        if mob not in radar and mob in world._ignored_entries:
+            world.ignored.pop(mob, None)
+            radar[mob] = world._ignored_entries.pop(mob)
+        return radar.get(mob)
+
+    def focus(self, mob: int, seconds: float = 30.0) -> bool:
+        """The mind names a monster to fight now: take it at once and keep it wanted for ``seconds``."""
+        if self._unhide(mob) is None:
+            return False
+        self._focus = (mob, time.time() + seconds)
+        self._engage(mob)
+        return True
+
     def wanted(self, now: float) -> set[int]:
-        """The monsters the character may fight now."""
+        """The monsters the character may fight now (the ones kept off the radar come back on it)."""
         radar = self.session.char.radar.entries
         out = {m for m, (_who, at) in self.on_party.items() if now - at <= PARTY_FIGHT_S}
         out |= {m for m, at in self.party_hits.items() if now - at <= PARTY_FIGHT_S}
@@ -174,8 +199,10 @@ class PartyPlay:
                 out.add(target)
         if self.way == "lead" and self.pull:
             out.add(self.pull)
+        if self._focus[1] > now:
+            out.add(self._focus[0])
         dead = {oid for oid, npc in self.session.npcs.items() if npc.dead}
-        return {m for m in out if m in radar and m not in dead}
+        return {m for m in out if m not in dead and self._unhide(m) is not None}
 
     def restrict(self, wanted: set[int], now: float) -> None:
         """Keep the other monsters off the model's radar for a moment, let the hidden ones back when it is over."""
@@ -226,6 +253,10 @@ class PartyPlay:
         s, fighter = self.session, self.fighter
         self._forget(now)
         if self.way == "lead":
+            if self.pull and self.session.world.ignored.get(self.pull, 0.0) > now + HIDE_S + 1.0:
+                log.info("Gives up the pull %d: the executor cannot hit it", self.pull)
+                self._skip[self.pull] = now + 120.0
+                self.pull = 0
             self._choose_pull(now)
             if self.pull and not self.fighter.attackers(now) and s.world.target_id != self.pull \
                     and now - self._engaged_at > 5.0:
@@ -339,10 +370,12 @@ class PartyPlay:
         if s.encoder._cooldown_until.get(AGGRESSION, 0.0) > now:
             return
         for mob, (who, at) in self.on_party.items():
-            if who == me or now - at > 3.0 or mob not in s.char.radar.entries:
+            if who == me or now - at > 3.0:
+                continue
+            entry = self._unhide(mob)
+            if entry is None:
                 continue
             x, y, z = s.position
-            entry = s.char.radar.entries[mob]
             if math.hypot(entry["x"] - x, entry["y"] - y) > 600:
                 continue
             s.send(packets.build_action(mob, x, y, z))
@@ -414,6 +447,8 @@ class PartyPlay:
             npc = s.npcs.get(oid)
             if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now:
                 continue
+            if self._skip.get(oid, 0.0) > now:
+                continue  # the executor could not hit it a moment ago
             if abs(e.get("z", z) - z) > 250:
                 continue  # another floor: above ground, or a level down
             far = math.hypot(e["x"] - x, e["y"] - y)

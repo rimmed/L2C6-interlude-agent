@@ -24,7 +24,7 @@ BIASES = ("prefer", "avoid")
 #: action -> its arguments: name -> (type, required)
 ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "go_to": {"player": (str, False), "x": (int, False), "y": (int, False), "z": (int, False), "town": (bool, False)},
-    "invite": {"player": (str, True)},
+    "invite": {"player": (str, True), "distribution": (int, False)},
     "accept_invite": {},
     "decline_invite": {},
     "leave_party": {},
@@ -33,6 +33,7 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "trade_confirm": {},
     "trade_cancel": {},
     "trade_answer": {"accept": (bool, True)},
+    "attack": {"target_id": (int, True)},
     "sit": {},
     "stand": {},
     "gesture": {"name": (str, True)},
