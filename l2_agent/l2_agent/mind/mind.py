@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from l2_client import packets
+from l2_client.packets import GameServerPacket as G
 
 from ..knowledge import Point
 from ..social import Social
@@ -43,6 +44,11 @@ MODE_STEP_S = 120.0
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
 FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture")
+#: an Attack's hit flag: the hit carried a soulshot
+HIT_SOULSHOT = 0x10
+#: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
+#: automatic shots on again, at most every SHOTS_AGAIN_S
+SHOTS_UNSHOT_HITS, SHOTS_WINDOW_S, SHOTS_AGAIN_S = 3, 10.0, 30.0
 #: tuning.json is looked at this often
 TUNING_EVERY_S = 2.0
 #: a player's line the mind leaves this long without an answer gets the stand-in "sek, afk" (once)
@@ -96,6 +102,11 @@ def _reload_party_play() -> bool:
 class Mind:
     """The link between one character and its mind."""
 
+    # class defaults: the objects of before a hot reload get them as well
+    _shots_listening = False
+    _unshot_hits: list[float] = []  # noqa: RUF012 (replaced per object before the first change)
+    _shots_on_at = 0.0
+
     def __init__(self, character: "Character"):
         self.character = character
         s = self.session = character.session
@@ -137,7 +148,9 @@ class Mind:
                 self._take(command)
             for gone in self.book.expire(now):
                 self.feed.emit("directive_failed", id=gone.id, what=gone.kind, why="expired")
+            self.chatter.cyrillic = bool(self.tuning.get("chat_cyrillic", 1.0))
             self.chatter.tick(now)
+            self._watch_shots(now)
             if now - self._tuning_at >= TUNING_EVERY_S:
                 self._tuning_at = now
                 if self.tuning.reload():
@@ -497,6 +510,11 @@ class Mind:
             return True, ""
         if k == "use_item":
             return self._use(a["item_id"])
+        if k == "auto_shots":
+            c.equipment.auto_shots()
+            self._shots_on_at = time.time()
+            shot = c.equipment._shot_item()
+            return True, f"shot {shot}, {s.item_count(shot) if shot else 0} in the bag"
         if k == "town":
             return self._use(SCROLL_OF_ESCAPE)
         if k == "resupply":  # to a town and back to this spot: scroll, shop, the way back over the gatekeepers
@@ -532,6 +550,32 @@ class Mind:
         if count >= 50 and grocer is not None:
             eq.trader.buy(grocer, {shot: count})
         return s.item_count(shot)
+
+    def _shots_packet(self, body: bytes, now: float) -> None:
+        """Note the character's own hits that carried no soulshot."""
+        if body[0] != G.ATTACK:
+            return
+        attack = packets.parse_attack(body)
+        if attack and attack["attacker_id"] == self.session.char.object_id:
+            if any(not flags & HIT_SOULSHOT for _, _, flags in attack["hits"]):
+                self._unshot_hits.append(now)
+
+    def _watch_shots(self, now: float) -> None:
+        """Hits without a soulshot while the bag has them: the server stopped the automatic shots; turn them on."""
+        if not self._shots_listening:
+            self._shots_listening, self._unshot_hits = True, []
+            self.session.listeners.append(self._shots_packet)
+        self._unshot_hits[:] = [t for t in self._unshot_hits if now - t < SHOTS_WINDOW_S]
+        if len(self._unshot_hits) < SHOTS_UNSHOT_HITS or now - self._shots_on_at < SHOTS_AGAIN_S:
+            return
+        shot = self.character.equipment._shot_item()
+        if not shot or not self.session.item_count(shot):
+            return
+        self._shots_on_at = now
+        self._unshot_hits.clear()
+        self.character.equipment.auto_shots()
+        self.feed.emit("shots_on", item_id=shot, left=self.session.item_count(shot))
+        log.info("Hits without soulshots, %d in the bag: automatic shots on again", self.session.item_count(shot))
 
     def _use(self, item_id: int) -> tuple[bool, str]:
         s = self.session

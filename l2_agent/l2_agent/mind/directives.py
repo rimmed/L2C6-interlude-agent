@@ -39,6 +39,7 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "gesture": {"name": (str, True)},
     "take_break": {"min": ((int, float), True)},
     "use_item": {"item_id": (int, True)},
+    "auto_shots": {},
     "town": {},
     "shop": {},
     "resupply": {},
