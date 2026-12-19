@@ -54,7 +54,7 @@ MODE_ARGS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "free": {},
 }
 BIAS_ARGS = {"step": (str, True), "weight": ((int, float), False)}
-ROLES = ("tank", "dps", "support")
+ROLES = ("tank", "dps", "support", "healer")
 GESTURES = {"greet": 2, "victory": 3, "advance": 4, "no": 5, "yes": 6, "bow": 7, "unaware": 8, "wait": 9,
             "laugh": 10, "think": 11, "applause": 12, "dance": 13, "sad": 14}
 CHANNELS = ("all", "party", "whisper", "shout", "trade")

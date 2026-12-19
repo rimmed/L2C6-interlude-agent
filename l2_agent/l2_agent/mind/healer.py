@@ -1,0 +1,177 @@
+"""
+A healer by rules, without the combat model: the party's cleric for tests (and a first healer of the living world).
+
+It follows the leader at ``healer_keep``, and in this order each tick:
+
+1. raises a dead member (Resurrection);
+2. heals: Group Heal when two or more are below ``group_heal_below``, Battle Heal on one below ``battle_heal_below``,
+   Heal on one below ``heal_below`` (the lowest share of HP first, itself included);
+3. buffs the members (Might, Shield, Wind Walk) and itself when the effect is missing, only while nobody is hurt;
+4. sits for MP below ``healer_sit_mp`` when nothing happens, stands at ``rest_until`` or when it is needed.
+
+Its blessed spiritshots are loaded by the server (automatic shots). It does not attack.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Callable
+
+from l2_client import packets
+
+from ..knowledge import Point
+from .party_play import PartyPlay
+
+log = logging.getLogger(__name__)
+
+HEAL, BATTLE_HEAL, GROUP_HEAL, RESURRECTION = 1011, 1015, 1027, 1016
+MIGHT, SHIELD, WIND_WALK = 1068, 1040, 1204
+#: the buffs given to every member and to itself, and how long one lasts (seconds; asked again a minute before)
+BUFFS = {MIGHT: 1200.0, SHIELD: 1200.0, WIND_WALK: 1200.0}
+#: a heal reaches this far; farther the healer walks closer first
+CAST_RANGE = 600.0
+#: a skill is not sent again within this long of its last cast (the server's reuse comes on top)
+RECAST_S = 1.5
+
+
+class HealerPlay(PartyPlay):
+    """``party_play`` with ``role: healer``: heals, raises and buffs the party, follows the leader."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs["role"] = "support"
+        super().__init__(*args, **kwargs)
+        self.role = "healer"
+        #: (skill, target) -> when this healer cast it
+        self._cast_at: dict[tuple[int, int], float] = {}
+        self._busy_until = 0.0
+        self._shots_on = False
+        self.casts: dict[str, int] = {}
+
+    # ------------------------------------------------------------------
+    # Who needs what
+    # ------------------------------------------------------------------
+
+    def _knows(self, skill: int) -> bool:
+        return any(sk.get("id", sk.get("skill_id")) == skill for sk in self.session.char.skills)
+
+    def people(self) -> list[dict]:
+        """The party and the healer itself: id, share of HP, whether dead, where, the effects known."""
+        s = self.session
+        char = s.char
+        out = [{"id": char.object_id, "hp": char.cur_hp / char.max_hp if char.max_hp else 1.0,
+                "dead": s.world.dead, "at": s.position, "me": True,
+                "effects": {b.get("skill_id") for b in getattr(char, "buffs", [])}}]
+        for oid, m in self.members().items():
+            spot = self.where(oid)
+            hp = m.get("cur_hp", 1) / m["max_hp"] if m.get("max_hp") else 1.0
+            out.append({"id": oid, "hp": hp, "dead": m.get("max_hp", 0) > 0 and m.get("cur_hp", 1) <= 0,
+                        "at": spot, "me": False, "effects": {e["skill_id"] for e in m.get("effects", [])}})
+        return out
+
+    # ------------------------------------------------------------------
+    # Playing
+    # ------------------------------------------------------------------
+
+    def tick(self, now: float, stop: Callable[[], bool] = lambda: False) -> None:
+        s, t = self.session, self.tuning
+        self._forget(now)
+        if not self._shots_on:
+            self._shots_on = True
+            for shot in (3947, 3948, 2509, 2510):  # blessed / plain spiritshots (no grade, D)
+                if s.item_count(shot):
+                    s.send(packets.build_auto_soulshot(shot, True))
+                    break
+        if now < self._busy_until or now < s.world.cast_until:
+            return
+        people = self.people()
+        alive = [p for p in people if not p["dead"]]
+        hurt = sorted((p for p in alive if p["hp"] < t["heal_below"]), key=lambda p: p["hp"])
+        needed = bool(hurt) or any(p["dead"] for p in people) or bool(self.threats(now))
+        if needed and s.world.sitting:
+            s.send(packets.build_request_action_use(0))
+            self._busy_until = now + 1.0
+            return
+        for p in people:
+            if p["dead"] and not p["me"] and self._cast(RESURRECTION, p, now):
+                return
+        if len([p for p in alive if p["hp"] < t["group_heal_below"]]) >= 2 and self._cast(GROUP_HEAL, None, now):
+            return
+        for p in hurt:
+            skill = BATTLE_HEAL if p["hp"] < t["battle_heal_below"] and self._knows(BATTLE_HEAL) else HEAL
+            if self._cast(skill, p, now) or self._cast(HEAL, p, now):
+                return
+        if not needed and not s.world.sitting:
+            for p in alive:
+                for buff, lasts in BUFFS.items():
+                    if buff in p["effects"] or now - self._cast_at.get((buff, p["id"]), 0.0) < lasts - 60.0:
+                        continue
+                    if self._cast(buff, p, now):
+                        return
+        char = s.char
+        mp = char.cur_mp / char.max_mp if char.max_mp else 1.0
+        if not needed and not self.fighter.attackers(now):
+            if not s.world.sitting and mp < t["healer_sit_mp"]:
+                s.send(packets.build_request_action_use(0))
+                self._busy_until = now + 1.0
+                if self.say is not None and self.members():
+                    self.say("sidaju na manu")
+                self.note = "sits for MP"
+                return
+            if s.world.sitting and mp < t["rest_until"]:
+                self.note = "sits for MP"
+                return
+        self._follow_leader(now, stop)
+
+    def _follow_leader(self, now: float, stop: Callable[[], bool]) -> None:
+        s = self.session
+        spot = self.where(self.member_id(self.leader))
+        if spot is None:
+            self.note = "leader not in sight"
+            return
+        far = s.distance(spot[0], spot[1])
+        if far > self.tuning["healer_keep"]:
+            if s.world.sitting:
+                s.send(packets.build_request_action_use(0))
+                self._busy_until = now + 1.0
+                return
+            self.note = f"follows {self.leader} ({far:.0f})"
+            self.nav.move_to(Point(int(spot[0]), int(spot[1]), int(spot[2])), arrive=self.tuning["healer_stop"],
+                             timeout=4.0, interrupt=lambda: stop() or self._someone_hurt())
+        else:
+            self.note = f"by {self.leader}" + (" (sits)" if s.world.sitting else "")
+
+    def _someone_hurt(self) -> bool:
+        return any(p["hp"] < self.tuning["heal_below"] or p["dead"] for p in self.people())
+
+    def _cast(self, skill: int, person: dict | None, now: float) -> bool:
+        """Cast ``skill`` on ``person`` (``None``: no target needed); whether it was sent."""
+        s = self.session
+        if not self._knows(skill) or s.encoder._cooldown_until.get(skill, 0.0) > now:
+            return False
+        key = (skill, person["id"] if person else 0)
+        if now - self._cast_at.get(key, 0.0) < RECAST_S:
+            return False
+        if person is not None and not person["me"]:
+            at = person["at"]
+            if at is None:
+                return False
+            if s.distance(at[0], at[1]) > CAST_RANGE:
+                self.nav.move_to(Point(int(at[0]), int(at[1]), int(at[2])), arrive=CAST_RANGE * 0.6, timeout=3.0)
+                return True  # on its way: the next tick casts
+        x, y, z = s.position
+        if person is not None:
+            target = person["id"]
+            if s.world.target_id != target:
+                s.send(packets.build_action(target, x, y, z))
+                s.world.target_id = target
+        s.send(packets.build_use_skill(skill))
+        self._cast_at[key] = now
+        self._busy_until = now + 0.8
+        name = {HEAL: "heal", BATTLE_HEAL: "battle_heal", GROUP_HEAL: "group_heal", RESURRECTION: "resurrection",
+                MIGHT: "might", SHIELD: "shield", WIND_WALK: "wind_walk"}.get(skill, str(skill))
+        self.casts[name] = self.casts.get(name, 0) + 1
+        self.note = f"casts {name}"
+        s.journal.write({"kind": "healer_cast", "status": "note", "skill": skill, "target": key[1],
+                         "hp": round(person["hp"], 2) if person else None})
+        return True
+

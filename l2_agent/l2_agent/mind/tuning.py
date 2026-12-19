@@ -35,6 +35,14 @@ DEFAULTS: dict[str, float] = {
     "dps_stop": 400.0,
     "support_keep": 700.0,
     "support_stop": 450.0,
+    # healer role: keeps this close to the leader; heals below heal_below (Battle Heal below battle_heal_below),
+    # Group Heal when two are below group_heal_below; sits for MP below healer_sit_mp when nothing happens
+    "healer_keep": 400.0,
+    "healer_stop": 250.0,
+    "heal_below": 0.6,
+    "battle_heal_below": 0.4,
+    "group_heal_below": 0.7,
+    "healer_sit_mp": 0.3,
     # guard: a monster on another party member is taken by Aggression (at most this often per monster) or attacked
     "aggression_every_s": 4,
     # ... when it hit the member within this many seconds and is within guard_range of the character

@@ -21,6 +21,7 @@ from l2_client import packets
 
 from ..knowledge import Point
 from ..social import Social
+from . import healer as _healer
 from . import party_play as _party_play
 from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
@@ -55,32 +56,37 @@ SELF_SUPPLY_BELOW, SELF_SUPPLY_AGAIN_S = 50, 1800.0
 SCROLL_OF_ESCAPE = 736
 
 
-_party_play_mtime = 0.0
+#: the modules of the party play loaded again when their file changes, in this order (healer builds on party_play)
+_PLAY_MODULES = {"party_play": _party_play, "healer": _healer}
+_play_mtimes: dict[str, float] = {}
 
 
 def _reload_party_play() -> bool:
     """
-    Load ``party_play.py`` again when the file changed since it was loaded (between two steps of a mode), so a change
-    of the party play needs no new login. Whether it was reloaded; a file that does not load keeps the old code.
+    Load ``party_play.py`` and ``healer.py`` again when a file changed since it was loaded (between two steps of a
+    mode), so a change of the party play needs no new login. Whether one was reloaded; a file that does not load keeps
+    the old code.
     """
-    global _party_play, _party_play_mtime
-    try:
-        mtime = Path(_party_play.__file__).stat().st_mtime
-    except OSError:
-        return False
-    if not _party_play_mtime:
-        _party_play_mtime = mtime
-        return False
-    if mtime == _party_play_mtime:
-        return False
-    _party_play_mtime = mtime
-    try:
-        _party_play = importlib.reload(_party_play)
-    except Exception:
-        log.exception("party_play.py does not load: the old code plays on")
-        return False
-    log.info("party_play.py reloaded")
-    return True
+    global _party_play, _healer
+    fresh = False
+    for name, module in list(_PLAY_MODULES.items()):
+        try:
+            mtime = Path(module.__file__).stat().st_mtime
+        except OSError:
+            continue
+        known = _play_mtimes.setdefault(name, mtime)
+        if mtime == known and not (fresh and name == "healer"):
+            continue
+        _play_mtimes[name] = mtime
+        try:
+            _PLAY_MODULES[name] = importlib.reload(module)
+        except Exception:
+            log.exception("%s.py does not load: the old code plays on", name)
+            continue
+        log.info("%s.py reloaded", name)
+        fresh = True
+    _party_play, _healer = _PLAY_MODULES["party_play"], _PLAY_MODULES["healer"]
+    return fresh
 
 
 class Mind:
@@ -332,7 +338,8 @@ class Mind:
         way = {"hold": "hold", "party_play": "follow", "lead": "lead"}[kind]
         fresh = _reload_party_play()
         if fresh or self.play is None or self.play.way != way or getattr(self, "_play_for", None) != mode.id:
-            self.play = _party_play.PartyPlay(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
+            kind_of_play = _healer.HealerPlay if a.get("role") == "healer" else _party_play.PartyPlay
+            self.play = kind_of_play(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
                                   role=a.get("role", "tank"), healer=a.get("healer", ""), anchor=anchor,
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning)
             self._play_for = mode.id

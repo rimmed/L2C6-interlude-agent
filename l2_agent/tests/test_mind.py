@@ -212,8 +212,9 @@ class ReloadTest(unittest.TestCase):
     def test_party_play_is_reloaded_when_the_file_changes(self):
         from l2_agent.mind import mind
 
-        mind._party_play_mtime = 0.0
+        mind._play_mtimes.clear()
         self.assertFalse(mind._reload_party_play())  # first look: remembers the time
-        mind._party_play_mtime -= 10  # as if the file changed since
+        mind._play_mtimes["party_play"] -= 10  # as if the file changed since
         self.assertTrue(mind._reload_party_play())
+        self.assertIs(mind._healer.PartyPlay, mind._party_play.PartyPlay)  # the healer is built on the new one
         self.assertFalse(mind._reload_party_play())
