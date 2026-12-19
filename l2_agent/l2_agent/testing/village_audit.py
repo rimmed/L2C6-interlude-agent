@@ -1,5 +1,5 @@
 """
-What each NPC of the five starting villages should be able to do, checked against the datapack without the server,
+What each NPC of the five starting villages and of the towns should be able to do, checked against the datapack without the server,
 and the task list for the live test (``village_test``).
 
 The NPCs are those of the villages' spawn files. For each one the audit reads the dialogs the server would show (the
@@ -32,7 +32,8 @@ from ..knowledge import Knowledge
 
 DATAPACK = Path(__file__).resolve().parents[3] / "L2J_Mobius" / "L2J_Mobius_CT_0_Interlude" / "dist" / "game" / "data"
 
-#: village -> (its spawn file, the race of its characters as in CharacterCreate)
+#: village or town -> (its spawn file, the race of its testers as in CharacterCreate); a starting village is tested
+#: by its own race, a town by humans (quests of other races are refused there, which the report shows)
 VILLAGES = {
     "Talking Island": ("TalkingIsland/TalkingIslandNPCs.xml", 0),
     "Elven Village": ("ElvenTerritory/ElvenVillageNPCs.xml", 1),
@@ -40,6 +41,22 @@ VILLAGES = {
     "Orc Village": ("OrcTerritory/OrcVillageNPCs.xml", 3),
     "Dwarven Village": ("DwarvenTerritory/DwarvenVillageNPCs.xml", 4),
 }
+TOWNS = {
+    "Gludin": ("Gludin/GludinVillageNPCs.xml", 0),
+    "Gludio": ("Gludio/GludioNPCs.xml", 0),
+    "Dion": ("Dion/DionNPCs.xml", 0),
+    "Floran": ("Dion/FloranVillageNPCs.xml", 0),
+    "Giran": ("Giran/GiranNPCs.xml", 0),
+    "Heine": ("Innadril/HeineNPCs.xml", 0),
+    "Oren": ("Oren/OrenNPCs.xml", 0),
+    "Ivory Tower": ("Oren/IvoryTowerNPCs.xml", 0),
+    "Hunters Village": ("Hunters/HuntersNPCs.xml", 0),
+    "Aden": ("Aden/AdenNPCs.xml", 0),
+    "Goddard": ("Goddard/GoddardNPCs.xml", 0),
+    "Rune": ("Rune/RuneNPCs.xml", 0),
+    "Schuttgart": ("Schuttgart/SchuttgartNPCs.xml", 0),
+}
+PLACES = {**VILLAGES, **TOWNS}
 
 #: NPC type -> the html folder of its dialogs (``Npc.getHtmlPath`` and its overrides)
 HTML_FOLDER = {"Merchant": "merchant", "Warehouse": "warehouse", "Trainer": "trainer", "Teleporter": "teleporter",
@@ -50,7 +67,13 @@ HTML_FOLDER = {"Merchant": "merchant", "Warehouse": "warehouse", "Trainer": "tra
 #: NPCs left out: they fight or only stand there
 #: CharacterCreate race -> the Race enum name the quests check
 RACE_ENUM = {0: "HUMAN", 1: "ELF", 2: "DARK_ELF", 3: "ORC", 4: "DWARF"}
-SKIPPED_TYPES = {"Guard", "OlympiadManager", "BroadcastingTower", "FriendlyMob", "Monster"}
+#: NPCs left out: they fight, only stand there, or serve only a clan that owns their hall or castle
+SKIPPED_TYPES = {"Guard", "OlympiadManager", "BroadcastingTower", "FriendlyMob", "Monster", "ClanHallManager",
+                 "ClanHallDoorman", "CastleDoorman", "CastleChamberlain", "CastleWarehouse", "CastleMagician",
+                 "CastleBlacksmith", "CastleTeleporter", "SiegeNpc", "Doorman"}
+#: NPCs whose pages are not named by their id (the handler picks them): only the live test checks them
+OWN_PAGES = {"Auctioneer", "SignsPriest", "DawnPriest", "DuskPriest", "FestivalGuide", "FestivalMonster",
+             "ObservationTower", "RaceManager"}
 
 BYPASS = re.compile(r'action="bypass (?:-h )?npc_%objectId%_([^"]*)"', re.I)
 QUEST_BYPASS = re.compile(r'action="bypass (?:-h )?(?:npc_%objectId%_)?Quest ([A-Za-z0-9_]+)', re.I)
@@ -85,8 +108,9 @@ class Task:
 class VillageAudit:
     """The checks of the datapack for the NPCs of the starting villages, and the live test's task list."""
 
-    def __init__(self, knowledge: Knowledge, datapack: Path = DATAPACK):
+    def __init__(self, knowledge: Knowledge, datapack: Path = DATAPACK, places: dict | None = None):
         self.k = knowledge
+        self.places = PLACES if places is None else places
         self.data = Path(datapack)
         self.issues: list[Issue] = []
         self.tasks: list[Task] = []
@@ -109,15 +133,29 @@ class VillageAudit:
         return out
 
     def _pages(self, npc_id: int, npc_type: str) -> dict[str, str]:
-        """The dialogs the server shows for the NPC (file name -> html): its own folder first, then default."""
-        out = {}
+        """
+        The dialogs the server shows for the NPC (file name -> html): its own folder first, then default; and the
+        pages of scripts named after it (``<id>-friend.html`` of an alliance merchant).
+        """
+        out = self._script_pages(npc_id)
         for folder in (HTML_FOLDER.get(npc_type, "default"), "default"):
             for path in sorted((self.data / "html" / folder).glob(f"{npc_id}*.htm")):
                 if re.fullmatch(rf"{npc_id}(-\w+)?\.htm", path.name) and path.name not in out:
                     out[path.name] = path.read_text(errors="ignore")
-            if out:
+            if set(out) - set(self._script_pages(npc_id)):
                 break
         return out
+
+    def _script_pages(self, npc_id: int) -> dict[str, str]:
+        if not hasattr(self, "_script_html"):
+            self._script_html: dict[int, dict[str, str]] = {}
+            for path in (self.data / "scripts").rglob("*.htm*"):
+                if path.parent.name == "quests" or "quests" in path.parts:
+                    continue  # the quests' pages are checked as quests
+                m = re.match(r"(\d{5})\b", path.name)
+                if m:
+                    self._script_html.setdefault(int(m[1]), {})[path.name] = path.read_text(errors="ignore")
+        return dict(self._script_html.get(npc_id, {}))
 
     def _scripted(self, npc_id: int) -> bool:
         """An AI or custom script names the NPC (it may answer the first talk itself)."""
@@ -132,7 +170,7 @@ class VillageAudit:
 
     def run(self) -> None:
         spawns = self.k._read("spawns")
-        for village, (spawn_file, race) in VILLAGES.items():
+        for village, (spawn_file, race) in self.places.items():
             rows = spawns[spawns["file"] == spawn_file]
             seen: set[int] = set()
             for r in rows.itertuples():
@@ -158,7 +196,7 @@ class VillageAudit:
         if kind in SKIPPED_TYPES:
             return
         pages = self._pages(npc_id, kind)
-        if not pages and not self._scripted(npc_id):
+        if not pages and kind not in OWN_PAGES and not self._scripted(npc_id):
             self._issue(village, npc_id, "no_dialog", f"{kind}: no html in {HTML_FOLDER.get(kind, 'default')}/ or default/, no script")
         self._task(village, race, npc_id, "talk", spot)
         linked_buy: set[int] = set()
@@ -175,7 +213,7 @@ class VillageAudit:
                     self._multisell_link(village, npc_id, file, arg)
                 elif low == "chat":
                     page = f"{npc_id}.htm" if arg.strip() in ("", "0") else f"{npc_id}-{arg.strip()}.htm"
-                    if page not in pages:
+                    if page not in pages and page + "l" not in pages:
                         self._issue(village, npc_id, "missing_page", f"{file}: Chat {arg} -> {page}")
                 elif low == "link":
                     if arg.strip() not in self._valid_links and not arg.strip().startswith("teleporter/"):
@@ -266,8 +304,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tasks", default="village_tasks.csv")
     p.add_argument("--data", default=None, help="directory of the l2jc6_*.parquet tables (default: the repository root)")
     p.add_argument("--datapack", default=str(DATAPACK))
+    p.add_argument("--only", nargs="*", help="villages / towns (default: all of them)")
     args = p.parse_args(argv)
-    audit = VillageAudit(Knowledge(args.data) if args.data else Knowledge(), Path(args.datapack))
+    places = {n: PLACES[n] for n in args.only} if args.only else PLACES
+    audit = VillageAudit(Knowledge(args.data) if args.data else Knowledge(), Path(args.datapack), places)
     audit.run()
     write(args.issues, audit.issues)
     write(args.tasks, audit.tasks)

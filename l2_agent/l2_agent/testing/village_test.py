@@ -1,6 +1,6 @@
 """
-The live check of the starting villages' NPCs, from the task list of ``village_audit``: per village a fighter and a
-mystic of its race (the dwarves have no mystic) walk to each NPC as players and
+The live check of the NPCs of the starting villages and the towns, from the task list of ``village_audit``: per
+village a fighter and a mystic of its race (the dwarves have no mystic), per town a human fighter and mystic, walk to each NPC as players and
 
 * ``talk``: open its first dialog;
 * ``shop``: open the buylist and buy one of its cheapest goods;
@@ -18,7 +18,7 @@ Each result is a row of ``--out`` (village, account, kind, npc, arg, level, resu
 
     python -m l2_agent.testing.village_test prepare          # create the testers, adena, put them in their villages
     python -m l2_agent.testing.village_test run --tasks village_tasks.csv --out village_results.csv
-    python -m l2_agent.testing.village_test run --only vtor01f ...   # some of them
+    python -m l2_agent.testing.village_test run --only vtor01f ...   # some of them (vt<place>01<f|m>, see TESTERS)
 
 The testers play as ordinary players (access level 0): a GM may use every multisell and would hide a broken one.
 """
@@ -45,23 +45,29 @@ from ..dialog import Talker, html_text
 from ..errands import NEWBIE_BUFF_SKILLS
 from ..geomap import GeoMap
 from ..hunting import Hunter
-from ..knowledge import DATA_DIR, Knowledge
+from ..knowledge import DATA_DIR
 from ..navigation import Navigator
 from ..nicks import nick
 from ..quests import QuestRunner
-from ..regions import REGIONS
 from ..session import Session, SessionConfig
 from ..trade import ADENA, Trader
 from ..travel import Traveller
 from . import server
 from .gm import MASTER, command
-from .village_audit import DATAPACK
+from .village_audit import DATAPACK, PLACES
 
 MODEL = "checkpoints/agent/combat_policy.onnx"
 ADENA_GIVEN = 3_000_000
-#: account -> (race, starting class); the account names say the race and f(ighter) / m(ystic)
-TESTERS = {"vthu01f": (0, 0), "vthu01m": (0, 10), "vtel01f": (1, 18), "vtel01m": (1, 25), "vtde01f": (2, 31),
-           "vtde01m": (2, 38), "vtor01f": (3, 44), "vtor01m": (3, 49), "vtdw01f": (4, 53)}
+#: account -> (village or town, race, starting class); the names say the place and f(ighter) / m(ystic). A town is
+#: tested by humans.
+_PLACES = {"ti": "Talking Island", "el": "Elven Village", "de": "Dark Elf Village", "or": "Orc Village",
+           "dw": "Dwarven Village", "gn": "Gludin", "gl": "Gludio", "di": "Dion", "fl": "Floran", "gi": "Giran",
+           "he": "Heine", "on": "Oren", "iv": "Ivory Tower", "hv": "Hunters Village", "ad": "Aden", "go": "Goddard",
+           "ru": "Rune", "sc": "Schuttgart"}
+_CLASSES = {0: (0, 10), 1: (18, 25), 2: (31, 38), 3: (44, 49), 4: (53, None)}
+TESTERS = {f"vt{key}01{kind}": (place, PLACES[place][1], cls)
+           for key, place in _PLACES.items()
+           for kind, cls in zip("fm", _CLASSES[PLACES[place][1]]) if cls is not None}
 MYSTIC_KINDS = {"quest", "buff"}
 BUFF_LEVEL = 8
 HEADER = ["village", "account", "kind", "npc_id", "npc_name", "arg", "level", "result", "detail", "seconds"]
@@ -75,10 +81,12 @@ def experience(datapack: Path = DATAPACK) -> dict[int, int]:
     return {int(e.get("level")): int(e.get("tolevel")) for e in root.iter("experience")}
 
 
-def start_spot(knowledge: Knowledge, race: int) -> tuple[int, int, int]:
-    """Next to the village's Newbie Helper, where a new character of the race starts anyway."""
-    p = knowledge.spawn_points(REGIONS[race].helper["fighter"])[0]
-    return p.x + 60, p.y, p.z
+def start_spot(tasks: pd.DataFrame, place: str) -> tuple[int, int, int]:
+    """Next to the place's gatekeeper (else its first NPC with a fixed spawn), where players arrive."""
+    here = tasks[(tasks["village"] == place) & (tasks["x"] != 0)]
+    gate = here[here["kind"] == "teleport"]
+    row = (gate if len(gate) else here).iloc[0]
+    return int(row["x"]) + 60, int(row["y"]), int(row["z"])
 
 
 @dataclass
@@ -92,7 +100,7 @@ class VillageTester:
 
     def __init__(self, account: str, geomap: GeoMap | None):
         self.account = account
-        self.race, self.class_id = TESTERS[account]
+        self.place, self.race, self.class_id = TESTERS[account]
         self.name = nick(account)
         self.geomap = geomap
         self.session: Session | None = None
@@ -236,8 +244,8 @@ class VillageTester:
 
 def plan(tasks: pd.DataFrame, account: str) -> pd.DataFrame:
     """The tasks of ``account`` in the order it does them: by level, the shops before the sales and the warehouse."""
-    race, class_id = TESTERS[account]
-    mine = tasks[tasks["race"] == race].copy()
+    place, _race, class_id = TESTERS[account]
+    mine = tasks[tasks["village"] == place].copy()
     if class_id not in (0, 18, 31, 44, 53):
         mine = mine[mine["kind"].isin(MYSTIC_KINDS)]
     mine.loc[mine["kind"] == "buff", "level"] = BUFF_LEVEL
@@ -281,9 +289,9 @@ def run_one(account: str, tasks_csv: str, out_csv: str) -> int:
     return 0
 
 
-def prepare(accounts: list[str]) -> None:
-    """Create the testers (level 1), give them adena as a GM for a moment, put them next to the Newbie Helper."""
-    k = Knowledge()
+def prepare(accounts: list[str], tasks_csv: str) -> None:
+    """Create the testers (level 1), give them adena as a GM for a moment, put them next to their place's gatekeeper."""
+    tasks = pd.read_csv(tasks_csv)
     for account in accounts:
         tester = VillageTester(account, None)
         tester.log_in()
@@ -293,7 +301,7 @@ def prepare(accounts: list[str]) -> None:
         command(tester.session, f"create_item {ADENA} {ADENA_GIVEN}", 2.0)
         print(account, tester.name, "adena", tester.session.adena, flush=True)
         tester.log_out()
-        x, y, z = start_spot(k, tester.race)
+        x, y, z = start_spot(tasks, tester.place)
         assert server.set_position(tester.name, x, y, z, access_level=0), tester.name
 
 
@@ -327,7 +335,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     accounts = args.only or list(TESTERS)
     if args.what == "prepare":
-        prepare(accounts)
+        prepare(accounts, args.tasks)
     elif args.what == "run":
         run(accounts, args.tasks, Path(args.out))
     else:
