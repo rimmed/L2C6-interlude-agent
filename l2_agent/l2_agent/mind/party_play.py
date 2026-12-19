@@ -48,6 +48,8 @@ AGGRESSION = 28
 AGGRESSION_MP = 15  # about its cost at the levels a knight has it
 #: hold: back to the spot when farther than this
 HOLD_RADIUS = 300.0
+#: hold: a spot farther than this is not walked back to
+HOLD_FAR = 3000.0
 EMERGENCY_SKILLS = frozenset({92, 110})  # Shield Stun, Ultimate Defense
 #: back to "free" only this far above the limit, so the tier does not flicker
 MP_HYSTERESIS = 0.05
@@ -464,6 +466,8 @@ class PartyPlay:
 
     def _hold(self, stop: Callable[[], bool]) -> None:
         s = self.session
+        if s.distance(self.anchor.x, self.anchor.y) > HOLD_FAR:
+            self.anchor = Point(*map(int, s.position))  # taken far away (a teleport, a scroll): this is the spot now
         if s.distance(self.anchor.x, self.anchor.y) > HOLD_RADIUS:
             self.note = "back to its spot"
             self.nav.move_to(self.anchor, arrive=HOLD_RADIUS / 2, timeout=20.0,

@@ -44,6 +44,8 @@ FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "
 TUNING_EVERY_S = 2.0
 #: a player's line the mind leaves this long without an answer gets the stand-in "sek, afk" (once)
 STAND_IN_S = 60.0
+#: actions that take the character elsewhere: the mode starts again from there
+MOVES = ("go_to", "town", "resupply")
 #: an invitation without an answer this long is over (the server's own wait is 15 s)
 INVITE_ANSWER_S = 20.0
 #: a friend in sight without a party is invited again at most this often
@@ -373,6 +375,8 @@ class Mind:
     def _act(self, d: Directive) -> tuple[bool, str]:
         c, s, social, a = self.character, self.session, self.social, d.args
         k = d.kind
+        if k in MOVES:
+            self.play = None  # the mode plays on from where the character is now (hold: its new spot)
         if k == "go_to":
             if a.get("town"):
                 return self._use(SCROLL_OF_ESCAPE)
