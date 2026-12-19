@@ -156,11 +156,20 @@ class Mind:
             if line["own"]:
                 return  # the character has spoken since
             if line["channel"] in ("party", "whisper") and now - line["time"] >= STAND_IN_S \
-                    and line["time"] > self._stood_in:
+                    and line["time"] > self._stood_in and self._asks(line):
                 self._stood_in = now
                 self.chatter.say("whisper" if line["channel"] == "whisper" else "party", "sek, afk",
                                  to=line["name"] if line["channel"] == "whisper" else "", directive="", now=now)
                 return
+
+    def _asks(self, line: dict) -> bool:
+        """A line that wants an answer: a whisper, or a party line with a question or the character's name in it
+        ("beru X", "sidaju na manu" of the party's agents tell, they do not ask)."""
+        if line["channel"] == "whisper":
+            return True
+        text = str(line.get("text", "")).lower()
+        name = (self.session.conn.character_name or "").lower()
+        return "?" in text or bool(name) and name in text
 
     def _invite_answer(self, now: float) -> None:
         """The answer to the character's last invitation, as an event."""
