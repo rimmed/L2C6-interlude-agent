@@ -173,7 +173,7 @@ class VillageTester:
 
     def sell(self, npc_id: int, _arg: str) -> Result:
         s = self.session
-        goods = [i for i in self.bought if s.item_count(i) and s.knowledge.items.at[i, "is_sellable"]]
+        goods = [i for i in self.bought if s.item_count(i) and s.knowledge.items.at[i, "is_sellable"] is not False]
         if not goods:
             return Result("ok", "nothing bought to sell (list only)") if self.trader._open(npc_id, r"_Sell\b|\bsell\b", "sell_list") \
                 else Result("fail", "the sell list did not open")
@@ -184,14 +184,16 @@ class VillageTester:
 
     def warehouse(self, npc_id: int, _arg: str) -> Result:
         s = self.session
-        goods = [i for i in self.bought if s.item_count(i) and s.knowledge.items.at[i, "is_depositable"]]
+        goods = [i for i in self.bought if s.item_count(i) and s.knowledge.items.at[i, "is_depositable"] is not False]
         if not goods:
             return Result("fail", "nothing to store")
-        if not self.trader.deposit(npc_id, {goods[0]}):
+        # all of them: the client's inventory may still show a sold item, the deposit list of the server does not
+        stored = self.trader.deposit(npc_id, set(goods))
+        if not stored:
             return Result("fail", f"deposit failed: {self._messages()}")
-        if not self.trader.withdraw(npc_id, {goods[0]}):
+        if not self.trader.withdraw(npc_id, {stored[0]}):
             return Result("fail", f"withdraw failed: {self._messages()}")
-        return Result("ok", f"{s.knowledge.item_name(goods[0])} stored and taken back")
+        return Result("ok", f"{s.knowledge.item_name(stored[0])} stored and taken back")
 
     def teleport(self, npc_id: int, _arg: str) -> Result:
         dialog = self.traveller.visit(npc_id, timeout=300)
