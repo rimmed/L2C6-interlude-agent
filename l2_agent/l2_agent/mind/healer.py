@@ -32,6 +32,8 @@ BUFFS = {MIGHT: 1200.0, SHIELD: 1200.0, WIND_WALK: 1200.0}
 CAST_RANGE = 600.0
 #: a skill is not sent again within this long of its last cast (the server's reuse comes on top)
 RECAST_S = 1.5
+#: "sidaju na manu" at most this often
+SAY_SIT_S = 300.0
 
 
 class HealerPlay(PartyPlay):
@@ -45,6 +47,7 @@ class HealerPlay(PartyPlay):
         self._cast_at: dict[tuple[int, int], float] = {}
         self._busy_until = 0.0
         self._shots_on = False
+        self._said_sit_at = 0.0
         self.casts: dict[str, int] = {}
 
     # ------------------------------------------------------------------
@@ -86,7 +89,8 @@ class HealerPlay(PartyPlay):
         people = self.people()
         alive = [p for p in people if not p["dead"]]
         hurt = sorted((p for p in alive if p["hp"] < t["heal_below"]), key=lambda p: p["hp"])
-        needed = bool(hurt) or any(p["dead"] for p in people) or bool(self.threats(now))
+        # a fight of the tank is no reason to stand: only someone to heal or raise is (a cleric sits through the pulls)
+        needed = bool(hurt) or any(p["dead"] for p in people)
         if needed and s.world.sitting:
             s.send(packets.build_request_action_use(0))
             self._busy_until = now + 1.0
@@ -100,26 +104,27 @@ class HealerPlay(PartyPlay):
             skill = BATTLE_HEAL if p["hp"] < t["battle_heal_below"] and self._knows(BATTLE_HEAL) else HEAL
             if self._cast(skill, p, now) or self._cast(HEAL, p, now):
                 return
-        if not needed and not s.world.sitting:
-            for p in alive:
-                for buff, lasts in BUFFS.items():
-                    if buff in p["effects"] or now - self._cast_at.get((buff, p["id"]), 0.0) < lasts - 60.0:
-                        continue
-                    if self._cast(buff, p, now):
-                        return
         char = s.char
         mp = char.cur_mp / char.max_mp if char.max_mp else 1.0
         if not needed and not self.fighter.attackers(now):
             if not s.world.sitting and mp < t["healer_sit_mp"]:
                 s.send(packets.build_request_action_use(0))
                 self._busy_until = now + 1.0
-                if self.say is not None and self.members():
+                if self.say is not None and self.members() and now - self._said_sit_at > SAY_SIT_S:
+                    self._said_sit_at = now
                     self.say("sidaju na manu")
                 self.note = "sits for MP"
                 return
             if s.world.sitting and mp < t["rest_until"]:
                 self.note = "sits for MP"
                 return
+        if not needed and mp >= t["healer_sit_mp"] and not s.world.sitting:
+            for p in alive:
+                for buff, lasts in BUFFS.items():
+                    if buff in p["effects"] or now - self._cast_at.get((buff, p["id"]), 0.0) < lasts - 60.0:
+                        continue
+                    if self._cast(buff, p, now):
+                        return
         self._follow_leader(now, stop)
 
     def _follow_leader(self, now: float, stop: Callable[[], bool]) -> None:
