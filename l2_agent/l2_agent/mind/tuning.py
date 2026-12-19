@@ -38,6 +38,9 @@ DEFAULTS: dict[str, float] = {
     "aggression_every_s": 4,
     # party loot of Bramwell's invitations: 0 finders keepers, 1 random, 2 random with spoil, 3/4 by turn
     "loot_distribution": 1.0,
+    # the shop action buys shots up to this many, keeping this much adena
+    "ss_buy_target": 3000,
+    "adena_reserve": 30000,
 }
 
 

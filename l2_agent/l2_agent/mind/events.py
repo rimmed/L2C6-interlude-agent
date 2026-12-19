@@ -24,7 +24,7 @@ LOW_HP, RE_ARM_HP = 0.4, 0.6
 #: another player within this distance is "near"; the same one is reported again only after PLAYER_AGAIN_S
 NEAR, PLAYER_AGAIN_S = 1500.0, 300.0
 #: supplies that are short: healing potions, shots, and how often the same shortage is reported
-FEW_POTIONS, FEW_SHOTS, SUPPLIES_AGAIN_S = 10, 500, 600.0
+FEW_POTIONS, FEW_SHOTS, SUPPLIES_AGAIN_S = 10, 500, 300.0
 HEARTBEAT_S = 90.0
 #: the state is looked at this often
 POLL_S = 0.5

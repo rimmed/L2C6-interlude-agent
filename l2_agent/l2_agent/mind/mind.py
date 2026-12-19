@@ -277,7 +277,10 @@ class Mind:
                 target = Point(int(spot[0]), int(spot[1]), int(spot[2]))
             else:
                 target = Point(a["x"], a["y"], a.get("z", s.position[2]))
-            ok = c.traveller.walk(target, arrive=150)
+            if s.distance(target.x, target.y) > 3000 or abs(target.z - s.position[2]) > 500:
+                ok = c.traveller.reach(target, arrive=300)  # by gatekeeper when it pays, as a player goes
+            else:
+                ok = c.traveller.walk(target, arrive=150)
             return bool(ok), f"at {s.position}"
         if k == "invite":
             return social.invite(a["player"], int(a.get("distribution", self.tuning["loot_distribution"]))), ""
@@ -326,11 +329,26 @@ class Mind:
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
             done = c.equipment.supply(1.0, gear=False)
-            return done, f"adena {before} -> {s.adena}"
+            return done, f"adena {before} -> {s.adena}, shots {self._stock_shots()}"
         if k == "log_out":
             self.logout = True
             return True, ""
         return False, f"unknown action {k}"
+
+    def _stock_shots(self) -> int:
+        """Buy shots up to ``ss_buy_target`` (keeping ``adena_reserve``) at the town's grocer; how many there are."""
+        from ..equipment import LESSER_HEALING_POTION
+
+        s, eq, t = self.session, self.character.equipment, self.tuning
+        shot = eq._shot_item()
+        if not shot:
+            return 0
+        price = max(int(s.knowledge.item_price(shot) * 1.2), 1)  # with the tax
+        count = min(int(t["ss_buy_target"]) - s.item_count(shot), int(max(s.adena - t["adena_reserve"], 0) // price))
+        grocer = eq.traveller.merchant(LESSER_HEALING_POTION)
+        if count >= 50 and grocer is not None:
+            eq.trader.buy(grocer, {shot: count})
+        return s.item_count(shot)
 
     def _use(self, item_id: int) -> tuple[bool, str]:
         s = self.session
