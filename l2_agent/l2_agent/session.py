@@ -51,8 +51,12 @@ CHANNELS = {packets.CHAT_ALL: "all", packets.CHAT_SHOUT: "shout", packets.CHAT_W
 CHAT_KEPT = 200
 #: incoming packets the session or the world state (l2_actor.world) reads
 HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_DONE), int(G.ASK_JOIN_ALLIANCE),
-                                 int(G.CONFIRM_DLG), int(G.EX_PACKET)} | {STOP_MOVE, MOVE_TO_PAWN, VALIDATE_LOCATION,
+                                 int(G.EX_PACKET)} | {STOP_MOVE, MOVE_TO_PAWN, VALIDATE_LOCATION,
                                                                        0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT}
+
+
+#: ConfirmDlg "$s1 is making an attempt at resurrection. Do you want to continue with this resurrection?"
+RESURRECTION_ASKED = 1510
 
 
 @dataclass
@@ -185,6 +189,8 @@ class Session:
         self.party: Party | None = None
         #: an open invitation to a party ({name, distribution, received}) and the server's answer to one sent
         self.party_invite: dict | None = None
+        #: the last confirmation dialog (ConfirmDlg): message id, who asks, when
+        self.confirm: dict | None = None
         self.party_answer: tuple[int, float] | None = None
         #: who asks for a trade (object id, time), the open trade and how the last one ended (1 done, 0 cancelled)
         self.trade_request: tuple[int, float] | None = None
@@ -287,6 +293,14 @@ class Session:
     def _handle(self, body: bytes, now: float) -> None:
         pid = body[0]
         char = self.world.char
+        if pid == G.CONFIRM_DLG and len(body) >= 13:
+            message = struct.unpack_from("<i", body, 1)[0]
+            requester = struct.unpack_from("<i", body, len(body) - 4)[0]
+            self.confirm = {"message_id": message, "requester": requester, "received": now}
+            if message == RESURRECTION_ASKED and self.world.dead:  # a raise is always taken, as a player does
+                self.send(packets.build_dlg_answer(message, 1, requester))
+                self.journal.write({"kind": "raise_accepted", "status": "note", "by": requester})
+            return
         if pid == G.NPC_INFO:
             npc = packets.parse_npc_info(body)
             if npc:

@@ -10,6 +10,7 @@ steps (:meth:`Mind.run_actions`); a step of a mode breaks off when a new command
 from __future__ import annotations
 
 import importlib
+import json
 import logging
 import math
 import random
@@ -28,7 +29,7 @@ from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_
 from .events import EventFeed
 from .hot import HotReload
 from .party_play import PartyPlay
-from .port import MindPort
+from .port import MindPort, write_json
 from .tuning import Tuning
 
 if TYPE_CHECKING:
@@ -55,6 +56,8 @@ AUTO_INVITE_S = 120.0
 #: the stand-in goes for shots below this many, at most this often
 SELF_SUPPLY_BELOW, SELF_SUPPLY_AGAIN_S = 50, 1800.0
 SCROLL_OF_ESCAPE = 736
+#: the mode is kept in mode.json; after a new login within this long the character goes on with it
+MODE_KEEP_S = 1800.0
 
 
 #: the modules of the party play loaded again when their file changes, in this order (healer builds on party_play)
@@ -118,6 +121,8 @@ class Mind:
         self._journal_context = s.journal.context
         s.journal.context = lambda: {**self._journal_context(), "directive": self.book.current_id()}
         s.tickers.append(self.tick)
+        self._mode_saved = ("", 0.0)
+        self._restore_mode()
         self.hot = HotReload()
         self.feed.emit("agent_started", account=character.account, name=s.conn.character_name)
 
@@ -142,11 +147,38 @@ class Mind:
             self._auto_invite(now)
             self._self_supply(now)
             self._stand_in(now)
+            self._save_mode(now)
             self.port.write_events([e.line() for e in self.feed.take()])
             if self.port.status_due(now):
                 self.port.write_status(self.status())
         except Exception:  # the mind must never stop the game
             log.exception("Mind tick")
+
+    def _restore_mode(self) -> None:
+        """A new login soon after the last one (a crash, a restart): go on with the mode the mind had set."""
+        try:
+            saved = json.loads((self.port.dir / "mode.json").read_text())
+        except (OSError, ValueError):
+            return
+        if time.time() - float(saved.get("time", 0)) > MODE_KEEP_S or saved.get("kind") in (None, "hold"):
+            return
+        try:
+            directive = parse_command({"kind": saved["kind"], "args": saved.get("args") or {},
+                                       "why": f"after a new login: {saved.get('why', '')}"[:300]})
+        except CommandError as exc:
+            log.warning("mode.json: %s", exc)
+            return
+        self.book.add(directive)
+        self.feed.emit("mode_restored", what=directive.kind, args=directive.args)
+        log.info("Goes on with %s %s", directive.kind, directive.args)
+
+    def _save_mode(self, now: float) -> None:
+        """mode.json: the mode in force, written when it changes and once a minute (its time says it is recent)."""
+        mode = self.book.mode
+        if self._mode_saved[0] == mode.id and now - self._mode_saved[1] < 60.0:
+            return
+        self._mode_saved = (mode.id, now)
+        write_json(self.port.dir / "mode.json", {"kind": mode.kind, "args": mode.args, "why": mode.why, "time": now})
 
     def _stand_in(self, now: float) -> None:
         """A player spoke to the character and the mind has not answered for a minute: say so, once, as a player would."""
