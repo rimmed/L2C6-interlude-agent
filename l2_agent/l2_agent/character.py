@@ -94,6 +94,7 @@ class Character:
         self._step: tuple = ()
         self._status_at = 0.0
         self.session: Session | None = None
+        self.mind = None
 
     @property
     def account(self) -> str:
@@ -129,8 +130,15 @@ class Character:
         self.errands.settle(3.0)
         self.equipment.wear_best()
         self.equipment.auto_shots()
+        if self.cfg.mind:
+            from .mind.mind import Mind  # noqa: PLC0415
+
+            self.mind = Mind(self)
 
     def log_out(self) -> None:
+        if self.mind is not None:
+            self.mind.close()
+            self.mind = None
         if self.session is not None:
             self.session.close()
             self.session = None
@@ -186,6 +194,11 @@ class Character:
         s = self.session
         if s.world.dead:
             self.fighter.revive()
+        if self.mind is not None:
+            self.mind.run_actions()
+            if self.mind.logout:
+                self.done = True
+                return False
         self.traveller.scope = self.quests.area = self.traveller.here
         self.quests.refresh()
         self.mood.update(self._step[0] if self._step else None)
@@ -200,11 +213,15 @@ class Character:
                  s.item_count(LESSER_HEALING_POTION), self.traveller.here.name, s.position)
         self._step = step
         self._status(step)
+        if self.mind is not None and step[0] != "mind":
+            self.mind.feed.emit("step_started", step=list(step))
         with s.journal.action("step", step=list(step), adena=s.adena, exp=getattr(s.char, "exp", 0)) as action:
             ok = getattr(self, "_do_" + step[0])(*step[1:])
             if not ok:
                 action.end(*(("interrupted", "dead") if s.world.dead else ("failed", "step not done")))
         self._status(step, "ok" if ok else "failed")
+        if self.mind is not None and step[0] != "mind":
+            self.mind.feed.emit("step_finished", step=list(step), ok=bool(ok))
         self._note_result(step, ok)
         self.state.deaths += self.fighter.deaths
         self.fighter.deaths = 0
@@ -226,6 +243,8 @@ class Character:
 
     def _finished(self) -> bool:
         s = self.session
+        if self.mind is not None:
+            return False  # the mind decides when it is over
         if self.career is not None:
             return s.char.class_id == self.career.profession.class_id
         return s.char.level >= GOAL_LEVEL
@@ -236,7 +255,10 @@ class Character:
 
     def _choose(self) -> tuple:
         s, mood = self.session, self.mood
-        options = sorted(self._weighed(), key=lambda o: -o.score)
+        options = sorted(self._weighed() if self.mind is None else self.mind.choose_options(self._weighed),
+                         key=lambda o: -o.score)
+        if self.mind is not None:
+            self.mind.options = options
         best = [o for o in options if o.score >= options[0].score - SPREAD]
         weights = [math.exp((o.score - best[0].score) / mood.noise) for o in best]
         chosen = self.rng.choices(best, weights=weights)[0]
@@ -374,7 +396,7 @@ class Character:
         easy = SAVING_BELOW if self._saving() else 0.0
         result = self.hunter.hunt_ground(
             wanted=level - 1.0 - easy + 3.0 * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
-            until=lambda: s.char.level > level or self._must_shop(),
+            until=lambda: s.char.level > level or self._must_shop() or (self.mind is not None and self.mind.interrupt()),
             timeout=self.rng.uniform(0.5, 1.5) * self.cfg.hunt_round_s)
         for _ in range(self.fighter.deaths - deaths):
             mood.died()
@@ -386,6 +408,9 @@ class Character:
         count, at = self.failures.get("shop", (0.0, 0.0))
         failed = count * 0.5 ** ((time.time() - at) / FORGIVE_S) > 0.5
         return not failed and self.equipment.need_of_shop(self.persona.conscientiousness) > MUST_SHOP
+
+    def _do_mind(self, mode: str) -> bool:
+        return self.mind.run_mode(mode)
 
     def _do_errand(self, who: str) -> bool:
         return self.errands.run(who)

@@ -12,6 +12,7 @@ import logging
 import math
 import struct
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -42,6 +43,12 @@ TRANSACTION_INTERVAL_S = 1.2
 PARTY_PACKETS = (0x4E, 0x52)
 #: ExPackets the session reads
 EX_COMPASS_ZONE, EX_STORAGE_MAX_COUNT = 0x32, 0x2E
+#: names of the chat channels (CreatureSay / Say2 chat types)
+CHANNELS = {packets.CHAT_ALL: "all", packets.CHAT_SHOUT: "shout", packets.CHAT_WHISPER: "whisper",
+            packets.CHAT_PARTY: "party", packets.CHAT_CLAN: "clan", packets.CHAT_TRADE: "trade",
+            packets.CHAT_ALLIANCE: "alliance", packets.CHAT_HERO: "hero"}
+#: chat lines kept
+CHAT_KEPT = 200
 #: incoming packets the session or the world state (l2_actor.world) reads
 HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_DONE), int(G.ASK_JOIN_ALLIANCE),
                                  int(G.CONFIRM_DLG), int(G.EX_PACKET)} | {STOP_MOVE, MOVE_TO_PAWN, VALIDATE_LOCATION,
@@ -155,6 +162,14 @@ class Session:
         self.npcs: dict[int, Npc] = {}
         #: the other players in sight: object id -> (x, y), where they stand or walk to (CharInfo, moves)
         self.players: dict[int, tuple[int, int]] = {}
+        #: who they are (CharInfo): object id -> {name, race, female, base_class}; kept after they leave the sight
+        self.player_info: dict[int, dict] = {}
+        #: the target each of them chose last (TargetSelected): object id -> (target id, when)
+        self.player_targets: dict[int, tuple[int, float]] = {}
+        #: the other players that sit (ChangeWaitType)
+        self.players_sitting: set[int] = set()
+        #: the chat as the character sees it, its own lines too: {time, channel, object_id, name, text, own}
+        self.chat: deque[dict] = deque(maxlen=CHAT_KEPT)
         self.motion: Motion | None = None
         #: ground height at (x, y) nearest to z, set by the navigator that has the geodata
         self.ground: Callable[[float, float, float], int | None] | None = None
@@ -186,6 +201,8 @@ class Session:
         self.system_messages: list[tuple[float, int]] = []
         #: callbacks (packet body, now) run for every packet, e.g. the tutorial handler
         self.listeners: list[Callable[[bytes, float], None]] = []
+        #: callbacks (now) run on every pump, packets or not (the mind's port)
+        self.tickers: list[Callable[[float], None]] = []
         self.journal = Journal(cfg.journal_dir / f"{cfg.account}.jsonl" if cfg.journal_dir else None)
 
     # ------------------------------------------------------------------
@@ -249,6 +266,8 @@ class Session:
             self._handle(body, now)
             for listener in self.listeners:
                 listener(body, now)
+        for ticker in self.tickers:
+            ticker(time.time())
 
     def wait_until(self, predicate: Callable[[], bool], timeout: float, step: float = 0.1) -> bool:
         deadline = time.time() + timeout
@@ -278,11 +297,31 @@ class Session:
             x, y, _z, _vehicle, oid = struct.unpack_from("<iiiii", body, 1)
             if oid != char.object_id:
                 self.players[oid] = (x, y)
+                try:
+                    info = packets.parse_char_info_head(body)
+                    self.player_info[oid] = {k: info[k] for k in ("name", "race", "female", "base_class")}
+                except (struct.error, KeyError):
+                    pass
+        elif pid == G.CREATURE_SAY:
+            said = packets.parse_chat(body)
+            if said:
+                self.chat.append({"time": now, "channel": CHANNELS.get(said["chat_type"], str(said["chat_type"])),
+                                  "object_id": said["object_id"], "name": said["name"], "text": said["text"],
+                                  "own": said["object_id"] == char.object_id})
+        elif pid == G.TARGET_SELECTED:
+            chosen = packets.parse_target_selected(body)
+            if chosen:
+                self.player_targets[chosen["object_id"]] = (chosen["target_id"], now)
+        elif pid == G.CHANGE_WAIT_TYPE and len(body) >= 9:
+            oid, wait_type = struct.unpack_from("<ii", body, 1)
+            if oid != char.object_id and wait_type in (0, 1):
+                (self.players_sitting.add if wait_type == 0 else self.players_sitting.discard)(oid)
         elif pid == G.DELETE_OBJECT:
             gone = packets.parse_delete_object(body)
             if gone:
                 self.npcs.pop(gone["object_id"], None)
                 self.players.pop(gone["object_id"], None)
+                self.players_sitting.discard(gone["object_id"])
         elif pid == G.DIE:
             die = packets.parse_die(body)
             if die and die["object_id"] in self.npcs:

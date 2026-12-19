@@ -40,6 +40,7 @@ import org.l2jmobius.gameserver.model.actor.Player;
 import org.l2jmobius.gameserver.model.actor.Summon;
 import org.l2jmobius.gameserver.model.actor.holders.creature.TimeStamp;
 import org.l2jmobius.gameserver.model.actor.holders.npc.AggroInfo;
+import org.l2jmobius.gameserver.model.groups.Party;
 import org.l2jmobius.gameserver.model.item.instance.Item;
 import org.l2jmobius.gameserver.model.itemcontainer.Inventory;
 import org.l2jmobius.gameserver.model.skill.BuffInfo;
@@ -268,6 +269,54 @@ public class PlayerActionLogger
 		return sb.toString();
 	}
 
+	/**
+	 * The character's party, or {@code null} outside one:
+	 * {@code party leader Name n<size>; Name#oid c<class> L<lvl> hp<pct> mp<pct> d<dist> tgt <oid|->[ sit][ dead]; ...}
+	 * with one entry for every other member.
+	 */
+	private static String party(Player player)
+	{
+		final Party party = player.getParty();
+		if (party == null)
+		{
+			return null;
+		}
+		
+		final List<Player> members = party.getMembers();
+		final Player leader = party.getLeader();
+		final StringBuilder sb = new StringBuilder(64 + (members.size() * 64));
+		sb.append("party leader ").append((leader != null) ? leader.getName() : "-").append(" n").append(members.size());
+		for (Player member : members)
+		{
+			if ((member == null) || (member == player))
+			{
+				continue;
+			}
+			sb.append("; ").append(member.getName()).append('#').append(member.getObjectId());
+			sb.append(" c").append(member.getPlayerClass().getId());
+			sb.append(" L").append(member.getLevel());
+			sb.append(" hp").append(percent(member.getCurrentHp(), member.getMaxHp()));
+			sb.append(" mp").append(percent(member.getCurrentMp(), member.getMaxMp()));
+			sb.append(" d").append((int) player.calculateDistance3D(member));
+			final WorldObject target = member.getTarget();
+			sb.append(" tgt ").append((target != null) ? String.valueOf(target.getObjectId()) : "-");
+			if (member.isSitting())
+			{
+				sb.append(" sit");
+			}
+			if (member.isDead())
+			{
+				sb.append(" dead");
+			}
+		}
+		return sb.toString();
+	}
+	
+	private static int percent(double current, int max)
+	{
+		return (max > 0) ? (int) Math.round((current * 100) / max) : 0;
+	}
+	
 	private static String env(Player player)
 	{
 		final StringBuilder sb = new StringBuilder(256);
@@ -351,7 +400,7 @@ public class PlayerActionLogger
 		return first ? null : sb.toString();
 	}
 	
-	/** The {@code | me | sel | env | cd} tail of an action line. */
+	/** The {@code | me | sel | pet | party | env | cd} tail of an action line. */
 	private static String tail(Player player, WorldObject target, boolean casting)
 	{
 		final StringBuilder sb = new StringBuilder(512);
@@ -365,6 +414,11 @@ public class PlayerActionLogger
 		if (pet != null)
 		{
 			sb.append(" | ").append(pet);
+		}
+		final String party = party(player);
+		if (party != null)
+		{
+			sb.append(" | ").append(party);
 		}
 		sb.append(" | ").append(env(player));
 		final String cd = cd(player);

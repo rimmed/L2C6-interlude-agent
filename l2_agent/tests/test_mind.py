@@ -1,0 +1,167 @@
+"""
+The mind's parts that need no server: directives, the port's files, the chat timing, the command line.
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_mind``.
+"""
+
+import json
+import tempfile
+import time
+import unittest
+from dataclasses import dataclass
+from pathlib import Path
+from unittest import mock
+
+from l2_agent.mind import cli
+from l2_agent.mind.chat import RATE_LINES, Chatter
+from l2_agent.mind.directives import CommandError, DirectiveBook, parse_command
+from l2_agent.mind.port import MindPort, append_line
+from l2_agent.mind.recorder import MindRecorder
+
+
+@dataclass
+class Opt:
+    step: tuple
+    score: float
+
+
+class DirectivesTest(unittest.TestCase):
+    def test_why_is_required(self):
+        with self.assertRaises(CommandError):
+            parse_command({"kind": "sit"})
+
+    def test_wrong_arguments(self):
+        for bad in ({"kind": "invite", "why": "x"}, {"kind": "party_play", "args": {"leader": "A", "role": "x"}, "why": "x"},
+                    {"kind": "say", "args": {"channel": "whisper", "text": "hi"}, "why": "x"},
+                    {"kind": "go_to", "args": {}, "why": "x"}, {"kind": "fly", "why": "x"},
+                    {"kind": "trade_add", "args": {"item_id": "57"}, "why": "x"}):
+            with self.assertRaises(CommandError, msg=bad):
+                parse_command(bad)
+
+    def test_modes_replace_each_other(self):
+        book = DirectiveBook()
+        self.assertEqual(book.mode.kind, "hold")
+        first = parse_command({"kind": "party_play", "args": {"leader": "Seliora"}, "why": "x"})
+        book.add(first)
+        self.assertEqual(book.mode.args["role"], "tank")
+        gone = book.add(parse_command({"kind": "lead", "why": "y"}))
+        self.assertEqual([d.id for d in gone], [first.id])
+        self.assertEqual(first.state, "replaced")
+        self.assertTrue(book.interrupt(1))
+        self.assertFalse(book.interrupt(book.generation))
+
+    def test_actions_interrupt_and_expire(self):
+        book = DirectiveBook()
+        sit = parse_command({"kind": "sit", "why": "x", "ttl": 1})
+        book.add(sit)
+        self.assertTrue(book.interrupt(book.generation))
+        gone = book.expire(time.time() + 5)
+        self.assertEqual(gone, [sit])
+        self.assertIsNone(book.next_action())
+
+    def test_bias(self):
+        book = DirectiveBook()
+        book.add(parse_command({"kind": "prefer", "args": {"step": "hunt"}, "why": "x"}))
+        book.add(parse_command({"kind": "avoid", "args": {"step": "shop"}, "why": "x"}))
+        hunt, shop, quest = book.bias([Opt(("hunt",), 0.4), Opt(("shop", 3), 0.8), Opt(("quest", 1), 0.5)])
+        self.assertGreater(hunt.score, 0.4)
+        self.assertLess(shop.score, 0.8)
+        self.assertEqual(quest.score, 0.5)
+
+    def test_cancel(self):
+        book = DirectiveBook()
+        mode = parse_command({"kind": "lead", "why": "x"})
+        book.add(mode)
+        book.add(parse_command({"kind": "cancel", "args": {"id": mode.id}, "why": "x"}))
+        self.assertEqual(book.mode.kind, "hold")
+        self.assertEqual(mode.state, "cancelled")
+
+
+class PortTest(unittest.TestCase):
+    def test_commands_from_the_offset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "acc").mkdir()
+            append_line(root / "acc" / "commands.jsonl", {"kind": "old"})
+            port = MindPort("acc", root)
+            self.assertEqual(port.read_commands(), [])  # older than the agent
+            append_line(port.commands, {"kind": "sit", "why": "x"})
+            with open(port.commands, "a") as f:
+                f.write("not json\n{\"kind\": \"half")
+            self.assertEqual(port.read_commands(), [{"kind": "sit", "why": "x"}, "not json"])
+            with open(port.commands, "a") as f:
+                f.write("\"}\n")
+            self.assertEqual(port.read_commands(), [{"kind": "half"}])
+            port.write_status({"a": 1})
+            self.assertEqual(json.loads(port.status.read_text()), {"a": 1})
+
+
+class ChatTest(unittest.TestCase):
+    def test_typing_and_rate(self):
+        sent = []
+        session = mock.Mock()
+        session.send = sent.append
+        persona = mock.Mock(extraversion=0.5)
+        chatter = Chatter(session, persona)
+        now = 1000.0
+        line = chatter.say("party", "ok " * 10, now=now)
+        self.assertGreater(line.due, now + 2)
+        chatter.tick(now + 1)
+        self.assertEqual(sent, [])
+        chatter.tick(line.due)
+        self.assertEqual(len(sent), 1)
+        for _ in range(RATE_LINES + 2):
+            chatter.say("all", "hi", now=line.due)
+        chatter.tick(line.due + 30)
+        self.assertEqual(len(sent), RATE_LINES)  # the 7th waits for the minute
+        with self.assertRaises(ValueError):
+            chatter.say("nowhere", "x")
+
+
+class CliTest(unittest.TestCase):
+    STATUS = {"time": 0, "name": "Bram", "class_id": 4, "level": 27, "hp": [10, 20], "mp": [5, 10], "cp": [1, 1],
+              "dead": False, "sitting": True, "target": None, "adena": 5,
+              "items": dict.fromkeys(("healing_potions", "soulshot_d", "spiritshot_d", "blessed_spiritshot_d",
+                                      "mana_potions", "scroll_of_escape"), 1),
+              "position": [1, 2, 3], "area": "Gludin", "party_leader": "me",
+              "party": [{"name": "Sel", "class_id": 15, "level": 25, "hp": 90, "mp": 50, "distance": 100, "leader": False,
+                         "sits": False, "target": None}],
+              "players": [], "monsters": [], "step": ["mind", "hold"], "play": "holds", "options": [],
+              "directives": [{"id": "default", "kind": "hold", "args": {}, "why": "w", "age_s": 1}], "closed": [],
+              "chat": [{"t": 0, "ch": "party", "name": "Sel", "text": "hi", "own": False}],
+              "persona": {"risk": 0.85}, "mood": {"tilt": 0}}
+
+    def test_render(self):
+        text = cli.render(self.STATUS)
+        self.assertIn("Bram Knight L27", text)
+        self.assertIn("Sel Cleric L25 hp90%", text)
+        self.assertIn("party Sel: hi", text)
+        self.assertLessEqual(len(text.splitlines()), 40)
+        self.assertEqual(len(cli.render(self.STATUS, short=True).splitlines()), 3)
+
+    def test_cursor_and_send(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            append_line(folder / "events.jsonl", {"id": 1, "kind": "chat", "time": 0, "channel": "all", "name": "a",
+                                                  "text": "b"})
+            cursor = cli.Cursor(folder, "t")
+            self.assertEqual(len(cursor.read()), 1)
+            self.assertEqual(cursor.read(), [])
+            with mock.patch.object(cli, "ACK_WAIT_S", 0.5):
+                self.assertIsNone(cli.send(folder, {"kind": "sit", "why": "x"}))
+            command = json.loads((folder / "commands.jsonl").read_text())
+            self.assertEqual(command["kind"], "sit")
+
+    def test_recorder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = MindRecorder("acc", Path(tmp), backend="b", model="m")
+            rec.observation("status", {"x": 1})
+            rec.decision({"kind": "sit", "why": "tired"}, {"ok": True})
+            day = next(Path(tmp).iterdir()) / "acc"
+            line = json.loads((day / "decisions.jsonl").read_text())
+            self.assertEqual((line["why"], line["model"]), ("tired", "m"))
+            self.assertIsNotNone(line["after_obs_s"])
+
+
+if __name__ == "__main__":
+    unittest.main()

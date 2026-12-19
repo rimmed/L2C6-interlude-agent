@@ -98,6 +98,7 @@ class GameServerPacket(IntEnum):
     SERVER_CLOSE = 0x26
     INVENTORY_UPDATE = 0x27
     TELEPORT_TO_LOCATION = 0x28
+    TARGET_SELECTED = 0x29
     CHANGE_WAIT_TYPE = 0x2F
     MAGIC_SKILL_USE = 0x48
     CREATURE_SAY = 0x4A
@@ -924,6 +925,41 @@ def parse_creature_say(body: bytes) -> tuple[str, str]:
     name, pos = _read_utf16le_string(body, 9)
     msg, _ = _read_utf16le_string(body, pos)
     return name, msg
+
+
+#: CreatureSay / Say2 chat types (``ChatType`` on the server)
+CHAT_ALL, CHAT_SHOUT, CHAT_WHISPER, CHAT_PARTY, CHAT_CLAN, CHAT_TRADE, CHAT_ALLIANCE, CHAT_HERO = 0, 1, 2, 3, 4, 8, 9, 17
+
+
+def parse_chat(body: bytes) -> dict:
+    """CreatureSay (0x4A) in full: ``object_id`` of the speaker (0: the server), ``chat_type``, ``name``, ``text``."""
+    if len(body) < 11:
+        return {}
+    object_id, chat_type = struct.unpack_from("<ii", body, 1)
+    name, pos = _read_utf16le_string(body, 9)
+    text, _ = _read_utf16le_string(body, pos) if pos + 2 <= len(body) else ("", pos)
+    return {"object_id": object_id, "chat_type": chat_type, "name": name, "text": text}
+
+
+def parse_target_selected(body: bytes) -> dict:
+    """TargetSelected (0x29): another player chose a target (``object_id`` -> ``target_id``)."""
+    if len(body) < 9:
+        return {}
+    object_id, target_id = struct.unpack_from("<ii", body, 1)
+    return {"object_id": object_id, "target_id": target_id}
+
+
+def parse_char_info_head(body: bytes) -> dict:
+    """The start of CharInfo (0x03): where another player is, its ``object_id``, ``name``, race, sex and base class."""
+    if len(body) < 23:
+        return {}
+    x, y, z, _vehicle, object_id = struct.unpack_from("<iiiii", body, 1)
+    name, pos = _read_utf16le_string(body, 21)
+    race = sex = base_class = None
+    if pos + 12 <= len(body):
+        race, sex, base_class = struct.unpack_from("<iii", body, pos)
+    return {"x": x, "y": y, "z": z, "object_id": object_id, "name": name, "race": race, "female": bool(sex),
+            "base_class": base_class}
 
 
 def parse_spawn_item(body: bytes) -> dict:

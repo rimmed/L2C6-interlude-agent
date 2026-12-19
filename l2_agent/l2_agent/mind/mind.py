@@ -1,0 +1,392 @@
+"""
+The agent's side of the mind: events out, commands in, the directives carried out by the character.
+
+:class:`Mind` hangs on the session's tickers, so the events, the status file and the commands are looked after on
+every pump, whatever step the character is in. What takes time (a walk, a trade) is done by the character between
+steps (:meth:`Mind.run_actions`); a step of a mode breaks off when a new command waits
+(:meth:`directives.DirectiveBook.interrupt`).
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import random
+import time
+from typing import TYPE_CHECKING
+
+from l2_client import packets
+
+from ..knowledge import Point
+from ..social import Social
+from .chat import Chatter, Line
+from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
+from .events import EventFeed
+from .party_play import PartyPlay
+from .port import MindPort
+from .tuning import Tuning
+
+if TYPE_CHECKING:
+    from ..character import Character
+
+log = logging.getLogger(__name__)
+
+#: a mode step runs this long at most before the character looks at its options again
+MODE_STEP_S = 120.0
+#: a command name the mind may use for another
+ALIASES = {"stop": "hold", "follow": "party_play"}
+#: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
+FAST = ("accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture")
+#: tuning.json is looked at this often
+TUNING_EVERY_S = 2.0
+SCROLL_OF_ESCAPE = 736
+
+
+class Mind:
+    """The link between one character and its mind."""
+
+    def __init__(self, character: "Character"):
+        self.character = character
+        s = self.session = character.session
+        self.port = MindPort(character.account)
+        self.book = DirectiveBook()
+        self.feed = EventFeed(s)
+        self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
+        self.social = Social(s)
+        self.play: PartyPlay | None = None
+        self.logout = False
+        self.options: list = []
+        self.tuning = Tuning(self.port.dir / "tuning.json")
+        self.tuning.reload()
+        self._tuning_at = 0.0
+        #: players the character was in a party with: their invitations are taken without asking the mind
+        self.friends: set[str] = set()
+        self._journal_context = s.journal.context
+        s.journal.context = lambda: {**self._journal_context(), "directive": self.book.current_id()}
+        s.tickers.append(self.tick)
+        self.feed.emit("agent_started", account=character.account, name=s.conn.character_name)
+
+    # ------------------------------------------------------------------
+    # On every pump
+    # ------------------------------------------------------------------
+
+    def tick(self, now: float) -> None:
+        try:
+            self.feed.poll(now)
+            for command in self.port.read_commands():
+                self._take(command)
+            for gone in self.book.expire(now):
+                self.feed.emit("directive_failed", id=gone.id, what=gone.kind, why="expired")
+            self.chatter.tick(now)
+            if now - self._tuning_at >= TUNING_EVERY_S:
+                self._tuning_at = now
+                if self.tuning.reload():
+                    self.feed.emit("tuned", values=dict(self.tuning))
+            self._friends()
+            self.port.write_events([e.line() for e in self.feed.take()])
+            if self.port.status_due(now):
+                self.port.write_status(self.status())
+        except Exception:  # the mind must never stop the game
+            log.exception("Mind tick")
+
+    def _friends(self) -> None:
+        """Remember the party's players; take an invitation of one of them (or of the mode's leader / healer) at once."""
+        s = self.session
+        if s.party:
+            self.friends |= {(m.get("name") or "").lower() for m in s.party.members.values()}
+            return
+        invite = s.party_invite
+        if not invite or time.time() - invite["received"] > 12.0:
+            return
+        mode = self.book.mode.args
+        known = self.friends | {str(mode.get(k, "")).lower() for k in ("leader", "healer")}
+        if (invite.get("name") or "").lower() in known - {""}:
+            s.send(packets.build_answer_join_party(True))
+            s.party_invite = None
+            self.feed.emit("auto_accepted", name=invite.get("name"))
+            log.info("Took the invitation of %s", invite.get("name"))
+
+    def _fast(self, d: Directive) -> tuple[bool, str]:
+        """An action of one packet, done at once (no waiting: this runs inside the session's pump)."""
+        s, a, k = self.session, d.args, d.kind
+        if k in ("accept_invite", "decline_invite"):
+            if self.social.invited_by is None:
+                return False, "no invitation"
+            s.send(packets.build_answer_join_party(k == "accept_invite"))
+            s.party_invite = None
+            return True, ""
+        if k == "trade_answer":
+            if self.social.trade_asked_by is None:
+                return False, "no trade request"
+            s.send(packets.build_answer_trade_request(a["accept"]))
+            s.trade_request = None
+            return True, ""
+        if k in ("trade_confirm", "trade_cancel"):
+            if s.trade is None:
+                return False, "no trade open"
+            s.send(packets.build_trade_done(k == "trade_confirm"))
+            return True, ""
+        if k in ("sit", "stand"):
+            if s.world.sitting != (k == "sit"):
+                s.send(packets.build_request_action_use(0))
+            return True, ""
+        if k == "gesture":
+            self.social.gesture(GESTURES[a["name"]])
+            return True, ""
+        return False, f"not a fast action: {k}"
+
+    def _take(self, command) -> None:
+        if isinstance(command, dict) and command.get("kind") in ALIASES:
+            command = {**command, "kind": ALIASES[command["kind"]]}
+        cid = command.get("id") if isinstance(command, dict) else None
+        if isinstance(command, dict) and command.get("kind") == "tune":
+            try:
+                if not str(command.get("why") or "").strip():
+                    raise ValueError("every command needs 'why'")
+                self.tuning.save(dict(command.get("args") or {}))
+            except (ValueError, OSError) as exc:
+                self.feed.emit("ack", command_id=cid, ok=False, error=str(exc))
+                return
+            self.feed.emit("ack", command_id=cid, ok=True, what="tune", values=dict(self.tuning))
+            return
+        try:
+            directive = parse_command(command)
+        except CommandError as exc:
+            self.feed.emit("ack", command_id=cid, ok=False, error=str(exc))
+            return
+        if directive.kind == "say":
+            a = directive.args
+            self.chatter.say(a["channel"], a["text"], a.get("to", ""), directive.id)
+            self.book.finish(directive, True)
+        elif directive.kind in FAST:
+            ok, note = self._fast(directive)
+            self.book.finish(directive, ok, note)
+            self.feed.emit("ack", command_id=directive.id, ok=True, what=directive.kind)
+            self.feed.emit("directive_done" if ok else "directive_failed", id=directive.id, what=directive.kind,
+                           note=note)
+            log.info("Mind (at once): %s %s -> %s %s", directive.kind, directive.args, ok, note)
+            return
+        else:
+            for gone in self.book.add(directive):
+                self.feed.emit("directive_done" if gone.state == "cancelled" else "directive_replaced", id=gone.id,
+                               what=gone.kind)
+        self.feed.emit("ack", command_id=directive.id, ok=True, what=directive.kind)
+        log.info("Mind: %s %s (%s)", directive.kind, directive.args, directive.why)
+
+    def _said(self, line: Line) -> None:
+        self.feed.emit("said", channel=line.channel, text=line.text, to=line.to, directive=line.directive)
+
+    # ------------------------------------------------------------------
+    # The character's options and steps
+    # ------------------------------------------------------------------
+
+    def choose_options(self, normal) -> list:
+        """The options in mind mode: the mode's step, or in ``free`` mode the utility AI's options with the biases."""
+        from ..character import Option  # noqa: PLC0415 (the character imports this module)
+
+        mode = self.book.mode
+        if mode.kind == "free":
+            return self.book.bias(normal())
+        return [Option(("mind", mode.kind), 1.0)]
+
+    def run_mode(self, kind: str) -> bool:
+        """The step of a mode: play that way until the mode changes, an action waits or a while is over."""
+        c, s, mode = self.character, self.session, self.book.mode
+        if mode.kind != kind:
+            return True
+        generation = self.book.generation
+        a = mode.args
+        anchor = Point(int(a["x"]), int(a["y"]), int(a.get("z", s.position[2]))) if "x" in a else None
+        way = {"hold": "hold", "party_play": "follow", "lead": "lead"}[kind]
+        if self.play is None or self.play.way != way or getattr(self, "_play_for", None) != mode.id:
+            self.play = PartyPlay(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
+                                  role=a.get("role", "tank"), healer=a.get("healer", ""), anchor=anchor,
+                                  radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning)
+            self._play_for = mode.id
+            self.play.say = lambda text: self.chatter.say("party", text, directive=mode.id)
+            if anchor is not None and s.distance(anchor.x, anchor.y) > 300:
+                c.traveller.walk(anchor, arrive=150, interrupt=lambda: self.book.interrupt(generation))
+        why = self.play.run(stop=lambda: self.book.interrupt(generation), timeout=MODE_STEP_S)
+        return why != "dead"
+
+    def interrupt(self) -> bool:
+        """For the utility AI's long steps in ``free`` mode: stop for a new command."""
+        return bool(self.book.actions) or self.book.mode.kind != "free"
+
+    def run_actions(self) -> None:
+        """Do the actions that wait, in their order."""
+        while True:
+            directive = self.book.next_action()
+            if directive is None:
+                return
+            try:
+                ok, note = self._act(directive)
+            except Exception as exc:  # noqa: BLE001 - reported to the mind, the game goes on
+                log.exception("Mind action %s", directive.kind)
+                ok, note = False, f"{type(exc).__name__}: {exc}"
+            self.book.finish(directive, ok, note)
+            self.feed.emit("directive_done" if ok else "directive_failed", id=directive.id, what=directive.kind,
+                           note=note)
+
+    def _player(self, name: str) -> int | None:
+        s = self.session
+        for oid, info in s.player_info.items():
+            if (info.get("name") or "").lower() == name.lower() and oid in s.players:
+                return oid
+        if s.party:
+            for oid, m in s.party.members.items():
+                if (m.get("name") or "").lower() == name.lower():
+                    return oid
+        return None
+
+    def _act(self, d: Directive) -> tuple[bool, str]:
+        c, s, social, a = self.character, self.session, self.social, d.args
+        k = d.kind
+        if k == "go_to":
+            if a.get("town"):
+                return self._use(SCROLL_OF_ESCAPE)
+            if a.get("player"):
+                oid = self._player(a["player"])
+                spot = PartyPlay(s, c.fighter, c.fighter.nav).where(oid)
+                if spot is None:
+                    return False, "player not in sight"
+                target = Point(int(spot[0]), int(spot[1]), int(spot[2]))
+            else:
+                target = Point(a["x"], a["y"], a.get("z", s.position[2]))
+            ok = c.traveller.walk(target, arrive=150)
+            return bool(ok), f"at {s.position}"
+        if k == "invite":
+            return social.invite(a["player"]), ""
+        if k in ("accept_invite", "decline_invite"):
+            if social.invited_by is None:
+                return False, "no invitation"
+            return social.answer_invite(k == "accept_invite"), ""
+        if k == "leave_party":
+            return social.leave_party(), ""
+        if k == "trade_open":
+            oid = self._player(a["player"])
+            if oid is None:
+                return False, "player not in sight"
+            x, y = s.players.get(oid, s.position[:2])
+            if math.hypot(x - s.position[0], y - s.position[1]) > 150:
+                c.traveller.walk(Point(int(x), int(y), s.position[2]), arrive=100)
+            return social.open_trade(oid), ""
+        if k == "trade_answer":
+            return social.answer_trade(a["accept"]), ""
+        if k == "trade_add":
+            items = s.items_of(a["item_id"])
+            if not items:
+                return False, "no such item"
+            count = int(a.get("count", items[0].get("count", 1)))
+            return social.put_in_trade(items[0]["object_id"], count), ""
+        if k in ("trade_confirm", "trade_cancel"):
+            if s.trade is None:
+                return False, "no trade open"
+            s.transact(packets.build_trade_done(k == "trade_confirm"))
+            return True, "pressed; trade_done follows when the other side is ready"
+        if k in ("sit", "stand"):
+            if s.world.sitting != (k == "sit"):
+                s.send(packets.build_request_action_use(0))
+                s.wait_until(lambda: s.world.sitting == (k == "sit"), 3.0)
+            return s.world.sitting == (k == "sit"), ""
+        if k == "gesture":
+            social.gesture(GESTURES[a["name"]])
+            return True, ""
+        if k == "take_break":
+            c.pause(float(a["min"]) * 60.0)
+            return True, ""
+        if k == "use_item":
+            return self._use(a["item_id"])
+        if k == "town":
+            return self._use(SCROLL_OF_ESCAPE)
+        if k == "log_out":
+            self.logout = True
+            return True, ""
+        return False, f"unknown action {k}"
+
+    def _use(self, item_id: int) -> tuple[bool, str]:
+        s = self.session
+        items = s.items_of(item_id)
+        if not items:
+            return False, "no such item"
+        s.send(packets.build_use_item(items[0]["object_id"]))
+        s.idle(1.0)
+        return True, ""
+
+    # ------------------------------------------------------------------
+    # The status
+    # ------------------------------------------------------------------
+
+    def status(self) -> dict:
+        c, s = self.character, self.session
+        char, now = s.char, time.time()
+        x, y, z = s.position
+        party = []
+        if s.party:
+            for oid, m in s.party.members.items():
+                spot = PartyPlay(s, c.fighter, c.fighter.nav).where(oid)
+                target = s.player_targets.get(oid)
+                party.append({"name": m.get("name"), "class_id": m.get("class_id"), "level": m.get("level"),
+                              "hp": _pct(m.get("cur_hp"), m.get("max_hp")), "mp": _pct(m.get("cur_mp"), m.get("max_mp")),
+                              "distance": round(math.hypot(spot[0] - x, spot[1] - y)) if spot else None,
+                              "leader": oid == s.party.leader_id, "sits": oid in s.players_sitting,
+                              "target": self._describe(target[0]) if target and now - target[1] < 60 else None})
+        players = []
+        for oid, (px, py) in s.players.items():
+            info = s.player_info.get(oid) or {}
+            players.append({"name": info.get("name"), "base_class": info.get("base_class"),
+                            "distance": round(math.hypot(px - x, py - y))})
+        monsters = sorted(({"name": e.get("name"), "level": e.get("level"), "distance": round(math.hypot(e["x"] - x, e["y"] - y)),
+                            "hp": _pct(e.get("cur_hp"), e.get("max_hp")) if e.get("max_hp") else None,
+                            "attacks_me": e.get("attacking_me_until", 0) > now}
+                           for e in list(s.char.radar.entries.values()) + list(s.world._ignored_entries.values())
+                           if abs(e.get("z", z) - z) <= 250),
+                          key=lambda m: m["distance"])[:8]
+        items = {"healing_potions": sum(s.item_count(i) for i in (1060, 1061, 1539)),
+                 "soulshot_d": s.item_count(1463), "spiritshot_d": s.item_count(2510),
+                 "blessed_spiritshot_d": s.item_count(3948), "mana_potions": s.item_count(728),
+                 "scroll_of_escape": s.item_count(SCROLL_OF_ESCAPE)}
+        persona, mood = c.persona, c.mood
+        return {
+            "time": now, "account": c.account, "name": s.conn.character_name, "class_id": char.class_id,
+            "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
+            "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
+            "position": [x, y, z], "area": c.traveller.here.name, "dead": s.world.dead, "sitting": s.world.sitting,
+            "target": self._describe(s.world.target_id), "party": party,
+            "party_leader": None if not s.party else ("me" if s.party.leader_id == char.object_id else next(
+                (m["name"] for m in party if m["leader"]), None)),
+            "invited_by": self.social.invited_by, "trade": None if s.trade is None else {
+                "partner": (s.player_info.get(s.trade.partner_id) or {}).get("name"), "own": s.trade.own,
+                "other": s.trade.other, "own_ok": s.trade.own_ok, "other_ok": s.trade.other_ok},
+            "players": sorted(players, key=lambda p: p["distance"])[:8], "monsters": monsters,
+            "step": list(c._step), "play": self.play.note if self.play else "",
+            "options": [[list(o.step), round(o.score, 2)] for o in self.options[:5]],
+            "directives": [d.brief() for d in self.book.active()],
+            "closed": [d.brief() for d in self.book.closed[-5:]],
+            "chat": [{"t": round(line["time"]), "ch": line["channel"], "name": line["name"], "text": line["text"],
+                      "own": line["own"]} for line in list(s.chat)[-10:]],
+            "persona": {**persona.traits, **persona.motives},
+            "mood": {"tilt": round(mood.tilt, 2), "boredom": round(mood.boredom, 2), "fatigue": round(mood.fatigue, 2)},
+        }
+
+    def _describe(self, object_id: int | None) -> str | None:
+        if not object_id:
+            return None
+        s = self.session
+        e = s.char.radar.entries.get(object_id) or s.world._ignored_entries.get(object_id)
+        if e:
+            return f"{e.get('name')} L{e.get('level')}"
+        if object_id == s.char.object_id:
+            return "me"
+        info = s.player_info.get(object_id) or {}
+        npc = s.npcs.get(object_id)
+        return info.get("name") or (f"npc {npc.npc_id}" if npc else str(object_id))
+
+    def close(self) -> None:
+        self.feed.emit("agent_stopped")
+        self.port.write_events([e.line() for e in self.feed.take()])
+        self.port.close()
+
+
+def _pct(cur, top) -> int | None:
+    return None if not top else round(100 * float(cur or 0) / float(top))

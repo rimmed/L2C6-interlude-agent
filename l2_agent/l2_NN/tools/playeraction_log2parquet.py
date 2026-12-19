@@ -632,6 +632,8 @@ ROW_FIELDS = (
     # summon (format 2): its state while the character has one, the owner's command
     "pet",
     "pet_command",
+    # party (format 2, newer logs): leader, size and the other members' state
+    "party",
     # format 2: the summon dealt the damage / the killing blow; every drop of a kill
     "by_pet",
     "drops",
@@ -1058,6 +1060,8 @@ def parse_v2_line(line: str, resolver: EntityResolver, source_file: str, line_no
         row["nearby_objects"] = monsters or None
     if "pet" in blocks:
         row["pet"] = v2.parse_pet(blocks["pet"])
+    if "party" in blocks:
+        row["party"] = v2.parse_party(blocks["party"])
     if "cd" in blocks:
         row["cooldown_raw"] = blocks["cd"]
         row["cooldowns"] = [{"skill_id": sid, "remaining": ms} for sid, ms in v2.parse_cd(blocks["cd"])] or None
@@ -1335,6 +1339,14 @@ def _build_schema() -> pa.Schema:
             ("follow", pa.bool_()),
         ])),
         ("pet_command", pa.string()),
+        ("party", pa.struct([
+            ("leader", pa.string()), ("size", pa.int64()),
+            ("members", pa.list_(pa.struct([
+                ("name", pa.string()), ("object_id", pa.int64()), ("class_id", pa.int64()), ("level", pa.int64()),
+                ("hp_pct", pa.int64()), ("mp_pct", pa.int64()), ("distance", pa.int64()), ("target_id", pa.int64()),
+                ("sit", pa.bool_()), ("dead", pa.bool_()),
+            ]))),
+        ])),
         ("by_pet", pa.bool_()),
         ("drops", pa.list_(pa.struct([("name", pa.string()), ("id", pa.int64()), ("count", pa.int64()),
                                       ("auto", pa.bool_())]))),

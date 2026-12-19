@@ -1,0 +1,441 @@
+"""
+Playing in a party: the character keeps near its leader, fights what the party fights and rests with it.
+
+Three ways to do it, one class:
+
+* ``follow`` (directive ``party_play``): stay behind the leader (a tank close to it, a damage dealer farther back),
+  fight the leader's target, the monsters the party hits and those that attack anyone of the party; sit when the
+  leader sits, pick up the loot of its own kills;
+* ``lead`` (directive ``lead``): the character leads: it pulls the next monster near it, but only when the healer is
+  close and has the MP for it; it fights back whatever attacks the party;
+* ``hold`` (the default without a directive): stay at a spot, fight back what attacks the character or the party,
+  rest, do not go anywhere.
+
+The combat model still chooses how to fight; here only which monsters it may see is chosen (the others are kept off
+its radar for a moment, as ``Fighter.ready`` does with ``monsters``). A knight's Aggression is cast by a reflex when
+a monster hits a party member other than the character: the model does not know about the others.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import time
+from typing import Callable
+
+from l2_client import packets
+from l2_client.packets import GameServerPacket as G
+
+from ..combat import Fighter
+from ..knowledge import Point
+from ..navigation import Navigator
+from ..session import Session
+from .tuning import DEFAULTS
+
+log = logging.getLogger(__name__)
+
+#: a monster that hit a party member, or that a member hit, counts this long (seconds)
+PARTY_FIGHT_S = 8.0
+#: the leader's target counts this long after it chose it
+LEADER_TARGET_S = 60.0
+#: monsters kept off the radar are let back after this long
+HIDE_S = 1.5
+#: Aggression (knights)
+AGGRESSION = 28
+#: hold: back to the spot when farther than this
+HOLD_RADIUS = 300.0
+EMERGENCY_SKILLS = frozenset({92, 110})  # Shield Stun, Ultimate Defense
+#: back to "free" only this far above the limit, so the tier does not flicker
+MP_HYSTERESIS = 0.05
+#: classes that heal (for "the healer" when the lead directive names none)
+HEALERS = {15, 16, 17, 29, 30, 42, 43, 97, 105, 112}
+
+
+class PartyPlay:
+    """One of the three ways to play with the party."""
+
+    def __init__(self, session: Session, fighter: Fighter, nav: Navigator, way: str = "hold", leader: str = "",
+                 role: str = "tank", healer: str = "", anchor: Point | None = None, radius: float | None = None,
+                 tuning: dict | None = None):
+        if way not in ("follow", "lead", "hold"):
+            raise ValueError(way)
+        self.session = session
+        self.fighter = fighter
+        self.nav = nav
+        self.way = way
+        self.leader = leader
+        self.role = role if role in ("tank", "dps", "support") else "tank"
+        self.healer = healer
+        self.anchor = anchor or Point(*session.position)
+        #: the numbers (:mod:`tuning`): the mind's dict, which it reloads when tuning.json changes
+        self.tuning = tuning if tuning is not None else dict(DEFAULTS)
+        self._radius = radius
+        #: monster -> (party member it hit, when)
+        self.on_party: dict[int, tuple[int, float]] = {}
+        #: monster -> when a party member (or the character) hit it
+        self.party_hits: dict[int, float] = {}
+        self.pull: int = 0
+        self._aggression_at = 0.0
+        self._engaged_at = 0.0
+        self._budget = ""
+        self._resting_said = False
+        #: says a line in the party chat (set by the mind), e.g. when it sits down for MP
+        self.say: Callable[[str], None] | None = None
+        self._sat_for_leader = False
+        self.note = ""
+
+    @property
+    def radius(self) -> float:
+        return self._radius or self.tuning["pull_radius"]
+
+    # ------------------------------------------------------------------
+    # Who is who
+    # ------------------------------------------------------------------
+
+    def members(self) -> dict[int, dict]:
+        party = self.session.party
+        return dict(party.members) if party is not None else {}
+
+    def member_id(self, name: str) -> int | None:
+        if not name:
+            return None
+        for oid, m in self.members().items():
+            if (m.get("name") or "").lower() == name.lower():
+                return oid
+        for oid, info in self.session.player_info.items():
+            if (info.get("name") or "").lower() == name.lower() and oid in self.session.players:
+                return oid
+        return None
+
+    def where(self, object_id: int | None) -> tuple[int, int, int] | None:
+        """Where another player is: in sight, else the party's position update."""
+        if object_id is None:
+            return None
+        s = self.session
+        if object_id in s.players:
+            x, y = s.players[object_id]
+            return x, y, s.position[2]
+        pos = self.members().get(object_id, {}).get("pos")
+        return tuple(pos) if pos else None
+
+    def healer_id(self) -> int | None:
+        oid = self.member_id(self.healer)
+        if oid is not None:
+            return oid
+        members = self.members()
+        healers = [o for o, m in members.items() if m.get("class_id") in HEALERS]
+        return healers[0] if healers else (next(iter(members)) if len(members) == 1 else None)
+
+    # ------------------------------------------------------------------
+    # What the party fights
+    # ------------------------------------------------------------------
+
+    def listen(self, body: bytes, now: float) -> None:
+        """Session listener: who of the party hits which monster, which monster hits whom of the party."""
+        pid = body[0]
+        if pid == G.ATTACK:
+            attack = packets.parse_attack(body)
+            if attack:
+                self._note(attack["attacker_id"], [hit[0] for hit in attack["hits"]], now)
+        elif pid == G.MAGIC_SKILL_USE:
+            cast = packets.parse_magic_skill_use(body)
+            if cast and cast["caster_id"] != cast["target_id"]:
+                self._note(cast["caster_id"], [cast["target_id"]], now)
+
+    def _note(self, attacker: int, targets: list[int], now: float) -> None:
+        s = self.session
+        me = s.char.object_id
+        party = set(self.members()) | {me}
+        if attacker in party:
+            for t in targets:
+                if t in s.npcs or t in s.char.radar.entries:
+                    self.party_hits[t] = now
+        elif attacker in s.npcs or attacker in s.char.radar.entries:
+            for t in targets:
+                if t in party:
+                    self.on_party[attacker] = (t, now)
+
+    def leader_target(self, now: float) -> int | None:
+        oid = self.member_id(self.leader)
+        chosen = self.session.player_targets.get(oid) if oid is not None else None
+        if chosen and now - chosen[1] <= LEADER_TARGET_S and chosen[0] in self.session.char.radar.entries:
+            return chosen[0]
+        return None
+
+    def wanted(self, now: float) -> set[int]:
+        """The monsters the character may fight now."""
+        radar = self.session.char.radar.entries
+        out = {m for m, (_who, at) in self.on_party.items() if now - at <= PARTY_FIGHT_S}
+        out |= {m for m, at in self.party_hits.items() if now - at <= PARTY_FIGHT_S}
+        out |= {oid for oid, e in radar.items() if e.get("attacking_me_until", 0.0) > now}
+        if self.way == "follow":
+            target = self.leader_target(now)
+            if target is not None:
+                out.add(target)
+        if self.way == "lead" and self.pull:
+            out.add(self.pull)
+        dead = {oid for oid, npc in self.session.npcs.items() if npc.dead}
+        return {m for m in out if m in radar and m not in dead}
+
+    def restrict(self, wanted: set[int], now: float) -> None:
+        """Keep the other monsters off the model's radar for a moment, let the hidden ones back when it is over."""
+        world = self.session.world
+        for oid, entry in list(world._ignored_entries.items()):
+            if world.ignored.get(oid, 0.0) <= now:
+                del world._ignored_entries[oid]
+                npc = self.session.npcs.get(oid)
+                if npc is not None and not npc.dead:
+                    world.char.radar.entries.setdefault(oid, entry)
+        for oid, entry in list(world.char.radar.entries.items()):
+            if oid not in wanted and entry.get("attacking_me_until", 0.0) <= now:
+                world.ignore_target(oid, HIDE_S, now)
+
+    # ------------------------------------------------------------------
+    # Playing
+    # ------------------------------------------------------------------
+
+    def run(self, stop: Callable[[], bool], timeout: float) -> str:
+        """Play until ``stop()`` holds, the character dies or ``timeout``; why it ended."""
+        s, fighter = self.session, self.fighter
+        others = fighter.cfg.others_mob_s
+        fighter.cfg.others_mob_s = 0.0  # the party's monsters are the character's too
+        excluded = s.encoder.excluded_skills
+        cfg = s.executor.cfg
+        rest = cfg.rest_mp, cfg.rest_hp, cfg.rest_until
+        s.listeners.append(self.listen)
+        deadline = time.time() + timeout
+        try:
+            while True:
+                if stop():
+                    return "stopped"
+                if time.time() >= deadline:
+                    return "timeout"
+                if s.world.dead:
+                    return "dead"
+                s.pump(0.05)
+                self.tick(time.time(), stop)
+        finally:
+            s.listeners.remove(self.listen)
+            fighter.cfg.others_mob_s = others
+            s.encoder.excluded_skills = excluded
+            cfg.rest_mp, cfg.rest_hp, cfg.rest_until = rest
+            self._budget = ""
+            self.restrict(set(self.session.char.radar.entries), time.time() + HIDE_S)  # let everything back
+
+    def tick(self, now: float, stop: Callable[[], bool] = lambda: False) -> None:
+        s, fighter = self.session, self.fighter
+        self._forget(now)
+        if self.way == "lead":
+            self._choose_pull(now)
+            if self.pull and not self.fighter.attackers(now) and s.world.target_id != self.pull \
+                    and now - self._engaged_at > 5.0:
+                self._engage(self.pull)  # the model let it go before it came
+        wanted = self.wanted(now)
+        self.restrict(wanted, now)
+        if self.role == "tank":
+            self._aggression(now)
+        fighting = bool(wanted) or s.world.target_alive()
+        self._mp_budget()
+        self._rest_rules(now, fighting)
+        if fighting or fighter.loot_near() or (fighter.needs_rest() and not self._sat_for_leader):
+            self._sat_for_leader = False
+            home = self._home()
+            s.world.home = (home.x, home.y, home.z)
+            fighter.tick(now)
+            self.note = "fight" if fighting else "rest" if fighter.needs_rest() else "loot"
+            return
+        if self.way == "follow":
+            self._follow(now, stop)
+        elif self.way == "hold":
+            self._hold(stop)
+        else:
+            self.note = "waits for the healer" if not self._healer_ready() else "looks for a monster"
+
+    def room_monsters(self, now: float) -> list[tuple[float, int, str]]:
+        """Living monsters of the room around the character (same floor, not another player's): (distance, id, name)."""
+        s = self.session
+        x, y, z = s.position
+        out = []
+        for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
+            npc = s.npcs.get(oid)
+            if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now:
+                continue
+            if abs(e.get("z", z) - z) > 250:
+                continue  # another floor: above ground, or a level down
+            far = math.hypot(e["x"] - x, e["y"] - y)
+            if far <= self.tuning["room_radius"]:
+                out.append((far, oid, e.get("name")))
+        return sorted(out)
+
+    def _rest_rules(self, now: float, fighting: bool) -> None:
+        """
+        As players do: clear the room first, rest when it is clear (until HP and MP are back or monsters come);
+        in the middle of it sit only in an emergency (little HP and nothing attacking).
+        """
+        s, t = self.session, self.tuning
+        cfg = s.executor.cfg
+        busy = fighting or bool(self.room_monsters(now))
+        char = s.char
+        if busy:
+            cfg.rest_mp, cfg.rest_hp = 0.0, t["emergency_rest_hp"]
+            cfg.rest_until = t["emergency_rest_hp"] + 0.2 if s.world.sitting and char.max_hp \
+                and char.cur_hp / char.max_hp < t["emergency_rest_hp"] + 0.2 and not self.fighter.attackers(now) else 0.0
+        else:
+            cfg.rest_mp = cfg.rest_hp = t["sit_below"]
+            cfg.rest_until = t["rest_until"]
+        resting = s.world.sitting and not busy
+        if resting and not self._resting_said and self.say is not None:
+            self.say("kimnata chysta, sidaju vidnovytys")
+            self._resting_said = True
+        elif busy:
+            self._resting_said = False
+
+    def _mp_budget(self) -> None:
+        """Mask the model's skills by the MP left: a tank in a long fight needs its MP for Aggression."""
+        s = self.session
+        encoder, char = s.encoder, s.char
+        share = char.cur_mp / char.max_mp if char.max_mp else 1.0
+        if not hasattr(self, "_base_excluded"):
+            self._base_excluded = encoder.excluded_skills
+        limit = self.tuning["mp_free"] + (MP_HYSTERESIS if self._budget and self._budget != "free" else 0.0)
+        if share > limit:
+            tier = "free"
+        else:
+            hp = [char.cur_hp / char.max_hp if char.max_hp else 1.0]
+            hp += [m["cur_hp"] / m["max_hp"] for m in self.members().values() if m.get("max_hp")]
+            tier = "emergency" if min(hp) < self.tuning["emergency_hp"] else "saving"
+        if tier == self._budget:
+            return
+        known = set(getattr(encoder, "_known_skills", ()))
+        allowed = known if tier == "free" else EMERGENCY_SKILLS if tier == "emergency" else set()
+        masked = frozenset(known - set(allowed))
+        encoder.excluded_skills = frozenset(self._base_excluded) | masked
+        self._budget = tier
+        s.journal.write({"kind": "mp_budget", "status": "note", "tier": tier, "mp": round(share, 2),
+                         "masked": sorted(masked)})
+
+    def _forget(self, now: float) -> None:
+        self.on_party = {m: v for m, v in self.on_party.items() if now - v[1] <= PARTY_FIGHT_S}
+        self.party_hits = {m: t for m, t in self.party_hits.items() if now - t <= PARTY_FIGHT_S}
+        if self.pull and (self.pull not in self.session.char.radar.entries
+                          and self.pull not in self.session.world._ignored_entries):
+            self.pull = 0
+
+    def _home(self) -> Point:
+        if self.way == "follow":
+            spot = self.where(self.member_id(self.leader))
+            if spot is not None:
+                return Point(*map(int, spot))
+        return self.anchor if self.way == "hold" else Point(*self.session.position)
+
+    def _aggression(self, now: float) -> None:
+        """A monster hits another party member: take it with Aggression (when the character knows it)."""
+        s = self.session
+        me = s.char.object_id
+        if now - self._aggression_at < self.tuning["aggression_every_s"] or s.executor.busy(now) or s.world.sitting:
+            return
+        if not any(sk.get("id", sk.get("skill_id")) == AGGRESSION for sk in s.char.skills):
+            return
+        if s.encoder._cooldown_until.get(AGGRESSION, 0.0) > now:
+            return
+        for mob, (who, at) in self.on_party.items():
+            if who == me or now - at > 3.0 or mob not in s.char.radar.entries:
+                continue
+            x, y, z = s.position
+            entry = s.char.radar.entries[mob]
+            if math.hypot(entry["x"] - x, entry["y"] - y) > 600:
+                continue
+            s.send(packets.build_action(mob, x, y, z))
+            s.world.target_id = mob
+            s.send(packets.build_use_skill(AGGRESSION))
+            self._aggression_at = now
+            self.note = f"aggression on {entry.get('name')}"
+            log.info("Aggression on %s (it hit a party member)", entry.get("name"))
+            s.journal.write({"kind": "reflex", "status": "note", "skill": AGGRESSION, "target": mob})
+            return
+
+    def _follow(self, now: float, stop: Callable[[], bool]) -> None:
+        s = self.session
+        leader = self.member_id(self.leader)
+        spot = self.where(leader)
+        if spot is None:
+            self.note = "leader not in sight"
+            return
+        keep, stop_at = self.tuning[f"{self.role}_keep"], self.tuning[f"{self.role}_stop"]
+        far = s.distance(spot[0], spot[1])
+        leader_sits = leader in s.players_sitting
+        if far > keep:
+            if s.world.sitting:
+                s.send(packets.build_request_action_use(0))
+                s.wait_until(lambda: not s.world.sitting, 2.0)
+            self.note = f"follows {self.leader} ({far:.0f})"
+            self._sat_for_leader = False
+            self.nav.move_to(Point(int(spot[0]), int(spot[1]), int(spot[2])), arrive=stop_at, timeout=6.0,
+                             interrupt=lambda: stop() or bool(self.wanted(time.time())))
+            return
+        if leader_sits and not s.world.sitting:
+            s.send(packets.build_request_action_use(0))
+            self._sat_for_leader = True
+            s.wait_until(lambda: s.world.sitting, 2.0)
+        elif not leader_sits and s.world.sitting and self._sat_for_leader:
+            s.send(packets.build_request_action_use(0))
+            self._sat_for_leader = False
+            s.wait_until(lambda: not s.world.sitting, 2.0)
+        self.note = f"by {self.leader}" + (" (sits)" if s.world.sitting else "")
+
+    def _hold(self, stop: Callable[[], bool]) -> None:
+        s = self.session
+        if s.distance(self.anchor.x, self.anchor.y) > HOLD_RADIUS:
+            self.note = "back to its spot"
+            self.nav.move_to(self.anchor, arrive=HOLD_RADIUS / 2, timeout=20.0,
+                             interrupt=lambda: stop() or bool(self.wanted(time.time())))
+        else:
+            self.note = "holds its spot"
+
+    def _healer_ready(self) -> bool:
+        healer = self.healer_id()
+        if healer is None:
+            return not self.members()  # alone: nobody to wait for
+        spot, m = self.where(healer), self.members().get(healer, {})
+        if spot is None or self.session.distance(spot[0], spot[1]) > self.tuning["healer_near"]:
+            return False
+        return not m.get("max_mp") or m.get("cur_mp", 0) / m["max_mp"] >= self.tuning["healer_mp"]
+
+    def _choose_pull(self, now: float) -> None:
+        s = self.session
+        if self.pull or s.world.target_alive() or self.fighter.attackers(now) or self.on_party:
+            return
+        char = s.char
+        if char.max_hp and char.cur_hp / char.max_hp < self.tuning["pull_hp"] or not self._healer_ready():
+            return
+        x, y, z = s.position
+        candidates = []
+        for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
+            npc = s.npcs.get(oid)
+            if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now:
+                continue
+            if abs(e.get("z", z) - z) > 250:
+                continue  # another floor: above ground, or a level down
+            far = math.hypot(e["x"] - x, e["y"] - y)
+            if far <= self.radius and math.hypot(e["x"] - self.anchor.x, e["y"] - self.anchor.y) <= self.radius * 1.5:
+                candidates.append((far, oid, e.get("name")))
+        if candidates:
+            if s.world.sitting:
+                s.send(packets.build_request_action_use(0))  # monsters came back: up
+            far, self.pull, name = min(candidates)
+            log.info("Pulls %s (%.0f away)", name, far)
+            self.note = f"pulls {name}"
+            self._engage(self.pull)
+
+    def _engage(self, mob: int) -> None:
+        """Take the monster as the target and attack it: the model alone does not walk to a passive one far off."""
+        s = self.session
+        world = s.world
+        if mob not in world.char.radar.entries and mob in world._ignored_entries:
+            world.ignored.pop(mob, None)
+            world.char.radar.entries[mob] = world._ignored_entries.pop(mob)
+        x, y, z = s.position
+        s.send(packets.build_action(mob, x, y, z))
+        world.target_id = mob
+        s.send(packets.build_attack_request(mob, x, y, z))
+        self._engaged_at = time.time()

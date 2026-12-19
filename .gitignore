@@ -6,3 +6,5 @@ client_textures/
 archive/
 client_files/
 geodata_work/
+l2_agent/checkpoints/
+l2_agent/dataset/

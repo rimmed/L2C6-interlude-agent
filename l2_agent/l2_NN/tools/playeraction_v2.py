@@ -5,7 +5,7 @@ The game server (``PlayerActionLogger``) writes one compact line per action::
 
     2026.10.14 10:01:59.411 dwarf DMG 85 -> Ol Mahum Guard#268451514(20058 L22) hp 526/611 skill - | me L18 hp 711/711 mp 231/231 cp 368/368 @-49823,147087,-2792 h57909 wt28.5 atk combat | sel d14.2 los h25615 | env items 0; 20058#268451514 L22 d14 hp86 by:Bob; 20437#268451777 L21 d2226 hp100 | cd 3:4500
 
-``<date> <time> <character> <EVENT> <payload> [| me ...] [| sel ...] [| pet ...] [| env ...] [| cd ...]``
+``<date> <time> <character> <EVENT> <payload> [| me ...] [| sel ...] [| pet ...] [| party ...] [| env ...] [| cd ...]``
 
 ==========  ==================================================================  =====================
 event       payload                                                             old ``action_type``
@@ -55,7 +55,9 @@ Tail blocks: ``me`` - the character (level, HP / MP / CP, position, heading, loa
 ``sit cast atk dead combat``); ``sel`` - the selected target relative to the character
 (distance, line of sight, its heading); ``pet`` - the character's summon while it has one
 (``<summon ref> mp cur/max @x,y,z d<distance> tgt <objectId>|-`` and the flags
-``atk cast dead follow``); ``env`` - ground items within 1000 and the 10 nearest
+``atk cast dead follow``); ``party`` - the character's party while it is in one, newer logs only
+(``leader <Name> n<size>; <Name>#<oid> c<classId> L<lvl> hp<pct> mp<pct> d<distance> tgt <objectId>|-[ sit][ dead]; ...``,
+one entry for every other member); ``env`` - ground items within 1000 and the 10 nearest
 monsters within 3000 (``a<deg>`` the direction to it, 0 = north / 90 = east, newer logs only;
 ``me`` - its target is the character; ``by:`` lists the other players on a monster's aggro list); ``cd`` -
 skill reuse still running in milliseconds.
@@ -85,6 +87,9 @@ STAT_KEYS = ("patk", "matk", "pdef", "mdef", "acc", "crit", "eva", "aspd", "cspd
 SLOT_KEYS = ("weapon", "shield", "head", "chest", "gloves", "legs", "feet", "neck", "rear", "lear", "rfinger", "lfinger")
 FLAGS = ("sit", "cast", "atk", "dead", "combat")
 PET_FLAGS = ("atk", "cast", "dead", "follow")
+PARTY_FLAGS = ("sit", "dead")
+PARTY_MEMBER = re.compile(r"^(?P<name>\S+)#(?P<oid>\d+) c(?P<cls>\d+) L(?P<level>\d+) hp(?P<hp>\d+) mp(?P<mp>\d+) "
+                          r"d(?P<distance>\d+) tgt (?P<target>\d+|-)(?P<flags>(?: \w+)*)$")
 PET = re.compile(r"^(?P<ref>.+?\) hp -?\d+/\d+) mp (?P<mp>-?\d+)/(?P<max_mp>\d+) @(?P<x>-?\d+),(?P<y>-?\d+),(?P<z>-?\d+) "
                  r"d(?P<distance>\d+) tgt (?P<target>\d+|-)(?P<flags>(?: \w+)*)$")
 
@@ -166,12 +171,12 @@ def named_id(text: str) -> tuple[str | None, int | None]:
 
 
 def split_tail(rest: str) -> tuple[str, dict[str, str]]:
-    """Split ``payload | me .. | sel .. | pet .. | env .. | cd ..`` into the payload and the named blocks."""
+    """Split ``payload | me .. | sel .. | pet .. | party .. | env .. | cd ..`` into the payload and the named blocks."""
     parts = rest.split(" | ")
     payload, blocks = parts[0], {}
     for part in parts[1:]:
         key, _, value = part.partition(" ")
-        if key in ("me", "sel", "pet", "env", "cd"):
+        if key in ("me", "sel", "pet", "party", "env", "cd"):
             blocks[key] = value
         else:  # a ' | ' inside the payload (e.g. an item name): glue it back
             if blocks:
@@ -240,6 +245,29 @@ def parse_pet(text: str) -> dict | None:
         "target_id": None if m.group("target") == "-" else int(m.group("target")),
         **{flag: flag in flags for flag in PET_FLAGS},
     }
+
+
+def parse_party(text: str) -> dict | None:
+    """``leader Seliora n2; Bramwell#268.. c4 L27 hp100 mp74 d148 tgt 268.. sit`` - the leader, size and other members."""
+    head, *entries = text.strip().split("; ")
+    tokens = head.split()
+    if len(tokens) < 3 or tokens[0] != "leader" or not tokens[2].startswith("n"):
+        return None
+    members = []
+    for entry in entries:
+        m = PARTY_MEMBER.match(entry.strip())
+        if m is None:
+            continue
+        flags = set(m.group("flags").split())
+        members.append({
+            "name": m.group("name"), "object_id": int(m.group("oid")), "class_id": int(m.group("cls")),
+            "level": int(m.group("level")), "hp_pct": int(m.group("hp")), "mp_pct": int(m.group("mp")),
+            "distance": int(m.group("distance")),
+            "target_id": None if m.group("target") == "-" else int(m.group("target")),
+            **{flag: flag in flags for flag in PARTY_FLAGS},
+        })
+    leader = tokens[1]
+    return {"leader": None if leader == "-" else leader, "size": int(tokens[2][1:]), "members": members}
 
 
 def format_sel(distance: float, los: bool, heading: int | None) -> str:
