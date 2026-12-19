@@ -201,3 +201,17 @@ class HoldTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LeaderAwayTest(unittest.TestCase):
+    def test_a_far_leader_is_not_walked_after(self):
+        s, play = make()
+        walks = []
+        play.nav.move_to = lambda *a, **k: walks.append(a[0]) or True
+        s.players.clear()
+        s.party.members[HEALER]["pos"] = (20000, 0, -3000)  # scrolled to a town
+        s.position = (500, 500, -5000)
+        play.tick(time.time())
+        self.assertEqual(walks, [])
+        self.assertIn("away", play.note)
+        self.assertEqual((play.anchor.x, play.anchor.y), (500, 500))

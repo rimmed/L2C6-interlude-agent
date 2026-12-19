@@ -49,6 +49,8 @@ AGGRESSION_MP = 15  # about its cost at the levels a knight has it
 #: hold: back to the spot when farther than this
 HOLD_RADIUS = 300.0
 #: hold: a spot farther than this is not walked back to
+#: a leader farther than this went to a town (a scroll, a death): the follower waits at its spot instead of walking after
+LEADER_AWAY = 4000.0
 HOLD_FAR = 3000.0
 EMERGENCY_SKILLS = frozenset({92, 110})  # Shield Stun, Ultimate Defense
 #: back to "free" only this far above the limit, so the tier does not flicker
@@ -61,6 +63,9 @@ HEALERS = {15, 16, 17, 29, 30, 42, 43, 97, 105, 112}
 
 class PartyPlay:
     """One of the three ways to play with the party."""
+
+    #: the leader went far away (a town) and the character waits at the spot where it was then
+    _away = False
 
     def __init__(self, session: Session, fighter: Fighter, nav: Navigator, way: str = "hold", leader: str = "",
                  role: str = "tank", healer: str = "", anchor: Point | None = None, radius: float | None = None,
@@ -444,6 +449,13 @@ class PartyPlay:
             return
         keep, stop_at = self.tuning[f"{self.role}_keep"], self.tuning[f"{self.role}_stop"]
         far = s.distance(spot[0], spot[1])
+        if far > LEADER_AWAY:  # gone to a town (shots, a death): wait here, it comes back
+            if not self._away:
+                self._away, self.anchor = True, Point(*map(int, s.position))
+            self._hold(stop)
+            self.note = f"{self.leader} is away ({far:.0f}): waits"
+            return
+        self._away = False
         leader_sits = leader in s.players_sitting
         if far > keep:
             if s.world.sitting:

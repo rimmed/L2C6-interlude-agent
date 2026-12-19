@@ -20,7 +20,7 @@ from typing import Callable
 from l2_client import packets
 
 from ..knowledge import Point
-from .party_play import PartyPlay
+from .party_play import LEADER_AWAY, PartyPlay
 
 log = logging.getLogger(__name__)
 
@@ -134,6 +134,9 @@ class HealerPlay(PartyPlay):
             self.note = "leader not in sight"
             return
         far = s.distance(spot[0], spot[1])
+        if far > LEADER_AWAY:  # gone to a town: wait here, it comes back
+            self.note = f"{self.leader} is away ({far:.0f}): waits"
+            return
         if far > self.tuning["healer_keep"]:
             if s.world.sitting:
                 s.send(packets.build_request_action_use(0))
