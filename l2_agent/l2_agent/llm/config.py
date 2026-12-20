@@ -17,7 +17,7 @@ from ..config import STATE_DIR
 
 CONFIG_PATH = STATE_DIR / "llm.json"
 #: the kinds of requests, the order is their priority (an event first)
-ROLES = ("event", "plan", "chat")
+ROLES = ("chat", "event", "plan")
 
 
 @dataclass
@@ -34,10 +34,13 @@ class LLMConfig:
     keep_alive: int | str = -1
     #: requests in flight at once; more than the server's OLLAMA_NUM_PARALLEL only queue there
     in_flight: int = 8
+    #: of them, kept for chat lines: events and plans take at most ``in_flight - chat_slots`` (measured 2026-12-20:
+    #: 8 schema plans at once take 7.7 s p50 / 10.7 s p90, so a chat line behind them expired)
+    chat_slots: int = 2
     #: seconds from the submit to the answer, by role: a request still queued then is dropped, one in flight is cut
-    timeout_s: dict = field(default_factory=lambda: {"event": 10.0, "plan": 15.0, "chat": 6.0})
+    timeout_s: dict = field(default_factory=lambda: {"chat": 6.0, "event": 15.0, "plan": 20.0})
     #: the most tokens of an answer, by role
-    num_predict: dict = field(default_factory=lambda: {"event": 320, "plan": 320, "chat": 60})
+    num_predict: dict = field(default_factory=lambda: {"chat": 60, "event": 320, "plan": 320})
 
     def timeout(self, role: str) -> float:
         return float(self.timeout_s.get(role, 10.0))

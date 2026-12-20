@@ -104,7 +104,7 @@ class ConfigTest(unittest.TestCase):
             cfg = LLMConfig.load(path, env={"L2_LLM_URL": "http://x:1"})
         self.assertEqual((cfg.model, cfg.in_flight, cfg.url), ("m1", 4, "http://x:1"))
         self.assertEqual(cfg.timeout("chat"), 3)
-        self.assertEqual(cfg.timeout("plan"), 15)  # the other roles keep their defaults
+        self.assertEqual(cfg.timeout("plan"), 20)  # the other roles keep their defaults
         self.assertFalse(cfg.think)
 
     def test_defaults_without_file(self):
@@ -158,7 +158,7 @@ class SchedulerTest(unittest.TestCase):
         self.addCleanup(s.close)
         return s
 
-    def test_priority_event_plan_chat(self):
+    def test_priority_chat_event_plan(self):
         self.fake.answer = lambda p: ("ok", 0.3 if p["messages"][-1]["content"] == "first" else 0.0)
         s = self.scheduler(in_flight=1)
         first = s.submit("chat", [{"role": "user", "content": "first"}])
@@ -168,13 +168,26 @@ class SchedulerTest(unittest.TestCase):
         event = s.submit("event", [{"role": "user", "content": "event"}])
         for t in (first, chat, plan, event):
             self.assertTrue(t.wait(5))
-        self.assertEqual(self.fake.order, ["first", "event", "plan", "chat"])
+        self.assertEqual(self.fake.order, ["first", "chat", "event", "plan"])
         self.assertEqual(event.reply.text, "ok")
-        self.assertGreater(chat.queue_s, 0.2)
+        self.assertGreater(plan.queue_s, 0.2)
+
+    def test_slots_kept_for_chat(self):
+        self.fake.answer = lambda p: ("ok", 0.4 if p["messages"][-1]["content"].startswith("plan") else 0.0)
+        s = self.scheduler(in_flight=3, chat_slots=1)
+        plans = [s.submit("plan", [{"role": "user", "content": f"plan{i}"}]) for i in range(4)]
+        time.sleep(0.1)
+        chat = s.submit("chat", [{"role": "user", "content": "chat"}])
+        self.assertTrue(chat.wait(5))
+        self.assertLess(chat.queue_s, 0.2)  # not behind the plans
+        self.assertEqual(sum(p.done for p in plans), 0)
+        for p in plans:
+            self.assertTrue(p.wait(5))
+        self.assertEqual(self.fake.most_active, 3)  # two plans and the chat line
 
     def test_in_flight_limit(self):
         self.fake.answer = lambda p: ("ok", 0.2)
-        s = self.scheduler(in_flight=3)
+        s = self.scheduler(in_flight=3, chat_slots=0)
         tickets = [s.submit("plan", [{"role": "user", "content": str(i)}]) for i in range(9)]
         for t in tickets:
             self.assertTrue(t.wait(5))

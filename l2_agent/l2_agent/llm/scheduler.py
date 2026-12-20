@@ -1,5 +1,6 @@
 """
-Requests to the model by priority, a few in flight: a reaction to an event before a planning tick before a chat line.
+Requests to the model by priority, a few in flight: a chat line (a player waits for it) before a reaction to an event
+before a planning tick; ``config.chat_slots`` of the slots are kept for chat lines.
 
 The callers (the society's loop of 0.5 s) never wait: :meth:`LLMScheduler.submit` gives a :class:`Ticket` at once and
 the caller looks at it on its next steps. A request still queued when its time is up is dropped (``expired``, the
@@ -73,6 +74,7 @@ class LLMScheduler:
         self._workers: list[threading.Thread] = []
         self._closed = False
         self.running = 0
+        self.running_other = 0
 
     def submit(self, role: str, messages: list[dict], agent: str = "", fmt: dict | str | None = None,
                tools: list | None = None, meta: dict | None = None, timeout_s: float | None = None) -> Ticket:
@@ -115,13 +117,25 @@ class LLMScheduler:
 
     def _next(self) -> Ticket | None:
         with self._cond:
-            while not self._heap and not self._closed:
+            while True:
+                if self._closed:
+                    return None
+                ticket = self._pick()
+                if ticket is not None:
+                    self.running += 1
+                    if ticket.role != "chat":
+                        self.running_other += 1
+                    return ticket
                 self._cond.wait()
-            if self._closed:
-                return None
-            ticket = heapq.heappop(self._heap)[2]
-            self.running += 1
-            return ticket
+
+    def _pick(self) -> Ticket | None:
+        """The first ticket by priority; an event or a plan only while a chat slot stays free."""
+        if not self._heap:
+            return None
+        top = self._heap[0][2]
+        if top.role == "chat" or self.running_other < max(1, self.config.in_flight - self.config.chat_slots):
+            return heapq.heappop(self._heap)[2]
+        return None
 
     def _work(self) -> None:
         while True:
@@ -136,6 +150,9 @@ class LLMScheduler:
             finally:
                 with self._cond:
                     self.running -= 1
+                    if ticket.role != "chat":
+                        self.running_other -= 1
+                    self._cond.notify_all()
 
     def _run(self, ticket: Ticket) -> None:
         now = self.clock()
