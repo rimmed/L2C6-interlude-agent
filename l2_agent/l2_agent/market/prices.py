@@ -25,7 +25,7 @@ UNSEEN_MARKET = 0.8
 #: how a price is forgotten (the forgetting curve): a sighting's weight halves every half-life. The half-life is this
 #: for an average memory and an average sighting; a good memory, an own deal, an item seen often and a dear item are
 #: remembered longer (estimates until the market data tells)
-HALF_LIFE_S = 6 * 3600.0
+HALF_LIFE_S = 24 * 3600.0
 #: an own deal and a chat line, against a store seen
 KIND_MEMORY = {"deal": 3.0, "ask": 1.0, "bid": 1.0, "chat": 0.5}
 #: each earlier sighting of the item lengthens the half-life by this share (up to REPEATS_MOST of them)

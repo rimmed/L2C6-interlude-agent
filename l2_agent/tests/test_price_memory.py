@@ -27,7 +27,7 @@ class PriceMemoryTest(unittest.TestCase):
         good, poor = PriceBook(self.k, memory=0.9), PriceBook(self.k, memory=0.1)
         for book in (good, poor):
             book.see(1870, 400, "ask", "X", now=now)
-        later = now + 30 * H
+        later = now + 5 * 24 * H
         self.assertIsNone(poor.market(1870, now=later))
         self.assertEqual(good.market(1870, now=later), 400)
         poor.forget(later)

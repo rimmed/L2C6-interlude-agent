@@ -234,7 +234,7 @@ class PriceBookTest(unittest.TestCase):
         for _ in range(6):
             book.see(1870, 400, "ask", "Borvik", now=now)
         self.assertGreater(book.value(1870, now), 330)
-        later = now + 10 * 24 * 3600  # forgotten
+        later = now + 30 * 24 * 3600  # forgotten
         self.assertEqual(book.value(1870, later), 160)
         self.assertIsNone(book.market(1870, now=later))
 
