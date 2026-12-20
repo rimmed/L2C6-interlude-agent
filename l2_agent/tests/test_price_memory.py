@@ -29,7 +29,7 @@ class PriceMemoryTest(unittest.TestCase):
             book.see(1870, 400, "ask", "X", now=now)
         later = now + 5 * 24 * H
         self.assertIsNone(poor.market(1870, now=later))
-        self.assertEqual(good.market(1870, now=later), 400)
+        self.assertEqual(good.market(1870, now=later), 400 * 0.88)  # an ask counts a little under
         poor.forget(later)
         self.assertNotIn(1870, poor.seen)  # gone, not only weightless
 
@@ -47,7 +47,7 @@ class PriceMemoryTest(unittest.TestCase):
         for _ in range(5):
             book.see(1870, 400, "ask", "X", now=now)
         book.see(1870, 220, "ask", "Y", now=now + 2 * H)
-        self.assertEqual(book.market(1870, now=now + 2 * H), 220)  # not averaged with the old 400
+        self.assertAlmostEqual(book.market(1870, now=now + 2 * H), 220 * 0.88)  # not averaged with the old 400
         book.see(1870, 230, "ask", "Z", now=now + 2 * H + 60)
         self.assertEqual(len(book.seen[1870]), 2)  # a near price is kept beside it
 

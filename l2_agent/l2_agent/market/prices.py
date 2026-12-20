@@ -38,6 +38,8 @@ CAPACITY = (50, 150)
 CONTRADICT, CONTRADICT_AFTER_S = 0.3, 600.0
 #: how wrong a poor memory is about what the merchant pays and asks (share, fixed per agent and item)
 NPC_NOISE = 0.15
+#: what a sell store's ask tells of the value: asks are a little over it (the sellers' greed)
+ASK_DISCOUNT = 0.88
 #: the sightings kept per item and kind
 KEPT = 20
 #: kinds of sightings: a sell store asks, a buy store pays, a deal was made, a chat line offered
@@ -159,10 +161,16 @@ class PriceBook:
         return [(r, w) for r, w in rows if w >= FORGET_WEIGHT]
 
     def market(self, item_id: int, kinds: tuple[str, ...] = ("ask", "deal"), now: float | None = None) -> float | None:
-        """The freshness-weighted mean of the prices seen of ``kinds``; ``None`` when none was seen."""
+        """
+        The freshness-weighted mean of the prices seen of ``kinds``; ``None`` when none was seen. What a store asks is
+        a wish, not a price paid: it counts at ASK_DISCOUNT and half as much as a deal, so the sellers' asks do not
+        push one another up.
+        """
         rows = self._fresh(item_id, kinds, time.time() if now is None else now)
+        rows = [(r.price * (ASK_DISCOUNT if r.kind == "ask" else 1.0), w * (0.5 if r.kind == "ask" else 1.0))
+                for r, w in rows]
         weight = sum(w for _, w in rows)
-        return sum(r.price * w for r, w in rows) / weight if weight > 0 else None
+        return sum(p * w for p, w in rows) / weight if weight > 0 else None
 
     def confidence(self, item_id: int, now: float | None = None) -> float:
         """0 when nothing was seen, towards 1 with several fresh sightings."""
