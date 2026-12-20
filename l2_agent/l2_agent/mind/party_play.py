@@ -410,6 +410,8 @@ class PartyPlay:
                 continue
             if abs(e.get("z", z) - z) > 250:
                 continue  # another floor: above ground, or a level down
+            if self._skip.get(oid, 0.0) > now:
+                continue  # no way to it (behind a wall, another room): it does not keep the room "not clear"
             far = math.hypot(e["x"] - x, e["y"] - y)
             if far <= self.tuning["room_radius"]:
                 out.append((far, oid, e.get("name")))
@@ -435,7 +437,11 @@ class PartyPlay:
         if resting and not self._resting_said and self.say is not None and self.way == "lead":
             self.say("кімната чиста, сідаю відновитись")
             self._resting_said = True
-        elif busy:
+        elif s.world.sitting and busy and not fighting and not self._resting_said and self.say is not None \
+                and self.way == "lead":
+            self.say("треба відпочити, хп мало")  # the emergency sit: the room is not clear
+            self._resting_said = True
+        elif busy and not s.world.sitting:
             self._resting_said = False
 
     def _mp_budget(self) -> None:
@@ -648,6 +654,9 @@ class PartyPlay:
             return
         home = self._healer_spot()
         z = s.position[2]
+        # the nearest first; with none within pull_radius the rest of the room (room_radius) too, as a tank goes to the
+        # far end for the next one instead of sitting down - but never past the radius of the directive
+        reach = self.radius if self._radius else max(self.radius, self.tuning["room_radius"])
         candidates = []
         for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
             npc = s.npcs.get(oid)
@@ -658,7 +667,7 @@ class PartyPlay:
             if abs(e.get("z", z) - z) > 250:
                 continue  # another floor: above ground, or a level down
             far = math.hypot(e["x"] - home.x, e["y"] - home.y)
-            if far <= self.radius:
+            if far <= reach:
                 candidates.append((far, oid, e))
         for far, oid, e in sorted(candidates, key=lambda c: c[0]):
             if not self._reachable(oid, e, now):
@@ -671,7 +680,8 @@ class PartyPlay:
             log.info("Pulls %s (%.0f from the healer)", e.get("name"), far)
             self.note = f"pulls {e.get('name')}"
             if self.say is not None and self.members() and now - self._said_pull_at > PULL_SAY_S:
-                self.say(f"беру {self._mob_name(oid, e)}")
+                name = self._mob_name(oid, e)
+                self.say(f"в тому кінці ще {name}, тягну" if far > self.radius else f"беру {name}")
                 self._said_pull_at = now
             self._engage(self.pull)
             return

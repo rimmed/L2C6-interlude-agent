@@ -174,7 +174,24 @@ class LeadTest(unittest.TestCase):
     def test_rests_when_the_room_is_clear(self):
         s, play = make(way="lead")
         s.char.cur_mp = 50  # a quarter
-        s.mob(11, 1050, 0)  # within the pull radius, outside the room
+        s.mob(11, 2500, 0)  # outside the room
+        play.tick(time.time())
+        self.assertEqual(play.pull, 0)
+
+    def test_the_far_end_of_the_room_before_a_rest(self):
+        s, play = make(way="lead")
+        said = []
+        play.say = said.append
+        s.char.cur_mp = 50  # a quarter: it would sit in a clear room
+        s.mob(11, 1500, 0)  # past the pull radius, within the room
+        play.tick(time.time())
+        self.assertEqual(play.pull, 11)
+        self.assertTrue(said and said[0].startswith("в тому кінці ще"))
+
+    def test_the_directive_radius_is_not_stretched(self):
+        s, play = make(way="lead")
+        play._radius = 1000.0
+        s.mob(11, 1500, 0)
         play.tick(time.time())
         self.assertEqual(play.pull, 0)
 
@@ -220,6 +237,8 @@ class HoldTest(unittest.TestCase):
 
 
 class LeadToHealerTest(unittest.TestCase):
+    """A leading tank goes to a healer that walked on, not to one in a town."""
+
     def test_lead_goes_to_a_healer_that_walked_on(self):
         s, play = make(way="lead")
         walks = []

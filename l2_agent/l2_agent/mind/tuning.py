@@ -21,8 +21,9 @@ DEFAULTS: dict[str, float] = {
     "rest_until": 0.95,
     # in the middle of a fight it sits only below this share of HP and when nothing attacks it
     "emergency_rest_hp": 0.3,
-    # monsters within this distance (same floor) make the room "not clear"; lead pulls within pull_radius
-    "room_radius": 900.0,
+    # monsters within this distance (same floor, with a way to them) make the room "not clear": no rest yet; lead
+    # pulls within pull_radius of the healer, and from the rest of the room when nothing is nearer
+    "room_radius": 1800.0,
     "pull_radius": 1100.0,
     # lead: pull only with this share of HP, the healer within healer_near and with healer_mp of its MP
     "pull_hp": 0.5,
