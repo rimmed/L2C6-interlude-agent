@@ -137,7 +137,10 @@ class Trader:
         """Open the private warehouse of ``npc_id`` for ``kind`` (``deposit`` or ``withdraw``)."""
         s, t = self.session, self.talker
         dialog = self.traveller.visit(npc_id)
-        link = t.choose(dialog, r"_DepositP$" if kind == "deposit" else r"_WithdrawP$")
+        pattern = r"_DepositP$" if kind == "deposit" else r"_WithdrawP$"
+        link = t.choose(dialog, pattern)
+        if link is None and (page := t.choose(dialog, r"private warehouse")) is not None:
+            link = t.choose(t.follow(page), pattern)  # e.g. Heine, Floran, Schuttgart: a page of its own
         if link is None:
             log.warning("%s offers no private warehouse", s.knowledge.npc_name(npc_id))
             self.no_warehouse.add(npc_id)
