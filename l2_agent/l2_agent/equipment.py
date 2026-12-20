@@ -38,7 +38,10 @@ RECOVERY_WAIT_S = 12.0
 KEEP = {57, BLUE_GEM, *RECOMMENDATIONS, LESSER_HEALING_POTION, SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER,
         *SOULSHOTS.values(), *SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE, *(scroll for _, scroll in RECOVERY),
         # the potions the fight drinks by itself: a merchant got Swift Attack and Alacrity potions for nothing
-        *HEALING_POTION_IDS, *BUFF_POTIONS, 726, 728}
+        *HEALING_POTION_IDS, *BUFF_POTIONS, 726, 728,
+        # the Seven Signs (signs.catalog): Ancient Adena, the Seal Stones, the certificate, the Record, Ancient and
+        # Blank Scrolls
+        5575, 6360, 6361, 6362, 6388, 5707, 5902, 5965}
 #: from this level on a few Scrolls of Escape are carried
 ESCAPE_LEVEL = 10
 #: from this level on a fight without potions is a gamble

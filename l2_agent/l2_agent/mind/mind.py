@@ -545,7 +545,28 @@ class Mind:
             return True, ""
         if k.startswith("shop_") or k in ("deposit", "dispose_loot"):
             return self._market(k, a)
+        if k == "signs":
+            return self._signs(a)
         return False, f"unknown action {k}"
+
+    def _signs(self, a: dict) -> tuple[bool, str]:
+        """A step of the Seven Signs (:class:`signs.desk.SignsDesk`); ``join`` with the side and seal asked for."""
+        d = self.character.signs
+        if d is None:
+            return False, "the Seven Signs are off for this character"
+        step = a["step"]
+        if step == "join" and a.get("cabal"):
+            from ..signs.catalog import CABALS
+
+            cabal = {v: k for k, v in CABALS.items()}.get(str(a["cabal"]).lower())
+            if cabal is None:
+                return False, f"no side {a['cabal']}"
+            ok = d.priest.join(cabal, int(a.get("seal") or d.side()[1]))
+        elif step in ("look", "join", "contribute", "exchange", "reward", "aa", "hunt", "mammon"):
+            ok = d.run(step, until=self._new_command, timeout=60.0 * float(a.get("minutes", 10)))
+        else:
+            return False, f"no Seven Signs step {step}"
+        return ok, d.cycle.describe() + ("" if ok else f"; {d.refusal or d.priest.refusal or d.dungeons.refusal}")
 
     def _market(self, k: str, a: dict) -> tuple[bool, str]:
         """The market's actions: the own store, someone's store, the warehouse."""

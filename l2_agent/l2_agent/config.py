@@ -37,6 +37,8 @@ class CharacterConfig:
     #: the character trades with players: its loot goes to a store, a buy store, the warehouse or the merchant
     #: (:mod:`l2_agent.market`); without it the shop step stows materials and recipes and sells the rest to the merchant
     market: bool = True
+    #: the character plays the Seven Signs from level 20 on (:mod:`l2_agent.signs`): a side, the stones, the dungeons
+    signs: bool = True
 
 
 @dataclass

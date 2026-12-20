@@ -174,6 +174,7 @@ import handlers.chat.commands.admin.AdminRide;
 import handlers.chat.commands.admin.AdminScan;
 import handlers.chat.commands.admin.AdminSearch;
 import handlers.chat.commands.admin.AdminServerInfo;
+import handlers.chat.commands.admin.AdminSevenSigns;
 import handlers.chat.commands.admin.AdminShop;
 import handlers.chat.commands.admin.AdminShowQuests;
 import handlers.chat.commands.admin.AdminShutdown;
@@ -391,6 +392,7 @@ public class MasterHandler
 			AdminScan.class,
 			AdminSearch.class,
 			AdminServerInfo.class,
+			AdminSevenSigns.class,
 			AdminShop.class,
 			AdminShowQuests.class,
 			AdminShutdown.class,

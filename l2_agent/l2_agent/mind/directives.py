@@ -55,6 +55,9 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "deposit": {"item_ids": (list, False)},
     # the loot the character's own way (market.LootDisposition): buy stores, warehouse, merchant, own store if ``store``
     "dispose_loot": {"store": (bool, False), "minutes": ((int, float), False)},
+    # the Seven Signs (l2_agent.signs): step is look, join, contribute, exchange, reward, aa, hunt or mammon; join
+    # may name the side (dawn / dusk) and the seal (1 Avarice, 2 Gnosis, 3 Strife), a hunt its minutes
+    "signs": {"step": (str, True), "cabal": (str, False), "seal": (int, False), "minutes": ((int, float), False)},
     "cancel": {"id": (str, True)},
 }
 MODE_ARGS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
