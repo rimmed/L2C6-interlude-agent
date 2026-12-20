@@ -21,6 +21,12 @@ CONFESSION = re.compile(r"\b(я|ми)\s+(ж\s+|же\s+|лише\s+|просто\
 #: words a player of a game hardly says about itself
 MACHINE = re.compile(r"(штучн\w* інтелект\w*|мовн\w* модел\w*|нейромереж\w*|\bшi\b|\bші\b|\bai\b|chatgpt|gpt|"
                      r"асистент\w*|як модель)", re.IGNORECASE)
+#: a player asked "are you a bot?" laughs, it does not assure that it is a person
+HUMAN = re.compile(r"\bя\s+(ж\s+|же\s+|просто\s+)?(жива\s+|справжня\s+)?(людина|людиною|живий|не бот)\b", re.IGNORECASE)
+#: Russian words the model writes in Ukrainian letters
+RUSSIAN_IN_UKRAINIAN = {"нєт", "нет", "канєшно", "харашо", "спасіба", "пажалуста", "щас", "чьо", "шо-то", "самий"}
+#: accent marks and other combining marks (the model puts stress on words)
+COMBINING = re.compile("[\u0300-\u036f]")
 #: emoji and pictographs (the game shows them as squares)
 EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
 #: "Name: text" - the model wrote the speaker in front
@@ -58,7 +64,7 @@ class ChatFilter:
             text = text[len(self.name) + 1:]
         elif NAME_FRONT.match(text) and not re.search(r"[а-яіїєґ]", NAME_FRONT.match(text).group(0), re.IGNORECASE):
             text = text[NAME_FRONT.match(text).end():]
-        text = text.strip().strip(QUOTES).strip()
+        text = COMBINING.sub("", text.strip().strip(QUOTES).strip())
         if text.lower() in SILENT:
             return Checked("")
         if len(EMOJI.findall(text)) > 1:
@@ -70,13 +76,15 @@ class ChatFilter:
             return Checked(None, "a placeholder in brackets; use a real name or leave it out")
         if CONFESSION.search(text) or MACHINE.search(text):
             return Checked(None, "it says the speaker is a program; you are a person playing")
+        if HUMAN.search(text):
+            return Checked(None, "a player does not assure that it is a human; laugh it off or tease back")
         if len(text) > self.max_len:
             return Checked(None, f"longer than {self.max_len} characters")
         letters = re.findall(r"[^\W\d_]", text)
         latin = [c for c in letters if c.isascii()]
         if letters and len(latin) > len(letters) / 2 and not _game_words(text):
             return Checked(None, "Latin letters; write Ukrainian in Cyrillic")
-        if not ukrainian(text):
+        if not ukrainian(text) or set(re.findall(r"[а-яіїєґ'-]+", text.lower())) & RUSSIAN_IN_UKRAINIAN:
             return Checked(None, "Russian words or letters; write Ukrainian")
         return Checked(text)
 

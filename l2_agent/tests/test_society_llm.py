@@ -38,11 +38,12 @@ class ChatFilterTest(unittest.TestCase):
         self.assertEqual(f.check("сам ти бот)))").text, "сам ти бот)))")
         self.assertEqual(f.check("lfp 28 dd").text, "lfp 28 dd")
         self.assertEqual(f.check("gg 👍").text, "gg")
+        self.assertEqual(f.check("аде́на є").text, "адена є")
 
     def test_lines_turned_away(self):
         f = ChatFilter(name="Bramwell")
         for raw in ("", "привіт\nяк ти?", "привіт 😀😀", "привіт, [name]", "я ж бот, не знаю", "як мовна модель я не можу",
-                    "я лише штучний інтелект", "а" * 101, "privet kak dela", "привет, как дела", "це всё"):
+                    "я лише штучний інтелект", "а" * 101, "privet kak dela", "привет, как дела", "це всё", "нєт, я людина", "та я ж жива людина)"):
             checked = f.check(raw)
             self.assertFalse(checked.ok, raw)
             self.assertTrue(checked.problem, raw)
@@ -253,6 +254,15 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual([c["kind"] for c in self.commands()], ["say", "sit"])
         self.assertIn("Russian", self.fake.calls[1]["messages"][-1]["content"])
         self.assertEqual([x["check"]["ok"] for x in self.logged()], [False, True])
+
+    def test_a_party_line_without_a_party_is_a_whisper(self):
+        self.society.links[0].status["party"] = []
+        (self.mind / "kn" / "status.json").write_text(json.dumps({**STATUS, "party": []}))
+        self.fake.answer = lambda payload: (_plan({"kind": "say", "args": {"channel": "party", "text": "го в паті",
+                                                                            "to": "Kavron"}, "why": "x"}), 0.0)
+        self.event("agent_started")
+        self.run_for(self.start + 1, until=lambda: self.commands())
+        self.assertEqual(self.commands()[0]["args"], {"channel": "whisper", "text": "го в паті", "to": "Kavron"})
 
     def test_the_plan_tick_and_nothing_to_change(self):
         self.fake.answer = lambda payload: (_plan(), 0.0)

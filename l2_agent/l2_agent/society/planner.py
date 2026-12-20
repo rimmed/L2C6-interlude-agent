@@ -141,11 +141,19 @@ class LLMPlanner:
         say_filter = ChatFilter(name=agent.name)
         for command in parsed.commands:
             if command.get("kind") == "say":
-                checked = say_filter.check(str((command.get("args") or {}).get("text") or ""))
+                args = dict(command.get("args") or {})
+                checked = say_filter.check(str(args.get("text") or ""))
                 if not checked.ok or not checked.text:
                     errors.append(f"say: {checked.problem or 'empty text'}")
                     continue
-                command = {**command, "args": {**command["args"], "text": checked.text}}
+                if args.get("channel") == "party" and not agent.status.get("party"):
+                    if not args.get("to"):
+                        errors.append("say: you have no party; whisper to a player or say it in all")
+                        continue
+                    args["channel"] = "whisper"  # meant for one player
+                if args.get("channel") != "whisper":
+                    args.pop("to", None)
+                command = {**command, "args": {**args, "text": checked.text}}
             commands.append(command)
         if errors and mind.tries < TRIES:
             self._log(ticket, {"ok": False, "errors": errors}, None, mind)

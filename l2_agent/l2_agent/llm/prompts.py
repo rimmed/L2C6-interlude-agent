@@ -14,6 +14,7 @@ to joke about being a bot, to make up no names in brackets, and to keep emoji ou
 from __future__ import annotations
 
 import json
+import time
 
 from ..mind import tuning
 from ..mind.cli import CLASS_NAMES, render, render_event
@@ -51,8 +52,29 @@ def persona_words(persona: dict | None) -> str:
     return ", ".join(words) or "an ordinary player"
 
 
+#: the Interlude classes by id (the mind's short table has only the classes it plays)
+CLASSES = {0: "Human Fighter", 1: "Warrior", 2: "Gladiator", 3: "Warlord", 4: "Knight", 5: "Paladin",
+           6: "Dark Avenger", 7: "Rogue", 8: "Treasure Hunter", 9: "Hawkeye", 10: "Human Mystic", 11: "Human Wizard",
+           12: "Sorcerer", 13: "Necromancer", 14: "Warlock", 15: "Cleric", 16: "Bishop", 17: "Prophet",
+           18: "Elven Fighter", 19: "Elven Knight", 20: "Temple Knight", 21: "Swordsinger", 22: "Elven Scout",
+           23: "Plainswalker", 24: "Silver Ranger", 25: "Elven Mystic", 26: "Elven Wizard", 27: "Spellsinger",
+           28: "Elemental Summoner", 29: "Elven Oracle", 30: "Elven Elder", 31: "Dark Fighter", 32: "Palus Knight",
+           33: "Shillien Knight", 34: "Bladedancer", 35: "Assassin", 36: "Abyss Walker", 37: "Phantom Ranger",
+           38: "Dark Mystic", 39: "Dark Wizard", 40: "Spellhowler", 41: "Phantom Summoner", 42: "Shillien Oracle",
+           43: "Shillien Elder", 44: "Orc Fighter", 45: "Orc Raider", 46: "Destroyer", 47: "Monk", 48: "Tyrant",
+           49: "Orc Mystic", 50: "Orc Shaman", 51: "Overlord", 52: "Warcryer", 53: "Dwarven Fighter",
+           54: "Scavenger", 55: "Bounty Hunter", 56: "Artisan", 57: "Warsmith", 88: "Duelist", 89: "Dreadnought",
+           90: "Phoenix Knight", 91: "Hell Knight", 92: "Sagittarius", 93: "Adventurer", 94: "Archmage",
+           95: "Soultaker", 96: "Arcana Lord", 97: "Cardinal", 98: "Hierophant", 99: "Eva's Templar",
+           100: "Sword Muse", 101: "Wind Rider", 102: "Moonlight Sentinel", 103: "Mystic Muse",
+           104: "Elemental Master", 105: "Eva's Saint", 106: "Shillien Templar", 107: "Spectral Dancer",
+           108: "Ghost Hunter", 109: "Ghost Sentinel", 110: "Storm Screamer", 111: "Spectral Master",
+           112: "Shillien Saint", 113: "Titan", 114: "Grand Khavatari", 115: "Dominator", 116: "Doomcryer",
+           117: "Fortune Seeker", 118: "Maestro"}
+
+
 def character_line(status: dict) -> str:
-    cls = CLASS_NAMES.get(status.get("class_id"), status.get("class_id", "?"))
+    cls = CLASSES.get(status.get("class_id")) or CLASS_NAMES.get(status.get("class_id"), status.get("class_id", "?"))
     return f"{status.get('name', '?')}, {cls}, level {status.get('level', '?')}"
 
 
@@ -115,23 +137,54 @@ Right now: {status.get('area', '?')}, HP {_pct(status.get('hp'))}, MP {_pct(stat
 {items.get('soulshot_d', '?')}, adena {status.get('adena', '?')}, party: {party}.
 Players often write Ukrainian in Latin letters (translit) with typos; understand it, but answer in Cyrillic.
 {LANGUAGE}
+Answer the last line only, in a few words, and do not repeat what you said before. If someone asks whether you are a
+bot, react as a player would: laugh it off, tease back or ignore it; do not insist that you are a human.
 Reply with ONE chat line, only the line itself: no quotes, no name in front. If you have nothing to say, reply -."""
 
 
+#: lines of a conversation older than this are not shown to the model as its turns (it answered old questions)
+HISTORY_S = 1800.0
+
+
 def chat_user(request: dict) -> str:
-    history = [f"{h.get('who', '?')}: {h.get('text', '')}" for h in (request.get("history") or [])
-               if h.get("text") != request.get("text")]
-    head = f"Earlier with {request.get('speaker')}:\n" + "\n".join(history[-10:]) + "\n\n" if history else ""
+    """The line to answer (and what the game will do for a request)."""
     extra = f"\n(The game will do: {request['key']} {json.dumps(request.get('args') or {}, ensure_ascii=False)})" \
         if request.get("key") else ""
-    return f"{head}[{request.get('channel', '?')}] {request.get('speaker', '?')}: {request.get('text', '')}{extra}"
+    return f"[{request.get('channel', '?')}] {request.get('speaker', '?')}: {request.get('text', '')}{extra}"
 
 
-def chat_messages(request: dict, persona: dict | None = None, role: str = "", notes: str = "") -> list[dict]:
+def chat_turns(request: dict, now: float | None = None) -> list[dict]:
+    """The recent lines with the speaker as turns: the agent's own as the assistant's, the others' as the user's."""
+    now = time.time() if now is None else now
+    history = list(request.get("history") or [])
+    if history and history[-1].get("text") == request.get("text"):
+        history = history[:-1]  # the line being answered, already noted in the memory
+    me = request.get("agent")
+    turns: list[dict] = []
+    for h in history[-12:]:
+        if now - float(h.get("time") or 0) > HISTORY_S:
+            continue
+        role = "assistant" if h.get("who") == me else "user"
+        text = h.get("text", "") if role == "assistant" else f"{h.get('who', '?')}: {h.get('text', '')}"
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["content"] += "\n" + text
+        else:
+            turns.append({"role": role, "content": text})
+    if turns and turns[0]["role"] == "assistant":
+        turns.insert(0, {"role": "user", "content": f"(earlier, with {request.get('speaker', '?')})"})
+    line = chat_user(request)
+    if turns and turns[-1]["role"] == "user":
+        turns[-1]["content"] += "\n" + line
+    else:
+        turns.append({"role": "user", "content": line})
+    return turns
+
+
+def chat_messages(request: dict, persona: dict | None = None, role: str = "", notes: str = "",
+                  now: float | None = None) -> list[dict]:
     """A chat line for a :meth:`~..society.talker.Talker.request` (its ``state`` is the agent's status)."""
     status = request.get("state") or {}
-    return [{"role": "system", "content": chat_system(status, persona, role, notes)},
-            {"role": "user", "content": chat_user(request)}]
+    return [{"role": "system", "content": chat_system(status, persona, role, notes)}, *chat_turns(request, now)]
 
 
 def retry_messages(messages: list[dict], answer: str, problem: str) -> list[dict]:

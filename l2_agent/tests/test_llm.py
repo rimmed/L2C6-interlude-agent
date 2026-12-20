@@ -278,14 +278,18 @@ class PromptsTest(unittest.TestCase):
     def test_chat_messages(self):
         request = {"kind": "question", "key": "", "args": {}, "text": "de ty?", "speaker": "Seliora",
                    "channel": "party", "agent": "Bramwell", "state": STATUS,
-                   "history": [{"who": "Seliora", "text": "pryvit"}, {"who": "Bramwell", "text": "привіт"},
-                               {"who": "Seliora", "text": "de ty?"}]}
-        msgs = prompts.chat_messages(request)
+                   "history": [{"who": "Seliora", "text": "skilky ss?", "time": 1000.0},
+                               {"who": "Seliora", "text": "pryvit", "time": 9000.0},
+                               {"who": "Bramwell", "text": "привіт", "time": 9001.0},
+                               {"who": "Seliora", "text": "de ty?", "time": 9010.0}]}
+        msgs = prompts.chat_messages(request, now=9011.0)
         self.assertIn("Necropolis of Sacrifice, HP 80%, MP 50%", msgs[0]["content"])
-        self.assertIn("Seliora: pryvit\nBramwell: привіт\n\n[party] Seliora: de ty?", msgs[1]["content"])
-        self.assertEqual(msgs[1]["content"].count("de ty?"), 1)
+        self.assertEqual([m["role"] for m in msgs], ["system", "user", "assistant", "user"])
+        self.assertEqual(msgs[1]["content"], "Seliora: pryvit")  # the old question is not a turn
+        self.assertEqual(msgs[2]["content"], "привіт")
+        self.assertEqual(msgs[3]["content"], "[party] Seliora: de ty?")
         again = prompts.retry_messages(msgs, "ты где", "Russian letters")
-        self.assertEqual([m["role"] for m in again], ["system", "user", "assistant", "user"])
+        self.assertEqual([m["role"] for m in again], ["system", "user", "assistant", "user", "assistant", "user"])
         self.assertIn("Russian letters", again[-1]["content"])
 
 
