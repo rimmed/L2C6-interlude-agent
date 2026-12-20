@@ -17,9 +17,12 @@
 package org.l2jmobius.gameserver.data.xml;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
@@ -62,6 +65,8 @@ public class TeleporterData implements IXmlReader
 			
 			// Parse npc node child
 			final int npcId = parseInteger(npc.getAttributes(), "id");
+			final List<Integer> npcIds = new ArrayList<>();
+			npcIds.add(npcId);
 			forEach(npc, node ->
 			{
 				switch (node.getNodeName())
@@ -89,14 +94,17 @@ public class TeleporterData implements IXmlReader
 					{
 						forEach(node, "npc", npcNode ->
 						{
-							final int id = parseInteger(npcNode.getAttributes(), "id");
-							registerTeleportList(id, teleList);
+							npcIds.add(parseInteger(npcNode.getAttributes(), "id"));
 						});
 						break;
 					}
 				}
 			});
-			registerTeleportList(npcId, teleList);
+			// After all of the npc's lists are read: the npcs node may stand before some of them.
+			for (int id : npcIds)
+			{
+				registerTeleportList(id, teleList, file);
+			}
 		}));
 	}
 	
@@ -112,14 +120,22 @@ public class TeleporterData implements IXmlReader
 	/**
 	 * Registers teleport data for a specific NPC to the global teleporter list.
 	 * <p>
-	 * If a teleporter with the given {@code npcId} already exists, it will be overwritten by the new {@code teleList} data. This method does not perform duplicate checks, so any existing data for the {@code npcId} will be replaced.
+	 * The lists of an NPC described in several files are merged (e.g. Karin's floors of the Ivory Tower in others/IvoryTower and her old OTHER list in others): replacing them made the NORMAL list of the first file disappear. A list name found twice keeps the first one read and is logged.
 	 * </p>
 	 * @param npcId the template ID of the teleporter NPC
 	 * @param teleList a map of teleport data associated with the NPC
+	 * @param file the file the lists were read from
 	 */
-	private void registerTeleportList(int npcId, Map<String, TeleportHolder> teleList)
+	private void registerTeleportList(int npcId, Map<String, TeleportHolder> teleList, File file)
 	{
-		_teleporters.put(npcId, teleList);
+		final Map<String, TeleportHolder> lists = _teleporters.computeIfAbsent(npcId, k -> new ConcurrentHashMap<>());
+		for (Entry<String, TeleportHolder> entry : teleList.entrySet())
+		{
+			if (lists.putIfAbsent(entry.getKey(), entry.getValue()) != null)
+			{
+				LOGGER.warning("Duplicate teleport list (" + entry.getKey() + ") for NPC " + npcId + " in " + file.getName() + ": the first one read is kept.");
+			}
+		}
 	}
 	
 	/**
