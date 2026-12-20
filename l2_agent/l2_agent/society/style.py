@@ -48,11 +48,11 @@ class ChatStyle:
         return cls(smile=round(0.1 + 0.5 * e * (0.5 + a), 2), lower=round(0.95 - 0.5 * c, 2), dot=round(0.4 * c, 2),
                    typo=round(0.08 * (1.0 - c), 3), max_len=int(35 + 60 * e))
 
-    def render(self, text: str, rng: random.Random | None = None) -> str:
-        """The line as this persona types it."""
+    def render(self, text: str, rng: random.Random | None = None, cut: bool = True) -> str:
+        """The line as this persona types it; ``cut``: a long line is cut (not a trade line with its numbers)."""
         rng = rng or random.Random()
         text = " ".join(text.split())
-        if len(text) > self.max_len:
+        if cut and len(text) > self.max_len:
             cut = text.rfind(" ", 0, self.max_len)
             text = text[:cut if cut > 10 else self.max_len].rstrip(",;: ")
         if text.endswith(".") and not text.endswith("..") and rng.random() > self.dot:

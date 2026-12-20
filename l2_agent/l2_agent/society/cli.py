@@ -3,7 +3,8 @@
 
 * ``run ACCOUNT [ACCOUNT ...] [--manual] [--lfp]`` - the social life of these agents until stopped (run it in tmux);
   ``--manual``: lines for an agent (questions, small talk) wait for an answer of a person or a Claude session first;
-  ``--lfp``: an agent without a party says "LFP" in the shout now and then;
+  ``--lfp``: an agent without a party says "LFP" in the shout now and then; ``--market-chat``: its own WTS / WTB in
+  the trade chat now and then (answers to the players' WTS / WTB and the haggling are always on);
 * ``pending AGENT`` - the lines waiting for a manual answer;
 * ``answer AGENT ID TEXT`` - answer one ("" says nothing);
 * ``people AGENT`` - whom the agent knows: attitude, facts, last line;
@@ -30,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("accounts", nargs="+")
     r.add_argument("--manual", action="store_true")
     r.add_argument("--lfp", action="store_true")
+    r.add_argument("--market-chat", action="store_true")
     sub.add_parser("pending").add_argument("agent")
     a = sub.add_parser("answer")
     a.add_argument("agent")
@@ -44,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
 
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname).1s %(name)s: %(message)s",
                             datefmt="%H:%M:%S")
-        Society(args.accounts, manual=args.manual, lfp=args.lfp).run()
+        Society(args.accounts, manual=args.manual, lfp=args.lfp, market_chat=args.market_chat).run()
         return 0
     if args.cmd == "pending":
         path = SOCIAL_DIR / f"{args.agent}.pending.jsonl"

@@ -210,8 +210,8 @@ class Talker:
         text = self.backend.answer(request)
         return self.finish(text)
 
-    def finish(self, text: str | None) -> str | None:
+    def finish(self, text: str | None, cut: bool = True) -> str | None:
         if not text:
             return None
-        text = self.style.render(text, self.rng)
+        text = self.style.render(text, self.rng, cut)
         return text if text and ukrainian(text) else None

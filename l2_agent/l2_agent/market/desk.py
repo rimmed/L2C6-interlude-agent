@@ -19,6 +19,7 @@ from l2_client.packets import STORE_MSG_MAX
 
 from ..knowledge import Point
 from .browse import ShopBrowser
+from .deal import DealResult, DirectDeal
 from .disposition import Decision, LootDisposition, MarketView
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
@@ -43,6 +44,11 @@ SELL_TITLES = ("WTS {names}", "продам {names}", "WTS mats", "{names} не�
 BUY_TITLES = ("WTB {names}", "куплю {names}", "Скупка {names}", "WTB mats")
 #: a store that sat this long and sold nothing of an item tells the character its price is wrong
 UNSOLD_AFTER_MIN = 10.0
+#: the materials a trader (economy from TRADER_ECONOMY) buys up, and how many of each
+TRADE_MATERIALS = (1864, 1867, 1868, 1869, 1870, 1871, 1872, 1865, 1866)
+TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
+#: a trader pays at most, and sells at least, this share of the value (its margin)
+TRADER_BUYS_TO, TRADER_SELLS_FROM = 0.85, 0.95
 #: a store's list looked at this long ago is looked at again
 LOOK_AGAIN_S = 600.0
 
@@ -145,6 +151,58 @@ class MarketDesk:
     def gain(self, path: str) -> float:
         """What the decisions for ``path`` bring over the merchant (adena)."""
         return sum(d.scores[path] - d.scores.get("npc_sell", 0.0) for d in self.chosen(path))
+
+    # -- what it would trade (its own prices: the chat talk of the society sees only these) -----------
+
+    @property
+    def trader(self) -> bool:
+        return self.prices.economy >= TRADER_ECONOMY
+
+    def goods(self) -> list[dict]:
+        """What it would sell: the stacks it may part with, the price it asks and the least it takes."""
+        p, out = self.prices, []
+        for b in self.stock.batches(self.session.char.items):
+            value = p.value(b.item_id)
+            least = max(p.least(b.item_id), p.npc_buys(b.item_id) + 1)
+            if self.trader:  # it lives on the margin: sells not under what it pays for them
+                least = max(least, int(value * TRADER_SELLS_FROM))
+            out.append({"item_id": b.item_id, "name": b.name, "count": b.count, "ask": max(p.ask(b.item_id), least),
+                        "least": least, "value": round(value)})
+        return out
+
+    def wants(self, shot_item: int = 0, shot_target: int = 0, economy: float = 0.5) -> list[dict]:
+        """What it would buy: shots under the target; a trader also the common materials."""
+        s, p = self.session, self.prices
+        wanted: dict[int, int] = {}
+        if shot_item and s.item_count(shot_item) < shot_target / 2:
+            wanted[shot_item] = shot_target - s.item_count(shot_item)
+        if economy >= TRADER_ECONOMY:
+            for item_id in TRADE_MATERIALS:
+                wanted.setdefault(item_id, TRADER_WANTS)
+        out = []
+        for i, n in wanted.items():
+            most = p.most(i)
+            if economy >= TRADER_ECONOMY and i != shot_item:  # bought to be sold again: with a margin
+                most = min(most, int(p.value(i) * TRADER_BUYS_TO))
+            out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": n, "bid": min(p.bid(i), most),
+                        "most": most, "value": round(p.value(i))})
+        return out
+
+    def deal(self, social, player: str, give: dict[int, int], take: dict[int, int], say=None, spoke=None,
+             wait_s: float = 120.0) -> DealResult:
+        """A deal agreed in the chat, window to window (:class:`DirectDeal`); its prices go to the price book."""
+        dd = DirectDeal(self.session, social, self.prices.honesty, self.rng, say,
+                        lambda x, y: self._walk_to(x, y, 80.0), self.session.knowledge.item_name, self.log)
+        result = dd.run(player, give, take, wait_s, spoke)
+        if result.status == "done":
+            adena = take.get(57, 0) or give.get(57, 0)
+            goods = {i: n for i, n in (give if 57 in take else take).items() if i != 57}
+            pieces = sum(goods.values())
+            for item_id, count in goods.items():
+                if pieces and adena:
+                    self.prices.see(item_id, max(int(round(adena / pieces)), 1), "deal", player, count)
+            self.prices.save()
+        return result
 
     # -- doing ---------------------------------------------------------------
 

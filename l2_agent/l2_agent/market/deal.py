@@ -1,0 +1,227 @@
+"""
+A deal agreed in the chat, done window to window: who, what each side gives, how much adena. :class:`DirectDeal` goes
+to the player, opens the trade (or takes the player's request), puts its side in and presses OK only after it has
+looked into the partner's side: the items and the adena agreed, not less.
+
+A sly persona (low Honesty-Humility) now and then puts in less than agreed and waits: when the partner presses OK
+without looking, the trade goes through so; when the partner says something or waits, the character "remembers"
+("ой, сорі"), cancels and puts in all (the server takes an item into the window once, so a short stack cannot be made
+whole). It is caught then, and the deal's result says so: the society spoils the others' attitude to it.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import random
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+from l2_client import packets
+
+log = logging.getLogger(__name__)
+
+ADENA = 57
+#: an agent this honest never tricks; below it the chance grows to TRICK_MOST
+TRICK_BELOW, TRICK_MOST = 0.35, 0.5
+#: what a trick holds back of a stack (share)
+HOLD_BACK = (0.1, 0.25)
+#: a held-back trick is given up when the partner has not pressed OK this long (it looks into the window)
+TRICK_PATIENCE_S = (6.0, 12.0)
+#: the trade range and how near the character goes
+TRADE_RANGE, ARRIVE = 150.0, 80.0
+#: a partner whose side stays short after OK gets this long to fix it
+FIX_S = 20.0
+
+
+@dataclass
+class DealResult:
+    """How a deal ended: ``done``, ``cancelled``, ``cheated`` (the partner pressed OK with less), ``no_partner``."""
+
+    status: str
+    trick: bool = False
+    caught: bool = False
+    note: str = ""
+    got: dict[int, int] = field(default_factory=dict)
+
+    def line(self) -> dict:
+        return {"status": self.status, "trick": self.trick, "caught": self.caught, "note": self.note,
+                "got": {str(k): v for k, v in self.got.items()}}
+
+
+def window(entries: list[dict]) -> dict[int, int]:
+    """Item id -> count of one side of the trade window."""
+    out: dict[int, int] = {}
+    for e in entries:
+        out[int(e["item_id"])] = out.get(int(e["item_id"]), 0) + int(e["count"])
+    return out
+
+
+def missing(have: dict[int, int], want: dict[int, int]) -> dict[int, int]:
+    """What ``have`` lacks of ``want``."""
+    return {i: n - have.get(i, 0) for i, n in want.items() if have.get(i, 0) < n}
+
+
+class DirectDeal:
+    """The window-to-window deals of one character."""
+
+    def __init__(self, session, social, honesty: float = 0.5, rng: random.Random | None = None,
+                 say: Callable[[str, str], None] | None = None, walk: Callable[[float, float], bool] | None = None,
+                 item_name: Callable[[int], str] | None = None, log_=None):
+        self.session = session
+        self.social = social
+        self.honesty = honesty
+        self.rng = rng or random.Random()
+        self.say = say or (lambda _to, _text: None)
+        self.walk = walk
+        self.item_name = item_name or str
+        self.log = log_
+
+    @property
+    def trick_chance(self) -> float:
+        if self.honesty >= TRICK_BELOW:
+            return 0.0
+        return TRICK_MOST * (TRICK_BELOW - self.honesty) / TRICK_BELOW
+
+    # -- the partner -----------------------------------------------------------
+
+    def _partner(self, name: str) -> int | None:
+        s = self.session
+        return next((oid for oid, info in s.player_info.items()
+                     if (info.get("name") or "").lower() == name.lower() and oid in s.players), None)
+
+    def _distance(self, oid: int) -> float:
+        x, y = self.session.players[oid][:2]
+        return math.hypot(x - self.session.position[0], y - self.session.position[1])
+
+    def _meet(self, name: str, deadline: float) -> int | None:
+        """Wait for the player to be in sight, go next to them; their object id."""
+        s = self.session
+        while time.time() < deadline:
+            oid = self._partner(name)
+            if oid is not None:
+                if self._distance(oid) > TRADE_RANGE and self.walk is not None:
+                    x, y = s.players[oid][:2]
+                    self.walk(x, y)
+                if self._distance(oid) <= TRADE_RANGE * 2:
+                    return oid
+            s.pump(0.5)
+        return None
+
+    def _open(self, oid: int, deadline: float) -> bool:
+        """The trade window with ``oid``: their request taken, or ours sent (again, until the deadline)."""
+        s = self.session
+        asked_at = 0.0
+        while time.time() < deadline:
+            if s.trade is not None:
+                return True
+            if self.social.trade_asked_by == oid:
+                self.social.answer_trade(True)
+                continue
+            if time.time() - asked_at > 20.0:
+                asked_at = time.time()
+                if self.social.open_trade(oid):
+                    return True
+            s.pump(0.5)
+        return s.trade is not None
+
+    # -- putting in --------------------------------------------------------
+
+    def _stack(self, item_id: int) -> dict | None:
+        return next((i for i in self.session.items_of(item_id) if not i.get("equipped")), None)
+
+    def _put(self, give: dict[int, int]) -> bool:
+        for item_id, count in give.items():
+            if count <= 0:
+                continue
+            stack = self._stack(item_id)
+            if stack is None or int(stack.get("count", 1)) < count:
+                return False
+            if not self.social.put_in_trade(stack["object_id"], count):
+                return False
+        return True
+
+    def _held_back(self, give: dict[int, int]) -> dict[int, int]:
+        """The sly side: less of the biggest stack (adena included)."""
+        if not give:
+            return give
+        biggest = max(give, key=give.get)
+        if give[biggest] < 4:
+            return give
+        held = dict(give)
+        held[biggest] = give[biggest] - max(1, int(give[biggest] * self.rng.uniform(*HOLD_BACK)))
+        return held
+
+    # -- the deal ----------------------------------------------------------
+
+    def run(self, player: str, give: dict[int, int], take: dict[int, int], wait_s: float = 120.0,
+            spoke: Callable[[float], bool] | None = None) -> DealResult:
+        """
+        Give ``give`` (item id -> count; adena as item 57) for ``take`` with ``player``; ``spoke(since)``: whether the
+        partner said something to the character since then (it looks at the window).
+        """
+        s = self.session
+        deadline = time.time() + wait_s
+        give = {int(k): int(v) for k, v in give.items() if int(v) > 0}
+        take = {int(k): int(v) for k, v in take.items() if int(v) > 0}
+        for item_id, count in give.items():
+            stack = self._stack(item_id)
+            if stack is None or int(stack.get("count", 1)) < count:
+                return self._end(player, give, take, DealResult("cancelled", note=f"not enough of {item_id}"))
+        oid = self._meet(player, deadline)
+        if oid is None:
+            return self._end(player, give, take, DealResult("no_partner", note="not in sight"))
+        trick = self.rng.random() < self.trick_chance
+        result = self._once(oid, player, self._held_back(give) if trick else give, give, take, deadline, trick, spoke)
+        if result.status == "caught":  # cancelled to put in all: once more, honestly
+            self.say(player, self.rng.choice(("ой, сорі, не все поклав", "сорі, забув докласти, зараз", "ой, перекину")))
+            s.wait_until(lambda: s.trade is None, 5.0)
+            again = self._once(oid, player, give, give, take, deadline, False, spoke)
+            again.trick, again.caught = True, True
+            result = again
+        return self._end(player, give, take, result)
+
+    def _once(self, oid: int, player: str, put: dict[int, int], give: dict[int, int], take: dict[int, int],
+              deadline: float, trick: bool, spoke: Callable[[float], bool] | None) -> DealResult:
+        s = self.session
+        if not self._open(oid, deadline):
+            return DealResult("no_partner", note="no trade window")
+        opened = time.time()
+        if not self._put(put):
+            self.social.finish_trade(False, 5.0)
+            return DealResult("cancelled", note="could not put the items in")
+        patience = opened + self.rng.uniform(*TRICK_PATIENCE_S)
+        pressed, told, short_since = False, False, 0.0
+        while time.time() < deadline:
+            if s.trade is None:  # ended: the trade result says how
+                done = s.trade_result is not None and s.trade_result[1] >= opened and s.trade_result[0] == 1
+                return DealResult("done" if done else "cancelled", trick=trick and put != give,
+                                  note="" if done else "the partner cancelled")
+            got = window(s.trade.other)
+            short = missing(got, take)
+            if trick and put != give and (spoke and spoke(opened) or time.time() > patience) and not s.trade.other_ok:
+                self.social.finish_trade(False, 5.0)  # caught: start again with all
+                return DealResult("caught", trick=True, caught=True)
+            if not short and not pressed and (s.trade.other_ok or not trick or put == give):
+                s.transact(packets.build_trade_done(True))  # looked into their side: all there
+                pressed = True
+            if short and s.trade.other_ok:
+                short_since = short_since or time.time()
+                if not told:
+                    told = True
+                    self.say(player, "не вистачає " + ", ".join(f"{n} {self.item_name(i)}" for i, n in short.items()))
+                if time.time() - short_since > FIX_S:
+                    self.social.finish_trade(False, 5.0)
+                    return DealResult("cheated", note=f"pressed OK short of {short}", got=got)
+            s.pump(0.3)
+        if s.trade is not None:
+            self.social.finish_trade(False, 5.0)
+        return DealResult("cancelled", note="time over")
+
+    def _end(self, player: str, give: dict[int, int], take: dict[int, int], result: DealResult) -> DealResult:
+        log.info("Deal with %s: %s", player, result.line())
+        if self.log is not None:
+            self.log.write("deal", player=player, give={str(k): v for k, v in give.items()},
+                           take={str(k): v for k, v in take.items()}, **result.line())
+        return result
