@@ -46,18 +46,18 @@ LANGUAGE_FIRST = ("LANGUAGE: every chat line you write is Ukrainian in Cyrillic 
                   "Russian or surzhyk words. Latin letters only for game slang: ss, buff, lvl, hp, mp, pt, gg, ok, lol, "
                   "xd, afk, drop, spoil, mob.")
 #: how players write here (a few lines of style, and the Ukrainian words instead of the Russian ones)
-EXAMPLES = """How players here write (the style, not lines to copy):
-ок, йду
-добре, тягни наступного
+EXAMPLES = """How players here write (the style, not lines to copy; start lines in different ways):
+йду вже
+тягни наступного
 зараз підійду
 дай баф плз
-ні, мп мало, почекай
+мп мало, почекай
 хто хілить?
 гг, гарно пішли
 шоти закінчуються, треба в місто
 не тягни двох одразу
 дякс за хіл
-Say добре or ок (not ладно), зараз (not щас), ні (not нет), так (not да), дякую (not спасибо), що (not чьо)."""
+Say добре (not ладно), зараз (not щас), ні (not нет), так (not да), дякую (not спасибо), що (not чьо)."""
 LANGUAGE_END = "Remember: chat text only in Ukrainian Cyrillic, no English, no Russian words."
 #: the hint of a second try after the filter found English or Russian in a line
 LANGUAGE_FIX = ("Write the same meaning again in Ukrainian Cyrillic: no English words (only game slang like ss, buff, "
