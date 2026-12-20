@@ -70,7 +70,7 @@ class Ollama:
             num_predict = 6000  # the prompt (~1.8k) + this fit in num_ctx 8192
         payload = {"model": model, "stream": False, "keep_alive": "30m",
                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                   "options": {"temperature": 0.7, "num_ctx": 8192, "num_predict": num_predict}}
+                   "options": {"temperature": 0.7, "num_ctx": NUM_CTX, "num_predict": num_predict}}
         if think is not None:
             payload["think"] = think
         if fmt is not None:
@@ -209,6 +209,9 @@ def nvidia(ssh: str | None) -> str | None:
         return repr(exc)
 
 
+NUM_CTX = 8192
+CONC_FORMAT = "json"  # format of the plans sent at once: json or schema
+CONC_CHAT = False  # also send the same number of chat lines at once
 SUFFIX = ""  # added to the raw file names, e.g. "__par8" for a run on a server with OLLAMA_NUM_PARALLEL=8
 RUNNER_LOG = None  # a log file of a hand-started `ollama serve` instead of the systemd journal
 
@@ -294,7 +297,8 @@ def run_model(api: Ollama, model: str, directives, tuning, ssh: str | None, reps
             jobs = [S.PLAN[i % len(S.PLAN)] for i in range(n)]
             t0 = time.time()
             with cf.ThreadPoolExecutor(n) as ex:
-                outs = list(ex.map(lambda j: api.chat(model, S.SYSTEM, j[1], fmt="json", think=think), jobs))
+                outs = list(ex.map(lambda j: api.chat(model, S.SYSTEM, j[1], fmt=sch if CONC_FORMAT == "schema" else "json",
+                                                      think=think), jobs))
             wall = time.time() - t0
             smi = nvidia(ssh)
             toks = sum(o.get("eval_count", 0) for o in outs if "error" not in o)
@@ -303,10 +307,25 @@ def run_model(api: Ollama, model: str, directives, tuning, ssh: str | None, reps
                        "latencies": [round(o.get("wall_s", 0), 2) for o in outs],
                        "errors": sum("error" in o for o in outs), "nvidia_smi": smi}
             for (sid, _, accept), o in zip(jobs, outs):
-                record("conc", sid, n, o, plan_chk(o, accept), "json")
+                record("conc", sid, n, o, plan_chk(o, accept), CONC_FORMAT)
             raw.write(json.dumps(summary) + "\n")
             print("  concurrency", summary, flush=True)
             ps_snapshot(f"after parallel {n}")
+            if CONC_CHAT:
+                cj = [S.CHAT[i % len(S.CHAT)] for i in range(n)]
+                t0 = time.time()
+                with cf.ThreadPoolExecutor(n) as ex:
+                    couts = list(ex.map(lambda j: api.chat(model, S.CHAT_SYSTEM, j[1], num_predict=80, think=think), cj))
+                wall = time.time() - t0
+                toks = sum(o.get("eval_count", 0) for o in couts if "error" not in o)
+                csum = {"model": model, "think": think, "type": "concurrency_chat", "n": n, "wall_s": round(wall, 2),
+                        "gen_tokens": toks, "agg_gen_tps": round(toks / wall, 1),
+                        "latencies": [round(o.get("wall_s", 0), 2) for o in couts],
+                        "errors": sum("error" in o for o in couts), "nvidia_smi": nvidia(ssh)}
+                for (sid, _), o in zip(cj, couts):
+                    record("cchat", sid, n, o, chat_check((o.get("message") or {}).get("content") or ""))
+                raw.write(json.dumps(csum) + "\n")
+                print("  concurrency chat", csum, flush=True)
         raw.close()
     unload_all(api)
 
@@ -320,11 +339,15 @@ def main() -> int:
     p.add_argument("--reps", type=int, default=2)
     p.add_argument("--conc", default="4,8")
     p.add_argument("--think", default="off,on", help="thinking modes to run: off,on")
+    p.add_argument("--num-ctx", type=int, default=8192)
+    p.add_argument("--conc-format", default="json", choices=["json", "schema"])
+    p.add_argument("--conc-chat", action="store_true", help="after each batch of plans send as many chat lines at once")
     p.add_argument("--suffix", default="", help="added to the raw file names, e.g. __par8")
     p.add_argument("--runner-log", default=None, help="server log file on the VM (when not the systemd service)")
     a = p.parse_args()
-    global RUNNER_LOG, SUFFIX
+    global RUNNER_LOG, SUFFIX, NUM_CTX, CONC_FORMAT, CONC_CHAT
     RUNNER_LOG, SUFFIX = a.runner_log, a.suffix
+    NUM_CTX, CONC_FORMAT, CONC_CHAT = a.num_ctx, a.conc_format, a.conc_chat
     RESULTS.mkdir(exist_ok=True)
     directives, tuning = load(a.repo, "directives"), load(a.repo, "tuning")
     api = Ollama(a.url)
