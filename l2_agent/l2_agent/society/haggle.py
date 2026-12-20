@@ -61,7 +61,9 @@ SELL_WORDS = r"\b(wts|selling|sell)\b|продам|продаю|продаєм|p
 BUY_WORDS = r"\b(wtb|buying|buy)\b|куплю|купляю|скуп|kuplu|kupl"
 #: answers in the haggling, on the skeleton
 YES = r"^(ok\w*|oki|okei|\+|go|davai|beru|vizmu|domovilis|zoden\w*|zodna|tak|aho|aha|deal|dil|ladno|norm)\b"
-NO = r"^(ni|ne|no|nope|nea|pas|ne treba|zabud\w*)\b|\bdoroho\b|\bne hocu\b"
+NO = r"^(ni|ne|no|nope|nea)\b|\bdoroho\b"
+#: the player is done with it
+END = r"\b(zabud\w*|ne treba|ne hocu|pas|vidbi\w*|otmena|cancel|nevazno)\b"
 CHEAPER = r"\b(skin\w*|desev\w*|znizk\w*|mens\w*|torh\w*|ustup\w*)\b"
 ASK_PRICE = r"\b(pocim|po cim|skilki|cina|cinu|price|prais|hm)\b"
 #: a number of the line: digits, a decimal part, k / kk (к / кк, m)
@@ -272,6 +274,9 @@ class Haggle:
                     return self._say("refuse")
                 return self._concede(self.limit)
             return self._concede(price)
+        if re.search(END, s):
+            self.status = "failed"
+            return self._say("give_up")
         if re.search(YES, s):
             return self._agree(self.price)
         if re.search(CHEAPER, s):

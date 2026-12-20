@@ -20,6 +20,12 @@ python -m l2_agent.society answer Bramwell <id> "..."
 * `style.py` - the persona's typing (length, small letters, `)))`, typos); no Russian goes out;
 * `memory.py` - `<STATE_DIR>/social/<agent>.json`: last 20 lines per player, attitude -1..1, facts;
 * `party_contract.py` - the party's contract, strangers' invitations, LFP lines, friends to call;
+* `haggle.py` - WTS / WTB lines read (the players' words for items, shots by grade, 2к / x20 / по 100) and the
+  haggling of one deal: start price, the persona's concessions, a limit from the agent's own price book;
+* `market_talk.py` - answers to the players' WTS / WTB when an agent has or wants the thing, the haggling in
+  whispers, the `deal` command when agreed (window to window: `market/deal.py`), the agents' own WTS / WTB with
+  `--market-chat` (the trade chat from level 20, the server's rule; under it the normal chat); after a deal the
+  attitude moves (`deal`, `cheated_me`, `heard_scam` for all agents, caught tricking);
 * `society.py` - one decision per line for all its agents (no chorus), reaction times, rate limits,
   the data set `<STATE_DIR>/social/dialogs/<date>.jsonl`.
 

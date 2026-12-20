@@ -23,6 +23,10 @@ SHOUT_EVERY_S = (900.0, 1800.0)
 SHOUT_WORTH = 1000
 #: honesty below this starts further from its price (up to INFLATE_MOST over the ask / under the bid)
 SLY_BELOW, INFLATE_MOST = 0.35, 0.3
+#: how players here call the common things (the datapack's names are English)
+UA_NAMES = {1864: "стебла", 1865: "лак", 1866: "замша", 1867: "шкури", 1868: "нитки", 1869: "руда", 1870: "вугілля",
+            1871: "деревне вугілля", 1872: "кістки", 1873: "срібло", 1880: "сталь", 1882: "шкіра", 1884: "мотузки",
+            1463: "сс д", 2510: "спс д", 3948: "бспс д", 1835: "сс нг", 1458: "кристали д", 736: "соє"}
 SHOUT_SELL = ("WTS {names}, пм", "продам {names}, пишіть", "WTS {names} недорого", "{names} - продам, пм")
 SHOUT_BUY = ("WTB {names}, пм", "куплю {names}", "скупаю {names}, пишіть")
 
@@ -101,6 +105,9 @@ class MarketTalk:
             if offer.side is None or offer.item_id is None:
                 continue
             key = "goods" if offer.side == "wtb" else "wants"
+            for link in links:  # a new line of the player in the open is a new topic: older talks with it end
+                if (link.name, player) in self.talks and not out:
+                    del self.talks[(link.name, player)]
             able = [link for link in links if self._entry(link, key, offer.item_id) is not None
                     and self.active(link.name, player, now) is None and link not in [o[0] for o in out]]
             if not able:
@@ -127,7 +134,7 @@ class MarketTalk:
             start, limit = int(entry["bid"] * (1.0 - up)), int(entry["most"])
             have = 0
             count = count or int(entry["count"])
-        name = str(entry.get("name") or item_id).split(":")[-1].strip()
+        name = UA_NAMES.get(item_id) or str(entry.get("name") or item_id).split(":")[-1].strip()
         haggle = Haggle(sells, item_id, name, count, start, limit, traits, self.rng, float(entry.get("value") or 0),
                         have)
         self.talks[(link.name, player)] = Talk(link, player, haggle, now)
@@ -178,11 +185,12 @@ class MarketTalk:
         goods = [g for g in market.get("goods", []) if g.get("ask", 0) * g.get("count", 0) >= SHOUT_WORTH / 4]
         worth = sum(g["ask"] * g["count"] for g in goods)
         if goods and worth >= SHOUT_WORTH:
-            names = ", ".join(str(g["name"]).split(":")[-1].strip() for g in goods[:3])
+            names = ", ".join(UA_NAMES.get(int(g["item_id"])) or str(g["name"]).split(":")[-1].strip() for g in goods[:3])
             return self.rng.choice(SHOUT_SELL).format(names=names)
         wants = [w for w in market.get("wants", []) if w.get("count", 0) >= 10]
         if wants and _traits(link).get("economy", 0.5) >= 0.8:
-            names = ", ".join(str(w["name"]).split(":")[-1].strip() for w in self.rng.sample(wants, min(3, len(wants))))
+            names = ", ".join(UA_NAMES.get(int(w["item_id"])) or str(w["name"]).split(":")[-1].strip()
+                              for w in self.rng.sample(wants, min(3, len(wants))))
             return self.rng.choice(SHOUT_BUY).format(names=names)
         return None
 

@@ -31,13 +31,16 @@ HOLD_BACK = (0.1, 0.25)
 TRICK_PATIENCE_S = (6.0, 12.0)
 #: the trade range and how near the character goes
 TRADE_RANGE, ARRIVE = 150.0, 80.0
-#: a partner whose side stays short after OK gets this long to fix it
-FIX_S = 20.0
+#: a partner who pressed OK on a short side: the trade is cancelled after this long (nothing can be put in any more)
+FIX_S = 3.0
 
 
 @dataclass
 class DealResult:
-    """How a deal ended: ``done``, ``cancelled``, ``cheated`` (the partner pressed OK with less), ``no_partner``."""
+    """
+    How a deal ended: ``done``, ``cancelled``, ``short`` (the partner pressed OK with less, once), ``cheated`` (twice),
+    ``no_partner``.
+    """
 
     status: str
     trick: bool = False
@@ -77,6 +80,8 @@ class DirectDeal:
         self.walk = walk
         self.item_name = item_name or str
         self.log = log_
+        #: player -> how often they pressed OK on a short side (a second time is a cheat)
+        self._shorted: dict[str, int] = {}
 
     @property
     def trick_chance(self) -> float:
@@ -174,6 +179,9 @@ class DirectDeal:
             return self._end(player, give, take, DealResult("no_partner", note="not in sight"))
         trick = self.rng.random() < self.trick_chance
         result = self._once(oid, player, self._held_back(give) if trick else give, give, take, deadline, trick, spoke)
+        if result.status == "short":  # a slip, perhaps: once more
+            s.wait_until(lambda: s.trade is None, 5.0)
+            result = self._once(oid, player, give, give, take, deadline, False, spoke)
         if result.status == "caught":  # cancelled to put in all: once more, honestly
             self.say(player, self.rng.choice(("ой, сорі, не все поклав", "сорі, забув докласти, зараз", "ой, перекину")))
             s.wait_until(lambda: s.trade is None, 5.0)
@@ -207,13 +215,18 @@ class DirectDeal:
                 s.transact(packets.build_trade_done(True))  # looked into their side: all there
                 pressed = True
             if short and s.trade.other_ok:
+                # OK pressed on a short side: nobody can put anything in any more (the server), so it is cancelled;
+                # once may be a slip, the second time it is a cheat
                 short_since = short_since or time.time()
                 if not told:
                     told = True
-                    self.say(player, "не вистачає " + ", ".join(f"{n} {self.item_name(i)}" for i, n in short.items()))
+                    lacking = ", ".join(f"{n} {'адени' if i == ADENA else self.item_name(i)}" for i, n in short.items())
+                    self.say(player, f"не вистачає {lacking}" + ("" if self._shorted.get(player) else ", перекинь трейд"))
                 if time.time() - short_since > FIX_S:
                     self.social.finish_trade(False, 5.0)
-                    return DealResult("cheated", note=f"pressed OK short of {short}", got=got)
+                    self._shorted[player] = self._shorted.get(player, 0) + 1
+                    status = "cheated" if self._shorted[player] > 1 else "short"
+                    return DealResult(status, note=f"pressed OK short of {short}", got=got)
             s.pump(0.3)
         if s.trade is not None:
             self.social.finish_trade(False, 5.0)

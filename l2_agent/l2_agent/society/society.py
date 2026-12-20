@@ -57,6 +57,8 @@ THEN_WAIT_S = 30.0
 INVITE_DECIDE_S = 3.0
 #: kinds a person answers in the manual mode (requests are answered at once by rules)
 MANUAL_KINDS = {QUESTION, SMALLTALK, GREETING, FAREWELL, THANKS, INSULT, TRADE}
+#: the server's trade chat is for this level on (ChatTrade)
+TRADE_CHAT_LEVEL = 20
 #: one line of an agent in a channel at most this often (the requests' acknowledgements are not limited)
 CHANNEL_EVERY_S = {"all": 20.0, "shout": 120.0, "trade": 120.0, "party": 2.0, "whisper": 1.0}
 
@@ -106,6 +108,8 @@ class Scheduled:
     text: str
     to: str = ""
     answering: dict = field(default_factory=dict)
+    #: commands sent once the line is said (a deal after "ок, підходь")
+    then: list = field(default_factory=list)
 
 
 class Society:
@@ -169,12 +173,15 @@ class Society:
             link.state.conversations.add(to or "*" + channel, link.name, text, channel, now)
         return True
 
-    def _schedule(self, link: Link, channel: str, text: str | None, to: str, now: float, answering: dict) -> None:
+    def _schedule(self, link: Link, channel: str, text: str | None, to: str, now: float, answering: dict,
+                  then: list | None = None) -> None:
         if not text:
+            for c in then or []:
+                self._send(link, c)
             return
         busy = 1.5 if (link.status.get("play") or "") == "fight" else 1.0
         due = now + self.rng.uniform(*REACTION_S) * busy
-        self.scheduled.append(Scheduled(due, link, channel, text, to, answering))
+        self.scheduled.append(Scheduled(due, link, channel, text, to, answering, list(then or [])))
 
     def _record(self, line: dict) -> None:
         day = time.strftime("%Y-%m-%d")
@@ -207,6 +214,8 @@ class Society:
             channel = s.channel
             if self._say(s.link, channel, s.text, s.to, now, why=f"answer to {s.answering.get('speaker', '')}"):
                 self._record({**s.answering, "agent": s.link.name, "answer": s.text})
+            for c in s.then:
+                self._send(s.link, c)
         self.decided = {k: t for k, t in self.decided.items() if now - t < 60.0}
         for link in self.links:
             if link.state is not None and self.rng.random() < 0.05:
@@ -357,11 +366,10 @@ class Society:
             return False
         outs = [(link, text) for link, text in outs if text]
         for link, text in outs:
-            self._schedule(link, "whisper", link.talker.finish(text, cut=False), speaker, now,
-                           {**line, "backend": "market", "agents": [link.name]})
             deal = self.market.agreed(link, speaker)
+            self._schedule(link, "whisper", link.talker.finish(text, cut=False), speaker, now,
+                           {**line, "backend": "market", "agents": [link.name]}, [deal] if deal else None)
             if deal is not None:
-                self._send(link, deal)
                 self._record({**line, "agent": link.name, "kind": "deal_agreed", "deal": deal["args"]})
         return bool(outs)
 
@@ -377,7 +385,7 @@ class Society:
             for other in self.links:
                 if other is not link and other.state is not None:
                     other.state.relations.note(player, "heard_scam", "кажуть, кидала")
-            warning = link.talker.finish(f"обережно, {player} кидала")
+            warning = link.talker.finish(f"обережно, {player} кидала", smile=False)
             if warning:
                 self._say(link, "all", warning, now=now, why="a cheat")
         if e.get("caught"):  # its own trick seen through: the partner trusts it less, and so do those who heard
@@ -385,7 +393,7 @@ class Society:
             for other in self.links:
                 if other is not link and other.state is not None and player in other.near:
                     other.state.relations.note(link.name, "heard_scam", "хитрує в трейді")
-        text = link.talker.finish(deal_words(e, self.rng))
+        text = link.talker.finish(deal_words(e, self.rng), smile=status == "done")
         if text:
             self._schedule(link, "whisper", text, player, now, {"speaker": player, "kind": "deal_done",
                                                                "status": status})
@@ -396,8 +404,9 @@ class Society:
         if not self.market_chat or link.status.get("party") or link.status.get("time", 0) < now - 30.0:
             return
         text = link.talker.finish(self.market.shout(link, now), cut=False)
-        if text:
-            self._say(link, "trade", text, now=now, why="the market")
+        if text:  # the server lets the trade chat to level 20 on; under it the character says it around
+            channel = "trade" if int(link.status.get("level") or 0) >= TRADE_CHAT_LEVEL else "all"
+            self._say(link, channel, text, now=now, why="the market")
 
     def _buff_reminder(self, link: Link, now: float) -> None:
         """"Баф злетів" to the party's buffer in a pause, "дяк" after the rebuff (:mod:`.buffs`)."""

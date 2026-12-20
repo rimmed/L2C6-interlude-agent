@@ -155,7 +155,8 @@ class MarketDesk:
     # -- what it would trade (its own prices: the chat talk of the society sees only these) -----------
 
     @property
-    def trader(self) -> bool:
+    def is_trader(self) -> bool:
+        """A trader persona: it lives on the market's margin."""
         return self.prices.economy >= TRADER_ECONOMY
 
     def goods(self) -> list[dict]:
@@ -164,7 +165,7 @@ class MarketDesk:
         for b in self.stock.batches(self.session.char.items):
             value = p.value(b.item_id)
             least = max(p.least(b.item_id), p.npc_buys(b.item_id) + 1)
-            if self.trader:  # it lives on the margin: sells not under what it pays for them
+            if self.is_trader:  # it lives on the margin: sells not under what it pays for them
                 least = max(least, int(value * TRADER_SELLS_FROM))
             out.append({"item_id": b.item_id, "name": b.name, "count": b.count, "ask": max(p.ask(b.item_id), least),
                         "least": least, "value": round(value)})
