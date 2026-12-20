@@ -66,6 +66,8 @@ DUNGEON_TALK = (
 )
 #: Scroll: Enchant Armor of the grades D, C, B, A (the Merchant of Mammon's list) and the levels of the grades
 ENCHANT_ARMOR = {"D": 956, "C": 952, "B": 948, "A": 730}
+#: what the Merchant asks for an armor enchant (multisell 311132501): Ancient Adena, Blank Scrolls
+ENCHANT_PRICE = {956: (6000, 12), 952: (15000, 30), 948: (80000, 160), 730: (240000, 480)}
 GRADE_FROM = (("A", 61), ("B", 52), ("C", 40), ("D", 20))
 MERCHANT_LINK = r"multisell 311132501"
 #: the Blacksmith's lists of weapon upgrades: A-grade (its first page links them)
@@ -87,8 +89,11 @@ class MammonSeeker:
         self.journal = journal
         #: npc id -> (place, when) it was seen or heard of
         self.seen: dict[int, tuple[Point, float]] = {}
-        #: place -> when it was found empty
+        #: place -> when it was found empty (the journal keeps it over a new login)
         self.empty: dict[Point, float] = {}
+        for e in journal.read():
+            if e.get("kind") == "mammon_not_there" and e.get("spot") and time.time() - e["time"] < EMPTY_S:
+                self.empty[Point(*e["spot"])] = e["time"]
         session.listeners.append(self._on_packet)
 
     def _on_packet(self, body: bytes, now: float) -> None:
@@ -174,7 +179,7 @@ class MammonSeeker:
         spots.sort(key=lambda p: (self.dungeon_of(p) is not here,
                                   math.hypot(self.dungeon_of(p).pool.x - x, self.dungeon_of(p).pool.y - y)))
         known = self.seen.get(npc_id)
-        if known and now - known[1] < FRESH_S:
+        if known and now - known[1] < FRESH_S and now - self.empty.get(known[0], 0.0) > EMPTY_S:
             spots = [known[0], *[p for p in spots if p != known[0]]]
         return spots
 
@@ -189,22 +194,28 @@ class MammonSeeker:
     def find(self, npc_id: int, places: int = 3) -> Npc | None:
         """Go and look for ``npc_id`` at up to ``places`` of its places; the NPC once it is in sight."""
         s = self.session
-        for spot in self.places(npc_id)[:places]:
+        for _ in range(places):
             npc = self.visible(npc_id)
             if npc is not None or s.world.dead:
                 break
+            left = self.places(npc_id)  # from where the character is now: the nearest place not looked at
+            if not left:
+                break
+            spot = left[0]
             d = self.dungeon_of(spot)
             if self.dungeons.inside() is not d:
                 if self.dungeons.inside() is not None or self.dungeons.in_hall() not in (None, d):
                     self.dungeons.leave()
                 if not self.dungeons.enter(d):
+                    log.info("Looking for %s in %s: %s", s.knowledge.npc_name(npc_id), d.title, self.dungeons.refusal)
+                    self.empty[spot] = time.time()  # no way in now: the other places first
                     continue
             self.traveller.walk(spot, arrive=LOOK_RANGE / 2, timeout=240,
                                 interrupt=lambda: self.visible(npc_id) is not None)
             s.wait_until(lambda: self.visible(npc_id) is not None, 3.0)
             if self.visible(npc_id) is None:
                 self.empty[spot] = time.time()
-                self.journal.write("mammon_not_there", npc=npc_id, dungeon=d.name)
+                self.journal.write("mammon_not_there", npc=npc_id, dungeon=d.name, spot=[spot.x, spot.y, spot.z])
         npc = self.visible(npc_id)
         if npc is not None:
             here = Point(npc.x, npc.y, npc.z)
@@ -230,7 +241,8 @@ class MammonShop:
         item = ENCHANT_ARMOR.get(g) if g else None
         if item is None:
             return []
-        return [item] if s.item_count(ANCIENT_ADENA) > 0 and s.item_count(BLANK_SCROLL) > 0 else []
+        aa, blank = ENCHANT_PRICE[item]
+        return [item] if s.item_count(ANCIENT_ADENA) >= aa and s.item_count(BLANK_SCROLL) >= blank else []
 
     def buy(self, item_id: int) -> bool:
         """Buy ``item_id`` from the Merchant of Mammon (who must be in sight)."""

@@ -59,7 +59,7 @@ MODEL = "checkpoints/agent/combat_policy.onnx"
 TESTERS = {"ssq01": (DAWN, AVARICE), "ssq02": (DAWN, GNOSIS), "ssq03": (DUSK, GNOSIS)}
 WARRIOR, LEVEL, EXP = 1, 40, 15_500_000
 DION = (15600, 143000)
-ITEMS = {57: 300_000, BLUE_STONE: 60, GREEN_STONE: 40, RED_STONE: 20, ANCIENT_ADENA: 20_000, BLANK_SCROLL: 24,
+ITEMS = {57: 300_000, BLUE_STONE: 60, GREEN_STONE: 40, RED_STONE: 20, ANCIENT_ADENA: 20_000, BLANK_SCROLL: 40,
          SCROLL_OF_ESCAPE: 5, 1539: 30}
 #: C-grade gear, so that a level-40 warrior lives through a dungeon: Samurai Longsword, Full Plate (armor, helmet,
 #: boots, shield), soulshots C
@@ -252,7 +252,8 @@ def mammon(c: Character, account: str) -> None:
     if npc is not None and npc_id == MAMMON_MERCHANT:
         aa = s.item_count(ANCIENT_ADENA)
         bought = [d.shop.buy(item) for item in d.shop.wanted()]
-        note("validation", account, "bought from the Merchant", any(bought), f"AA {aa} -> {s.item_count(ANCIENT_ADENA)}")
+        note("validation", account, "bought from the Merchant", any(bought),
+             f"wanted {d.shop.wanted() or 'nothing it can pay'}, AA {aa} -> {s.item_count(ANCIENT_ADENA)}")
     if npc is not None and npc_id == MAMMON_BLACKSMITH:
         offers = d.shop.browse_blacksmith()
         note("validation", account, "Blacksmith's list", offers > 0, offers)
