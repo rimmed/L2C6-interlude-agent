@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import random
 import time
 from pathlib import Path
@@ -24,6 +25,7 @@ from .disposition import Decision, LootDisposition, MarketView
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
 from .prices import PriceBook
+from .relevance import Context, Relevance, spot_items
 from .shop import PrivateShop
 from .stock import StockPolicy
 
@@ -51,6 +53,10 @@ TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
 TRADER_BUYS_TO, TRADER_SELLS_FROM = 0.85, 0.95
 #: a store's list looked at this long ago is looked at again
 LOOK_AGAIN_S = 600.0
+#: what the character has, wants and hunts is looked at again this often (for what its price memory keeps)
+CONTEXT_S = 60.0
+#: farther than this from every market the character is on its hunting spot
+HUNTING_FROM_MARKET = 5000.0
 
 
 class MarketDesk:
@@ -58,7 +64,7 @@ class MarketDesk:
 
     def __init__(self, session, agent: str, traits: dict[str, float], motives: dict[str, float],
                  trader=None, traveller=None, keep: set[int] | frozenset = frozenset(), root: Path | None = None,
-                 rng: random.Random | None = None):
+                 rng: random.Random | None = None, importance_mode: str | None = None):
         self.session = session
         self.trader = trader
         self.traveller = traveller
@@ -66,11 +72,21 @@ class MarketDesk:
         root = root or MARKET_DIR
         self.log = MarketLog(agent, root)
         k = session.knowledge
+        self.relevance = Relevance(self._grade_of, self._is_material)
+        #: the hoarding trait (the same as the loot disposition's): a hoarder remembers what it keeps
+        self.hoard = 0.5 * (1.0 - traits.get("risk", 0.5)) + 0.5 * traits.get("conscientiousness", 0.5)
+        self.wanted_ids: set[int] = set()
+        self.stowed: set[int] = {int(e["item_id"]) for e in self.log.read() if e.get("kind") == "deposit"}
+        self.hunt_at: tuple[float, float] | None = None
+        self._spot: tuple[tuple[int, int], set[int]] | None = None
+        self._context: tuple[float, Context] | None = None
+        self.economy = motives.get("economy", 0.5)
         # the agent's own memory of prices, nobody else reads it; an orderly one keen on trading remembers better
         memory = 0.6 * traits.get("conscientiousness", 0.5) + 0.4 * motives.get("economy", 0.5)
         self.prices = PriceBook(k, motives.get("economy", 0.5), traits.get("honesty", 0.5),
                                 root / "prices" / f"{agent}.json", sold_by_npc=lambda i: bool(k.sellers_of(i)),
-                                memory=memory, seed=agent)
+                                memory=memory, seed=agent, relevance=self._relevance,
+                                importance_mode=importance_mode or os.environ.get("L2_PRICE_IMPORTANCE", "relevance"))
         self.stock = StockPolicy(k.items, traits.get("conscientiousness", 0.5), getattr(session.char, "race", None),
                                  keep)
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng)
@@ -80,6 +96,49 @@ class MarketDesk:
         self.minutes_left: Callable[[], float] = lambda: 120.0
         self.decisions: list[Decision] = []
         self.decided_at = 0.0
+
+    # -- what its price memory keeps (:mod:`.relevance`) ----------------------
+
+    def _grade_of(self, item_id: int) -> str | None:
+        items = self.session.knowledge.items
+        if item_id not in items.index:
+            return None
+        grade = items.at[item_id, "crystal_type"]
+        return grade if isinstance(grade, str) and grade in "DCBAS" else None
+
+    def _is_material(self, item_id: int) -> bool:
+        items = self.session.knowledge.items
+        return item_id in items.index and items.at[item_id, "etcitem_type"] == "MATERIAL"
+
+    def context(self, now: float | None = None) -> Context:
+        """What the character has, wants and hunts now (looked at once a minute)."""
+        now = time.time() if now is None else now
+        if self._context is not None and now - self._context[0] < CONTEXT_S:
+            return self._context[1]
+        s = self.session
+        x, y, _ = s.position
+        if all(math.hypot(p.x - x, p.y - y) > HUNTING_FROM_MARKET for p in MARKETS.values()):
+            self.hunt_at = (x, y)
+        spot: set[int] = set()
+        if self.hunt_at is not None:
+            key = (int(self.hunt_at[0] // 1000), int(self.hunt_at[1] // 1000))
+            if self._spot is None or self._spot[0] != key:
+                k = s.knowledge
+                self._spot = (key, spot_items(k.npcs, k.spawns, *self.hunt_at))
+            spot = self._spot[1]
+        held = {int(it.get("item_id", 0)) for it in s.char.items} - {0, 57}
+        ctx = Context(held=held | self.stowed, wanted=set(self.wanted_ids), spot=spot,
+                      level=int(getattr(s.char, "level", 1) or 1), hoard=self.hoard,
+                      trader=self.economy >= TRADER_ECONOMY)
+        self._context = (now, ctx)
+        return ctx
+
+    def _relevance(self, item_id: int, own_deal: bool) -> float:
+        try:
+            return self.relevance.score(item_id, self.context(), own_deal)
+        except Exception:  # the memory must not fail on what the character cannot see now
+            log.debug("relevance of %s", item_id, exc_info=True)
+            return 0.2 if own_deal else 0.0
 
     # -- where -------------------------------------------------------------
 
@@ -180,6 +239,7 @@ class MarketDesk:
         if economy >= TRADER_ECONOMY:
             for item_id in TRADE_MATERIALS:
                 wanted.setdefault(item_id, TRADER_WANTS)
+        self.wanted_ids = set(wanted)
         out = []
         for i, n in wanted.items():
             most = p.most(i)
@@ -340,6 +400,7 @@ class MarketDesk:
             if stored or warehouse not in self.trader.no_warehouse:
                 for item_id in stored:
                     self.log.write("deposit", item_id=item_id, npc=warehouse)
+                    self.stowed.add(int(item_id))
                 return stored
         return []
 

@@ -15,6 +15,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable, Protocol
 
+from .relevance import importance
+
 #: a merchant pays half of the reference price
 NPC_BUYS_AT = 0.5
 #: what a merchant asks over the reference price (the castle's tax), until its list was seen
@@ -67,8 +69,13 @@ class PriceBook:
     """Prices one character knows."""
 
     def __init__(self, knowledge: Knows, economy: float = 0.5, honesty: float = 0.5, path: Path | None = None,
-                 sold_by_npc: Callable[[int], bool] | None = None, memory: float = 0.5, seed: str = ""):
+                 sold_by_npc: Callable[[int], bool] | None = None, memory: float = 0.5, seed: str = "",
+                 relevance: Callable[[int, bool], float] | None = None, importance_mode: str = "relevance"):
         self.knowledge = knowledge
+        #: (item id, own deal) -> 0-1, what the item means to the character (:mod:`.relevance`); none: all alike
+        self.relevance = relevance
+        #: "relevance" keeps what the character needs; "freshness" (the old rule, for comparison) the freshest and dear
+        self.importance_mode = importance_mode
         #: 0-1: how well the character remembers prices (the persona: orderly and keen on trading remember better)
         self.memory = memory
         self.seed = seed or (path.stem if path is not None else "")
@@ -150,11 +157,20 @@ class PriceBook:
             else:
                 del self.seen[item_id]
         if len(self.seen) > self.capacity:
-            def importance(item_id: int) -> float:
-                strength = sum(self.weight(item_id, r, now) for r in self.seen[item_id])
-                return strength * (1.0 + math.log10(max(self.knowledge.item_price(item_id), 1)))
-            for item_id in sorted(self.seen, key=importance)[:len(self.seen) - self.capacity]:
+            for item_id in sorted(self.seen, key=lambda i: self.importance(i, now))[:len(self.seen) - self.capacity]:
                 del self.seen[item_id]
+
+    def importance(self, item_id: int, now: float | None = None) -> float:
+        """What the item's prices are worth keeping when the memory is full: the least important go first."""
+        now = time.time() if now is None else now
+        rows = self.seen.get(int(item_id), [])
+        strength = sum(self.weight(item_id, r, now) for r in rows)
+        price = self.knowledge.item_price(item_id)
+        if self.importance_mode == "freshness":
+            return strength * (1.0 + math.log10(max(price, 1)))
+        own_deal = any(r.kind == "deal" for r in rows)
+        rel = self.relevance(int(item_id), own_deal) if self.relevance is not None else (0.2 if own_deal else 0.0)
+        return importance(strength, rel, price)
 
     def _fresh(self, item_id: int, kinds: tuple[str, ...], now: float) -> list[tuple[Seen, float]]:
         rows = [(r, self.weight(item_id, r, now)) for r in self.seen.get(int(item_id), []) if r.kind in kinds]
