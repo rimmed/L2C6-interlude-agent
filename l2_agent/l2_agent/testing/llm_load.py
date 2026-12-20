@@ -430,11 +430,19 @@ def report(run: Path, since: float = 0.0) -> str:
         wall = sorted((r["reply"] or {}).get("wall_s") or 0.0 for r in rr if r["reply"])
         failed = sum(1 for r in rr if r["check"] and r["check"].get("problem") in ("timeout", "expired")
                      or r["state"] == "expired")
-        refused = sum(1 for r in rr if r["check"] and not r["check"].get("ok") and r["check"].get("problem")
-                      not in ("timeout", "expired"))
-        lines.append(f"{role}: {len(rr)} ({len(rr) / span_min:.1f}/min) | queue p50 {_q(q, .5)} p90 {_q(q, .9)} s | "
-                     f"answer p50 {_q(wall, .5)} p90 {_q(wall, .9)} s | late/failed {100 * failed / len(rr):.0f}% | "
-                     f"refused by checks {100 * refused / len(rr):.0f}%")
+        lookups = sum(1 for r in rr if r["check"] and "lookup" in r["check"])
+        answers = [r for r in rr if r["check"] and "lookup" not in r["check"] and r["state"] != "expired"
+                   and r["check"].get("problem") not in ("timeout", "expired")]
+        firsts = [r for r in answers if not r.get("retry_of")]
+        bad = {r["id"] for r in answers if not r["check"].get("ok")}
+        language = [r for r in firsts if r["id"] in bad and _language(r["check"])]
+        retried = {r["retry_of"]: r for r in answers if r.get("retry_of")}
+        final_bad = [r for r in firsts if r["id"] in bad and (r["id"] not in retried or retried[r["id"]]["id"] in bad)]
+        n = max(len(firsts), 1)
+        lines.append(f"{role}: {len(rr)} ({len(rr) / span_min:.1f}/min, {lookups} lookups) | queue p50 {_q(q, .5)} "
+                     f"p90 {_q(q, .9)} s | answer p50 {_q(wall, .5)} p90 {_q(wall, .9)} s | late/failed "
+                     f"{100 * failed / len(rr):.0f}% | refused at first {100 * len(bad & {r['id'] for r in firsts}) / n:.0f}%"
+                     f" (language {100 * len(language) / n:.0f}%), after the second try {100 * len(final_bad) / n:.0f}%")
     used = [r for r in rows if r["role"] in ("event", "plan") and r["used"]]
     kinds: dict[str, int] = {}
     for r in used:
@@ -442,6 +450,12 @@ def report(run: Path, since: float = 0.0) -> str:
             kinds[c["kind"]] = kinds.get(c["kind"], 0) + 1
     lines.append("commands sent: " + ", ".join(f"{k} {v}" for k, v in sorted(kinds.items(), key=lambda kv: -kv[1])))
     return "\n".join(lines)
+
+
+def _language(check: dict) -> bool:
+    """A refusal for English or Russian."""
+    text = " ".join([str(check.get("problem") or ""), *map(str, check.get("errors") or [])])
+    return "Latin" in text or "Russian" in text
 
 
 def _q(xs: list[float], p: float) -> float:
