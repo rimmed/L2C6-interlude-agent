@@ -241,6 +241,8 @@ class Mind:
             self._invited = None
         elif now - asked > INVITE_ANSWER_S:
             self.feed.emit("invite_answer", name=name, accepted=False, why="no answer", directive=did)
+            if did == "auto":
+                self._declined.add(name.lower())  # in a party of its own or away: not asked every 2 min again
             self._invited = None
 
     def _auto_invite(self, now: float) -> None:
@@ -353,6 +355,8 @@ class Mind:
             self.social.gesture(GESTURES[a["name"]])
             return True, ""
         if k == "invite":  # asked at once, also in a fight; the answer comes as an "invite_answer" event
+            if s.party and s.party.leader_id != s.char.object_id:
+                return False, "only the party leader invites"  # the server says so only in a system message
             s.send(packets.build_request_join_party(a["player"], int(a.get("distribution",
                                                                             self.tuning["loot_distribution"]))))
             self._invited = (a["player"], time.time(), d.id)

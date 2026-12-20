@@ -305,3 +305,39 @@ class SelfSupplyTest(unittest.TestCase):
         self.assertEqual(added, [])
         self.assertIn("не пройду", said[0])
         self.assertEqual(emitted[0][0], "self_supply")
+
+
+class InviteTest(unittest.TestCase):
+    """Only the party leader invites; a friend who does not answer an auto invitation is not asked every 2 min."""
+
+    def mind(self, party=None):
+        from types import SimpleNamespace
+
+        from l2_agent.mind.mind import Mind
+
+        sent = []
+        m = Mind.__new__(Mind)
+        m.session = SimpleNamespace(party=party, char=SimpleNamespace(object_id=1), send=sent.append,
+                                    party_answer=None)
+        m.tuning = {"loot_distribution": 1}
+        m._invited, m._declined, m.feed = None, set(), SimpleNamespace(emit=lambda *a, **k: None)
+        return m, sent
+
+    def test_a_member_does_not_invite(self):
+        from types import SimpleNamespace
+
+        from l2_agent.mind.directives import Directive
+
+        m, sent = self.mind(SimpleNamespace(leader_id=2))
+        self.assertEqual(m._fast(Directive("d", "invite", {"player": "Arti"})), (False, "only the party leader invites"))
+        self.assertFalse(sent)
+        m, sent = self.mind(SimpleNamespace(leader_id=1))
+        self.assertEqual(m._fast(Directive("d", "invite", {"player": "Arti"})), (True, "asked"))
+        self.assertEqual(len(sent), 1)
+
+    def test_no_answer_to_an_auto_invitation(self):
+        m, _ = self.mind()
+        m._invited = ("Arti", 0.0, "auto")
+        m._invite_answer(now=1000.0)
+        self.assertIn("arti", m._declined)
+        self.assertIsNone(m._invited)
