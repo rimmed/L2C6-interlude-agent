@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import heapq
 import itertools
+import json
 import logging
 import threading
 import time
 from dataclasses import dataclass, field
+from typing import Callable
 
 from .client import LLMReply, OllamaClient
 from .config import ROLES, LLMConfig
@@ -42,6 +44,10 @@ class Ticket:
     started: float = 0.0
     finished: float = 0.0
     reply: LLMReply | None = None
+    #: answers the model's tool calls: (name, arguments) -> the tool's text (see :mod:`.tools`)
+    runner: Callable[[str, dict], str] | None = None
+    #: the tool calls of this ticket: name, arguments, answer, ms
+    trace: list = field(default_factory=list)
     _event: threading.Event = field(default_factory=threading.Event, repr=False)
 
     @property
@@ -77,12 +83,13 @@ class LLMScheduler:
         self.running_other = 0
 
     def submit(self, role: str, messages: list[dict], agent: str = "", fmt: dict | str | None = None,
-               tools: list | None = None, meta: dict | None = None, timeout_s: float | None = None) -> Ticket:
+               tools: list | None = None, meta: dict | None = None, timeout_s: float | None = None,
+               runner: Callable[[str, dict], str] | None = None) -> Ticket:
         if role not in PRIORITY:
             raise ValueError(f"role is one of {ROLES}")
         now = self.clock()
         ticket = Ticket(role, messages, agent, fmt, tools, dict(meta or {}), now,
-                        now + (self.config.timeout(role) if timeout_s is None else timeout_s))
+                        now + (self.config.timeout(role) if timeout_s is None else timeout_s), runner=runner)
         with self._cond:
             if self._closed:
                 raise RuntimeError("the scheduler is closed")
@@ -161,9 +168,54 @@ class LLMScheduler:
             ticket._finish("expired", None, now)
             return
         ticket.state, ticket.started = "running", now
+        if ticket.tools and ticket.runner is not None:
+            ticket._finish("done", self._with_tools(ticket), self.clock())
+            return
+        ticket._finish("done", self._ask(ticket, ticket.messages, ticket.fmt, ticket.tools), self.clock())
+
+    def _ask(self, ticket: Ticket, messages: list[dict], fmt, tools) -> LLMReply:
         cfg = self.config
-        reply = self.client.chat(cfg.model, ticket.messages, fmt=ticket.fmt, tools=ticket.tools, think=cfg.think,
-                                 keep_alive=cfg.keep_alive, timeout=left,
-                                 options={"temperature": cfg.temperature, "num_ctx": cfg.num_ctx,
-                                          "num_predict": cfg.max_tokens(ticket.role)})
-        ticket._finish("done", reply, self.clock())
+        left = ticket.deadline - self.clock()
+        if left <= 0:
+            return LLMReply(error="timeout")
+        return self.client.chat(cfg.model, messages, fmt=fmt, tools=tools, think=cfg.think, keep_alive=cfg.keep_alive,
+                                timeout=left, options={"temperature": cfg.temperature, "num_ctx": cfg.num_ctx,
+                                                       "num_predict": cfg.max_tokens(ticket.role)})
+
+    def _with_tools(self, ticket: Ticket) -> LLMReply:
+        """
+        The model with its tools: it calls some (at most :data:`~.tools.MAX_ROUNDS` rounds), their answers go back as
+        ``tool`` messages, then it answers. A format is not sent with the tools (a schema leaves no room for a tool
+        call): an answer that is no JSON of it is asked once more with the format and without the tools.
+        """
+        from .tools import MAX_ROUNDS  # noqa: PLC0415
+
+        messages = list(ticket.messages)
+        reply = LLMReply(error="no answer")
+        for round_no in range(MAX_ROUNDS + 1):
+            tools = ticket.tools if round_no < MAX_ROUNDS else None
+            reply = self._ask(ticket, messages, None if tools else ticket.fmt, tools)
+            if not reply.ok or not reply.tool_calls or tools is None:
+                break
+            messages.append({"role": "assistant", "content": reply.text or "", "tool_calls": reply.tool_calls})
+            for call in reply.tool_calls:
+                fn = call.get("function") or {}
+                started = time.perf_counter()
+                answer = ticket.runner(str(fn.get("name")), fn.get("arguments") or {})
+                ticket.trace.append({"name": fn.get("name"), "args": fn.get("arguments"), "answer": answer[:2000],
+                                     "ms": round(1000 * (time.perf_counter() - started), 1)})
+                messages.append({"role": "tool", "content": answer, "tool_name": fn.get("name")})
+        if reply.ok and ticket.fmt is not None and not _is_json(reply.text):
+            messages.append({"role": "assistant", "content": reply.text or ""})
+            messages.append({"role": "user", "content": "Now give the answer as the JSON asked for."})
+            reply = self._ask(ticket, messages, ticket.fmt, None)
+        ticket.messages = messages
+        return reply
+
+
+def _is_json(text: str) -> bool:
+    try:
+        json.loads(text)
+        return True
+    except (TypeError, ValueError):
+        return False

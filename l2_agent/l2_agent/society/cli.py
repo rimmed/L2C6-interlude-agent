@@ -6,6 +6,8 @@
   ``--lfp``: an agent without a party says "LFP" in the shout now and then;
   ``--llm``: those lines go to the language model (:mod:`l2_agent.llm`, ``<STATE_DIR>/llm.json``; ``--llm-url``,
   ``--llm-model`` over it), its talk in ``dataset/llm/``; when it fails or is late the templates speak;
+  ``--tools``: the model may look things up in the game's reference (:mod:`l2_agent.kb`) for questions in the chat
+  and on the plan tick ("where to hunt", "who drops it");
   ``--plan``: the model also steers each agent with the mind's commands, on events and every ``--plan-every``
   seconds (300, spread at random); when it fails the utility AI plays on;
 * ``pending AGENT`` - the lines waiting for a manual answer;
@@ -38,6 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--llm-url", default="")
     r.add_argument("--llm-model", default="")
     r.add_argument("--plan", action="store_true")
+    r.add_argument("--tools", action="store_true")
     r.add_argument("--plan-every", type=float, default=300.0)
     sub.add_parser("pending").add_argument("agent")
     a = sub.add_parser("answer")
@@ -53,15 +56,20 @@ def main(argv: list[str] | None = None) -> int:
 
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname).1s %(name)s: %(message)s",
                             datefmt="%H:%M:%S")
-        scheduler = llm_log = planner = None
+        scheduler = llm_log = planner = tools = None
         if args.llm or args.plan:
             scheduler, llm_log = _llm(args.llm_url, args.llm_model)
+        if args.tools and scheduler is not None:
+            from ..llm.tools import Tools  # noqa: PLC0415
+
+            tools = Tools()
+            tools.kb  # noqa: B018 (read the tables before the play starts)
         if args.plan:
             from .planner import LLMPlanner  # noqa: PLC0415
 
-            planner = LLMPlanner(scheduler, llm_log, every_s=args.plan_every)
+            planner = LLMPlanner(scheduler, llm_log, every_s=args.plan_every, tools=tools)
         Society(args.accounts, manual=args.manual, lfp=args.lfp, llm=scheduler if args.llm else None, llm_log=llm_log,
-                planner=planner).run()
+                planner=planner, tools=tools).run()
         return 0
     if args.cmd == "pending":
         path = SOCIAL_DIR / f"{args.agent}.pending.jsonl"

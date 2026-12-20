@@ -22,7 +22,7 @@ from l2_agent.mind import tuning
 
 
 class FakeOllama:
-    """``/api/chat`` answered by ``self.answer(payload) -> (content, delay_s)`` or an error code; records the calls."""
+    """``/api/chat`` answered by ``self.answer(payload)`` (content, delay[, tool_calls]) or an error; records calls."""
 
     def __init__(self):
         self.calls: list[dict] = []
@@ -49,12 +49,15 @@ class FakeOllama:
                     fake.active += 1
                     fake.most_active = max(fake.most_active, fake.active)
                 try:
-                    content, delay = fake.answer(payload)
+                    answer = fake.answer(payload)
+                    content, delay = answer[0], answer[1]
+                    calls = answer[2] if len(answer) > 2 else None
                     time.sleep(delay)
                     if fake.status != 200:
                         self._send(fake.status, {"error": "boom"})
                         return
-                    self._send(200, {"message": {"role": "assistant", "content": content}, "done_reason": "stop",
+                    self._send(200, {"message": {"role": "assistant", "content": content,
+                                                 **({"tool_calls": calls} if calls else {})}, "done_reason": "stop",
                                      "prompt_eval_count": 100, "eval_count": 20, "load_duration": 1_000_000,
                                      "prompt_eval_duration": 50_000_000, "eval_duration": 200_000_000})
                 except (BrokenPipeError, ConnectionResetError):

@@ -113,12 +113,13 @@ class Society:
 
     def __init__(self, accounts: list[str], manual: bool = False, lfp: bool = False, rng: random.Random | None = None,
                  root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None,
-                 llm=None, llm_log=None, planner=None):
+                 llm=None, llm_log=None, planner=None, tools=None):
         self.rng = rng or random.Random()
         self.manual = manual
         self.llm = llm  # an LLMScheduler: the model speaks instead of a person
         self.llm_log = llm_log
         self.planner = planner  # an LLMPlanner: the model steers the agents with the mind's commands
+        self.tools = tools  # the reference's tools for the model's chat (questions)
         self.lfp = lfp
         self.social_dir = social_dir or SOCIAL_DIR
         self.persona_dir = persona_dir or STATE_DIR / "persona"
@@ -149,7 +150,7 @@ class Society:
             link.finder = PartyFinder(persona, self.rng)
             link.router = ChatRouter(name)
             if self.llm is not None:
-                self.backends[name] = LLMTalkerBackend(name, self.llm, persona, log=self.llm_log)
+                self.backends[name] = LLMTalkerBackend(name, self.llm, persona, log=self.llm_log, tools=self.tools)
             elif self.manual:
                 self.backends[name] = ManualBackend(name, self.social_dir)
         if link.router is not None:

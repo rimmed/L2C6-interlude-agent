@@ -72,7 +72,7 @@ class LLMPlanner:
     """
 
     def __init__(self, scheduler: LLMScheduler, log_: LLMLog | None = None, every_s: float = 300.0,
-                 rng: random.Random | None = None, record: bool = True, dataset_root=None):
+                 rng: random.Random | None = None, record: bool = True, dataset_root=None, tools=None):
         self.scheduler = scheduler
         self.log = log_
         self.every_s = every_s
@@ -81,6 +81,8 @@ class LLMPlanner:
         self.dataset_root = dataset_root
         self.minds: dict[str, _Mind] = {}
         self.schema = schema.commands_schema(min_items=0)
+        #: the reference's tools (:class:`~l2_agent.llm.tools.Tools`), on the plan tick only (events must be quick)
+        self.tools = tools
 
     def _mind(self, agent, now: float) -> _Mind:
         mind = self.minds.get(agent.account)
@@ -126,7 +128,13 @@ class LLMPlanner:
         if mind.recorder is not None:
             mind.recorder.observation(f"llm {role}", agent.status, list(mind.events)[-20:])
         mind.tries, mind.retry_of = 1, None
-        mind.ticket = self.scheduler.submit(role, messages, agent=agent.name, fmt=self.schema, meta=meta)
+        extra = {}
+        if self.tools is not None and role == "plan":
+            from ..llm.tools import Context  # noqa: PLC0415
+
+            ctx = Context.of(agent.status)
+            extra = {"tools": self.tools.schemas(), "runner": lambda name, args: self.tools.call(name, args, ctx)}
+        mind.ticket = self.scheduler.submit(role, messages, agent=agent.name, fmt=self.schema, meta=meta, **extra)
 
     def _answer(self, agent, mind: _Mind) -> list[dict]:
         ticket, mind.ticket = mind.ticket, None

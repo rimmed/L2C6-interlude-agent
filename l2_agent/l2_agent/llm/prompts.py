@@ -187,6 +187,20 @@ def chat_messages(request: dict, persona: dict | None = None, role: str = "", no
     return [{"role": "system", "content": chat_system(status, persona, role, notes)}, *chat_turns(request, now)]
 
 
+LOOKUP_SYSTEM = """You look up facts of Lineage 2 (Interlude) for a player's chat line. If the line asks about the game
+(drops, monsters, NPCs, places to hunt, prices, merchants, teleports, quests, skills), call the one tool that answers it.
+Players write Ukrainian, often in Latin letters, with game slang (гк = gatekeeper, шоти/ss = soulshots, лвл = level,
+спойл = spoil, бафер = buffer, склад = warehouse). Otherwise reply with -.
+The asker of the tools: {character} in {area}."""
+
+
+def lookup_messages(request: dict) -> list[dict]:
+    """The short prompt of a lookup: the line and who asks (a long persona prompt keeps the model from its tools)."""
+    status = request.get("state") or {}
+    system = LOOKUP_SYSTEM.format(character=character_line(status), area=status.get("area", "?"))
+    return [{"role": "system", "content": system}, {"role": "user", "content": str(request.get("text", ""))}]
+
+
 def retry_messages(messages: list[dict], answer: str, problem: str) -> list[dict]:
     """The same conversation once more, with the rejected answer and why it was rejected."""
     return [*messages, {"role": "assistant", "content": answer},

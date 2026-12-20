@@ -40,6 +40,65 @@ EVENTS = [{"kind": "member_died", "name": "Seliora"}, {"kind": "low_supplies", "
           {"kind": "party_left", "name": "Seliora"}, {"kind": "died", "by": "Ghost of Sacrifice"}]
 
 
+#: questions a player asks that need the reference, and the tool that answers each
+QUESTIONS = [("де покачатись на 30?", "where_to_hunt"), ("хто дропає Mithril Ore?", "who_drops"),
+             ("що падає з Goblin Lord?", "mob_drops"), ("де живуть Orc Archer?", "find_mob"),
+             ("скільки коштують шоти D?", "item_info"), ("де тут склад?", "npc_location"),
+             ("куди телепортує гк?", "teleport_options"), ("які квести на мій лвл?", "quest_info"),
+             ("що мені вчити на 30?", "skill_info"), ("де купити Soulshot: D-grade?", "item_info"),
+             ("з кого спойлити Coarse Bone Powder?", "who_drops"), ("Turek Orc Warlord агро?", "find_mob"),
+             ("де найближчий магазин?", "npc_location"), ("скільки хп у Basilisk?", "find_mob"),
+             ("що дропає Ant Captain?", "mob_drops"), ("де качаються на 25 без агро?", "where_to_hunt"),
+             ("хто продає Healing Potion?", "item_info"), ("де шукати Iron Ore?", "who_drops"),
+             ("ти звідки?", ""), ("як справи?", "")]
+
+
+def run_tools(config: LLMConfig, batch: int = 0) -> list[dict]:
+    """The questions with the tools (``batch`` at once, 0: all); which tool the model used and what it said."""
+    if batch:
+        out = []
+        for i in range(0, len(QUESTIONS), batch):
+            out += _run_tools(config, QUESTIONS[i:i + batch])
+        return out
+    return _run_tools(config, QUESTIONS)
+
+
+def _run_tools(config: LLMConfig, questions) -> list[dict]:
+    from ..persona import Persona  # noqa: PLC0415
+    from ..society.llm_backend import LLMTalkerBackend  # noqa: PLC0415
+    from .tools import Tools  # noqa: PLC0415
+
+    scheduler = LLMScheduler(config)
+    llm_log = LLMLog(model=config.model)
+    tools = Tools()
+    tools.kb  # noqa: B018
+    asked = []
+    for i, (text, want) in enumerate(questions):
+        backend = LLMTalkerBackend(f"Tool{i}", scheduler, Persona.draw(f"tool{i}"), role="spoiler", log=llm_log,
+                                   tools=tools)
+        status = {**STATUS, "name": f"Tool{i}", "class_id": 54, "level": 30, "position": [-81224, 150056, -3120],
+                  "area": "Gludin"}
+        request = {"kind": "question", "key": "", "args": {}, "text": text, "speaker": "Kavron", "channel": "whisper",
+                   "agent": f"Tool{i}", "state": status, "history": []}
+        rid = backend.ask(request)
+        asked.append((backend, rid, text, want, backend.asked[rid].ticket, time.time()))
+    out = []
+    deadline = time.time() + 120
+    while asked and time.time() < deadline:
+        for a in list(asked):
+            backend, rid, text, want, first, t0 = a
+            said = backend.answered(rid)
+            why = backend.gave_up(rid) if said is None else ""
+            if said is not None or why:
+                used = [c["name"] for c in first.trace]
+                out.append({"line": text, "want": want, "used": used, "said": said, "failed": why,
+                            "s": round(time.time() - t0, 2), "right": (want in used) if want else not used})
+                asked.remove(a)
+        time.sleep(0.05)
+    scheduler.close()
+    return out
+
+
 def _pct(xs, q):
     xs = sorted(xs)
     return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else 0.0
@@ -123,8 +182,21 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--chat", type=int, default=32)
     c.add_argument("--plans", type=int, default=16)
     c.add_argument("--json", default="", help="also write the results here")
+    c.add_argument("--tools", action="store_true", help="the reference's questions with the tools instead")
+    c.add_argument("--batch", type=int, default=0, help="with --tools: this many questions at once (0: all)")
     args = p.parse_args(argv)
     config = LLMConfig.load()
+    if args.tools:
+        out = run_tools(config, args.batch)
+        for r in out:
+            print(f"{'OK ' if r['right'] else '-- '} {r['line']!r} want {r['want'] or '-'} used {r['used']} -> "
+                  f"{r['said']!r}{' FAILED ' + r['failed'] if r['failed'] else ''} ({r['s']} s)")
+        print(f"right tool {sum(r['right'] for r in out)}/{len(out)}, answered "
+              f"{sum(1 for r in out if r['said'])}/{len(out)}, p50 {_pct([r['s'] for r in out], .5)} s")
+        if args.json:
+            with open(args.json, "w", encoding="utf-8") as f:
+                json.dump(out, f, ensure_ascii=False, indent=1)
+        return 0
     out = run(args.chat, args.plans, config)
     print(f"{config.model} at {config.url}")
     print(summary(out))

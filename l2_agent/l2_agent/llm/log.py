@@ -41,6 +41,7 @@ class LLMLog:
                 "tools": [t.get("function", {}).get("name") for t in ticket.tools or []],
                 "answer": reply.text if reply else None, "thinking": reply.thinking if reply and reply.thinking else None,
                 "tool_calls": reply.tool_calls if reply and reply.tool_calls else None,
+                "tools_used": ticket.trace or None,
                 "reply": reply.brief() if reply else None, "check": check, "used": used}
         path = self.path(ticket.agent, now)
         raw = json.dumps(line, ensure_ascii=False, default=str) + "\n"

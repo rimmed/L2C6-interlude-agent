@@ -103,6 +103,28 @@ class BackendTest(unittest.TestCase):
         text, why = self.poll(self.backend.ask(self.request))
         self.assertIn("500", why)
 
+    def test_a_question_looks_up_the_facts_first(self):
+        from l2_agent.kb import KB, Rates
+        from l2_agent.llm.tools import Tools
+        from tests.test_kb import world
+
+        world(Path(self.dir.name))
+        tools = Tools(KB(self.dir.name, prefix="t_", rates=Rates()))
+        backend = LLMTalkerBackend("Bramwell", self.scheduler, {}, log=self.log, tools=tools)
+        call = [{"function": {"name": "who_drops", "arguments": {"item": "magic ring"}}}]
+        self.fake.answer = lambda p: ("", 0.0, call) if "tools" in p else ("гоблін лорд, 50%", 0.0)
+        self.backend = backend
+        text, _ = self.poll(backend.ask({**self.request, "text": "хто дропає magic ring?"}))
+        self.assertEqual(text, "гоблін лорд, 50%")
+        self.assertIn("Goblin Lord", self.fake.calls[1]["messages"][0]["content"])  # the facts in the chat prompt
+        self.assertNotIn("tools", self.fake.calls[1])
+        lines = self.logged()
+        self.assertEqual(lines[0]["tools_used"][0]["name"], "who_drops")
+        self.assertEqual(lines[0]["meta"]["kind"], "lookup")
+        backend.ask({**self.request, "kind": "smalltalk", "text": "ну шо"})  # small talk: no lookup
+        time.sleep(0.3)
+        self.assertNotIn("tools", self.fake.calls[-1])
+
     def test_silence(self):
         self.fake.answer = lambda payload: ("-", 0.0)
         self.assertEqual(self.poll(self.backend.ask(self.request)), ("", ""))
