@@ -104,7 +104,7 @@ class TraderLoop:
         else:
             items = self._buy_order()
         offline = bool(items) and c.leave_offline(kind, items)
-        summary = {"agent": c.agent, "kind": kind, "back": back, "bought_cheap": bought, "sat": sat,
+        summary = {"agent": c.agent, "store": kind, "back": back, "bought_cheap": bought, "sat": sat,
                    "offline": offline, "items": items, "adena": c.session.adena if c.session else None}
         log.info("Trader cycle: %s", json.dumps(summary, ensure_ascii=False, default=str))
         m.log.write("trader_cycle", **summary)

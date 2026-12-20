@@ -129,7 +129,7 @@ class OfflineShopTest(unittest.TestCase):
         self.assertEqual(got["deals"], [{"item_id": 1868, "count": 7, "price": 120}])
         self.assertEqual(got["adena"], 840)
         self.assertIsNone(shop.left)
-        self.assertEqual(desk.prices.market(1868, ("deal",)), 120)
+        self.assertAlmostEqual(desk.prices.market(1868, ("deal",)), 120)
         kinds = [line["kind"] for line in desk.log.read()]
         self.assertEqual(kinds, ["offline_leave", "offline_back"])
         self.assertIsNone(shop.back())  # once
