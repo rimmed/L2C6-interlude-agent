@@ -59,7 +59,7 @@ INTENTS: list[tuple[str, tuple[str, ...]]] = [
     ("leave", (r"\b(vi(h|i)od\w*|vii?di|livai)\b.* pati", r"\bleave\b")),
     ("invite", (r"\b(kin|dai|davai|pri?mi)\w* (v )?(inv|invait|pati)\w*", r"\binv(ite|ai?t)?\b", r"\bpri?mi v pati")),
     ("follow", (r"\b(i?di|idit|idem|hodi|hodit|go|davai|bizi)\w* za mn", r"^za mn(o|ou|oi)\b", r"\bfollow\b")),
-    ("come", (r"\b(hodi|i?di|bizi|davai|go)\w* (su?d|do mene)", r"^sud[ia]\b", r"\bcome( here)?\b")),
+    ("come", (r"\b(hodi|i?di|pidi|bizi|davai|go)\w* (su?d|do mene)", r"^sud[ia]\b", r"\bcome( here)?\b")),
     ("give_shots", (r"\b(dai|kin|podili|skin)\w*\b.*\b(shot\w*|soulshot\w*|s|sotiv|soti)\b", r"^s (pls|plz|please)\b")),
     ("buff", (r"\b(bafni|bafai|bafi|buf|baf|bafani)\b",)),
     ("heal", (r"\b(hil|hilni|hilai|heal|likui|polikui)\b",)),
@@ -75,6 +75,18 @@ INTENTS: list[tuple[str, tuple[str, ...]]] = [
     ("wait", (r"^(stop|sti|stoi|stite|cekai|cekaite|pocekai\w*|zacekai\w*|zdi|wait|tormozi)\b", r"\b(cekai\w*|pocekai\w*|wait)\b",
               r"\bstop\b")),
 ]
+#: "випий банку на хасту": the verb of drinking, then what for (the first that matches); a potion without a "for" is a
+#: haste one when the line names a bottle ("банку", "пляшку"), else the character asks which
+DRINK = r"\b(vipi\w*|pi|pii|uzni|uzai|hilni|bahni|drink|ipii)\b"
+DRINK_WHAT: list[tuple[str, str]] = [
+    ("haste", r"\b(hast\w*|haste|shvid\w*|svid\w*|atak\w*|aspd|spid|speed|alacr\w*|swift)\b"),
+    ("heal", r"\b(hil(k|ok|c)\w*|hp|zdorov\w*|lik\w*)\b"),
+    ("mana", r"\b(man\w*|mp)\b"),
+]
+BOTTLE = r"\b(bank\w*|butil\w*|plash\w*|plas\w*|zila|pot\w*|bot\w*)\b"
+#: imperatives the rules do not know as a request: the character asks again instead of a "ну" or a "хз"
+REQUEST_VERBS = (r"\b(zrobi|kupi|prodai|podivis\w*|hlan\w*|glan\w*|skazi|napisi|perevir\w*|vikoristai|uzni|dopomozi"
+                 r"|tri?mai\w*|vizmi|vozmi|kinu?|pobi|daviz|pocisti|zberi|pidberi|lutai|perezai\w*|stavai)\b")
 #: a line about a request that asks why, or denies it, rather than asking it
 NOT_AN_ORDER = r"\b(nasho|navisho|nawiso|comu|zacem|zachem|ne treba|ne nado|ne idit\w*|why)\b"
 #: the other kinds: kind -> patterns
@@ -136,12 +148,30 @@ class ChatRouter:
 def intent_of(text: str) -> Intent | None:
     """The request in the line, if it is one of the frequent ones."""
     s = skeleton(text)
+    drink = drink_of(s)
+    if drink is not None:
+        return drink
     for name, patterns in INTENTS:
         if any(re.search(p, s) for p in patterns):
             if name == "to_town" and re.search(NOT_AN_ORDER, s):
                 return None  # "а вам нащо у місто?": asks why, does not send
             return Intent(name)
     return None
+
+
+def drink_of(s: str) -> Intent | None:
+    """``drink`` with ``what`` (haste / heal / mana, ``""`` when not said) when the skeleton asks to drink a potion."""
+    if not re.search(DRINK, s):
+        return None
+    what = next((w for w, p in DRINK_WHAT if re.search(p, s)), "")
+    if not what and not re.search(BOTTLE, s):
+        return None  # "пий" alone is no potion
+    return Intent("drink", {"what": what})
+
+
+def asks_something(text: str) -> bool:
+    """A request in a form the rules do not know (an imperative): to be asked again, not shrugged off."""
+    return bool(re.search(REQUEST_VERBS, skeleton(text)))
 
 
 def classify(text: str) -> tuple[str, Intent | None]:
@@ -155,6 +185,8 @@ def classify(text: str) -> tuple[str, Intent | None]:
     intent = intent_of(text)
     if intent is not None:
         return COMMAND, intent
+    if asks_something(text):
+        return COMMAND, Intent("unknown")  # a request the rules do not know: asked again, not "ну" / "хз"
     if "?" in text or re.search(QUESTION_WORDS, s) and len(s.split()) > 1:
         return QUESTION, None
     for kind, patterns in KINDS:

@@ -64,6 +64,8 @@ SELF_SUPPLY_BELOW, SELF_SUPPLY_AGAIN_S = 50, 1800.0
 #: below this height are the catacombs and necropolises: the way in is a Ziggurat gatekeeper of the Seven Signs, which
 #: the agent cannot pass yet, so a scroll to town is a way out without a way back (Borvik went for shots and stayed)
 NO_WAY_BACK_Z = -7000
+#: the potions the status counts one by one: haste (attack speed, then run speed), healing, mana
+POTIONS_SHOWN = (1375, 735, 1374, 734, 1539, 1061, 1060, 728, 726)
 SCROLL_OF_ESCAPE = 736
 #: the mode is kept in mode.json; after a new login within this long the character goes on with it
 MODE_KEEP_S = 1800.0
@@ -676,7 +678,9 @@ class Mind:
         items = {"healing_potions": sum(s.item_count(i) for i in (1060, 1061, 1539)),
                  "soulshot_d": s.item_count(1463), "spiritshot_d": s.item_count(2510),
                  "blessed_spiritshot_d": s.item_count(3948), "mana_potions": s.item_count(728),
-                 "scroll_of_escape": s.item_count(SCROLL_OF_ESCAPE)}
+                 "scroll_of_escape": s.item_count(SCROLL_OF_ESCAPE),
+                 # by id, for a request in the chat ("випий банку на хасту"): the society picks the one to drink
+                 "potions": {str(i): n for i in POTIONS_SHOWN if (n := s.item_count(i))}}
         persona, mood = c.persona, c.mood
         return {
             "time": now, "account": c.account, "name": s.conn.character_name, "class_id": char.class_id,

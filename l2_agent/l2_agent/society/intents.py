@@ -20,6 +20,10 @@ SPOILERS = {54, 55, 117}
 #: Soulshot D-grade, how many a gift is, and how many the character keeps for itself
 SOULSHOT_D = 1463
 SHOTS_GIFT, SHOTS_KEEP = 500, 1000
+#: what a "випий банку" asks for -> the potions, best first (Greater Swift Attack, Potion of Alacrity, then the run
+#: speed ones; Greater / normal / Lesser Healing; Mana Potion, Mana Drug)
+DRINKS = {"haste": (1375, 735, 1374, 734), "heal": (1539, 1061, 1060), "mana": (728, 726)}
+DRINK_WORDS = {"haste": "хасту", "heal": "хілку", "mana": "ману"}
 #: below this attitude a request is refused
 REFUSE_BELOW = -0.4
 
@@ -90,6 +94,15 @@ class IntentMapper:
                         [cmd("trade_add", item_id=SOULSHOT_D, count=SHOTS_GIFT), cmd("trade_confirm")])
         if n in ("buff", "heal"):
             return Plan(answer="ok" if role == "healer" else "not_my_role")
+        if n == "drink":
+            what = intent.args.get("what", "")
+            if not what:
+                return Plan(answer="drink_which")
+            potions = (status.get("items") or {}).get("potions") or {}
+            item = next((i for i in DRINKS[what] if int(potions.get(str(i), 0)) > 0), None)
+            if item is None:
+                return Plan(answer="no_potion", args={"what": DRINK_WORDS[what]})
+            return Plan([cmd("use_item", item_id=item)], "drink", {"what": DRINK_WORDS[what]})
         if n == "to_town":
             return Plan([cmd("town")], "to_town")
         if n == "invite":

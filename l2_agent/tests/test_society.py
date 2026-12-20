@@ -69,6 +69,31 @@ class RouterTest(unittest.TestCase):
         self.assertEqual(r.route({"name": "Bramwell", "channel": "party", "text": "сідай", "own": True}).to, NOBODY)
 
 
+class DrinkTest(unittest.TestCase):
+    """"Випий банку на хасту" and the like: the potion is drunk, an unknown imperative is asked again."""
+
+    def test_route(self):
+        cases = {"банку на хасту випий": "haste", "шо ну? випий банку на швидкість бою": "haste",
+                 "юзни банку на атак спід": "haste", "vypyj banku na hastu": "haste", "випий хілку": "heal",
+                 "пий ману": "mana", "випий банку": ""}
+        for line, what in cases.items():
+            kind, got = classify(line)
+            self.assertEqual((kind, got and got.name, got and got.args.get("what")), (COMMAND, "drink", what), line)
+        self.assertEqual(classify("хільни мене")[1].name, "heal")
+        self.assertEqual(classify("купи мені шоти")[1].name, "unknown")
+
+    def test_plan(self):
+        m = IntentMapper()
+        status = {"class_id": 4, "items": {"potions": {"735": 3, "1375": 0}}}
+        plan = m.plan(Intent("drink", {"what": "haste"}), "Seliora", status, True)
+        self.assertEqual(plan.commands[0]["kind"], "use_item")
+        self.assertEqual(plan.commands[0]["args"], {"item_id": 735})
+        self.assertEqual(plan.answer, "drink")
+        self.assertEqual(m.plan(Intent("drink", {"what": "mana"}), "Seliora", status, True).answer, "no_potion")
+        self.assertEqual(m.plan(Intent("drink", {"what": ""}), "Seliora", status, True).answer, "drink_which")
+        self.assertEqual(m.plan(Intent("unknown"), "Seliora", status, True).answer, "unknown")
+
+
 class IntentTest(unittest.TestCase):
     """Requests become port commands; strangers and too few shots are refused."""
 
