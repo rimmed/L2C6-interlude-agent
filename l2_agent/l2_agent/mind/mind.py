@@ -61,6 +61,9 @@ INVITE_ANSWER_S = 20.0
 AUTO_INVITE_S = 120.0
 #: the stand-in goes for shots below this many, at most this often
 SELF_SUPPLY_BELOW, SELF_SUPPLY_AGAIN_S = 50, 1800.0
+#: below this height are the catacombs and necropolises: the way in is a Ziggurat gatekeeper of the Seven Signs, which
+#: the agent cannot pass yet, so a scroll to town is a way out without a way back (Borvik went for shots and stayed)
+NO_WAY_BACK_Z = -7000
 SCROLL_OF_ESCAPE = 736
 #: the mode is kept in mode.json; after a new login within this long the character goes on with it
 MODE_KEEP_S = 1800.0
@@ -275,6 +278,11 @@ class Mind:
         if not shot or self.session.item_count(shot) >= SELF_SUPPLY_BELOW or self.session.adena < 10000:
             return
         self._supplied_at = now
+        if self.session.position[2] < NO_WAY_BACK_Z:
+            if self.session.party:
+                self.chatter.say("party", "СС закінчились, а назад у кати сам не пройду. б'ю без шотів", now=now)
+            self.feed.emit("self_supply", id="", note="no way back from here: stays without shots")
+            return
         if self.session.party:
             self.chatter.say("party", "СС закінчились, збігаю в місто і назад, чекай тут", now=now)
         directive = parse_command({"kind": "resupply", "why": "stand-in: no shots and no word of the mind"})
