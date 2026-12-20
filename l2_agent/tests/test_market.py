@@ -177,6 +177,12 @@ class SessionStoreTest(unittest.TestCase):
         s._handle(char_info(store=0), 2.0)
         self.assertNotIn(268500001, s.shops)
 
+    def test_only_chat_types_of_players(self):
+        s = self.s
+        s._handle(bytes(Writer(0x4A).i(7, 3).s("Seliora").s("привіт").b), 1.0)
+        s._handle(bytes(Writer(0x4A).i(0, 11).s("\u0321").s("\u03d6").b), 1.1)  # the boat's NpcString at login
+        self.assertEqual([(c["channel"], c["name"]) for c in s.chat], [("party", "Seliora")])
+
     def test_deals(self):
         s = self.s
         sold = Writer(0x64).i(380, 3).i(0).s("Kavron").i(3).i(1868).i(1).i(4)

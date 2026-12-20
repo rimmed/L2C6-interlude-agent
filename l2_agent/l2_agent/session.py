@@ -341,7 +341,8 @@ class Session:
                     pass
         elif pid == G.CREATURE_SAY:
             said = packets.parse_chat(body)
-            if said:
+            # other types (11: the boat's lines at login) carry an NpcString id, not text: no chat line of a player
+            if said and said["chat_type"] in CHANNELS:
                 self.chat.append({"time": now, "channel": CHANNELS.get(said["chat_type"], str(said["chat_type"])),
                                   "object_id": said["object_id"], "name": said["name"], "text": said["text"],
                                   "own": said["object_id"] == char.object_id})
