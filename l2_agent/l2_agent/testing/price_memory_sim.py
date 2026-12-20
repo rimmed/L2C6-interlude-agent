@@ -204,8 +204,12 @@ def run(cfg: Config, seed: int, agents_n: int = 300, days: int = 10) -> dict:
     cat = Catalogue(random.Random(seed))
     true = Prices(cat, rng, days)
     spots = make_spots(cat, rng)
-    grade_of = (lambda i: cat.items[i].grade if i in cat.items else None)
-    is_material = (lambda i: i in cat.items and cat.items[i].material)
+    def grade_of(i):
+        return cat.items[i].grade if i in cat.items else None
+
+    def is_material(i):
+        return i in cat.items and cat.items[i].material
+
     rel = Relevance(grade_of, is_material, {**WEIGHTS, **(cfg.weights or {})})  # what the books keep by
     truth = Relevance(grade_of, is_material)  # what the metrics call relevant: the same for every run
     agents = []
