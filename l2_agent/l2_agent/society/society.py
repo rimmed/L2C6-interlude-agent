@@ -23,6 +23,7 @@ from ..config import STATE_DIR
 from ..mind.cli import Cursor
 from ..mind.port import append_line, mind_dir
 from ..persona import Persona
+from .buffs import BuffReminder
 from .intents import IntentMapper, Plan, role_of
 from .memory import FRIEND_FROM, SOCIAL_DIR, SocialState
 from .party_contract import PartyFinder
@@ -118,6 +119,7 @@ class Society:
         self.persona_dir = persona_dir or STATE_DIR / "persona"
         self.links = [Link(a, mind_dir(a, root), Cursor(mind_dir(a, root), "society")) for a in accounts]
         self.mapper = IntentMapper()
+        self.buffs = BuffReminder(self.rng)
         self.backend_manual = {}
         self.decided: dict[tuple, float] = {}
         self.scheduled: list[Scheduled] = []
@@ -187,6 +189,7 @@ class Society:
             for event in link.cursor.read():
                 self._event(link, event, now)
             self._lfp(link, now)
+            self._buff_reminder(link, now)
             for inviter, due in [i for i in link.invites if i[1] <= now]:
                 link.invites.remove((inviter, due))
                 if link.status.get("invited_by") == inviter and not link.status.get("party"):
@@ -331,6 +334,15 @@ class Society:
                     **line, "backend": "template (manual late)"}
             channel, to = line.pop("out")
             self._schedule(link, channel, link.talker.finish(text), to, now, line)
+
+    def _buff_reminder(self, link: Link, now: float) -> None:
+        """"Баф злетів" to the party's buffer in a pause, "дяк" after the rebuff (:mod:`.buffs`)."""
+        if not link.status.get("party") or link.status.get("time", 0) < now - 30.0:
+            return  # no party, or a status from before a stop
+        text = link.talker.finish(self.buffs.line(link.name, link.status, now))
+        if text and self._say(link, "party", text, now=now, why="buff reminder"):
+            self._record({"speaker": link.name, "channel": "party", "text": text, "kind": "buff_reminder",
+                          "agent": link.name})
 
     def _lfp(self, link: Link, now: float) -> None:
         if not self.lfp or link.status.get("party") or (link.status.get("step") or [""])[-1] not in ("hold", "free"):

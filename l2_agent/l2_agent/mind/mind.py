@@ -291,6 +291,23 @@ class Mind:
         self.book.add(directive)
         self.feed.emit("self_supply", id=directive.id)
 
+    def _buffs(self, now: float) -> list[dict]:
+        """
+        The effects on the character and the seconds left of each: AbnormalStatusUpdate says how long at the moment
+        it came, so the moment a duration is first seen (or changes: a rebuff) is kept.
+        """
+        seen = self.__dict__.setdefault("_buff_seen", {})
+        out, current = [], {}
+        for b in getattr(self.session.char, "buffs", []) or []:
+            sid, duration = int(b.get("skill_id", 0)), int(b.get("duration", -1))
+            at, was = seen.get(sid, (now, None))
+            if was != duration:
+                at = now
+            current[sid] = (at, duration)
+            out.append({"id": sid, "left": None if duration < 0 else max(0, round(duration - (now - at)))})
+        self.__dict__["_buff_seen"] = current
+        return out
+
     def _friends(self) -> None:
         """Remember the party's players; take an invitation of one of them (or of the mode's leader / healer) at once."""
         s = self.session
@@ -683,6 +700,7 @@ class Mind:
                  "potions": {str(i): n for i in POTIONS_SHOWN if (n := s.item_count(i))}}
         persona, mood = c.persona, c.mood
         return {
+            "buffs": self._buffs(now),
             "time": now, "account": c.account, "name": s.conn.character_name, "class_id": char.class_id,
             "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
