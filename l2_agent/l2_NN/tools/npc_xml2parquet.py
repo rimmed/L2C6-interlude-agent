@@ -82,18 +82,22 @@ def parse_single_npc(npc_element: ET.Element) -> dict:
     drop_lists = npc_element.find("dropLists")
 
     if drop_lists is not None:
-        # Drop Groups
-        for drop_group in drop_lists.findall("drop/group"):
+        # Drop groups: the server rolls each group once (group_chance %), then gives ONE item of the group by the
+        # items' chances (item_chance %, about 100 in all). "chance" is the item's share of a kill, group_chance x
+        # item_chance / 100; the items of one group never drop together (group says which go together).
+        for group_no, drop_group in enumerate(drop_lists.findall("drop/group")):
             group_chance = float(drop_group.attrib.get("chance", 100.0))
             for item in drop_group.findall("item"):
                 item_chance = float(item.attrib.get("chance", 0.0))
-                # Absolute drop chance calculation
                 abs_chance = item_chance * (group_chance / 100.0)
                 drop_items.append({
                     "item_id": int(item.attrib["id"]),
                     "min": int(item.attrib["min"]),
                     "max": int(item.attrib["max"]),
-                    "chance": round(abs_chance, 6)
+                    "chance": round(abs_chance, 6),
+                    "group": group_no,
+                    "group_chance": group_chance,
+                    "item_chance": item_chance,
                 })
 
         # Spoil
