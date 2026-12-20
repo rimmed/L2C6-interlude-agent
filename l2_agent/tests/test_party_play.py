@@ -215,3 +215,33 @@ class LeaderAwayTest(unittest.TestCase):
         self.assertEqual(walks, [])
         self.assertIn("away", play.note)
         self.assertEqual((play.anchor.x, play.anchor.y), (500, 500))
+
+
+class SpoilerTest(unittest.TestCase):
+    """The spoiler spoils the monster it fights until the server says so, then sweeps it when it dies."""
+
+    def test_spoil_then_sweep(self):
+        from l2_agent.mind.party_play import SPOIL, SWEEPER
+
+        s = FakeSession()
+        s.char.skills = [{"id": SPOIL}, {"id": SWEEPER}]
+        s.system_messages = []
+        s.mob(7, 100, 0)
+        s.npcs[7].x, s.npcs[7].y, s.npcs[7].z = 100, 0, -5000
+        s.world.target_id = 7
+        s.world.target_alive = lambda: 7 in s.npcs and not s.npcs[7].dead
+        fighter = FakeFighter()
+        fighter.did = []
+        play = PartyPlay(s, fighter, SimpleNamespace(geomap=FakeGeo()), "follow", leader="Healer", role="spoiler")
+        now = time.time()
+        self.assertTrue(play._spoiler(now))  # first cast, the fight waits
+        self.assertEqual(s.sent, [packets.build_use_skill(SPOIL)])
+        s.system_messages.append((now + 1.0, 612))
+        self.assertFalse(play._spoiler(now + 3.5))  # spoiled: the fight goes on
+        self.assertEqual(s.sent.count(packets.build_use_skill(SPOIL)), 1)
+        s.npcs[7].dead = True
+        self.assertTrue(play._spoiler(now + 5.0))
+        self.assertIn(packets.build_use_skill(SWEEPER), s.sent)
+        del s.npcs[7]  # the corpse is gone
+        self.assertFalse(play._spoiler(now + 7.0))
+        self.assertEqual(play._spoils, {})

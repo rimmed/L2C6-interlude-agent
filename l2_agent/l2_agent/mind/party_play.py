@@ -57,6 +57,10 @@ EMERGENCY_SKILLS = frozenset({92, 110})  # Shield Stun, Ultimate Defense
 MP_HYSTERESIS = 0.05
 #: lead: "беру <monster>" in the party chat at most this often
 PULL_SAY_S = 25.0
+#: the spoiler: Spoil, the system messages that it took, Sweeper; casts of Spoil at one monster at most, the seconds
+#: the fight waits after a cast, a spoiled corpse is swept this many times at most this often
+SPOIL, SPOILED, SWEEPER = 254, (612, 357), 42
+SPOIL_TRIES, SPOIL_WAIT_S, SWEEP_TRIES, SWEEP_EVERY_S = 3, 1.5, 3, 1.5
 #: classes that heal (for "the healer" when the lead directive names none)
 HEALERS = {15, 16, 17, 29, 30, 42, 43, 97, 105, 112}
 
@@ -66,6 +70,8 @@ class PartyPlay:
 
     #: the leader went far away (a town) and the character waits at the spot where it was then
     _away = False
+    #: the spoiler's monsters: id -> {"tries", "at", "ok", "sweeps", "swept_at"} (a class default for hot reload)
+    _spoils: dict[int, dict] = {}  # noqa: RUF012 (replaced per object in __init__)
 
     def __init__(self, session: Session, fighter: Fighter, nav: Navigator, way: str = "hold", leader: str = "",
                  role: str = "tank", healer: str = "", anchor: Point | None = None, radius: float | None = None,
@@ -77,7 +83,8 @@ class PartyPlay:
         self.nav = nav
         self.way = way
         self.leader = leader
-        self.role = role if role in ("tank", "dps", "support") else "tank"
+        self.role = role if role in ("tank", "dps", "support", "spoiler") else "tank"
+        self._spoils = {}
         self.healer = healer
         self.anchor = anchor or Point(*session.position)
         #: the numbers (:mod:`tuning`): the mind's dict, which it reloads when tuning.json changes
@@ -308,6 +315,9 @@ class PartyPlay:
         fighting = bool(wanted) or s.world.target_alive()
         self._mp_budget()
         self._rest_rules(now, fighting)
+        if self.role == "spoiler" and self._spoiler(now):
+            self.note = "spoil"
+            return
         if fighting or fighter.loot_near() or (fighter.needs_rest() and not self._sat_for_leader):
             self._sat_for_leader = False
             home = self._home()
@@ -321,6 +331,44 @@ class PartyPlay:
             self._hold(stop)
         else:
             self.note = "waits for the healer" if not self._healer_ready() else "looks for a monster"
+
+    def _spoiler(self, now: float) -> bool:
+        """
+        The spoiler's part: Spoil the monster it fights (a few casts until the server says it took), Sweeper on a
+        spoiled one that died. ``True`` while this tick is its (the fight waits a moment after a cast).
+        """
+        s, world = self.session, self.session.world
+        if not any(k["id"] == SPOIL for k in s.char.skills):
+            return False
+        for oid, st in list(self._spoils.items()):
+            npc = s.npcs.get(oid)
+            if npc is None or now - st["at"] > 60.0:
+                del self._spoils[oid]  # the corpse is gone
+                continue
+            if st["ok"] and npc.dead and st["sweeps"] < SWEEP_TRIES:
+                if now - st["swept_at"] >= SWEEP_EVERY_S:
+                    if world.target_id != oid:
+                        s.send(packets.build_action(oid, npc.x, npc.y, npc.z))
+                    s.send(packets.build_use_skill(SWEEPER))
+                    st["sweeps"] += 1
+                    st["swept_at"] = now
+                    self.fighter.did.append((round(now % 1000, 1), "sweep", st["sweeps"]))
+                return True
+        target = world.target_id
+        if not target or not world.target_alive():
+            return False
+        st = self._spoils.setdefault(target, {"tries": 0, "at": now, "ok": False, "sweeps": 0, "swept_at": 0.0})
+        if not st["ok"] and st["tries"] and any(t >= st["at"] and m in SPOILED for t, m in s.system_messages):
+            st["ok"] = True
+            log.info("Spoiled %s after %d cast(s)", target, st["tries"])
+        if st["ok"] or st["tries"] >= SPOIL_TRIES:
+            return False
+        if not st["tries"] or now - st["at"] > SPOIL_WAIT_S + 1.5:
+            s.send(packets.build_use_skill(SPOIL))
+            st["tries"] += 1
+            st["at"] = now
+            self.fighter.did.append((round(now % 1000, 1), "spoil", st["tries"]))
+        return now - st["at"] < SPOIL_WAIT_S
 
     def room_monsters(self, now: float) -> list[tuple[float, int, str]]:
         """Living monsters of the room around the character (same floor, not another player's): (distance, id, name)."""
@@ -447,7 +495,8 @@ class PartyPlay:
         if spot is None:
             self.note = "leader not in sight"
             return
-        keep, stop_at = self.tuning[f"{self.role}_keep"], self.tuning[f"{self.role}_stop"]
+        way = "dps" if self.role == "spoiler" else self.role
+        keep, stop_at = self.tuning[f"{way}_keep"], self.tuning[f"{way}_stop"]
         far = s.distance(spot[0], spot[1])
         if far > LEADER_AWAY:  # gone to a town (shots, a death): wait here, it comes back
             if not self._away:
