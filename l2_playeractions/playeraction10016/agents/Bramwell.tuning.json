@@ -1,0 +1,7 @@
+{
+ "room_radius": 1800.0,
+ "healer_mp": 0.15,
+ "pull_radius": 900.0,
+ "pull_back": 650.0,
+ "mp_free": 0.8
+}
