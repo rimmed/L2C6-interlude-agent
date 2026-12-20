@@ -73,7 +73,7 @@ INTENTS: list[tuple[str, tuple[str, ...]]] = [
 ]
 #: the other kinds: kind -> patterns
 KINDS: list[tuple[str, tuple[str, ...]]] = [
-    (INSULT, (r"\b(durak|durni|idiot|nub|nob|loh|lox|debil|tupi[ia]?|suk[ai]|nahui|pishov|bidlo|kretin|dibil)\b",)),
+    (INSULT, (r"\b(durak|durni|idiot|nub|nob|loh|lox|debil|tupi[ia]?|suk[ai]|nahui|bidlo|kretin|dibil)\b", r"\bpishov\s+(ti\s+)?(na\s*)?(hui|xui|nahui|nah)\b")),
     (TRADE, (r"^(wts|wtb|wtt)\b", r"\b(prodam|prodau|kuplu|kupl|obmin)\w*")),
     (PARTY_SEARCH, (r"\b(lfp|lfm|lf\d|lfg)\b", r"\b(shukau|shukaem|ishu|shuka) (pati|hil\w*|tank\w*|dd|spoil\w*)\b", r"\bv pati\?")),
     (GREETING, (r"^(privit|privet|pri|hi|helo|hai|hei|zdorov\w*|dobri (den|vecir|ranok)|ku|q|salut|vitau)\b",)),

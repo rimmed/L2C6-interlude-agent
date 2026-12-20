@@ -269,6 +269,8 @@ class Mind:
         if self.book.actions or self.book.mode.kind == "free" or self.session.world.dead:
             return
         c = self.character
+        if c.market is not None and c.market.shop.kind is not None:
+            return  # sits in its store: no hunt, no shots needed
         shot = c.equipment._shot_item()
         if not shot or self.session.item_count(shot) >= SELF_SUPPLY_BELOW or self.session.adena < 10000:
             return
@@ -401,14 +403,16 @@ class Mind:
         way = {"hold": "hold", "party_play": "follow", "lead": "lead"}[kind]
         self.hot_reload()
         fresh = _reload_party_play()
-        if fresh or self.play is None or self.play.way != way or getattr(self, "_play_for", None) != mode.id:
+        new_mode = getattr(self, "_play_for", None) != mode.id
+        if fresh or self.play is None or self.play.way != way or new_mode:
             kind_of_play = _healer.HealerPlay if a.get("role") == "healer" else _party_play.PartyPlay
             self.play = kind_of_play(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
                                   role=a.get("role", "tank"), healer=a.get("healer", ""), anchor=anchor,
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning)
             self._play_for = mode.id
             self.play.say = lambda text: self.chatter.say("party", text, directive=mode.id)
-            if anchor is not None and s.distance(anchor.x, anchor.y) > 300:
+            # to the anchor only for a new directive: a hot reload of the play (fresh) must not send it back there
+            if new_mode and anchor is not None and s.distance(anchor.x, anchor.y) > 300:
                 c.traveller.walk(anchor, arrive=150, interrupt=lambda: self.book.interrupt(generation))
         why = self.play.run(stop=lambda: self.book.interrupt(generation) or self.hot.pending(), timeout=MODE_STEP_S)
         return why != "dead"
@@ -550,7 +554,7 @@ class Mind:
             return False, "the market is off for this character"
         if k == "shop_open":
             before = s.adena
-            stop = lambda: bool(self.book.actions)  # noqa: E731 - a new command ends the sitting
+            stop = self._new_command
             if a["kind"] == "buy":
                 wanted = [(i["item_id"], i["count"], i["price"]) for i in a["items"]]
                 ok = m.market_buy(wanted, float(a.get("minutes", 20)), stop, a.get("title"))
@@ -691,6 +695,10 @@ class Mind:
             "mood": {"tilt": round(mood.tilt, 2), "boredom": round(mood.boredom, 2), "fatigue": round(mood.fatigue, 2)},
         }
 
+    def _new_command(self) -> bool:
+        """A command of the mind waits (the stand-in's own actions, ids ``d...``, do not end a store's sitting)."""
+        return any(not d.id.startswith("d") for d in self.book.actions)
+
     def _dispose_loot(self, m, a: dict) -> tuple[bool, str]:
         """Every batch of the bag its own way, as the character decides (LootDisposition)."""
         from ..equipment import KEEP
@@ -710,7 +718,7 @@ class Mind:
         if m.chosen("npc_sell"):
             notes.append(f"merchant paid {m.npc_sell(KEEP | self.character.equipment._skill_items())}")
         if a.get("store") and m.chosen("market_sell"):
-            stop = lambda: bool(self.book.actions)  # noqa: E731 - a new command ends the sitting
+            stop = self._new_command
             notes.append(f"store {'sat' if m.market_sell(float(a.get('minutes', 20)), stop) else m.shop.refusal}")
         return bool(decisions), "; ".join(notes) + f"; adena {before} -> {s.adena}"
 

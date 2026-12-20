@@ -44,9 +44,9 @@ class RouterTest(unittest.TestCase):
 
     def test_kinds(self):
         cases = {"greeting": ["привіт", "privit", "ку", "добрий вечір"], "farewell": ["bb", "бувай"],
-                 "thanks": ["дякую", "djakuju", "thx"], "question": ["де ти?", "що робимо"],
+                 "thanks": ["дякую", "djakuju", "thx"], "question": ["де ти?", "що робимо", "Брамвіл ти де? чого туди пішов?"],
                  "trade": ["WTS SS D 1k", "куплю зілля"], "party_search": ["lfp 29 tank", "шукаю хіла"],
-                 "insult": ["нуб", "ти дурак"], "yes": ["+", "ок", "tak"], "no": ["ні", "no"]}
+                 "insult": ["нуб", "ти дурак", "пішов ти нах"], "yes": ["+", "ок", "tak"], "no": ["ні", "no"]}
         for kind, lines in cases.items():
             for line in lines:
                 self.assertEqual(classify(line)[0], kind, line)

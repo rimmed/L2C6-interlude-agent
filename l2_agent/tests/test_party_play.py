@@ -29,6 +29,7 @@ class FakeWorld:
         self.sitting = False
         self.cast_until = 0.0
         self.dead = False
+        self.pending_loot: list = []
         self.home = None
 
     def target_alive(self) -> bool:
@@ -197,6 +198,25 @@ class HoldTest(unittest.TestCase):
         play.listen(attack(10, HEALER), now)
         play.tick(now)
         self.assertIn(USE_SKILL, s.sent)
+
+    def test_guard_without_mp_hits_the_monster_and_leaves_the_loot(self):
+        s, play = make(way="hold")
+        play.anchor = Point(0, 0, -5000)
+        s.char.cur_mp = 2  # no Aggression
+        s.mob(10, 300, 0)
+        s.world.pending_loot = [{"object_id": 77, "x": 0, "y": 0}]
+        seen = []
+        play.fighter.tick = lambda now: seen.append(list(s.world.pending_loot))
+        now = time.time()
+        play.listen(attack(10, HEALER), now)
+        play.tick(now)
+        self.assertNotIn(USE_SKILL, s.sent)
+        self.assertTrue(any(p[2] == packets.build_attack_request(10, 0, 0, 0)[2] for p in s.sent))
+        self.assertEqual(seen, [[]])  # no loot while the monster is on the healer
+        self.assertEqual([i["object_id"] for i in s.world.pending_loot], [77])  # and it is kept for later
+        s.sent.clear()
+        play.tick(now + 3.0)  # taken but not dead: hit again
+        self.assertTrue(s.sent)
 
 
 if __name__ == "__main__":

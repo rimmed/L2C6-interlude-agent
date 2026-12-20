@@ -28,6 +28,7 @@ from typing import Callable
 
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
+from l2_client.tools.data import npc_data
 
 from ..combat import Fighter
 from ..knowledge import Point
@@ -322,7 +323,15 @@ class PartyPlay:
             self._sat_for_leader = False
             home = self._home()
             s.world.home = (home.x, home.y, home.z)
-            fighter.tick(now)
+            if guarding:
+                # a monster on a party member comes before the loot: the tank picked up adena while the healer died
+                loot, s.world.pending_loot = s.world.pending_loot, []
+                try:
+                    fighter.tick(now)
+                finally:
+                    s.world.pending_loot = loot + [i for i in s.world.pending_loot if i not in loot]
+            else:
+                fighter.tick(now)
             self.note = "fight" if fighting else "rest" if fighter.needs_rest() else "loot"
             return
         if self.way == "follow":
@@ -434,8 +443,11 @@ class PartyPlay:
                          "masked": sorted(masked)})
 
     def _forget(self, now: float) -> None:
-        self.on_party = {m: v for m, v in self.on_party.items() if now - v[1] <= PARTY_FIGHT_S}
-        self.party_hits = {m: t for m, t in self.party_hits.items() if now - t <= PARTY_FIGHT_S}
+        # a killed monster is over at once: kept for PARTY_FIGHT_S it held the next pull back for seconds
+        npcs = self.session.npcs
+        dead = {m for m in set(self.on_party) | set(self.party_hits) if m not in npcs or npcs[m].dead}
+        self.on_party = {m: v for m, v in self.on_party.items() if now - v[1] <= PARTY_FIGHT_S and m not in dead}
+        self.party_hits = {m: t for m, t in self.party_hits.items() if now - t <= PARTY_FIGHT_S and m not in dead}
         if self.pull and (self.pull not in self.session.char.radar.entries
                           and self.pull not in self.session.world._ignored_entries):
             self.pull = 0
@@ -473,7 +485,9 @@ class PartyPlay:
             log.info("Aggression on %s (it hit a party member)", entry.get("name"))
             s.journal.write({"kind": "reflex", "status": "note", "skill": AGGRESSION, "target": mob})
             return True
-        if world.target_id not in threats and now >= world.cast_until and now - self._guard_engaged_at > 1.5:
+        # without Aggression (no MP) hit it again and again: a target taken but not attacked left it on the healer
+        again = 2.5 if world.target_id in threats else 1.5
+        if now >= world.cast_until and now - self._guard_engaged_at > again:
             self._engage(mob)  # at least hit it: it turns to the one who hurts it
             self._guard_engaged_at = now
             self.note = f"guards: attacks {entry.get('name')}"
@@ -637,7 +651,7 @@ class PartyPlay:
             log.info("Pulls %s (%.0f from the healer)", e.get("name"), far)
             self.note = f"pulls {e.get('name')}"
             if self.say is not None and self.members() and now - self._said_pull_at > PULL_SAY_S:
-                self.say(f"беру {e.get('name')}")
+                self.say(f"беру {self._mob_name(oid, e)}")
                 self._said_pull_at = now
             self._engage(self.pull)
             return
@@ -668,6 +682,14 @@ class PartyPlay:
         self.nav.move_to(home, arrive=self.tuning["tank_stop"], timeout=8.0,
                          interrupt=lambda: stop() or bool(self.threats(time.time())))
         return True
+
+    def _mob_name(self, oid: int, entry: dict) -> str:
+        """The monster's name for the chat: the datapack's when the radar has only the title's markers (Lv 30 [G])."""
+        name = str(entry.get("name") or "")
+        npc = self.session.npcs.get(oid)
+        if (not name or name.startswith("Lv ") or "[" in name) and npc is not None:
+            return npc_data.get_npc_name(npc.npc_id) or name
+        return name
 
     def _engage(self, mob: int) -> None:
         """Take the monster as the target and attack it: the model alone does not walk to a passive one far off."""

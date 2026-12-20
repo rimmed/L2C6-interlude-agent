@@ -10,6 +10,7 @@ import math
 
 import pandas as pd
 
+from l2_actor.executor import BUFF_POTIONS, HEALING_POTION_IDS
 from l2_client import packets
 
 from .config import CharacterConfig
@@ -35,7 +36,9 @@ RECOVERY_WAIT_S = 12.0
 
 #: items the character never sells
 KEEP = {57, BLUE_GEM, *RECOMMENDATIONS, LESSER_HEALING_POTION, SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER,
-        *SOULSHOTS.values(), *SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE, *(scroll for _, scroll in RECOVERY)}
+        *SOULSHOTS.values(), *SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE, *(scroll for _, scroll in RECOVERY),
+        # the potions the fight drinks by itself: a merchant got Swift Attack and Alacrity potions for nothing
+        *HEALING_POTION_IDS, *BUFF_POTIONS, 726, 728}
 #: from this level on a few Scrolls of Escape are carried
 ESCAPE_LEVEL = 10
 #: from this level on a fight without potions is a gamble
