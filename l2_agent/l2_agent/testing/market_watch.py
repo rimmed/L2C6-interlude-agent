@@ -37,7 +37,7 @@ def journal_rows(agents: list[str] | None, since: float) -> list[dict]:
 
 
 def server_deals(host: str = "192.168.1.200") -> list[dict]:
-    out = subprocess.run(["ssh", host, "grep -h 'STORE deal' ~/server/game/log/playeraction0.log"], capture_output=True,
+    out = subprocess.run(["ssh", host, "grep -h 'STORE deal' ~/server/game/log/playeraction*.log | sort"], capture_output=True,
                          text=True, timeout=60).stdout
     deals = []
     for line in out.splitlines():
