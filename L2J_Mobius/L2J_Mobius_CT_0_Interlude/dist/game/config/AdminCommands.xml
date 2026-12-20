@@ -332,6 +332,7 @@
 	<admin command="ssq_period" description="Seven Signs: end the current period now (tests)." accessLevel="100" />
 	<admin command="ssq_winner" description="Seven Signs: set the stone scores so that dawn, dusk or neither leads (tests)." accessLevel="100" />
 	<admin command="ssq_seal" description="Seven Signs: give a seal to a side (tests)." accessLevel="100" />
+	<admin command="ssq_join" description="Seven Signs: register a character with a side and a seal (tests, repairs)." accessLevel="100" />
 
 	<!-- ADMIN MANOR -->
 	<admin command="manor" description="Opens the Manor status interface." accessLevel="100" />

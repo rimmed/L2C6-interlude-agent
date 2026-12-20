@@ -19,6 +19,7 @@ package handlers.chat.commands.admin;
 import java.util.StringTokenizer;
 
 import org.l2jmobius.commons.time.TimeUtil;
+import org.l2jmobius.gameserver.data.sql.CharInfoTable;
 import org.l2jmobius.gameserver.handler.IAdminCommandHandler;
 import org.l2jmobius.gameserver.model.actor.Player;
 import org.l2jmobius.gameserver.model.sevensigns.SevenSigns;
@@ -30,6 +31,8 @@ import org.l2jmobius.gameserver.model.sevensigns.SevenSigns;
  * <li>//ssq_period [count]: end the current period now (the next one is scheduled from now on)</li>
  * <li>//ssq_winner dawn|dusk|tie [score]: set the stone scores so that a side is ahead (in the validation period: has won)</li>
  * <li>//ssq_seal avarice|gnosis|strife dawn|dusk|none: give a seal to a side (the Mammon NPCs follow)</li>
+ * <li>//ssq_join name dawn|dusk avarice|gnosis|strife: register a character, online or not, with a side and a seal
+ * (not in the validation period, not one already registered)</li>
  * </ul>
  */
 public class AdminSevenSigns implements IAdminCommandHandler
@@ -40,6 +43,7 @@ public class AdminSevenSigns implements IAdminCommandHandler
 		"admin_ssq_period",
 		"admin_ssq_winner",
 		"admin_ssq_seal",
+		"admin_ssq_join",
 	};
 	
 	@Override
@@ -128,6 +132,29 @@ public class AdminSevenSigns implements IAdminCommandHandler
 				}
 				
 				ssq.setSealOwner(seal, cabal);
+				break;
+			}
+			case "admin_ssq_join":
+			{
+				final String name = st.hasMoreTokens() ? st.nextToken() : "";
+				final int cabal = st.hasMoreTokens() ? cabal(st.nextToken()) : -1;
+				final int seal = st.hasMoreTokens() ? seal(st.nextToken()) : -1;
+				final int objectId = CharInfoTable.getInstance().getIdByName(name);
+				if ((objectId <= 0) || (cabal <= SevenSigns.CABAL_NULL) || (seal < 0))
+				{
+					player.sendSysMessage("Usage: //ssq_join name dawn|dusk avarice|gnosis|strife");
+					return false;
+				}
+				
+				if (ssq.isSealValidationPeriod() || (ssq.getPlayerCabal(objectId) != SevenSigns.CABAL_NULL))
+				{
+					player.sendSysMessage(name + ": not now (validation period) or already with " + SevenSigns.getCabalName(ssq.getPlayerCabal(objectId)));
+					return false;
+				}
+				
+				ssq.setPlayerInfo(objectId, cabal, seal);
+				ssq.saveSevenSignsData(objectId);
+				player.sendSysMessage(name + " joined " + SevenSigns.getCabalName(cabal) + ", seal " + SevenSigns.getSealName(seal, false));
 				break;
 			}
 		}
