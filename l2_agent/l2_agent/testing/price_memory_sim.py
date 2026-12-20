@@ -144,7 +144,58 @@ def make_spots(cat: Catalogue, rng: random.Random, n: int = 40) -> list[Spot]:
 # -- the agents --------------------------------------------------------------------------------------------------------
 
 class SimBook(PriceBook):
-    """A price book that forgets when told (once an hour of play), and tells what it forgot and why."""
+    """
+    A price book that forgets when told (once an hour of play), and tells what it forgot and why. ``value_mode`` tries
+    other ways of valuing (proposals, not in the agents' code):
+
+    * ``base``: the book's own (the seen prices over the reference by the confidence, a sum of the weights);
+    * ``recent``: the confidence from the count of the sightings of the last RECENT_H hours, not the weights' sum;
+    * ``consensus``: two or more sightings of the last RECENT_H hours that agree (within AGREE of their median) are
+      the value at CONSENSUS_TRUST over the reference;
+    * ``consensus_fast``: the same over the last 12 hours, trusted fully;
+    * ``last_market``: what was seen and forgotten stays the guess instead of the reference (the last market mean).
+    """
+
+    value_mode = "base"
+    RECENT_H, AGREE, CONSENSUS_TRUST = 24.0, 0.15, 0.9
+
+    def _recent(self, item_id: int, now: float, hours: float | None = None) -> list[float]:
+        hours = self.RECENT_H if hours is None else hours
+        return [r.price * (prices_mod.ASK_DISCOUNT if r.kind == "ask" else 1.0) for r in self.seen.get(int(item_id), [])
+                if r.kind in ("ask", "deal", "chat") and now - r.time <= hours * HOUR]
+
+    def value(self, item_id: int, now: float | None = None) -> float:
+        mode = self.value_mode
+        if mode == "base":
+            return PriceBook.value(self, item_id, now)
+        guess = max(self.reference(item_id) * prices_mod.UNSEEN_MARKET, self.npc_buys(item_id))
+        if mode == "last_market":
+            last = getattr(self, "_last", {}).get(int(item_id))
+            seen = self.market(item_id, now=now)
+            if seen is not None:
+                self.__dict__.setdefault("_last", {})[int(item_id)] = seen
+            elif last is not None:
+                return max(last, self.npc_buys(item_id))
+            return PriceBook.value(self, item_id, now) if seen is not None else guess
+        recent = self._recent(item_id, now)
+        if mode == "recent":
+            seen = self.market(item_id, now=now)
+            if seen is None:
+                return guess
+            trust = 1.0 - math.exp(-len(recent) / 1.5)
+            return max(trust * seen + (1.0 - trust) * guess, self.npc_buys(item_id))
+        if mode == "consensus_fast":  # the consensus of the last 12 h, trusted fully
+            recent = self._recent(item_id, now, 12.0)
+            mode, trust = "consensus", 1.0
+        else:
+            trust = self.CONSENSUS_TRUST
+        if mode == "consensus" and len(recent) >= 2:
+            mid = statistics.median(recent)
+            agree = [x for x in recent if abs(x / mid - 1) <= self.AGREE]
+            if len(agree) >= 2:
+                return max(trust * statistics.mean(agree) + (1 - trust) * guess,
+                           self.npc_buys(item_id))
+        return PriceBook.value(self, item_id, now)
 
     def forget(self, now=None):  # see() calls it on every sighting: here the hour's tick does
         pass
@@ -178,6 +229,7 @@ class Agent:
     online_h: int
     held: dict[int, int] = field(default_factory=dict)
     ever: set[int] = field(default_factory=set)  # items it ever saw a price of
+    seen_n: dict[int, int] = field(default_factory=dict)  # sightings of each item so far
     last_seen: dict[int, float] = field(default_factory=dict)
 
 
@@ -193,6 +245,7 @@ class Config:
     capacity: tuple[int, int] = (50, 150)
     weights: dict | None = None
     label: str = ""
+    value_mode: str = "base"
 
 
 def run(cfg: Config, seed: int, agents_n: int = 300, days: int = 10) -> dict:
@@ -223,6 +276,7 @@ def run(cfg: Config, seed: int, agents_n: int = 300, days: int = 10) -> dict:
                       trader=traits["economy"] >= 0.8)
         book = SimBook(cat, traits["economy"], traits["honesty"], memory=memory, seed=f"a{n}",
                        importance_mode=cfg.mode)
+        book.value_mode = cfg.value_mode
         a = Agent(f"a{n}", traits, level, _spot_for(spots, level, rng), book, ctx, rng.randrange(24),
                   rng.randint(2, 6))
         book.relevance = (lambda a: lambda i, deal: rel.score(i, a.ctx, deal))(a)
@@ -230,14 +284,15 @@ def run(cfg: Config, seed: int, agents_n: int = 300, days: int = 10) -> dict:
         agents.append(a)
 
     m = {"err": [], "err_moved": [], "kept": [], "stay_h": [], "evict_rel": 0, "evict_all": 0, "faded": 0, "full": [],
-         "evict_rel_per_day": 0, "react": [], "react_missed": 0, "spread": []}
-    pending: list[tuple[Agent, int, int]] = []  # (agent, item, hour of the jump)
+         "evict_rel_per_day": 0, "react": [], "react_missed": 0, "react_seen": [], "react_seen_missed": 0, "spread": []}
+    pending: list[tuple[Agent, int, int, int]] = []  # (agent, item, hour of the jump, sightings before it)
     t0 = 1_000_000.0
     for h in range(days * 24):
         now = t0 + h * HOUR
         day = h // 24
         for item_id, _f in true.hour(h):
-            pending += [(a, item_id, h) for a in agents if truth.score(item_id, a.ctx) >= RELEVANT]
+            pending += [(a, item_id, h, a.seen_n.get(item_id, 0)) for a in agents
+                        if truth.score(item_id, a.ctx) >= RELEVANT]
         market = [i for i, it in cat.items.items() if it.born <= day]
         for a in agents:
             if (h - a.online_from) % 24 >= a.online_h:
@@ -257,13 +312,17 @@ def run(cfg: Config, seed: int, agents_n: int = 300, days: int = 10) -> dict:
                 if r == 0 and i in a.last_seen:
                     m["stay_h"].append((now - a.last_seen[i]) / HOUR)
         still = []
-        for a, i, jh in pending:  # the reaction to a jump: hourly, up to 72 h
+        for a, i, jh, n0 in pending:  # the reaction to a jump: hourly, up to 72 h
+            saw = a.seen_n.get(i, 0) - n0 >= 2  # it saw the new price twice: it could know
             if abs(a.book.value(i, now) / true[i] - 1) <= CAUGHT_UP:
                 m["react"].append(h - jh)
+                if saw:
+                    m["react_seen"].append(h - jh)
             elif h - jh >= 72:
                 m["react_missed"] += 1
+                m["react_seen_missed"] += saw
             else:
-                still.append((a, i, jh))
+                still.append((a, i, jh, n0))
         pending = still
         if h % 24 == 23 and day >= 2:
             _daily(agents, cat, true, truth, rng, now, m)
@@ -275,6 +334,7 @@ def run(cfg: Config, seed: int, agents_n: int = 300, days: int = 10) -> dict:
                     if a.level > a.spot.level + 5:
                         a.spot = _spot_for(spots, a.level, rng)
     m["react_missed"] += len(pending)
+    m["react_seen_missed"] += sum(a.seen_n.get(i, 0) - n0 >= 2 for a, i, _, n0 in pending)
     days_n = days * agents_n
     return {
         "a_err": statistics.median(m["err"]) if m["err"] else float("nan"),
@@ -285,6 +345,7 @@ def run(cfg: Config, seed: int, agents_n: int = 300, days: int = 10) -> dict:
         "c_evict_rel_share": m["evict_rel"] / max(m["evict_all"] + m["faded"], 1),
         "d_react_h": statistics.median(m["react"]) if m["react"] else float("nan"),
         "d_react_72h": len(m["react"]) / max(len(m["react"]) + m["react_missed"], 1),
+        "d_seen_72h": len(m["react_seen"]) / max(len(m["react_seen"]) + m["react_seen_missed"], 1),
         "e_spread": statistics.median(m["spread"]) if m["spread"] else float("nan"),
         "f_full": statistics.mean(m["full"]) if m["full"] else float("nan"),
         "f_evict_rel_day": m["evict_rel"] / days_n,
@@ -326,6 +387,7 @@ def _hunt_hour(a: Agent, rng: random.Random) -> None:
 def _see(a: Agent, i: int, price: int, kind: str, now: float) -> None:
     a.book.see(i, max(int(price), 1), kind, now=now)
     a.ever.add(i)
+    a.seen_n[i] = a.seen_n.get(i, 0) + 1
     a.last_seen[i] = now
 
 
@@ -376,6 +438,12 @@ def _daily(agents, cat, true, rel, rng, now, m) -> None:
 
 # -- the sweep and the report -------------------------------------------------------------------------------------------
 
+def value_configs() -> list[Config]:
+    """The ways of valuing (``--values``), with the new rule of forgetting."""
+    return [Config("relevance", value_mode=v, label=f"value: {v}") for v in ("base", "recent", "consensus",
+                                                                              "consensus_fast", "last_market")]
+
+
 def sweep_configs() -> list[Config]:
     out = []
     for mode in ("freshness", "relevance"):
@@ -405,6 +473,7 @@ COLUMNS = [("a_err", "a похибка", "{:.1%}"), ("a_err_p90", "a p90", "{:.0
            ("a_err_moved", "a похибка, ціна зсунулась", "{:.1%}"), ("b_kept", "b збережено", "{:.0%}"),
            ("c_stay_h", "c нерелев., год", "{:.0f}"), ("c_evict_rel_share", "c релев. серед забутих", "{:.1%}"),
            ("d_react_h", "d реакція, год", "{:.0f}"), ("d_react_72h", "d за 72 год", "{:.0%}"),
+           ("d_seen_72h", "d за 72 год, бачив ≥2", "{:.0%}"),
            ("e_spread", "e розкид", "{:.1%}"), ("f_full", "f повні", "{:.0%}"),
            ("f_evict_rel_day", "f релев. витіснено/день", "{:.2f}")]
 
@@ -428,9 +497,12 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--quick", action="store_true", help="only the two base runs")
+    ap.add_argument("--values", action="store_true", help="compare the ways of valuing (value_mode)")
     ap.add_argument("--report", type=Path)
     args = ap.parse_args()
     configs = sweep_configs()
+    if args.values:
+        configs = value_configs()
     if args.quick:
         configs = [c for c in configs if c.label == "база"]
     jobs = [(c, s, args.agents, args.days) for c in configs for s in range(1, args.seeds + 1)]
