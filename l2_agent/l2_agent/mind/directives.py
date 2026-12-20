@@ -45,6 +45,14 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "resupply": {},
     "log_out": {},
     "say": {"channel": (str, True), "text": (str, True), "to": (str, False)},
+    # the market (l2_agent.market): items of shop_open are [{item_id, count, price}]; without them a sell store puts
+    # up what the loot decisions gave to the own store
+    "shop_open": {"kind": (str, True), "items": (list, False), "title": (str, False), "minutes": ((int, float), False)},
+    "shop_close": {},
+    "shop_browse": {"kind": (str, False)},
+    "shop_buy": {"seller": (str, True), "item_id": (int, True), "count": (int, False), "max_price": (int, False)},
+    "shop_sell_to": {"buyer": (str, True), "item_id": (int, True), "count": (int, False), "min_price": (int, False)},
+    "deposit": {"item_ids": (list, False)},
     "cancel": {"id": (str, True)},
 }
 MODE_ARGS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
@@ -117,6 +125,23 @@ def _check_args(kind: str, args: dict, spec: dict) -> dict:
     return args
 
 
+SHOP_KINDS = ("sell", "buy")
+
+
+def _check_shop(args: dict) -> None:
+    if args["kind"] not in SHOP_KINDS:
+        raise CommandError(f"shop_open: kind is one of {SHOP_KINDS}")
+    items = args.get("items")
+    if args["kind"] == "buy" and not items:
+        raise CommandError("shop_open: a buy store needs items")
+    for item in items or []:
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), int) and item[k] > 0
+                                                 for k in ("item_id", "count", "price")):
+            raise CommandError("shop_open: items are [{item_id, count, price}] with numbers over 0")
+    if not 0 < args.get("minutes", 20) <= 240:
+        raise CommandError("shop_open: 0-240 minutes")
+
+
 def parse_command(command: dict) -> Directive:
     """A command line of ``commands.jsonl`` as a directive; :class:`CommandError` when it is wrong."""
     if not isinstance(command, dict):
@@ -150,6 +175,12 @@ def parse_command(command: dict) -> Directive:
             raise CommandError(f"gesture: one of {sorted(GESTURES)}")
         if kind == "take_break" and not 0 < args["min"] <= 120:
             raise CommandError("take_break: 0-120 minutes")
+        if kind == "shop_open":
+            _check_shop(args)
+        if kind == "shop_browse" and args.get("kind", "sell") not in SHOP_KINDS:
+            raise CommandError(f"shop_browse: kind is one of {SHOP_KINDS}")
+        if kind == "deposit" and not all(isinstance(i, int) for i in args.get("item_ids", [])):
+            raise CommandError("deposit: item_ids are numbers")
     else:
         raise CommandError(f"unknown kind {kind!r}")
     directive = Directive(str(command.get("id") or f"d{int(time.time())}-{next(_ids)}"), kind, args, why)

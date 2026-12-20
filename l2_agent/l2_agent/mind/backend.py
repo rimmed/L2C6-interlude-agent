@@ -46,7 +46,7 @@ MAX_COMMANDS = 5
 #: at most this many events go into one prompt (the newest)
 MAX_EVENTS = 40
 
-_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean"}
+_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean", list: "array"}
 
 
 def _arg_schema(spec: dict) -> dict:

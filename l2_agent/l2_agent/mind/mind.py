@@ -534,11 +534,50 @@ class Mind:
             return bool(back), f"shop {'ok' if done else 'partly'}, shots {shots}, back {'ok' if back else 'failed'}"
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
-            done = c.equipment.supply(1.0, gear=False)
+            done = c.equipment.supply(1.0, gear=False, **c.supply_market())
             return done, f"adena {before} -> {s.adena}, shots {self._stock_shots()}"
         if k == "log_out":
             self.logout = True
             return True, ""
+        if k.startswith("shop_") or k == "deposit":
+            return self._market(k, a)
+        return False, f"unknown action {k}"
+
+    def _market(self, k: str, a: dict) -> tuple[bool, str]:
+        """The market's actions: the own store, someone's store, the warehouse."""
+        m, s = self.character.market, self.session
+        if m is None:
+            return False, "the market is off for this character"
+        if k == "shop_open":
+            before = s.adena
+            stop = lambda: bool(self.book.actions)  # noqa: E731 - a new command ends the sitting
+            if a["kind"] == "buy":
+                wanted = [(i["item_id"], i["count"], i["price"]) for i in a["items"]]
+                ok = m.market_buy(wanted, float(a.get("minutes", 20)), stop, a.get("title"))
+            else:
+                items = [(i["item_id"], i["count"], i["price"]) for i in a["items"]] if a.get("items") else None
+                if items is None:
+                    m.plan(write=True)
+                ok = m.market_sell(float(a.get("minutes", 20)), stop, items, a.get("title"))
+            deals = m.shop.sales(m.shop.opened_at) if ok else []
+            return ok, (f"{len(deals)} deals, adena {before} -> {s.adena}" if ok else m.shop.refusal or "no store")
+        if k == "shop_close":
+            return m.shop.close(), ""
+        if k == "shop_browse":
+            looked = m.browse(a.get("kind"))
+            return True, f"{looked} stores looked into"
+        if k == "shop_buy":
+            got = m.buy_from(a["seller"], a["item_id"], int(a.get("count", 1)), a.get("max_price"))
+            return got > 0, f"bought {got}"
+        if k == "shop_sell_to":
+            count = int(a.get("count", s.item_count(a["item_id"])))
+            sold = m.sell_to(a["buyer"], a["item_id"], count, a.get("min_price"))
+            return sold > 0, f"sold {sold}"
+        if k == "deposit":
+            if "item_ids" not in a:
+                m.plan(write=True)
+            stored = m.deposit(set(a["item_ids"]) if "item_ids" in a else None)
+            return bool(stored), f"stored {stored}"
         return False, f"unknown action {k}"
 
     def _stock_shots(self) -> int:
@@ -637,6 +676,9 @@ class Mind:
                 "partner": (s.player_info.get(s.trade.partner_id) or {}).get("name"), "own": s.trade.own,
                 "other": s.trade.other, "own_ok": s.trade.own_ok, "other_ok": s.trade.other_ok},
             "players": sorted(players, key=lambda p: p["distance"])[:8], "monsters": monsters,
+            "store": self._store(), "shops": [{"name": shop.get("name"), "kind": shop["kind"], "title": shop.get("title"),
+                                              "distance": shop["distance"]}
+                                             for shop in (c.market.browser.shops_near()[:8] if c.market else [])],
             "step": list(c._step), "play": self.play.note if self.play else "",
             "options": [[list(o.step), round(o.score, 2)] for o in self.options[:5]],
             "directives": [d.brief() for d in self.book.active()],
@@ -646,6 +688,14 @@ class Mind:
             "persona": {**persona.traits, **persona.motives},
             "mood": {"tilt": round(mood.tilt, 2), "boredom": round(mood.boredom, 2), "fatigue": round(mood.fatigue, 2)},
         }
+
+    def _store(self) -> dict | None:
+        """The character's own store while it is open."""
+        m = self.character.market
+        if m is None or m.shop.kind is None:
+            return None
+        return {"kind": m.shop.kind, "title": self.session.own_store_title, "items": m.shop.listed,
+                "deals": m.shop.sales(m.shop.opened_at)}
 
     def _describe(self, object_id: int | None) -> str | None:
         if not object_id:

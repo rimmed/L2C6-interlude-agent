@@ -634,6 +634,9 @@ ROW_FIELDS = (
     "pet_command",
     # party (format 2, newer logs): leader, size and the other members' state
     "party",
+    # private store (format 2, newer logs): the open store's goods, a STORE line's event (open / close / deal ...)
+    "store",
+    "store_event",
     # format 2: the summon dealt the damage / the killing blow; every drop of a kill
     "by_pet",
     "drops",
@@ -959,7 +962,7 @@ V2_ACTIONS = {
     "SHOT": "shot_used", "BUY": "buy", "SELL": "sell", "LEARN": "learned_skill", "TELEPORT": "teleported",
     "DIED": "died", "REVIVED": "resurrected", "SKILLS": "skills_updated", "NOTE": "other",
     "SUMMON": "summoned", "UNSUMMON": "unsummoned", "PETDIED": "pet_died", "PETCMD": "pet_command",
-    "PETSKILL": "pet_used_skill", "PETHIT": "pet_took_damage",
+    "PETSKILL": "pet_used_skill", "PETHIT": "pet_took_damage", "STORE": "store",
 }
 V2_SLOTS = dict(zip(v2.SLOT_KEYS, SLOTS))
 V2_STATS = {"patk": "p_atk", "matk": "m_atk", "pdef": "p_def", "mdef": "m_def", "acc": "accur", "crit": "crit_rate",
@@ -1062,6 +1065,8 @@ def parse_v2_line(line: str, resolver: EntityResolver, source_file: str, line_no
         row["pet"] = v2.parse_pet(blocks["pet"])
     if "party" in blocks:
         row["party"] = v2.parse_party(blocks["party"])
+    if "store" in blocks:
+        row["store"] = v2.parse_store(blocks["store"])
     if "cd" in blocks:
         row["cooldown_raw"] = blocks["cd"]
         row["cooldowns"] = [{"skill_id": sid, "remaining": ms} for sid, ms in v2.parse_cd(blocks["cd"])] or None
@@ -1134,6 +1139,10 @@ def parse_v2_line(line: str, resolver: EntityResolver, source_file: str, line_no
             row["vendor_npc_id"] = int(trade.group("npc_id"))
             vendor = resolver.resolve_npc(npc_id=row["vendor_npc_id"])
             row["vendor_npc_name"] = vendor["name"] if vendor else trade.group("npc")
+    elif event == "STORE":
+        row["store_event"] = v2.parse_store_event(payload)
+        if row["store_event"] and row["store_event"]["item_id"] is not None:
+            resolver.observe_item(row["store_event"]["item_name"], row["store_event"]["item_id"])
     elif event == "LEARN":
         learn = V2_LEARN.match(payload)
         if learn:
@@ -1346,6 +1355,16 @@ def _build_schema() -> pa.Schema:
                 ("hp_pct", pa.int64()), ("mp_pct", pa.int64()), ("distance", pa.int64()), ("target_id", pa.int64()),
                 ("sit", pa.bool_()), ("dead", pa.bool_()),
             ]))),
+        ])),
+        ("store", pa.struct([
+            ("type", pa.string()), ("size", pa.int64()),
+            ("items", pa.list_(pa.struct([("name", pa.string()), ("id", pa.int64()), ("count", pa.int64()),
+                                          ("price", pa.int64())]))),
+        ])),
+        ("store_event", pa.struct([
+            ("event", pa.string()), ("type", pa.string()), ("offline", pa.bool_()), ("title", pa.string()),
+            ("reason", pa.string()), ("side", pa.string()), ("item_name", pa.string()), ("item_id", pa.int64()),
+            ("count", pa.int64()), ("price", pa.int64()), ("with", pa.string()),
         ])),
         ("by_pet", pa.bool_()),
         ("drops", pa.list_(pa.struct([("name", pa.string()), ("id", pa.int64()), ("count", pa.int64()),

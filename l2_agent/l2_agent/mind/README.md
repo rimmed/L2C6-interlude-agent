@@ -2,7 +2,8 @@
 
 An outside decider (a local LLM, or a Claude Code session) steers one agent over files; the agent never waits for it.
 The utility AI and the combat model keep playing; the mind sets a mode (`hold`, `party_play`, `lead`, `free`),
-biases (`prefer`/`avoid` a step) and actions (invite, trade, go to, shop, ...), and speaks in the chat.
+biases (`prefer`/`avoid` a step) and actions (invite, trade, go to, shop, private stores: `shop_open`, `shop_close`,
+`shop_browse`, `shop_buy`, `shop_sell_to`, `deposit` (see `../market/README.md`), ...), and speaks in the chat.
 
 All commands are run from `l2_agent/` (the agent's `checkpoints/agent` is relative).
 

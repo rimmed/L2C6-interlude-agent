@@ -5,7 +5,7 @@ The game server (``PlayerActionLogger``) writes one compact line per action::
 
     2026.10.14 10:01:59.411 dwarf DMG 85 -> Ol Mahum Guard#268451514(20058 L22) hp 526/611 skill - | me L18 hp 711/711 mp 231/231 cp 368/368 @-49823,147087,-2792 h57909 wt28.5 atk combat | sel d14.2 los h25615 | env items 0; 20058#268451514 L22 d14 hp86 by:Bob; 20437#268451777 L21 d2226 hp100 | cd 3:4500
 
-``<date> <time> <character> <EVENT> <payload> [| me ...] [| sel ...] [| pet ...] [| party ...] [| env ...] [| cd ...]``
+``<date> <time> <character> <EVENT> <payload> [| me ...] [| sel ...] [| pet ...] [| party ...] [| store ...] [| env ...] [| cd ...]``
 
 ==========  ==================================================================  =====================
 event       payload                                                             old ``action_type``
@@ -44,6 +44,11 @@ PETCMD      ``<command> -> <ref of the owner's target>``; command ``follow``    
             ``attack stop unsummon move`` or ``skill<actionId>``
 PETSKILL    ``<skill>[id] -> <ref>``: the summon casts                          pet_used_skill
 PETHIT      ``<damage> <- <ref> skill <skill>[id]|-``: the summon was hit        pet_took_damage
+STORE       ``open <type> [offline] msg <title>``, ``close <type> <reason>``,     store
+            ``offline <type>``, ``deal sold|bought <item>[id] x<n> @<price> with
+            <name> store <type>``: a private store (newer logs only); type
+            ``sell package buy craft``, reason ``quit empty offline``; a deal is
+            written for both sides, ``sold`` / ``bought`` from the line's character
 NOTE        ``<free text>``: an old line the converter could not map             (kept as is)
 ==========  ==================================================================  =====================
 
@@ -57,7 +62,8 @@ Tail blocks: ``me`` - the character (level, HP / MP / CP, position, heading, loa
 (``<summon ref> mp cur/max @x,y,z d<distance> tgt <objectId>|-`` and the flags
 ``atk cast dead follow``); ``party`` - the character's party while it is in one, newer logs only
 (``leader <Name> n<size>; <Name>#<oid> c<classId> L<lvl> hp<pct> mp<pct> d<distance> tgt <objectId>|-[ sit][ dead]; ...``,
-one entry for every other member); ``env`` - ground items within 1000 and the 10 nearest
+one entry for every other member); ``store`` - the character's open private store, newer logs only
+(``<type> n<items>; <item>[itemId] x<count> @<price>; ...``); ``env`` - ground items within 1000 and the 10 nearest
 monsters within 3000 (``a<deg>`` the direction to it, 0 = north / 90 = east, newer logs only;
 ``me`` - its target is the character; ``by:`` lists the other players on a monster's aggro list); ``cd`` -
 skill reuse still running in milliseconds.
@@ -77,7 +83,7 @@ LINE = re.compile(r"^(?P<date>\d{4}\.\d{2}\.\d{2}) (?P<time>\d{2}:\d{2}:\d{2}\.\
 EVENTS = frozenset({
     "TARGET", "MOVE", "ATTACK", "SKILL", "DMG", "HIT", "KILL", "PICKUP", "ACTION", "ITEM", "EFFECT", "EFFECTS",
     "AUTOSHOT", "SHOT", "BUY", "SELL", "LEARN", "TELEPORT", "DIED", "REVIVED", "SKILLS", "STATS", "EQUIP", "NOTE",
-    "SUMMON", "UNSUMMON", "PETDIED", "PETCMD", "PETSKILL", "PETHIT",
+    "SUMMON", "UNSUMMON", "PETDIED", "PETCMD", "PETSKILL", "PETHIT", "STORE",
 })
 
 REF = re.compile(r"^(?P<name>.+?)#(?P<oid>\d+|\?)\((?P<inside>[^)]*)\)(?: hp (?P<hp>-?\d+)/(?P<max_hp>\d+))?$")
@@ -171,12 +177,12 @@ def named_id(text: str) -> tuple[str | None, int | None]:
 
 
 def split_tail(rest: str) -> tuple[str, dict[str, str]]:
-    """Split ``payload | me .. | sel .. | pet .. | party .. | env .. | cd ..`` into the payload and the named blocks."""
+    """Split ``payload | me .. | sel .. | pet .. | party .. | store .. | env .. | cd ..`` into the payload and the blocks."""
     parts = rest.split(" | ")
     payload, blocks = parts[0], {}
     for part in parts[1:]:
         key, _, value = part.partition(" ")
-        if key in ("me", "sel", "pet", "party", "env", "cd"):
+        if key in ("me", "sel", "pet", "party", "store", "env", "cd"):
             blocks[key] = value
         else:  # a ' | ' inside the payload (e.g. an item name): glue it back
             if blocks:
@@ -268,6 +274,52 @@ def parse_party(text: str) -> dict | None:
         })
     leader = tokens[1]
     return {"leader": None if leader == "-" else leader, "size": int(tokens[2][1:]), "members": members}
+
+
+STORE_GOODS = re.compile(r"^(?P<item>.+)\[(?P<item_id>\d+)\] x(?P<count>\d+) @(?P<price>\d+)$")
+STORE_DEAL = re.compile(r"^deal (?P<side>sold|bought) (?P<goods>.+\] x\d+ @\d+) with (?P<with>\S+) store (?P<store>\w+)$")
+
+
+def parse_store(text: str) -> dict | None:
+    """``sell n2; Thread[1868] x10 @90; Coal[1870] x3 @250`` - the store's type, size and goods."""
+    head, *entries = text.strip().split("; ")
+    tokens = head.split()
+    if len(tokens) < 2 or not tokens[1].startswith("n"):
+        return None
+    items = []
+    for entry in entries:
+        m = STORE_GOODS.match(entry.strip())
+        if m:
+            items.append({"name": m.group("item"), "id": int(m.group("item_id")), "count": int(m.group("count")),
+                          "price": int(m.group("price"))})
+    return {"type": tokens[0], "size": int(tokens[1][1:]), "items": items}
+
+
+def parse_store_event(payload: str) -> dict | None:
+    """The payload of a ``STORE`` line: ``open`` / ``close`` / ``offline`` / ``deal``, with its fields."""
+    event, _, rest = payload.partition(" ")
+    out = {"event": event, "type": None, "offline": False, "title": None, "reason": None, "side": None,
+           "item_name": None, "item_id": None, "count": None, "price": None, "with": None}
+    if event == "open":
+        head, _, title = rest.partition(" msg ")
+        words = head.split()
+        out.update(type=words[0] if words else None, offline="offline" in words[1:], title=title)
+    elif event == "close":
+        words = rest.split()
+        out.update(type=words[0] if words else None, reason=words[1] if len(words) > 1 else None)
+    elif event == "offline":
+        out.update(type=rest.strip() or None, offline=True)
+    elif event == "deal":
+        m = STORE_DEAL.match(payload)
+        goods = STORE_GOODS.match(m.group("goods")) if m else None
+        if not goods:
+            return None
+        out.update(type=m.group("store"), side=m.group("side"), item_name=goods.group("item"),
+                   item_id=int(goods.group("item_id")), count=int(goods.group("count")),
+                   price=int(goods.group("price")), **{"with": m.group("with")})
+    else:
+        return None
+    return out
 
 
 def format_sel(distance: float, los: bool, heading: int | None) -> str:

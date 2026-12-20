@@ -292,22 +292,27 @@ class Equipment:
         rows = tree[tree["class_id"] == self.session.char.class_id]["items"]
         return {int(i["item_id"]) for items in rows if items is not None for i in items}
 
-    def supply(self, care: float, gear: bool = True) -> bool:
-        """Sell the loot, stow the materials, buy potions, shots, scrolls and (``gear``) a better piece of gear."""
+    def supply(self, care: float, gear: bool = True, hold: set[int] | None = None, stash: set[int] | None = None) -> bool:
+        """
+        Sell the loot, stow the materials, buy potions, shots, scrolls and (``gear``) a better piece of gear.
+        ``hold``: items not sold to the merchant (going to a store); ``stash``: what goes to the warehouse instead of
+        the materials and recipes (the market's decisions).
+        """
         s, cfg, k = self.session, self.cfg, self.session.knowledge
         self.wear_best()  # rewards and drops first, so the better pieces are not sold
         grocer = self.traveller.merchant(LESSER_HEALING_POTION)
         if grocer is None:
             log.warning("No grocer in %s", self.traveller.here.name)
             return False
-        stash = {i["item_id"] for i in s.char.items if i["item_id"] in k.items.index
-                 and k.items.at[i["item_id"], "etcitem_type"] in ("MATERIAL", "RECIPE")} if gear else set()
+        if stash is None:
+            stash = {i["item_id"] for i in s.char.items if i["item_id"] in k.items.index
+                     and k.items.at[i["item_id"], "etcitem_type"] in ("MATERIAL", "RECIPE")} if gear else set()
         if stash:  # crafting materials and recipes are kept, as a player would, not sold (but when short of adena)
             for _ in range(2):  # the nearest may be a freightman: then the next one
                 warehouse = self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse)
                 if warehouse is None or self.trader.deposit(warehouse, stash) or warehouse not in self.trader.no_warehouse:
                     break
-        self.trader.sell(grocer, KEEP | stash | self._skill_items())
+        self.trader.sell(grocer, KEEP | stash | (hold or set()) | self._skill_items())
         wanted = {}
         if s.item_count(LESSER_HEALING_POTION) < cfg.potions_min:
             wanted[LESSER_HEALING_POTION] = cfg.potions_buy

@@ -21,10 +21,11 @@ from l2_client import packets
 from .combat import Fighter
 from .config import CharacterConfig, State
 from .dialog import Talker
-from .equipment import LESSER_HEALING_POTION, MUST_SHOP, Equipment
+from .equipment import KEEP, LESSER_HEALING_POTION, MUST_SHOP, Equipment
 from .errands import Errands
 from .geomap import GeoMap
 from .hunting import Hunter
+from .market.desk import MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
@@ -95,6 +96,7 @@ class Character:
         self._status_at = 0.0
         self.session: Session | None = None
         self.mind = None
+        self.market: MarketDesk | None = None
 
     @property
     def account(self) -> str:
@@ -124,6 +126,11 @@ class Character:
         self.quests = QuestRunner(s, self.traveller, self.talker, self.hunter)
         self.errands = Errands(s, self.traveller, self.talker, self.trader, self.hunter, self.cfg, self.state)
         self.career = self._choose_career()
+        if self.cfg.market:
+            self.market = MarketDesk(s, self.agent, self.persona.traits, self.persona.motives, self.trader,
+                                     self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
+                                     rng=self.rng)
+            self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
         s.listeners.append(self._refresh_status)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
@@ -337,6 +344,7 @@ class Character:
             # prepared first: the softmax would send one in three off as it stands
             out = [Option(o.step, 0.6 * o.score) if o.step == ("career",) else o for o in out]
         out += self._quest_options()
+        out += self._market_options()
         region = self.traveller.region
         if self.traveller.here == region.area and region.travel_to and level >= TRAVEL_LEVEL and not career:
             fee = self.traveller.fee(region.gatekeeper, region.travel_to) or 0
@@ -364,6 +372,36 @@ class Character:
             worth = 1.0 - (1.0 if saving else 0.5) * stale
             out.append(Option(("quest", quest_id), want * worth * self._near(giver, 0.6)))
         return sorted(out, key=lambda o: -o.score)[:QUESTS_WEIGHED]
+
+    def _market_options(self) -> list[Option]:
+        """In a town: what to do with the loot (own store, a buy store, the warehouse, the merchant) and the stores."""
+        m, s, p = self.market, self.session, self.persona
+        if m is None or self.in_fight or not self.traveller.town.contains(*s.position[:2]):
+            return []
+        out = []
+        if any(time.time() - m.browser.looked.get(shop["object_id"], 0) > 600 for shop in m.browser.shops_near()):
+            out.append(Option(("browse_shops",), 0.2 + 0.25 * p.economy + 0.15 * p.openness))
+        decisions = m.plan()
+        if not decisions:
+            return out
+        minute = m.view().minute_value
+
+        def squash(gain: float) -> float:
+            return max(gain, 0.0) / (max(gain, 0.0) + minute * 10.0)
+
+        if m.chosen("market_sell") and m.market_spot() is not None:
+            out.append(Option(("market_sell",), clamp(0.3 + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5))))
+        if m.chosen("sell_to_buyshop"):
+            out.append(Option(("sell_to_buyshop",), clamp(0.35 + 0.5 * squash(m.gain("sell_to_buyshop")))))
+        if m.chosen("keep"):
+            out.append(Option(("warehouse_deposit",), clamp(0.3 + 0.08 * len(m.chosen("keep")) + 0.1 * p.conscientiousness)))
+        if m.chosen("npc_sell"):
+            adena = sum(d.adena.get("npc_sell", 0.0) for d in m.chosen("npc_sell"))
+            out.append(Option(("npc_sell",), clamp(0.2 + 0.4 * min(adena / (minute * 5.0), 1.0))))
+        return out
+
+    def _market_stop(self) -> bool:
+        return self.in_fight or (self.mind is not None and self.mind.interrupt())
 
     def _near(self, npc_id: int, floor: float) -> float:
         """1 for an NPC right here, falling to ``floor`` for one far away."""
@@ -448,7 +486,33 @@ class Character:
         return self.errands.buffs()
 
     def _do_shop(self, _level: int) -> bool:
-        return self.equipment.supply(self.persona.conscientiousness, gear=not self._saving())
+        return self.equipment.supply(self.persona.conscientiousness, gear=not self._saving(), **self.supply_market())
+
+    def supply_market(self) -> dict:
+        """The market's say in a shop visit: what the merchant must not get and what goes to the warehouse."""
+        if self.market is None:
+            return {}
+        self.market.plan(write=True)
+        return {"hold": self.market.held(), "stash": {d.batch.item_id for d in self.market.chosen("keep")}}
+
+    def _do_market_sell(self) -> bool:
+        self.market.plan(write=True)
+        return self.market.market_sell(stop=self._market_stop)
+
+    def _do_sell_to_buyshop(self) -> bool:
+        self.market.plan(write=True)
+        return self.market.sell_to_buyshops() > 0
+
+    def _do_browse_shops(self) -> bool:
+        return self.market.browse() > 0
+
+    def _do_warehouse_deposit(self) -> bool:
+        self.market.plan(write=True)
+        return bool(self.market.deposit())
+
+    def _do_npc_sell(self) -> bool:
+        self.market.plan(write=True)
+        return self.market.npc_sell(KEEP | self.equipment._skill_items()) > 0
 
     def _do_gear(self, _level: int) -> bool:
         return self.equipment.buy_upgrades()

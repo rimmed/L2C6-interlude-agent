@@ -39,6 +39,9 @@ MOVE_TO_PAWN = 0x60
 VALIDATE_LOCATION = 0x61
 #: the server drops a transaction within FloodProtectorTransactionInterval (1 s) of the last one
 TRANSACTION_INTERVAL_S = 1.2
+#: the private store packets the session reads
+STORE_PACKETS = (G.PRIVATE_STORE_MSG_SELL, G.PRIVATE_STORE_MSG_BUY, G.PRIVATE_STORE_LIST_SELL, G.PRIVATE_STORE_LIST_BUY,
+                 G.PRIVATE_STORE_MANAGE_LIST_SELL, G.PRIVATE_STORE_MANAGE_LIST_BUY)
 #: the party window's packets: from PartySmallWindowAll to PartySmallWindowUpdate
 PARTY_PACKETS = (0x4E, 0x52)
 #: ExPackets the session reads
@@ -54,6 +57,14 @@ CHAT_KEPT = 200
 HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_DONE), int(G.ASK_JOIN_ALLIANCE),
                                  int(G.EX_PACKET)} | {STOP_MOVE, MOVE_TO_PAWN, VALIDATE_LOCATION,
                                                                        0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT}
+
+
+#: SystemMessages of a private store deal, from the side that gets them: "$s1 purchased ..." = I sold to $s1,
+#: "You have purchased ... from $s1" = I bought from $s1 (stackable items carry the count as $s3)
+SOLD_TO = (378, 380)
+BOUGHT_FROM = (559, 561)
+#: a private store deal kept this long
+STORE_DEALS_KEPT = 200
 
 
 #: ConfirmDlg "$s1 is making an attempt at resurrection. Do you want to continue with this resurrection?"
@@ -197,6 +208,16 @@ class Session:
         self.trade_request: tuple[int, float] | None = None
         self.trade: Trade | None = None
         self.trade_result: tuple[int, float] | None = None
+        #: the private stores in sight: object id -> {store (packets.STORE_*), title, name, x, y, seen}
+        self.shops: dict[int, dict] = {}
+        #: the last store list opened (PrivateStoreListSell / Buy, with ``kind`` sell or buy) and the last window of
+        #: the character's own store (PrivateStoreManageList, ``kind`` too), each with its "received" time
+        self.store_list: dict | None = None
+        self.store_manage: dict | None = None
+        #: the title of the character's own store, as the server showed it
+        self.own_store_title = ""
+        #: private store deals of the character: {time, side (sold|bought), with, item_id, count}
+        self.store_deals: deque[dict] = deque(maxlen=STORE_DEALS_KEPT)
         #: where the quest arrow on the map points
         self.radar_mark: tuple[int, int, int] | None = None
         #: slots of the inventory and the warehouses (ExStorageMaxCount)
@@ -315,7 +336,8 @@ class Session:
                 try:
                     info = packets.parse_char_info_head(body)
                     self.player_info[oid] = {k: info[k] for k in ("name", "race", "female", "base_class")}
-                except (struct.error, KeyError):
+                    self._note_store(oid, info["name"], x, y, packets.parse_char_info_store(body), now)
+                except (struct.error, KeyError, IndexError):
                     pass
         elif pid == G.CREATURE_SAY:
             said = packets.parse_chat(body)
@@ -337,6 +359,7 @@ class Session:
                 self.npcs.pop(gone["object_id"], None)
                 self.players.pop(gone["object_id"], None)
                 self.players_sitting.discard(gone["object_id"])
+                self.shops.pop(gone["object_id"], None)
         elif pid == G.DIE:
             die = packets.parse_die(body)
             if die and die["object_id"] in self.npcs:
@@ -405,6 +428,8 @@ class Session:
                 self.storage = packets.parse_storage_max(body)
             elif sub == EX_COMPASS_ZONE:
                 self.compass_zone = struct.unpack_from("<i", body, 3)[0]
+        elif pid in STORE_PACKETS:
+            self._handle_store(pid, body, now)
         elif PARTY_PACKETS[0] <= pid <= PARTY_PACKETS[1] or pid in (G.ASK_JOIN_PARTY, G.JOIN_PARTY,
                                                                     G.PARTY_MEMBER_POSITION, G.PARTY_SPELLED):
             self._handle_party(pid, body, now)
@@ -416,6 +441,43 @@ class Session:
             if msg:
                 self.system_messages.append((now, msg.get("msg_id", 0)))
                 del self.system_messages[:-50]
+                self._note_deal(msg, now)
+
+    def _note_store(self, oid: int, name: str, x: int, y: int, info: dict, now: float) -> None:
+        """A player in sight with or without a private store (CharInfo)."""
+        store = info.get("store", 0)
+        if store in (packets.STORE_SELL, packets.STORE_BUY, packets.STORE_PACKAGE_SELL, packets.STORE_MANUFACTURE):
+            shop = self.shops.setdefault(oid, {"title": ""})
+            shop.update({"store": store, "name": name, "x": x, "y": y, "seen": now})
+        else:
+            self.shops.pop(oid, None)
+
+    def _handle_store(self, pid: int, body: bytes, now: float) -> None:
+        if pid in (G.PRIVATE_STORE_MSG_SELL, G.PRIVATE_STORE_MSG_BUY):
+            msg = packets.parse_private_store_msg(body)
+            if msg["object_id"] == self.char.object_id:
+                self.own_store_title = msg["text"]
+            elif msg["object_id"] in self.shops:
+                self.shops[msg["object_id"]]["title"] = msg["text"]
+            else:  # the title may come before the CharInfo
+                self.shops[msg["object_id"]] = {"title": msg["text"], "store": 0, "seen": now}
+        elif pid == G.PRIVATE_STORE_LIST_SELL:
+            self.store_list = {**packets.parse_private_store_list_sell(body), "kind": "sell", "received": now}
+        elif pid == G.PRIVATE_STORE_LIST_BUY:
+            self.store_list = {**packets.parse_private_store_list_buy(body), "kind": "buy", "received": now}
+        elif pid == G.PRIVATE_STORE_MANAGE_LIST_SELL:
+            self.store_manage = {**packets.parse_private_store_manage_list_sell(body), "kind": "sell", "received": now}
+        elif pid == G.PRIVATE_STORE_MANAGE_LIST_BUY:
+            self.store_manage = {**packets.parse_private_store_manage_list_buy(body), "kind": "buy", "received": now}
+
+    def _note_deal(self, msg: dict, now: float) -> None:
+        """A private store deal of the character, from its SystemMessage."""
+        msg_id, params = msg.get("msg_id"), msg.get("params") or []
+        if msg_id not in SOLD_TO + BOUGHT_FROM or len(params) < 2:
+            return
+        count = params[2] if len(params) > 2 and isinstance(params[2], int) else 1
+        self.store_deals.append({"time": now, "side": "sold" if msg_id in SOLD_TO else "bought", "with": params[0],
+                                 "item_id": params[1], "count": count})
 
     def _handle_party(self, pid: int, body: bytes, now: float) -> None:
         if pid == G.ASK_JOIN_PARTY:
