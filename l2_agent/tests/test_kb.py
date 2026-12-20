@@ -202,5 +202,19 @@ class ToolLoopTest(unittest.TestCase):
         self.assertNotIn("tools", self.fake.calls[-1])
 
 
+    def test_an_answer_beside_the_tools_is_asked_again_with_the_format(self):
+        fmt = {"type": "object"}
+        self.fake.answer = lambda p: ('{"commands": [{"kind": "sit", "args": {}, "why": "мп"}]}', 0.0) \
+            if "format" in p else ('{"commands": [{"command": "sit"}]}', 0.0)
+        s = LLMScheduler(LLMConfig(url=self.fake.url, in_flight=1))
+        self.addCleanup(s.close)
+        t = s.submit("plan", [{"role": "user", "content": "plan"}], fmt=fmt, tools=[{"type": "function"}],
+                     runner=self.runner)
+        self.assertTrue(t.wait(5))
+        self.assertIn('"kind": "sit"', t.reply.text)
+        self.assertEqual(len(self.fake.calls), 2)
+        self.assertEqual(self.fake.calls[1]["format"], fmt)
+        self.assertNotIn("tools", self.fake.calls[1])
+
 if __name__ == "__main__":
     unittest.main()

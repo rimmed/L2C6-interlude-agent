@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import heapq
 import itertools
-import json
 import logging
 import threading
 import time
@@ -186,7 +185,7 @@ class LLMScheduler:
         """
         The model with its tools: it calls some (at most :data:`~.tools.MAX_ROUNDS` rounds), their answers go back as
         ``tool`` messages, then it answers. A format is not sent with the tools (a schema leaves no room for a tool
-        call): an answer that is no JSON of it is asked once more with the format and without the tools.
+        call): an answer given beside the tools is asked once more with the format and without the tools.
         """
         from .tools import MAX_ROUNDS  # noqa: PLC0415
 
@@ -205,17 +204,10 @@ class LLMScheduler:
                 ticket.trace.append({"name": fn.get("name"), "args": fn.get("arguments"), "answer": answer[:2000],
                                      "ms": round(1000 * (time.perf_counter() - started), 1)})
                 messages.append({"role": "tool", "content": answer, "tool_name": fn.get("name")})
-        if reply.ok and ticket.fmt is not None and not _is_json(reply.text):
+        if reply.ok and ticket.fmt is not None and tools is not None:  # answered beside the tools, so without the
+            # format: JSON of other keys ("command", "type", no "why") came in 25-44 % of the plans of 2026-12-20
             messages.append({"role": "assistant", "content": reply.text or ""})
             messages.append({"role": "user", "content": "Now give the answer as the JSON asked for."})
             reply = self._ask(ticket, messages, ticket.fmt, None)
         ticket.messages = messages
         return reply
-
-
-def _is_json(text: str) -> bool:
-    try:
-        json.loads(text)
-        return True
-    except (TypeError, ValueError):
-        return False
