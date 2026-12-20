@@ -36,10 +36,21 @@ PASS_RANGE = 250.0
 FAR_OFF = 6000.0
 #: without a way on the geodata only a target this near is still walked at straight
 BLIND_WALK = 2500.0
+#: a spot this much higher or lower ...
+LEVEL_DZ = 350.0
+#: ... and less than this many times as far away (along the ground) lies on another floor, or under a cliff: no walk
+#: leads there but over stairs the geodata would know of, or a gatekeeper (the Ivory Tower, Rune's temple and guild)
+LEVEL_SLOPE = 2.0
 #: walks shorter than this take no notice of aggressive monsters
 DANGER_MIN = 1200.0
 #: plans of one walk without progress before it fails
 REPLANS = 3
+
+
+def other_level(a: Point, b: Point) -> bool:
+    """Whether ``b`` is on another floor than ``a``: far above or below it, and close by along the ground."""
+    dz = abs(a.z - b.z)
+    return dz > LEVEL_DZ and a.distance(b.x, b.y) < LEVEL_SLOPE * dz
 
 
 @dataclass
@@ -113,8 +124,8 @@ class Navigator:
             if before <= arrive:
                 return True
             route = self._route(target) if before > ROUTE_MIN else None
-            if not route and self.geomap is not None and before > BLIND_WALK:
-                return False  # no way there
+            if not route and self.geomap is not None and (before > BLIND_WALK or other_level(Point(*s.position), target)):
+                return False  # no way there: not even straight on, to another floor
             if not route:
                 return self._walk(target, arrive, deadline - time.time(), interrupt, self.cfg.detours)
             # a stall first means another plan; detours off the route are the last try
