@@ -26,7 +26,8 @@ class RouterTest(unittest.TestCase):
 
     def test_requests_in_both_alphabets(self):
         cases = {
-            "follow": ["йди за мною", "idy za mnoju", "Bramwell, ходи за мною", "go za mnoj", "за мною"],
+            "follow": ["йди за мною", "idy za mnoju", "Bramwell, ходи за мною", "go za mnoj", "за мною",
+                       "не стійте, бежіть у катакомби", "бігом у кати"],
             "come": ["ходи сюди", "hody sjudy", "біжи до мене"],
             "sit": ["сідай", "sidaj", "сідайте відпочинемо"],
             "wait": ["стій", "stij", "чекай тут", "stop", "почекай"],
@@ -41,6 +42,11 @@ class RouterTest(unittest.TestCase):
             for line in lines:
                 kind, got = classify(line)
                 self.assertEqual((kind, got and got.name), (COMMAND, intent), line)
+
+    def test_not_an_order(self):
+        for line in ["а вам нащо у місто, я б добаг", "біжу, телепорта немає у локації поряд з катами"]:
+            kind, got = classify(line)
+            self.assertIsNone(got, line)
 
     def test_kinds(self):
         cases = {"greeting": ["привіт", "privit", "ку", "добрий вечір"], "farewell": ["bb", "бувай"],

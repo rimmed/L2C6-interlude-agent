@@ -63,7 +63,11 @@ INTENTS: list[tuple[str, tuple[str, ...]]] = [
     ("give_shots", (r"\b(dai|kin|podili|skin)\w*\b.*\b(shot\w*|soulshot\w*|s|sotiv|soti)\b", r"^s (pls|plz|please)\b")),
     ("buff", (r"\b(bafni|bafai|bafi|buf|baf|bafani)\b",)),
     ("heal", (r"\b(hil|hilni|hilai|heal|likui|polikui)\b",)),
-    ("to_town", (r"\b(v|u|do) (misto|gorod|town)\b", r"\bsoe\b", r"\b(to town|portani|teleport\w*) ")),
+    # "до катакомб", "на спот": to the hunting place with the party, which is following the one who asks
+    ("follow", (r"\b(bizit\w*|bizim\w*|bihom|bezit\w*|bizi|i?dit\w*|idem\w*|hodim\w*|go|davai\w*)\b.*\b(u|v|do|na) "
+                r"(kat\w*|spot\w*|kimnat\w*|lokac\w*)",)),
+    # an order, not "телепорта немає" or "нащо вам у місто?"
+    ("to_town", (r"\b(v|u|do) (misto|gorod|town)\b", r"\bsoe\b", r"\b(to town|portani\w*|portui\w*)\b")),
     ("pull", (r"\b(pul|pull|tagni|tahni|tani|beri)\b",)),
     ("assist", (r"\b(bi|bei|atakui\w*|asist|bemo)\b",)),
     ("sit", (r"\b(sidai|sidaite|sadi|sit|rest|vidpocin\w*|sidaem)\b",)),
@@ -71,6 +75,8 @@ INTENTS: list[tuple[str, tuple[str, ...]]] = [
     ("wait", (r"^(stop|sti|stoi|stite|cekai|cekaite|pocekai\w*|zacekai\w*|zdi|wait|tormozi)\b", r"\b(cekai\w*|pocekai\w*|wait)\b",
               r"\bstop\b")),
 ]
+#: a line about a request that asks why, or denies it, rather than asking it
+NOT_AN_ORDER = r"\b(nasho|navisho|nawiso|comu|zacem|zachem|ne treba|ne nado|ne idit\w*|why)\b"
 #: the other kinds: kind -> patterns
 KINDS: list[tuple[str, tuple[str, ...]]] = [
     (INSULT, (r"\b(durak|durni|idiot|nub|nob|loh|lox|debil|tupi[ia]?|suk[ai]|nahui|bidlo|kretin|dibil)\b", r"\bpishov\s+(ti\s+)?(na\s*)?(hui|xui|nahui|nah)\b")),
@@ -132,6 +138,8 @@ def intent_of(text: str) -> Intent | None:
     s = skeleton(text)
     for name, patterns in INTENTS:
         if any(re.search(p, s) for p in patterns):
+            if name == "to_town" and re.search(NOT_AN_ORDER, s):
+                return None  # "а вам нащо у місто?": asks why, does not send
             return Intent(name)
     return None
 
