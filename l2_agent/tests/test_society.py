@@ -94,6 +94,20 @@ class DrinkTest(unittest.TestCase):
         self.assertEqual(m.plan(Intent("unknown"), "Seliora", status, True).answer, "unknown")
 
 
+class DeeperTest(unittest.TestCase):
+    """"Ходімо глибше?": finish this room first, else go after the one who leads."""
+
+    def test_route_and_plan(self):
+        for line in ["Ходімо глибше?", "йдемо далі", "пішли в наступну кімнату", "go deeper", "го далі?"]:
+            kind, got = classify(line)
+            self.assertEqual((kind, got and got.name), (COMMAND, "deeper"), line)
+        m = IntentMapper()
+        busy = {"class_id": 4, "play": "fight", "monsters": [{"distance": 600}]}
+        clear = {"class_id": 4, "play": "looks for a monster", "monsters": [{"distance": 2500}]}
+        self.assertEqual(m.plan(Intent("deeper"), "Seliora", busy, True).answer, "deeper_finish")
+        self.assertEqual(m.plan(Intent("deeper"), "Seliora", clear, True).answer, "deeper_go")
+
+
 class IntentTest(unittest.TestCase):
     """Requests become port commands; strangers and too few shots are refused."""
 

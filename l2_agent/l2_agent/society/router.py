@@ -63,6 +63,9 @@ INTENTS: list[tuple[str, tuple[str, ...]]] = [
     ("give_shots", (r"\b(dai|kin|podili|skin)\w*\b.*\b(shot\w*|soulshot\w*|s|sotiv|soti)\b", r"^s (pls|plz|please)\b")),
     ("buff", (r"\b(bafni|bafai|bafi|buf|baf|bafani)\b",)),
     ("heal", (r"\b(hil|hilni|hilai|heal|likui|polikui)\b",)),
+    # "ходімо глибше?", "го далі", "пішли в наступну кімнату", "go deeper": on to the next room (a question too)
+    ("deeper", (r"\b(hodim\w*|idem\w*|pishli|ho|go|davai\w*|i?dit\w*|bizim\w*)\b.*\b(hlib\w*|dali|dalse|nastupn\w*"
+                r"|deper|next)\b",)),
     # "до катакомб", "на спот": to the hunting place with the party, which is following the one who asks
     ("follow", (r"\b(bizit\w*|bizim\w*|bihom|bezit\w*|bizi|i?dit\w*|idem\w*|hodim\w*|go|davai\w*)\b.*\b(u|v|do|na) "
                 r"(kat\w*|spot\w*|kimnat\w*|lokac\w*)",)),

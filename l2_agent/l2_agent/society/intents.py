@@ -24,6 +24,8 @@ SHOTS_GIFT, SHOTS_KEEP = 500, 1000
 #: speed ones; Greater / normal / Lesser Healing; Mana Potion, Mana Drug)
 DRINKS = {"haste": (1375, 735, 1374, 734), "heal": (1539, 1061, 1060), "mana": (728, 726)}
 DRINK_WORDS = {"haste": "хасту", "heal": "хілку", "mana": "ману"}
+#: monsters within this distance: the room is not cleared yet (the party play's room_radius)
+ROOM_S = 1800
 #: below this attitude a request is refused
 REFUSE_BELOW = -0.4
 
@@ -103,6 +105,12 @@ class IntentMapper:
             if item is None:
                 return Plan(answer="no_potion", args={"what": DRINK_WORDS[what]})
             return Plan([cmd("use_item", item_id=item)], "drink", {"what": DRINK_WORDS[what]})
+        if n == "deeper":
+            # the party moves with the one who leads the way (the healer: the tank goes after it); a room not cleared
+            # yet is finished first
+            busy = (status.get("play") or "") in ("fight", "spoil") or any(
+                (m.get("distance") or 1e9) <= ROOM_S for m in status.get("monsters") or [])
+            return Plan(answer="deeper_finish" if busy else "deeper_go")
         if n == "to_town":
             return Plan([cmd("town")], "to_town")
         if n == "invite":
