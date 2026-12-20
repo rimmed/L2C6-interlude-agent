@@ -41,9 +41,6 @@ class LLMConfig:
     timeout_s: dict = field(default_factory=lambda: {"chat": 6.0, "event": 15.0, "plan": 20.0})
     #: the most tokens of an answer, by role
     num_predict: dict = field(default_factory=lambda: {"chat": 60, "event": 320, "plan": 320})
-    #: an experiment (2026-12-20): chat lines and the text of ``say`` through a schema whose pattern lets only the
-    #: Ukrainian letters through (:data:`.schema.SAY_PATTERN`); Ollama keeps to it, Russian words in Cyrillic stay
-    say_pattern: bool = False
 
     def timeout(self, role: str) -> float:
         return float(self.timeout_s.get(role, 10.0))

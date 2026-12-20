@@ -67,28 +67,6 @@ def args_schema(kind: str) -> dict:
     raise ValueError(f"unknown kind {kind!r}")
 
 
-#: the letters of a chat line under :attr:`.config.LLMConfig.say_pattern`: Ukrainian, digits, punctuation (no Latin,
-#: no ы/э/ъ/ё; game slang in Latin goes too, the price of the experiment)
-SAY_PATTERN = f"^[а-щьюяіїєґА-ЩЬЮЯІЇЄҐʼ'0-9 ,.!?:;()+%-]{{1,{SAY_MAX}}}$"
-
-
-def chat_line_schema() -> dict:
-    """A chat line as ``{"text": ...}`` within :data:`SAY_PATTERN` (``-`` is silence)."""
-    return {"type": "object", "required": ["text"], "additionalProperties": False,
-            "properties": {"text": {"type": "string", "pattern": SAY_PATTERN}}}
-
-
-def with_say_pattern(commands: dict) -> dict:
-    """``commands`` (of :func:`commands_schema`) whose ``say`` text keeps within :data:`SAY_PATTERN`."""
-    import copy  # noqa: PLC0415
-
-    commands = copy.deepcopy(commands)
-    for branch in commands["properties"]["commands"]["items"]["oneOf"]:
-        if branch["properties"]["kind"].get("const") == "say":
-            branch["properties"]["args"]["properties"]["text"]["pattern"] = SAY_PATTERN
-    return commands
-
-
 def command_schema(kind: str) -> dict:
     return {"type": "object",
             "properties": {"kind": {"const": kind}, "args": args_schema(kind), "why": {"type": "string", "minLength": 1}},

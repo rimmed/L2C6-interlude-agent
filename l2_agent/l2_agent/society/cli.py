@@ -42,7 +42,6 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--plan", action="store_true")
     r.add_argument("--tools", action="store_true")
     r.add_argument("--plan-every", type=float, default=900.0)
-    r.add_argument("--say-pattern", action="store_true", help="experiment: chat text kept to Ukrainian by a schema")
     r.add_argument("--own-talk", action="store_true", help="its agents talk with each other (a test of the model)")
     sub.add_parser("pending").add_argument("agent")
     a = sub.add_parser("answer")
@@ -61,7 +60,6 @@ def main(argv: list[str] | None = None) -> int:
         scheduler = llm_log = planner = tools = None
         if args.llm or args.plan:
             scheduler, llm_log = _llm(args.llm_url, args.llm_model)
-            scheduler.config.say_pattern = args.say_pattern
         if args.tools and scheduler is not None:
             from ..llm.tools import Tools  # noqa: PLC0415
 

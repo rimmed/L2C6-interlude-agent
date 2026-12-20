@@ -89,8 +89,6 @@ class LLMPlanner:
         self.dataset_root = dataset_root
         self.minds: dict[str, _Mind] = {}
         self.schema = schema.commands_schema(min_items=0)
-        if scheduler.config.say_pattern:
-            self.schema = schema.with_say_pattern(self.schema)
         #: the reference's tools (:class:`~l2_agent.llm.tools.Tools`), on the plan tick only (events must be quick)
         self.tools = tools
 
