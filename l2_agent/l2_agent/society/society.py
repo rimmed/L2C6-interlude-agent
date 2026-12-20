@@ -113,7 +113,8 @@ class Society:
 
     def __init__(self, accounts: list[str], manual: bool = False, lfp: bool = False, rng: random.Random | None = None,
                  root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None,
-                 llm=None, llm_log=None, planner=None, tools=None):
+                 llm=None, llm_log=None, planner=None, tools=None, own_talk: bool = False):
+        self.own_talk = own_talk  # its agents talk with each other as with players (a test of the model)
         self.rng = rng or random.Random()
         self.manual = manual
         self.llm = llm  # an LLMScheduler: the model speaks instead of a person
@@ -256,13 +257,14 @@ class Society:
         attitude = link.state.relations.attitude(inviter)
         if attitude >= FRIEND_FROM:
             return
-        ok = link.finder.should_accept(attitude, friend=False)
+        ours = self.own_talk and inviter in {other.name for other in self.links}
+        ok = ours or link.finder.should_accept(attitude, friend=False)
         self._send(link, {"kind": "accept_invite" if ok else "decline_invite", "args": {},
                           "why": f"invitation of {inviter} (attitude {attitude:+.2f})"})
         self._record({"agent": link.name, "speaker": inviter, "kind": "invitation", "answer": "yes" if ok else "no"})
 
     def _chat(self, link: Link, e: dict, now: float) -> None:
-        if e.get("own") or e.get("name") in {other.name for other in self.links}:
+        if e.get("own") or (not self.own_talk and e.get("name") in {other.name for other in self.links}):
             return  # its own agents do not talk with each other (their lines are for the players)
         channel = str(e.get("channel") or "")
         key = (str(e.get("name")), channel, str(e.get("text")), link.account if channel == "whisper" else "")

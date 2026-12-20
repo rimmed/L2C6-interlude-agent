@@ -42,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--plan", action="store_true")
     r.add_argument("--tools", action="store_true")
     r.add_argument("--plan-every", type=float, default=900.0)
+    r.add_argument("--own-talk", action="store_true", help="its agents talk with each other (a test of the model)")
     sub.add_parser("pending").add_argument("agent")
     a = sub.add_parser("answer")
     a.add_argument("agent")
@@ -69,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
 
             planner = LLMPlanner(scheduler, llm_log, every_s=args.plan_every, tools=tools)
         Society(args.accounts, manual=args.manual, lfp=args.lfp, llm=scheduler if args.llm else None, llm_log=llm_log,
-                planner=planner, tools=tools).run()
+                planner=planner, tools=tools, own_talk=args.own_talk).run()
         return 0
     if args.cmd == "pending":
         path = SOCIAL_DIR / f"{args.agent}.pending.jsonl"

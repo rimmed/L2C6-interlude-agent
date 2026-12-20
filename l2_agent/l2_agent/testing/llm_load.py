@@ -218,6 +218,25 @@ def prepare(run: Path) -> None:
         print(f"{m.account} {m.name} {m.role} class {m.class_id} party {m.party} at {m.x},{m.y},{m.z}", flush=True)
 
 
+def move(run: Path, where: str, parties: int, first: int = 0) -> None:
+    """Sets the parties (offline) at new hunting places, with their level back to the test's (writes to the server)."""
+    from . import server  # noqa: PLC0415
+
+    plan = [Member(**m) for m in json.loads((run / "plan.json").read_text())]
+    n = max(m.party for m in plan) + 1
+    spots = (open_spots if where == "open" else catacomb_spots)(n)
+    for m in plan:
+        if not first <= m.party < first + parties:
+            continue
+        x, y, z = spots[m.party % len(spots)]
+        k = int(m.account[-2:]) % 5
+        m.x, m.y, m.z = round(x + 60 * (k - 2)), round(y + 40 * (k % 2)), round(z)
+        server.sql(f"UPDATE characters SET level={LEVEL}, exp={EXP} WHERE char_name='{m.name}' AND online=0")
+        assert server.set_position(m.name, m.x, m.y, m.z, access_level=0), m.name
+        print(f"{m.account} {m.name} party {m.party} at {m.x},{m.y},{m.z}", flush=True)
+    (run / "plan.json").write_text(json.dumps([asdict(m) for m in plan], indent=1))
+
+
 def _all_skills(s, command) -> None:
     """The GM gives itself every skill of its class and level (the command wants a target: itself)."""
     from l2_client import packets  # noqa: PLC0415
@@ -273,7 +292,7 @@ def start(run: Path, tools: bool, plan_every: float, parties: int, first_party: 
             _tmux("new-window", "-d", "-t", TMUX, "-n", m.account, cmd)
         time.sleep(3.0)  # the logins one after another
     accounts = " ".join(m.account for m in members)
-    flags = f"--llm --plan --plan-every {plan_every:.0f}" + (" --tools" if tools else "")
+    flags = f"--llm --plan --own-talk --plan-every {plan_every:.0f}" + (" --tools" if tools else "")
     _tmux("new-window", "-d", "-t", TMUX, "-n", f"society{first_party}",
           f"cd {run} && {py} -m l2_agent.society run {accounts} {flags} 2>&1 "
           f"| tee -a checkpoints/agent/logs/society{first_party}.log")
@@ -282,7 +301,7 @@ def start(run: Path, tools: bool, plan_every: float, parties: int, first_party: 
               f"cd {run} && {py} -m l2_agent.testing.llm_load monitor --run-dir {run}")
 
 
-def party(run: Path, parties: int, first_party: int = 0) -> None:
+def party(run: Path, parties: int, first_party: int = 0, only: set[str] | None = None) -> None:
     """Each party's tank invites the others, they accept, the tank leads with its healer, the others follow."""
     from ..mind.port import append_line, mind_dir  # noqa: PLC0415
 
@@ -296,22 +315,24 @@ def party(run: Path, parties: int, first_party: int = 0) -> None:
         append_line(mind_dir(m.account) / "commands.jsonl",
                     {"id": f"t{int(time.time() * 1000)}-{m.account}", "kind": kind, "args": args, "why": why})
 
-    for group in by_party.values():
-        tank = next(m for m in group if m.role == "tank")
-        for m in group:
-            if m is not tank:
-                send(tank, "invite", {"player": m.name}, "load test: party")
-    time.sleep(6.0)
-    for group in by_party.values():
-        tank = next(m for m in group if m.role == "tank")
-        healer = next(m for m in group if m.role == "healer")
-        for m in group:
-            if m is tank:
-                send(m, "lead", {"healer": healer.name}, "load test: hunt here")
-            else:
-                send(m, "accept_invite", {}, "load test: party")
-                send(m, "party_play", {"leader": tank.name, "role": m.role if m.role != "dps" else "dps"},
-                     "load test: play in the party")
+    tanks = {p: next(m for m in group if m.role == "tank") for p, group in by_party.items()}
+    others = {p: [m for m in group if m.role != "tank" and (only is None or m.account in only)]
+              for p, group in by_party.items()}
+    for k in range(max(len(o) for o in others.values())):  # one invitation open at a time per leader
+        for p, tank in tanks.items():
+            if k < len(others[p]):
+                send(tank, "invite", {"player": others[p][k].name}, "load test: party")
+        time.sleep(5.0)
+        for p in tanks:
+            if k < len(others[p]):
+                send(others[p][k], "accept_invite", {}, "load test: party")
+        time.sleep(3.0)
+    for p, group in by_party.items():
+        tank, healer = tanks[p], next(m for m in group if m.role == "healer")
+        if only is None:
+            send(tank, "lead", {"healer": healer.name}, "load test: hunt here")
+        for m in others[p]:
+            send(m, "party_play", {"leader": tank.name, "role": m.role}, "load test: play in the party")
 
 
 def stop() -> None:
@@ -370,7 +391,7 @@ def _agents_rss(run: Path) -> tuple[int, int]:
 def _server() -> tuple[str, str]:
     try:
         out = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "192.168.1.200",
-                              "cat /proc/loadavg; ps -C java -o %cpu= | sort -rn | head -1"],
+                              "cat /proc/loadavg; top -b -n 2 -d 2 | awk '/^top/{n++} n==2 && $12==\"java\"{s+=$9} END{print s}'"],
                              capture_output=True, text=True, timeout=15).stdout.split("\n")
         return out[0].split()[0], (out[1].strip() if len(out) > 1 else "")
     except (OSError, subprocess.SubprocessError, IndexError):
@@ -429,7 +450,7 @@ def _q(xs: list[float], p: float) -> float:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m l2_agent.testing.llm_load", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("plan", "rundir", "prepare", "skills", "start", "party", "stop", "monitor", "report"))
+    p.add_argument("cmd", choices=("plan", "rundir", "prepare", "skills", "start", "party", "stop", "monitor", "report", "move"))
     p.add_argument("--run-dir", type=Path, default=RUN_DIR)
     p.add_argument("--parties", type=int, default=3)
     p.add_argument("--where", choices=("catacombs", "open"), default="catacombs")
@@ -437,6 +458,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tools", action="store_true")
     p.add_argument("--plan-every", type=float, default=900.0)
     p.add_argument("--since", type=float, default=0.0)
+    p.add_argument("--only", default="", help="party: only these accounts join (comma separated)")
     args = p.parse_args(argv)
     run = args.run_dir
     if args.cmd == "plan":
@@ -454,11 +476,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "start":
         start(run, args.tools, args.plan_every, args.parties, args.first_party)
     elif args.cmd == "party":
-        party(run, args.parties, args.first_party)
+        party(run, args.parties, args.first_party, set(args.only.split(",")) if args.only else None)
     elif args.cmd == "stop":
         stop()
     elif args.cmd == "monitor":
         monitor(run)
+    elif args.cmd == "move":
+        move(args.run_dir, args.where, args.parties, args.first_party)
     elif args.cmd == "report":
         print(report(run, args.since))
     return 0
