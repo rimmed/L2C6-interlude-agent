@@ -98,7 +98,7 @@ class ChatRouter:
 
     def names(self, text: str) -> set[str]:
         """The party members, friends and the character itself named in the line (by the name or its first letters)."""
-        words = set(skeleton(text).split())
+        words = set(re.findall(r"[a-z0-9]+", skeleton(text)))
         out = set()
         for name in {self.me, *self.party, *self.friends}:
             low = skeleton(name)

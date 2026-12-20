@@ -56,6 +56,7 @@ class RouterTest(unittest.TestCase):
         self.assertEqual(r.route({"name": "Seliora", "channel": "whisper", "text": "hi"}).to, ME)
         self.assertEqual(r.route({"name": "Mirena", "channel": "party", "text": "сідай"}).to, PARTY)
         self.assertEqual(r.route({"name": "Mirena", "channel": "party", "text": "bram сідай"}).to, ME)
+        self.assertEqual(r.route({"name": "Mirena", "channel": "party", "text": "скільки шотів, bram?"}).to, ME)
         self.assertEqual(r.route({"name": "X", "channel": "party", "text": "Mirena сідай"}).to, NOBODY)
         self.assertEqual(r.route({"name": "X", "channel": "all", "text": "привіт"}).to, ALL)
         self.assertEqual(r.route({"name": "", "channel": "announce", "text": "привіт"}).to, NOBODY)
