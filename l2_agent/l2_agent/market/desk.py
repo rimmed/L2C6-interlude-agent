@@ -21,6 +21,7 @@ from ..knowledge import Point
 from .browse import ShopBrowser
 from .disposition import Decision, LootDisposition, MarketView
 from .journal import MARKET_DIR, MarketLog
+from .offline import OfflineShop
 from .prices import PriceBook
 from .shop import PrivateShop
 from .stock import StockPolicy
@@ -64,6 +65,7 @@ class MarketDesk:
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng)
         self.shop = PrivateShop(session, self.log)
         self.browser = ShopBrowser(session, self._walk_to, self.prices, self.log)
+        self.offline = OfflineShop(self, root / "offline" / f"{agent}.json")
         self.minutes_left: Callable[[], float] = lambda: 120.0
         self.decisions: list[Decision] = []
         self.decided_at = 0.0
@@ -112,15 +114,20 @@ class MarketDesk:
                           ADENA_PER_LEVEL_MIN * max(int(getattr(s.char, "level", 1) or 1), 1),
                           frozenset(shop.get("name", "") for shop in buyers))
 
-    def plan(self, write: bool = False) -> list[Decision]:
-        """A decision for every batch in the bag; ``write``: into the market data set."""
+    def plan(self, write: bool = False, offline: bool = False) -> list[Decision]:
+        """
+        A decision for every batch in the bag; ``write``: into the market data set; ``offline``: the own store would be
+        an offline one, left at the end of the session.
+        """
         s = self.session
-        self.decisions = self.disposition.plan(self.stock.batches(s.char.items), self.view())
+        view = self.view()
+        view.offline = offline
+        self.decisions = self.disposition.plan(self.stock.batches(s.char.items), view)
         self.decided_at = time.time()
         if write:
-            view = self.view()
             for d in self.decisions:
-                self.log.write("decision", **d.line(), on_market=view.on_market, level=s.char.level, carried=s.adena)
+                self.log.write("decision", **d.line(), on_market=view.on_market, offline=offline, level=s.char.level,
+                               carried=s.adena)
         return self.decisions
 
     def chosen(self, path: str) -> list[Decision]:
@@ -146,16 +153,15 @@ class MarketDesk:
                 return title
         return template.format(names="mats")[:STORE_MSG_MAX]
 
-    def market_sell(self, minutes: float | None = None, stop: Callable[[], bool] | None = None,
-                    items: list[tuple[int, int, int]] | None = None, title: str | None = None) -> bool:
-        """
-        Go to the market, open a sell store with ``items`` (item id, count, price) or the batches decided for it,
-        sit ``minutes`` (the persona's) or until ``stop()``.
-        """
+    def sell_items(self) -> list[tuple[int, int, int]]:
+        """(item id, count, price) of the batches decided for the own store, the dearest first."""
+        decisions = sorted(self.chosen("market_sell"), key=lambda d: -d.adena.get("market_sell", 0))
+        return [(d.batch.item_id, d.batch.count, d.price) for d in decisions]
+
+    def open_sell(self, items: list[tuple[int, int, int]] | None = None, title: str | None = None) -> bool:
+        """Go to the market and open a sell store with ``items`` (item id, count, price) or the decided batches."""
         s = self.session
-        if items is None:
-            decisions = sorted(self.chosen("market_sell"), key=lambda d: -d.adena.get("market_sell", 0))
-            items = [(d.batch.item_id, d.batch.count, d.price) for d in decisions]
+        items = self.sell_items() if items is None else items
         if not items or not self._go_to_place():
             return False
         order, names = [], []
@@ -166,7 +172,22 @@ class MarketDesk:
             order.append((stack["object_id"], min(count, int(stack.get("count", 1))), int(price)))
             names.append(s.knowledge.item_name(item_id))
         order = order[:self.shop.slots(True)]
-        if not order or not self.shop.open_sell(order, title or self.title(names[:len(order)], True)):
+        return bool(order) and self.shop.open_sell(order, title or self.title(names[:len(order)], True))
+
+    def open_buy(self, wanted: list[tuple[int, int, int]], title: str | None = None) -> bool:
+        """Go to the market and open a buy store for (item id, count, price)."""
+        if not wanted or not self._go_to_place():
+            return False
+        names = [self.session.knowledge.item_name(i) for i, _, _ in wanted]
+        return self.shop.open_buy(wanted, title or self.title(names, False))
+
+    def market_sell(self, minutes: float | None = None, stop: Callable[[], bool] | None = None,
+                    items: list[tuple[int, int, int]] | None = None, title: str | None = None) -> bool:
+        """
+        Go to the market, open a sell store with ``items`` (item id, count, price) or the batches decided for it,
+        sit ``minutes`` (the persona's) or until ``stop()``.
+        """
+        if not self.open_sell(items, title):
             return False
         sit = minutes if minutes is not None else 10.0 + 20.0 * self.disposition.patience
         self.shop.sit(sit, stop)
@@ -176,10 +197,7 @@ class MarketDesk:
     def market_buy(self, wanted: list[tuple[int, int, int]], minutes: float = 20.0,
                    stop: Callable[[], bool] | None = None, title: str | None = None) -> bool:
         """Open a buy store for (item id, count, price) on the market and sit in it."""
-        if not wanted or not self._go_to_place():
-            return False
-        names = [self.session.knowledge.item_name(i) for i, _, _ in wanted]
-        if not self.shop.open_buy(wanted, title or self.title(names, False)):
+        if not self.open_buy(wanted, title):
             return False
         self.shop.sit(minutes, stop)
         return True

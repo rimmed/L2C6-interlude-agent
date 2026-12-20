@@ -56,6 +56,9 @@ CAREER_FEAR = 0.12
 SAVING_BELOW = 2.5
 #: the step under way gets this much on top, so the player does not waver
 INERTIA = 0.06
+#: minutes left in the session from which on the character thinks of an offline store, and the chance of one at the
+#: end of a session for a player not keen on trading at all (a keen one always)
+OFFLINE_WHEN_MIN, OFFLINE_FLOOR = 15.0, 0.4
 #: options this far below the best are not considered
 SPREAD = 0.25
 #: a ground is left for another one from this boredom on
@@ -86,6 +89,8 @@ class Character:
         self.status_path = self.cfg.state_dir / "status" / f"{login.account}.json"
         self.state = State.load(self.state_path)
         self.done = False
+        #: the character left the game with an offline store: the session is over, the store stays
+        self.left_offline = False
         #: step -> (failures, when the last was)
         self.failures: dict[str, tuple[float, float]] = {}
         #: (when, at which level) it died on the test quest without getting on
@@ -135,6 +140,9 @@ class Character:
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
         self.errands.settle(3.0)
+        self.left_offline = False
+        if self.market is not None:
+            self.market.offline.back()  # an offline store left last time: what it sold
         self.equipment.wear_best()
         self.equipment.auto_shots()
         if self.cfg.mind:
@@ -142,10 +150,37 @@ class Character:
 
             self.mind = Mind(self)
 
-    def log_out(self) -> None:
+    def wants_offline(self) -> bool:
+        """
+        At the end of the session: leave an offline store instead of just leaving? In a town with a market in reach,
+        out of a fight, with goods worth it, and as keen on trading as the persona is.
+        """
+        m, s = self.market, self.session
+        if self.cfg.mind:
+            return False  # the mind says so with its offline_shop command
+        if m is None or s is None or self.left_offline or self.in_fight or s.world.dead:
+            return False
+        if not self.traveller.town.contains(*s.position[:2]):
+            return False
+        return self.rng.random() < OFFLINE_FLOOR + (1.0 - OFFLINE_FLOOR) * self.persona.economy and m.offline.wanted()
+
+    def leave_offline(self, kind: str = "sell", items: list[tuple[int, int, int]] | None = None,
+                      title: str | None = None) -> bool:
+        """Put up a store and leave the game with it: the session is over."""
+        if self.market is None or self.session is None or not self.market.offline.leave(kind, items, title):
+            return False
+        self.left_offline = True
+        self._status(("offline_shop",), "ok")
+        return True
+
+    def log_out(self, offline: bool = False) -> None:
+        """Leave the game; ``offline``: with an offline store when the character wants one."""
+        if offline and not self.left_offline and self.wants_offline():
+            self.leave_offline()
+        if self.left_offline:
+            self.session = None  # the server closed the connection; the character stays in the world as a store
         if self.market is not None and self.session is not None and self.market.shop.kind is not None:
-            # a store left open would stay as an offline store (OfflineTradeEnable): that is OfflineShop's call
-            self.market.shop.close()
+            self.market.shop.close()  # left open it would stay as an offline store: that is leave_offline's call
         if self.mind is not None:
             self.mind.close()
             self.mind = None
@@ -201,6 +236,9 @@ class Character:
 
     def play_round(self) -> bool:
         """Choose one thing to do and do it; ``False`` when the character has reached its goal."""
+        if self.left_offline:
+            self.done = True
+            return False
         s = self.session
         if s.world.dead:
             self.fighter.revive()
@@ -392,6 +430,11 @@ class Character:
         def squash(gain: float) -> float:
             return max(gain, 0.0) / (max(gain, 0.0) + minute * 10.0)
 
+        if m.minutes_left() < OFFLINE_WHEN_MIN and m.market_spot() is not None:
+            goods = m.plan(offline=True)
+            if any(d.path == "market_sell" for d in goods):
+                out.append(Option(("offline_shop",), clamp(0.6 + 0.3 * p.economy)))
+            decisions = m.plan()
         if m.chosen("market_sell") and m.market_spot() is not None:
             out.append(Option(("market_sell",), clamp(0.3 + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5))))
         if m.chosen("sell_to_buyshop"):
@@ -501,6 +544,10 @@ class Character:
     def _do_market_sell(self) -> bool:
         self.market.plan(write=True)
         return self.market.market_sell(stop=self._market_stop)
+
+    def _do_offline_shop(self) -> bool:
+        """The end of the session: an offline store with the loot worth it, then out of the game."""
+        return self.leave_offline()
 
     def _do_sell_to_buyshop(self) -> bool:
         self.market.plan(write=True)

@@ -1,6 +1,6 @@
 # The market
 
-Private stores of players and what a character does with its loot (stages 1-2 of the plan "Торгівля агентів").
+Private stores of players and what a character does with its loot (stages 1-3 of the plan "Торгівля агентів").
 
 | file | class | what |
 |---|---|---|
@@ -11,7 +11,7 @@ Private stores of players and what a character does with its loot (stages 1-2 of
 | `browse.py` | `ShopBrowser` | the stores around: look (prices go to the PriceBook), buy, sell to a buy store |
 | `desk.py` | `MarketDesk` | all of it for one character: the market spot, the plan, the steps |
 | `journal.py` | `MarketLog` | `checkpoints/agent/market/<agent>.jsonl`: decisions with every score, stores, deals, prices seen |
-| `offline.py` | `OfflineShop` | stage 3 (not done) |
+| `offline.py` | `OfflineShop` | the offline store: open a store and leave with Logout (the server keeps it), come back and count from the bag and the adena what sold; what was left: `<market dir>/offline/<agent>.json` |
 
 The package imports neither `mind` nor `society`. The utility AI's steps (`character.py`): `market_sell`,
 `sell_to_buyshop`, `browse_shops`, `warehouse_deposit`, `npc_sell` (in a town only). The mind's commands:
@@ -24,7 +24,17 @@ $M do '{"kind":"shop_browse"}' --why "..."
 $M do '{"kind":"shop_buy","args":{"seller":"Borvik","item_id":1868,"count":5,"max_price":120}}' --why "..."
 $M do '{"kind":"shop_sell_to","args":{"buyer":"Kavron","item_id":1868,"min_price":60}}' --why "..."
 $M do '{"kind":"deposit"}' --why "..."                                                    # what was decided to keep
+$M do '{"kind":"offline_shop"}' --why "..."     # the loot worth an offline store (sitting costs nothing), then out
+$M do '{"kind":"offline_shop","args":{"kind":"buy","items":[{"item_id":1864,"count":50,"price":55}]}}' --why "..."
 ```
+
+The offline store: without a mind the character leaves one at the end of the session (the agent's time is over or it
+changes to another character) when it is in a town, has goods worth it (`plan(offline=True)`: the own store costs no
+minutes) and is keen enough on trading (economy); the utility AI also offers the step `offline_shop` in the last
+15 minutes of the session. Logging in again kicks the offline character out of the world (the server); `back()` then
+writes `offline_back` with the deals into the journal and the price book. The client waits for the server to close the
+connection after `LeaveWorld`: closing it first races with the server's switch to the offline mode, and the character
+is deleted from the world.
 
 A store sits until its minutes are over, all is sold, or a new command comes. The server writes `STORE` lines and a
 `| store` block to the player action log (open, close, every deal for both sides, offline).

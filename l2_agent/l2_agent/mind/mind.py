@@ -122,6 +122,8 @@ class Mind:
         self.social = Social(s)
         self.play: PartyPlay | None = None
         self.logout = False
+        if character.market is not None and character.market.offline.returned:
+            self.feed.emit("offline_back", **character.market.offline.returned)  # what the offline store did
         self.options: list = []
         self.tuning = Tuning(self.port.dir / "tuning.json")
         self.tuning.reload()
@@ -459,7 +461,7 @@ class Mind:
     def run_actions(self) -> None:
         """Do the actions that wait, in their order."""
         self.hot_reload()
-        while True:
+        while not self.logout:
             directive = self.book.next_action()
             if directive is None:
                 return
@@ -570,6 +572,14 @@ class Mind:
         if k == "log_out":
             self.logout = True
             return True, ""
+        if k == "offline_shop":  # a store left in the game, and out: the end of the session
+            if c.market is None:
+                return False, "the market is off for this character"
+            items = [(i["item_id"], i["count"], i["price"]) for i in a["items"]] if a.get("items") else None
+            if not c.leave_offline(a.get("kind", "sell"), items, a.get("title")):
+                return False, c.market.shop.refusal or "nothing worth an offline store / not let out"
+            self.logout = True
+            return True, f"offline {a.get('kind', 'sell')} store: {c.market.shop.listed}"
         if k.startswith("shop_") or k in ("deposit", "dispose_loot"):
             return self._market(k, a)
         return False, f"unknown action {k}"
@@ -712,9 +722,9 @@ class Mind:
                 "partner": (s.player_info.get(s.trade.partner_id) or {}).get("name"), "own": s.trade.own,
                 "other": s.trade.other, "own_ok": s.trade.own_ok, "other_ok": s.trade.other_ok},
             "players": sorted(players, key=lambda p: p["distance"])[:8], "monsters": monsters,
-            "store": self._store(), "shops": [{"name": shop.get("name"), "kind": shop["kind"], "title": shop.get("title"),
-                                              "distance": shop["distance"]}
-                                             for shop in (c.market.browser.shops_near()[:8] if c.market else [])],
+            "store": self._store(), "offline_back": c.market.offline.returned if c.market else None,
+            "shops": [{"name": shop.get("name"), "kind": shop["kind"], "title": shop.get("title"),
+                       "distance": shop["distance"]} for shop in (c.market.browser.shops_near()[:8] if c.market else [])],
             "step": list(c._step), "play": self.play.note if self.play else "",
             "options": [[list(o.step), round(o.score, 2)] for o in self.options[:5]],
             "directives": [d.brief() for d in self.book.active()],

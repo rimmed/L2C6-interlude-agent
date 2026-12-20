@@ -53,6 +53,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "shop_buy": {"seller": (str, True), "item_id": (int, True), "count": (int, False), "max_price": (int, False)},
     "shop_sell_to": {"buyer": (str, True), "item_id": (int, True), "count": (int, False), "min_price": (int, False)},
     "deposit": {"item_ids": (list, False)},
+    # a store left in the game and out (the end of the session); without items: the loot worth an offline store
+    "offline_shop": {"kind": (str, False), "items": (list, False), "title": (str, False)},
     # the loot the character's own way (market.LootDisposition): buy stores, warehouse, merchant, own store if ``store``
     "dispose_loot": {"store": (bool, False), "minutes": ((int, float), False)},
     "cancel": {"id": (str, True)},

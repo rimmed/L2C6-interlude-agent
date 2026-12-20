@@ -1,18 +1,123 @@
 """
-The offline store (stage 3 of the plan): put up a store and leave the game so that it stays (the server keeps it:
-``OfflineTradeEnable``, ``RestoreOffliners``), come back later for the adena and new goods.
+The offline store: at the end of a session the character puts up a store and leaves the game, and the store stays (the
+server: ``OfflineTradeEnable``, ``RestoreOffliners``, also over a restart). When the character comes back the server
+lets the store go (the new login kicks it); the character counts what went and for how much.
 
-Not done yet: the class only marks the place in the package.
+What was left is kept in ``<market dir>/offline/<agent>.json`` until the character is back: the server says nothing
+to a player who is not there, so the bag and the adena before and after tell what sold.
 """
 
 from __future__ import annotations
 
+import json
+import logging
+import time
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+#: adena
+ADENA = 57
+
 
 class OfflineShop:
-    """Stage 3."""
+    """The offline store of one character, over the market desk's store."""
 
-    def __init__(self, shop):
-        self.shop = shop
+    def __init__(self, desk, path: Path):
+        self.desk = desk
+        self.path = path
+        #: what the last return found (the mind's status shows it)
+        self.returned: dict | None = None
 
-    def leave(self) -> bool:
-        raise NotImplementedError("the offline store is stage 3 of the plan")
+    # -- what is left -------------------------------------------------------
+
+    @property
+    def left(self) -> dict | None:
+        """The store left in the game, while the character is away."""
+        if not self.path.exists():
+            return None
+        try:
+            return json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return None
+
+    def _keep(self, state: dict | None) -> None:
+        if state is None:
+            self.path.unlink(missing_ok=True)
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, ensure_ascii=False))
+        tmp.replace(self.path)
+
+    # -- leaving ------------------------------------------------------------
+
+    def goods(self) -> list[tuple[int, int, int]]:
+        """(item id, count, price) worth an offline store: the batches decided for the own store when sitting is free."""
+        self.desk.plan(write=True, offline=True)
+        return self.desk.sell_items()
+
+    def wanted(self) -> bool:
+        """A market in reach and something worth putting up."""
+        return self.desk.market_spot() is not None and bool(self.goods())
+
+    def leave(self, kind: str = "sell", items: list[tuple[int, int, int]] | None = None,
+              title: str | None = None) -> bool:
+        """
+        Open a store (``items``: item id, count, price; a sell store without them: the goods decided for it) and leave
+        the game with it open. ``False`` when no store opened or the server kept the character in the game (then the
+        store is closed again).
+        """
+        desk = self.desk
+        s, shop = desk.session, desk.shop
+        if kind == "buy":
+            opened = bool(items) and desk.open_buy(items, title)
+        else:
+            opened = desk.open_sell(items if items else self.goods(), title)
+        if not opened:
+            return False
+        state = {"left_at": time.time(), "kind": kind, "listed": shop.listed, "adena": s.adena,
+                 "bag": {str(i["item_id"]): s.item_count(i["item_id"]) for i in shop.listed},
+                 "at": [int(c) for c in s.position], "name": getattr(s.conn, "character_name", "")}
+        self._keep(state)
+        if not s.leave():
+            log.warning("The server kept the character in the game: no offline store")
+            shop.close()
+            self._keep(None)
+            return False
+        desk.prices.save()
+        desk.log.write("offline_leave", store=kind, items=shop.listed, at=state["at"], carried=state["adena"])
+        log.info("Left an offline %s store: %s", kind, shop.listed)
+        return True
+
+    # -- coming back --------------------------------------------------------
+
+    def back(self) -> dict | None:
+        """
+        Back in the game after an offline store: what sold (or was bought) and for how much, into the market data set
+        and the price book; ``None`` when no store was left.
+        """
+        state = self.left
+        if state is None:
+            return None
+        desk = self.desk
+        s = desk.session
+        sell = state["kind"] != "buy"
+        deals = []
+        for item in state["listed"]:
+            item_id, before = item["item_id"], int(state["bag"].get(str(item["item_id"]), 0))
+            moved = (before - s.item_count(item_id)) if sell else (s.item_count(item_id) - before)
+            moved = max(min(moved, int(item["count"])), 0)
+            if moved:
+                deals.append({"item_id": item_id, "count": moved, "price": int(item["price"])})
+                desk.prices.see(item_id, int(item["price"]), "deal", state.get("name", ""), moved)
+        hours = (time.time() - state["left_at"]) / 3600.0
+        summary = {"store": state["kind"], "hours": round(hours, 2), "deals": deals,
+                   "adena": s.adena - int(state["adena"]), "listed": state["listed"]}
+        desk.log.write("offline_back", **summary)
+        desk.prices.save()
+        self._keep(None)
+        self.returned = summary
+        log.info("Back from an offline %s store after %.1f h: %s, adena %+d", state["kind"], hours, deals,
+                 summary["adena"])
+        return summary
