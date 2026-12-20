@@ -41,6 +41,8 @@ ADENA_PER_LEVEL_MIN = 40.0
 #: store titles: {names} are the goods (cut to the 29 letters the server takes)
 SELL_TITLES = ("WTS {names}", "продам {names}", "WTS mats", "{names} недорого", "Продаю {names}")
 BUY_TITLES = ("WTB {names}", "куплю {names}", "Скупка {names}", "WTB mats")
+#: a store that sat this long and sold nothing of an item tells the character its price is wrong
+UNSOLD_AFTER_MIN = 10.0
 #: a store's list looked at this long ago is looked at again
 LOOK_AGAIN_S = 600.0
 
@@ -58,8 +60,11 @@ class MarketDesk:
         root = root or MARKET_DIR
         self.log = MarketLog(agent, root)
         k = session.knowledge
+        # the agent's own memory of prices, nobody else reads it; an orderly one keen on trading remembers better
+        memory = 0.6 * traits.get("conscientiousness", 0.5) + 0.4 * motives.get("economy", 0.5)
         self.prices = PriceBook(k, motives.get("economy", 0.5), traits.get("honesty", 0.5),
-                                root / "prices" / f"{agent}.json", sold_by_npc=lambda i: bool(k.sellers_of(i)))
+                                root / "prices" / f"{agent}.json", sold_by_npc=lambda i: bool(k.sellers_of(i)),
+                                memory=memory, seed=agent)
         self.stock = StockPolicy(k.items, traits.get("conscientiousness", 0.5), getattr(session.char, "race", None),
                                  keep)
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng)
@@ -190,7 +195,12 @@ class MarketDesk:
         if not self.open_sell(items, title):
             return False
         sit = minutes if minutes is not None else 10.0 + 20.0 * self.disposition.patience
-        self.shop.sit(sit, stop)
+        deals = self.shop.sit(sit, stop)
+        if not (stop and stop()) and sit >= UNSOLD_AFTER_MIN:
+            sold = {d["item_id"] for d in deals}
+            for item in self.shop.listed:  # sat the whole time, nobody bought it: the price was wrong
+                if item.get("item_id") not in sold:
+                    self.prices.unsold(item["item_id"], int(item["price"]))
         self.prices.save()
         return True
 

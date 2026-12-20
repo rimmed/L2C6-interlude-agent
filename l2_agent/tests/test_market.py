@@ -222,7 +222,7 @@ class PriceBookTest(unittest.TestCase):
         self.k = Items()
 
     def test_floor_and_unseen(self):
-        book = PriceBook(self.k)
+        book = PriceBook(self.k, memory=1.0)  # a perfect memory knows the merchant's prices exactly
         self.assertEqual(book.npc_buys(1870), 100)
         self.assertEqual(book.value(1870), 160)  # 0.8 of the reference until seen
         self.assertGreater(book.ask(1870), book.value(1870))
@@ -230,11 +230,11 @@ class PriceBookTest(unittest.TestCase):
         self.assertLess(book.bid(1870), book.ask(1870))
 
     def test_market_moves_the_value_and_fades(self):
-        book, now = PriceBook(self.k), time.time()
+        book, now = PriceBook(self.k, memory=1.0), time.time()
         for _ in range(6):
             book.see(1870, 400, "ask", "Borvik", now=now)
         self.assertGreater(book.value(1870, now), 330)
-        later = now + 5 * 24 * 3600  # forgotten
+        later = now + 10 * 24 * 3600  # forgotten
         self.assertEqual(book.value(1870, later), 160)
         self.assertIsNone(book.market(1870, now=later))
 
