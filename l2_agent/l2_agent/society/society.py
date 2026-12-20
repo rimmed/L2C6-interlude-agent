@@ -25,6 +25,7 @@ from ..mind.port import append_line, mind_dir
 from ..persona import Persona
 from .buffs import BuffReminder
 from .intents import IntentMapper, Plan, role_of
+from .llm_backend import LLMTalkerBackend
 from .memory import FRIEND_FROM, SOCIAL_DIR, SocialState
 from .party_contract import PartyFinder
 from .router import (
@@ -54,7 +55,7 @@ SAME_LINE_S = 5.0
 THEN_WAIT_S = 30.0
 #: an invitation is decided this long after it came, if the agent has not taken it itself (a friend, its leader)
 INVITE_DECIDE_S = 3.0
-#: kinds a person answers in the manual mode (requests are answered at once by rules)
+#: kinds a person (``--manual``) or the language model (``--llm``) answers (requests are answered at once by rules)
 MANUAL_KINDS = {QUESTION, SMALLTALK, GREETING, FAREWELL, THANKS, INSULT, TRADE}
 #: one line of an agent in a channel at most this often (the requests' acknowledgements are not limited)
 CHANNEL_EVERY_S = {"all": 20.0, "shout": 120.0, "trade": 120.0, "party": 2.0, "whisper": 1.0}
@@ -111,19 +112,22 @@ class Society:
     """The social side of the agents on ``accounts``; :meth:`run` until stopped, or :meth:`step` from a test."""
 
     def __init__(self, accounts: list[str], manual: bool = False, lfp: bool = False, rng: random.Random | None = None,
-                 root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None):
+                 root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None,
+                 llm=None, llm_log=None):
         self.rng = rng or random.Random()
         self.manual = manual
+        self.llm = llm  # an LLMScheduler: the model speaks instead of a person
+        self.llm_log = llm_log
         self.lfp = lfp
         self.social_dir = social_dir or SOCIAL_DIR
         self.persona_dir = persona_dir or STATE_DIR / "persona"
         self.links = [Link(a, mind_dir(a, root), Cursor(mind_dir(a, root), "society")) for a in accounts]
         self.mapper = IntentMapper()
         self.buffs = BuffReminder(self.rng)
-        self.backend_manual = {}
+        self.backends = {}  # agent -> the backend asked first (manual or llm), its answer polled
         self.decided: dict[tuple, float] = {}
         self.scheduled: list[Scheduled] = []
-        self.asked: dict[str, tuple[Link, Routed, dict, float]] = {}  # manual: request id -> (link, line, request, by)
+        self.asked: dict[str, tuple[Link, Routed, dict, float]] = {}  # request id -> (link, routed, line, by)
         for link in self.links:
             link.cursor.read()  # what happened before the society started is old
 
@@ -143,7 +147,10 @@ class Society:
             link.talker = Talker(persona, link.state, rng=self.rng)
             link.finder = PartyFinder(persona, self.rng)
             link.router = ChatRouter(name)
-            self.backend_manual[name] = ManualBackend(name, self.social_dir)
+            if self.llm is not None:
+                self.backends[name] = LLMTalkerBackend(name, self.llm, persona, log=self.llm_log)
+            elif self.manual:
+                self.backends[name] = ManualBackend(name, self.social_dir)
         if link.router is not None:
             link.router.party = link.party
             link.router.friends = link.state.relations.friends() if link.state else set()
@@ -195,7 +202,7 @@ class Society:
                 if link.status.get("invited_by") == inviter and not link.status.get("party"):
                     self._invited(link, inviter)
             link.waiting = [w for w in link.waiting if w[1] > now]
-        self._manual(now)
+        self._answers(now)
         for s in sorted([s for s in self.scheduled if s.due <= now], key=lambda s: s.due):
             self.scheduled.remove(s)
             channel = s.channel
@@ -289,10 +296,13 @@ class Society:
         out_channel, to = ("whisper", routed.speaker) if channel == "whisper" else (
             ("party", "") if channel == "party" else ("all", ""))
         request = who.talker.request(routed, who.status)
-        if self.manual and routed.to == ME and routed.kind in MANUAL_KINDS:
-            backend = self.backend_manual[who.name]
+        backend = self.backends.get(who.name)
+        if backend is not None and routed.kind in MANUAL_KINDS and (routed.to == ME or self.llm is not None):
+            if isinstance(backend, LLMTalkerBackend):
+                backend.role = who.role
             rid = backend.ask(request)
-            self.asked[rid] = (who, routed, {**line, "backend": "manual", "out": (out_channel, to)}, now + backend.wait_s)
+            self.asked[rid] = (who, routed, {**line, "backend": "llm" if self.llm is not None else "manual",
+                                             "out": (out_channel, to)}, now + backend.wait_s)
             return
         self._schedule(who, out_channel, who.talker.words(request), to, now, {**line, "backend": "template"})
 
@@ -323,15 +333,20 @@ class Society:
                        {**line, "backend": "rules", "plan": plan.answer, "agents": [a[0].name for a in acted],
                         "commands": {a[0].name: [c["kind"] for c in a[2].commands + a[2].then] for a in acted}})
 
-    def _manual(self, now: float) -> None:
+    def _answers(self, now: float) -> None:
+        """The answers of the manual or the model's backend; late or failed ones are the templates'."""
         for rid, (link, routed, line, by) in list(self.asked.items()):
-            text = self.backend_manual[link.name].answered(rid)
-            if text is None and now < by:
+            backend = self.backends[link.name]
+            text = backend.answered(rid)
+            why = backend.gave_up(rid) if text is None else ""
+            if text is None and not why and now < by:
                 continue
             del self.asked[rid]
-            if text is None:  # nobody answered in time: the template speaks
+            if text is None and hasattr(backend, "forget"):
+                backend.forget(rid)
+            if text is None:  # nobody answered in time, or the model failed: the template speaks
                 text, line = link.talker.backend.answer(link.talker.request(routed, link.status)), {
-                    **line, "backend": "template (manual late)"}
+                    **line, "backend": f"template ({line['backend']}: {why or 'late'})"}
             channel, to = line.pop("out")
             self._schedule(link, channel, link.talker.finish(text), to, now, line)
 

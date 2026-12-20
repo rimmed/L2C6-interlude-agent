@@ -8,7 +8,8 @@ Backends (one interface, :class:`TalkerBackend`):
   the agent's state ("де ти?" - where it is); no language model;
 * :class:`ManualBackend` - the request goes to ``<STATE_DIR>/social/<agent>.pending.jsonl`` for a person or a Claude
   session (``python -m l2_agent.society <agent> answer <id> "..."``); unanswered in ``wait_s`` the next backend speaks;
-* a language model (later) takes the same request.
+* :class:`~.llm_backend.LLMTalkerBackend` - a language model takes the same request, asked and polled as the manual
+  one; when it fails the templates speak.
 """
 
 from __future__ import annotations
@@ -140,6 +141,10 @@ class ManualBackend:
             if a.get("id") == rid:
                 return str(a.get("text", ""))
         return None
+
+    def gave_up(self, rid: str) -> str:
+        """A person may answer until the society stops waiting."""
+        return ""
 
     def answer(self, request: dict) -> str | None:
         """Blocking form of :meth:`ask` + :meth:`answered` (the society asks and polls instead)."""

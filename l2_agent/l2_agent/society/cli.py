@@ -4,6 +4,8 @@
 * ``run ACCOUNT [ACCOUNT ...] [--manual] [--lfp]`` - the social life of these agents until stopped (run it in tmux);
   ``--manual``: lines for an agent (questions, small talk) wait for an answer of a person or a Claude session first;
   ``--lfp``: an agent without a party says "LFP" in the shout now and then;
+  ``--llm``: those lines go to the language model (:mod:`l2_agent.llm`, ``<STATE_DIR>/llm.json``; ``--llm-url``,
+  ``--llm-model`` over it), its talk in ``dataset/llm/``; when it fails or is late the templates speak;
 * ``pending AGENT`` - the lines waiting for a manual answer;
 * ``answer AGENT ID TEXT`` - answer one ("" says nothing);
 * ``people AGENT`` - whom the agent knows: attitude, facts, last line;
@@ -30,6 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("accounts", nargs="+")
     r.add_argument("--manual", action="store_true")
     r.add_argument("--lfp", action="store_true")
+    r.add_argument("--llm", action="store_true")
+    r.add_argument("--llm-url", default="")
+    r.add_argument("--llm-model", default="")
     sub.add_parser("pending").add_argument("agent")
     a = sub.add_parser("answer")
     a.add_argument("agent")
@@ -44,7 +49,10 @@ def main(argv: list[str] | None = None) -> int:
 
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname).1s %(name)s: %(message)s",
                             datefmt="%H:%M:%S")
-        Society(args.accounts, manual=args.manual, lfp=args.lfp).run()
+        llm = llm_log = None
+        if args.llm:
+            llm, llm_log = _llm(args.llm_url, args.llm_model)
+        Society(args.accounts, manual=args.manual, lfp=args.lfp, llm=llm, llm_log=llm_log).run()
         return 0
     if args.cmd == "pending":
         path = SOCIAL_DIR / f"{args.agent}.pending.jsonl"
@@ -69,3 +77,18 @@ def main(argv: list[str] | None = None) -> int:
         print(skeleton(args.text), classify(args.text))
         return 0
     return 1
+
+
+def _llm(url: str, model: str):
+    """The scheduler and the log of the language model, from ``llm.json`` and the flags."""
+    from ..llm.config import LLMConfig  # noqa: PLC0415
+    from ..llm.log import LLMLog  # noqa: PLC0415
+    from ..llm.scheduler import LLMScheduler  # noqa: PLC0415
+
+    config = LLMConfig.load()
+    config.url = url or config.url
+    config.model = model or config.model
+    scheduler = LLMScheduler(config)
+    version = scheduler.client.version()
+    logging.getLogger(__name__).info("LLM %s at %s (ollama %s)", config.model, config.url, version or "unreachable")
+    return scheduler, LLMLog(model=config.model)

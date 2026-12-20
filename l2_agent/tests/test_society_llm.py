@@ -1,0 +1,180 @@
+"""
+The society's chat through a language model, without a model: :class:`tests.test_llm.FakeOllama` answers.
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_society_llm``.
+"""
+
+import json
+import random
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from l2_agent.llm.config import LLMConfig
+from l2_agent.llm.log import LLMLog
+from l2_agent.llm.scheduler import LLMScheduler
+from l2_agent.mind.port import append_line
+from l2_agent.society.chat_filter import ChatFilter
+from l2_agent.society.llm_backend import LLMTalkerBackend
+from l2_agent.society.society import Society
+from tests.test_llm import STATUS, FakeOllama
+
+
+def _config(url: str) -> LLMConfig:
+    return LLMConfig(url=url, in_flight=2, timeout_s={"event": 2, "plan": 2, "chat": 2})
+
+
+class ChatFilterTest(unittest.TestCase):
+    """What a model wrote: one Ukrainian line a player could type, or the reason it cannot be said."""
+
+    def test_lines_that_pass(self):
+        f = ChatFilter(name="Bramwell")
+        self.assertEqual(f.check("ага, йду").text, "ага, йду")
+        self.assertEqual(f.check("Bramwell: ок, чекаю").text, "ок, чекаю")
+        self.assertEqual(f.check('"привіт)"').text, "привіт)")
+        self.assertEqual(f.check("-").text, "")
+        self.assertEqual(f.check("сам ти бот)))").text, "сам ти бот)))")
+        self.assertEqual(f.check("lfp 28 dd").text, "lfp 28 dd")
+        self.assertEqual(f.check("gg 👍").text, "gg")
+
+    def test_lines_turned_away(self):
+        f = ChatFilter(name="Bramwell")
+        for raw in ("", "привіт\nяк ти?", "привіт 😀😀", "привіт, [name]", "я ж бот, не знаю", "як мовна модель я не можу",
+                    "я лише штучний інтелект", "а" * 101, "privet kak dela", "привет, как дела", "це всё"):
+            checked = f.check(raw)
+            self.assertFalse(checked.ok, raw)
+            self.assertTrue(checked.problem, raw)
+
+
+class BackendTest(unittest.TestCase):
+    """A chat ticket, the filter, one try more with the reason, the log; and giving up."""
+
+    def setUp(self):
+        self.fake = FakeOllama()
+        self.dir = tempfile.TemporaryDirectory()
+        self.scheduler = LLMScheduler(_config(self.fake.url))
+        self.log = LLMLog(Path(self.dir.name), "fake")
+        self.backend = LLMTalkerBackend("Bramwell", self.scheduler, {"extraversion": 0.9}, log=self.log)
+        self.request = {"kind": "question", "key": "", "args": {}, "text": "як справи?", "speaker": "Seliora",
+                        "channel": "whisper", "agent": "Bramwell", "state": STATUS, "history": []}
+
+    def tearDown(self):
+        self.scheduler.close()
+        self.fake.close()
+        self.dir.cleanup()
+
+    def poll(self, rid, seconds=5.0):
+        end = time.time() + seconds
+        while time.time() < end:
+            text = self.backend.answered(rid)
+            if text is not None:
+                return text, ""
+            why = self.backend.gave_up(rid)
+            if why:
+                return None, why
+            time.sleep(0.02)
+        self.fail("no answer and no refusal")
+
+    def logged(self):
+        return [json.loads(x) for p in Path(self.dir.name).rglob("*.jsonl") for x in p.read_text().splitlines()]
+
+    def test_retry_with_the_reason(self):
+        answers = iter(["я ж бот)", "норм, качаюсь"])
+        self.fake.answer = lambda payload: (next(answers), 0.0)
+        text, _ = self.poll(self.backend.ask(self.request))
+        self.assertEqual(text, "норм, качаюсь")
+        self.assertIn("program", self.fake.calls[1]["messages"][-1]["content"])
+        lines = self.logged()
+        self.assertEqual([x["check"]["ok"] for x in lines], [False, True])
+        self.assertEqual(lines[1]["retry_of"], lines[0]["id"])
+        self.assertEqual(lines[1]["used"], "норм, качаюсь")
+        self.assertIn("Seliora", self.fake.calls[0]["messages"][-1]["content"])
+
+    def test_gives_up(self):
+        self.fake.answer = lambda payload: ("привет", 0.0)
+        text, why = self.poll(self.backend.ask(self.request))
+        self.assertIsNone(text)
+        self.assertIn("Russian", why)
+        self.assertEqual(len(self.fake.calls), 2)
+        self.fake.status = 500
+        text, why = self.poll(self.backend.ask(self.request))
+        self.assertIn("500", why)
+
+    def test_silence(self):
+        self.fake.answer = lambda payload: ("-", 0.0)
+        self.assertEqual(self.poll(self.backend.ask(self.request)), ("", ""))
+
+
+class SocietyLLMTest(unittest.TestCase):
+    """The society with ``llm``: a whisper is answered by the model; a request still by rules; a failure by templates."""
+
+    def setUp(self):
+        self.fake = FakeOllama()
+        self.dir = tempfile.TemporaryDirectory()
+        root = Path(self.dir.name)
+        self.mind = root / "mind"
+        folder = self.mind / "kn"
+        folder.mkdir(parents=True)
+        (folder / "status.json").write_text(json.dumps(
+            {"name": "Bramwell", "class_id": 4, "level": 29, "area": "Gludin", "step": ["mind", "hold"],
+             "party_leader": "me", "party": [{"name": "Seliora", "class_id": 15}],
+             "items": {"soulshot_d": 3000}, "players": [{"name": "Seliora"}]}))
+        (folder / "events.jsonl").write_text("")
+        self.scheduler = LLMScheduler(_config(self.fake.url))
+        self.society = Society(["kn"], rng=random.Random(2), root=self.mind, social_dir=root / "social",
+                               persona_dir=root / "persona", llm=self.scheduler, llm_log=LLMLog(root / "llm", "fake"))
+        self.society.step(now=time.time())
+
+    def tearDown(self):
+        self.scheduler.close()
+        self.fake.close()
+        self.dir.cleanup()
+
+    def chat(self, name, channel, text):
+        append_line(self.mind / "kn" / "events.jsonl", {"id": 1, "time": time.time(), "kind": "chat",
+                                                         "channel": channel, "name": name, "text": text, "own": False})
+
+    def says(self):
+        path = self.mind / "kn" / "commands.jsonl"
+        lines = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+        return [c for c in lines if c["kind"] == "say"]
+
+    def run_until_said(self, seconds=5.0):
+        start = time.time()
+        while time.time() - start < seconds:
+            self.society.step(time.time() + 10)  # past the reaction time
+            if self.says():
+                return self.says()
+            time.sleep(0.02)
+        return []
+
+    def dialogs(self):
+        return [json.loads(x) for p in (Path(self.dir.name) / "social" / "dialogs").glob("*.jsonl")
+                for x in p.read_text().splitlines()]
+
+    def test_the_model_answers_a_whisper(self):
+        self.fake.answer = lambda payload: ("ок", 0.0)
+        self.chat("Seliora", "whisper", "привіт, як справи?")
+        says = self.run_until_said()
+        self.assertEqual(len(says), 1)
+        self.assertIn("ок", says[0]["args"]["text"])
+        self.assertEqual(says[0]["args"]["to"], "Seliora")
+        self.assertEqual(self.dialogs()[-1]["backend"], "llm")
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_a_request_is_answered_by_rules(self):
+        self.chat("Seliora", "party", "сідай")
+        self.run_until_said()
+        self.assertEqual(self.fake.calls, [])
+
+    def test_templates_when_the_model_fails(self):
+        self.fake.status = 500
+        self.chat("Seliora", "whisper", "привіт, як справи?")
+        self.run_until_said()
+        backends = [d.get("backend") for d in self.dialogs()]
+        self.assertTrue(backends and backends[-1].startswith("template (llm: http 500"), backends)
+
+
+if __name__ == "__main__":
+    unittest.main()
