@@ -69,8 +69,8 @@ YOKE_OF_THE_PAST = 385
 MAMMON_KEEP = 6000
 #: the adena the Dawn's fee must leave in the purse
 FEE_RESERVE = 10000
-#: a hunt round in a dungeon at most, and how many deaths end it
-HUNT_DEATHS = 2
+#: deaths that end a hunt in a dungeon: the first one, since it takes the character to a town above
+HUNT_DEATHS = 1
 
 
 def _clamp(x: float) -> float:
@@ -176,8 +176,8 @@ class SignsDesk:
     def run(self, what: str, until=lambda: False, timeout: float = 600.0) -> bool:
         """Do the step ``("signs", what)``; ``until`` / ``timeout`` end a hunt."""
         self.refusal = ""
-        if what != "hunt" and what != "mammon" and self.underground():
-            if not self.dungeons.leave():
+        if what != "hunt" and what != "mammon" and (self.session.world.dead or self.underground()):
+            if not self.surface():
                 self.refusal = "cannot get out of the dungeon"
                 return False
         ok = getattr(self, "do_" + what)(*(() if what != "hunt" else (until, timeout)))
@@ -188,7 +188,13 @@ class SignsDesk:
 
     def surface(self) -> bool:
         """Out of the dungeon before a step that is not one of the Seven Signs (the ways of the towns are above)."""
-        return not self.underground() or self.dungeons.leave()
+        if self.session.world.dead:
+            self.hunter.fighter.revive()  # the respawn is in a town
+        if not self.underground() or self.dungeons.leave():
+            return True
+        if self.session.world.dead:  # died on the way out
+            self.hunter.fighter.revive()
+        return not self.underground()
 
     def do_look(self) -> bool:
         return self.priest.look() is not None
@@ -248,7 +254,8 @@ class SignsDesk:
         if YOKE_OF_THE_PAST not in s.quests:
             self.yoke(d.exit_keeper)
         stones, scrolls = self.stone_points, s.item_count(ANCIENT_SCROLL)
-        result = self.hunter.hunt(d.inside, until=until, timeout=timeout, max_deaths=HUNT_DEATHS)
+        result = self.hunter.hunt(d.inside, until=lambda: until() or (not s.world.dead and self.dungeons.inside() is not d),
+                                  timeout=timeout, max_deaths=HUNT_DEATHS)
         self.journal.write("hunted", dungeon=d.name, kills=result.kills, deaths=result.deaths,
                            stones=self.stone_points - stones, scrolls=s.item_count(ANCIENT_SCROLL) - scrolls)
         if s.item_count(ANCIENT_SCROLL) and not s.world.dead and self.dungeons.inside() is d:

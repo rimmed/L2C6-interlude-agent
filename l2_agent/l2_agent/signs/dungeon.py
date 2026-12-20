@@ -39,6 +39,13 @@ EDGE_RANGE, EDGE_HEIGHT = 1200, 150
 LEG_SLACK, LEG_MIN_S = 1.2, 0.6
 #: the swim speed when the character's own is not known yet (UserInfo)
 SWIM_SPEED = 70.0
+#: the steps on the pool's floor before the first swim click
+WADE_STEP = 40
+#: a dive is not begun when it takes longer than this (about a minute of breath, then 1% HP a second) or with less HP
+MAX_SWIM_S, MIN_DIVE_HP = 120.0, 0.8
+#: the server's answer to a click comes within this long; a leg it ends farther than this from the point asked
+#: for was held back
+ANSWER_S, LEG_MISS = 1.5, 90.0
 #: a refusal of a gatekeeper is believed this long (then the period may have changed)
 REFUSAL_S = 3600.0
 
@@ -128,22 +135,83 @@ class Dungeons:
         if not t.walk(edge, arrive=60, timeout=120):
             self.refusal = "not at the pool's edge"
             return False
+        if not self._wade(d, edge):
+            self.refusal = "the server does not let the character swim here"
+            self.journal.write("dive_failed", dungeon=d.name, why=self.refusal)
+            t.walk(edge, arrive=60, timeout=60)
+            return False
+        legs = self._legs(d, Point(*s.position))[1:]  # already in the pool
+        swim = self._swim_time(legs)
+        hp = s.char.cur_hp / s.char.max_hp if getattr(s.char, "max_hp", 0) else 1.0
+        if swim > MAX_SWIM_S or hp < MIN_DIVE_HP:
+            # the breath lasts about a minute, then the water takes 1% HP a second: a slow or hurt swimmer drowns
+            self.refusal = f"no dive: {swim:.0f} s under water, {hp:.0%} HP"
+            self.journal.write("dive_skipped", dungeon=d.name, swim_s=round(swim), hp=round(hp, 2))
+            return False
         deaths = s.world.events.deaths
-        log.info("Diving into %s", d.title)
+        log.info("Diving into %s (%.0f s under water)", d.title, swim)
         self.journal.write("dive", dungeon=d.name)
-        start = Point(*s.position)
-        for leg in self._legs(d, start):
-            self._swim(leg)
+        if not self._swim_legs(legs) and not (s.idle(1.0) or self.in_hall() is d):
             if s.world.dead or s.world.events.deaths > deaths:
                 self.refusal = "drowned" if s.world.dead else "died under water"
-                self.journal.write("dive_failed", dungeon=d.name, why=self.refusal)
-                return False
+            else:  # held back on the way: up again before the breath runs out
+                self.refusal = f"the swim was held back at {s.position}"
+                self._swim_legs([Point(d.pool.x, d.pool.y, d.pool.z - 30), edge])
+            self.journal.write("dive_failed", dungeon=d.name, why=self.refusal)
+            return False
         s.idle(1.0)
         ok = self.in_hall() is d
         if not ok:
             self.refusal = f"not in the hall after the dive: {s.position}"
             self.journal.write("dive_failed", dungeon=d.name, why=self.refusal)
         return ok
+
+    def _wade(self, d: Dungeon, edge: Point) -> bool:
+        """
+        Into the pool from its edge: a few steps on its shallow floor (the server notes the water zone only as the
+        character moves in it), then a first swim click; ``True`` once the server moves the character as a swimmer
+        (a land move under the water's top gives the height of the geodata's nearest layer instead, once 800 higher).
+        """
+        s, t = self.session, self.traveller
+        shallow = self._shallow(d, edge)
+        target = Point(d.pool.x, d.pool.y, d.pool.z - 30)
+        for attempt in range(3):
+            if shallow is not None:
+                t.walk(shallow, arrive=30, timeout=60)
+                x, y, z = s.position
+                k = WADE_STEP / max(math.hypot(d.pool.x - x, d.pool.y - y), 1.0)
+                t.walk(Point(int(x + (d.pool.x - x) * k), int(y + (d.pool.y - y) * k), z), arrive=15, timeout=10)
+            s.idle(1.0)
+            dest = self._swim(target)
+            if dest is not None and abs(dest[2] - target.z) < LEG_MISS:
+                return True
+            log.info("Into the pool of %s: the server moved the character to %s (try %d)", d.title, dest, attempt + 1)
+            if s.world.dead:
+                return False
+        return False
+
+    def _shallow(self, d: Dungeon, edge: Point) -> Point | None:
+        """Ground under the pool's water next to the edge, that the geodata reaches from the edge."""
+        b, geomap = d.basin, self.traveller.nav.geomap
+        if b is None or geomap is None:
+            return None
+        key = d.name + "/shallow"
+        if key in self._edges:
+            return self._edges[key]
+        for r in range(32, EDGE_RANGE, 32):
+            for k in range(32):
+                a = k * math.pi / 16
+                x, y = int(d.pool.x + r * math.cos(a)), int(d.pool.y + r * math.sin(a))
+                if not (b.x0 + 16 <= x <= b.x1 - 16 and b.y0 + 16 <= y <= b.y1 - 16):
+                    continue
+                z = geomap.height_near(x, y, edge.z)
+                if z is None or not b.z0 < z < b.z1 - 40 or abs(z - edge.z) > 300:
+                    continue
+                path = geomap.find_path(edge, Point(x, y, z))
+                if path and math.hypot(path[-1].x - x, path[-1].y - y) < 40:
+                    self._edges[key] = Point(x, y, z)
+                    return self._edges[key]
+        return None
 
     def _edge(self, d: Dungeon) -> Point | None:
         """The ground at the pool's edge that the geodata reaches: the dive starts there."""
@@ -197,16 +265,54 @@ class Dungeons:
         legs.append(Point(int(end[0] + dx * step), int(end[1] + dy * step), floor))
         return legs
 
-    def _swim(self, to: Point) -> None:
-        """One click under water and the wait until it is swum."""
+    def _swim_time(self, legs: list[Point]) -> float:
+        """Seconds the legs take at the character's swim speed."""
+        s, char = self.session, self.session.char
+        speed = float(getattr(char, "swim_run_spd", 0) or SWIM_SPEED) * float(getattr(char, "move_multiplier", 1.0) or 1.0)
+        here, length = s.position, 0.0
+        for leg in legs:
+            length += math.dist(here, (leg.x, leg.y, leg.z))
+            here = (leg.x, leg.y, leg.z)
+        return length / max(speed * s.cfg.server_speed, 1.0)
+
+    def _swim(self, to: Point) -> tuple[int, int, int] | None:
+        """
+        One click under water and the wait until it is swum; where the server takes the character (its
+        CharMoveToLocation answer), ``None`` when it does not move it.
+        """
         s = self.session
         char = s.char
         here = s.motion.destination if s.motion is not None else s.position
         speed = float(getattr(char, "swim_run_spd", 0) or SWIM_SPEED) * float(getattr(char, "move_multiplier", 1.0) or 1.0)
         speed *= s.cfg.server_speed
-        length = math.dist(here, (to.x, to.y, to.z))
+        sent = time.time()
         s.send(packets.build_move_to_location(to.x, to.y, to.z, *map(int, here)))
-        s.idle(max(length / max(speed, 1.0) * LEG_SLACK, LEG_MIN_S))
+        s.wait_until(lambda: s.motion is not None and s.motion.started >= sent, ANSWER_S)
+        motion = s.motion if s.motion is not None and s.motion.started >= sent else None
+        if motion is None:
+            log.info("Swim to %s: the server does not move", (to.x, to.y, to.z))
+            return None
+        length = math.dist(motion.origin, motion.destination)
+        log.debug("Swim %s -> %s (asked %s)", motion.origin, motion.destination, (to.x, to.y, to.z))
+        s.idle(max(length / max(speed, 1.0) * LEG_SLACK, LEG_MIN_S) - (time.time() - sent))
+        return motion.destination
+
+    def _swim_legs(self, legs: list[Point]) -> bool:
+        """Swim the legs one after the other, a refused one once again; ``False`` as soon as the server keeps one back."""
+        s = self.session
+        for leg in legs:
+            for _ in range(2):
+                dest = self._swim(leg)
+                if dest is not None and math.dist(dest, (leg.x, leg.y, leg.z)) < LEG_MISS:
+                    break
+                if s.world.dead:
+                    return False
+                log.info("Swim leg to %s: the server took the character to %s", (leg.x, leg.y, leg.z), dest)
+            else:
+                return False
+            if s.world.dead:
+                return False
+        return True
 
     # -- out -------------------------------------------------------------------------------------------------------
 
@@ -219,6 +325,9 @@ class Dungeons:
         if s.item_count(SCROLL_OF_ESCAPE) and self.traveller.escape():
             self.journal.write("left", dungeon=d.name, how="scroll")
             return True
+        if s.world.dead:  # killed while reading the scroll: the respawn in a town is the way out
+            self.refusal = "dead"
+            return False
         if self.inside() is d:
             dialog = self.traveller.visit(d.exit_keeper, by_foot=True)
             link = self.talker.choose(dialog, r"_exit \d")
@@ -231,9 +340,8 @@ class Dungeons:
         # from the hall up the way the character came
         legs = list(reversed(self._legs(d, Point(*self._edge(d) or d.pool))))[1:]
         edge = self._edge(d) or d.pool
-        for leg in [*legs, Point(edge.x, edge.y, edge.z)]:
-            self._swim(leg)
-            if s.world.dead:
-                return False
+        if not self._swim_legs([*legs, Point(edge.x, edge.y, edge.z)]):
+            self.refusal = "drowned on the way up" if s.world.dead else f"the swim up was held back at {s.position}"
+            return False
         self.journal.write("left", dungeon=d.name, how="dive")
         return self.in_hall() is None and self.inside() is None

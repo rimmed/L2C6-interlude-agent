@@ -113,6 +113,8 @@ class Dungeon:
     pool: Point
     shaft: Box
     tunnel: Box
+    #: the pool's water zone: the dive begins on its floor, where the character already swims
+    basin: Box | None = None
 
     @property
     def seal(self) -> int:
@@ -177,7 +179,7 @@ class SignsCatalog:
         return out
 
     @staticmethod
-    def _dive(hall: Point, water: list[tuple[str, Box]]) -> tuple[Point, Box, Box] | None:
+    def _dive(hall: Point, water: list[tuple[str, Box]]) -> tuple[Point, Box, Box, Box] | None:
         """The pool, shaft and tunnel that lead down to ``hall``."""
         pools = [b for name, b in water if name.endswith("Smooth Entrance")]
         deep = [b for _, b in water if b.z0 < hall.z - 200 and b.z1 > hall.z - 900 and _gap(b, hall.x, hall.y) < HALL_REACH]
@@ -189,7 +191,7 @@ class SignsCatalog:
                 # the part of the pool over the shaft: there the way goes down
                 x = (max(pool.x0, shaft.x0) + min(pool.x1, shaft.x1)) // 2
                 y = (max(pool.y0, shaft.y0) + min(pool.y1, shaft.y1)) // 2
-                return Point(x, y, pool.z1), shaft, tunnel
+                return Point(x, y, pool.z1), shaft, tunnel, pool
         return None
 
     # -- lookups ---------------------------------------------------------------------------------------------------

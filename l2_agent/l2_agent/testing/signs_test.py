@@ -23,6 +23,8 @@ import logging
 import threading
 import time
 
+from l2_client import packets
+
 from ..character import Character
 from ..config import STATE_DIR, CharacterConfig
 from ..geomap import GeoMap
@@ -59,6 +61,11 @@ WARRIOR, LEVEL, EXP = 1, 40, 15_500_000
 DION = (15600, 143000)
 ITEMS = {57: 300_000, BLUE_STONE: 60, GREEN_STONE: 40, RED_STONE: 20, ANCIENT_ADENA: 20_000, BLANK_SCROLL: 24,
          SCROLL_OF_ESCAPE: 5, 1539: 30}
+#: C-grade gear, so that a level-40 warrior lives through a dungeon: Samurai Longsword, Full Plate (armor, helmet,
+#: boots, shield), soulshots C
+GEAR = {135: 1, 356: 1, 2414: 1, 2438: 1, 2497: 1, 1464: 3000}
+#: the dungeons of the dive stage: the nearest to Dion of each kind
+NEAR_DION = {"ssq01": "NecropolisOfThePilgrims", "ssq02": "CatacombOfTheHeretic", "ssq03": "CatacombOfTheHeretic"}
 RESULTS = STATE_DIR / "signs" / "test.csv"
 _lock = threading.Lock()
 
@@ -83,6 +90,19 @@ def character(account: str, geomap: GeoMap | None) -> Character:
     c.log_in()
     c.session.idle(2.0)
     return c
+
+
+def equip(c: Character) -> None:
+    """Put on the test gear if it lies in the bag."""
+    s = c.session
+    for item_id in GEAR:
+        if item_id == 1464:
+            continue
+        for item in s.items_of(item_id):
+            if not item.get("equipped"):
+                s.send(packets.build_use_item(item["object_id"]))
+                s.idle(0.8)
+    c.equipment.auto_shots()
 
 
 def ssq(*commands: str) -> list[str]:
@@ -122,6 +142,40 @@ def prepare(accounts: list[str]) -> None:
         server.sql(f"UPDATE characters SET level={LEVEL}, exp={EXP}, sp=0, classid={WARRIOR}, base_class={WARRIOR} "
                    f"WHERE char_name='{name}' AND online=0")
         note("prepare", account, "created", True, f"{name} near priest {priest}")
+
+
+def gear(accounts: list[str]) -> None:
+    for account in accounts:
+        name = nick(account)
+        assert server.set_access(name, MASTER), name
+        s = Session(SessionConfig(account=account, password=account + "pw", model=MODEL))
+        s.connect()
+        s.idle(1.5)
+        for item_id, count in GEAR.items():
+            command(s, f"create_item {item_id} {count}", 1.5)
+        s.close()
+        time.sleep(4.0)
+        server.set_access(name, 0)
+        note("gear", account, "geared", True, name)
+
+
+def dive(c: Character, account: str) -> None:
+    """Only the dungeon part of the competition: in, quest 385, a short hunt, out."""
+    d, s = c.signs, c.session
+    d.do_look()
+    dungeon = next(x for x in d.catalog.dungeons if x.name == NEAR_DION[account])
+    note("dive", account, "dungeon chosen", dungeon is not None, dungeon and dungeon.title)
+    if dungeon is None:
+        return
+    inside = d.dungeons.enter(dungeon)
+    note("dive", account, "entered", inside, d.dungeons.refusal or s.position)
+    if inside:
+        if 385 not in s.quests:
+            d.yoke(dungeon.exit_keeper)
+        ok = d.run("hunt", until=lambda: False, timeout=180.0)
+        note("dive", account, "hunted", ok, f"{d.refusal} {d.journal.read()[-1]}")
+    out = d.surface()
+    note("dive", account, "back on the surface", out and not d.underground(), s.position)
 
 
 def competition(c: Character, account: str) -> None:
@@ -200,6 +254,9 @@ def play(stage, accounts: list[str]) -> None:
         c = None
         try:
             c = character(account, geomap)
+            if c.session.world.dead:
+                c.fighter.revive()
+            equip(c)
             stage(c, account)
         except Exception as e:  # one tester's failure is a row, not the end of the others
             log.exception("%s failed", account)
@@ -218,13 +275,18 @@ def play(stage, accounts: list[str]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("stage", choices=("prepare", "competition", "validation", "reset", "info"))
+    parser.add_argument("stage", choices=("prepare", "gear", "competition", "dive", "validation", "reset", "info"))
     parser.add_argument("accounts", nargs="*", default=list(TESTERS))
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(threadName)s %(name)s: %(message)s")
+    logging.getLogger("l2_agent.signs.dungeon").setLevel(logging.DEBUG)  # every swim click and the server's answer
     accounts = args.accounts or list(TESTERS)
     if args.stage == "prepare":
         prepare(accounts)
+    elif args.stage == "gear":
+        gear(accounts)
+    elif args.stage == "dive":
+        play(dive, accounts)
     elif args.stage == "info":
         ssq("ssq_info")
     elif args.stage == "competition":
