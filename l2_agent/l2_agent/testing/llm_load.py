@@ -248,7 +248,7 @@ def _all_skills(s, command) -> None:
     command(s, "give_all_skills", 2.0)
 
 
-def skills(run: Path) -> None:
+def skills(run: Path, only: set[str] | None = None) -> None:
     """Every skill of its class for each character made before ``prepare`` targeted itself (writes to the server)."""
     from ..session import Session, SessionConfig  # noqa: PLC0415
     from . import server  # noqa: PLC0415
@@ -256,7 +256,10 @@ def skills(run: Path) -> None:
 
     model = str(SHARED_CHECKPOINTS / "agent" / "combat_policy.onnx")
     for m in _members(run):
-        if m.name not in server.sql(f"SELECT char_name FROM characters WHERE char_name='{m.name}'"):
+        if only is not None and m.account not in only:
+            continue
+        if m.name not in server.sql(f"SELECT char_name FROM characters WHERE char_name='{m.name}' AND online=0"):
+            print(f"{m.account} {m.name}: not there or online, left alone", flush=True)
             continue
         assert server.set_access(m.name, MASTER), m.name
         s = Session(SessionConfig(account=m.account, password=m.account + "pw", model=model))
@@ -473,7 +476,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tools", action="store_true")
     p.add_argument("--plan-every", type=float, default=900.0)
     p.add_argument("--since", type=float, default=0.0)
-    p.add_argument("--only", default="", help="party / move: only these accounts (comma separated)")
+    p.add_argument("--only", default="", help="party / move / skills: only these accounts (comma separated)")
     p.add_argument("--level", type=int, default=LEVEL, help="move: places for monsters of about this level")
     args = p.parse_args(argv)
     run = args.run_dir
@@ -488,7 +491,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "prepare":
         prepare(run)
     elif args.cmd == "skills":
-        skills(run)
+        skills(run, set(args.only.split(",")) if args.only else None)
     elif args.cmd == "start":
         start(run, args.tools, args.plan_every, args.parties, args.first_party)
     elif args.cmd == "party":
