@@ -122,13 +122,14 @@ def catacomb_spots(n: int, level: int = LEVEL, apart: float = 2400.0) -> list[tu
     return chosen
 
 
-def open_spots(n: int, level: int = LEVEL) -> list[tuple[float, float, float]]:
-    """Hunting places in the open with the most monsters of the level, away from where others play."""
+def open_spots(n: int, level: int = LEVEL, names: list[str] | None = None) -> list[tuple[float, float, float]]:
+    """Hunting places in the open with the most monsters of the level, away from where others play (or ``names``)."""
     from ..kb import KB  # noqa: PLC0415
 
     kb = KB.shared()
-    places = [p for p in kb.hunting(level, below=3, above=2, limit=40)
-              if not any(a.lower() in p["place"].lower() for a in AVOID)][:n]
+    places = [{"place": name} for name in names] if names else [
+        p for p in kb.hunting(level, below=3, above=2, limit=40)
+        if not any(a.lower() in p["place"].lower() for a in AVOID)][:n]
     spots = []
     for place in places:
         spot = kb.sql("SELECT s.x, s.y, s.z FROM spawn_at s JOIN npcs n ON n.id = s.npc_id WHERE s.place = ? "
@@ -219,13 +220,13 @@ def prepare(run: Path) -> None:
 
 
 def move(run: Path, where: str, parties: int, first: int = 0, only: set[str] | None = None,
-         level: int = LEVEL) -> None:
+         level: int = LEVEL, names: list[str] | None = None) -> None:
     """Sets the parties (offline) at new hunting places, with their level back to the test's (writes to the server)."""
     from . import server  # noqa: PLC0415
 
     plan = [Member(**m) for m in json.loads((run / "plan.json").read_text())]
     n = max(m.party for m in plan) + 1
-    spots = (open_spots if where == "open" else catacomb_spots)(n, level)
+    spots = open_spots(n, level, names) if where == "open" else catacomb_spots(n, level)
     for m in plan:
         if not first <= m.party < first + parties or (only is not None and m.account not in only):
             continue
@@ -477,6 +478,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--plan-every", type=float, default=900.0)
     p.add_argument("--since", type=float, default=0.0)
     p.add_argument("--only", default="", help="party / move / skills: only these accounts (comma separated)")
+    p.add_argument("--places", default="", help="move: these hunting places, one per party (separated by ;)")
     p.add_argument("--level", type=int, default=LEVEL, help="move: places for monsters of about this level")
     args = p.parse_args(argv)
     run = args.run_dir
@@ -502,7 +504,8 @@ def main(argv: list[str] | None = None) -> int:
         monitor(run)
     elif args.cmd == "move":
         move(args.run_dir, args.where, args.parties, args.first_party,
-             set(args.only.split(",")) if args.only else None, args.level)
+             set(args.only.split(",")) if args.only else None, args.level,
+             [x.strip() for x in args.places.split(";") if x.strip()] or None)
     elif args.cmd == "report":
         print(report(run, args.since))
     return 0
