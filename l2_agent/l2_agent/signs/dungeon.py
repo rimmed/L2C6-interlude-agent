@@ -338,7 +338,7 @@ class Dungeons:
                 return False
             s.idle(2.0)
         # from the hall up the way the character came
-        legs = list(reversed(self._legs(d, Point(*self._edge(d) or d.pool))))[1:]
+        legs = list(reversed(self._legs(d, self._edge(d) or d.pool)))[1:]
         edge = self._edge(d) or d.pool
         if not self._swim_legs([*legs, Point(edge.x, edge.y, edge.z)]):
             self.refusal = "drowned on the way up" if s.world.dead else f"the swim up was held back at {s.position}"

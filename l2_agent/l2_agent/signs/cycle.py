@@ -113,6 +113,8 @@ class SignsCycle:
             return True
         if self.winner == NULL:
             return True
+        if self.winner is not None and self.winner != self.cabal:
+            return False  # the losers stay out, whoever holds the seals
         if self.winner is None or not self.seals:
             return None  # the validation period, but who won and holds what it has not heard: try
         seal = AVARICE if kind == "necro" else GNOSIS

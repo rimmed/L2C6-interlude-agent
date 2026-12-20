@@ -191,7 +191,7 @@ class MammonSeeker:
         s = self.session
         for spot in self.places(npc_id)[:places]:
             npc = self.visible(npc_id)
-            if npc is not None:
+            if npc is not None or s.world.dead:
                 break
             d = self.dungeon_of(spot)
             if self.dungeons.inside() is not d:

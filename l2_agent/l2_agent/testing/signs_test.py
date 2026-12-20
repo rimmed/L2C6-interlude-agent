@@ -63,7 +63,7 @@ ITEMS = {57: 300_000, BLUE_STONE: 60, GREEN_STONE: 40, RED_STONE: 20, ANCIENT_AD
          SCROLL_OF_ESCAPE: 5, 1539: 30}
 #: C-grade gear, so that a level-40 warrior lives through a dungeon: Samurai Longsword, Full Plate (armor, helmet,
 #: boots, shield), soulshots C
-GEAR = {135: 1, 356: 1, 2414: 1, 2438: 1, 2497: 1, 1464: 3000}
+GEAR = {135: 1, 356: 1, 2414: 1, 2438: 1, 2497: 1, 1464: 3000, SCROLL_OF_ESCAPE: 15}
 #: the dungeons of the dive stage: the nearest to Dion of each kind
 NEAR_DION = {"ssq01": "NecropolisOfThePilgrims", "ssq02": "CatacombOfTheHeretic", "ssq03": "CatacombOfTheHeretic"}
 RESULTS = STATE_DIR / "signs" / "test.csv"
@@ -96,7 +96,7 @@ def equip(c: Character) -> None:
     """Put on the test gear if it lies in the bag."""
     s = c.session
     for item_id in GEAR:
-        if item_id == 1464:
+        if item_id in (1464, SCROLL_OF_ESCAPE):
             continue
         for item in s.items_of(item_id):
             if not item.get("equipped"):
@@ -210,15 +210,7 @@ def validation(c: Character, account: str) -> None:
     d, s = c.signs, c.session
     note("validation", account, "period seen", d.do_look() and d.cycle.period == VALIDATION, d.cycle.describe())
     if account == "ssq03":
-        dungeon = d.dungeons.choose(s.char.level, ("cata", "necro"))
-        note("validation", account, "losers have no dungeon", dungeon is None, dungeon and dungeon.title)
-        # the gatekeeper's word, not its own: forget what it knows and try
-        d.cycle.winner, d.cycle.seals = None, {}
-        dungeon = d.dungeons.choose(s.char.level, ("cata",))
-        refused = dungeon is not None and not d.dungeons.enter(dungeon)
-        note("validation", account, "turned away", refused, d.dungeons.refusal)
-        out = d.surface()
-        note("validation", account, "back on the surface", out and not d.underground(), s.position)
+        gate(c, account)
         return
     if account == "ssq01":
         got = d.priest.exchange_stones({GREEN_STONE: 5})
@@ -227,24 +219,48 @@ def validation(c: Character, account: str) -> None:
         note("validation", account, "stones exchanged all", got > 0 and d.stone_points == 0, got)
     got = d.priest.claim_reward()
     note("validation", account, "reward", got > 0, f"{got} {d.priest.refusal}")
-    if account == "ssq01":
-        npc = d.seeker.find(MAMMON_MERCHANT, places=8)
-        note("validation", account, "Merchant of Mammon found", npc is not None, npc and (npc.x, npc.y))
+    mammon(c, account)
+
+
+def gate(c: Character, account: str) -> None:
+    """The losers: no dungeon of their own choice, and the gatekeeper turns them away when they try."""
+    d, s = c.signs, c.session
+    d.do_look()
+    dungeon = d.dungeons.choose(s.char.level, ("cata", "necro"))
+    note("validation", account, "losers have no dungeon", dungeon is None, dungeon and dungeon.title)
+    d.cycle.winner, d.cycle.seals = None, {}  # the gatekeeper's word, not its own: forget what it knows and try
+    dungeon = next(x for x in d.catalog.dungeons if x.name == NEAR_DION[account])
+    entered = d.dungeons.enter(dungeon)
+    note("validation", account, "turned away", not entered and d.dungeons.refusal.startswith("refused"),
+         d.dungeons.refusal)
+    out = d.surface()
+    note("validation", account, "back on the surface", out and not d.underground(), s.position)
+
+
+def mammon(c: Character, account: str) -> None:
+    """The Merchant (ssq01: buys an enchant, changes AA) or the Blacksmith (ssq02: its list), deaths on the way allowed."""
+    d, s = c.signs, c.session
+    npc_id, places = (MAMMON_MERCHANT, 8) if account == "ssq01" else (MAMMON_BLACKSMITH, 6)
+    npc = None
+    for _ in range(4):  # a death on the way ends a search: up again in the town and on to the places left
+        if s.world.dead:
+            c.fighter.revive()
+        npc = d.seeker.find(npc_id, places=places)
         if npc is not None:
-            aa = s.item_count(ANCIENT_ADENA)
-            bought = [d.shop.buy(item) for item in d.shop.wanted()]
-            note("validation", account, "bought from the Merchant", any(bought), f"AA {aa} -> {s.item_count(ANCIENT_ADENA)}")
-        d.surface()
+            break
+    note("validation", account, f"{s.knowledge.npc_name(npc_id)} found", npc is not None, npc and (npc.x, npc.y))
+    if npc is not None and npc_id == MAMMON_MERCHANT:
+        aa = s.item_count(ANCIENT_ADENA)
+        bought = [d.shop.buy(item) for item in d.shop.wanted()]
+        note("validation", account, "bought from the Merchant", any(bought), f"AA {aa} -> {s.item_count(ANCIENT_ADENA)}")
+    if npc is not None and npc_id == MAMMON_BLACKSMITH:
+        offers = d.shop.browse_blacksmith()
+        note("validation", account, "Blacksmith's list", offers > 0, offers)
+    out = d.surface()
+    note("validation", account, "back on the surface", out and not d.underground(), s.position)
+    if npc_id == MAMMON_MERCHANT:
         adena = d.priest.aa_to_adena(1000)
         note("validation", account, "AA to adena", adena == 1000, adena)
-    if account == "ssq02":
-        npc = d.seeker.find(MAMMON_BLACKSMITH, places=6)
-        note("validation", account, "Blacksmith of Mammon found", npc is not None, npc and (npc.x, npc.y))
-        if npc is not None:
-            offers = d.shop.browse_blacksmith()
-            note("validation", account, "Blacksmith's list", offers > 0, offers)
-        out = d.surface()
-        note("validation", account, "back on the surface", out and not d.underground(), s.position)
 
 
 def play(stage, accounts: list[str]) -> None:
@@ -275,7 +291,8 @@ def play(stage, accounts: list[str]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("stage", choices=("prepare", "gear", "competition", "dive", "validation", "reset", "info"))
+    parser.add_argument("stage", choices=("prepare", "gear", "competition", "dive", "validation", "mammon", "gate", "reset",
+                                          "info"))
     parser.add_argument("accounts", nargs="*", default=list(TESTERS))
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(threadName)s %(name)s: %(message)s")
@@ -287,6 +304,8 @@ def main() -> None:
         gear(accounts)
     elif args.stage == "dive":
         play(dive, accounts)
+    elif args.stage in ("mammon", "gate"):
+        play(mammon if args.stage == "mammon" else gate, accounts)
     elif args.stage == "info":
         ssq("ssq_info")
     elif args.stage == "competition":

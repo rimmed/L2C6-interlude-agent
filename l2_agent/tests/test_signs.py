@@ -84,10 +84,10 @@ class Gates(unittest.TestCase):
             c.cabal = DUSK
             self.assertTrue(c.opens("cata"))
             c.period, c.winner = VALIDATION, DAWN
-            self.assertIsNone(c.opens("cata"))  # the seals not heard yet
-            c.seals = {AVARICE: DAWN, GNOSIS: DAWN}
-            self.assertFalse(c.opens("necro"))  # the losers stay out
+            self.assertFalse(c.opens("cata"))  # the losers stay out, the seals unknown or not
             c.cabal = DAWN
+            self.assertIsNone(c.opens("cata"))  # a winner who has not heard of the seals: try
+            c.seals = {AVARICE: DAWN, GNOSIS: DAWN}
             self.assertTrue(c.opens("necro") and c.opens("cata"))
             c.seals = {AVARICE: DAWN, GNOSIS: NULL}
             self.assertFalse(c.opens("cata"))
