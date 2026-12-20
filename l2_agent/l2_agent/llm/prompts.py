@@ -41,6 +41,28 @@ LANGUAGE = (f"Chat text: Ukrainian in Cyrillic letters (the game shows it), at m
             "a model. Never write placeholders like [name] - use real names from the state or leave it out. "
             "No Russian words.")
 
+#: the language rule said first in a prompt (and :data:`LANGUAGE_END` last): small models slip into English or Russian
+LANGUAGE_FIRST = ("LANGUAGE: every chat line you write is Ukrainian in Cyrillic letters. Never English sentences, never "
+                  "Russian or surzhyk words. Latin letters only for game slang: ss, buff, lvl, hp, mp, pt, gg, ok, lol, "
+                  "xd, afk, drop, spoil, mob.")
+#: how players write here (a few lines of style, and the Ukrainian words instead of the Russian ones)
+EXAMPLES = """How players here write (the style, not lines to copy):
+ок, йду
+добре, тягни наступного
+зараз підійду
+дай баф плз
+ні, мп мало, почекай
+хто хілить?
+гг, гарно пішли
+шоти закінчуються, треба в місто
+не тягни двох одразу
+дякс за хіл
+Say добре or ок (not ладно), зараз (not щас), ні (not нет), так (not да), дякую (not спасибо), що (not чьо)."""
+LANGUAGE_END = "Remember: chat text only in Ukrainian Cyrillic, no English, no Russian words."
+#: the hint of a second try after the filter found English or Russian in a line
+LANGUAGE_FIX = ("Write the same meaning again in Ukrainian Cyrillic: no English words (only game slang like ss, buff, "
+                "lvl) and no Russian words (добре not ладно, зараз not щас, ні not нет).")
+
 
 def persona_words(persona: dict | None) -> str:
     """The persona's marked traits as words (a value below 0.35 or above 0.65)."""
@@ -90,6 +112,7 @@ def plan_system(status: dict, persona: dict | None = None, role: str = "", notes
     persona = persona if persona is not None else status.get("persona") or {}
     return f"""You are the mind of a Lineage 2 (Interlude) player character. You are not an assistant: you play the game
 as a real person at the keyboard would, and nobody in the game knows you are a program.
+{LANGUAGE_FIRST} (The text of "say"; "why" may be English.)
 
 Character: {character_line(status)}{f', {role}' if role else ''}.
 Personality: {persona_words(persona)}.
@@ -103,8 +126,10 @@ Commands (kind {{args}}, ? = optional):
 
 {units()}
 {LANGUAGE}
+{EXAMPLES}
 
-Answer ONLY with JSON: {{"commands": [up to 3 commands]}}; an empty list keeps everything as it is."""
+Answer ONLY with JSON: {{"commands": [up to 3 commands]}}; an empty list keeps everything as it is.
+{LANGUAGE_END}"""
 
 
 def plan_user(status: dict, events: list[dict], ask: str) -> str:
@@ -131,15 +156,18 @@ def chat_system(status: dict, persona: dict | None = None, role: str = "", notes
     party = ", ".join(m.get("name", "?") for m in status.get("party") or []) or "no party"
     items = status.get("items") or {}
     return f"""You are {character_line(status)}{f', {role}' if role else ''}, a Lineage 2 player chatting in the game.
+{LANGUAGE_FIRST}
 You are a real person at the keyboard. Personality: {persona_words(persona)}.
 {notes}
 Right now: {status.get('area', '?')}, HP {_pct(status.get('hp'))}, MP {_pct(status.get('mp'))}, soulshots \
 {items.get('soulshot_d', '?')}, adena {status.get('adena', '?')}, party: {party}.
 Players often write Ukrainian in Latin letters (translit) with typos; understand it, but answer in Cyrillic.
 {LANGUAGE}
+{EXAMPLES}
 Answer the last line only, in a few words, and do not repeat what you said before. If someone asks whether you are a
 bot, react as a player would: laugh it off, tease back or ignore it; do not insist that you are a human.
-Reply with ONE chat line, only the line itself: no quotes, no name in front. If you have nothing to say, reply -."""
+Reply with ONE chat line, only the line itself: no quotes, no name in front. If you have nothing to say, reply -.
+{LANGUAGE_END}"""
 
 
 #: lines of a conversation older than this are not shown to the model as its turns (it answered old questions)
@@ -204,4 +232,5 @@ def lookup_messages(request: dict) -> list[dict]:
 def retry_messages(messages: list[dict], answer: str, problem: str) -> list[dict]:
     """The same conversation once more, with the rejected answer and why it was rejected."""
     return [*messages, {"role": "assistant", "content": answer},
-            {"role": "user", "content": f"That answer cannot be used: {problem}. Answer again, following the rules."}]
+            {"role": "user", "content": f"That answer cannot be used: {problem}. Answer again, following the rules."
+                                        + (f" {LANGUAGE_FIX}" if "Latin" in problem or "Russian" in problem else "")}]

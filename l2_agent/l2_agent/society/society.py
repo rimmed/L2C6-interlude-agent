@@ -292,7 +292,8 @@ class Society:
         routed0 = hearers[0][1]
         line = {"speaker": routed0.speaker, "channel": channel, "text": routed0.text, "kind": routed0.kind,
                 "intent": routed0.intent.name if routed0.intent else None}
-        if routed0.kind == COMMAND:
+        ours = e.get("name") in {other.name for other in self.links}
+        if routed0.kind == COMMAND and not ours:  # its own agents talk (--own-talk), they do not order each other
             self._request(hearers, line, now)
             return
         wanting = [(o, r) for o, r in hearers if o.talker.wants_to_answer(r)]

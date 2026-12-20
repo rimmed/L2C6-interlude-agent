@@ -258,6 +258,16 @@ class SocietyTest(unittest.TestCase):
         self.society.step(now + 20)
         self.assertFalse([c for c in self.commands("kn") if c["kind"] == "party_play"])
 
+    def test_own_agents_talk_but_do_not_order_each_other(self):
+        self.society.own_talk = True
+        append_line(self.mind / "cl" / "events.jsonl", {"id": 3, "time": time.time(), "kind": "chat",
+                                                        "channel": "party", "name": "Bramwell", "text": "сідайте",
+                                                        "own": False})
+        now = time.time()
+        self.society.step(now)
+        self.society.step(now + 10)
+        self.assertFalse([c for c in self.commands("cl") if c["kind"] == "sit"])
+
     def test_shots_go_in_when_the_trade_window_opens(self):
         self.chat("Seliora", "party", "bram дай шоти")
         now = time.time()

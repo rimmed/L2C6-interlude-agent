@@ -218,15 +218,16 @@ def prepare(run: Path) -> None:
         print(f"{m.account} {m.name} {m.role} class {m.class_id} party {m.party} at {m.x},{m.y},{m.z}", flush=True)
 
 
-def move(run: Path, where: str, parties: int, first: int = 0) -> None:
+def move(run: Path, where: str, parties: int, first: int = 0, only: set[str] | None = None,
+         level: int = LEVEL) -> None:
     """Sets the parties (offline) at new hunting places, with their level back to the test's (writes to the server)."""
     from . import server  # noqa: PLC0415
 
     plan = [Member(**m) for m in json.loads((run / "plan.json").read_text())]
     n = max(m.party for m in plan) + 1
-    spots = (open_spots if where == "open" else catacomb_spots)(n)
+    spots = (open_spots if where == "open" else catacomb_spots)(n, level)
     for m in plan:
-        if not first <= m.party < first + parties:
+        if not first <= m.party < first + parties or (only is not None and m.account not in only):
             continue
         x, y, z = spots[m.party % len(spots)]
         k = int(m.account[-2:]) % 5
@@ -458,7 +459,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tools", action="store_true")
     p.add_argument("--plan-every", type=float, default=900.0)
     p.add_argument("--since", type=float, default=0.0)
-    p.add_argument("--only", default="", help="party: only these accounts join (comma separated)")
+    p.add_argument("--only", default="", help="party / move: only these accounts (comma separated)")
+    p.add_argument("--level", type=int, default=LEVEL, help="move: places for monsters of about this level")
     args = p.parse_args(argv)
     run = args.run_dir
     if args.cmd == "plan":
@@ -482,7 +484,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "monitor":
         monitor(run)
     elif args.cmd == "move":
-        move(args.run_dir, args.where, args.parties, args.first_party)
+        move(args.run_dir, args.where, args.parties, args.first_party,
+             set(args.only.split(",")) if args.only else None, args.level)
     elif args.cmd == "report":
         print(report(run, args.since))
     return 0
