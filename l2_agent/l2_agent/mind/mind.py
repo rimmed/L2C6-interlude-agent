@@ -197,15 +197,20 @@ class Mind:
         """A player spoke to the character and the mind has not answered for a minute: say so, once, as a player would."""
         if now - self._mind_at < STAND_IN_S:
             return
+        name = (self.session.conn.character_name or "").lower()
+        answered = False  # another party member spoke after the line: a question to all is answered
         for line in reversed(self.session.chat):
             if line["own"]:
                 return  # the character has spoken since
             if line["channel"] in ("party", "whisper") and now - line["time"] >= STAND_IN_S \
                     and line["time"] > self._stood_in and self._asks(line):
+                if answered and line["channel"] == "party" and not (name and name in str(line["text"]).lower()):
+                    return
                 self._stood_in = now
                 self.chatter.say("whisper" if line["channel"] == "whisper" else "party", "сек, афк",
                                  to=line["name"] if line["channel"] == "whisper" else "", directive="", now=now)
                 return
+            answered = answered or line["channel"] == "party"
 
     def _asks(self, line: dict) -> bool:
         """

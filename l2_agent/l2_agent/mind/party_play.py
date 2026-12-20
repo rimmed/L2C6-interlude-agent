@@ -403,7 +403,7 @@ class PartyPlay:
             cfg.rest_mp = cfg.rest_hp = t["sit_below"]
             cfg.rest_until = t["rest_until"]
         resting = s.world.sitting and not busy
-        if resting and not self._resting_said and self.say is not None:
+        if resting and not self._resting_said and self.say is not None and self.way == "lead":
             self.say("кімната чиста, сідаю відновитись")
             self._resting_said = True
         elif busy:

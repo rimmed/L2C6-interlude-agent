@@ -51,6 +51,8 @@ REACTION_S = (1.0, 4.0)
 SAME_LINE_S = 5.0
 #: how long a follow-up command waits for its event (a trade window)
 THEN_WAIT_S = 30.0
+#: an invitation is decided this long after it came, if the agent has not taken it itself (a friend, its leader)
+INVITE_DECIDE_S = 3.0
 #: kinds a person answers in the manual mode (requests are answered at once by rules)
 MANUAL_KINDS = {QUESTION, SMALLTALK, GREETING, FAREWELL, THANKS, INSULT, TRADE}
 #: one line of an agent in a channel at most this often (the requests' acknowledgements are not limited)
@@ -77,6 +79,7 @@ class Link:
     waiting: list[tuple[str, float, list[dict]]] = field(default_factory=list)  # (event, deadline, commands)
     said_at: dict[str, float] = field(default_factory=dict)
     trade_partner: str = ""
+    invites: list[tuple[str, float]] = field(default_factory=list)  # (inviter, when to decide)
 
     @property
     def party(self) -> set[str]:
@@ -184,6 +187,10 @@ class Society:
             for event in link.cursor.read():
                 self._event(link, event, now)
             self._lfp(link, now)
+            for inviter, due in [i for i in link.invites if i[1] <= now]:
+                link.invites.remove((inviter, due))
+                if link.status.get("invited_by") == inviter and not link.status.get("party"):
+                    self._invited(link, inviter)
             link.waiting = [w for w in link.waiting if w[1] > now]
         self._manual(now)
         for s in sorted([s for s in self.scheduled if s.due <= now], key=lambda s: s.due):
@@ -218,7 +225,7 @@ class Society:
         if kind == "chat":
             self._chat(link, e, now)
         elif kind == "party_invite":
-            self._invited(link, str(e.get("name") or ""))
+            link.invites.append((str(e.get("name") or ""), now + INVITE_DECIDE_S))
         elif kind == "trade_changed":
             link.trade_partner = str(e.get("player") or link.trade_partner)
         elif kind == "trade_done" and e.get("done") and link.trade_partner:
@@ -239,8 +246,8 @@ class Society:
         self._record({"agent": link.name, "speaker": inviter, "kind": "invitation", "answer": "yes" if ok else "no"})
 
     def _chat(self, link: Link, e: dict, now: float) -> None:
-        if e.get("own"):
-            return
+        if e.get("own") or e.get("name") in {other.name for other in self.links}:
+            return  # its own agents do not talk with each other (their lines are for the players)
         channel = str(e.get("channel") or "")
         key = (str(e.get("name")), channel, str(e.get("text")), link.account if channel == "whisper" else "")
         if any(k == key and now - t < SAME_LINE_S for k, t in self.decided.items()):
@@ -302,7 +309,10 @@ class Society:
             acted.append((link, routed, plan))
         if not acted:
             return
-        speaking = [a for a in acted if a[2].commands or a[1].to == ME] or acted
+        worded = [a for a in acted if a[2].answer]
+        if not worded:
+            return
+        speaking = [a for a in worded if a[2].commands or a[1].to == ME] or worded
         link, routed, plan = self.rng.choice(speaking)
         out = ("whisper", routed.speaker) if routed.channel == "whisper" else ("party", "")
         text = link.talker.words(link.talker.request(routed, link.status, plan.answer, plan.args))

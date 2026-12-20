@@ -75,7 +75,10 @@ class IntentMapper:
             return Plan([cmd("stand")], "stand")
         if n == "pull":
             if role != "tank":
-                return Plan(answer="not_my_role")
+                leader = status.get("party_leader")
+                if mode == "hold" and leader not in (None, "", "me"):  # stopped by a "стій": back behind the leader
+                    return Plan([cmd("party_play", leader=leader, role=role)], "")
+                return Plan(answer="" if status.get("party") else "not_my_role")
             if mode == "lead":
                 return Plan(answer="already")
             return Plan([cmd("lead", healer=healer or speaker)], "pull")

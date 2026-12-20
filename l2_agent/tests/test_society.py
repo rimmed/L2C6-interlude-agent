@@ -82,6 +82,10 @@ class IntentTest(unittest.TestCase):
         self.assertEqual(m.plan(Intent("follow"), "Stranger", self.status, False).answer, "refuse_stranger")
         self.assertEqual(m.plan(Intent("follow"), "Foe", self.status, True, attitude=-0.8).answer, "refuse_angry")
         self.assertEqual(m.plan(Intent("buff"), "Seliora", self.status, True).answer, "not_my_role")
+        stopped = {"class_id": 15, "step": ["mind", "hold"], "party_leader": "Bramwell", "party": [{"name": "B"}]}
+        back = m.plan(Intent("pull"), "Seliora", stopped, True)
+        self.assertEqual((back.commands[0]["kind"], back.commands[0]["args"], back.answer),
+                         ("party_play", {"leader": "Bramwell", "role": "healer"}, ""))
         self.assertEqual(role_of(15), "healer")
         self.assertEqual(role_of(54), "spoiler")
 

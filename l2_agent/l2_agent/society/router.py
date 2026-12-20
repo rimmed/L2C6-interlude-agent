@@ -67,7 +67,7 @@ INTENTS: list[tuple[str, tuple[str, ...]]] = [
     ("pull", (r"\b(pul|pull|tagni|tahni|tani|beri)\b",)),
     ("assist", (r"\b(bi|bei|atakui\w*|asist|bemo)\b",)),
     ("sit", (r"\b(sidai|sidaite|sadi|sit|rest|vidpocin\w*|sidaem)\b",)),
-    ("stand", (r"\b(vstavai\w*|vstan\w*|vstaem|stand)\b",)),
+    ("stand", (r"\b(vstavai\w*|vstan\w*|vstaem\w*|stand)\b",)),
     ("wait", (r"^(stop|sti|stoi|stite|cekai|cekaite|pocekai\w*|zacekai\w*|zdi|wait|tormozi)\b", r"\b(cekai\w*|pocekai\w*|wait)\b",
               r"\bstop\b")),
 ]
@@ -85,7 +85,7 @@ KINDS: list[tuple[str, tuple[str, ...]]] = [
 #: trade lines by their English marks, matched before the skeleton (which spells "wts" as "vc")
 RAW_TRADE = r"^\s*(wts|wtb|wtt|selling|buying)\b|\b(wts|wtb)\b"
 #: questions: a question mark or a question word first
-QUESTION_WORDS = r"^(de|kudi|hto|sho|so|iak|comu|nasho|koli|skilki|ci|where|what|how|why|when|who)\b"
+QUESTION_WORDS = r"^(de|kudi|hto|sho|so|ak|iak|comu|nasho|koli|skilki|ci|where|what|how|why|when|who)\b"
 
 
 class ChatRouter:

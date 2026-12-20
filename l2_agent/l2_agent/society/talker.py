@@ -76,7 +76,7 @@ QA: list[tuple[str, tuple[str, ...]]] = [
     (r"\b(hp|mp|mana|hil\w*)\b", ("хп {hp}, мп {mp}", "{hp} хп")),
     (r"\b(de|kudi|where)\b", ("тут, {area}", "в {area}", "біля тебе")),
     (r"\b(robimo|robim|plan|dali|what now)\b", ("качаємось далі", "фармимо тут", "ще трохи тут")),
-    (r"\b(iak|how)\b.*\b(spravi|ti|tam)\b", ("норм", "та норм, качаюсь", "нормально")),
+    (r"\b(ak|iak|how)\b.*\b(spravi|ti|tam)\b", ("норм", "та норм, качаюсь", "нормально")),
 ]
 
 
