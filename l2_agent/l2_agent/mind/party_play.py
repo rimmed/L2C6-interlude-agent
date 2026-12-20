@@ -338,8 +338,28 @@ class PartyPlay:
             self._follow(now, stop)
         elif self.way == "hold":
             self._hold(stop)
-        else:
+        elif not (not self._healer_ready() and self._to_healer(stop)):
             self.note = "waits for the healer" if not self._healer_ready() else "looks for a monster"
+
+    def _to_healer(self, stop: Callable[[], bool]) -> bool:
+        """
+        Lead: the healer walked on (a player leads the way too) - go to it instead of standing where it was; ``True``
+        while it does. Not when it went to a town (farther than ``LEADER_AWAY``).
+        """
+        s = self.session
+        spot = self.where(self.healer_id())
+        if spot is None:
+            return False
+        far = s.distance(spot[0], spot[1])
+        if far <= self.tuning["tank_keep"] or far > LEADER_AWAY:
+            return False
+        if s.world.sitting:
+            s.send(packets.build_request_action_use(0))
+            s.wait_until(lambda: not s.world.sitting, 2.0)
+        self.note = f"goes to the healer ({far:.0f})"
+        self.nav.move_to(Point(int(spot[0]), int(spot[1]), int(spot[2])), arrive=self.tuning["tank_stop"], timeout=6.0,
+                         interrupt=lambda: stop() or bool(self.wanted(time.time())))
+        return True
 
     def _spoiler(self, now: float) -> bool:
         """

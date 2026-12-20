@@ -219,6 +219,27 @@ class HoldTest(unittest.TestCase):
         self.assertTrue(s.sent)
 
 
+class LeadToHealerTest(unittest.TestCase):
+    def test_lead_goes_to_a_healer_that_walked_on(self):
+        s, play = make(way="lead")
+        walks = []
+        play.nav.move_to = lambda *a, **k: walks.append(a[0]) or True
+        s.players.clear()
+        s.party.members[HEALER]["pos"] = (1500, 0, -5000)  # the player went ahead, past healer_near
+        play.tick(time.time())
+        self.assertEqual([(p.x, p.y) for p in walks], [(1500, 0)])
+        self.assertIn("goes to the healer", play.note)
+
+    def test_lead_does_not_follow_a_healer_in_town(self):
+        s, play = make(way="lead")
+        walks = []
+        play.nav.move_to = lambda *a, **k: walks.append(a[0]) or True
+        s.players.clear()
+        s.party.members[HEALER]["pos"] = (20000, 0, -3000)
+        play.tick(time.time())
+        self.assertEqual(walks, [])
+
+
 if __name__ == "__main__":
     unittest.main()
 
