@@ -3,21 +3,22 @@
 import random
 import unittest
 
-from l2_agent.society.buffs import AGAIN_S, AGENT_EVERY_S, ASK, THANKS, BuffReminder
+from l2_agent.society.buffs import AGAIN_S, AGENT_EVERY_S, BUFFS, DANCES, SONGS, THANKS, BuffReminder
 
 MIGHT, SHIELD = 1068, 1040
 
 
-def status(buffs, party=True, play="looks for a monster", attacked=False, name="Bramwell"):
+def status(buffs, party=True, play="looks for a monster", attacked=False, name="Bramwell", more=()):
     members = [{"name": "Seliora", "class_id": 15}, {"name": "Borvik", "class_id": 54}] if party else \
         [{"name": "Borvik", "class_id": 54}]
+    members = members + list(more)
     return {"name": name, "party": members, "play": play, "target": None, "dead": False,
             "monsters": [{"name": "Lith Guard", "attacks_me": attacked}],
             "buffs": [{"id": i, "left": left} for i, left in buffs.items()]}
 
 
-def asks(text):
-    return any(text == a.format(short="Sel") for a in ASK)
+def asks(text, kind=BUFFS, short="Sel"):
+    return any(text == a.format(short=short) for a in kind.ask)
 
 
 class BuffReminderTest(unittest.TestCase):
@@ -55,6 +56,19 @@ class BuffReminderTest(unittest.TestCase):
     def test_own_buffs_are_not_asked_for(self):
         self.r.line("Bramwell", status({2035: 900}), 0.0)  # a potion
         self.assertIsNone(self.r.line("Bramwell", status({}), 300.0))
+
+    def test_songs_and_dances_to_their_givers(self):
+        more = [{"name": "Lirael", "class_id": 21}, {"name": "Tanvi", "class_id": 34}]
+        song, dance = 268, 271  # Song of Wind, Dance of the Warrior
+        self.r.line("Bramwell", status({MIGHT: 900, song: 100, dance: 100}, more=more), 0.0)
+        said = [self.r.line("Bramwell", status({MIGHT: 800}, more=more), 100.0)]
+        self.assertTrue(asks(said[0], SONGS, "Lir"), said)
+        said.append(self.r.line("Bramwell", status({MIGHT: 790}, more=more), 110.0))
+        self.assertTrue(asks(said[1], DANCES, "Tan"), said)  # another kind, another giver
+
+    def test_no_singer_no_songs(self):
+        self.r.line("Bramwell", status({264: 100}), 0.0)
+        self.assertIsNone(self.r.line("Bramwell", status({}), 200.0))
 
 
 if __name__ == "__main__":
