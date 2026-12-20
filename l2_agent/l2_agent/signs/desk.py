@@ -154,8 +154,9 @@ class SignsDesk:
                 out.append((("signs", "reward"), 0.75))
             holds = c.seals.get(AVARICE)
             if holds in (None, c.cabal) and self.shop.wanted() and aa >= MAMMON_KEEP:
+                heard = self.seeker.fresh(MAMMON_MERCHANT)  # someone said where it stands: worth going now
                 out.append((("signs", "mammon"), _clamp(0.3 + 0.35 * m.get("economy", 0.5)
-                                                      + 0.1 * m.get("exploration", 0.5))))
+                                                      + 0.1 * m.get("exploration", 0.5) + (0.15 if heard else 0.0))))
         if aa - self._aa_kept() >= 1000:
             poor = 0.2 if s.adena < 20000 else 0.0
             out.append((("signs", "aa"), _clamp(0.2 + 0.3 * m.get("economy", 0.5) + poor)))
@@ -226,6 +227,9 @@ class SignsDesk:
         if npc is None:
             self.refusal = "no Merchant of Mammon found"
             return False
+        # a sociable player tells the others where it stands
+        if self.rng.random() < 0.1 + 0.35 * self.traits.get("extraversion", 0.5) + 0.25 * self.motives.get("social", 0.5):
+            self.seeker.tell(MAMMON_MERCHANT, self.rng)
         bought = 0
         for item_id in self.shop.wanted():
             bought += self.shop.buy(item_id)

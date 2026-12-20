@@ -46,6 +46,24 @@ TOWNS = {"gludin": (-80800, 150000), "gludio": (-12700, 122800), "dion": (15600,
          "heine": (111300, 219000), "oren": (82700, 53000), "aden": (147400, 25800), "goddard": (147700, -55500),
          "rune": (43800, -48000), "schuttgart": (87000, -143000), "hunters": (117000, 76800),
          "floran": (17000, 170000), "talking island": (-84000, 243000)}
+#: the chats a player hears others tell where Mammon is
+HEARD_CHATS = (packets.CHAT_ALL, packets.CHAT_SHOUT, packets.CHAT_WHISPER, packets.CHAT_PARTY, packets.CHAT_CLAN,
+               packets.CHAT_TRADE, packets.CHAT_ALLIANCE)
+#: a line about the Mammon NPCs (English, Ukrainian, Russian, the usual short forms), about the Blacksmith, about one gone
+MAMMON_TALK = re.compile(r"mammon|mamon|мамм?он|\bmerch|blacksmith|\bsmith|\bbs\b|торговц?[аея]? мам|коваль|кузн")
+BLACKSMITH_TALK = re.compile(r"blacksmith|\bsmith|\bbs\b|коваль|кузн")
+GONE_TALK = re.compile(r"\bgone\b|\bnot there\b|\bno more\b|нема|нет его|уже не|пусто|ушел|пішов|зник")
+#: the necropolises and catacombs as players name them -> the dungeon (``SignsCatalog.dungeons``' names)
+DUNGEON_TALK = (
+    (r"sacrific|жертв", "NecropolisOfSacrifice"), (r"pilgrim|паломн", "NecropolisOfThePilgrims"),
+    (r"worship|поклон", "NecropolisOfWorship"), (r"patriot|патріот|патриот", "NecropolisOfThePatriots"),
+    (r"devotion|відданн|преданн", "NecropolisOfDevotion"), (r"martyr|мучен", "NecropolisOfMartyrdom"),
+    (r"saints|святих|святых", "NecropolisOfTheSaints"), (r"disciple|учн|учени", "NecropolisOfTheDisciples"),
+    (r"heretic|єретик|еретик", "CatacombOfTheHeretic"), (r"branded|клейм|таврован", "CatacombOfTheBranded"),
+    (r"apostate|відступ|отступ|апостат", "CatacombOfTheApostate"), (r"witch|відь?о?м|ведьм", "CatacombOfTheWitch"),
+    (r"dark omen|omens|темн.{0,6} знам|прикмет", "CatacombOfDarkOmens"),
+    (r"forbidden|заборон|запрет", "CatacombOfTheForbiddenPath"),
+)
 #: Scroll: Enchant Armor of the grades D, C, B, A (the Merchant of Mammon's list) and the levels of the grades
 ENCHANT_ARMOR = {"D": 956, "C": 952, "B": 948, "A": 730}
 GRADE_FROM = (("A", 61), ("B", 52), ("C", 40), ("D", 20))
@@ -77,17 +95,70 @@ class MammonSeeker:
         if body[0] != G.CREATURE_SAY:
             return
         said = packets.parse_chat(body)
-        m = re.search(r"The (Merchant|Blacksmith) of Mammon has spawned near (.+?)!", said.get("text", "")) if said else None
-        if not m:
+        if not said or said.get("object_id") == getattr(self.session.char, "object_id", None):
             return
-        npc_id = MAMMON_MERCHANT if m.group(1) == "Merchant" else MAMMON_BLACKSMITH
-        town = m.group(2).lower()
-        where = next((xy for name, xy in TOWNS.items() if name in town), None)
+        text = said.get("text", "")
+        m = re.search(r"The (Merchant|Blacksmith) of Mammon has spawned near (.+?)!", text)
+        if m:  # the server's announcement (AnnounceMammonSpawn)
+            npc_id = MAMMON_MERCHANT if m.group(1) == "Merchant" else MAMMON_BLACKSMITH
+            self._heard(npc_id, self._town_spot(npc_id, m.group(2)), now, "server", m.group(2), gone=False)
+        elif said.get("chat_type") in HEARD_CHATS:
+            self.hear(text, said.get("name", ""), now)
+
+    def hear(self, text: str, who: str = "", now: float | None = None) -> tuple[int, Point, bool] | None:
+        """
+        A player's line in the chat about a Mammon NPC: which one, at which of its places, and whether it says the
+        NPC is gone from there; ``None`` when the line names no NPC or no place.
+        """
+        low = text.lower()
+        if not MAMMON_TALK.search(low):
+            return None
+        npc_id = MAMMON_BLACKSMITH if BLACKSMITH_TALK.search(low) else MAMMON_MERCHANT
+        spot = self._dungeon_spot(npc_id, low) or self._town_spot(npc_id, low)
+        if spot is None:
+            return None
+        gone = bool(GONE_TALK.search(low))
+        self._heard(npc_id, spot, now or time.time(), who or "chat", text[:80], gone)
+        return npc_id, spot, gone
+
+    def _heard(self, npc_id: int, spot: Point | None, now: float, who: str, text: str, gone: bool) -> None:
+        if spot is None:
+            return
+        if gone:
+            self.empty[spot] = now
+            if npc_id in self.seen and self.seen[npc_id][0] == spot:
+                del self.seen[npc_id]
+        else:
+            self.seen[npc_id] = (spot, now)
+            self.empty.pop(spot, None)
+        self.journal.write("mammon_heard", npc=npc_id, who=who, text=text, gone=gone, spot=[spot.x, spot.y, spot.z])
+
+    def _dungeon_spot(self, npc_id: int, low: str) -> Point | None:
+        name = next((n for pattern, n in DUNGEON_TALK if re.search(pattern, low)), None)
+        d = next((d for d in self.catalog.dungeons if d.name == name), None)
+        if d is None:
+            return None
+        return min(MAMMON_SPOTS[npc_id], key=lambda p: math.hypot(p.x - d.inside.x, p.y - d.inside.y))
+
+    def _town_spot(self, npc_id: int, low: str) -> Point | None:
+        where = next((xy for name, xy in TOWNS.items() if re.search(rf"\b{name}", low.lower())), None)
         if where is None:
-            return
-        spot = min(MAMMON_SPOTS[npc_id], key=lambda p: math.hypot(p.x - where[0], p.y - where[1]))
-        self.seen[npc_id] = (spot, now)
-        self.journal.write("mammon_heard", npc=npc_id, town=m.group(2), spot=[spot.x, spot.y, spot.z])
+            return None
+        return min(MAMMON_SPOTS[npc_id], key=lambda p: math.hypot(p.x - where[0], p.y - where[1]))
+
+    def tell(self, npc_id: int, rng) -> str:
+        """Say in the trade chat where the NPC stands, as players do; the line said."""
+        d = self.dungeons.inside()
+        if d is None:
+            return ""
+        who = rng.choice(("merch", "mammon merchant", "мамон", "merchant of mammon")) if npc_id == MAMMON_MERCHANT \
+            else rng.choice(("blacksmith", "bs mammon", "коваль мамона", "smith of mammon"))
+        line = rng.choice(("{who} in {place}", "{who} - {place}", "{place} {who}", "{who} at {place} now")).format(
+            who=who, place=d.title.replace("Of The ", "of ").replace("Of ", "of "))
+        line = line.lower() if rng.random() < 0.5 else line
+        self.session.send(packets.build_say2(line, packets.CHAT_TRADE))
+        self.journal.write("mammon_told", npc=npc_id, dungeon=d.name, text=line)
+        return line
 
     def dungeon_of(self, spot: Point) -> Dungeon:
         return min(self.catalog.dungeons, key=lambda d: math.hypot(d.inside.x - spot.x, d.inside.y - spot.y))
@@ -106,6 +177,11 @@ class MammonSeeker:
         if known and now - known[1] < FRESH_S:
             spots = [known[0], *[p for p in spots if p != known[0]]]
         return spots
+
+    def fresh(self, npc_id: int) -> bool:
+        """It was seen or heard of within the hour."""
+        known = self.seen.get(npc_id)
+        return known is not None and time.time() - known[1] < FRESH_S
 
     def visible(self, npc_id: int) -> Npc | None:
         return self.session.find_npc(npc_id)
