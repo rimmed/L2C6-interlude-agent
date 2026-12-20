@@ -1,0 +1,170 @@
+"""
+The language model as the mind of each agent, beside the society's chat: it steers the tactical AI with the mind's
+commands (:mod:`l2_agent.mind.directives`), as a person does with ``python -m l2_agent.mind <account> do``.
+
+It is asked
+
+* on an event the society does not answer itself (:data:`TRIGGERS`: a party member died, few supplies, a failed
+  directive, a trade request, the agent started, ...) - a ticket of the role ``event``, before plans in the queue;
+* every :attr:`LLMPlanner.every_s` (about 5 minutes, spread at random so the agents do not ask at once) - ``plan``.
+
+One question per agent at a time. The answer is a JSON of the commands' schema (:func:`l2_agent.llm.schema
+.commands_schema`, an empty list allowed); each command is checked as the agent will check it
+(:func:`l2_agent.mind.backend.parse_answer`), a ``say`` also by the :class:`~.chat_filter.ChatFilter`. With errors the
+model is asked once more with them; what is still wrong is left out. When the model fails nothing is sent: the
+utility AI plays on. Every ticket goes to :class:`~l2_agent.llm.log.LLMLog`, every look and command also to the
+mind's data set (:class:`~l2_agent.mind.recorder.MindRecorder`, backend ``llm``).
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+import time
+import uuid
+from collections import deque
+from dataclasses import dataclass, field
+
+from ..llm import prompts, schema
+from ..llm.log import LLMLog
+from ..llm.scheduler import LLMScheduler, Ticket
+from ..mind.backend import parse_answer
+from ..mind.cli import render_event
+from ..mind.recorder import MindRecorder
+from .chat_filter import ChatFilter
+
+log = logging.getLogger(__name__)
+
+#: events that ask the model, and how long the same kind waits before it asks again (seconds)
+TRIGGERS = {"member_died": 60.0, "died": 60.0, "low_supplies": 300.0, "directive_failed": 60.0,
+            "trade_request": 10.0, "agent_started": 0.0, "party_left": 60.0, "level_up": 60.0,
+            "self_supply": 300.0, "member_low_hp": 120.0}
+#: events not worth a line of the prompt
+QUIET = {"heartbeat", "ack"}
+#: the questions
+PLAN_ASK = ("Look at your situation as the player does every few minutes: are the place, the party, the supplies and "
+            "the way you play still right for your goals and your mood? Change only what a person would change now.")
+EVENT_ASK = ("This just happened: {event}\nDecide whether you, as this player, do anything about it now. The "
+             "tactical AI already fights, heals and drinks potions; you decide what a person decides.")
+#: tries of one question: the first, and one with the errors
+TRIES = 2
+
+
+@dataclass
+class _Mind:
+    """The model's side of one agent."""
+
+    events: deque = field(default_factory=lambda: deque(maxlen=40))
+    next_plan: float = 0.0
+    wanted: tuple[str, dict] | None = None  # the trigger waiting for its question
+    asked_at: dict[str, float] = field(default_factory=dict)  # trigger kind -> when it last asked
+    ticket: Ticket | None = None
+    tries: int = 0
+    retry_of: str | None = None
+    recorder: MindRecorder | None = None
+
+
+class LLMPlanner:
+    """
+    The plans of the society's agents. The society feeds it each agent's events (:meth:`on_event`) and calls
+    :meth:`step` every turn for the commands to send; an agent is anything with ``account``, ``name``, ``status``,
+    ``role`` and ``talker.persona`` (the society's ``Link``).
+    """
+
+    def __init__(self, scheduler: LLMScheduler, log_: LLMLog | None = None, every_s: float = 300.0,
+                 rng: random.Random | None = None, record: bool = True, dataset_root=None):
+        self.scheduler = scheduler
+        self.log = log_
+        self.every_s = every_s
+        self.rng = rng or random.Random()
+        self.record = record
+        self.dataset_root = dataset_root
+        self.minds: dict[str, _Mind] = {}
+        self.schema = schema.commands_schema(min_items=0)
+
+    def _mind(self, agent, now: float) -> _Mind:
+        mind = self.minds.get(agent.account)
+        if mind is None:
+            mind = _Mind(next_plan=now + self.rng.uniform(0.2, 1.0) * self.every_s)
+            if self.record:
+                kw = {"root": self.dataset_root} if self.dataset_root is not None else {}
+                mind.recorder = MindRecorder(agent.account, backend="llm", model=self.scheduler.config.model, **kw)
+            self.minds[agent.account] = mind
+        return mind
+
+    def on_event(self, agent, e: dict, now: float) -> None:
+        kind = e.get("kind")
+        if kind in QUIET:
+            return
+        mind = self._mind(agent, now)
+        mind.events.append(e)
+        wait = TRIGGERS.get(kind)
+        if wait is not None and now - mind.asked_at.get(kind, -1e9) >= wait and mind.wanted is None:
+            mind.wanted = (kind, e)
+
+    def step(self, agent, now: float) -> list[dict]:
+        """The commands the model decided for ``agent`` since the last call (most calls: none)."""
+        if not agent.name or not agent.status:
+            return []
+        mind = self._mind(agent, now)
+        if mind.ticket is not None:
+            return self._answer(agent, mind) if mind.ticket.done else []
+        if mind.wanted is not None:
+            kind, e = mind.wanted
+            mind.wanted = None
+            mind.asked_at[kind] = now
+            self._ask(agent, mind, "event", EVENT_ASK.format(event=render_event(e)), {"trigger": kind})
+        elif now >= mind.next_plan:
+            mind.next_plan = now + self.rng.uniform(0.7, 1.3) * self.every_s
+            self._ask(agent, mind, "plan", PLAN_ASK, {"trigger": "plan"})
+        return []
+
+    def _ask(self, agent, mind: _Mind, role: str, ask: str, meta: dict) -> None:
+        persona = getattr(getattr(agent, "talker", None), "persona", None)
+        persona = {**(getattr(persona, "traits", None) or {}), **(getattr(persona, "motives", None) or {})} or None
+        messages = prompts.plan_messages(agent.status, list(mind.events), ask, persona, agent.role)
+        if mind.recorder is not None:
+            mind.recorder.observation(f"llm {role}", agent.status, list(mind.events)[-20:])
+        mind.tries, mind.retry_of = 1, None
+        mind.ticket = self.scheduler.submit(role, messages, agent=agent.name, fmt=self.schema, meta=meta)
+
+    def _answer(self, agent, mind: _Mind) -> list[dict]:
+        ticket, mind.ticket = mind.ticket, None
+        reply = ticket.reply
+        if ticket.state == "expired" or reply is None or not reply.ok:
+            problem = "expired" if ticket.state == "expired" else (reply.error if reply else "no reply")
+            self._log(ticket, {"ok": False, "problem": problem}, None, mind)
+            log.info("%s: no plan (%s)", agent.name, problem)
+            return []
+        parsed = parse_answer(reply.text)
+        commands, errors = [], list(parsed.errors)
+        say_filter = ChatFilter(name=agent.name)
+        for command in parsed.commands:
+            if command.get("kind") == "say":
+                checked = say_filter.check(str((command.get("args") or {}).get("text") or ""))
+                if not checked.ok or not checked.text:
+                    errors.append(f"say: {checked.problem or 'empty text'}")
+                    continue
+                command = {**command, "args": {**command["args"], "text": checked.text}}
+            commands.append(command)
+        if errors and mind.tries < TRIES:
+            self._log(ticket, {"ok": False, "errors": errors}, None, mind)
+            mind.tries += 1
+            mind.retry_of = ticket.id
+            mind.ticket = self.scheduler.submit(ticket.role, prompts.retry_messages(ticket.messages, reply.text,
+                                                                                    "; ".join(errors)),
+                                                agent=ticket.agent, fmt=ticket.fmt, meta=ticket.meta)
+            return []
+        for command in commands:
+            command["id"] = f"l{int(time.time())}-{uuid.uuid4().hex[:6]}"
+            if mind.recorder is not None:
+                mind.recorder.decision(command, None)
+        self._log(ticket, {"ok": not errors, **({"errors": errors} if errors else {})}, commands, mind)
+        if commands:
+            log.info("%s plan (%s): %s", agent.name, ticket.meta.get("trigger"),
+                     ", ".join(f"{c['kind']} ({c.get('why', '')})" for c in commands))
+        return commands
+
+    def _log(self, ticket: Ticket, check: dict, used, mind: _Mind) -> None:
+        if self.log is not None:
+            self.log.write(ticket, check=check, used=used, retry_of=mind.retry_of)

@@ -73,10 +73,10 @@ def command_schema(kind: str) -> dict:
             "required": ["kind", "args", "why"], "additionalProperties": False}
 
 
-def commands_schema(kinds: tuple[str, ...] | list[str] = PLAY_KINDS, max_items: int = 3) -> dict:
-    """``{"commands": [1..max_items commands]}``, each one of ``kinds``."""
+def commands_schema(kinds: tuple[str, ...] | list[str] = PLAY_KINDS, max_items: int = 3, min_items: int = 1) -> dict:
+    """``{"commands": [min_items..max_items commands]}``, each one of ``kinds``."""
     return {"type": "object", "required": ["commands"], "additionalProperties": False,
-            "properties": {"commands": {"type": "array", "minItems": 1, "maxItems": max_items,
+            "properties": {"commands": {"type": "array", "minItems": min_items, "maxItems": max_items,
                                         "items": {"oneOf": [command_schema(k) for k in kinds]}}}}
 
 

@@ -113,11 +113,12 @@ class Society:
 
     def __init__(self, accounts: list[str], manual: bool = False, lfp: bool = False, rng: random.Random | None = None,
                  root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None,
-                 llm=None, llm_log=None):
+                 llm=None, llm_log=None, planner=None):
         self.rng = rng or random.Random()
         self.manual = manual
         self.llm = llm  # an LLMScheduler: the model speaks instead of a person
         self.llm_log = llm_log
+        self.planner = planner  # an LLMPlanner: the model steers the agents with the mind's commands
         self.lfp = lfp
         self.social_dir = social_dir or SOCIAL_DIR
         self.persona_dir = persona_dir or STATE_DIR / "persona"
@@ -195,6 +196,10 @@ class Society:
                 continue
             for event in link.cursor.read():
                 self._event(link, event, now)
+                if self.planner is not None:
+                    self.planner.on_event(link, event, now)
+            if self.planner is not None:
+                self._planned(link, self.planner.step(link, now), now)
             self._lfp(link, now)
             self._buff_reminder(link, now)
             for inviter, due in [i for i in link.invites if i[1] <= now]:
@@ -332,6 +337,15 @@ class Society:
         self._schedule(link, out[0], text, out[1], now,
                        {**line, "backend": "rules", "plan": plan.answer, "agents": [a[0].name for a in acted],
                         "commands": {a[0].name: [c["kind"] for c in a[2].commands + a[2].then] for a in acted}})
+
+    def _planned(self, link: Link, commands: list[dict], now: float) -> None:
+        """The model's commands: a line through the channel's limits, the rest as they are."""
+        for command in commands:
+            if command["kind"] == "say":
+                a = command["args"]
+                self._say(link, a["channel"], a["text"], a.get("to", ""), now, why=f"llm: {command.get('why', '')}")
+            else:
+                self._send(link, command)
 
     def _answers(self, now: float) -> None:
         """The answers of the manual or the model's backend; late or failed ones are the templates'."""

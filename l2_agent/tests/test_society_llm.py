@@ -17,6 +17,7 @@ from l2_agent.llm.scheduler import LLMScheduler
 from l2_agent.mind.port import append_line
 from l2_agent.society.chat_filter import ChatFilter
 from l2_agent.society.llm_backend import LLMTalkerBackend
+from l2_agent.society.planner import LLMPlanner
 from l2_agent.society.society import Society
 from tests.test_llm import STATUS, FakeOllama
 
@@ -174,6 +175,101 @@ class SocietyLLMTest(unittest.TestCase):
         self.run_until_said()
         backends = [d.get("backend") for d in self.dialogs()]
         self.assertTrue(backends and backends[-1].startswith("template (llm: http 500"), backends)
+
+
+def _plan(*commands) -> str:
+    return json.dumps({"commands": list(commands)}, ensure_ascii=False)
+
+
+SIT = {"kind": "sit", "args": {}, "why": "відпочину"}
+
+
+class PlannerTest(unittest.TestCase):
+    """The model steers an agent: on an event and on the plan tick; checked, retried once, logged, or nothing."""
+
+    def setUp(self):
+        self.fake = FakeOllama()
+        self.dir = tempfile.TemporaryDirectory()
+        root = Path(self.dir.name)
+        self.mind = root / "mind"
+        folder = self.mind / "kn"
+        folder.mkdir(parents=True)
+        (folder / "status.json").write_text(json.dumps(STATUS))
+        (folder / "events.jsonl").write_text("")
+        self.scheduler = LLMScheduler(_config(self.fake.url))
+        self.planner = LLMPlanner(self.scheduler, LLMLog(root / "llm", "fake"), every_s=100.0, rng=random.Random(1),
+                                  dataset_root=root / "dataset")
+        self.society = Society(["kn"], rng=random.Random(2), root=self.mind, social_dir=root / "social",
+                               persona_dir=root / "persona", planner=self.planner)
+        self.start = time.time()
+        self.society.step(self.start)
+
+    def tearDown(self):
+        self.scheduler.close()
+        self.fake.close()
+        self.dir.cleanup()
+
+    def event(self, kind, **data):
+        append_line(self.mind / "kn" / "events.jsonl", {"id": 5, "time": time.time(), "kind": kind, **data})
+
+    def commands(self):
+        path = self.mind / "kn" / "commands.jsonl"
+        return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+
+    def run_for(self, at, seconds=3.0, until=None):
+        end = time.time() + seconds
+        while time.time() < end:
+            self.society.step(at)
+            if until and until():
+                return
+            time.sleep(0.02)
+
+    def logged(self):
+        return [json.loads(x) for p in (Path(self.dir.name) / "llm").rglob("*.jsonl") for x in p.read_text().splitlines()]
+
+    def test_an_event_asks_and_the_commands_go(self):
+        self.fake.answer = lambda payload: (_plan(SIT), 0.0)
+        self.event("member_died", name="Seliora")
+        self.run_for(self.start + 1, until=lambda: self.commands())
+        self.assertEqual([c["kind"] for c in self.commands()], ["sit"])
+        self.assertEqual(self.commands()[0]["why"], "відпочину")
+        call = self.fake.calls[0]
+        self.assertIn("member_died", call["messages"][-1]["content"])
+        self.assertEqual(call["format"]["properties"]["commands"]["minItems"], 0)
+        self.assertEqual(self.logged()[0]["role"], "event")
+        decisions = list((Path(self.dir.name) / "dataset").rglob("decisions.jsonl"))
+        self.assertTrue(decisions and "llm" in decisions[0].read_text())
+        self.event("member_died", name="Mirena")  # the same kind again soon: no question
+        self.run_for(self.start + 2, seconds=0.5)
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_errors_are_retried_once(self):
+        answers = iter([_plan({"kind": "say", "args": {"channel": "party", "text": "привет всем"}, "why": "x"}, SIT),
+                        _plan({"kind": "say", "args": {"channel": "party", "text": "сідаю на хвилинку"}, "why": "x"},
+                              SIT)])
+        self.fake.answer = lambda payload: (next(answers), 0.0)
+        self.event("low_supplies", what="soulshot_d", count=50)
+        self.run_for(self.start + 1, until=lambda: len(self.commands()) >= 2)
+        self.assertEqual([c["kind"] for c in self.commands()], ["say", "sit"])
+        self.assertIn("Russian", self.fake.calls[1]["messages"][-1]["content"])
+        self.assertEqual([x["check"]["ok"] for x in self.logged()], [False, True])
+
+    def test_the_plan_tick_and_nothing_to_change(self):
+        self.fake.answer = lambda payload: (_plan(), 0.0)
+        self.assertLessEqual(self.planner.minds["kn"].next_plan, self.start + 100)  # the first: spread in 20-100 s
+        self.planner.minds["kn"].next_plan = self.start + 100
+        self.run_for(self.start + 99, seconds=0.3)
+        self.assertEqual(self.fake.calls, [])
+        self.run_for(self.start + 101, until=lambda: self.logged())
+        self.assertEqual(self.logged()[0]["role"], "plan")
+        self.assertEqual(self.commands(), [])
+
+    def test_a_failed_model_sends_nothing(self):
+        self.fake.status = 500
+        self.event("directive_failed", error="no such player")
+        self.run_for(self.start + 1, until=lambda: self.logged())
+        self.assertEqual(self.commands(), [])
+        self.assertIn("500", self.logged()[0]["check"]["problem"])
 
 
 if __name__ == "__main__":

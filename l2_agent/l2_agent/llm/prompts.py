@@ -82,7 +82,7 @@ Commands (kind {{args}}, ? = optional):
 {units()}
 {LANGUAGE}
 
-Answer ONLY with JSON: {{"commands": [1 to 3 commands]}}."""
+Answer ONLY with JSON: {{"commands": [up to 3 commands]}}; an empty list keeps everything as it is."""
 
 
 def plan_user(status: dict, events: list[dict], ask: str) -> str:
