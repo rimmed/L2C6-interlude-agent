@@ -1,0 +1,330 @@
+"""
+The social life of several agents, in a process of its own beside them: it reads each agent's events from the mind's
+port (its own reader, so the mind and a person with ``python -m l2_agent.mind`` read on undisturbed) and writes
+commands there, as a mind does. The agents need no restart and know nothing of it.
+
+For each chat line it decides once for all its agents (so they do not answer in chorus): who hears it, who acts on a
+request (all of the party for a party request), who says something and when (a reaction time, then the agent's own
+typing time). It also answers invitations of strangers, notes in each agent's memory what happened, and keeps a data
+set of the dialogs in ``<STATE_DIR>/social/dialogs/<date>.jsonl``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import random
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ..config import STATE_DIR
+from ..mind.cli import Cursor
+from ..mind.port import append_line, mind_dir
+from ..persona import Persona
+from .intents import IntentMapper, Plan, role_of
+from .memory import FRIEND_FROM, SOCIAL_DIR, SocialState
+from .party_contract import PartyFinder
+from .router import (
+    COMMAND,
+    FAREWELL,
+    GREETING,
+    INSULT,
+    ME,
+    NOBODY,
+    PARTY,
+    QUESTION,
+    SMALLTALK,
+    THANKS,
+    TRADE,
+    ChatRouter,
+    Routed,
+)
+from .talker import ManualBackend, Talker
+
+log = logging.getLogger(__name__)
+
+#: seconds before an agent starts typing an answer (its typing time comes on top, in the agent's chat)
+REACTION_S = (1.0, 4.0)
+#: a chat line heard by several agents is decided once: lines with the same speaker and text this close are one
+SAME_LINE_S = 5.0
+#: how long a follow-up command waits for its event (a trade window)
+THEN_WAIT_S = 30.0
+#: kinds a person answers in the manual mode (requests are answered at once by rules)
+MANUAL_KINDS = {QUESTION, SMALLTALK, GREETING, FAREWELL, THANKS, INSULT, TRADE}
+#: one line of an agent in a channel at most this often (the requests' acknowledgements are not limited)
+CHANNEL_EVERY_S = {"all": 20.0, "shout": 120.0, "trade": 120.0, "party": 2.0, "whisper": 1.0}
+
+
+def _id() -> str:
+    return f"s{int(time.time())}-{uuid.uuid4().hex[:6]}"
+
+
+@dataclass
+class Link:
+    """One agent as the society sees it."""
+
+    account: str
+    folder: Path
+    cursor: Cursor
+    status: dict = field(default_factory=dict)
+    name: str = ""
+    talker: Talker | None = None
+    router: ChatRouter | None = None
+    finder: PartyFinder | None = None
+    state: SocialState | None = None
+    waiting: list[tuple[str, float, list[dict]]] = field(default_factory=list)  # (event, deadline, commands)
+    said_at: dict[str, float] = field(default_factory=dict)
+    trade_partner: str = ""
+
+    @property
+    def party(self) -> set[str]:
+        return {m["name"] for m in self.status.get("party") or []}
+
+    @property
+    def near(self) -> set[str]:
+        return {p["name"] for p in self.status.get("players") or []}
+
+    @property
+    def role(self) -> str:
+        return role_of(int(self.status.get("class_id") or 0))
+
+
+@dataclass
+class Scheduled:
+    """A line an agent says when it is due."""
+
+    due: float
+    link: Link
+    channel: str
+    text: str
+    to: str = ""
+    answering: dict = field(default_factory=dict)
+
+
+class Society:
+    """The social side of the agents on ``accounts``; :meth:`run` until stopped, or :meth:`step` from a test."""
+
+    def __init__(self, accounts: list[str], manual: bool = False, lfp: bool = False, rng: random.Random | None = None,
+                 root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None):
+        self.rng = rng or random.Random()
+        self.manual = manual
+        self.lfp = lfp
+        self.social_dir = social_dir or SOCIAL_DIR
+        self.persona_dir = persona_dir or STATE_DIR / "persona"
+        self.links = [Link(a, mind_dir(a, root), Cursor(mind_dir(a, root), "society")) for a in accounts]
+        self.mapper = IntentMapper()
+        self.backend_manual = {}
+        self.decided: dict[tuple, float] = {}
+        self.scheduled: list[Scheduled] = []
+        self.asked: dict[str, tuple[Link, Routed, dict, float]] = {}  # manual: request id -> (link, line, request, by)
+        for link in self.links:
+            link.cursor.read()  # what happened before the society started is old
+
+    # ------------------------------------------------------------------
+
+    def _refresh(self, link: Link) -> None:
+        path = link.folder / "status.json"
+        try:
+            link.status = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        name = link.status.get("name") or ""
+        if name and name != link.name:
+            link.name = name
+            persona = Persona.load(self.persona_dir / f"{name}.json", name)
+            link.state = SocialState(name, self.social_dir / f"{name}.json")
+            link.talker = Talker(persona, link.state, rng=self.rng)
+            link.finder = PartyFinder(persona, self.rng)
+            link.router = ChatRouter(name)
+            self.backend_manual[name] = ManualBackend(name, self.social_dir)
+        if link.router is not None:
+            link.router.party = link.party
+            link.router.friends = link.state.relations.friends() if link.state else set()
+
+    def _send(self, link: Link, command: dict) -> None:
+        command = {"id": _id(), **command}
+        append_line(link.folder / "commands.jsonl", command)
+        log.info("%s <- %s %s", link.name, command["kind"], json.dumps(command.get("args") or {}, ensure_ascii=False))
+
+    def _say(self, link: Link, channel: str, text: str, to: str = "", now: float | None = None, why: str = "") -> bool:
+        now = time.time() if now is None else now
+        if now - link.said_at.get(channel, 0.0) < CHANNEL_EVERY_S.get(channel, 2.0):
+            return False
+        link.said_at[channel] = now
+        args = {"channel": channel, "text": text, **({"to": to} if to else {})}
+        self._send(link, {"kind": "say", "args": args, "why": why or "society"})
+        if link.state is not None:
+            link.state.conversations.add(to or "*" + channel, link.name, text, channel, now)
+        return True
+
+    def _schedule(self, link: Link, channel: str, text: str | None, to: str, now: float, answering: dict) -> None:
+        if not text:
+            return
+        busy = 1.5 if (link.status.get("play") or "") == "fight" else 1.0
+        due = now + self.rng.uniform(*REACTION_S) * busy
+        self.scheduled.append(Scheduled(due, link, channel, text, to, answering))
+
+    def _record(self, line: dict) -> None:
+        day = time.strftime("%Y-%m-%d")
+        (self.social_dir / "dialogs").mkdir(parents=True, exist_ok=True)
+        append_line(self.social_dir / "dialogs" / f"{day}.jsonl", {"time": time.time(), **line})
+
+    # ------------------------------------------------------------------
+
+    def step(self, now: float | None = None) -> None:
+        """Read what came, decide, send what is due."""
+        now = time.time() if now is None else now
+        for link in self.links:
+            self._refresh(link)
+            if link.talker is None:
+                link.cursor.read()
+                continue
+            for event in link.cursor.read():
+                self._event(link, event, now)
+            self._lfp(link, now)
+            link.waiting = [w for w in link.waiting if w[1] > now]
+        self._manual(now)
+        for s in sorted([s for s in self.scheduled if s.due <= now], key=lambda s: s.due):
+            self.scheduled.remove(s)
+            channel = s.channel
+            if self._say(s.link, channel, s.text, s.to, now, why=f"answer to {s.answering.get('speaker', '')}"):
+                self._record({**s.answering, "agent": s.link.name, "answer": s.text})
+        self.decided = {k: t for k, t in self.decided.items() if now - t < 60.0}
+        for link in self.links:
+            if link.state is not None and self.rng.random() < 0.05:
+                link.state.save()
+
+    def run(self, every_s: float = 0.5) -> None:
+        log.info("Society of %s", ", ".join(link.account for link in self.links))
+        try:
+            while True:
+                self.step()
+                time.sleep(every_s)
+        finally:
+            for link in self.links:
+                if link.state is not None:
+                    link.state.save()
+
+    # ------------------------------------------------------------------
+
+    def _event(self, link: Link, e: dict, now: float) -> None:
+        kind = e.get("kind")
+        for waited, _, commands in [w for w in link.waiting if w[0] == kind]:
+            for c in commands:
+                self._send(link, c)
+            link.waiting = [w for w in link.waiting if w[0] != waited]
+        if kind == "chat":
+            self._chat(link, e, now)
+        elif kind == "party_invite":
+            self._invited(link, str(e.get("name") or ""))
+        elif kind == "trade_changed":
+            link.trade_partner = str(e.get("player") or link.trade_partner)
+        elif kind == "trade_done" and e.get("done") and link.trade_partner:
+            link.state.relations.note(link.trade_partner, "trade")
+        elif kind in ("party_joined", "party_changed"):
+            for name in e.get("members") or e.get("joined") or []:
+                if name and name != link.name:
+                    link.state.relations.note(name, "party")
+
+    def _invited(self, link: Link, inviter: str) -> None:
+        """An invitation: friends are taken by the agent itself; a stranger by the persona and the attitude."""
+        attitude = link.state.relations.attitude(inviter)
+        if attitude >= FRIEND_FROM:
+            return
+        ok = link.finder.should_accept(attitude, friend=False)
+        self._send(link, {"kind": "accept_invite" if ok else "decline_invite", "args": {},
+                          "why": f"invitation of {inviter} (attitude {attitude:+.2f})"})
+        self._record({"agent": link.name, "speaker": inviter, "kind": "invitation", "answer": "yes" if ok else "no"})
+
+    def _chat(self, link: Link, e: dict, now: float) -> None:
+        if e.get("own"):
+            return
+        channel = str(e.get("channel") or "")
+        key = (str(e.get("name")), channel, str(e.get("text")), link.account if channel == "whisper" else "")
+        if any(k == key and now - t < SAME_LINE_S for k, t in self.decided.items()):
+            return
+        self.decided[key] = now
+        hearers = []
+        for other in self.links:
+            if other.router is None or (channel == "whisper" and other is not link):
+                continue
+            if channel == "party" and other is not link and e.get("name") not in other.party:
+                continue
+            if channel in ("all", "shout", "trade") and other is not link and e.get("name") not in other.near:
+                continue
+            routed = other.router.route(e)
+            if routed.to != NOBODY:
+                hearers.append((other, routed))
+        for other, routed in hearers:
+            other.state.conversations.add(routed.speaker, routed.speaker, routed.text, routed.channel, now)
+            if routed.to == ME and routed.kind in (INSULT, THANKS, GREETING):
+                other.state.relations.note(routed.speaker, {INSULT: "insult", THANKS: "thanks"}.get(routed.kind,
+                                                                                                  "greeting"))
+        if not hearers:
+            return
+        routed0 = hearers[0][1]
+        line = {"speaker": routed0.speaker, "channel": channel, "text": routed0.text, "kind": routed0.kind,
+                "intent": routed0.intent.name if routed0.intent else None}
+        if routed0.kind == COMMAND:
+            self._request(hearers, line, now)
+            return
+        wanting = [(o, r) for o, r in hearers if o.talker.wants_to_answer(r)]
+        if not wanting:
+            self._record({**line, "agents": [o.name for o, _ in hearers], "answer": None})
+            return
+        weights = [0.2 + o.talker.trait("extraversion") for o, _ in wanting]
+        who, routed = self.rng.choices(wanting, weights)[0]
+        out_channel, to = ("whisper", routed.speaker) if channel == "whisper" else (
+            ("party", "") if channel == "party" else ("all", ""))
+        request = who.talker.request(routed, who.status)
+        if self.manual and routed.to == ME and routed.kind in MANUAL_KINDS:
+            backend = self.backend_manual[who.name]
+            rid = backend.ask(request)
+            self.asked[rid] = (who, routed, {**line, "backend": "manual", "out": (out_channel, to)}, now + backend.wait_s)
+            return
+        self._schedule(who, out_channel, who.talker.words(request), to, now, {**line, "backend": "template"})
+
+    def _request(self, hearers: list[tuple[Link, Routed]], line: dict, now: float) -> None:
+        """A request: every agent it is for acts; one of them says so."""
+        acted = []
+        for link, routed in hearers:
+            if routed.to not in (ME, PARTY):
+                continue
+            trusted = routed.speaker in link.party or routed.speaker in link.router.friends
+            plan: Plan = self.mapper.plan(routed.intent, routed.speaker, link.status, trusted,
+                                          link.state.relations.attitude(routed.speaker))
+            for c in plan.commands:
+                self._send(link, c)
+            if plan.then_on:
+                link.waiting.append((plan.then_on, now + THEN_WAIT_S, plan.then))
+            acted.append((link, routed, plan))
+        if not acted:
+            return
+        speaking = [a for a in acted if a[2].commands or a[1].to == ME] or acted
+        link, routed, plan = self.rng.choice(speaking)
+        out = ("whisper", routed.speaker) if routed.channel == "whisper" else ("party", "")
+        text = link.talker.words(link.talker.request(routed, link.status, plan.answer, plan.args))
+        self._schedule(link, out[0], text, out[1], now,
+                       {**line, "backend": "rules", "plan": plan.answer, "agents": [a[0].name for a in acted],
+                        "commands": {a[0].name: [c["kind"] for c in a[2].commands + a[2].then] for a in acted}})
+
+    def _manual(self, now: float) -> None:
+        for rid, (link, routed, line, by) in list(self.asked.items()):
+            text = self.backend_manual[link.name].answered(rid)
+            if text is None and now < by:
+                continue
+            del self.asked[rid]
+            if text is None:  # nobody answered in time: the template speaks
+                text, line = link.talker.backend.answer(link.talker.request(routed, link.status)), {
+                    **line, "backend": "template (manual late)"}
+            channel, to = line.pop("out")
+            self._schedule(link, channel, link.talker.finish(text), to, now, line)
+
+    def _lfp(self, link: Link, now: float) -> None:
+        if not self.lfp or link.status.get("party") or (link.status.get("step") or [""])[-1] not in ("hold", "free"):
+            return
+        text = link.finder.lfp_line(link.status, link.role, now)
+        if text:
+            self._say(link, "shout", text, now=now, why="looking for a party")
