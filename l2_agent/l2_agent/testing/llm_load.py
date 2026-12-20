@@ -7,7 +7,7 @@ Everything runs from a folder of its own (``--run-dir``, default ``~/workspace/l
 ``checkpoints/agent`` holds the test's state (minds, personas, social memory, journals) apart from the other agents;
 the code and the models are links to this worktree and the shared checkpoints. Steps::
 
-    python -m l2_agent.testing.llm_load plan    --parties 3            # who, what class, where (prints, writes plan.json)
+    python -m l2_agent.testing.llm_load plan    --parties 10 [--where catacombs|open]  # who, class, where (plan.json)
     python -m l2_agent.testing.llm_load rundir                         # the folder, the personas (no server)
     python -m l2_agent.testing.llm_load prepare                        # the server: characters, level, gear, place
     python -m l2_agent.testing.llm_load start   [--tools]              # tmux llmload: agents, society, monitor
@@ -64,31 +64,84 @@ class Member:
     z: int
 
 
-def plan(parties: int, level: int = LEVEL, seed: int = 7) -> list[Member]:
-    """The members of ``parties`` parties, each at a hunting place of its own (the most monsters of the level)."""
-    from ..kb import KB  # noqa: PLC0415
+def plan(parties: int, level: int = LEVEL, seed: int = 7, where: str = "catacombs") -> list[Member]:
+    """The members of ``parties`` parties, each at a hunting place of its own."""
     from ..nicks import nick  # noqa: PLC0415
 
-    kb = KB.shared()
     rng = random.Random(seed)
-    places = [p for p in kb.hunting(level, below=3, above=2, limit=40)
-              if not any(a.lower() in p["place"].lower() for a in AVOID)][:parties]
+    spots = catacomb_spots(parties, level) if where == "catacombs" else open_spots(parties, level)
     members = []
-    for i, place in enumerate(places):
-        spot = kb.sql("SELECT s.x, s.y, s.z FROM spawn_at s JOIN npcs n ON n.id = s.npc_id WHERE s.place = ? "
-                      "AND n.type = 'Monster' AND n.level BETWEEN ? AND ? ORDER BY s.count DESC LIMIT 1",
-                      [place["place"], level - 3, level + 2]).iloc[0]
+    for i, (x, y, z) in enumerate(spots):
         dd = DAMAGE[i % len(DAMAGE)]
         for j, (role, cls, start, mage) in enumerate((*ROLES, ("dps", *dd))):
             account = f"ptyllm{3 * i + j + 1:02d}"
             members.append(Member(account, nick(account), role, cls, start, mage, i,
-                                  int(spot.x) + rng.randint(-150, 150), int(spot.y) + rng.randint(-150, 150),
-                                  int(spot.z) + 20))
+                                  int(x) + rng.randint(-120, 120), int(y) + rng.randint(-120, 120), int(z) + 20))
+    return _free_names(members)
+
+
+def _free_names(members: list[Member]) -> list[Member]:
+    """Another name for a member whose name a character on the server has already (read only)."""
+    from ..nicks import nick  # noqa: PLC0415
+    from . import server  # noqa: PLC0415
+
+    names = ",".join(f"'{m.name}'" for m in members)
+    taken = set(server.sql(f"SELECT char_name FROM characters WHERE char_name IN ({names})").split())
+    for m in members:
+        tries = 0
+        while m.name in taken:
+            tries += 1
+            m.name = nick(f"{m.account}/{tries}")
     return members
 
 
-def _members(run: Path) -> list[Member]:
-    return [Member(**m) for m in json.loads((run / "plan.json").read_text())]
+#: the dungeons of level ~30-37: their rooms are the parties' places (entered by placing the characters offline:
+#: the server lets a character log in inside; only the shrines are no-restart zones)
+DUNGEONS = ("Catacombs/CatacombOfTheHeretic.xml", "Catacombs/NecropolisOfThePilgrims.xml")
+
+
+def catacomb_spots(n: int, level: int = LEVEL, apart: float = 2400.0) -> list[tuple[float, float, float]]:
+    """Rooms of the dungeons whose weakest monsters are about ``level``, at least ``apart`` from each other."""
+    from ..kb import KB  # noqa: PLC0415
+
+    kb = KB.shared()
+    s = kb.knowledge.spawns
+    s = s[s["file"].isin(DUNGEONS)].merge(kb.knowledge.npcs[["level", "type"]], left_on="npc_id", right_index=True)
+    s = s[s["type"] == "Monster"]
+    s = s.assign(gx=(s["cx"] // 1500).astype(int), gy=(s["cy"] // 1500).astype(int))
+    rooms = s.groupby(["file", "gx", "gy"]).agg(lo=("level", "min"), hi=("level", "max"), mobs=("count", "sum"),
+                                              x=("cx", "mean"), y=("cy", "mean"), z=("cz", "mean")).reset_index()
+    rooms = rooms[(rooms["lo"] <= level + 1) & (rooms["hi"] <= level + 5)].sort_values(["lo", "mobs"],
+                                                                                         ascending=[True, False])
+    chosen: list[tuple[float, float, float]] = []
+    for r in rooms.itertuples():
+        if all(((r.x - x) ** 2 + (r.y - y) ** 2) ** 0.5 >= apart for x, y, _ in chosen):
+            chosen.append((r.x, r.y, r.z))
+        if len(chosen) == n:
+            break
+    return chosen
+
+
+def open_spots(n: int, level: int = LEVEL) -> list[tuple[float, float, float]]:
+    """Hunting places in the open with the most monsters of the level, away from where others play."""
+    from ..kb import KB  # noqa: PLC0415
+
+    kb = KB.shared()
+    places = [p for p in kb.hunting(level, below=3, above=2, limit=40)
+              if not any(a.lower() in p["place"].lower() for a in AVOID)][:n]
+    spots = []
+    for place in places:
+        spot = kb.sql("SELECT s.x, s.y, s.z FROM spawn_at s JOIN npcs n ON n.id = s.npc_id WHERE s.place = ? "
+                      "AND n.type = 'Monster' AND n.level BETWEEN ? AND ? ORDER BY s.count DESC LIMIT 1",
+                      [place["place"], level - 3, level + 2]).iloc[0]
+        spots.append((float(spot.x), float(spot.y), float(spot.z)))
+    return spots
+
+
+def _members(run: Path, parties: int | None = None, first: int = 0) -> list[Member]:
+    """The plan's members, of the parties ``first`` .. ``first + parties - 1`` when given."""
+    members = [Member(**m) for m in json.loads((run / "plan.json").read_text())]
+    return [m for m in members if parties is None or first <= m.party < first + parties]
 
 
 def rundir(run: Path) -> None:
@@ -141,6 +194,9 @@ def prepare(run: Path) -> None:
 
     model = str(SHARED_CHECKPOINTS / "agent" / "combat_policy.onnx")
     for m in _members(run):
+        if m.name in server.sql(f"SELECT char_name FROM characters WHERE char_name='{m.name}'"):
+            print(f"{m.account} {m.name}: there already", flush=True)  # a run broken off goes on
+            continue
         login = dict(account=m.account, password=m.account + "pw", model=model)
         create = dict(name=m.name, race=0, female=m.mage, class_id=m.start_class, hair_style=1, hair_color=1, face=0)
         s = Session(SessionConfig(**login, create=create))
@@ -153,7 +209,7 @@ def prepare(run: Path) -> None:
         s = Session(SessionConfig(**login))
         s.connect()
         s.idle(1.5)
-        command(s, "give_all_skills", 2.0)
+        _all_skills(s, command)
         for item_id, count in {**GEAR[m.class_id], **SUPPLIES}.items():
             command(s, f"create_item {item_id} {count}", 1.2)
         s.close()
@@ -162,15 +218,51 @@ def prepare(run: Path) -> None:
         print(f"{m.account} {m.name} {m.role} class {m.class_id} party {m.party} at {m.x},{m.y},{m.z}", flush=True)
 
 
+def _all_skills(s, command) -> None:
+    """The GM gives itself every skill of its class and level (the command wants a target: itself)."""
+    from l2_client import packets  # noqa: PLC0415
+
+    x, y, z = s.position
+    s.send(packets.build_action(s.char.object_id, int(x), int(y), int(z)))
+    s.idle(1.0)
+    command(s, "give_all_skills", 2.0)
+
+
+def skills(run: Path) -> None:
+    """Every skill of its class for each character made before ``prepare`` targeted itself (writes to the server)."""
+    from ..session import Session, SessionConfig  # noqa: PLC0415
+    from . import server  # noqa: PLC0415
+    from .gm import MASTER, command  # noqa: PLC0415
+
+    model = str(SHARED_CHECKPOINTS / "agent" / "combat_policy.onnx")
+    for m in _members(run):
+        if m.name not in server.sql(f"SELECT char_name FROM characters WHERE char_name='{m.name}'"):
+            continue
+        assert server.set_access(m.name, MASTER), m.name
+        s = Session(SessionConfig(account=m.account, password=m.account + "pw", model=model))
+        s.connect()
+        s.idle(1.5)
+        _all_skills(s, command)
+        s.close()
+        time.sleep(4.0)
+        assert server.set_access(m.name, 0), m.name
+        n = server.sql(f"SELECT count(*) FROM character_skills s JOIN characters c ON c.charId = s.charId "
+                       f"WHERE c.char_name = '{m.name}'").strip()
+        print(f"{m.account} {m.name} class {m.class_id}: {n} skills", flush=True)
+
+
 def _tmux(*args: str) -> None:
     subprocess.run(["tmux", *args], check=True)
 
 
-def start(run: Path, tools: bool, plan_every: float) -> None:
-    """The agents (a window each), one society for all, the monitor; in tmux ``llmload``."""
+def start(run: Path, tools: bool, plan_every: float, parties: int, first_party: int = 0) -> None:
+    """
+    The agents of ``parties`` parties (a window each), a society for them, the monitor; in tmux ``llmload``. Called
+    again with ``first_party`` it adds parties (their own society) to the running test.
+    """
     py = ".venv/bin/python -u -W ignore"
-    members = _members(run)
-    first = True
+    members = _members(run, parties, first_party)
+    first = subprocess.run(["tmux", "has-session", "-t", TMUX], capture_output=True).returncode != 0
     for m in members:
         cmd = (f"cd {run} && {py} -m l2_agent --account {m.account} --password {m.account}pw --agent {m.name} "
                f"--mind 2>&1 | tee -a checkpoints/agent/logs/{m.account}.log")
@@ -182,18 +274,20 @@ def start(run: Path, tools: bool, plan_every: float) -> None:
         time.sleep(3.0)  # the logins one after another
     accounts = " ".join(m.account for m in members)
     flags = f"--llm --plan --plan-every {plan_every:.0f}" + (" --tools" if tools else "")
-    _tmux("new-window", "-d", "-t", TMUX, "-n", "society",
-          f"cd {run} && {py} -m l2_agent.society run {accounts} {flags} 2>&1 | tee -a checkpoints/agent/logs/society.log")
-    _tmux("new-window", "-d", "-t", TMUX, "-n", "monitor",
-          f"cd {run} && {py} -m l2_agent.testing.llm_load monitor --run-dir {run}")
+    _tmux("new-window", "-d", "-t", TMUX, "-n", f"society{first_party}",
+          f"cd {run} && {py} -m l2_agent.society run {accounts} {flags} 2>&1 "
+          f"| tee -a checkpoints/agent/logs/society{first_party}.log")
+    if first_party == 0:
+        _tmux("new-window", "-d", "-t", TMUX, "-n", "monitor",
+              f"cd {run} && {py} -m l2_agent.testing.llm_load monitor --run-dir {run}")
 
 
-def party(run: Path) -> None:
+def party(run: Path, parties: int, first_party: int = 0) -> None:
     """Each party's tank invites the others, they accept, the tank leads with its healer, the others follow."""
     from ..mind.port import append_line, mind_dir  # noqa: PLC0415
 
     os.chdir(run)
-    members = _members(run)
+    members = _members(run, parties, first_party)
     by_party: dict[int, list[Member]] = {}
     for m in members:
         by_party.setdefault(m.party, []).append(m)
@@ -335,16 +429,18 @@ def _q(xs: list[float], p: float) -> float:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m l2_agent.testing.llm_load", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("plan", "rundir", "prepare", "start", "party", "stop", "monitor", "report"))
+    p.add_argument("cmd", choices=("plan", "rundir", "prepare", "skills", "start", "party", "stop", "monitor", "report"))
     p.add_argument("--run-dir", type=Path, default=RUN_DIR)
     p.add_argument("--parties", type=int, default=3)
+    p.add_argument("--where", choices=("catacombs", "open"), default="catacombs")
+    p.add_argument("--first-party", type=int, default=0, help="start / party: from this party on")
     p.add_argument("--tools", action="store_true")
     p.add_argument("--plan-every", type=float, default=900.0)
     p.add_argument("--since", type=float, default=0.0)
     args = p.parse_args(argv)
     run = args.run_dir
     if args.cmd == "plan":
-        members = plan(args.parties)
+        members = plan(args.parties, where=args.where)
         run.mkdir(parents=True, exist_ok=True)
         (run / "plan.json").write_text(json.dumps([asdict(m) for m in members], indent=1))
         for m in members:
@@ -353,10 +449,12 @@ def main(argv: list[str] | None = None) -> int:
         rundir(run)
     elif args.cmd == "prepare":
         prepare(run)
+    elif args.cmd == "skills":
+        skills(run)
     elif args.cmd == "start":
-        start(run, args.tools, args.plan_every)
+        start(run, args.tools, args.plan_every, args.parties, args.first_party)
     elif args.cmd == "party":
-        party(run)
+        party(run, args.parties, args.first_party)
     elif args.cmd == "stop":
         stop()
     elif args.cmd == "monitor":

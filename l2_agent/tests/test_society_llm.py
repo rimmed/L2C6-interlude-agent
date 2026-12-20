@@ -286,6 +286,20 @@ class PlannerTest(unittest.TestCase):
         self.run_for(self.start + 1, until=lambda: self.commands())
         self.assertEqual(self.commands()[0]["args"], {"channel": "whisper", "text": "го в паті", "to": "Kavron"})
 
+    def test_the_review_is_skipped_after_an_event_and_comes_on_a_new_level(self):
+        self.fake.answer = lambda payload: (_plan(), 0.0)
+        self.event("member_died", name="Seliora")
+        self.run_for(self.start + 1, until=lambda: self.logged())
+        self.planner.minds["kn"].next_plan = self.start + 50
+        self.run_for(self.start + 60, seconds=0.3)  # 59 s after the event: skipped
+        self.assertEqual(len(self.fake.calls), 1)
+        self.assertGreater(self.planner.minds["kn"].next_plan, self.start + 60)
+        self.event("level_up", level=29)
+        self.run_for(self.start + 61, until=lambda: len(self.logged()) >= 2)
+        self.assertEqual(self.logged()[-1]["role"], "plan")
+        self.assertEqual(self.logged()[-1]["meta"]["trigger"], "level_up")
+        self.assertIn("Now because: level_up", self.fake.calls[-1]["messages"][-1]["content"])
+
     def test_the_plan_tick_and_nothing_to_change(self):
         self.fake.answer = lambda payload: (_plan(), 0.0)
         self.assertLessEqual(self.planner.minds["kn"].next_plan, self.start + 100)  # the first: spread in 20-100 s

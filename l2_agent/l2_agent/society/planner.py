@@ -6,7 +6,9 @@ It is asked
 
 * on an event the society does not answer itself (:data:`TRIGGERS`: a party member died, few supplies, a failed
   directive, a trade request, the agent started, ...) - a ticket of the role ``event``, before plans in the queue;
-* every :attr:`LLMPlanner.every_s` (about 5 minutes, spread at random so the agents do not ask at once) - ``plan``.
+* every :attr:`LLMPlanner.every_s` (15 minutes, +-30 % so the agents do not ask at once) - ``plan``, a review; it
+  is skipped when an event asked the model in the last 10 minutes, and comes at once on a new level, when the party
+  is gone or the agent is back in town (:data:`REVIEW_ON`).
 
 One question per agent at a time. The answer is a JSON of the commands' schema (:func:`l2_agent.llm.schema
 .commands_schema`, an empty list allowed); each command is checked as the agent will check it
@@ -37,8 +39,13 @@ log = logging.getLogger(__name__)
 
 #: events that ask the model, and how long the same kind waits before it asks again (seconds)
 TRIGGERS = {"member_died": 60.0, "died": 60.0, "low_supplies": 300.0, "directive_failed": 60.0,
-            "trade_request": 10.0, "agent_started": 0.0, "party_left": 60.0, "level_up": 60.0,
-            "self_supply": 300.0, "member_low_hp": 120.0}
+            "trade_request": 10.0, "agent_started": 0.0, "self_supply": 300.0, "member_low_hp": 120.0}
+#: moments a player looks at its plans anew: the review comes now instead of at its time (a new level, the party
+#: gone, back in town after a shopping step)
+REVIEW_ON = {"level_up", "party_left"}
+TOWN_STEPS = {"shop", "town", "resupply", "sell", "warehouse"}
+#: the review is skipped when an event asked the model this recently (it has just looked at the agent)
+QUIET_AFTER_EVENT_S = 600.0
 #: events not worth a line of the prompt
 QUIET = {"heartbeat", "ack"}
 #: the questions
@@ -58,6 +65,7 @@ class _Mind:
     next_plan: float = 0.0
     wanted: tuple[str, dict] | None = None  # the trigger waiting for its question
     asked_at: dict[str, float] = field(default_factory=dict)  # trigger kind -> when it last asked
+    review: str = ""  # why the next review comes now (a new level, ...)
     ticket: Ticket | None = None
     tries: int = 0
     retry_of: str | None = None
@@ -71,7 +79,7 @@ class LLMPlanner:
     ``role`` and ``talker.persona`` (the society's ``Link``).
     """
 
-    def __init__(self, scheduler: LLMScheduler, log_: LLMLog | None = None, every_s: float = 300.0,
+    def __init__(self, scheduler: LLMScheduler, log_: LLMLog | None = None, every_s: float = 900.0,
                  rng: random.Random | None = None, record: bool = True, dataset_root=None, tools=None):
         self.scheduler = scheduler
         self.log = log_
@@ -100,6 +108,9 @@ class LLMPlanner:
             return
         mind = self._mind(agent, now)
         mind.events.append(e)
+        if kind in REVIEW_ON or (kind == "step_finished" and set(map(str, e.get("step") or [])) & TOWN_STEPS):
+            mind.review = kind if kind != "step_finished" else "back in town"
+            return
         wait = TRIGGERS.get(kind)
         if wait is not None and now - mind.asked_at.get(kind, -1e9) >= wait and mind.wanted is None:
             mind.wanted = (kind, e)
@@ -116,9 +127,14 @@ class LLMPlanner:
             mind.wanted = None
             mind.asked_at[kind] = now
             self._ask(agent, mind, "event", EVENT_ASK.format(event=render_event(e)), {"trigger": kind})
-        elif now >= mind.next_plan:
+        elif mind.review or now >= mind.next_plan:
             mind.next_plan = now + self.rng.uniform(0.7, 1.3) * self.every_s
-            self._ask(agent, mind, "plan", PLAN_ASK, {"trigger": "plan"})
+            why, mind.review = mind.review, ""
+            last_event = max(mind.asked_at.values(), default=-1e9)
+            if not why and now - last_event < QUIET_AFTER_EVENT_S:
+                return []  # the model has just looked at this agent: this review is skipped
+            ask = PLAN_ASK if not why else f"{PLAN_ASK}\n(Now because: {why}.)"
+            self._ask(agent, mind, "plan", ask, {"trigger": why or "plan"})
         return []
 
     def _ask(self, agent, mind: _Mind, role: str, ask: str, meta: dict) -> None:
