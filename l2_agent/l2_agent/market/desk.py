@@ -24,7 +24,7 @@ from .deal import DealResult, DirectDeal
 from .disposition import Decision, LootDisposition, MarketView
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
-from .prices import PriceBook
+from .prices import DEAR_FROM, PriceBook
 from .relevance import Context, Relevance, spot_items
 from .shop import PrivateShop
 from .stock import StockPolicy
@@ -44,8 +44,6 @@ ADENA_PER_LEVEL_MIN = 40.0
 #: store titles: {names} are the goods (cut to the 29 letters the server takes)
 SELL_TITLES = ("WTS {names}", "продам {names}", "WTS mats", "{names} недорого", "Продаю {names}")
 BUY_TITLES = ("WTB {names}", "куплю {names}", "Скупка {names}", "WTB mats")
-#: a store that sat this long and sold nothing of an item tells the character its price is wrong
-UNSOLD_AFTER_MIN = 10.0
 #: the materials a trader (economy from TRADER_ECONOMY) buys up, and how many of each
 TRADE_MATERIALS = (1864, 1867, 1868, 1869, 1870, 1871, 1872, 1865, 1866)
 TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
@@ -86,7 +84,8 @@ class MarketDesk:
         self.prices = PriceBook(k, motives.get("economy", 0.5), traits.get("honesty", 0.5),
                                 root / "prices" / f"{agent}.json", sold_by_npc=lambda i: bool(k.sellers_of(i)),
                                 memory=memory, seed=agent, relevance=self._relevance,
-                                importance_mode=importance_mode or os.environ.get("L2_PRICE_IMPORTANCE", "relevance"))
+                                importance_mode=importance_mode or os.environ.get("L2_PRICE_IMPORTANCE", "relevance"),
+                                rare=self._rare)
         self.stock = StockPolicy(k.items, traits.get("conscientiousness", 0.5), getattr(session.char, "race", None),
                                  keep)
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng)
@@ -105,6 +104,10 @@ class MarketDesk:
             return None
         grade = items.at[item_id, "crystal_type"]
         return grade if isinstance(grade, str) and grade in "DCBAS" else None
+
+    def _rare(self, item_id: int) -> bool:
+        """Dear or of a high grade: few buy it, it waits longer on the shelf."""
+        return self.session.knowledge.item_price(item_id) >= DEAR_FROM or self._grade_of(item_id) in ("B", "A", "S")
 
     def _is_material(self, item_id: int) -> bool:
         items = self.session.knowledge.items
@@ -314,14 +317,21 @@ class MarketDesk:
         if not self.open_sell(items, title):
             return False
         sit = minutes if minutes is not None else 10.0 + 20.0 * self.disposition.patience
+        listed, since = list(self.shop.listed), time.time()
         deals = self.shop.sit(sit, stop)
-        if not (stop and stop()) and sit >= UNSOLD_AFTER_MIN:
-            sold = {d["item_id"] for d in deals}
-            for item in self.shop.listed:  # sat the whole time, nobody bought it: the price was wrong
-                if item.get("item_id") not in sold:
-                    self.prices.unsold(item["item_id"], int(item["price"]))
+        self.shelved(listed, (time.time() - since) / 3600.0, {d["item_id"] for d in deals})
         self.prices.save()
         return True
+
+    def shelved(self, listed: list[dict], hours: float, sold: set[int]) -> None:
+        """The shelf clock of each item that sat ``hours`` in its sell store (:meth:`PriceBook.on_shelf`)."""
+        for item in listed:
+            item_id = int(item["item_id"])
+            if self.prices.on_shelf(item_id, hours, item_id in sold):
+                log.info("Nothing of %s sold for %.0f h at %s: marked down", item_id,
+                         self.prices.shelf_hours(item_id), item.get("price"))
+                self.log.write("markdown", item_id=item_id, price=item.get("price"),
+                               marks=self.prices.shelf[item_id]["marks"])
 
     def market_buy(self, wanted: list[tuple[int, int, int]], minutes: float = 20.0,
                    stop: Callable[[], bool] | None = None, title: str | None = None) -> bool:

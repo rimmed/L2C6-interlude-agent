@@ -44,6 +44,21 @@ NPC_NOISE = 0.15
 ASK_DISCOUNT = 0.88
 #: the sightings kept per item and kind
 KEPT = 20
+#: the value from the latest sightings: two or more prices of the last CONSENSUS_H hours that agree (within
+#: CONSENSUS_AGREE of their median) are trusted at CONSENSUS_TRUST over the reference price (the market moved; the
+#: offline simulation, docs/price_memory_sim.md, found this the quickest to follow a jump without more error)
+CONSENSUS_H, CONSENSUS_AGREE, CONSENSUS_TRUST = 24.0, 0.15, 0.9
+#: what asks and chat lines alone may make of the value: this much over the reference price, the last deal remembered
+#: or the best bid, whichever is higher (asks seen of one another do not drive the price up)
+ASK_CEILING = 1.1
+#: the shelf clock: an item in the character's store (online and offline added up) without a single sale for this long
+#: is marked down by MARKDOWN and the clock starts again, at most MARKDOWN_MOST times until it sells. The time is the
+#: longer of SHELF_MIN_H and SHELF_DEALS times the usual time between the deals the character remembers of it; a rare
+#: one (no deals remembered and dear or of a high grade) waits SHELF_RARE_H. Estimates, a week of market logs will tell
+SHELF_MIN_H, SHELF_DEALS, SHELF_RARE_H = 24.0, 3.0, 168.0
+MARKDOWN, MARKDOWN_MOST = 0.05, 4
+#: an item this dear (reference price) is rare on the market
+DEAR_FROM = 100_000
 #: kinds of sightings: a sell store asks, a buy store pays, a deal was made, a chat line offered
 KINDS = ("ask", "bid", "deal", "chat")
 
@@ -70,8 +85,13 @@ class PriceBook:
 
     def __init__(self, knowledge: Knows, economy: float = 0.5, honesty: float = 0.5, path: Path | None = None,
                  sold_by_npc: Callable[[int], bool] | None = None, memory: float = 0.5, seed: str = "",
-                 relevance: Callable[[int, bool], float] | None = None, importance_mode: str = "relevance"):
+                 relevance: Callable[[int, bool], float] | None = None, importance_mode: str = "relevance",
+                 rare: Callable[[int], bool] | None = None):
         self.knowledge = knowledge
+        #: a rare item (dear or of a high grade): it waits longer on the shelf
+        self.rare = rare or (lambda item_id: self.knowledge.item_price(item_id) >= DEAR_FROM)
+        #: item id -> {"hours": on the shelf unsold since the last sale or markdown, "marks": markdowns so far}
+        self.shelf: dict[int, dict] = {}
         #: (item id, own deal) -> 0-1, what the item means to the character (:mod:`.relevance`); none: all alike
         self.relevance = relevance
         #: "relevance" keeps what the character needs; "freshness" (the old rule, for comparison) the freshest and dear
@@ -200,13 +220,73 @@ class PriceBook:
         return max(bids, key=lambda r: r.price) if bids else None
 
     def value(self, item_id: int, now: float | None = None) -> float:
-        """What one is worth between players, as this character believes: the market it saw over the estimate."""
+        """
+        What one is worth between players, as this character believes: the market it saw over the estimate (the
+        latest prices when they agree), not far over the deals it knows, less what its own unsold shelf taught it.
+        """
+        now = time.time() if now is None else now
         guess = max(self.reference(item_id) * UNSEEN_MARKET, self.npc_buys(item_id))
         seen = self.market(item_id, now=now)
         if seen is None:
             return guess
-        trust = self.confidence(item_id, now)
-        return max(trust * seen + (1.0 - trust) * guess, self.npc_buys(item_id))
+        agreed = self.consensus(item_id, now)
+        if agreed is not None:
+            value = CONSENSUS_TRUST * agreed + (1.0 - CONSENSUS_TRUST) * guess
+        else:
+            trust = self.confidence(item_id, now)
+            value = trust * seen + (1.0 - trust) * guess
+        value = min(value, self.ceiling(item_id, now))
+        value *= (1.0 - MARKDOWN) ** self.shelf.get(int(item_id), {}).get("marks", 0)
+        return max(value, self.npc_buys(item_id))
+
+    def consensus(self, item_id: int, now: float) -> float | None:
+        """The mean of the prices of the last CONSENSUS_H hours that agree, when two or more do (asks discounted)."""
+        recent = [r.price * (ASK_DISCOUNT if r.kind == "ask" else 1.0) for r in self.seen.get(int(item_id), [])
+                  if r.kind in ("ask", "deal", "chat") and now - r.time <= CONSENSUS_H * 3600.0]
+        if len(recent) < 2:
+            return None
+        mid = sorted(recent)[len(recent) // 2]
+        agree = [x for x in recent if abs(x / mid - 1.0) <= CONSENSUS_AGREE]
+        return sum(agree) / len(agree) if len(agree) >= 2 else None
+
+    def ceiling(self, item_id: int, now: float | None = None) -> float:
+        """
+        The most the value may be: a little over the reference price, the last deal remembered or the best a buy store
+        pays (a bid is money on the table: the price is real).
+        """
+        rows = self.seen.get(int(item_id), [])
+        deals = [r for r in rows if r.kind == "deal"]
+        last = max(deals, key=lambda r: r.time).price if deals else 0
+        bid = max((r.price for r in rows if r.kind == "bid"), default=0)
+        return max(self.reference(item_id), last, bid) * ASK_CEILING
+
+    # -- the shelf: what its own store did not sell ------------------------------
+
+    def shelf_hours(self, item_id: int) -> float:
+        """How long the item waits on the shelf unsold before the character believes its price is too high."""
+        deals = sorted(r.time for r in self.seen.get(int(item_id), []) if r.kind == "deal")
+        if len(deals) >= 2:
+            every_h = (deals[-1] - deals[0]) / (len(deals) - 1) / 3600.0
+            return min(max(SHELF_MIN_H, SHELF_DEALS * every_h), SHELF_RARE_H)
+        return SHELF_RARE_H if self.rare(int(item_id)) else SHELF_MIN_H
+
+    def on_shelf(self, item_id: int, hours: float, sold: bool) -> bool:
+        """
+        The item sat ``hours`` in the character's store (online or offline); ``sold``: some of it went. A sale starts
+        the clock again and takes the markdowns back (the deal is the price now); a full clock unsold marks it down.
+        True when it was marked down.
+        """
+        item_id = int(item_id)
+        if sold:
+            self.shelf.pop(item_id, None)
+            return False
+        clock = self.shelf.setdefault(item_id, {"hours": 0.0, "marks": 0})
+        clock["hours"] += max(hours, 0.0)
+        if clock["hours"] < self.shelf_hours(item_id) or clock["marks"] >= MARKDOWN_MOST:
+            return False
+        clock["hours"] = 0.0
+        clock["marks"] += 1
+        return True
 
     # -- the persona's prices -------------------------------------------------
 
@@ -243,6 +323,8 @@ class PriceBook:
             return
         self.forget()
         data = {str(i): [asdict(r) for r in rows] for i, rows in self.seen.items()}
+        if self.shelf:
+            data["shelf"] = {str(i): c for i, c in self.shelf.items()}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data))
@@ -253,5 +335,6 @@ class PriceBook:
             data = json.loads(self.path.read_text())
         except (OSError, ValueError):
             return
+        self.shelf = {int(i): c for i, c in data.pop("shelf", {}).items()}
         self.seen = {int(i): [Seen(**r) for r in rows] for i, rows in data.items()}
         self.forget()  # what faded while the character was away

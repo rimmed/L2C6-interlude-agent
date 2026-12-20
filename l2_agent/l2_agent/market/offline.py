@@ -18,9 +18,6 @@ log = logging.getLogger(__name__)
 
 #: adena
 ADENA = 57
-#: an offline store that stood this long and sold nothing of an item tells the character its price is wrong
-UNSOLD_AFTER_H = 2.0
-
 
 class OfflineShop:
     """The offline store of one character, over the market desk's store."""
@@ -106,17 +103,16 @@ class OfflineShop:
         s = desk.session
         sell = state["kind"] != "buy"
         deals = []
+        hours = (time.time() - state["left_at"]) / 3600.0
         for item in state["listed"]:
             item_id, before = item["item_id"], int(state["bag"].get(str(item["item_id"]), 0))
             moved = (before - s.item_count(item_id)) if sell else (s.item_count(item_id) - before)
             moved = max(min(moved, int(item["count"])), 0)
-            hours = (time.time() - state["left_at"]) / 3600.0
             if moved:
                 deals.append({"item_id": item_id, "count": moved, "price": int(item["price"])})
                 desk.prices.see(item_id, int(item["price"]), "deal", state.get("name", ""), moved)
-            elif hours >= UNSOLD_AFTER_H:
-                desk.prices.unsold(item_id, int(item["price"]))  # hours in the store and nobody took it
-        hours = (time.time() - state["left_at"]) / 3600.0
+        if sell:  # the hours offline count on the shelf clock of what it listed
+            desk.shelved(state["listed"], hours, {d["item_id"] for d in deals})
         summary = {"store": state["kind"], "hours": round(hours, 2), "deals": deals,
                    "adena": s.adena - int(state["adena"]), "listed": state["listed"]}
         desk.log.write("offline_back", **summary)

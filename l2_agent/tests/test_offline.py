@@ -64,6 +64,11 @@ class FakeDesk:
         self.goods = goods if goods is not None else [(1868, 10, 120)]
         self.opened = None
 
+    def shelved(self, listed, hours, sold):
+        self.shelf = (hours, sold)
+        for item in listed:
+            self.prices.on_shelf(item["item_id"], hours, item["item_id"] in sold)
+
     def plan(self, write=False, offline=False):
         self.planned_offline = offline
         return []

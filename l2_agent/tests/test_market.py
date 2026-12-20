@@ -233,8 +233,10 @@ class PriceBookTest(unittest.TestCase):
         book, now = PriceBook(self.k, memory=1.0), time.time()
         for _ in range(6):
             book.see(1870, 400, "ask", "Borvik", now=now)
-        self.assertGreater(book.value(1870, now), 330)
-        later = now + 30 * 24 * 3600  # forgotten
+        self.assertAlmostEqual(book.value(1870, now), 220)  # asks alone: not over 1.1 of the reference
+        book.see(1870, 380, "deal", "Borvik", now=now)
+        self.assertGreater(book.value(1870, now), 330)  # a deal shows the price is real
+        later = now + 120 * 24 * 3600  # forgotten (an own deal lasts the longest)
         self.assertEqual(book.value(1870, later), 160)
         self.assertIsNone(book.market(1870, now=later))
 
