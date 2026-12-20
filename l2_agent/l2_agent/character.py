@@ -143,6 +143,9 @@ class Character:
             self.mind = Mind(self)
 
     def log_out(self) -> None:
+        if self.market is not None and self.session is not None and self.market.shop.kind is not None:
+            # a store left open would stay as an offline store (OfflineTradeEnable): that is OfflineShop's call
+            self.market.shop.close()
         if self.mind is not None:
             self.mind.close()
             self.mind = None

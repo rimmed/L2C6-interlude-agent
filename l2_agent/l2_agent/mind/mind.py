@@ -539,7 +539,7 @@ class Mind:
         if k == "log_out":
             self.logout = True
             return True, ""
-        if k.startswith("shop_") or k == "deposit":
+        if k.startswith("shop_") or k in ("deposit", "dispose_loot"):
             return self._market(k, a)
         return False, f"unknown action {k}"
 
@@ -573,6 +573,8 @@ class Mind:
             count = int(a.get("count", s.item_count(a["item_id"])))
             sold = m.sell_to(a["buyer"], a["item_id"], count, a.get("min_price"))
             return sold > 0, f"sold {sold}"
+        if k == "dispose_loot":
+            return self._dispose_loot(m, a)
         if k == "deposit":
             if "item_ids" not in a:
                 m.plan(write=True)
@@ -688,6 +690,29 @@ class Mind:
             "persona": {**persona.traits, **persona.motives},
             "mood": {"tilt": round(mood.tilt, 2), "boredom": round(mood.boredom, 2), "fatigue": round(mood.fatigue, 2)},
         }
+
+    def _dispose_loot(self, m, a: dict) -> tuple[bool, str]:
+        """Every batch of the bag its own way, as the character decides (LootDisposition)."""
+        from ..equipment import KEEP
+
+        s, before = self.session, self.session.adena
+        if m.browser.shops_near("buy"):
+            m.browse("buy")
+        decisions = m.plan(write=True)
+        paths = {}
+        for d in decisions:
+            paths[d.path] = paths.get(d.path, 0) + 1
+        notes = [f"plan {paths}"]
+        if m.chosen("sell_to_buyshop"):
+            notes.append(f"buy stores paid {m.sell_to_buyshops()}")
+        if m.chosen("keep"):
+            notes.append(f"stored {m.deposit()}")
+        if m.chosen("npc_sell"):
+            notes.append(f"merchant paid {m.npc_sell(KEEP | self.character.equipment._skill_items())}")
+        if a.get("store") and m.chosen("market_sell"):
+            stop = lambda: bool(self.book.actions)  # noqa: E731 - a new command ends the sitting
+            notes.append(f"store {'sat' if m.market_sell(float(a.get('minutes', 20)), stop) else m.shop.refusal}")
+        return bool(decisions), "; ".join(notes) + f"; adena {before} -> {s.adena}"
 
     def _store(self) -> dict | None:
         """The character's own store while it is open."""

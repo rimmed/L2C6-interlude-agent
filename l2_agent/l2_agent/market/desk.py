@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from l2_client.packets import STORE_MSG_MAX
+
 from ..knowledge import Point
 from .browse import ShopBrowser
 from .disposition import Decision, LootDisposition, MarketView
@@ -26,7 +28,7 @@ from .stock import StockPolicy
 log = logging.getLogger(__name__)
 
 #: the market spots: where stores stand and players walk by (the test market: Gludin Village, the owner's choice)
-MARKETS = {"Gludin": Point(-80826, 149775, -3043)}
+MARKETS = {"Gludin": Point(-81000, 150000, -3040)}  # the square west of the lottery seller
 #: within this of a market spot the character is on the market
 MARKET_RADIUS = 1500.0
 #: a store is put this far from the spot's centre, and this far from a sitting player / an NPC (the server's limits
@@ -104,10 +106,11 @@ class MarketDesk:
 
     def view(self) -> MarketView:
         s = self.session
-        unseen = sum(1 for shop in self.browser.shops_near("buy")
-                     if time.time() - self.browser.looked.get(shop["object_id"], 0) > LOOK_AGAIN_S)
+        buyers = self.browser.shops_near("buy")
+        unseen = sum(1 for shop in buyers if time.time() - self.browser.looked.get(shop["object_id"], 0) > LOOK_AGAIN_S)
         return MarketView(self.on_market, unseen, self.minutes_left(),
-                          ADENA_PER_LEVEL_MIN * max(int(getattr(s.char, "level", 1) or 1), 1))
+                          ADENA_PER_LEVEL_MIN * max(int(getattr(s.char, "level", 1) or 1), 1),
+                          frozenset(shop.get("name", "") for shop in buyers))
 
     def plan(self, write: bool = False) -> list[Decision]:
         """A decision for every batch in the bag; ``write``: into the market data set."""
@@ -117,7 +120,7 @@ class MarketDesk:
         if write:
             view = self.view()
             for d in self.decisions:
-                self.log.write("decision", **d.line(), on_market=view.on_market, level=s.char.level, adena=s.adena)
+                self.log.write("decision", **d.line(), on_market=view.on_market, level=s.char.level, carried=s.adena)
         return self.decisions
 
     def chosen(self, path: str) -> list[Decision]:
@@ -134,9 +137,14 @@ class MarketDesk:
     # -- doing ---------------------------------------------------------------
 
     def title(self, names: list[str], sell: bool) -> str:
+        """A store title of the persona's words with as many of the goods as fit the server's 29 letters."""
         template = self.rng.choice(SELL_TITLES if sell else BUY_TITLES)
-        short = ", ".join(n.split(":")[-1].strip() for n in names)
-        return template.format(names=short)[:29]
+        short = [n.split(":")[-1].strip() for n in names]
+        for n in range(len(short), 0, -1):
+            title = template.format(names=", ".join(short[:n]) + (" ..." if n < len(short) else ""))
+            if len(title) <= STORE_MSG_MAX:
+                return title
+        return template.format(names="mats")[:STORE_MSG_MAX]
 
     def market_sell(self, minutes: float | None = None, stop: Callable[[], bool] | None = None,
                     items: list[tuple[int, int, int]] | None = None, title: str | None = None) -> bool:

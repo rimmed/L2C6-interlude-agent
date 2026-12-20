@@ -19,6 +19,8 @@ PATHS = ("keep", "sell_to_buyshop", "market_sell", "npc_sell")
 #: minutes a way takes (estimates): the merchant (on the way: the character shops in town anyway), a buy store,
 #: looking for one, the warehouse
 NPC_MIN, BUYSHOP_MIN, BROWSE_MIN, WAREHOUSE_MIN = 0.5, 1.5, 3.0, 1.5
+#: a buy store in sight
+BUYSHOP_NEAR_MIN = 0.3
 #: what a kept thing is worth, as a share of its value: one the character needs saves buying it back at the asking
 #: price; one it does not need is sold later, with the hassle and the risk of a worse price
 BUY_BACK, LATER = 1.15, 0.5
@@ -46,6 +48,8 @@ class MarketView:
     minutes_left: float = 120.0
     #: what a minute of play brings (adena)
     minute_value: float = 500.0
+    #: owners of the buy stores in sight: selling to one takes a few steps
+    buyers_near: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -116,7 +120,8 @@ class LootDisposition:
 
         bid = p.best_bid(batch.item_id, now)
         if bid is not None and bid.price >= npc:
-            adena["sell_to_buyshop"], minutes["sell_to_buyshop"] = bid.price * min(n, bid.count or n), BUYSHOP_MIN
+            adena["sell_to_buyshop"] = bid.price * min(n, bid.count or n)
+            minutes["sell_to_buyshop"] = BUYSHOP_NEAR_MIN if bid.who in view.buyers_near else BUYSHOP_MIN
             target = bid.who
         elif view.unseen_buyshops > 0:
             adena["sell_to_buyshop"] = UNSEEN_BID * UNSEEN_TAKES * value
