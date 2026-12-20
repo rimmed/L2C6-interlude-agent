@@ -1,0 +1,152 @@
+"""
+Requests to the model by priority, a few in flight: a reaction to an event before a planning tick before a chat line.
+
+The callers (the society's loop of 0.5 s) never wait: :meth:`LLMScheduler.submit` gives a :class:`Ticket` at once and
+the caller looks at it on its next steps. A request still queued when its time is up is dropped (``expired``, the
+caller falls back to its rules or templates); one in flight gets what is left of its time as the HTTP timeout.
+"""
+
+from __future__ import annotations
+
+import heapq
+import itertools
+import logging
+import threading
+import time
+from dataclasses import dataclass, field
+
+from .client import LLMReply, OllamaClient
+from .config import ROLES, LLMConfig
+
+log = logging.getLogger(__name__)
+
+PRIORITY = {role: i for i, role in enumerate(ROLES)}
+_ids = itertools.count(1)
+
+
+@dataclass(eq=False)
+class Ticket:
+    """One request: queued, running, then ``done`` (see :attr:`reply`) or ``expired`` (never sent)."""
+
+    role: str
+    messages: list[dict]
+    agent: str = ""
+    fmt: dict | str | None = None
+    tools: list | None = None
+    meta: dict = field(default_factory=dict)
+    submitted: float = 0.0
+    deadline: float = 0.0
+    id: str = field(default_factory=lambda: f"q{int(time.time())}-{next(_ids)}")
+    state: str = "queued"
+    started: float = 0.0
+    finished: float = 0.0
+    reply: LLMReply | None = None
+    _event: threading.Event = field(default_factory=threading.Event, repr=False)
+
+    @property
+    def done(self) -> bool:
+        return self.state in ("done", "expired")
+
+    @property
+    def queue_s(self) -> float:
+        return round((self.started or self.finished) - self.submitted, 3) if self.finished or self.started else 0.0
+
+    def wait(self, timeout: float | None = None) -> bool:
+        """Block until done (a test or a command line; the society polls :attr:`done` instead)."""
+        return self._event.wait(timeout)
+
+    def _finish(self, state: str, reply: LLMReply | None, now: float) -> None:
+        self.state, self.reply, self.finished = state, reply, now
+        self._event.set()
+
+
+class LLMScheduler:
+    """The queue and its workers (``config.in_flight`` of them, started with the first request)."""
+
+    def __init__(self, config: LLMConfig, client: OllamaClient | None = None, clock=time.time):
+        self.config = config
+        self.client = client or OllamaClient(config.url)
+        self.clock = clock
+        self._heap: list[tuple[int, int, Ticket]] = []
+        self._seq = itertools.count()
+        self._cond = threading.Condition()
+        self._workers: list[threading.Thread] = []
+        self._closed = False
+        self.running = 0
+
+    def submit(self, role: str, messages: list[dict], agent: str = "", fmt: dict | str | None = None,
+               tools: list | None = None, meta: dict | None = None, timeout_s: float | None = None) -> Ticket:
+        if role not in PRIORITY:
+            raise ValueError(f"role is one of {ROLES}")
+        now = self.clock()
+        ticket = Ticket(role, messages, agent, fmt, tools, dict(meta or {}), now,
+                        now + (self.config.timeout(role) if timeout_s is None else timeout_s))
+        with self._cond:
+            if self._closed:
+                raise RuntimeError("the scheduler is closed")
+            heapq.heappush(self._heap, (PRIORITY[role], next(self._seq), ticket))
+            self._start_workers()
+            self._cond.notify()
+        return ticket
+
+    def queued(self) -> int:
+        with self._cond:
+            return len(self._heap)
+
+    def close(self) -> None:
+        """Stop the workers; what is still queued is dropped as expired."""
+        with self._cond:
+            self._closed = True
+            left = [t for _, _, t in self._heap]
+            self._heap.clear()
+            self._cond.notify_all()
+        for t in left:
+            t._finish("expired", None, self.clock())
+        for w in self._workers:
+            w.join(timeout=1.0)
+
+    # ------------------------------------------------------------------
+
+    def _start_workers(self) -> None:
+        while len(self._workers) < max(1, self.config.in_flight):
+            w = threading.Thread(target=self._work, name=f"llm-{len(self._workers)}", daemon=True)
+            self._workers.append(w)
+            w.start()
+
+    def _next(self) -> Ticket | None:
+        with self._cond:
+            while not self._heap and not self._closed:
+                self._cond.wait()
+            if self._closed:
+                return None
+            ticket = heapq.heappop(self._heap)[2]
+            self.running += 1
+            return ticket
+
+    def _work(self) -> None:
+        while True:
+            ticket = self._next()
+            if ticket is None:
+                return
+            try:
+                self._run(ticket)
+            except Exception:  # noqa: BLE001  (a worker must not die)
+                log.exception("llm request %s", ticket.id)
+                ticket._finish("done", LLMReply(error="internal error"), self.clock())
+            finally:
+                with self._cond:
+                    self.running -= 1
+
+    def _run(self, ticket: Ticket) -> None:
+        now = self.clock()
+        left = ticket.deadline - now
+        if left <= 0:
+            ticket._finish("expired", None, now)
+            return
+        ticket.state, ticket.started = "running", now
+        cfg = self.config
+        reply = self.client.chat(cfg.model, ticket.messages, fmt=ticket.fmt, tools=ticket.tools, think=cfg.think,
+                                 keep_alive=cfg.keep_alive, timeout=left,
+                                 options={"temperature": cfg.temperature, "num_ctx": cfg.num_ctx,
+                                          "num_predict": cfg.max_tokens(ticket.role)})
+        ticket._finish("done", reply, self.clock())
