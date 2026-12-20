@@ -6,11 +6,13 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_society_llm``.
 
 import json
 import random
+import re
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
+from l2_agent.llm import schema
 from l2_agent.llm.config import LLMConfig
 from l2_agent.llm.log import LLMLog
 from l2_agent.llm.scheduler import LLMScheduler
@@ -92,6 +94,21 @@ class BackendTest(unittest.TestCase):
         self.assertEqual(lines[1]["retry_of"], lines[0]["id"])
         self.assertEqual(lines[1]["used"], "норм, качаюсь")
         self.assertIn("Seliora", self.fake.calls[0]["messages"][-1]["content"])
+
+    def test_say_pattern_keeps_the_line_to_ukrainian_and_hints_the_language(self):
+        self.scheduler.config.say_pattern = True
+        answers = iter(['{"text": "ладно, иду"}', '{"text": "добре, йду"}'])
+        self.fake.answer = lambda payload: (next(answers), 0.0)
+        text, _ = self.poll(self.backend.ask(self.request))
+        self.assertEqual(text, "добре, йду")
+        self.assertIn("pattern", self.fake.calls[0]["format"]["properties"]["text"])
+        self.assertIn("добре not ладно", self.fake.calls[1]["messages"][-1]["content"])
+        self.assertIsNone(re.match(schema.SAY_PATTERN, "ok lets go"))
+        self.assertIsNotNone(re.match(schema.SAY_PATTERN, "ок, тягни, 3 моби!"))
+        say = [b for b in schema.with_say_pattern(schema.commands_schema())["properties"]["commands"]["items"]["oneOf"]
+               if b["properties"]["kind"]["const"] == "say"][0]
+        self.assertEqual(say["properties"]["args"]["properties"]["text"]["pattern"], schema.SAY_PATTERN)
+        self.assertNotIn("pattern", str(schema.commands_schema()))
 
     def test_gives_up(self):
         self.fake.answer = lambda payload: ("привет", 0.0)

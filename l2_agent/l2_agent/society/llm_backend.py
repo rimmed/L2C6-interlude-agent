@@ -13,10 +13,11 @@ Every ticket and what came of it is a line of :class:`~l2_agent.llm.log.LLMLog` 
 
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass
 
-from ..llm import prompts
+from ..llm import prompts, schema
 from ..llm.log import LLMLog
 from ..llm.scheduler import LLMScheduler, Ticket
 from .chat_filter import ChatFilter
@@ -76,7 +77,8 @@ class LLMTalkerBackend:
     def _say(self, request: dict, rid: str, notes: str, attempt: int, messages: list[dict] | None = None) -> Ticket:
         messages = messages or prompts.chat_messages(request, self.persona, self.role, notes)
         meta = {"rid": rid, "try": attempt, "speaker": request.get("speaker"), "kind": request.get("kind")}
-        return self.scheduler.submit("chat", messages, agent=self.agent, meta=meta)
+        fmt = schema.chat_line_schema() if self.scheduler.config.say_pattern else None
+        return self.scheduler.submit("chat", messages, agent=self.agent, meta=meta, fmt=fmt)
 
     def _looked_up(self, rid: str, asked: _Asked) -> None:
         """The lookup is done: its tools answered, the chat ticket with the facts."""
@@ -131,7 +133,7 @@ class LLMTalkerBackend:
             asked.failed = ticket.state if ticket.state == "expired" else (reply.error if reply else "no reply")
             self._log(ticket, {"ok": False, "problem": asked.failed}, None, asked)
             return
-        checked = self.filter.check(reply.text)
+        checked = self.filter.check(_unwrap(reply.text) if self.scheduler.config.say_pattern else reply.text)
         if checked.ok:
             asked.text = checked.text
             self._log(ticket, {"ok": True}, checked.text, asked)
@@ -148,6 +150,14 @@ class LLMTalkerBackend:
     def _log(self, ticket: Ticket, check: dict, used, asked: _Asked) -> None:
         if self.log is not None:
             self.log.write(ticket, check=check, used=used, retry_of=asked.retry_of)
+
+
+def _unwrap(text: str) -> str:
+    """The line of a ``{"text": ...}`` answer (:func:`~..llm.schema.chat_line_schema`)."""
+    try:
+        return str(json.loads(text).get("text") or "")
+    except (ValueError, AttributeError):
+        return text
 
 
 def _persona_dict(persona) -> dict:
