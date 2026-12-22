@@ -1,314 +1,205 @@
 """
-The compiled part of the path finding: A* over the cells of the geodata with the server's own movement rules.
+The compiled part of the path finding: A* over the cells of the geodata with the server's own movement rules
+(``_astar.c``, see there), called through ctypes.
 
-A node is a layer of a cell. A step goes to one of the eight neighbours, onto the layer nearest in height, under the
-checks of the server's ``GeoEngine.canMoveToTarget``: the cell must be open in that direction, a diagonal needs both
-cells round the corner open too, and the ground may rise at most ``max_climb``. On top of that the agent takes no deep
-drops and never walks into the water. Cells that are not open on all sides cost extra: the server refuses a straight
-walk over them (``AvoidObstructedPathNodes``), so a route through the open is worth a longer way.
+The C source is built into a shared library with the system's C compiler the first time an agent needs it, once per
+machine and version of the source (``L2_ASTAR_DIR``, default ``~/.cache/l2agent``); ``python -m l2_agent.pathfinder
+build`` builds it ahead. No Python headers: the same library serves any Python.
 
-The regions come as three lists (layers, heights, nswe) and a grid that says which list entry holds which region; the
-arrays stay in the shared memory map and only the cells the search looks at are read.
+The regions come as three lists of arrays (layers, heights, nswe) and a grid that says which list entry holds which
+region (:func:`regions`); the arrays stay in the shared memory map and only the cells the search looks at are read.
 """
 
 from __future__ import annotations
 
-import heapq
+import ctypes
+import hashlib
+import os
+import subprocess
+import sys
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
-from numba import njit
 
-EAST, WEST, SOUTH, NORTH = 1, 2, 4, 8
-OPEN = 15
-#: extra cost (cells) of a cell that is not open on all sides
-TIGHT_COST = 4.0
-#: extra cost (cells) of a cell right at an aggressive monster, falling to 0 at the edge of its sight
-DANGER_COST = 8.0
-#: swimming costs this much more a cell: it is slow and the breath lasts for some 50 s, so only where the dry way is far
-WET_COST = 6.0
-#: cells of one click while swimming: the server cuts longer ones short (700 units)
-SWIM_LEG = 40
-#: how much the search trusts the straight distance: above 1 it is faster (1.4: 2-5 times, the ways 2-10 % longer at
-GREED = 1.4
-#: after the search got near the goal it may look at this many more nodes for the goal itself (shut in by a counter)
-NEAR_BUDGET = 60000
-DX = (1, -1, 0, 0, 1, 1, -1, -1)
-DY = (0, 0, 1, -1, 1, -1, 1, -1)
+BLOCKED = -99999
+SOURCE = Path(__file__).with_name("_astar.c")
+BUILD_DIR = Path(os.environ.get("L2_ASTAR_DIR", Path.home() / ".cache" / "l2agent"))
+#: no -ffast-math, no contraction into fused multiply-adds: the sums round as in the reference
+CFLAGS = ("-O2", "-fPIC", "-shared", "-ffp-contract=off", "-fno-fast-math", "-std=c11")
+
+_i64 = ctypes.c_int64
+_p64 = ctypes.POINTER(ctypes.c_int64)
 
 
-@njit(cache=True, nogil=True)
-def nearest(regs, cx, cy, z):
+class Regs(ctypes.Structure):
+    """``Regs`` of ``_astar.c``: the regions of a box."""
+
+    _fields_ = [("layers", ctypes.POINTER(ctypes.c_void_p)), ("height", ctypes.POINTER(ctypes.c_void_p)),
+                ("nswe", ctypes.POINTER(ctypes.c_void_p)), ("depth", _p64), ("grid", _p64),
+                ("gw", _i64), ("gh", _i64), ("gx0", _i64), ("gy0", _i64)]
+
+
+class Water(ctypes.Structure):
+    """``Water`` of ``_astar.c``: the water zones."""
+
+    _fields_ = [("zones", _p64), ("count", _i64), ("nodes", _p64)]
+
+
+class Danger(ctypes.Structure):
+    """``Danger`` of ``_astar.c``: the aggressive monsters."""
+
+    _fields_ = [("rows", ctypes.POINTER(ctypes.c_double)), ("count", _i64)]
+
+
+def library_path() -> Path:
+    digest = hashlib.sha256(SOURCE.read_bytes() + " ".join(CFLAGS).encode()).hexdigest()[:16]
+    return BUILD_DIR / f"astar-{digest}.so"
+
+
+def build(force: bool = False) -> Path:
+    """Compile ``_astar.c`` (when this version is not built yet); the library's path."""
+    out = library_path()
+    if out.exists() and not force:
+        return out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(f"{out.name}.{os.getpid()}.tmp")
+    cc = os.environ.get("CC", "cc")
+    subprocess.run([cc, *CFLAGS, "-o", str(tmp), str(SOURCE), "-lm"], check=True)
+    os.replace(tmp, out)  # agents starting together may build it at once: each its own file, renamed
+    return out
+
+
+@lru_cache(maxsize=1)
+def _lib() -> ctypes.CDLL:
+    # L2_ASTAR_SO: a library built otherwise (the tests' one with AddressSanitizer)
+    lib = ctypes.CDLL(os.environ.get("L2_ASTAR_SO") or str(build()))
+    R, W, D = ctypes.POINTER(Regs), ctypes.POINTER(Water), ctypes.POINTER(Danger)
+    lib.astar_nearest.argtypes = [R, _i64, _i64, _i64, _p64, _p64]
+    lib.astar_nearest.restype = _i64
+    lib.astar_is_wet.argtypes = [W, _i64, _i64, _i64]
+    lib.astar_is_wet.restype = ctypes.c_int
+    lib.astar_peril.argtypes = [D, ctypes.c_double, ctypes.c_double, ctypes.c_double]
+    lib.astar_peril.restype = ctypes.c_double
+    lib.astar_exposure.argtypes = [D, _i64, _i64, _i64, _i64, _i64]
+    lib.astar_exposure.restype = ctypes.c_double
+    lib.astar_line.argtypes = [R, W, _i64, _i64, _i64, _i64, _i64, _i64, _i64, ctypes.c_int, ctypes.c_int]
+    lib.astar_line.restype = _i64
+    lib.astar_search.argtypes = [R, W, D, _i64, _i64, _i64, _i64, _i64, _i64, _p64, _i64, _i64, _i64, _i64,
+                                 ctypes.POINTER(ctypes.POINTER(ctypes.c_int32)), _p64]
+    lib.astar_search.restype = ctypes.c_int
+    lib.astar_turns.argtypes = [R, W, D, ctypes.POINTER(ctypes.c_int32), _i64, _i64, _i64, _i64, _p64]
+    lib.astar_turns.restype = _i64
+    lib.astar_free.argtypes = [ctypes.c_void_p]
+    lib.astar_free.restype = None
+    return lib
+
+
+# -- the inputs: the C structures, holding on to the arrays they point into ---------------------------------------
+
+def regions(layers: list, heights: list, nswes: list, grid: np.ndarray, gx0: int, gy0: int) -> Regs:
+    """The regions of a box: ``grid[rx, ry]`` is the entry of the three lists holding region ``gx0 + rx, gy0 + ry``."""
+    keep = [np.ascontiguousarray(a) for a in (*layers, *heights, *nswes)]
+    n = len(layers)
+    layers_c, heights_c, nswes_c = keep[:n], keep[n:2 * n], keep[2 * n:]
+    for a, dtype in ((layers_c, np.uint8), (heights_c, np.dtype("<i2")), (nswes_c, np.uint8)):
+        if any(x.dtype != dtype for x in a):
+            raise TypeError(f"region arrays must be {dtype}")
+    grid = np.ascontiguousarray(grid, np.int64)
+    depth = np.array([h.shape[2] for h in heights_c], np.int64)
+    ptrs = [(ctypes.c_void_p * max(n, 1))(*[a.ctypes.data for a in arrays]) for arrays in (layers_c, heights_c, nswes_c)]
+    r = Regs(ctypes.cast(ptrs[0], ctypes.POINTER(ctypes.c_void_p)), ctypes.cast(ptrs[1], ctypes.POINTER(ctypes.c_void_p)),
+             ctypes.cast(ptrs[2], ctypes.POINTER(ctypes.c_void_p)), depth.ctypes.data_as(_p64),
+             grid.ctypes.data_as(_p64), grid.shape[0], grid.shape[1], int(gx0), int(gy0))
+    r._keep = (keep, ptrs, depth, grid)
+    return r
+
+
+def water(zones: np.ndarray, nodes: np.ndarray) -> Water:
+    """Zones: rows of (kind 0 box / 1 cylinder / 2 polygon, x0, x1, y0, y1, z0, z1, radius, first, last node)."""
+    zones = np.ascontiguousarray(zones, np.int64).reshape(-1, 10)
+    nodes = np.ascontiguousarray(nodes, np.int64).reshape(-1, 2)
+    w = Water(zones.ctypes.data_as(_p64), zones.shape[0], nodes.ctypes.data_as(_p64))
+    w._keep = (zones, nodes)
+    return w
+
+
+def danger(rows: np.ndarray) -> Danger:
+    """Rows of (cell x, cell y, height, range in cells) of the aggressive monsters."""
+    rows = np.ascontiguousarray(rows, np.float64).reshape(-1, 4)
+    d = Danger(rows.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), rows.shape[0])
+    d._keep = rows
+    return d
+
+
+NO_DANGER = danger(np.zeros((0, 4)))
+
+
+# -- the calls ----------------------------------------------------------------------------------------------------
+
+def nearest(regs: Regs, cx: int, cy: int, z: int) -> tuple[int, int, int]:
     """(layer, height, nswe) of the layer of the cell nearest to ``z``; layer -1 off the map."""
-    layers, height, nswe, grid, gx0, gy0 = regs
-    rx, ry = (cx >> 11) - gx0, (cy >> 11) - gy0
-    if rx < 0 or ry < 0 or rx >= grid.shape[0] or ry >= grid.shape[1] or grid[rx, ry] < 0:
-        return -1, 0, 0
-    r = grid[rx, ry]
-    lx, ly = cx & 2047, cy & 2047
-    n = int(layers[r][lx, ly])
-    if n == 0:
-        return -1, 0, 0
-    hs = height[r]
-    best, best_d = 0, abs(int(hs[lx, ly, 0]) - z)
-    for i in range(1, n):
-        d = abs(int(hs[lx, ly, i]) - z)
-        if d < best_d:
-            best, best_d = i, d
-    return best, int(hs[lx, ly, best]), int(nswe[r][lx, ly, best])
+    h, n = _i64(), _i64()
+    layer = _lib().astar_nearest(ctypes.byref(regs), cx, cy, z, ctypes.byref(h), ctypes.byref(n))
+    return int(layer), int(h.value), int(n.value)
 
 
-@njit(cache=True, nogil=True)
-def is_wet(water, cx, cy, z):
-    """Whether the spot is inside a water zone. Zones: (kind, x0, x1, y0, y1, z0, z1, radius, first, last node)."""
-    zones, nodes = water
-    x, y = cx * 16 + 8, cy * 16 + 8
-    for i in range(zones.shape[0]):
-        q = zones[i]
-        if z < q[5] or z > q[6] or x < q[1] or x > q[2] or y < q[3] or y > q[4]:
-            continue
-        if q[0] == 0:
-            return True
-        if q[0] == 1:
-            dx, dy = x - nodes[q[8], 0], y - nodes[q[8], 1]
-            if dx * dx + dy * dy <= q[7] * q[7]:
-                return True
-            continue
-        inside = False
-        j = q[9] - 1
-        for k in range(q[8], q[9]):
-            ax, ay, bx, by = nodes[j, 0], nodes[j, 1], nodes[k, 0], nodes[k, 1]
-            if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
-                inside = not inside
-            j = k
-        if inside:
-            return True
-    return False
+def is_wet(w: Water, cx: int, cy: int, z: int) -> bool:
+    return bool(_lib().astar_is_wet(ctypes.byref(w), cx, cy, z))
 
 
-@njit(cache=True, nogil=True)
-def step(regs, cx, cy, z, nswe, dx, dy, max_climb, max_drop):
-    """(layer, height, nswe) after a step, layer -1 when the server (or a deep drop) forbids it."""
-    out = 0
-    if dx > 0:
-        out |= EAST
-    elif dx < 0:
-        out |= WEST
-    if dy > 0:
-        out |= SOUTH
-    elif dy < 0:
-        out |= NORTH
-    if nswe & out != out:
-        return -1, 0, 0
-    if dx != 0 and dy != 0:
-        ew, ns = out & (EAST | WEST), out & (SOUTH | NORTH)
-        la, _, na = nearest(regs, cx, cy + dy, z)
-        lb, _, nb = nearest(regs, cx + dx, cy, z)
-        if la < 0 or lb < 0 or not na & ew or not nb & ns:
-            return -1, 0, 0
-    layer, h, n = nearest(regs, cx + dx, cy + dy, z)
-    if layer < 0 or h - z > max_climb or z - h > max_drop:
-        return -1, 0, 0
-    return layer, h, n
+def peril(d: Danger, cx: float, cy: float, z: float) -> float:
+    return float(_lib().astar_peril(ctypes.byref(d), cx, cy, z))
 
 
-@njit(cache=True, nogil=True)
-def peril(danger, cx, cy, z):
-    """Extra cost of a cell in sight of aggressive monsters. ``danger``: (cell x, cell y, height, range in cells)."""
-    out = 0.0
-    for i in range(danger.shape[0]):
-        dx, dy, r = cx - danger[i, 0], cy - danger[i, 1], danger[i, 3]
-        d = dx * dx + dy * dy
-        if d < r * r and abs(z - danger[i, 2]) < 300:
-            out = max(out, DANGER_COST * (1.0 - np.sqrt(d) / r))
-    return out
+def exposure(d: Danger, x0: int, y0: int, x1: int, y1: int, z: int) -> float:
+    return float(_lib().astar_exposure(ctypes.byref(d), x0, y0, x1, y1, z))
 
 
-@njit(cache=True, nogil=True)
-def exposure(danger, x0, y0, x1, y1, z):
-    """What ``peril`` adds up to on the straight way between two cells."""
-    n = max(abs(x1 - x0), abs(y1 - y0))
-    out = 0.0
-    for i in range(1, n + 1):
-        out += peril(danger, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, z)
-    return out
+def line(regs: Regs, w: Water, x0: int, y0: int, z0: int, x1: int, y1: int, max_climb: int, max_drop: int,
+         strict: bool, swim: bool = False) -> int:
+    """Height at the end of a straight walk from cell to cell along the server's line, or ``BLOCKED``."""
+    return int(_lib().astar_line(ctypes.byref(regs), ctypes.byref(w), x0, y0, z0, x1, y1, max_climb, max_drop,
+                                 int(strict), int(swim)))
 
 
-@njit(cache=True, nogil=True)
-def line(regs, water, x0, y0, z0, x1, y1, max_climb, max_drop, strict, swim=False):
-    """
-    Height at the end of a straight walk from cell to cell along the server's own line (``GridLineIterator2D``), or
-    -99999 when it is blocked. ``strict``: every cell after the first must be open on all sides, as the server wants it
-    for a walk without its own path search. ``swim``: the walk may lead into the water.
-    """
-    layer, z, nswe = nearest(regs, x0, y0, z0)
-    if layer < 0:
-        return -99999
-    ax, ay = abs(x1 - x0), abs(y1 - y0)
-    sx, sy = (x1 > x0) - (x1 < x0), (y1 > y0) - (y1 < y0)
-    steep = ay > ax
-    err = max(ax, ay) // 2
-    x, y = x0, y0
-    wet = is_wet(water, x, y, z)
-    while x != x1 or y != y1:
-        dx, dy = 0, 0
-        if steep:
-            dy = sy
-            err -= ax
-            if err < 0:
-                dx = sx
-                err += ay
-        else:
-            dx = sx
-            err -= ay
-            if err < 0:
-                dy = sy
-                err += ax
-        layer, h, n = step(regs, x, y, z, nswe, dx, dy, max_climb, max_drop)
-        if layer < 0 or (strict and n != OPEN):
-            return -99999
-        x, y, z, nswe = x + dx, y + dy, h, n
-        w = is_wet(water, x, y, z)
-        if w and not wet and not swim:
-            return -99999
-        wet = w
-    return z
-
-
-@njit(cache=True, nogil=True)
-def _slot(keys, key):
-    mask = keys.shape[0] - 1
-    i = ((key * 0x9E3779B97F4A7C1) >> 20) & mask
-    while keys[i] != -1 and keys[i] != key:
-        i = (i + 1) & mask
-    return i
-
-
-@njit(cache=True, nogil=True)
-def search(regs, water, danger, sx, sy, sz, gx, gy, gz, box, goal_cells, max_climb, max_drop, bits):
+def search(regs: Regs, w: Water, d: Danger, sx: int, sy: int, sz: int, gx: int, gy: int, gz: int,
+           box: tuple[int, int, int, int], goal_cells: int, max_climb: int, max_drop: int,
+           bits: int) -> tuple[np.ndarray, int]:
     """
     The cells of the way, an array (n, 3) of cell x, cell y, height, and a status: 1 found, 0 no way, -1 the table of
     nodes (``2**bits``) is too small. ``box``: (x0, y0, x1, y1), the cells the search may use.
     """
-    size = 1 << bits
-    empty = np.zeros((0, 3), np.int32)
-    bx, by, ex, ey = box
-    layer, z, nswe = nearest(regs, sx, sy, sz)
-    if layer < 0:
-        return empty, 0
-    glayer, gh, _ = nearest(regs, gx, gy, gz)
-    keys = np.full(size, -1, np.int64)
-    cost = np.empty(size, np.float32)
-    parent = np.empty(size, np.int32)
-    info = np.empty(size, np.int32)  # height << 5 | closed << 4 | nswe
-    w = ex - bx
-    key = (np.int64(sy - by) * w + (sx - bx)) * 64 + layer
-    i = _slot(keys, key)
-    keys[i], cost[i], parent[i], info[i] = key, 0.0, -1, (z << 5) | nswe
-    heap = [(np.float32(0.0), np.int32(i))]
-    used, near_left = 1, NEAR_BUDGET
-    best, best_d, best_h = -1, 1 << 30, 1 << 30
-    while heap:
-        _, i = heapq.heappop(heap)
-        if info[i] & 16:
-            continue
-        info[i] |= 16
-        key = keys[i]
-        layer = key & 63
-        cell = key >> 6
-        cx, cy = int(cell % w) + bx, int(cell // w) + by
-        z, nswe = int(info[i]) >> 5, int(info[i]) & 15
-        d = (cx - gx) ** 2 + (cy - gy) ** 2
-        if d <= goal_cells * goal_cells:
-            dh = abs(z - gh if glayer >= 0 else z - gz)
-            if dh <= 200 and (d < best_d or (d == best_d and dh < best_h)):
-                best, best_d, best_h = int(i), d, dh
-            if d == 0 and (glayer < 0 or z == gh):
-                best = int(i)
-                break
-        if best >= 0:
-            near_left -= 1
-            if near_left <= 0:
-                break
-        risk = peril(danger, cx, cy, z) if danger.shape[0] else 0.0
-        for m in range(8):
-            dx, dy = DX[m], DY[m]
-            nx, ny = cx + dx, cy + dy
-            if nx < bx or ny < by or nx >= ex or ny >= ey:
-                continue
-            nl, h, n = step(regs, cx, cy, z, nswe, dx, dy, max_climb, max_drop)
-            if nl < 0:
-                continue
-            nkey = (np.int64(ny - by) * w + (nx - bx)) * 64 + nl
-            j = _slot(keys, nkey)
-            if keys[j] == nkey and info[j] & 16:
-                continue
-            c = cost[i] + (1.41421 if m >= 4 else 1.0) + abs(h - z) / 32.0 + risk
-            if n != OPEN:
-                c += TIGHT_COST
-            if is_wet(water, nx, ny, h):
-                c += WET_COST
-            if keys[j] == nkey:
-                if c >= cost[j]:
-                    continue
-            else:
-                used += 1
-                if used > size * 0.7:
-                    return empty, -1
-                keys[j] = nkey
-                info[j] = (h << 5) | n
-            cost[j], parent[j] = c, i
-            ax, ay = abs(nx - gx), abs(ny - gy)
-            far = max(ax, ay) + 0.41421 * min(ax, ay)
-            heapq.heappush(heap, (np.float32(c + GREED * far), np.int32(j)))
-    if best < 0:
-        return empty, 0
-    n = 0
-    i = best
-    while i >= 0:
-        n += 1
-        i = parent[i]
-    way = np.empty((n, 3), np.int32)
-    i = best
-    while i >= 0:
-        n -= 1
-        cell = keys[i] >> 6
-        way[n, 0], way[n, 1], way[n, 2] = cell % w + bx, cell // w + by, info[i] >> 5
-        i = parent[i]
+    lib = _lib()
+    box_c = (ctypes.c_int64 * 4)(*box)
+    out, n = ctypes.POINTER(ctypes.c_int32)(), _i64()
+    status = lib.astar_search(ctypes.byref(regs), ctypes.byref(w), ctypes.byref(d), sx, sy, sz, gx, gy, gz, box_c,
+                              goal_cells, max_climb, max_drop, bits, ctypes.byref(out), ctypes.byref(n))
+    if status == -2:
+        raise MemoryError("A*: out of memory")
+    if status != 1:
+        return np.zeros((0, 3), np.int32), status
+    try:
+        way = np.ctypeslib.as_array(out, shape=(n.value, 3)).copy()
+    finally:
+        lib.astar_free(out)
     return way, 1
 
 
-@njit(cache=True, nogil=True)
-def turns(regs, water, danger, way, max_climb, max_drop, longest):
+def turns(regs: Regs, w: Water, d: Danger, way: np.ndarray, max_climb: int, max_drop: int, longest: int) -> list[int]:
     """Indices into ``way`` of the turn points: each is in a straight walk of the one before (``longest`` cells)."""
-    out = []
-    i, last = 0, way.shape[0] - 1
-    risk = np.zeros(way.shape[0])  # adds up along the way: a short cut must not lead closer to the monsters
-    if danger.shape[0]:
-        for k in range(1, way.shape[0]):
-            risk[k] = risk[k - 1] + peril(danger, way[k, 0], way[k, 1], way[k, 2])
-    wets = np.zeros(way.shape[0], np.int64)
-    for k in range(way.shape[0]):
-        wets[k] = (wets[k - 1] if k else 0) + is_wet(water, way[k, 0], way[k, 1], way[k, 2])
-    while i < last:
-        pick = i + 1
-        for strict in (True, False):
-            # The farthest cell in a straight walk; not every nearer one need be, so a miss is no reason to stop.
-            reach = min(last, i + longest)
-            j, misses = i + 2, 0
-            while j <= reach and misses < 24:
-                swims = wets[j] > wets[i]
-                if swims and j - i > SWIM_LEG:
-                    break
-                end = line(regs, water, way[i, 0], way[i, 1], way[i, 2], way[j, 0], way[j, 1], max_climb, max_drop,
-                           strict, swims)
-                if end == way[j, 2] and (danger.shape[0] == 0 or exposure(
-                        danger, way[i, 0], way[i, 1], way[j, 0], way[j, 1], way[j, 2]) <= 1.15 * (risk[j] - risk[i]) + 10):
-                    pick, misses = j, 0
-                else:
-                    misses += 1
-                j += 1
-            if pick > i + 1:
-                break
-        out.append(pick)
-        i = pick
-    return out
+    way = np.ascontiguousarray(way, np.int32)
+    out = np.empty(max(len(way), 1), np.int64)
+    count = _lib().astar_turns(ctypes.byref(regs), ctypes.byref(w), ctypes.byref(d),
+                               way.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)), len(way), max_climb, max_drop,
+                               longest, out.ctypes.data_as(_p64))
+    if count < 0:
+        raise MemoryError("A*: out of memory")
+    return [int(i) for i in out[:count]]
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["build"]:
+        print(build(force=True))
+    else:
+        print("python -m l2_agent.pathfinder build")

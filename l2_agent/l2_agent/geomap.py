@@ -3,7 +3,7 @@ Path finding on the geodata (``l2jc6_geodata.parquet``, see ``l2_NN/tools/geodat
 
 The server finds no path for some walks a player can make (into a shop whose counter shuts the merchant in, out of
 a building whose cell holds only the roof, around the village fence), so the agent plans its own and sends the turns
-as ordinary moves. The search itself (``pathfinder.py``) is an A* compiled with numba that follows the server's rules for
+as ordinary moves. The search itself (``pathfinder.py``, ``_astar.c``) is an A* in C that follows the server's rules for
 a step; straight legs between its turns make the route.
 
 The geodata has the sea bottom as ground, but a character in the water swims: slowly, for as long as its breath lasts.
@@ -25,7 +25,6 @@ from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
-from numba.typed import List
 
 from . import pathfinder
 from .knowledge import DATA_DIR, Point
@@ -161,13 +160,25 @@ class GeoMap:
 
     def _compiled(self, x0: int, y0: int, x1: int, y1: int):
         """The regions and water zones that touch the cells of a box, as the compiled search takes them."""
-        gx0, gy0, gx1, gy1 = x0 >> 11, y0 >> 11, x1 >> 11, y1 >> 11
-        key = (gx0, gy0, gx1, gy1)
+        key = (x0 >> 11, y0 >> 11, x1 >> 11, y1 >> 11)
         if key in self._views:
             self._views.move_to_end(key)
             return self._views[key]
+        layers, heights, nswes, grid, gx0, gy0, zones, nodes = self.box_arrays(x0, y0, x1, y1)
+        view = (pathfinder.regions(layers, heights, nswes, grid, gx0, gy0), pathfinder.water(zones, nodes))
+        self._views[key] = view
+        while len(self._views) > CACHE:
+            self._views.popitem(last=False)
+        return view
+
+    def box_arrays(self, x0: int, y0: int, x1: int, y1: int) -> tuple:
+        """
+        The arrays of the regions and water zones that touch the cells of a box: lists of the regions' layers, heights
+        and nswe, the grid of their entries from region ``gx0, gy0`` on, the water zones and their nodes.
+        """
+        gx0, gy0, gx1, gy1 = x0 >> 11, y0 >> 11, x1 >> 11, y1 >> 11
         grid = np.full((gx1 - gx0 + 1, gy1 - gy0 + 1), -1, np.int64)
-        lists = (List(), List(), List())
+        lists = ([], [], [])
         for gx in range(gx0, gx1 + 1):
             for gy in range(gy0, gy1 + 1):
                 region = self.region(gx + TILE_ZERO_X, gy + TILE_ZERO_Y)
@@ -182,12 +193,7 @@ class GeoMap:
                 kind = {"Cylinder": 1, "NPoly": 2}.get(z.shape, 0)
                 zones.append((kind, *z.box, z.min_z, z.max_z, z.radius, len(nodes), len(nodes) + len(z.nodes)))
                 nodes.extend(z.nodes)
-        water = (np.array(zones, np.int64).reshape(-1, 10), np.array(nodes, np.int64).reshape(-1, 2))
-        view = ((*lists, grid, gx0, gy0), water)
-        self._views[key] = view
-        while len(self._views) > CACHE:
-            self._views.popitem(last=False)
-        return view
+        return (*lists, grid, gx0, gy0, np.array(zones, np.int64).reshape(-1, 10), np.array(nodes, np.int64).reshape(-1, 2))
 
     def find_path(self, start: Point, goal: Point, danger: list[tuple] = ()) -> list[Point] | None:
         """
@@ -202,7 +208,7 @@ class GeoMap:
         if max(abs(s[0] - g[0]), abs(s[1] - g[1])) > MAX_SIDE or time.time() < self._no_way.get(tried, 0.0):
             return None
         started = time.time()
-        threats = np.array([(*self.cell(x, y), z, r / CELL) for x, y, z, r in danger], np.float64).reshape(-1, 4)
+        threats = pathfinder.danger(np.array([(*self.cell(x, y), z, r / CELL) for x, y, z, r in danger], np.float64))
         for margin in MARGINS:
             box = (min(s[0], g[0]) - margin, min(s[1], g[1]) - margin,
                    max(s[0], g[0]) + margin + 1, max(s[1], g[1]) + margin + 1)
@@ -227,7 +233,7 @@ class GeoMap:
             return False
         regs, water = self._compiled(min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
         end = pathfinder.line(regs, water, *a, int(start.z), *b, MAX_CLIMB, MAX_STEP, strict)
-        return end != -99999 and abs(end - goal.z) <= MAX_STEP
+        return end != pathfinder.BLOCKED and abs(end - goal.z) <= MAX_STEP
 
 
 class _Zone:
