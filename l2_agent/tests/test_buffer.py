@@ -384,3 +384,40 @@ class BuffRunTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HuntTeleportedTest(unittest.TestCase):
+    """The server puts the character elsewhere alive (a zone that sends players out): the hunt there is over."""
+
+    def _hunter(self, jump_to: tuple[int, int]):
+        from l2_agent.hunting import Hunter
+        from l2_agent.journal import Journal
+
+        world = SimpleNamespace(dead=False, teleports=0, home=None, target_alive=lambda: False,
+                                events=SimpleNamespace(kills=0, items_picked=0))
+        s = SimpleNamespace(world=world, journal=Journal(), position=(12500, 145300, -2880), pumps=0)
+
+        def pump(_dt):
+            s.pumps += 1
+            if s.pumps == 3:
+                world.teleports += 1
+                s.position = (*jump_to, -3100)
+
+        s.pump = pump
+        s.distance = lambda x, y: math.hypot(s.position[0] - x, s.position[1] - y)
+        fighter = SimpleNamespace(session=s, deaths=0, loot_left=0, loot_refused=0, ready=lambda *a: False,
+                                  attackers=lambda *a: [], loot_near=lambda: False)
+        h = Hunter.__new__(Hunter)
+        h.session, h.fighter, h.between, h._to_spoil = s, fighter, None, set()
+        return h
+
+    def test_ends_when_put_far_off(self):
+        h = self._hunter((19016, 145096))
+        result = h.hunt(Point(12550, 145316, -2882), until=lambda: False, timeout=5.0)
+        self.assertEqual(result.reason, "teleported")
+        self.assertLess(h.session.pumps, 10)
+
+    def test_a_short_hop_keeps_hunting(self):
+        h = self._hunter((12900, 145300))
+        result = h.hunt(Point(12550, 145316, -2882), until=lambda: h.session.pumps >= 20, timeout=5.0)
+        self.assertEqual(result.reason, "done")
