@@ -36,14 +36,14 @@ public class AdminMammon implements IAdminCommandHandler
 		"admin_mammon_respawn",
 	};
 	
-	private final boolean _isSealValidation = SevenSigns.getInstance().isSealValidationPeriod();
-	
 	@Override
 	public boolean onCommand(String command, Player activeChar)
 	{
 		int teleportIndex = -1;
 		final AutoSpawnInstance blackSpawnInst = AutoSpawnHandler.getInstance().getAutoSpawnInstance(SevenSigns.MAMMON_BLACKSMITH_ID, false);
 		final AutoSpawnInstance merchSpawnInst = AutoSpawnHandler.getInstance().getAutoSpawnInstance(SevenSigns.MAMMON_MERCHANT_ID, false);
+		// Asked on every command: the handler lives as long as the server, the period changes every week.
+		final boolean isSealValidation = SevenSigns.getInstance().isSealValidationPeriod();
 		if (command.startsWith("admin_mammon_find"))
 		{
 			try
@@ -59,7 +59,7 @@ public class AdminMammon implements IAdminCommandHandler
 				return false;
 			}
 			
-			if (!_isSealValidation)
+			if (!isSealValidation)
 			{
 				activeChar.sendPacket(SystemMessageId.THIS_IS_A_QUEST_EVENT_PERIOD);
 				return false;
@@ -101,7 +101,7 @@ public class AdminMammon implements IAdminCommandHandler
 		}
 		else if (command.startsWith("admin_mammon_respawn"))
 		{
-			if (!_isSealValidation)
+			if (!isSealValidation)
 			{
 				activeChar.sendPacket(SystemMessageId.THIS_IS_A_QUEST_EVENT_PERIOD);
 				return true;
