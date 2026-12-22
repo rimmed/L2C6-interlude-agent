@@ -50,6 +50,8 @@ REVIVE_AFTER_S = (8.0, 25.0)
 READY_MP = 0.4
 #: a cast not seen starting this long after it was asked for is given up
 CAST_START_S = 2.0
+#: getting up takes the server this long: a skill sent before it ends is refused without a word
+STAND_UP_S = 2.5
 #: someone else's invitation is turned down after this long
 DECLINE_AFTER_S = (2.0, 6.0)
 
@@ -69,6 +71,7 @@ class BufferPlay:
         self.state = FOLLOW
         self.spot: Point | None = None
         self._sit_at: float | None = None
+        self._stood_at = 0.0
         self._potion_at = 0.0
         self._dead_at: float | None = None
         self._attacked_spot: Point | None = None
@@ -244,8 +247,12 @@ class BufferPlay:
         if b.party and not self._in_party():
             return  # the invitation comes
         if s.world.sitting:
-            s.send(packets.build_request_action_use(0))
+            if now - self._stood_at > STAND_UP_S:
+                s.send(packets.build_request_action_use(0))
+                self._stood_at = now
             return
+        if now - self._stood_at < STAND_UP_S:
+            return  # still getting up
         if not b.party and not self._targeted:
             x, y, z = s.position
             s.send(packets.build_action(request["target"], int(x), int(y), int(z)))

@@ -322,6 +322,20 @@ class BuffingTest(BufferFixture):
         self.assertTrue(self.pilot.request_done())
         self.assertIn(packets.build_withdraw_party(), self.me.sent)
 
+    def test_gets_up_before_the_first_dance(self):
+        self.request()
+        self.me.party = SimpleNamespace(leader_id=5, members={})
+        self.me.world.sitting = True
+        now = time.time()
+        self.play.step(now)
+        self.play.step(now + 0.3)
+        self.assertEqual(self.me.sent.count(packets.build_request_action_use(0)), 1, "one stand-up, not a toggle")
+        self.me.world.sitting = False  # the server shows it standing
+        self.play.step(now + 1.0)
+        self.assertFalse(self.cast_sent(), "the server refuses a skill while it gets up")
+        self.play.step(now + buffer.STAND_UP_S + 0.1)
+        self.assertEqual(self.cast_sent(), [packets.build_use_skill(271)])
+
     def test_buffs_on_the_target_need_no_party(self):
         self.me.char.skills = [{"id": 1068, "level": 3}]
         self.request()
