@@ -19,7 +19,6 @@ from unittest import mock
 
 import pandas as pd
 
-
 from ..knowledge import TALKING_ISLAND, Area, Knowledge, Point
 from ..regions import GLUDIN, GLUDIO
 from .client import KbClient
@@ -47,6 +46,8 @@ def _eq(a, b) -> bool:
 
 
 class Parity:
+    """Old answers (the pandas tables) against new ones (the agent's facade through the service)."""
+
     def __init__(self, k: Knowledge, t: KbTables):
         self.k, self.t = k, t
         self.checked: dict[str, int] = {}
@@ -123,10 +124,14 @@ class Parity:
                            k.quests_starting_in(area, level))
         for _ in range(500):
             x, y, level = rng.uniform(-120000, 120000), rng.uniform(-50000, 260000), rng.randint(1, 80)
-            self.check("dangerous", t.dangerous(x, y, level), k.dangerous(x, y, level))
+            agg = t._aggressive  # the old pandas way
+            near = ((agg["cx"] - x) ** 2 + (agg["cy"] - y) ** 2) <= 1200.0 * 1200.0
+            self.check("dangerous", bool((agg.loc[near, "level"] > level + 1).any()), k.dangerous(x, y, level))
             a = Point(int(x), int(y), 0)
             b = Point(int(x + rng.uniform(-20000, 20000)), int(y + rng.uniform(-20000, 20000)), 0)
             self.check("threats", [tuple(float(v) for v in r) for r in t.threats(a, b, level)], k.threats(a, b, level))
+        spots = [Point(int(rng.uniform(-120000, 120000)), int(rng.uniform(-50000, 260000)), 0) for _ in range(300)]
+        self.check("dangerous_at", [t.dangerous(p.x, p.y, 20) for p in spots], k.dangerous_at(spots, 20))
         for x, y in [(rng.uniform(-120000, 120000), rng.uniform(-50000, 260000)) for _ in range(100)]:
             from ..market.relevance import spot_items  # noqa: PLC0415
 

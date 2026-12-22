@@ -165,9 +165,18 @@ class KbTables:
         An aggressive monster more than ``DANGER_LEVELS`` above ``level`` lives within ``radius``: werewolves of
         level 10-12 by the Stone Golems killed the level 10 humans of quest 152 over 900 times in an evening.
         """
+        cx, cy, lv = self._aggressive_arrays
+        near = ((cx - x) ** 2 + (cy - y) ** 2) <= radius * radius
+        return bool((lv[near] > level + DANGER_LEVELS).any())
+
+    def dangerous_at(self, points: list, level: int, radius: float = DANGER_RADIUS) -> list[bool]:
+        """:meth:`dangerous` for each (x, y) of ``points``."""
+        return [self.dangerous(float(x), float(y), level, radius) for x, y in points]
+
+    @cached_property
+    def _aggressive_arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         a = self._aggressive
-        near = ((a["cx"] - x) ** 2 + (a["cy"] - y) ** 2) <= radius * radius
-        return bool((a.loc[near, "level"] > level + DANGER_LEVELS).any())
+        return a["cx"].to_numpy(float), a["cy"].to_numpy(float), a["level"].to_numpy()
 
     # ------------------------------------------------------------------
     # Trade and quests

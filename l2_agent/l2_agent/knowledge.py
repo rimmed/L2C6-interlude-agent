@@ -202,6 +202,13 @@ class Knowledge:
         """An aggressive monster more than ``DANGER_LEVELS`` above ``level`` lives within ``radius``."""
         return self._ask(False, "dangerous", x=float(x), y=float(y), level=int(level), radius=float(radius))
 
+    def dangerous_at(self, points: list[Point], level: int, radius: float = DANGER_RADIUS) -> list[bool]:
+        """:meth:`dangerous` for each point, in one request (``False`` for all while the service is down)."""
+        if not points:
+            return []
+        return self._ask(lambda: [False] * len(points), "dangerous_at",
+                         points=[(int(p.x), int(p.y)) for p in points], level=int(level), radius=float(radius))
+
     def npcs_in(self, area: Area, types: tuple[str, ...] | None = None) -> list[dict]:
         """
         The spawns of ``area`` (``npc_id``, ``cx``, ``cy``, ``cz``, ``count``) with the NPC's ``name``, ``type``,
@@ -214,6 +221,10 @@ class Knowledge:
         """The monster spawns to hunt at ``level`` in ``area``, best first (rows as :meth:`npcs_in`)."""
         return self._ask(list, "hunting_grounds", area=area, level=int(level), spread=spread, below=below,
                          above=above, passive_only=passive_only)
+
+    def spawns_of(self, npc_ids: list[int]) -> list[dict]:
+        """The spawn rows (``npc_id``, ``cx``, ``cy``, ``cz``, ``count``) of these NPCs."""
+        return self._ask(list, "spawns_of", npc_ids=sorted(int(n) for n in npc_ids))
 
     def spot_items(self, x: float, y: float) -> set[int]:
         """What the monsters around (x, y) drop or give to a spoil."""

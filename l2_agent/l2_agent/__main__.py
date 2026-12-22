@@ -48,6 +48,9 @@ def main(argv: list[str] | None = None) -> int:
                         format="%(asctime)s %(levelname).1s %(name)s: %(message)s", datefmt="%H:%M:%S")
     for name in filter(None, os.environ.get("L2_DEBUG", "").split(",")):  # e.g. L2_DEBUG=l2_agent.combat
         logging.getLogger(name).setLevel(logging.DEBUG)
+    from .memtrace import start_from_env  # noqa: PLC0415
+
+    start_from_env()  # L2_TRACEMALLOC: where the memory grows (a measuring run)
 
     def login(account: str, password: str, name: str | None, class_id: int) -> SessionConfig:
         create = dict(name=name, race=RACES[class_id], female=args.female, class_id=class_id, hair_style=1,

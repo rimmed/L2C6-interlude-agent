@@ -36,6 +36,7 @@ CALLS = [
     ("threats", {"a": Point(0, 0, 0), "b": Point(2000, 2000, 0), "level": 10, "margin": 4000.0}),
     ("dangerous", {"x": 1000.0, "y": 1000.0, "level": 5, "radius": 1200.0}),
     ("dangerous", {"x": 50000.0, "y": 50000.0, "level": 5, "radius": 1200.0}),
+    ("dangerous_at", {"points": [(1000, 1000), (50000, 50000)], "level": 5, "radius": None}),
     ("npcs_in", {"area": AREA, "types": None}), ("npcs_in", {"area": AREA, "types": ["Merchant"]}),
     ("hunting_grounds", {"area": AREA, "level": 5, "spread": 2, "below": None, "above": None, "passive_only": False}),
     ("hunting_grounds", {"area": AREA, "level": 29, "spread": 2, "below": None, "above": None, "passive_only": True}),
@@ -107,6 +108,9 @@ class ServiceTest(unittest.TestCase):
     def test_every_method_listed(self):
         tried = {m for m, _ in CALLS} | {"localref", "trainers", "signs_dungeons", "tool", "quest_html"}  # no such tables in the tiny world
         self.assertEqual(tried, set(METHODS))
+
+    def test_facade_has_every_method(self):
+        self.assertEqual({m for m in METHODS if not hasattr(Knowledge, m)}, {"localref"})  # that one is .ref
 
     def test_parity_unix_and_tcp(self):
         for addr in (f"unix://{self.sock}", "tcp://%s:%d" % self.server.tcp):

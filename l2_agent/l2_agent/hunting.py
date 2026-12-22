@@ -152,7 +152,7 @@ class Hunter:
         s, k = self.session, self.session.knowledge
         x, y, _ = s.position
         spots = [p for m in monsters for p in k.spawn_points(m) if p not in self._unreachable]
-        spots = [p for p in spots if not k.dangerous(p.x, p.y, s.char.level)] or spots
+        spots = [p for p, danger in zip(spots, k.dangerous_at(spots, s.char.level)) if not danger] or spots
         if not spots:
             return None
         here = [p for p in spots if p.distance(x, y) < 6000]

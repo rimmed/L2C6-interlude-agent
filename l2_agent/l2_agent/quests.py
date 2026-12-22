@@ -247,13 +247,17 @@ class QuestRunner:
         k, level = self.session.knowledge, self.session.char.level
         # only monsters the character can take (up to QUEST_LEVELS above it), in no aggressive stronger company
         fit = [m for m in facts.kill_npcs if (npc := k.npc(m)) is not None and int(npc["level"]) <= level + QUEST_LEVELS]
-        out: dict[Point, int] = {}
+        found: list[tuple[Point, int]] = []
         for r in k.spawns_of(fit) if fit else ():
             if r["cx"] != r["cx"]:
                 continue
             p = Point(int(r["cx"]), int(r["cy"]), int(r["cz"]) if r["cz"] == r["cz"] else 0)
-            if p not in self._unreachable and (self.area is None or self.area.contains(p.x, p.y)) and not k.dangerous(p.x, p.y, level):
-                out[p] = out.get(p, 0) + int(r["count"] or 1)
+            if p not in self._unreachable and (self.area is None or self.area.contains(p.x, p.y)):
+                found.append((p, int(r["count"] or 1)))
+        out: dict[Point, int] = {}
+        for (p, count), danger in zip(found, k.dangerous_at([p for p, _ in found], level)):
+            if not danger:
+                out[p] = out.get(p, 0) + count
         return list(out.items())
 
     def too_hard(self, quest_id: int) -> bool:
