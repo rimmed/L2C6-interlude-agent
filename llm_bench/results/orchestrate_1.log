@@ -1,0 +1,81 @@
+######## qwen3.5:9b Sun Dec 20 12:35:28 UTC 2026
+{"version":"0.40.25"}ollama {'version': '0.40.25'}
+== qwen3.5:9b
+  plan   plan_room_clear        cold   t0 r0 165.638s n143 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "seliora ty v'
+  ps[after cold start]: [('qwen3.5:9b', 7984277093, 7984277093, 8192)] smi: 8804 MiB, 16303 MiB, 0 %, 107.48 W
+  conc   plan_room_clear        json   t0 r4 18.081s n132 think0c BAD '{"commands": [{"kind": "party_play", "args": {"leader": "Seliora", "role": "tank'
+  conc   plan_after_relog       json   t0 r4 16.907s n60 think0c BAD '{"commands":[{"kind":"party_play","args":{"leader":"Seliora","role":"tank"}},{"k'
+  conc   plan_low_shots         json   t0 r4 17.083s n69 think0c BAD '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "tak, tycho v'
+  conc   plan_room_clear        json   t0 r4 17.705s n97 think0c BAD '{"commands": [{"kind": "party_play", "args": {"leader": "Seliora", "role": "tank'
+  concurrency {'model': 'qwen3.5:9b', 'think': False, 'type': 'concurrency', 'n': 4, 'wall_s': 18.08, 'gen_tokens': 358, 'agg_gen_tps': 19.8, 'latencies': [18.08, 16.91, 17.08, 17.71], 'errors': 0, 'nvidia_smi': '8804 MiB, 16303 MiB, 0 %, 122.15 W'}
+  ps[after parallel 4]: [('qwen3.5:9b', 7984277093, 7984277093, 8192)] smi: 8804 MiB, 16303 MiB, 0 %, 97.00 W
+  conc   plan_room_clear        json   t0 r8 4.536s n65 think0c BAD '{"commands": [{"kind":"say","channel":"party","text":"hry, pidy do nas, my vidno'
+  conc   plan_after_relog       json   t0 r8 4.87s n74 think0c BAD '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "seliora! sel'
+  conc   plan_low_shots         json   t0 r8 5.635s n93 think0c BAD '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "tobu ne treb'
+  conc   plan_room_clear        json   t0 r8 6.008s n108 think0c BAD '{"commands": [{"kind": "lead", "args": {"healer": "Seliora", "radius": 100}}, {"'
+  conc   plan_after_relog       json   t0 r8 4.684s n65 think0c BAD '{"commands": [{"kind":"party_play","args":{"leader":"Seliora","role":"tank"}},{"'
+  conc   plan_low_shots         json   t0 r8 3.782s n50 think0c BAD '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "tak, idemo v'
+  conc   plan_room_clear        json   t0 r8 5.945s n96 think0c BAD '{"commands": [{"kind":"say","channel":"party","text":"seliora, ty na 41% hp? vzy'
+  conc   plan_after_relog       json   t0 r8 5.384s n74 think0c BAD '{"commands": [{"kind":"party_play","args":{"leader":"Seliora","role":"tank"},"wh'
+  concurrency {'model': 'qwen3.5:9b', 'think': False, 'type': 'concurrency', 'n': 8, 'wall_s': 6.01, 'gen_tokens': 625, 'agg_gen_tps': 104.0, 'latencies': [4.54, 4.87, 5.63, 6.01, 4.68, 3.78, 5.95, 5.38], 'errors': 0, 'nvidia_smi': '8804 MiB, 16303 MiB, 0 %, 134.81 W'}
+  ps[after parallel 8]: [('qwen3.5:9b', 7984277093, 7984277093, 8192)] smi: 8804 MiB, 16303 MiB, 0 %, 93.91 W
+ollama {'version': '0.40.25'}
+== qwen3.5:9b
+  plan   plan_room_clear        cold   t1 r0 70.881s n6000 think20275c BAD ''
+  ps[after cold start]: [('qwen3.5:9b', 7984277093, 7984277093, 8192)] smi: 8804 MiB, 16303 MiB, 0 %, 114.20 W
+  conc   plan_room_clear        json   t1 r4 146.421s n5422 think17205c OK '{\n  "commands": [\n    {"kind": "say", "args": {"channel": "party", "text": "hehe'
+  conc   plan_after_relog       json   t1 r4 48.098s n1975 think7783c OK '{"commands": [{"kind": "invite", "args": {"player": "Seliora"}, "why": "need par'
+  conc   plan_low_shots         json   t1 r4 150.666s n5710 think19065c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_room_clear        json   t1 r4 151.475s n5780 think19150c OK '{"commands": [{"kind": "stand", "args": {}, "why": "Vychodim z vidnovyennya, chy'
+  concurrency {'model': 'qwen3.5:9b', 'think': True, 'type': 'concurrency', 'n': 4, 'wall_s': 151.48, 'gen_tokens': 18887, 'agg_gen_tps': 124.7, 'latencies': [146.42, 48.1, 150.67, 151.47], 'errors': 0, 'nvidia_smi': '8804 MiB, 16303 MiB, 0 %, 109.22 W'}
+  ps[after parallel 4]: [('qwen3.5:9b', 7984277093, 7984277093, 8192)] smi: 8804 MiB, 16303 MiB, 0 %, 78.25 W
+  conc   plan_room_clear        json   t1 r8 157.455s n3821 think12198c OK '{\n  "commands": [\n    {\n      "kind": "stand",\n      "args": {},\n      "why": "S'
+  conc   plan_after_relog       json   t1 r8 244.806s n6000 think20604c BAD ''
+  conc   plan_low_shots         json   t1 r8 244.902s n6000 think20355c BAD ''
+  conc   plan_room_clear        json   t1 r8 220.713s n5195 think20129c BAD '{\n  "commands": [\n    {"kind": "lead", "args": {"healer": "Seliora"}, "why": "pu'
+  conc   plan_after_relog       json   t1 r8 217.964s n5138 think17798c OK '{\n  "commands": [\n    {\n      "kind": "invite",\n      "args": {\n        "player"'
+  conc   plan_low_shots         json   t1 r8 206.444s n4851 think16108c BAD '{"commands": [{"kind": "stand", "args": {}}, {"kind": "say", "args": {"channel":'
+  conc   plan_room_clear        json   t1 r8 231.991s n5532 think18039c BAD '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "ok, ty lechs'
+  conc   plan_after_relog       json   t1 r8 244.951s n6000 think22759c BAD ''
+  concurrency {'model': 'qwen3.5:9b', 'think': True, 'type': 'concurrency', 'n': 8, 'wall_s': 244.95, 'gen_tokens': 42537, 'agg_gen_tps': 173.7, 'latencies': [157.46, 244.81, 244.9, 220.71, 217.96, 206.44, 231.99, 244.95], 'errors': 0, 'nvidia_smi': '8804 MiB, 16303 MiB, 0 %, 105.55 W'}
+  ps[after parallel 8]: [('qwen3.5:9b', 7984277093, 7984277093, 8192)] smi: 8804 MiB, 16303 MiB, 0 %, 64.46 W
+7139 bash -c pkill -u user -f "^ollama (serve|runner)" ; sleep 3; pgrep -u user -af "ollama" || echo stopped
+######## qwen3.5:4b Sun Dec 20 12:46:46 UTC 2026
+usage: bench.py [-h] [--url URL] --repo REPO --model MODEL [--ssh SSH]
+                [--reps REPS] [--conc CONC] [--think THINK] [--suffix SUFFIX]
+                [--runner-log RUNNER_LOG]
+bench.py: error: argument --conc: expected one argument
+usage: bench.py [-h] [--url URL] --repo REPO --model MODEL [--ssh SSH]
+                [--reps REPS] [--conc CONC] [--think THINK] [--suffix SUFFIX]
+                [--runner-log RUNNER_LOG]
+bench.py: error: argument --conc: expected one argument
+{"version":"0.40.25"}ollama {'version': '0.40.25'}
+== qwen3.5:4b
+  plan   plan_room_clear        cold   t0 r0 19.226s n100 think0c BAD '{"commands": [{"kind": "hold", "args": {}, "why": "wait for Seliora to finish he'
+  ps[after cold start]: [('qwen3.5:4b', 5763833527, 5763833527, 8192)] smi: 6458 MiB, 16303 MiB, 0 %, 115.97 W
+  conc   plan_room_clear        json   t0 r4 2.62s n74 think0c BAD '{"commands": [{"kind": "hold", "args": {}, "why": "rest and recover mana while S'
+  conc   plan_after_relog       json   t0 r4 2.56s n71 think0c BAD '{"commands": [{"kind":"party_play","args":{"leader":"Seliora","role":"tank"},"wh'
+  conc   plan_low_shots         json   t0 r4 2.372s n62 think0c BAD '{"commands":[{"kind":"say","channel":"party","text":"sek, vzyav shoty z mape, ty'
+  conc   plan_room_clear        json   t0 r4 2.756s n88 think0c OK '{"commands": [{"kind": "lead", "args": {"healer": "Seliora", "radius": 300}, "wh'
+  concurrency {'model': 'qwen3.5:4b', 'think': False, 'type': 'concurrency', 'n': 4, 'wall_s': 2.76, 'gen_tokens': 295, 'agg_gen_tps': 106.9, 'latencies': [2.62, 2.56, 2.37, 2.76], 'errors': 0, 'nvidia_smi': '6458 MiB, 16303 MiB, 0 %, 83.68 W'}
+  ps[after parallel 4]: [('qwen3.5:4b', 5763833527, 5763833527, 8192)] smi: 6458 MiB, 16303 MiB, 0 %, 68.21 W
+  conc   plan_room_clear        json   t0 r8 5.669s n123 think0c BAD '{"commands": [{"kind": "party_play", "args": {"leader": "Seliora", "role": "tank'
+  conc   plan_after_relog       json   t0 r8 5.521s n116 think0c BAD '{"commands": [{"kind": "party_play", "args": {"leader": "Seliora", "role": "tank'
+  conc   plan_low_shots         json   t0 r8 4.892s n94 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "sek, zaydu v'
+  conc   plan_room_clear        json   t0 r8 4.695s n88 think0c BAD '{"commands": [{"kind": "lead", "args": {"healer": "Seliora", "radius": 20}}, {"w'
+  conc   plan_after_relog       json   t0 r8 4.543s n81 think0c OK '{"commands": [{"kind":"say","args":{"channel":"party","text":"sel, vidnovytysh? '
+  conc   plan_low_shots         json   t0 r8 4.612s n85 think0c OK '{"commands": [{"kind":"say","args":{"channel":"party","text":"sek, idu do mesta,'
+  conc   plan_room_clear        json   t0 r8 6.512s n209 think0c OK '{"commands": [{"kind": "lead", "args": {"healer": "Seliora", "radius": 40}, "why'
+  conc   plan_after_relog       json   t0 r8 5.205s n101 think0c BAD '{"commands": [{"kind": "party_play", "args": {"leader": "Seliora", "role": "tank'
+  concurrency {'model': 'qwen3.5:4b', 'think': False, 'type': 'concurrency', 'n': 8, 'wall_s': 6.51, 'gen_tokens': 897, 'agg_gen_tps': 137.7, 'latencies': [5.67, 5.52, 4.89, 4.69, 4.54, 4.61, 6.51, 5.2], 'errors': 0, 'nvidia_smi': '6458 MiB, 16303 MiB, 0 %, 109.70 W'}
+  ps[after parallel 8]: [('qwen3.5:4b', 5763833527, 5763833527, 8192)] smi: 6458 MiB, 16303 MiB, 0 %, 77.70 W
+ollama {'version': '0.40.25'}
+== qwen3.5:4b
+  plan   plan_room_clear        cold   t1 r0 31.715s n3267 think11018c OK '{"commands":[{"kind":"say","args":{"channel":"party","text":"sek! 28 lvl, bralim'
+  ps[after cold start]: [('qwen3.5:4b', 5763833527, 5763833527, 8192)] smi: 6458 MiB, 16303 MiB, 0 %, 83.64 W
+  conc   plan_room_clear        json   t1 r4 84.268s n4047 think12565c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_after_relog       json   t1 r4 72.553s n3532 think11824c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_low_shots         json   t1 r4 92.394s n4516 think15140c BAD '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "sek! soulsho'
+  conc   plan_room_clear        json   t1 r4 91.785s n4444 think14251c BAD '{\n  "commands": [\n    {\n      "kind": "lead",\n      "args": {\n        "healer": '
+  concurrency {'model': 'qwen3.5:4b', 'think': True, 'type': 'concurrency', 'n': 4, 'wall_s': 92.4, 'gen_tokens': 16539, 'agg_gen_tps': 179.0, 'latencies': [84.27, 72.55, 92.39, 91.78], 'errors': 0, 'nvidia_smi': '6460 MiB, 16303 MiB, 0 %, 98.16 W'}
+  ps[after parallel 4]: [('qwen3.5:4b', 5763833527, 5763833527, 8192)] smi: 6460 MiB, 16303 MiB, 0 %, 64.05 W
