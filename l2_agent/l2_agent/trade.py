@@ -78,9 +78,11 @@ class Trader:
         """
         s = self.session
         if list_id is None:  # some have dyes on the first list and the potions on the second
-            lists = s.knowledge.buylists_of(npc_id)
-            held = lists[lists["item_id"].isin(list(wanted))].groupby("list_id").size()
-            list_id = int(held.idxmax()) if len(held) > 0 else None
+            held: dict[int, int] = {}
+            for row in s.knowledge.buylists_of(npc_id):
+                if row["item_id"] in wanted:
+                    held[int(row["list_id"])] = held.get(int(row["list_id"]), 0) + 1
+            list_id = max(sorted(held), key=held.get) if held else None
         shop = self._open(npc_id, rf"_Buy {list_id}$" if list_id else r"_Buy\b", "buy_list")
         if shop is None:
             return {}

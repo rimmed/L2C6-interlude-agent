@@ -16,11 +16,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from functools import cached_property
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..knowledge import Area, Knowledge, Point
+
+if TYPE_CHECKING:
+    from ..kbservice.tables import KbTables
 
 # -- the cabals, seals and periods (SevenSigns.java) ---------------------------------------------------------------
 NULL, DUSK, DAWN = 0, 1, 2
@@ -132,11 +135,23 @@ class Dungeon:
 class SignsCatalog:
     """The places and NPCs of the Seven Signs, read once from the knowledge."""
 
-    def __init__(self, knowledge: Knowledge):
+    def __init__(self, knowledge: Knowledge | KbTables):
         self.k = knowledge
+        self._dungeons: list[Dungeon] | None = None
 
-    @cached_property
+    @property
     def dungeons(self) -> list[Dungeon]:
+        """From the knowledge service (built there once), or built from the tables (the service's side)."""
+        if self._dungeons is None:
+            if hasattr(self.k, "signs_dungeons"):
+                found = self.k.signs_dungeons()
+                if found:  # none while the service is down: asked again later
+                    self._dungeons = found
+                return found
+            self._dungeons = self._build()
+        return self._dungeons
+
+    def _build(self) -> list[Dungeon]:
         k = self.k
         sp, tp = k.spawns, k.teleports
         mobs = sp[sp["file"].astype(str).str.startswith("Catacombs/")].merge(

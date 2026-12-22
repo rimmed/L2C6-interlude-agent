@@ -30,7 +30,8 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from .knowledge import DATA_DIR, Knowledge
+from .kbservice.tables import KbTables
+from .knowledge import DATA_DIR
 
 #: the server's rates in the repository (the live server's are the same, checked 2026-12-20)
 RATES_INI = DATA_DIR / "L2J_Mobius" / "L2J_Mobius_CT_0_Interlude" / "dist" / "game" / "config" / "Rates.ini"
@@ -114,11 +115,11 @@ class KB:
     _shared: "KB | None" = None
 
     def __init__(self, data_dir: Path | str = DATA_DIR, prefix: str = "l2jc6_", rates: Rates | None = None,
-                 knowledge: Knowledge | None = None):
+                 knowledge: KbTables | None = None):
         self.data_dir = Path(data_dir)
         self.prefix = prefix
         self.rates = rates if rates is not None else Rates.load()
-        self.knowledge = knowledge or Knowledge(self.data_dir, prefix)
+        self.knowledge = knowledge or KbTables(self.data_dir, prefix)
         self.con = duckdb.connect()
         self.lock = threading.RLock()
         for name in TABLES:

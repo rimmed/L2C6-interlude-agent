@@ -455,12 +455,13 @@ class Fighter:
             return False
         self._looked_at = now
         x, y, z = s.position
-        npcs, threats = s.knowledge.npcs, []
+        threats = []
         for entry in s.world.char.radar.entries.values():
             npc_id, far = entry.get("npc_id"), math.hypot(entry["x"] - x, entry["y"] - y)
-            if far > STRIKE_RANGE or abs(entry["z"] - z) > 250 or npc_id not in npcs.index:
+            npc = s.knowledge.npc(npc_id) if npc_id is not None else None
+            if far > STRIKE_RANGE or abs(entry["z"] - z) > 250 or npc is None:
                 continue
-            if bool(npcs.at[npc_id, "is_aggressive"]) and -5 <= entry["level"] - s.char.level <= TOO_STRONG \
+            if npc["is_aggressive"] and -5 <= entry["level"] - s.char.level <= TOO_STRONG \
                     and self.nav.geomap.straight(Point(x, y, z), Point(int(entry["x"]), int(entry["y"]), int(entry["z"])), False):
                 threats.append((far, npc_id, entry.get("name")))
         self._threat = min(threats, key=lambda t: t[0])[1:] if threats else None

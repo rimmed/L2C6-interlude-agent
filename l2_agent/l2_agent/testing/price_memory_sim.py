@@ -64,8 +64,8 @@ class Catalogue:
     """The items of the simulation, from the datapack (the parquet; no server)."""
 
     def __init__(self, rng: random.Random, n_materials: int = 60, n_gear: int = 70, n_new: int = 30):
-        from ..knowledge import Knowledge
-        items = Knowledge().items
+        from ..kbservice.tables import KbTables
+        items = KbTables().items
         items = items[~items.index.duplicated()]
         mats = items[(items.etcitem_type == "MATERIAL") & items.price.between(20, 30000)]
         gear = items[items.crystal_type.isin(list("DCBAS")) & (items.price > 1000) & items.bodypart.notna()]

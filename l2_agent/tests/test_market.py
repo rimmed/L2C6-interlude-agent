@@ -214,6 +214,9 @@ class Items:
     def item_price(self, item_id):
         return int(self.items.at[item_id, "price"]) if item_id in self.items.index else 0
 
+    def item(self, item_id):
+        return self.items.loc[item_id].to_dict() if item_id in self.items.index else None
+
 
 class PriceBookTest(unittest.TestCase):
     """Prices from the NPC floor, the market seen and the persona."""
@@ -272,7 +275,7 @@ class StockTest(unittest.TestCase):
     """What may go and what stays."""
 
     def test_batches(self):
-        policy = StockPolicy(Items().items, race=4, keep={1060})
+        policy = StockPolicy(Items().item, race=4, keep={1060})
         bag = [{"item_id": 57, "object_id": 1, "count": 9000}, {"item_id": 1060, "object_id": 2, "count": 20},
                {"item_id": 1868, "object_id": 3, "count": 10}, {"item_id": 1804, "object_id": 4, "count": 1},
                {"item_id": 10, "object_id": 5, "count": 1, "equipped": True}, {"item_id": 1146, "object_id": 6, "count": 1},
@@ -280,7 +283,7 @@ class StockTest(unittest.TestCase):
         batches = {b.item_id: b for b in policy.batches(bag)}
         self.assertEqual(set(batches), {1868, 1804, 1146})
         self.assertEqual(batches[1868].kind, "material")
-        self.assertGreater(batches[1868].need, StockPolicy(Items().items, race=0).need(1868, "material"))
+        self.assertGreater(batches[1868].need, StockPolicy(Items().item, race=0).need(1868, "material"))
         self.assertEqual(batches[1146].kind, "gear")
 
     def test_wanted(self):

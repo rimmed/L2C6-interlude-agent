@@ -39,17 +39,20 @@ class SkillTrainer:
 
     def due(self) -> list[tuple[int, int, int]]:
         """(skill id, level, sp) the character can learn from a trainer now, by the skill tree and its SP."""
-        s, k = self.session, self.session.knowledge
-        tree = k.skill_trees
-        tree = tree[(tree["class_id"] == s.char.class_id) & tree["learned_by_npc"] & (tree["get_level"] <= s.char.level)]
-        known, sp = self.known(), int(getattr(s.char, "sp", 0) or 0)
+        known, sp = self.known(), int(getattr(self.session.char, "sp", 0) or 0)
         out = []
-        for row in tree.sort_values(["skill_id", "skill_level"]).itertuples():
-            if known.get(int(row.skill_id), 0) + 1 == int(row.skill_level) and row.sp <= sp \
-                    and self._has_items(row.items):
-                out.append((int(row.skill_id), int(row.skill_level), int(row.sp)))
-                known[int(row.skill_id)] = int(row.skill_level)  # the next level may follow in the same visit
+        for row in sorted(self._learnable(), key=lambda r: (r["skill_id"], r["skill_level"])):
+            if known.get(int(row["skill_id"]), 0) + 1 == int(row["skill_level"]) and row["sp"] <= sp \
+                    and self._has_items(row["items"]):
+                out.append((int(row["skill_id"]), int(row["skill_level"]), int(row["sp"])))
+                known[int(row["skill_id"])] = int(row["skill_level"])  # the next level may follow in the same visit
         return out
+
+    def _learnable(self) -> list[dict]:
+        """The rows of the class's skill tree a trainer teaches at the character's level."""
+        s = self.session
+        return [r for r in s.knowledge.skill_tree(s.char.class_id)
+                if r["learned_by_npc"] and r["get_level"] <= s.char.level]
 
     def _has_items(self, items) -> bool:
         """The character carries what learning the skill consumes (e.g. its spellbook)."""
@@ -60,28 +63,26 @@ class SkillTrainer:
         Items (spellbooks) the skills of the character's level need and it does not carry: a player buys them
         before visiting the trainer.
         """
-        s, k = self.session, self.session.knowledge
-        tree = k.skill_trees
-        tree = tree[(tree["class_id"] == s.char.class_id) & tree["learned_by_npc"] & (tree["get_level"] <= s.char.level)]
+        s = self.session
         known = self.known()
         out = []
-        for row in tree.itertuples():
-            if known.get(int(row.skill_id), 0) < int(row.skill_level):
-                out += [int(i["item_id"]) for i in (row.items if row.items is not None else [])
+        for row in self._learnable():
+            if known.get(int(row["skill_id"]), 0) < int(row["skill_level"]):
+                out += [int(i["item_id"]) for i in (row["items"] if row["items"] is not None else [])
                         if s.item_count(int(i["item_id"])) < int(i["count"])]
         return sorted(set(out))
 
     def _needs(self, skill_id: int, level: int):
-        tree = self.session.knowledge.skill_trees
-        rows = tree[(tree["class_id"] == self.session.char.class_id) & (tree["skill_id"] == skill_id)
-                    & (tree["skill_level"] == level)]
-        return rows.iloc[0]["items"] if len(rows) else []
+        s = self.session
+        rows = [r for r in s.knowledge.skill_tree(s.char.class_id)
+                if r["skill_id"] == skill_id and r["skill_level"] == level]
+        return rows[0]["items"] if rows else []
 
     def trainer(self) -> int | None:
         """The nearest NPC in the area that teaches the character's class."""
         s, k = self.session, self.session.knowledge
-        ids = [int(r.npc_id) for r in k.trainers.itertuples()
-               if s.char.class_id in set(r.class_ids) and int(r.npc_id) not in self._no_list]
+        ids = [int(r["npc_id"]) for r in k.trainers()
+               if s.char.class_id in set(r["class_ids"]) and int(r["npc_id"]) not in self._no_list]
         x, y, _ = s.position
         best, here = None, self.traveller.here
         for npc_id in ids:

@@ -123,6 +123,10 @@ class Tools:
         log.debug("tool %s %s in %.0f ms", name, args, 1000 * (time.perf_counter() - started))
         return _json(out)
 
+    def warm(self) -> None:
+        """Read the tables now, before the play starts."""
+        _ = self.kb
+
     # ------------------------------------------------------------------
 
     def _npc_ids(self, name: str, types: tuple[str, ...] | None = None) -> list[int] | dict:
@@ -218,3 +222,42 @@ class Tools:
 
 def _json(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+class RemoteTools:
+    """
+    :class:`Tools` answered by the knowledge service (:meth:`l2_agent.knowledge.Knowledge.tool`): the tables and
+    DuckDB stay in the service, one copy a machine.
+    """
+
+    def __init__(self, knowledge=None, names: tuple[str, ...] = NAMES):
+        self._knowledge = knowledge
+        self.names = names
+
+    @property
+    def knowledge(self):
+        if self._knowledge is None:
+            from ..knowledge import Knowledge  # noqa: PLC0415
+
+            self._knowledge = Knowledge.shared()
+        return self._knowledge
+
+    def schemas(self) -> list[dict]:
+        return [s for s in SCHEMAS if s["function"]["name"] in self.names]
+
+    def call(self, name: str, args: dict | str | None, ctx: Context | None = None) -> str:
+        if name not in self.names:
+            return _json({"error": f"no tool {name}; tools: {', '.join(self.names)}"})
+        c = ctx or Context()
+        return self.knowledge.tool(name, args, {"x": c.x, "y": c.y, "level": c.level, "class_id": c.class_id})
+
+    def warm(self) -> None:
+        """Have the service answer once (its DuckDB built) before the play starts."""
+        self.knowledge.tool("item_info", {"name": "Adena"})
+
+
+def make_tools() -> Tools | RemoteTools:
+    """The service's tools, or the tables in this process with ``L2_KB=local``."""
+    import os  # noqa: PLC0415
+
+    return Tools() if os.environ.get("L2_KB") == "local" else RemoteTools()

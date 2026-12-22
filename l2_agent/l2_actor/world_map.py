@@ -303,10 +303,11 @@ def static_layers() -> dict:
     """Zones, starting areas, NPCs and monster spawns (one JSON, read once by the page)."""
     import pandas as pd
 
-    from l2_agent.knowledge import TALKING_ISLAND, Knowledge
+    from l2_agent.kbservice.tables import KbTables
+    from l2_agent.knowledge import TALKING_ISLAND
     from l2_agent.regions import GLUDIN, GLUDIO, RACE_NAMES, REGIONS
 
-    k = Knowledge()
+    k = KbTables()
     zones = []
     for z in k.zones[k.zones["type"].isin(ZONE_TYPES)].itertuples():
         nodes = [[int(n[0]), int(n[1])] for n in (z.nodes if z.nodes is not None else [])]

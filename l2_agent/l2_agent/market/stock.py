@@ -8,9 +8,8 @@ careful player want the materials themselves later.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-
-import pandas as pd
 
 ADENA = 57
 #: kinds of etc items never parted with
@@ -36,15 +35,15 @@ class Batch:
 class StockPolicy:
     """Sorts a character's bag."""
 
-    def __init__(self, items: pd.DataFrame, conscientiousness: float = 0.5, race: int | None = None,
+    def __init__(self, item: Callable[[int], dict | None], conscientiousness: float = 0.5, race: int | None = None,
                  keep: set[int] | frozenset = frozenset()):
-        self.items = items
+        self.item = item  # the item's row by id (:meth:`l2_agent.knowledge.Knowledge.item`), None when unknown
         self.conscientiousness = conscientiousness
         self.race = race
         self.keep = set(keep) | {ADENA}
 
     def _row(self, item_id: int):
-        return self.items.loc[item_id] if item_id in self.items.index else None
+        return self.item(item_id)
 
     def kind(self, item_id: int) -> str:
         """``keep``, ``material``, ``recipe``, ``gear``, ``dye``, ``loot`` or ``junk`` (worth nothing to anybody)."""
@@ -65,7 +64,7 @@ class StockPolicy:
         if row.get("type") in ("Weapon", "Armor"):
             return "gear"
         price = row.get("price")
-        return "junk" if price is None or pd.isna(price) or price <= 0 else "loot"
+        return "junk" if price is None or price != price or price <= 0 else "loot"
 
     def need(self, item_id: int, kind: str) -> float:
         """How likely the character wants the item itself later."""
@@ -101,6 +100,6 @@ class StockPolicy:
 
 def _flag(value) -> bool | None:
     """A yes / no column of the item table: ``None`` when not set (the default of the item)."""
-    if value is None or (isinstance(value, float) and pd.isna(value)):
+    if value is None or (isinstance(value, float) and value != value):
         return None
     return bool(value)

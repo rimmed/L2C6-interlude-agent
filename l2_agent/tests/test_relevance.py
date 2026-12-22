@@ -174,6 +174,15 @@ class FakeKnowledge:
     def sellers_of(self, item_id):
         return []
 
+    def item(self, item_id):
+        if item_id not in self.items.index:
+            return None
+        row = self.items.loc[item_id].to_dict()
+        return {k: (None if isinstance(v, float) and v != v and k != "price" else v) for k, v in row.items()}
+
+    def spot_items(self, x, y):
+        return spot_items(self.npcs, self.spawns, x, y)
+
 
 class FakeSession:
     def __init__(self):

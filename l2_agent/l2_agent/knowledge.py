@@ -1,19 +1,25 @@
 """
-The agent's knowledge of the game world: the datapack converted to Parquet (``l2_NN/tools/*2parquet.py``).
+The agent's knowledge of the game world: what the datapack says (``l2_NN/tools/*2parquet.py``), asked of the
+knowledge service (:mod:`l2_agent.kbservice`), one process a machine for all agents.
 
-Only Parquet is read here. A territory spawn has no fixed point: :meth:`Knowledge.spawn_points` gives the centre of
-its polygon, which is where the agent goes to find those monsters.
+:class:`Knowledge` keeps the item and NPC columns the play reads every second here (:class:`~.kbservice.localref.
+LocalRef`); spawns, threats, merchants' lists, quests, teleports and skill trees it asks for, cached. When the service
+does not answer, an answer is "do not know" (an empty list, ``None``): the agent hunts where it stands and puts off
+travel, trade and quests until the service is back (:attr:`Knowledge.available`).
+
+``L2_KB=local`` keeps the tables in the process instead (:class:`~.kbservice.tables.KbTables`: tests, tools, one agent).
+A territory spawn has no fixed point: :meth:`Knowledge.spawn_points` gives the centre of its polygon, which is where
+the agent goes to find those monsters.
 """
 
 from __future__ import annotations
 
+import logging
 import math
+import os
 from dataclasses import dataclass
-from functools import cached_property
 from pathlib import Path
-
-import numpy as np
-import pandas as pd
+from typing import Any
 
 #: The Parquet files lie in the repository root, next to the ``l2_agent`` project.
 DATA_DIR = Path(__file__).resolve().parents[2]
@@ -58,192 +64,219 @@ DANGER_RADIUS = 1200.0
 TALKING_ISLAND = Area("Talking Island", -118000, -60000, 200000, 262000)
 
 
+
+
+log = logging.getLogger(__name__)
+
+#: how long the agent waits before asking again for the local reference it could not get
+REF_RETRY_S = 30.0
+#: the language model's answer to a look-up while the service is down
+UNAVAILABLE = "The game reference is unavailable right now."
+
+
+class _InProcess:
+    """The service's store in this process (``L2_KB=local``): the same answers, no socket."""
+
+    available = True
+
+    def __init__(self, store=None):
+        if store is None:
+            from .kbservice.store import KbStore  # noqa: PLC0415
+
+            store = KbStore()
+        self.store = store
+        self.addr = "local"
+
+    def call(self, method: str, **args) -> Any:
+        return getattr(self.store, method)(**args)
+
+    def stats(self) -> dict:
+        return {"local": True}
+
+
 class Knowledge:
-    """Lazy access to the Parquet tables; each table is read on first use."""
+    """
+    The world as the agent knows it. Every method answers at once: from what the agent keeps, from the client's cache
+    or from the service; while the service is down a method gives its "do not know" (see the module).
+    """
 
-    _shared: "Knowledge | None" = None
+    _shared: Knowledge | None = None
 
-    def __init__(self, data_dir: Path | str = DATA_DIR, prefix: str = "l2jc6_"):
-        self.data_dir = Path(data_dir)
-        self.prefix = prefix
+    def __init__(self, addr: str | None = None, client=None, store=None):
+        """
+        ``addr``: ``unix:///path``, ``tcp://host:port`` or ``local`` (default ``L2_KB``); or a ready ``client`` /
+        ``store`` (the service's :class:`~.kbservice.store.KbStore` in this process).
+        """
+        from .kbservice.client import KbClient, KbUnavailable  # noqa: PLC0415
+
+        self._unavailable = KbUnavailable
+        addr = addr or os.environ.get("L2_KB")
+        if store is not None or (client is None and addr == "local"):
+            self.kb = _InProcess(store)
+        else:
+            self.kb = client or KbClient(addr)
+        self._ref = None
+        self._ref_at = -REF_RETRY_S
 
     @classmethod
-    def shared(cls) -> "Knowledge":
-        """The one instance of the process: the fleet reads its tables once and forks its agents with them."""
+    def shared(cls) -> Knowledge:
+        """The one instance of the process (one connection, one cache)."""
         if cls._shared is None:
             cls._shared = cls()
         return cls._shared
 
+    @property
+    def available(self) -> bool:
+        """Whether the service answers (or is due to be tried again): plans that need it wait while not."""
+        return self.kb.available
+
+    def _ask(self, default, method: str, **args):
+        try:
+            return self.kb.call(method, **args)
+        except self._unavailable:
+            return default() if callable(default) else default
+
+    # -- what the agent keeps --------------------------------------------------------------------------------------
+
+    @property
+    def ref(self):
+        """The local reference (:class:`~.kbservice.localref.LocalRef`), ``None`` until it could be had."""
+        if self._ref is None:
+            import time  # noqa: PLC0415
+
+            now = time.monotonic()
+            if now - self._ref_at >= REF_RETRY_S:
+                self._ref_at = now
+                from .kbservice.localref import LocalRef  # noqa: PLC0415
+
+                if isinstance(self.kb, _InProcess):
+                    self._ref = LocalRef(self.kb.store.localref())
+                else:
+                    self._ref = LocalRef.fetch(self.kb)
+        return self._ref
+
     def preload(self) -> None:
-        """Read every table now (before a fork, so the agents share them)."""
-        for name in ("npcs", "items", "spawns", "buylists", "teleports", "skill_trees", "trainers", "zones", "quests"):
-            getattr(self, name)
+        """Have the local reference now."""
+        _ = self.ref
 
-    def _read(self, name: str) -> pd.DataFrame:
-        return pd.read_parquet(self.data_dir / f"{self.prefix}{name}.parquet")
+    def item(self, item_id: int) -> dict | None:
+        """The item's row (:meth:`~.kbservice.localref.LocalRef.item`), ``None`` when unknown."""
+        ref = self.ref
+        return ref.item(item_id) if ref is not None else None
 
-    @cached_property
-    def npcs(self) -> pd.DataFrame:
-        return self._read("npcs").set_index("id", drop=False)
-
-    @cached_property
-    def items(self) -> pd.DataFrame:
-        return self._read("items").set_index("id", drop=False)
-
-    @cached_property
-    def spawns(self) -> pd.DataFrame:
-        spawns = self._read("spawns")
-        spawns = spawns[spawns["enabled"]].copy()
-        centres = spawns.apply(_spawn_centre, axis=1, result_type="expand")
-        spawns[["cx", "cy", "cz"]] = centres
-        return spawns
-
-    @cached_property
-    def buylists(self) -> pd.DataFrame:
-        return self._read("buylists")
-
-    @cached_property
-    def teleports(self) -> pd.DataFrame:
-        return self._read("teleports")
-
-    @cached_property
-    def skill_trees(self) -> pd.DataFrame:
-        return self._read("skill_trees")
-
-    @cached_property
-    def trainers(self) -> pd.DataFrame:
-        return self._read("trainers")
-
-    @cached_property
-    def zones(self) -> pd.DataFrame:
-        return self._read("zones")
-
-    @cached_property
-    def quests(self) -> pd.DataFrame:
-        return self._read("quests").set_index("id", drop=False)
-
-    # ------------------------------------------------------------------
-    # Names
-    # ------------------------------------------------------------------
+    def npc(self, npc_id: int) -> dict | None:
+        """The NPC's ``name``, ``type``, ``level``, ``is_aggressive``; ``None`` when unknown."""
+        ref = self.ref
+        return ref.npc(npc_id) if ref is not None else None
 
     def npc_name(self, npc_id: int) -> str:
-        return str(self.npcs.at[npc_id, "name"]) if npc_id in self.npcs.index else f"npc {npc_id}"
+        row = self.npc(npc_id)
+        return str(row["name"]) if row is not None else f"npc {npc_id}"
 
     def item_name(self, item_id: int) -> str:
-        return str(self.items.at[item_id, "name"]) if item_id in self.items.index else f"item {item_id}"
+        row = self.item(item_id)
+        return str(row["name"]) if row is not None and row["name"] is not None else f"item {item_id}"
 
     def item_price(self, item_id: int) -> int:
         """The item's reference price: a merchant buys it for half of it."""
-        if item_id not in self.items.index:
+        row = self.item(item_id)
+        if row is None:
             return 0
-        price = self.items.at[item_id, "price"]
-        return 0 if pd.isna(price) else int(price)
+        price = row["price"]
+        return 0 if math.isnan(price) else int(price)
 
-    # ------------------------------------------------------------------
-    # Places
-    # ------------------------------------------------------------------
+    # -- places ----------------------------------------------------------------------------------------------------
 
     def spawn_points(self, npc_id: int, area: Area | None = None) -> list[Point]:
         """Where ``npc_id`` spawns (the centre of a territory spawn), optionally inside ``area``."""
-        rows = self.spawns[self.spawns["npc_id"] == npc_id]
-        points = [Point(int(r.cx), int(r.cy), int(r.cz)) for r in rows.itertuples()]
-        return [p for p in points if area is None or area.contains(p.x, p.y)]
+        return self._ask(list, "spawn_points", npc_id=int(npc_id), area=area)
 
-    @cached_property
-    def _threats(self) -> np.ndarray:
-        """The spawns of aggressive monsters: x, y, z, range they attack in, level."""
-        npcs = self.npcs[self.npcs["is_aggressive"] & self.npcs["type"].isin(("Monster", "RaidBoss"))]
-        rows = self.spawns[self.spawns["npc_id"].isin(npcs.index)]
-        kind = npcs.loc[rows["npc_id"]]
-        return np.column_stack([rows["cx"], rows["cy"], rows["cz"], kind["aggro_range"], kind["level"]]).astype(float)
+    def nearest_spawn(self, npc_id: int, x: float, y: float, area: Area | None = None) -> Point | None:
+        return self._ask(None, "nearest_spawn", npc_id=int(npc_id), x=float(x), y=float(y), area=area)
 
     def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0) -> list[tuple]:
         """(x, y, z, range) of the aggressive monsters of ``level`` or higher round the way from ``a`` to ``b``."""
-        t = self._threats
-        near = t[(t[:, 0] >= min(a.x, b.x) - margin) & (t[:, 0] <= max(a.x, b.x) + margin)
-                 & (t[:, 1] >= min(a.y, b.y) - margin) & (t[:, 1] <= max(a.y, b.y) + margin) & (t[:, 4] >= level)]
-        return [tuple(row[:4]) for row in near]
-
-    def nearest_spawn(self, npc_id: int, x: float, y: float, area: Area | None = None) -> Point | None:
-        points = self.spawn_points(npc_id, area)
-        return min(points, key=lambda p: p.distance(x, y)) if points else None
-
-    def npcs_in(self, area: Area, types: tuple[str, ...] | None = None) -> pd.DataFrame:
-        """The spawns of ``area`` joined with their NPC templates, optionally only some NPC ``types``."""
-        spawns = self.spawns[(self.spawns.cx.between(area.x_min, area.x_max)) & (self.spawns.cy.between(area.y_min, area.y_max))]
-        joined = spawns.merge(self.npcs[["name", "type", "level", "is_aggressive"]], left_on="npc_id",
-                              right_index=True, how="left")
-        return joined if types is None else joined[joined["type"].isin(types)]
-
-    def hunting_grounds(self, area: Area, level: int, spread: int = 2, below: int | None = None,
-                        above: int | None = None, passive_only: bool = False) -> pd.DataFrame:
-        """
-        Monster spawns of ``area`` whose level is within ``spread`` of ``level`` (or ``below`` under / ``above`` over
-        it; passive ones first), with how many monsters each holds, without those where an aggressive monster above
-        the character's level lives near (:meth:`dangerous`): the places to hunt at that level.
-        """
-        mobs = self.npcs_in(area, ("Monster",))
-        lo, hi = level - (spread if below is None else below), level + (spread if above is None else above)
-        mobs = mobs[mobs["level"].between(lo, hi)]
-        if passive_only:
-            mobs = mobs[~mobs["is_aggressive"].astype(bool)]
-        safe = [not self.dangerous(x, y, level) for x, y in zip(mobs["cx"], mobs["cy"])]
-        mobs = mobs[pd.Series(safe, index=mobs.index, dtype=bool)]  # a plain empty list would select no columns
-        return mobs.sort_values(["is_aggressive", "count"], ascending=[True, False])
-
-    @cached_property
-    def _aggressive(self) -> pd.DataFrame:
-        """Spawn centres of the aggressive monsters with their level."""
-        mobs = self.spawns.merge(self.npcs[["type", "level", "is_aggressive"]], left_on="npc_id", right_index=True)
-        mobs = mobs[(mobs["type"] == "Monster") & mobs["is_aggressive"].astype(bool) & mobs["cx"].notna()]
-        return mobs[["cx", "cy", "level"]].reset_index(drop=True)
+        return self._ask(list, "threats", a=a, b=b, level=int(level), margin=float(margin))
 
     def dangerous(self, x: float, y: float, level: int, radius: float = DANGER_RADIUS) -> bool:
-        """
-        An aggressive monster more than ``DANGER_LEVELS`` above ``level`` lives within ``radius``: werewolves of
-        level 10-12 by the Stone Golems killed the level 10 humans of quest 152 over 900 times in an evening.
-        """
-        a = self._aggressive
-        near = ((a["cx"] - x) ** 2 + (a["cy"] - y) ** 2) <= radius * radius
-        return bool((a.loc[near, "level"] > level + DANGER_LEVELS).any())
+        """An aggressive monster more than ``DANGER_LEVELS`` above ``level`` lives within ``radius``."""
+        return self._ask(False, "dangerous", x=float(x), y=float(y), level=int(level), radius=float(radius))
 
-    # ------------------------------------------------------------------
-    # Trade and quests
-    # ------------------------------------------------------------------
+    def npcs_in(self, area: Area, types: tuple[str, ...] | None = None) -> list[dict]:
+        """
+        The spawns of ``area`` (``npc_id``, ``cx``, ``cy``, ``cz``, ``count``) with the NPC's ``name``, ``type``,
+        ``level``, ``is_aggressive``; optionally only some NPC ``types``.
+        """
+        return self._ask(list, "npcs_in", area=area, types=list(types) if types is not None else None)
 
-    def buylists_of(self, npc_id: int) -> pd.DataFrame:
-        return self.buylists[self.buylists["npc_ids"].apply(lambda ids: npc_id in set(ids))]
+    def hunting_grounds(self, area: Area, level: int, spread: int = 2, below: int | None = None,
+                        above: int | None = None, passive_only: bool = False) -> list[dict]:
+        """The monster spawns to hunt at ``level`` in ``area``, best first (rows as :meth:`npcs_in`)."""
+        return self._ask(list, "hunting_grounds", area=area, level=int(level), spread=spread, below=below,
+                         above=above, passive_only=passive_only)
+
+    def spot_items(self, x: float, y: float) -> set[int]:
+        """What the monsters around (x, y) drop or give to a spoil."""
+        return self._ask(set, "spot_items", x=float(x), y=float(y))
+
+    # -- trade, quests, skills, teleports ----------------------------------------------------------------------------
+
+    def buylists_of(self, npc_id: int) -> list[dict]:
+        """The rows of the merchant's lists: ``list_id``, ``item_id``, ``price``, ``count``, ``npc_ids``."""
+        return self._ask(list, "buylists_of", npc_id=int(npc_id))
+
+    def buylist_rows(self, item_ids: list[int] | None = None, npc_ids: list[int] | None = None) -> list[dict]:
+        return self._ask(list, "buylist_rows", item_ids=sorted(item_ids) if item_ids is not None else None,
+                         npc_ids=sorted(npc_ids) if npc_ids is not None else None)
 
     def sellers_of(self, item_id: int, area: Area | None = None) -> list[int]:
         """Merchants (NPC ids) whose lists hold ``item_id``, those with a spawn in ``area`` when given."""
-        lists = self.buylists[self.buylists["item_id"] == item_id]
-        npc_ids = sorted({int(n) for ids in lists["npc_ids"] for n in ids})
-        return [n for n in npc_ids if area is None or self.spawn_points(n, area)]
+        return self._ask(list, "sellers_of", item_id=int(item_id), area=area)
 
-    def quests_starting_in(self, area: Area, level: int) -> pd.DataFrame:
-        """
-        Quests whose start NPC stands in ``area`` and whose minimum level is reached. Race and class limits are not
-        reliable in the extracted data (a race check may also pick a reward), so the start dialog decides them.
-        """
-        npc_ids = set(self.npcs_in(area)["npc_id"])
-        quests = self.quests[self.quests["start_npcs"].apply(lambda ids: bool(npc_ids & set(ids)))]
-        return quests[quests["min_level"].fillna(1) <= level]
+    def quests_starting_in(self, area: Area, level: int) -> list[int]:
+        """Ids of the quests whose start NPC stands in ``area`` and whose minimum level is reached."""
+        return self._ask(list, "quests_starting_in", area=area, level=int(level))
+
+    def quest(self, quest_id: int) -> dict | None:
+        """The quest's row (``name``, ``min_level``, ``start_npcs`` ...; no dialogs), ``None`` when unknown."""
+        return self._ask(None, "quest", quest_id=int(quest_id))
 
     def quest_html(self, quest_id: int, file: str) -> str | None:
-        for entry in self.quests.at[quest_id, "htmls"]:
-            if entry["file"] == file:
-                return entry["html"]
-        return None
+        return self._ask(None, "quest_html", quest_id=int(quest_id), file=file)
 
+    def skill_tree(self, class_id: int) -> list[dict]:
+        """The class's rows of the skill trees: ``skill_id``, ``skill_level``, ``get_level``, ``sp``, ``items`` ..."""
+        return self._ask(list, "skill_tree", class_id=int(class_id))
 
-def _spawn_centre(row) -> tuple[float, float, float]:
-    if not pd.isna(row["x"]):
-        return float(row["x"]), float(row["y"]), float(row["z"])
-    nodes = [n for t in row["territories"] for n in t["nodes"]]
-    if not nodes:
-        return math.nan, math.nan, math.nan
-    zs = [t["min_z"] for t in row["territories"] if t["min_z"] is not None] + \
-         [t["max_z"] for t in row["territories"] if t["max_z"] is not None]
-    return (sum(n[0] for n in nodes) / len(nodes), sum(n[1] for n in nodes) / len(nodes),
-            sum(zs) / len(zs) if zs else math.nan)
+    def trainers(self) -> list[dict]:
+        return self._ask(list, "trainers")
 
+    def teleports_of(self, npc_id: int) -> list[dict]:
+        return self._ask(list, "teleports_of", npc_id=int(npc_id))
+
+    def gatekeepers(self) -> list:
+        """The gatekeepers' network (:func:`l2_agent.travel.gatekeeper_network`)."""
+        return self._ask(list, "gatekeepers")
+
+    def signs_dungeons(self) -> list:
+        """The Seven Signs dungeons (:class:`l2_agent.signs.catalog.Dungeon`)."""
+        return self._ask(list, "signs_dungeons")
+
+    def tool(self, name: str, args: dict | str | None = None, ctx: dict | None = None) -> str:
+        """A look-up of the language model (:meth:`l2_agent.llm.tools.Tools.call`)."""
+        return self._ask(UNAVAILABLE, "tool", name=name, args=args, ctx=ctx)
+
+    def stats(self) -> dict:
+        return self.kb.stats()
+
+    @property
+    def tables(self):
+        """
+        The reference tables in this process (:class:`~.kbservice.tables.KbTables`), for the tools and tests that
+        read whole tables (exploration, the village tests): never in the play.
+        """
+        if isinstance(self.kb, _InProcess):
+            return self.kb.store.t
+        from .kbservice.tables import KbTables  # noqa: PLC0415
+
+        return KbTables.shared()

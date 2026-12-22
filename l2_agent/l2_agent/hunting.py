@@ -108,9 +108,9 @@ class Hunter:
             return self.ground
         grounds = s.knowledge.hunting_grounds(here, level, below=GROUND_BELOW,
                                               above=0 if weak else GROUND_ABOVE, passive_only=weak)
-        if grounds.empty:
+        if not grounds:
             return None
-        rows = grounds.to_dict("records")
+        rows = grounds
         worth = [math.exp(-((g["level"] - wanted) ** 2) / 4.0) * max(float(g["count"]), 1.0) for g in rows]
         weights = []
         for g in rows:
