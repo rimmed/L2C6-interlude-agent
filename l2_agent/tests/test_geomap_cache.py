@@ -1,0 +1,55 @@
+"""The no-way cache and the search statistics of ``GeoMap`` (one map shared by the threads of a process)."""
+
+import threading
+import unittest
+
+from l2_agent import geomap
+from l2_agent.knowledge import Point
+
+
+def bare(result):
+    """A map whose search answers ``result`` at once (no geodata needed)."""
+    g = geomap.GeoMap.__new__(geomap.GeoMap)
+    g._no_way, g._lock, g._stats = {}, threading.RLock(), {}
+    g.covers = lambda x, y: True
+    g.calls = 0
+
+    def search(*a):
+        g.calls += 1
+        return result
+
+    g._search = search
+    return g
+
+
+class NoWayCacheTest(unittest.TestCase):
+    """A failed search is remembered for a while; a found way is not."""
+
+    def test_a_quick_failure_is_not_searched_again_from_near_by(self):
+        g = bare(None)
+        a, b = Point(1030, 1030, 0), Point(3000, 1000, 0)
+        self.assertIsNone(g.find_path(a, b))
+        self.assertIsNone(g.find_path(Point(1100, 1050, 0), b))
+        self.assertEqual(g.calls, 1)
+        g.find_path(Point(1030 + 16 * geomap.QUICK_NO_WAY_CELLS, 1030, 0), b)
+        self.assertEqual(g.calls, 2, "from another square it may well go")
+
+    def test_a_found_way_is_not_cached(self):
+        g = bare([Point(1, 1, 0)])
+        for _ in range(3):
+            g.find_path(Point(1000, 1000, 0), Point(3000, 1000, 0))
+        self.assertEqual(g.calls, 3)
+
+    def test_statistics_by_thread(self):
+        g = bare(None)
+        g.find_path(Point(1000, 1000, 0), Point(3000, 1000, 0))
+        t = threading.Thread(target=g.find_path, args=(Point(9000, 9000, 0), Point(3000, 1000, 0)), name="worker")
+        t.start()
+        t.join()
+        stats = g.stats()
+        self.assertEqual(stats["MainThread"][:1] + stats["MainThread"][2:3], [1, 1])
+        self.assertEqual(stats["worker"][0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

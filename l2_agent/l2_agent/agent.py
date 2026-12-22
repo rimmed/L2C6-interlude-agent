@@ -36,14 +36,15 @@ class Agent:
     """Plays its characters, one at a time."""
 
     def __init__(self, name: str, logins: list[SessionConfig], cfg: CharacterConfig | None = None,
-                 state_dir: Path = STATE_DIR, pilot=None):
+                 state_dir: Path = STATE_DIR, pilot=None, geomap: GeoMap | None = None):
         self.name = name
         #: the windows beside the main character (``l2_agent.pilot.Pilot``), served from its pump
         self.pilot = pilot
         self.persona = Persona.load(state_dir / "persona" / f"{name}.json", name)
         self.mood = Mood(self.persona)
         self.rng = random.Random(f"{name}/{time.time()}")
-        geomap = GeoMap() if GEODATA.exists() else None
+        if geomap is None:  # one map for the process: the pilot's windows search on it too (pilot.geo)
+            geomap = pilot.geo if pilot is not None and pilot.geo is not None else (GeoMap() if GEODATA.exists() else None)
         self.characters = [Character(login, self.persona, self.mood, geomap, cfg, agent=name) for login in logins]
         self.playing: Character | None = None
         self._since = 0.0

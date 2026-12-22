@@ -31,8 +31,9 @@ RESEND_S = 1.0
 #: ... and for this long: search the route again, then give up
 STALL_S = 5.0
 MIN_PROGRESS = 25.0
-#: a new goal this close to the current one keeps the walk going
-SAME_GOAL = 120.0
+#: a new goal this close to the current one keeps the walk going (or this share of the way still to go: a follower's
+#: goal moves with the one it follows, and every new goal was a new search)
+SAME_GOAL, SAME_GOAL_SHARE = 120.0, 0.25
 
 IDLE, PLANNING, WALKING, ARRIVED, STUCK = "idle", "planning", "walking", "arrived", "stuck"
 
@@ -60,8 +61,16 @@ class Walker:
 
     def go(self, goal: Point, arrive: float = 60.0) -> None:
         """Walk to ``goal`` (within ``arrive``); a goal close to the current one does not start over."""
-        if self.goal is not None and self.busy and self.goal.distance(goal.x, goal.y) < SAME_GOAL:
-            return
+        if self.goal is not None and self.busy:
+            moved = self.goal.distance(goal.x, goal.y)
+            if moved < SAME_GOAL:
+                return
+            x, y, _ = self.session.position
+            if self.state == WALKING and moved < SAME_GOAL_SHARE * goal.distance(x, y) and len(self.turns) == 1:
+                self.goal, self.arrive, self.turns = goal, arrive, [goal]  # a straight walk: on to the new goal
+                self._best, self._progress_at = math.inf, time.time()
+                self._send_leg()
+                return
         self.goal, self.arrive = goal, arrive
         self._replanned = False
         self._plan()
@@ -80,10 +89,16 @@ class Walker:
             return
         self.state = PLANNING
         if self.pool is None:
-            self._route(self.geomap.find_path(here, self.goal) or [self.goal])
+            self._route(self._search(here, self.goal) or [self.goal])
         else:
             # in the caller's context: its log lines name the window's account
-            self._future = self.pool.submit(contextvars.copy_context().run, self.geomap.find_path, here, self.goal)
+            self._future = self.pool.submit(contextvars.copy_context().run, self._search, here, self.goal)
+
+    def _search(self, here: Point, goal: Point) -> list[Point] | None:
+        """On the worker: straight on when nothing stands between, else the route (no search for an open field)."""
+        if self.geomap.straight(here, goal):
+            return [goal]
+        return self.geomap.find_path(here, goal)
 
     def _route(self, route: list[Point]) -> None:
         here = Point(*self.session.position)

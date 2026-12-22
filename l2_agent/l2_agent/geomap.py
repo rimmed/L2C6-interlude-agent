@@ -20,6 +20,7 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
@@ -50,6 +51,9 @@ GOAL_CELLS = 14
 NO_WAY_S = 600.0
 #: ... from the same square of so many cells
 NO_WAY_CELLS = 64
+#: a quick search that found no way (a goal on a wall, inside a fence) is not tried again for so long from the same
+#: smaller square: a follower re-plans its walk every few steps, and the same failed search cost it again each time
+QUICK_NO_WAY_S, QUICK_NO_WAY_CELLS = 120.0, 16
 #: regions kept mapped
 CACHE = 6
 #: the farthest goal (cells along an axis) a path is searched to; a longer one needs a gatekeeper
@@ -81,6 +85,11 @@ class GeoMap:
         #: goal cells found out of reach, until when to take that for granted
         self._no_way: dict[tuple, float] = {}
         self._wet: dict[tuple[int, int, int], bool] = {}
+        # one map for all the characters of a process: the windows search on a worker thread while the main character
+        # searches on its own; the caches are kept under this lock, the searches (C, without the GIL) run outside it
+        self._lock = threading.RLock()
+        #: searches by thread name: [calls, seconds, failed, failed seconds] (``stats``)
+        self._stats: dict[str, list] = {}
         log.info("Geodata: %d region(s), %d water zone(s)", len(self.index), len(self.water))
 
     # ------------------------------------------------------------------
@@ -90,17 +99,18 @@ class GeoMap:
     def region(self, rx: int, ry: int) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
         """(layers, height, nswe) arrays of region ``rx_ry``, read on first use."""
         key = (rx, ry)
-        if key in self._regions:
-            self._regions.move_to_end(key)
-            return self._regions[key]
-        where = self.index.get(key)
-        if where is None:
-            return None
-        data = self._mapped(key, *where)
-        self._regions[key] = data
-        while len(self._regions) > CACHE:
-            self._regions.popitem(last=False)
-        return data
+        with self._lock:
+            if key in self._regions:
+                self._regions.move_to_end(key)
+                return self._regions[key]
+            where = self.index.get(key)
+            if where is None:
+                return None
+            data = self._mapped(key, *where)
+            self._regions[key] = data
+            while len(self._regions) > CACHE:
+                self._regions.popitem(last=False)
+            return data
 
     def _mapped(self, key: tuple[int, int], group: int, offset: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """The region's arrays mapped from the shared cache, written there first when missing."""
@@ -161,15 +171,16 @@ class GeoMap:
     def _compiled(self, x0: int, y0: int, x1: int, y1: int):
         """The regions and water zones that touch the cells of a box, as the compiled search takes them."""
         key = (x0 >> 11, y0 >> 11, x1 >> 11, y1 >> 11)
-        if key in self._views:
-            self._views.move_to_end(key)
-            return self._views[key]
-        layers, heights, nswes, grid, gx0, gy0, zones, nodes = self.box_arrays(x0, y0, x1, y1)
-        view = (pathfinder.regions(layers, heights, nswes, grid, gx0, gy0), pathfinder.water(zones, nodes))
-        self._views[key] = view
-        while len(self._views) > CACHE:
-            self._views.popitem(last=False)
-        return view
+        with self._lock:
+            if key in self._views:
+                self._views.move_to_end(key)
+                return self._views[key]
+            layers, heights, nswes, grid, gx0, gy0, zones, nodes = self.box_arrays(x0, y0, x1, y1)
+            view = (pathfinder.regions(layers, heights, nswes, grid, gx0, gy0), pathfinder.water(zones, nodes))
+            self._views[key] = view
+            while len(self._views) > CACHE:
+                self._views.popitem(last=False)
+            return view
 
     def box_arrays(self, x0: int, y0: int, x1: int, y1: int) -> tuple:
         """
@@ -205,9 +216,39 @@ class GeoMap:
             return None
         s, g = self.cell(start.x, start.y), self.cell(goal.x, goal.y)
         tried = (s[0] // NO_WAY_CELLS, s[1] // NO_WAY_CELLS, g)  # from elsewhere there may be a way
-        if max(abs(s[0] - g[0]), abs(s[1] - g[1])) > MAX_SIDE or time.time() < self._no_way.get(tried, 0.0):
+        quick = (s[0] // QUICK_NO_WAY_CELLS, s[1] // QUICK_NO_WAY_CELLS, g, 0)
+        now = time.time()
+        if max(abs(s[0] - g[0]), abs(s[1] - g[1])) > MAX_SIDE or now < self._no_way.get(tried, 0.0) \
+                or now < self._no_way.get(quick, 0.0):
             return None
         started = time.time()
+        route = self._search(start, goal, s, g, danger)
+        spent = time.time() - started
+        with self._lock:
+            st = self._stats.setdefault(threading.current_thread().name, [0, 0.0, 0, 0.0])
+            st[0] += 1
+            st[1] += spent
+            if route is None:
+                st[2] += 1
+                st[3] += spent
+                # the whole surroundings searched: do not do it again for every try; a quick failure for a while
+                if spent > 1.0:
+                    self._no_way[tried] = time.time() + NO_WAY_S
+                else:
+                    self._no_way[quick] = time.time() + QUICK_NO_WAY_S
+                if len(self._no_way) > 4096:
+                    self._no_way = {k: t for k, t in self._no_way.items() if t > time.time()}
+        if route is None:
+            log.info("Geodata: no way from %s to %s", start, goal)
+        return route
+
+    def stats(self) -> dict[str, list]:
+        """Searches by thread name: [calls, seconds, failed, failed seconds] since the start."""
+        with self._lock:
+            return {k: list(v) for k, v in self._stats.items()}
+
+    def _search(self, start: Point, goal: Point, s: tuple[int, int], g: tuple[int, int],
+                danger: list[tuple]) -> list[Point] | None:
         threats = pathfinder.danger(np.array([(*self.cell(x, y), z, r / CELL) for x, y, z, r in danger], np.float64))
         for margin in MARGINS:
             box = (min(s[0], g[0]) - margin, min(s[1], g[1]) - margin,
@@ -221,9 +262,6 @@ class GeoMap:
             if status > 0:
                 picks = pathfinder.turns(regs, water, threats, way, MAX_CLIMB, MAX_STEP, LONGEST) if len(way) > 1 else [0]
                 return [Point(*self.centre(int(way[i, 0]), int(way[i, 1])), int(way[i, 2])) for i in picks]
-        if time.time() - started > 1.0:  # the whole surroundings searched: do not do it again for every try
-            self._no_way[tried] = time.time() + NO_WAY_S
-        log.info("Geodata: no way from %s to %s", start, goal)
         return None
 
     def straight(self, start: Point, goal: Point, strict: bool = True) -> bool:

@@ -22,9 +22,13 @@ from l2_client import packets
 class FakeGeo:
     """Flat dry ground everywhere; ``walls``: points no way leads to (within 100)."""
 
-    def __init__(self, walls=()):
+    def __init__(self, walls=(), open_field=False):
         self.walls = list(walls)
+        self.open_field = open_field  # nothing stands between any two points: no search needed
         self.searches = 0
+
+    def straight(self, a, b, strict=True):
+        return self.open_field
 
     def height_near(self, x, y, z):
         return 0
@@ -181,6 +185,24 @@ class WalkerTest(unittest.TestCase):
         self.assertEqual(geo.searches, 1)
         w.go(Point(5000, 0, 0))
         self.assertEqual(geo.searches, 2)
+
+    def test_no_search_across_an_open_field(self):
+        s, geo = FakeSession(), FakeGeo(open_field=True)
+        w = walker.Walker(s, geo, None)
+        w.go(Point(2000, 0, 0))
+        self.assertEqual((w.state, geo.searches), (walker.WALKING, 0))
+
+    def test_a_moving_goal_far_off_is_followed_without_a_new_route(self):
+        s, geo = FakeSession(), FakeGeo(open_field=True)
+        w = walker.Walker(s, geo, None)
+        w.go(Point(4000, 0, 0))
+        sent = len(s.sent)
+        w.go(Point(4000, 500, 0))  # 500 off, an eighth of the way: on to it straight
+        self.assertEqual(w.goal, Point(4000, 500, 0))
+        self.assertEqual(len(s.sent), sent + 1, "the new leg is sent at once")
+        geo.open_field = False
+        w.go(Point(4000, 2500, 0))  # far off the way: a new route
+        self.assertEqual(geo.searches, 1)
 
 
 class BufferFixture(unittest.TestCase):
