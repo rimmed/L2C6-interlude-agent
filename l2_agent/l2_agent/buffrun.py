@@ -32,6 +32,8 @@ GATHER_ARRIVE = 350.0
 INVITE_S, CAST_S, LEAVE_S = 8.0, 40.0, 6.0
 #: a buffer's call for help is answered while it is this fresh, from this close
 HELP_FRESH_S, HELP_FROM = 20.0, 3000.0
+#: a wanted effect that a run did not bring (a weapon a dance needs, a skill not learned): not due for so long
+MISSED_S = 600.0
 
 
 class BuffRun:
@@ -45,6 +47,7 @@ class BuffRun:
         self._seen: dict[int, tuple[float, int]] = {}
         self._next_at = 0.0
         self._due_s = self.rng.uniform(*DUE_S)
+        self._missed: dict[int, float] = {}
         self.runs = 0
         self.helped = 0
 
@@ -65,9 +68,11 @@ class BuffRun:
         self._seen = seen
         return out
 
-    def wanted(self) -> list[Buff]:
+    def wanted(self, now: float | None = None) -> list[Buff]:
+        """What the ready buffers offer, less what they did not bring lately."""
         mystic = self.session.char.class_id in MYSTIC_CLASSES
-        return self.pilot.offered(mystic)
+        now = time.time() if now is None else now
+        return [b for b in self.pilot.offered(mystic) if self._missed.get(b.skill_id, 0.0) <= now]
 
     def due(self, now: float) -> bool:
         if now < self._next_at or not self.pilot.ready_buffers():
@@ -75,7 +80,7 @@ class BuffRun:
         s = self.session
         if s.party is not None and not self._own_party() and s.party.leader_id != s.char.object_id:
             return False  # in a party of others, not its leader: no room to take the buffers in
-        wanted = self.wanted()
+        wanted = self.wanted(now)
         if not wanted:
             return False
         left = self.left(now)
@@ -111,8 +116,8 @@ class BuffRun:
         self._next_at = now + self.rng.uniform(*AGAIN_S)
         self._due_s = self.rng.uniform(*DUE_S)
         ready = self.pilot.ready_buffers()
-        wanted = self.wanted()
-        before = set(self.left(now))
+        wanted = self.wanted(now)
+        before = self.left(now)
         gather = self.pilot.gather_point(ready)
         if gather is None:
             return False
@@ -138,12 +143,22 @@ class BuffRun:
             s.wait_until(lambda: s.party is None, LEAVE_S)
             if s.party is not None and self._own_party():
                 s.send(packets.build_withdraw_party())
-        got = set(self.left(time.time())) - before
+        end = time.time()
+        after = self.left(end)
+        got = set(after) - set(before)
+        renewed = {b.skill_id for b in wanted if b.skill_id in before and after.get(b.skill_id, 0.0)
+                   > before[b.skill_id] - (end - now) + 5.0}
+        missed = {b.skill_id for b in wanted if b.skill_id not in got and b.skill_id not in renewed
+                  and after.get(b.skill_id, 0.0) < (self._due_s if b.party else DUE_TARGET_S)}
+        if not c.fighter.attackers():  # an attack cut it short: not the buffers' fault
+            for sid in missed:
+                self._missed[sid] = end + MISSED_S
         self.runs += 1
-        log.info("Buffed: %d new effect(s) in %.0f s", len(got), time.time() - started)
-        s.journal.write({"kind": "buff_run", "status": "ok" if got else "failed", "new": sorted(got),
-                         "seconds": round(time.time() - started, 1), "buffers": [w.account for w in ready]})
-        return bool(got)
+        log.info("Buffed: %d new, %d renewed, %d missed in %.0f s", len(got), len(renewed), len(missed), end - started)
+        s.journal.write({"kind": "buff_run", "status": "ok" if got or renewed else "failed", "new": sorted(got),
+                         "renewed": sorted(renewed), "missed": sorted(missed), "seconds": round(end - started, 1),
+                         "buffers": [w.account for w in ready]})
+        return bool(got or renewed)
 
     def _in_party(self, name: str) -> bool:
         party = self.session.party

@@ -11,7 +11,7 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from l2_agent import buffer, buffsets, parking, walker
+from l2_agent import buffer, buffrun, buffsets, parking, walker
 from l2_agent.buffer import BufferPlay
 from l2_agent.buffrun import BuffRun
 from l2_agent.knowledge import Point
@@ -381,9 +381,14 @@ class BuffRunTest(unittest.TestCase):
         self.pilot.ready_buffers = lambda: []
         self.assertFalse(self.run.due(time.time()))
 
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_a_dance_that_never_comes_is_not_asked_for_a_while(self):
+        now = time.time()
+        self.s.char.buffs = [{"skill_id": 274, "duration": 120}]
+        self.run._missed[271] = now + buffrun.MISSED_S  # a run did not bring it (a BD without dual swords)
+        self.assertEqual([b.skill_id for b in self.run.wanted(now)], [274])
+        self.assertFalse(self.run.due(now), "the one it can get is fresh")
+        self.assertTrue(self.run.due(now + 110))
+        self.assertEqual(len(self.run.wanted(now + buffrun.MISSED_S + 1)), 2)
 
 
 class HuntTeleportedTest(unittest.TestCase):
@@ -421,3 +426,6 @@ class HuntTeleportedTest(unittest.TestCase):
         h = self._hunter((12900, 145300))
         result = h.hunt(Point(12550, 145316, -2882), until=lambda: h.session.pumps >= 20, timeout=5.0)
         self.assertEqual(result.reason, "done")
+
+if __name__ == "__main__":
+    unittest.main()
