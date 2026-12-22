@@ -11,6 +11,7 @@ all windows leave with it.
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import math
 import random
@@ -228,8 +229,9 @@ class Pilot:
             if at.distance(centre.x, centre.y) <= SAME_CENTRE:
                 return self._spot[1]
         spawns, seen, players = self._dangers(centre)
-        self._spot_search = (centre, self.pool.submit(parking.choose, self.geo, centre, spawns, seen, players,
-                                                      list(self.banned), self.lead.town(), random.Random()))
+        search = self.pool.submit(contextvars.copy_context().run, parking.choose, self.geo, centre, spawns, seen,
+                                  players, list(self.banned), self.lead.town(), random.Random())
+        self._spot_search = (centre, search)
         return None
 
     def no_spot(self, centre: Point) -> bool:

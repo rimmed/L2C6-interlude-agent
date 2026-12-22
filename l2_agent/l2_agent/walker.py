@@ -10,6 +10,7 @@ navigator; a walk that makes no progress is searched again once, then given up.
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import math
 import time
@@ -81,7 +82,8 @@ class Walker:
         if self.pool is None:
             self._route(self.geomap.find_path(here, self.goal) or [self.goal])
         else:
-            self._future = self.pool.submit(self.geomap.find_path, here, self.goal)
+            # in the caller's context: its log lines name the window's account
+            self._future = self.pool.submit(contextvars.copy_context().run, self.geomap.find_path, here, self.goal)
 
     def _route(self, route: list[Point]) -> None:
         here = Point(*self.session.position)
