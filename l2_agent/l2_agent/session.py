@@ -17,11 +17,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from l2_actor.actor import BASE_MYSTIC_EXCLUDED_SKILLS, BASE_MYSTICS
 from l2_actor.executor import ActionExecutor, ExecutorConfig
 from l2_actor.world import WorldState
 from l2_client import packets
 from l2_client.connection import ConnectionFailed, GameConnection, login
+from l2_client.constants import BASE_MYSTIC_EXCLUDED_SKILLS, BASE_MYSTICS
 from l2_client.packets import GameServerPacket as G
 from l2_client.policy import CombatPolicy
 from l2_client.tools.data import item_data, npc_data, skill_data

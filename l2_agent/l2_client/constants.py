@@ -1,0 +1,9 @@
+"""Game rules the client side shares (the actor, the agent): plain values, no imports."""
+
+#: Human, Elven and Dark Mystic (levels 1-19), the weak bracket of K/D: with MP to spare they hit with the staff in
+#: 30% of their actions and cast in 12% (K/D 1.1 at levels 10-19 against 16.8 of the fighters; 2.0 with these rules).
+#: Heal, Cure Poison, Group Heal, Might, Curse: Weakness, Curse: Poison and Wind Shackle are left off the panel, and
+#: a base mystic does not hit with its weapon nor switch from a live target while it can cast an attack spell.
+BASE_MYSTICS = frozenset((10, 25, 38))
+_BASE_MYSTIC_SUPPORT = frozenset((1011, 1012, 1027, 1068, 1164, 1168, 1206))
+BASE_MYSTIC_EXCLUDED_SKILLS = dict.fromkeys(BASE_MYSTICS, _BASE_MYSTIC_SUPPORT)
