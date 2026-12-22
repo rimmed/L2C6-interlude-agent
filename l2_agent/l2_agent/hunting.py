@@ -54,6 +54,8 @@ class Hunter:
         self.fighter = fighter
         self.cfg = cfg
         self.rng = random.Random()
+        #: called between two monsters, out of a fight (``BuffRun.between``: the buffers of the process)
+        self.between: Callable[[float], None] | None = None
         #: the hunting ground the character keeps to at the moment: its spawn row
         self.ground: dict | None = None
         #: spawns of quest monsters and hunting grounds without a way to them
@@ -207,6 +209,10 @@ class Hunter:
                 return tally.result("deaths")
             s.pump(0.05)
             now = time.time()
+            if self.between is not None and not world.dead and not fighter.attackers(now) \
+                    and not world.target_alive() and not fighter.loot_near():
+                self.between(now)  # out of a fight: the buffers (l2_agent.buffrun)
+                now = time.time()
             if fighter.ready(now, monsters) and not self._spoil(now):
                 fighter.decide(now)
             if timeout > 60:

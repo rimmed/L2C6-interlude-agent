@@ -259,7 +259,7 @@ class Mind:
         if s.party or self._invited is not None or now - self._auto_invited_at < AUTO_INVITE_S:
             return
         mode = self.book.mode.args
-        known = (self.friends | {str(mode.get(k, "")).lower() for k in ("leader", "healer")}) - {""}
+        known = (self.friends | {str(mode.get(k, "")).lower() for k in ("leader", "healer")}) - {""} - s.own_windows
         for oid, info in s.player_info.items():
             name = info.get("name") or ""
             if oid in s.players and name.lower() in known and name.lower() not in self._declined:
@@ -319,7 +319,7 @@ class Mind:
         """Remember the party's players; take an invitation of one of them (or of the mode's leader / healer) at once."""
         s = self.session
         if s.party:
-            self.friends |= {(m.get("name") or "").lower() for m in s.party.members.values()}
+            self.friends |= {(m.get("name") or "").lower() for m in s.party.members.values()} - s.own_windows
             return
         invite = s.party_invite
         if not invite or time.time() - invite["received"] > 12.0:

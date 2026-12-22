@@ -3,7 +3,8 @@ Run an agent: ``python -m l2_agent --account aiagent01 --password ... --name Ari
 
 A new account gets a new character (``--class-id``, a Human Fighter by default) named ``--name``; an existing one plays
 its character. ``--character account,password,name,class_id`` (repeatable) gives the agent further characters; it plays
-one at a time and changes between them.
+one at a time and changes between them. ``--buffer account,password`` (repeatable) puts more characters online beside
+the first one, in windows of the same process (``l2_agent.pilot``): its buffers.
 """
 
 from __future__ import annotations
@@ -31,6 +32,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--female", action="store_true")
     p.add_argument("--character", action="append", default=[], metavar="ACCOUNT,PASSWORD,NAME,CLASS_ID",
                    help="One more character of the agent")
+    p.add_argument("--buffer", action="append", default=[], metavar="ACCOUNT,PASSWORD",
+                   help="A character online beside the main one in this process (a buffer)")
     p.add_argument("--agent", help="Name of the agent, whose persona it is (default: the first account)")
     p.add_argument("--model", default="checkpoints/agent/combat_policy.onnx")
     p.add_argument("--server-speed", type=float, default=1.0, help="The server's TimeScale")
@@ -43,8 +46,13 @@ def main(argv: list[str] | None = None) -> int:
                    help="Take directives from a mind (python -m l2_agent.mind); without one the character holds its spot")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
-                        format="%(asctime)s %(levelname).1s %(name)s: %(message)s", datefmt="%H:%M:%S")
+    from . import logctx  # noqa: PLC0415
+
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, datefmt="%H:%M:%S",
+                        format=logctx.FORMAT if args.buffer else "%(asctime)s %(levelname).1s %(name)s: %(message)s")
+    logctx.install()
+    if args.buffer:
+        logctx.set_default(args.account)
     for name in filter(None, os.environ.get("L2_DEBUG", "").split(",")):  # e.g. L2_DEBUG=l2_agent.combat
         logging.getLogger(name).setLevel(logging.DEBUG)
     from .memtrace import start_from_env  # noqa: PLC0415
@@ -61,7 +69,20 @@ def main(argv: list[str] | None = None) -> int:
     for text in args.character:
         account, password, name, class_id = text.split(",")
         logins.append(login(account, password, name, int(class_id)))
-    agent = Agent(args.agent or args.account, logins, CharacterConfig(gm_speed=args.gm_speed, mind=args.mind))
+    pilot = None
+    if args.buffer:
+        from .agent import GEODATA  # noqa: PLC0415
+        from .buffer import BufferPlay  # noqa: PLC0415
+        from .geomap import GeoMap  # noqa: PLC0415
+        from .pilot import Pilot  # noqa: PLC0415
+        from .window import Window  # noqa: PLC0415
+
+        if args.character:
+            p.error("--buffer and --character do not go together: the buffers stand beside one main character")
+        pilot = Pilot([Window(login(*text.split(",")[:2], None, 0), pilot=args.account) for text in args.buffer],
+                      role=BufferPlay, geo=GeoMap() if GEODATA.exists() else None)
+    agent = Agent(args.agent or args.account, logins, CharacterConfig(gm_speed=args.gm_speed, mind=args.mind),
+                  pilot=pilot)
     try:
         if args.explore:
             from .explore import explore  # noqa: PLC0415 (pandas: only for an exploration)

@@ -36,8 +36,10 @@ class Agent:
     """Plays its characters, one at a time."""
 
     def __init__(self, name: str, logins: list[SessionConfig], cfg: CharacterConfig | None = None,
-                 state_dir: Path = STATE_DIR):
+                 state_dir: Path = STATE_DIR, pilot=None):
         self.name = name
+        #: the windows beside the main character (``l2_agent.pilot.Pilot``), served from its pump
+        self.pilot = pilot
         self.persona = Persona.load(state_dir / "persona" / f"{name}.json", name)
         self.mood = Mood(self.persona)
         self.rng = random.Random(f"{name}/{time.time()}")
@@ -70,6 +72,8 @@ class Agent:
         finally:
             if self.playing is not None:
                 self.playing.log_out(offline=over)
+            if self.pilot is not None:
+                self.pilot.leave_all()
 
     def _play(self, character: Character) -> None:
         """Leave the game with the character played so far and enter it with ``character``."""
@@ -80,6 +84,11 @@ class Agent:
             time.sleep(LEAVE_S)
         self.playing, self._since = character, time.time()
         character.log_in()
+        if self.pilot is not None:
+            from .buffrun import BuffRun  # noqa: PLC0415
+
+            self.pilot.attach(character.session)
+            character.hunter.between = BuffRun(character, self.pilot, self.rng).between
 
     def _others(self) -> list[Character]:
         return [c for c in self.characters if c is not self.playing and not c.done]

@@ -240,6 +240,9 @@ class Session:
         self.listeners: list[Callable[[bytes, float], None]] = []
         #: callbacks (now) run on every pump, packets or not (the mind's port)
         self.tickers: list[Callable[[float], None]] = []
+        #: the names (lower case) of the characters in the other windows of the process (``l2_agent.pilot``): its own
+        #: buffers, not players to make friends with
+        self.own_windows: set[str] = set()
         self.journal = Journal(cfg.journal_dir / f"{cfg.account}.jsonl" if cfg.journal_dir else None)
 
     # ------------------------------------------------------------------
@@ -253,7 +256,8 @@ class Session:
         skill_data.load_skill_data(str(DATAPACK / "skills"))
         # The same rules for base mystics as in the RL fleet: nukes, no support spells, no staff melee.
         self.encoder = CombatPolicy(cfg.model, server_speed=cfg.server_speed, device=cfg.device, threads=cfg.threads,
-                                    class_excluded_skills=BASE_MYSTIC_EXCLUDED_SKILLS, caster_classes=BASE_MYSTICS)
+                                    class_excluded_skills=BASE_MYSTIC_EXCLUDED_SKILLS, caster_classes=BASE_MYSTICS,
+                                    share_session=True)  # the windows of one process: one model
         for attempt in range(LOGIN_TRIES):
             try:
                 ticket = login(cfg.server_ip, cfg.account, cfg.password, port=cfg.login_port)
