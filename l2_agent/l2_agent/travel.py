@@ -25,7 +25,7 @@ from .combat import Fighter
 from .dialog import Talker
 from .journal import INTERRUPTED, REFUSED, recorded
 from .knowledge import TALKING_ISLAND, Area, Point
-from .navigation import FAR_OFF, Navigator, describe_walk, judge_walk
+from .navigation import FAR_OFF, Navigator, describe_walk, judge_walk, other_level
 from .regions import GLUDIN, GLUDIO, REGIONS, StartRegion, is_mage, region_of
 from .session import Dialog, Npc, Session
 
@@ -61,6 +61,11 @@ TALK_DISTANCE = 120
 CLICK_DISTANCE = 200
 #: an NPC farther away than this is worth a look at the gatekeepers
 JOURNEY = 9000.0
+#: a walk to another floor counts as this much longer: a gatekeeper's lift is the way there
+LEVEL_EFFORT = 20000.0
+#: a gatekeeper's list of another name (``_showTeleports <name>``) takes part in the journeys when its destinations lie
+#: this close to the gatekeeper: the floors of the Ivory Tower (Verona's ``ivory_inside``)
+LIFT_RANGE = 3000.0
 #: an NPC a dialog or a quest wants is visited outside of the scope too, up to this far
 OUT_OF_AREA = 45000.0
 
@@ -79,6 +84,8 @@ class Hop:
     destination: str
     fee: int
     arrival: Point
+    #: the gatekeeper's list of this name, ``None``: its ordinary one
+    listing: str | None = None
 
 
 def hops_effort(hops: list[Hop]) -> float:
@@ -86,11 +93,14 @@ def hops_effort(hops: list[Hop]) -> float:
     return sum(TELEPORT_EFFORT + hop.fee * ADENA_EFFORT for hop in hops)
 
 
-def _walk_effort(a: Point, b: Point) -> float:
-    """How far the walk from ``a`` to ``b`` is, infinite across the sea around Talking Island or half the world."""
+def _walk_effort(a: Point, b: Point, levels: bool = True) -> float:
+    """
+    How far the walk from ``a`` to ``b`` is, infinite across the sea around Talking Island or half the world;
+    ``levels``: with :data:`LEVEL_EFFORT` more when ``b`` is on another floor.
+    """
     if TALKING_ISLAND.contains(a.x, a.y) != TALKING_ISLAND.contains(b.x, b.y) or a.distance(b.x, b.y) > LONGEST_WALK:
         return float("inf")
-    return a.distance(b.x, b.y) * DETOUR
+    return a.distance(b.x, b.y) * DETOUR + (LEVEL_EFFORT if levels and other_level(a, b) else 0.0)
 
 
 class Traveller:
@@ -311,8 +321,8 @@ class Traveller:
             dialog = self.talker.open(npc)
             if dialog is not None:
                 return dialog
-            if s.distance(npc.x, npc.y) > TALK_DISTANCE:
-                self._walk_around(npc)
+            if s.distance(npc.x, npc.y) > TALK_DISTANCE and not self._walk_around(npc):
+                break  # the same spots again would not lead there either
         log.warning("%s does not answer", s.knowledge.npc_name(npc_id))
         if npc_id in ROAMERS:
             s.npcs.pop(npc.object_id, None)  # gone without a word: the next visit looks at its other places
@@ -322,6 +332,11 @@ class Traveller:
         """Walk to the nearest spawn of ``npc_id`` and return the NPC once it is in sight."""
         s = self.session
         npc = s.find_npc(npc_id)
+        if npc is not None and not by_foot and other_level(Point(*s.position), Point(npc.x, npc.y, npc.z)):
+            # in sight, but on another floor: over the gatekeeper of this one
+            log.info("%s is on another floor: %s", s.knowledge.npc_name(npc_id), (npc.x, npc.y, npc.z))
+            self.reach(Point(npc.x, npc.y, npc.z), arrive=900)
+            npc = s.find_npc(npc_id)
         if npc is None:
             spawn = s.knowledge.nearest_spawn(npc_id, *s.position[:2], area=self.scope)
             if spawn is None:  # beyond the scope, but not at the other end of the world
@@ -332,7 +347,7 @@ class Traveller:
                 s.journal.hint(REFUSED, "no spawn known")
                 return None
             log.info("Going to %s at %s", s.knowledge.npc_name(npc_id), spawn)
-            if not by_foot and s.distance(spawn.x, spawn.y) > JOURNEY:
+            if not by_foot and (s.distance(spawn.x, spawn.y) > JOURNEY or other_level(Point(*s.position), spawn)):
                 self.reach(spawn, arrive=900)
 
             def close() -> bool:
@@ -352,7 +367,11 @@ class Traveller:
         (e.g. only the roof of the building the NPC stands in), but to the floor beside it.
         """
         s = self.session
-        x, y, _ = s.position
+        x, y, z = s.position
+        if other_level(Point(x, y, z), Point(npc.x, npc.y, npc.z)):
+            log.warning("%s is on another floor: %s, the character at %s", s.knowledge.npc_name(npc.npc_id),
+                        (npc.x, npc.y, npc.z), s.position)
+            return False
         start = math.atan2(y - npc.y, x - npc.x)  # the side facing the agent first
         for radius in (80, 160):
             for k in range(8):
@@ -387,9 +406,10 @@ class Traveller:
     # Gatekeepers
     # ------------------------------------------------------------------
 
-    def fee(self, npc_id: int, destination: str) -> int | None:
+    def fee(self, npc_id: int, destination: str, listing: str | None = None) -> int | None:
         t = self.session.knowledge.teleports
-        rows = t[(t["npc_id"] == npc_id) & (t["type"] == "NORMAL") & (t["name"] == destination)]
+        kind = (t["list_name"] == listing) if listing else (t["type"] == "NORMAL")
+        rows = t[(t["npc_id"] == npc_id) & kind & (t["name"] == destination)]
         return None if not len(rows) else 0 if self._rides_free() else int(rows.iloc[0]["fee_count"])
 
     def _rides_free(self) -> bool:
@@ -397,13 +417,13 @@ class Traveller:
 
     @recorded("teleport", lambda self, npc_id, destination, *a, **k: {"npc": npc_id, "destination": destination,
                                                                      "adena": self.session.adena})
-    def teleport(self, npc_id: int, destination: str, by_foot: bool = False) -> bool:
+    def teleport(self, npc_id: int, destination: str, by_foot: bool = False, listing: str | None = None) -> bool:
         """
-        Ask gatekeeper ``npc_id`` for ``destination`` (a name of its list); ``True`` once the character arrived.
-        ``by_foot``: walk to the gatekeeper, not over others.
+        Ask gatekeeper ``npc_id`` for ``destination`` (a name of its list, of the list ``listing`` if given); ``True``
+        once the character arrived. ``by_foot``: walk to the gatekeeper, not over others.
         """
         s, t = self.session, self.talker
-        fee = self.fee(npc_id, destination)
+        fee = self.fee(npc_id, destination, listing)
         if fee is None:
             log.warning("%s does not go to %s", s.knowledge.npc_name(npc_id), destination)
             return False
@@ -412,7 +432,7 @@ class Traveller:
             s.journal.hint(REFUSED, "too little adena")
             return False
         dialog = self.visit(npc_id, by_foot=by_foot)
-        show = t.choose(dialog, r"_showTeleports$")
+        show = t.choose(dialog, rf"_showTeleports {re.escape(listing)}$" if listing else r"_showTeleports$")
         listing = t.follow(show) if show is not None else dialog
         link = t.choose(listing, rf"^{re.escape(destination)}(\W|$)", re.escape(destination.split(",")[0]))
         if link is None:
@@ -437,14 +457,20 @@ class Traveller:
         k = self.session.knowledge
         if getattr(k, "_gatekeepers", None) is None:
             t = k.teleports
-            t = t[(t["type"] == "NORMAL") & (t["fee_item_id"] == 57)]
+            t = t[(t["fee_item_id"] == 57) & t["name"].notna()
+                  & ((t["type"] == "NORMAL") | ((t["type"] == "OTHER") & t["list_name"].notna()
+                                                & (t["list_name"] != "OTHER")))]
             out = []
             for npc_id, rows in t.groupby("npc_id"):
                 spawns = k.spawn_points(int(npc_id))
                 if not spawns or npc_id not in k.npcs.index or k.npcs.at[npc_id, "type"] != "Teleporter":
                     continue
-                hops = [Hop(int(npc_id), r.name_, int(r.fee_count), Point(int(r.x), int(r.y), int(r.z)))
-                        for r in rows.rename(columns={"name": "name_"}).itertuples()]
+                hops = [Hop(int(npc_id), r.name_, int(r.fee_count), Point(int(r.x), int(r.y), int(r.z)),
+                            None if r.type == "NORMAL" else r.list_name)
+                        for r in rows.rename(columns={"name": "name_"}).itertuples()
+                        if r.type == "NORMAL" or spawns[0].distance(r.x, r.y) < LIFT_RANGE]
+                if not hops:
+                    continue
                 out.append((int(npc_id), spawns[0], hops))
             k._gatekeepers = out
         return k._gatekeepers
@@ -525,7 +551,7 @@ class Traveller:
         on_foot, walked, jumped = True, False, False
         for _ in range(4):
             hops = self.plan(goal, on_foot=on_foot)
-            walk = _walk_effort(Point(*s.position), self._stand(hops[0].npc_id) if hops else goal) / DETOUR
+            walk = _walk_effort(Point(*s.position), self._stand(hops[0].npc_id) if hops else goal, levels=False) / DETOUR
             x, y, _ = s.position
             in_town = any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._network())
             # not from where a gatekeeper has just sent it: the long walk from there was the plan
@@ -549,7 +575,8 @@ class Traveller:
                     on_foot, walked = False, True  # mountains between: over a gatekeeper then
                 continue  # or in a town now: another plan from there
             log.info("Journey to %s: %s", goal, " > ".join(f"{h.destination} ({h.fee})" for h in hops))
-            if not self.teleport(hops[0].npc_id, hops[0].destination, by_foot=True) and not s.world.dead:
+            if not self.teleport(hops[0].npc_id, hops[0].destination, by_foot=True, listing=hops[0].listing) \
+                    and not s.world.dead:
                 return False
             on_foot, jumped = True, not s.world.dead  # from the new place
         return False

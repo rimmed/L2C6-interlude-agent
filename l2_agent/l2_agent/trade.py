@@ -24,6 +24,8 @@ log = logging.getLogger(__name__)
 ADENA = 57
 #: the prices of a town over the reference ones until its lists were seen: a castle takes up to 15-25 %
 TAX = 1.2
+#: how long a sale waits for the ItemList that takes the sold items out (the server sends it 0.25 s late)
+SOLD_GONE_S = 2.0
 
 
 class Trader:
@@ -125,9 +127,14 @@ class Trader:
         if not order:
             s.journal.hint(REFUSED, "nothing to sell")
             return 0
-        before = s.adena
+        before, sold = s.adena, {object_id for object_id, _, _ in order}
         s.transact(packets.build_request_sell_item(order))
         s.wait_until(lambda: s.adena > before, 4.0)
+        # The server takes the sold items out with a whole ItemList a quarter of a second after the adena's
+        # InventoryUpdate: until it arrives the client still lists them, and what comes next (the next sale, the
+        # warehouse) would count on them.
+        if s.adena > before:
+            s.wait_until(lambda: not any(i.get("object_id") in sold for i in s.char.items), SOLD_GONE_S)
         log.info("Sold to %s: %s for %d adena", s.knowledge.npc_name(npc_id),
                  [s.knowledge.item_name(i) for _, i, _ in order], s.adena - before)
         return s.adena - before
@@ -137,7 +144,10 @@ class Trader:
         """Open the private warehouse of ``npc_id`` for ``kind`` (``deposit`` or ``withdraw``)."""
         s, t = self.session, self.talker
         dialog = self.traveller.visit(npc_id)
-        link = t.choose(dialog, r"_DepositP$" if kind == "deposit" else r"_WithdrawP$")
+        pattern = r"_DepositP$" if kind == "deposit" else r"_WithdrawP$"
+        link = t.choose(dialog, pattern)
+        if link is None and (page := t.choose(dialog, r"private warehouse")) is not None:
+            link = t.choose(t.follow(page), pattern)  # e.g. Heine, Floran, Schuttgart: a page of its own
         if link is None:
             log.warning("%s offers no private warehouse", s.knowledge.npc_name(npc_id))
             self.no_warehouse.add(npc_id)
