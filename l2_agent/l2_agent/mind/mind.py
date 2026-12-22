@@ -40,6 +40,8 @@ log = logging.getLogger(__name__)
 
 #: a mode step runs this long at most before the character looks at its options again
 MODE_STEP_S = 120.0
+#: the market block of the status (goods, wants at the agent's own prices) is computed this often
+MARKET_VIEW_S = 30.0
 #: a command name the mind may use for another
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
@@ -122,6 +124,9 @@ class Mind:
         self.social = Social(s)
         self.play: PartyPlay | None = None
         self.logout = False
+        self._market_at, self._market_cache = 0.0, None
+        if character.market is not None and character.market.offline.returned:
+            self.feed.emit("offline_back", **character.market.offline.returned)  # what the offline store did
         self.options: list = []
         self.tuning = Tuning(self.port.dir / "tuning.json")
         self.tuning.reload()
@@ -463,7 +468,7 @@ class Mind:
     def run_actions(self) -> None:
         """Do the actions that wait, in their order."""
         self.hot_reload()
-        while True:
+        while not self.logout:
             directive = self.book.next_action()
             if directive is None:
                 return
@@ -574,7 +579,15 @@ class Mind:
         if k == "log_out":
             self.logout = True
             return True, ""
-        if k.startswith("shop_") or k in ("deposit", "dispose_loot"):
+        if k == "offline_shop":  # a store left in the game, and out: the end of the session
+            if c.market is None:
+                return False, "the market is off for this character"
+            items = [(i["item_id"], i["count"], i["price"]) for i in a["items"]] if a.get("items") else None
+            if not c.leave_offline(a.get("kind", "sell"), items, a.get("title")):
+                return False, c.market.shop.refusal or "nothing worth an offline store / not let out"
+            self.logout = True
+            return True, f"offline {a.get('kind', 'sell')} store: {c.market.shop.listed}"
+        if k.startswith("shop_") or k in ("deposit", "dispose_loot", "deal"):
             return self._market(k, a)
         return False, f"unknown action {k}"
 
@@ -610,6 +623,21 @@ class Mind:
             return sold > 0, f"sold {sold}"
         if k == "dispose_loot":
             return self._dispose_loot(m, a)
+        if k == "deal":  # agreed in the chat: window to window, its side looked into before OK
+            player = a["player"]
+            give = {int(i["item_id"]): int(i["count"]) for i in a.get("give") or []}
+            take = {int(i["item_id"]): int(i["count"]) for i in a.get("take") or []}
+
+            def say(to: str, text: str) -> None:
+                self.chatter.say("whisper", text, to=to)
+
+            def spoke(since: float) -> bool:
+                return any(line["name"] == player and line["time"] >= since and not line["own"] for line in s.chat)
+
+            result = m.deal(self.social, player, give, take, say, spoke, float(a.get("wait_s", 120)))
+            self.feed.emit("deal_done", player=player, give=a.get("give") or [], take=a.get("take") or [],
+                           **result.line())
+            return result.status == "done", result.status + (f" ({result.note})" if result.note else "")
         if k == "deposit":
             if "item_ids" not in a:
                 m.plan(write=True)
@@ -716,9 +744,10 @@ class Mind:
                 "partner": (s.player_info.get(s.trade.partner_id) or {}).get("name"), "own": s.trade.own,
                 "other": s.trade.other, "own_ok": s.trade.own_ok, "other_ok": s.trade.other_ok},
             "players": sorted(players, key=lambda p: p["distance"])[:8], "monsters": monsters,
-            "store": self._store(), "shops": [{"name": shop.get("name"), "kind": shop["kind"], "title": shop.get("title"),
-                                              "distance": shop["distance"]}
-                                             for shop in (c.market.browser.shops_near()[:8] if c.market else [])],
+            "store": self._store(), "offline_back": c.market.offline.returned if c.market else None,
+            "market": self._market_view(now),
+            "shops": [{"name": shop.get("name"), "kind": shop["kind"], "title": shop.get("title"),
+                       "distance": shop["distance"]} for shop in (c.market.browser.shops_near()[:8] if c.market else [])],
             "step": list(c._step), "play": self.play.note if self.play else "",
             "options": [[list(o.step), round(o.score, 2)] for o in self.options[:5]],
             "directives": [d.brief() for d in self.book.active()],
@@ -755,6 +784,18 @@ class Mind:
             stop = self._new_command
             notes.append(f"store {'sat' if m.market_sell(float(a.get('minutes', 20)), stop) else m.shop.refusal}")
         return bool(decisions), "; ".join(notes) + f"; adena {before} -> {s.adena}"
+
+    def _market_view(self, now: float) -> dict | None:
+        """What it would sell and buy at its own prices (the society's trade talk reads it), every 30 s."""
+        c = self.character
+        if c.market is None:
+            return None
+        if now - self._market_at >= MARKET_VIEW_S:
+            shot = c.equipment._shot_item()
+            self._market_at, self._market_cache = now, {
+                "goods": c.market.goods(),
+                "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy)}
+        return self._market_cache
 
     def _store(self) -> dict | None:
         """The character's own store while it is open."""

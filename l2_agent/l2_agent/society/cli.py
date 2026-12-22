@@ -10,6 +10,8 @@
   and on the plan tick ("where to hunt", "who drops it");
   ``--plan``: the model also steers each agent with the mind's commands, on events and every ``--plan-every``
   seconds (900, +-30 %; skipped after an event, at once on a new level); when it fails the utility AI plays on;
+  ``--market-chat``: its own WTS / WTB in the trade chat now and then (answers to the players' WTS / WTB
+  and the haggling are always on);
 * ``pending AGENT`` - the lines waiting for a manual answer;
 * ``answer AGENT ID TEXT`` - answer one ("" says nothing);
 * ``people AGENT`` - whom the agent knows: attitude, facts, last line;
@@ -43,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--tools", action="store_true")
     r.add_argument("--plan-every", type=float, default=900.0)
     r.add_argument("--own-talk", action="store_true", help="its agents talk with each other (a test of the model)")
+    r.add_argument("--market-chat", action="store_true")
     sub.add_parser("pending").add_argument("agent")
     a = sub.add_parser("answer")
     a.add_argument("agent")
@@ -70,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
 
             planner = LLMPlanner(scheduler, llm_log, every_s=args.plan_every, tools=tools)
         Society(args.accounts, manual=args.manual, lfp=args.lfp, llm=scheduler if args.llm else None, llm_log=llm_log,
-                planner=planner, tools=tools, own_talk=args.own_talk).run()
+                planner=planner, tools=tools, own_talk=args.own_talk, market_chat=args.market_chat).run()
         return 0
     if args.cmd == "pending":
         path = SOCIAL_DIR / f"{args.agent}.pending.jsonl"

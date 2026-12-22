@@ -30,9 +30,11 @@ SITTING_COST = 0.4
 #: chance the goods of a store sell in the time it sits (an estimate until the market data tells): on a market spot
 #: with players walking by, elsewhere
 SELLS_ON_MARKET, SELLS_ELSEWHERE = 0.7, 0.35
+#: ... and an offline store, which stands for hours while the player is away (an estimate as well)
+SELLS_OFFLINE = 0.8
 #: what an unknown buy store is likely to pay (share of the value) and the chance one in sight takes the item
 UNSEEN_BID, UNSEEN_TAKES = 0.7, 0.3
-#: a store is not opened with less time than this left in the session (stage 3: an offline store instead)
+#: a store is not opened with less time than this left in the session (an offline store instead)
 MIN_SESSION_MIN = 12.0
 
 
@@ -50,6 +52,8 @@ class MarketView:
     minute_value: float = 500.0
     #: owners of the buy stores in sight: selling to one takes a few steps
     buyers_near: frozenset[str] = frozenset()
+    #: the store would be an offline one, left when the session ends: it costs no minutes of play
+    offline: bool = False
 
 
 @dataclass
@@ -128,12 +132,12 @@ class LootDisposition:
             minutes["sell_to_buyshop"] = BROWSE_MIN
         bonus["sell_to_buyshop"] = (0.5 - self.patience) * 0.3 * value
 
-        if view.minutes_left >= MIN_SESSION_MIN:
+        if view.minutes_left >= MIN_SESSION_MIN or view.offline:
             ask = p.ask(batch.item_id, now)
-            sells = SELLS_ON_MARKET if view.on_market else SELLS_ELSEWHERE
+            sells = SELLS_OFFLINE if view.offline else SELLS_ON_MARKET if view.on_market else SELLS_ELSEWHERE
             sit = SIT_MIN[0] + (SIT_MIN[1] - SIT_MIN[0]) * self.patience
             adena["market_sell"] = ask * n * sells + npc * n * (1.0 - sells)  # what does not sell goes to the merchant
-            minutes["market_sell"] = sit * SITTING_COST
+            minutes["market_sell"] = 0.0 if view.offline else sit * SITTING_COST
             bonus["market_sell"] = ((self.economy - 0.5) * 0.4 + (self.patience - 0.5) * 0.3) * value
             price = ask
 

@@ -4,8 +4,9 @@ appended to a file, so a test can talk to the agents in the party chat as a play
 
     python -m l2_agent.testing.voice --account ptyts01 --password ptyts01pw --lines /tmp/voice.txt [--gm-setup]
 
-A line of the file: ``party|text``, ``all|text``, ``shout|text`` or ``whisper:Name|text``; ``admin|command`` sends a
-``//command`` (needs GM access). What the voice hears goes to the standard output, one JSON object per line.
+A line of the file: ``party|text``, ``all|text``, ``shout|text``, ``trade|text`` or ``whisper:Name|text``;
+``admin|command`` sends a ``//command`` (needs GM access); ``add|item_id count`` puts that into the open trade window
+(and confirms again); ``autook|0`` / ``autook|1``: whether it presses OK when the other side puts something in (on). What the voice hears goes to the standard output, one JSON object per line.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     offset = args.lines.stat().st_size
     last = s.chat[-1] if s.chat else None  # the chat is a bounded deque: the newest line read so far
     trade_seen = None
+    autook = True
     end = time.time() + args.minutes * 60.0
     try:
         while time.time() < end:
@@ -62,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
                 s.trade_request = None
             trade = getattr(s, "trade", None)
             state = (tuple(map(str, getattr(trade, "other", ()) or ())) if trade else None)
-            if trade is not None and state != trade_seen and getattr(trade, "other", None):
+            if autook and trade is not None and state != trade_seen and getattr(trade, "other", None):
                 s.send(packets.build_trade_done(True))
                 print(json.dumps({"event": "trade_confirmed", "other": [str(x) for x in trade.other]}), flush=True)
             trade_seen = state
@@ -78,6 +80,14 @@ def main(argv: list[str] | None = None) -> int:
                     where, text = raw.split("|", 1)
                     if where == "admin":
                         s.send(packets.build_bypass_build_cmd(text))
+                    elif where == "autook":
+                        autook = text.strip() == "1"
+                    elif where == "add":
+                        item_id, count = (int(x) for x in text.split())
+                        stack = next((i for i in s.items_of(item_id) if not i.get("equipped")), None)
+                        if stack is not None and s.trade is not None:
+                            s.send(packets.build_add_trade_item(stack["object_id"], count))
+                            trade_seen = None  # an own change takes back the OK: press it again
                     else:
                         channel, _, to = where.partition(":")
                         s.send(packets.build_say2(text, CHANNELS.get(channel, packets.CHAT_PARTY), to))

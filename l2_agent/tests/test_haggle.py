@@ -1,0 +1,285 @@
+"""
+The trade talk without a server: reading WTS / WTB lines, the haggling, the society's answers and deal command, the
+deal window to window (a cheat of the partner, the agent's own trick) and the attitude after it.
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_haggle``.
+"""
+
+import json
+import random
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from l2_agent.market.deal import DirectDeal, missing, window
+from l2_agent.mind.port import append_line
+from l2_agent.society.haggle import Haggle, adena_text, parse_offer
+from l2_agent.society.society import Society
+from l2_agent.society.style import ukrainian
+
+VALUES = {1463: 10, 1868: 100, 1870: 200, 1872: 150}
+TRAITS = {"agreeableness": 0.5, "economy": 0.5, "conscientiousness": 0.5, "stability": 0.5}
+
+
+def offer(text):
+    return [(o.side, o.item_id, o.count, o.price) for o in parse_offer(text, {}, VALUES.get)]
+
+
+class ParseTest(unittest.TestCase):
+    """The players' trade lines."""
+
+    def test_lines(self):
+        self.assertEqual(offer("WTB SS D 2к"), [("wtb", 1463, 2000, None)])  # 2000 at 10 a piece: a count
+        self.assertEqual(offer("продам нитки по 100"), [("wts", 1868, None, 100)])
+        self.assertEqual(offer("WTS Coal x20 3.5k"), [("wts", 1870, 20, 175)])  # a price for all
+        self.assertEqual(offer("куплю вугілля 180"), [("wtb", 1870, None, 180)])
+        self.assertEqual(offer("WTS Animal Bone 30шт по 160"), [("wts", 1872, 30, 160)])
+        self.assertEqual([o[1] for o in offer("WTS coal, нитки, кістки")], [1870, 1868, 1872])
+        self.assertEqual(offer("wtb bsps d")[0][1], 3948)
+        self.assertEqual(offer("kuplu nitki po 90"), [("wtb", 1868, None, 90)])
+        self.assertEqual(offer("привіт усім"), [])
+
+    def test_adena_text(self):
+        self.assertEqual([adena_text(p) for p in (90, 1000, 2500, 1250, 1_200_000)], ["90", "1к", "2.5к", "1250", "1.2кк"])
+
+
+class HaggleTest(unittest.TestCase):
+    """Concessions, the limit, the agreement."""
+
+    def haggle(self, sells=True, seed=1, **traits):
+        return Haggle(sells, 1868, "нитки", 20, 130, 95, {**TRAITS, **traits}, random.Random(seed), 100)
+
+    def test_meets_in_the_middle_never_below_the_limit(self):
+        h = self.haggle()
+        prices = []
+        for line in ("дорого", "скинеш до 90?", "100?"):
+            self.assertTrue(h.hear(line))
+            prices.append(h.price)
+        self.assertEqual(prices, sorted(prices, reverse=True))
+        self.assertGreaterEqual(min(prices), 95)
+        self.assertIn(h.status, ("open", "agreed"))
+        h.hear("ок")
+        self.assertEqual(h.status, "agreed")
+
+    def test_takes_a_price_over_its_own(self):
+        h = self.haggle()
+        h.hear("140")
+        self.assertEqual((h.status, h.price), ("agreed", 140))
+
+    def test_far_below_the_limit_ends(self):
+        h = self.haggle(conscientiousness=0.0, stability=0.0)  # impatient: 2 rounds
+        h.hear("50")
+        h.hear("50")
+        h.hear("50")
+        self.assertEqual(h.status, "failed")
+        self.assertGreaterEqual(h.price, 95)
+
+    def test_buyer_side(self):
+        h = Haggle(False, 1463, "сс д", 2000, 8, 11, TRAITS, random.Random(3), 10)
+        h.hear("14")
+        self.assertLessEqual(h.price, 11)
+        h.hear("11")
+        h.hear("11")
+        self.assertEqual((h.status, h.price), ("agreed", 11))
+
+    def test_ukrainian(self):
+        for seed in range(20):
+            h = self.haggle(seed=seed)
+            for line in (h.opening(), h.hear("дорого"), h.hear("100"), h.hear("ок")):
+                self.assertTrue(line is None or ukrainian(line), line)
+
+
+class FakeSocial:
+    """Social over a fake session: the trade window."""
+
+    def __init__(self, s):
+        self.s = s
+        self.trade_asked_by = None
+        self.finished = []
+
+    def open_trade(self, oid):
+        self.s.opened = None
+        self.s.trade = SimpleNamespace(partner_id=oid, own=[], other=[], own_ok=False, other_ok=False)
+        return True
+
+    def answer_trade(self, accept):
+        return self.open_trade(1)
+
+    def put_in_trade(self, object_id, count):
+        item = next(i for i in self.s.char.items if i["object_id"] == object_id)
+        self.s.trade.own.append({"object_id": object_id, "item_id": item["item_id"], "count": count})
+        return True
+
+    def finish_trade(self, confirm=True, timeout=60.0):
+        self.finished.append(confirm)
+        self.s.trade, self.s.trade_result = None, (int(confirm), time.time())
+        return True
+
+
+class FakeSession:
+    """A partner who puts in what ``partner`` says and presses OK when ``partner_ok``."""
+
+    def __init__(self, partner, partner_ok=True, look_s=0.0):
+        self.char = SimpleNamespace(items=[{"object_id": 11, "item_id": 1868, "count": 20},
+                                           {"object_id": 12, "item_id": 57, "count": 50000}])
+        self.player_info = {7: {"name": "Seliora"}}
+        self.players = {7: (0.0, 0.0)}
+        self.position = (10.0, 0.0, 0.0)
+        self.trade, self.trade_result = None, None
+        self.partner, self.partner_ok, self.look_s = partner, partner_ok, look_s
+        self.sent = []
+        self.opened = None
+
+    def items_of(self, item_id):
+        return [i for i in self.char.items if i["item_id"] == item_id]
+
+    def pump(self, timeout=0.05):
+        t = self.trade
+        if t is None:
+            return
+        if self.opened is None:
+            self.opened = time.time()
+            t.other.extend(self.partner)
+        own = window(t.own)
+        # the partner looks at its window after look_s: a short one it does not OK
+        if self.partner_ok and time.time() - self.opened >= self.look_s:
+            if self.look_s == 0.0 or own.get(1868, 0) >= 20 or own.get(57, 0) >= 2000:
+                t.other_ok = True
+        if t.own_ok and t.other_ok:
+            self.trade, self.trade_result = None, (1, time.time())
+
+    def wait_until(self, predicate, timeout, step=0.1):
+        end = time.time() + timeout
+        while not predicate() and time.time() < end:
+            self.pump()
+            time.sleep(0.01)
+        return predicate()
+
+    def transact(self, packet):
+        self.sent.append(packet)
+        if self.trade is not None:
+            self.trade.own_ok = True
+            self.pump()
+
+
+class DealTest(unittest.TestCase):
+    """Window to window: looked into before OK."""
+
+    def deal(self, session, honesty=0.8, seed=1):
+        said = []
+        dd = DirectDeal(session, FakeSocial(session), honesty, random.Random(seed), lambda to, t: said.append(t))
+        return dd, said
+
+    def test_window_helpers(self):
+        self.assertEqual(window([{"item_id": 57, "count": 5}, {"item_id": 57, "count": 7}]), {57: 12})
+        self.assertEqual(missing({57: 10}, {57: 12, 1868: 1}), {57: 2, 1868: 1})
+
+    def test_honest_deal(self):
+        s = FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}])
+        dd, _ = self.deal(s)
+        result = dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=5)
+        self.assertEqual(result.status, "done")
+        self.assertFalse(result.trick)
+
+    def test_partner_short_is_not_ok(self):
+        s = FakeSession([{"object_id": 99, "item_id": 57, "count": 1500}])
+        dd, said = self.deal(s)
+        import l2_agent.market.deal as deal_module
+        old, deal_module.FIX_S = deal_module.FIX_S, 0.3
+        try:
+            result = dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=5)
+        finally:
+            deal_module.FIX_S = old
+        self.assertEqual(result.status, "cheated")
+        self.assertTrue(any("не вистачає" in t for t in said))
+        self.assertFalse(s.trade is not None and s.trade.own_ok)
+
+    def test_sly_trick_caught_then_honest(self):
+        s = FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}], look_s=0.2)
+        dd, said = self.deal(s, honesty=0.0, seed=4)
+        dd.trick_chance  # noqa: B018 - 0.5 at honesty 0
+        import l2_agent.market.deal as deal_module
+        old, deal_module.TRICK_PATIENCE_S = deal_module.TRICK_PATIENCE_S, (0.3, 0.4)
+        try:
+            results = [DirectDeal(FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}], look_s=0.2),
+                                  None, 0.0, random.Random(seed), lambda to, t: said.append(t)) for seed in range(8)]
+            for d in results:
+                d.social = FakeSocial(d.session)
+            outcomes = [d.run("Seliora", {1868: 20}, {57: 2000}, wait_s=5) for d in results]
+        finally:
+            deal_module.TRICK_PATIENCE_S = old
+        tricked = [r for r in outcomes if r.trick]
+        self.assertTrue(tricked)
+        for r in tricked:  # the partner looked: caught, then done honestly
+            self.assertEqual((r.status, r.caught), ("done", True))
+        self.assertTrue(any("сорі" in t or "перекину" in t for t in said))
+
+
+class SocietyTradeTest(unittest.TestCase):
+    """A player's WTB, the haggling in whispers, the deal command, the attitude after."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        root = Path(self.dir.name)
+        self.mind = root / "mind"
+        folder = self.mind / "sp"
+        folder.mkdir(parents=True)
+        goods = [{"item_id": 1868, "name": "Thread", "count": 20, "ask": 130, "least": 95, "value": 100}]
+        (folder / "status.json").write_text(json.dumps(
+            {"name": "Borvik", "class_id": 54, "level": 30, "area": "Gludin", "step": ["mind", "hold"], "party": [],
+             "players": [{"name": "Seliora"}], "market": {"goods": goods, "wants": []}, "time": time.time()}))
+        (folder / "events.jsonl").write_text("")
+        self.society = Society(["sp"], rng=random.Random(2), root=self.mind, social_dir=root / "social",
+                               persona_dir=root / "persona")
+        self.now = time.time()
+        self.society.step(self.now)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def event(self, **e):
+        append_line(self.mind / "sp" / "events.jsonl", {"id": 1, "time": self.now, **e})
+
+    def commands(self):
+        path = self.mind / "sp" / "commands.jsonl"
+        return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+
+    def step(self, dt):
+        self.now += dt
+        self.society.step(self.now)
+
+    def test_wtb_haggle_deal(self):
+        self.event(kind="chat", channel="trade", name="Seliora", text="WTB нитки", own=False)
+        self.step(0.1)
+        self.step(10)
+        says = [c for c in self.commands() if c["kind"] == "say"]
+        self.assertEqual(says[-1]["args"]["channel"], "whisper")
+        self.assertEqual(says[-1]["args"]["to"], "Seliora")
+        for text in ("дорого", "100?", "ок"):
+            self.event(kind="chat", channel="whisper", name="Seliora", text=text, own=False)
+            self.step(0.1)
+            self.step(10)
+            if any(c["kind"] == "deal" for c in self.commands()):
+                break
+        deal = next(c for c in self.commands() if c["kind"] == "deal")
+        self.assertEqual(deal["args"]["player"], "Seliora")
+        self.assertEqual(deal["args"]["give"][0]["item_id"], 1868)
+        price = deal["args"]["take"][0]["count"] / deal["args"]["give"][0]["count"]
+        self.assertGreaterEqual(price, 95)
+        self.event(kind="deal_done", player="Seliora", status="done")
+        self.step(0.1)
+        link = self.society.links[0]
+        self.assertGreater(link.state.relations.attitude("Seliora"), 0)
+
+    def test_a_cheat_spoils_the_attitude(self):
+        self.event(kind="deal_done", player="Shady", status="cheated")
+        self.step(0.1)
+        link = self.society.links[0]
+        self.assertLess(link.state.relations.attitude("Shady"), -0.3)
+        self.assertTrue(any(c["kind"] == "say" and "кидала" in c["args"]["text"] for c in self.commands()))
+
+
+if __name__ == "__main__":
+    unittest.main()

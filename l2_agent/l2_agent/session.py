@@ -21,7 +21,7 @@ from l2_actor.actor import BASE_MYSTIC_EXCLUDED_SKILLS, BASE_MYSTICS
 from l2_actor.executor import ActionExecutor, ExecutorConfig
 from l2_actor.world import WorldState
 from l2_client import packets
-from l2_client.connection import GameConnection, login
+from l2_client.connection import ConnectionFailed, GameConnection, login
 from l2_client.packets import GameServerPacket as G
 from l2_client.policy import CombatPolicy
 from l2_client.tools.data import item_data, npc_data, skill_data
@@ -30,6 +30,11 @@ from .journal import Journal
 from .knowledge import Knowledge, Point
 
 log = logging.getLogger(__name__)
+
+#: logins into an account still in the game (an offline store the login kicks), and the wait between them
+LOGIN_TRIES, LOGIN_AGAIN_S = 4, 5.0
+#: after LeaveWorld the server closes the connection itself (in a second): wait for it at most this long
+LEAVE_WAIT_S = 4.0
 
 #: The combat model's encoder still reads its features from the datapack XML (the same code as in training);
 #: the agent's own knowledge comes from Parquet.
@@ -245,9 +250,19 @@ class Session:
         # The same rules for base mystics as in the RL fleet: nukes, no support spells, no staff melee.
         self.encoder = CombatPolicy(cfg.model, server_speed=cfg.server_speed, device=cfg.device, threads=cfg.threads,
                                     class_excluded_skills=BASE_MYSTIC_EXCLUDED_SKILLS, caster_classes=BASE_MYSTICS)
-        ticket = login(cfg.server_ip, cfg.account, cfg.password, port=cfg.login_port)
-        self.conn = GameConnection(ticket, char_slot=cfg.char_slot, create=cfg.create)
-        self.conn.enter_world()
+        for attempt in range(LOGIN_TRIES):
+            try:
+                ticket = login(cfg.server_ip, cfg.account, cfg.password, port=cfg.login_port)
+                self.conn = GameConnection(ticket, char_slot=cfg.char_slot, create=cfg.create)
+                self.conn.enter_world()
+                break
+            except ConnectionFailed as e:
+                # the account is still in the game (an offline store): the login server has the game server kick
+                # it and refuses this time; the next try gets in
+                if attempt + 1 == LOGIN_TRIES or not ("reason 7" in str(e) or "still logged in" in str(e)):
+                    raise
+                log.info("The account is still in the game (%s): again in %.0f s", e, LOGIN_AGAIN_S)
+                time.sleep(LOGIN_AGAIN_S)
         self.world = WorldState(self.encoder, self.send, cfg.server_speed)
         self.journal.context = self._journal_context
         # No .heal: the agent plays by the rules and regenerates sitting.
@@ -281,6 +296,28 @@ class Session:
     def close(self) -> None:
         if self.conn is not None:
             self.conn.close()
+
+    def leave(self, timeout: float = 5.0) -> bool:
+        """
+        Leave the game as the Logout button does: the server closes the connection; a character sitting in a store
+        stays in the world as an offline store. ``False`` when the server would not let it go (in a fight).
+        """
+        self.send(packets.build_logout())
+        deadline, refused, left = time.time() + timeout, False, False
+        try:
+            while time.time() < deadline:
+                for body in self.conn.poll(0.2):
+                    if body[0] == G.LEAVE_WORLD and not left:
+                        # the server closes the connection itself a second later: closing it first races with its
+                        # switch to the offline store (the disconnect then deletes the character from the world)
+                        left, deadline = True, time.time() + LEAVE_WAIT_S
+                    refused |= body[0] == G.ACTION_FAILED
+        except (ConnectionError, OSError, ValueError):
+            left = True  # closed by the server: left
+        if refused and not left:
+            return False
+        self.close()
+        return True
 
     # ------------------------------------------------------------------
     # Packets

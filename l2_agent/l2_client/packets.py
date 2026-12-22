@@ -92,6 +92,8 @@ class GameServerPacket(IntEnum):
     CHAR_TEMPLATES = 0x17
     CHAR_CREATE_OK = 0x19
     CHAR_CREATE_FAIL = 0x1A
+    ACTION_FAILED = 0x25
+    LEAVE_WORLD = 0x7E
     ITEM_LIST = 0x1B
     SUNRISE = 0x1C
     SUNSET = 0x1D
@@ -154,6 +156,7 @@ class GameClientPacket(IntEnum):
     ENTER_WORLD = 0x03
     ACTION = 0x04
     AUTH_LOGIN = 0x08
+    LOGOUT = 0x09
     ATTACK_REQUEST = 0x0A
     CHARACTER_CREATE = 0x0B
     CHARACTER_SELECT = 0x0D
@@ -665,6 +668,11 @@ def build_private_store_manage(sell: bool) -> bytes:
     """RequestPrivateStoreManageSell (0x73) / ...Buy (0x90): the store window; the server answers PrivateStoreManageList."""
     op = GameClientPacket.REQUEST_PRIVATE_STORE_MANAGE_SELL if sell else GameClientPacket.REQUEST_PRIVATE_STORE_MANAGE_BUY
     return pack(bytearray([op]))
+
+
+def build_logout() -> bytes:
+    """Logout (0x09): leave the game; a character sitting in a store stays as an offline store (OfflineTradeEnable)."""
+    return pack(bytearray([GameClientPacket.LOGOUT]))
 
 
 def build_private_store_quit(sell: bool) -> bytes:
