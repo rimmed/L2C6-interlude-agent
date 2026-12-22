@@ -120,6 +120,8 @@ class Pilot:
         #: each buffer finished last (window account -> id)
         self.request: dict | None = None
         self.done: dict[str, int] = {}
+        #: skills a buffer sent that never started (no weapon for it, not learned...): skill id -> when
+        self.failed: dict[int, float] = {}
         self._requests = 0
         if role is not None:
             for w in windows:

@@ -276,6 +276,7 @@ class BufferPlay:
                     self.casts += 1
                 else:
                     self.failed_casts += 1
+                    self.pilot.failed[b.skill_id] = now
                     self._targeted = False  # the target may have been lost: choose it again
             return
         s.send(packets.build_use_skill(b.skill_id))

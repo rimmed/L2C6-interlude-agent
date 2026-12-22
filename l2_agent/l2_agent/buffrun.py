@@ -137,10 +137,7 @@ class BuffRun:
                     s.idle(self.rng.uniform(0.4, 1.2))
             s.wait_until(lambda: all(self._in_party(n) for n in names) or bool(c.fighter.attackers()), INVITE_S)
         self.pilot.request_buffs(s.char.object_id, wanted)
-        request_id = self.pilot.request["id"]
         s.wait_until(lambda: self.pilot.request_done() or bool(c.fighter.attackers()), CAST_S)
-        # what the buffers that saw the request through offer (one taken off by an attack missed nothing)
-        served = {b.skill_id for w in ready if self.pilot.done.get(w.account) == request_id for b in w.role.offer}
         self.pilot.end_request()
         if s.party is not None and self._own_party():
             s.wait_until(lambda: s.party is None, LEAVE_S)
@@ -151,8 +148,9 @@ class BuffRun:
         got = set(after) - set(before)
         renewed = {b.skill_id for b in wanted if b.skill_id in before and after.get(b.skill_id, 0.0)
                    > before[b.skill_id] - (end - now) + 5.0}
-        missed = {b.skill_id for b in wanted if b.skill_id in served and b.skill_id not in got and b.skill_id not in renewed
-                  and after.get(b.skill_id, 0.0) < (self._due_s if b.party else DUE_TARGET_S)}
+        # only what a buffer could not cast: an effect cast but not on the main character is no reason to stop asking
+        missed = {b.skill_id for b in wanted if b.skill_id not in got and b.skill_id not in renewed
+                  and self.pilot.failed.get(b.skill_id, 0.0) >= now}
         if not c.fighter.attackers():  # an attack cut it short: not the buffers' fault
             for sid in missed:
                 self._missed[sid] = end + MISSED_S
