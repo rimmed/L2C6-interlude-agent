@@ -269,7 +269,9 @@ class Radar:
         if title:
             clean = re.sub(r'^Lv\s+\d+\s*', '', title)
             clean = clean.replace('[A]', '').replace('[G]', '').strip()
-            return clean if clean else title
+            if clean:
+                return clean
+            # a title of the markers alone (ShowNpcLevel / ShowNpcAggression): the name is the datapack's
 
         did = npc.get("display_id", 0)
         real_id = did - 1000000 if did > 1000000 else did

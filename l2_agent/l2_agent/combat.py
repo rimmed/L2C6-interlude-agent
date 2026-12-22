@@ -37,6 +37,8 @@ class CombatConfig:
     greedy: bool = True
     #: seconds dead before the agent asks for the town respawn
     respawn_after: float = 3.0
+    #: ... or this long when a living party member can raise (a cleric of the party comes to resurrect)
+    wait_for_raise: float = 150.0
     buff_potions: bool = True
     #: items on the ground within this distance are picked up between fights (the model loots only now and then)
     pickup_range: float = 900.0
@@ -44,6 +46,9 @@ class CombatConfig:
     #: it): with many agents in a hunting ground 4-8 of them went for the same monster
     others_mob_s: float = 15.0
 
+
+#: classes that know Resurrection: Cleric, Bishop, Elven Oracle / Elder, Shillien Oracle / Elder and their 3rd classes
+RAISERS = {15, 16, 29, 30, 42, 43, 97, 105, 112}
 
 #: a target farther than this must have a clear straight way to it, else the agent walks around first ...
 CLOSE = 120.0
@@ -515,6 +520,17 @@ class Fighter:
                 s.pump(0.1)
                 s.executor.rest(time.time())
 
+    def _raiser_near(self) -> bool:
+        """A living party member of a class that raises the dead (Cleric, Oracle lines) within 3000."""
+        s = self.session
+        party = getattr(s, "party", None)
+        for m in (party.members.values() if party is not None else ()):
+            if m.get("class_id") in RAISERS and m.get("cur_hp", 1) > 0:
+                pos = m.get("pos")
+                if pos is None or s.distance(pos[0], pos[1]) <= 3000:
+                    return True
+        return False
+
     def _on_dead(self, now: float) -> None:
         world = self.session.world
         if world.dead_since != self._death_at:
@@ -523,6 +539,7 @@ class Fighter:
             log.warning("Died at %s", world.pos)
             self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did),
                                         "attackers": [m.get("name") for m in self.attackers(now)]})
-        if now - world.dead_since >= self.cfg.respawn_after and now - self._restart_sent > 10.0:
+        wait = self.cfg.wait_for_raise if self._raiser_near() else self.cfg.respawn_after
+        if now - world.dead_since >= wait and now - self._restart_sent > 10.0:
             self.session.send(packets.build_request_restart_point(0))  # to the nearest town
             self._restart_sent = now

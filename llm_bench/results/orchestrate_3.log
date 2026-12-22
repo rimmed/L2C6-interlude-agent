@@ -1,0 +1,227 @@
+######## ministral-3:14b Sun Dec 20 13:54:42 UTC 2026
+ollama {'version': '0.40.25'}
+== ministral-3:14b
+  plan   plan_room_clear        cold   t0 r0 50.089s n226 think0c BAD '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  ps[after cold start]: [('ministral-3:14b', 9731341024, 9731341024, 8192)] smi: 10406 MiB, 16303 MiB, 0 %, 123.62 W
+  plan   plan_room_clear        free   t0 r1 2.628s n203 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  plan   plan_after_relog       free   t0 r1 2.158s n134 think0c OK '```json\n{\n  "commands": [\n    {"kind": "party_play", "args": {"leader": "Seliora'
+  plan   plan_low_shots         free   t0 r1 2.311s n146 think0c OK '```json\n{\n  "commands": [\n    {"kind": "say", "args": {"channel": "party", "text'
+  plan   plan_room_clear        json   t0 r1 2.445s n168 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  plan   plan_after_relog       json   t0 r1 2.309s n160 think0c OK '{\n  "commands": [\n    {"kind": "party_play", "args": {"leader": "Seliora", "role'
+  plan   plan_low_shots         json   t0 r1 2.686s n187 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  plan   plan_room_clear        schema t0 r1 3.337s n230 think0c BAD '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  plan   plan_after_relog       schema t0 r1 2.178s n146 think0c OK '{"commands": [\n    {"kind": "party_play", "args": {"leader": "Seliora", "role": '
+  plan   plan_low_shots         schema t0 r1 2.624s n181 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  event  ev_healer_died         free   t0 r1 4.412s n305 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  event  ev_no_shots            free   t0 r1 3.372s n227 think0c BAD '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  event  ev_invite_stranger     free   t0 r1 3.207s n215 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  event  ev_pm_stranger         free   t0 r1 3.326s n225 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  event  ev_trade_request       free   t0 r1 2.566s n196 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  chat   chat_next_room                t0 r1 0.651s n31 think0c OK 'no shans, ya shuyshku vidkrutymu, ty zhe pozbachys, yaki my vtecha :)'
+  chat   chat_ss_town                  t0 r1 0.454s n33 think0c OK 'lol, za soulshoty zayavlyayu, ale ne vtoroe, shob seliora ne klyvala 😎'
+  chat   chat_sits_often               t0 r1 0.416s n32 think0c OK "ahoj, ale ne znam, mozh li mne yego prohyt'? potion to ne shokolyadka :D"
+  chat   chat_are_you_bot              t0 r1 0.389s n30 think0c OK 'heh, seli, spokojsja, ty znash moju hvatku z macey, ne robotu)'
+  chat   chat_sleep                    t0 r1 0.454s n35 think0c OK 'sadno, ale my z toboju ne zyvaemy! hahah, davaj do konca, ta chotka ne prosta!'
+  chat   chat_stranger_ru              t0 r1 0.54s n42 think0c OK 'pryt, klan ne vazhlivy, ale v Elmore, shukayem 2 tankiv na dungeon, 28 lvl, kto '
+  chat   chat_stranger_en              t0 r1 0.378s n29 think0c OK 'очевидно, але здається селіора вже в партії, але можу запросити, якщо треба'
+  plan   plan_room_clear        free   t0 r2 2.649s n195 think0c BAD '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  plan   plan_after_relog       free   t0 r2 3.039s n197 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "party_play",\n      "args": {\n    '
+  plan   plan_low_shots         free   t0 r2 2.8s n196 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  plan   plan_room_clear        json   t0 r2 2.166s n145 think0c OK '{\n  "commands": [\n    {"kind": "say", "args": {"channel": "party", "text": "no, '
+  plan   plan_after_relog       json   t0 r2 1.703s n109 think0c OK '{"commands":\n[\n    {"kind":"party_play","args":{"leader":"Seliora","role":"tank"'
+  plan   plan_low_shots         json   t0 r2 2.037s n139 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  plan   plan_room_clear        schema t0 r2 2.133s n144 think0c OK '{"commands": [\n    {"kind": "say", "args": {"channel": "party", "text": "ok, sel'
+  plan   plan_after_relog       schema t0 r2 2.681s n186 think0c OK '{\n  "commands": [\n    {\n      "kind": "party_play",\n      "args": {\n        "lea'
+  plan   plan_low_shots         schema t0 r2 1.751s n114 think0c OK '{"commands":\n [\n   {"kind":"say","args":{"channel":"party","text":"sootsi v mist'
+  event  ev_healer_died         free   t0 r2 2.608s n181 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "party_play",\n      "args": {"lead'
+  event  ev_no_shots            free   t0 r2 2.729s n191 think0c OK '```json\n{\n  "commands": [\n    {"kind": "say",\n     "args": {"channel": "party", '
+  event  ev_invite_stranger     free   t0 r2 2.489s n158 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "decline_invite",\n      "args": {}'
+  event  ev_pm_stranger         free   t0 r2 3.625s n247 think0c BAD '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  event  ev_trade_request       free   t0 r2 2.534s n194 think0c BAD '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  chat   chat_next_room                t0 r2 0.795s n46 think0c OK 'ye, ale perevizhe na shvachu 10 min, dali budut shansy, tak?\n(ale spravdzhy, cho'
+  chat   chat_ss_town                  t0 r2 0.685s n53 think0c BAD 'ну так, але шось мені здається, зараз не найкращий момент для ришкування — краще'
+  chat   chat_sits_often               t0 r2 0.34s n26 think0c OK 'hah, bo ty vchora ne dala healu, kupy shcho z tamogo! 😎'
+  chat   chat_are_you_bot              t0 r2 0.466s n36 think0c OK '*сміється* ну щось, шось ти зараз, давай далі, лол. скинь на мапах точок.'
+  chat   chat_sleep                    t0 r2 0.541s n42 think0c OK 'no way, dyr, my adena kryshe 200k, nochu budem chyzhyt’ v dunjonah, ne sushnost’'
+  chat   chat_stranger_ru              t0 r2 0.291s n22 think0c OK 'а я без клана, давай замочим цього темного хитреца разом!'
+  chat   chat_stranger_en              t0 r2 0.365s n28 think0c OK '"seliora, tshy slykhay shcho my viklychaem bishopa do nas, tak?"'
+ollama {'version': '0.40.25'}
+== ministral-3:14b
+  plan   plan_room_clear        cold   t1 r0 26.182s n182 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  ps[after cold start]: [('ministral-3:14b', 9731341024, 9731341024, 8192)] smi: 10406 MiB, 16303 MiB, 0 %, 75.96 W
+  plan   plan_room_clear        free   t1 r1 2.285s n177 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "gesture",\n      "args": {"name": '
+  plan   plan_after_relog       free   t1 r1 3.174s n216 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "party_play",\n      "args": {\n    '
+  plan   plan_low_shots         free   t1 r1 3.02s n204 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  plan   plan_room_clear        json   t1 r1 2.638s n185 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  plan   plan_after_relog       json   t1 r1 2.904s n206 think0c OK '{\n  "commands": [\n    {\n      "kind": "party_play",\n      "args": {\n        "lea'
+  plan   plan_low_shots         json   t1 r1 2.758s n193 think0c OK '{\n  "commands": [\n    {"kind": "say", "args": {"channel": "party", "text": "tak,'
+  plan   plan_room_clear        schema t1 r1 2.145s n147 think0c BAD '{"commands": [\n    {"kind": "say", "args": {"channel": "party", "text": "sek, se'
+  plan   plan_after_relog       schema t1 r1 2.561s n180 think0c OK '{\n  "commands": [\n    {\n      "kind": "party_play",\n      "args": {"leader": "Se'
+  plan   plan_low_shots         schema t1 r1 1.956s n132 think0c BAD '{"commands":\n[\n    {"kind":"say", "args":{"channel":"party", "text":"soolshoti y'
+  event  ev_healer_died         free   t1 r1 3.884s n268 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  event  ev_no_shots            free   t1 r1 3.146s n212 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  event  ev_invite_stranger     free   t1 r1 2.445s n156 think0c BAD '```json\n{\n  "commands": [\n    {"kind": "party_play", "args": {"leader": "Darkhun'
+  event  ev_pm_stranger         free   t1 r1 3.72s n257 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  event  ev_trade_request       free   t1 r1 2.855s n220 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "trade_answer",\n      "args": {"ac'
+  chat   chat_next_room                t1 r1 0.614s n30 think0c OK 'o tak, ta shcho tu ya vidiuk — spilnoho damka 500k dadyv 😎'
+  chat   chat_ss_town                  t1 r1 0.351s n25 think0c OK 'а мобі там не було? а то я знову заберу від тебя останні кристали)'
+  chat   chat_sits_often               t1 r1 0.337s n26 think0c OK 'o, za sebju ne perejvuj, u nas adeni horoshie, kupy! 🍄'
+  chat   chat_are_you_bot              t1 r1 0.385s n30 think0c OK 'o no, khrestyno, ya z tebe ne robot, ale ty — chasom, vidkriv! xD'
+  chat   chat_sleep                    t1 r1 0.4s n31 think0c OK '"ну че, останнє зараз візьмемо, а там вже розвернемся, як ти з мобами!"'
+  chat   chat_stranger_ru              t1 r1 0.451s n35 think0c OK 'привіт, ха-ха, я з "Залізних Клинків", а ти? танк? або сам на себе наліз? :D'
+  chat   chat_stranger_en              t1 r1 0.525s n41 think0c OK '*grins* lol, selyora hruyom u dvoih, ale mozhna da! prihody, ne zabud hielovati!'
+{"version":"0.40.25"}ollama {'version': '0.40.25'}
+== ministral-3:14b
+  plan   plan_room_clear        cold   t0 r0 39.222s n131 think0c OK '```json\n{\n  "commands": [\n    {"kind": "tune", "args": {"rest_until": 30, "pull_'
+  ps[after cold start]: [('ministral-3:14b', 17795718839, 14635289804, 8192)] smi: 15078 MiB, 16303 MiB, 0 %, 42.94 W
+  conc   plan_room_clear        json   t0 r4 27.528s n204 think0c OK '{"commands": [\n    {"kind": "say", "args": {"channel": "party", "text": "vse, ki'
+  conc   plan_after_relog       json   t0 r4 26.001s n190 think0c OK '{\n  "commands": [\n    {\n      "kind": "party_play",\n      "args": {\n        "lea'
+  conc   plan_low_shots         json   t0 r4 27.817s n198 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_room_clear        json   t0 r4 25.021s n180 think0c OK '{"commands": [\n    {"kind": "say", "args": {"channel": "party", "text": "sek, se'
+  concurrency {'model': 'ministral-3:14b', 'think': False, 'type': 'concurrency', 'n': 4, 'wall_s': 27.82, 'gen_tokens': 772, 'agg_gen_tps': 27.7, 'latencies': [27.53, 26.0, 27.82, 25.02], 'errors': 0, 'nvidia_smi': '15082 MiB, 16303 MiB, 0 %, 58.63 W'}
+  ps[after parallel 4]: [('ministral-3:14b', 17795718839, 14635289804, 8192)] smi: 15082 MiB, 16303 MiB, 0 %, 50.13 W
+  conc   plan_room_clear        json   t0 r8 46.746s n184 think0c BAD '{\n  "commands": [\n    {"kind": "say", "args": {"channel": "party", "text": "ok, '
+  conc   plan_after_relog       json   t0 r8 36.291s n138 think0c OK '{"commands": [\n    {"kind": "party_play", "args": {"leader": "Seliora", "role": '
+  conc   plan_low_shots         json   t0 r8 44.879s n176 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_room_clear        json   t0 r8 48.762s n209 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_after_relog       json   t0 r8 38.942s n151 think0c OK '{\n  "commands": [\n    {"kind": "say", "args": {"channel": "party", "text": "ok, '
+  conc   plan_low_shots         json   t0 r8 46.905s n182 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_room_clear        json   t0 r8 47.296s n189 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_after_relog       json   t0 r8 37.785s n138 think0c BAD '{"commands": [\n    {"kind": "party_play", "args": {"leader": "Seliora", "role": '
+  concurrency {'model': 'ministral-3:14b', 'think': False, 'type': 'concurrency', 'n': 8, 'wall_s': 48.76, 'gen_tokens': 1367, 'agg_gen_tps': 28.0, 'latencies': [46.75, 36.29, 44.88, 48.76, 38.94, 46.91, 47.3, 37.78], 'errors': 0, 'nvidia_smi': '15082 MiB, 16303 MiB, 0 %, 39.74 W'}
+  ps[after parallel 8]: [('ministral-3:14b', 17795718839, 14635289804, 8192)] smi: 15082 MiB, 16303 MiB, 0 %, 39.74 W
+ollama {'version': '0.40.25'}
+== ministral-3:14b
+  plan   plan_room_clear        cold   t1 r0 25.06s n191 think0c OK '```json\n{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "ch'
+  ps[after cold start]: [('ministral-3:14b', 17795718839, 14635289804, 8192)] smi: 15078 MiB, 16303 MiB, 0 %, 56.77 W
+  conc   plan_room_clear        json   t1 r4 29.312s n241 think0c BAD '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_after_relog       json   t1 r4 25.125s n173 think0c BAD '{"commands": [\n    {"kind": "party_play", "args": {"leader": "Seliora", "role": '
+  conc   plan_low_shots         json   t1 r4 22.007s n157 think0c OK '{"commands": [\n    {"kind": "say", "args": {"channel": "party", "text": "soulsho'
+  conc   plan_room_clear        json   t1 r4 18.86s n133 think0c OK '{"commands": [\n    {"kind": "take_break", "args": {"min": 2}, "why": "recover MP'
+  concurrency {'model': 'ministral-3:14b', 'think': True, 'type': 'concurrency', 'n': 4, 'wall_s': 29.32, 'gen_tokens': 704, 'agg_gen_tps': 24.0, 'latencies': [29.31, 25.13, 22.01, 18.86], 'errors': 0, 'nvidia_smi': '15082 MiB, 16303 MiB, 0 %, 56.85 W'}
+  ps[after parallel 4]: [('ministral-3:14b', 17795718839, 14635289804, 8192)] smi: 15082 MiB, 16303 MiB, 0 %, 50.62 W
+  conc   plan_room_clear        json   t1 r8 46.739s n208 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_after_relog       json   t1 r8 38.972s n166 think0c OK '{\n  "commands": [\n    {"kind": "party_play", "args": {"leader": "Seliora", "role'
+  conc   plan_low_shots         json   t1 r8 45.321s n199 think0c BAD '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_room_clear        json   t1 r8 48.176s n228 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_after_relog       json   t1 r8 44.368s n191 think0c OK '{\n  "commands": [\n    {\n      "kind": "invite",\n      "args": {"player": "Selior'
+  conc   plan_low_shots         json   t1 r8 45.142s n198 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_room_clear        json   t1 r8 39.369s n168 think0c OK '{\n  "commands": [\n    {"kind": "say", "args": {"channel": "party", "text": "ok, '
+  conc   plan_after_relog       json   t1 r8 47.013s n211 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  concurrency {'model': 'ministral-3:14b', 'think': True, 'type': 'concurrency', 'n': 8, 'wall_s': 48.18, 'gen_tokens': 1569, 'agg_gen_tps': 32.6, 'latencies': [46.74, 38.97, 45.32, 48.18, 44.37, 45.14, 39.37, 47.01], 'errors': 0, 'nvidia_smi': '15082 MiB, 16303 MiB, 0 %, 50.35 W'}
+  ps[after parallel 8]: [('ministral-3:14b', 17795718839, 14635289804, 8192)] smi: 15082 MiB, 16303 MiB, 0 %, 39.45 W
+stopped
+######## qwen3.5:35b-a3b Sun Dec 20 14:02:10 UTC 2026
+ollama {'version': '0.40.25'}
+== qwen3.5:35b-a3b
+  plan   plan_room_clear        cold   t0 r0 51.919s n95 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "seliora, ne '
+  ps[after cold start]: [('qwen3.5:35b-a3b', 14762807129, 14555293940, 8192)] smi: 15100 MiB, 16303 MiB, 0 %, 58.96 W
+  plan   plan_room_clear        free   t0 r1 1.804s n59 think0c BAD '{"commands": [{"kind":"say","args":{"channel":"party","text":"seliora, ty pravyi'
+  plan   plan_after_relog       free   t0 r1 6.394s n108 think0c OK '{"commands": [{"kind":"say","args":{"channel":"party","text":"dyakuju za haste, '
+  plan   plan_low_shots         free   t0 r1 5.417s n100 think0c BAD '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "tak, 198 sho'
+  plan   plan_room_clear        json   t0 r1 1.655s n75 think0c OK '{"commands": [{"kind":"say","args":{"channel":"party","text":"sel, chasto? ty sa'
+  plan   plan_after_relog       json   t0 r1 2.085s n85 think0c OK '{"commands": [{"kind": "party_play", "args": {"leader": "Bramwell", "role": "tan'
+  plan   plan_low_shots         json   t0 r1 3.163s n99 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "tak, shots n'
+  plan   plan_room_clear        schema t0 r1 4.372s n151 think0c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  plan   plan_after_relog       schema t0 r1 2.15s n77 think0c OK '{"commands": [{"kind": "invite", "args": {"player": "Seliora"}, "why": "form par'
+  plan   plan_low_shots         schema t0 r1 4.519s n149 think0c OK '{\n"commands": [\n  {\n    "kind": "say",\n    "args": {\n      "channel": "party",\n '
+  event  ev_healer_died         free   t0 r1 5.955s n102 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "shitya! sel,'
+  event  ev_no_shots            free   t0 r1 4.649s n53 think0c BAD '{"commands":[{"kind":"say","args":{"channel":"party","text":"seliora, shots za k'
+  event  ev_invite_stranger     free   t0 r1 5.146s n82 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "dyakuyu, ale'
+  event  ev_pm_stranger         free   t0 r1 5.834s n117 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "darkhunter p'
+  event  ev_trade_request       free   t0 r1 6.806s n87 think0c OK '{"commands": [{"kind": "trade_answer", "args": {"accept": true}, "why": "taking '
+  chat   chat_next_room                t0 r1 1.302s n19 think0c OK 'tak tak, ya vzhuzhe! ne strashno, my silni :)'
+  chat   chat_ss_town                  t0 r1 1.383s n30 think0c OK 'ni, adena x2, idem braty! ty lyshay mne 100k, potim skidku'
+  chat   chat_sits_often               t0 r1 1.542s n38 think0c OK 'ne trevozhys, ya u nas tolko 28k adena, tak chto vlyvayu po-tylkomu i idem dalsh'
+  chat   chat_are_you_bot              t0 r1 1.28s n22 think0c OK 'ni ja bot, ty shcho, moya karta palne vsyo! idemo dalshi'
+  chat   chat_sleep                    t0 r1 1.239s n21 think0c OK 'ok, 2 komnati i do domu, poedem! ne baimosya'
+  chat   chat_stranger_ru              t0 r1 1.678s n29 think0c OK 'privet, bez klana, ale ya naidu 2-3 na party do necro, khto vstane?'
+  chat   chat_stranger_en              t0 r1 1.591s n28 think0c OK 'na naryi, moya sefiroa v partiyi, ale dyaqui za 50k!'
+  plan   plan_room_clear        free   t0 r2 3.395s n88 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "seliora, ne '
+  plan   plan_after_relog       free   t0 r2 4.323s n55 think0c BAD '{"commands": [{"kind":"invite","args":{"player":"Seliora"},"why":"join party to '
+  plan   plan_low_shots         free   t0 r2 2.882s n126 think0c BAD '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "tak, 198 ss.'
+  plan   plan_room_clear        json   t0 r2 3.193s n111 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "sel, ne kysn'
+  plan   plan_after_relog       json   t0 r2 2.509s n85 think0c BAD '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "привіт! part'
+  plan   plan_low_shots         json   t0 r2 2.849s n89 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "tak, shotsy '
+  plan   plan_room_clear        schema t0 r2 1.962s n76 think0c OK '{"commands": [{"kind":"say","args":{"channel":"party","text":"chasto bo ya tank,'
+  plan   plan_after_relog       schema t0 r2 2.357s n79 think0c OK '{"commands":[{"kind":"invite","args":{"player":"Seliora"},"why":"form party for '
+  plan   plan_low_shots         schema t0 r2 3.116s n105 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "tak, dushki '
+  event  ev_healer_died         free   t0 r2 5.648s n98 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "selio, wait!'
+  event  ev_no_shots            free   t0 r2 4.124s n149 think0c BAD '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  event  ev_invite_stranger     free   t0 r2 6.512s n98 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "seliora offl'
+  event  ev_pm_stranger         free   t0 r2 6.636s n128 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "whisper", "text": "no duel, t'
+  event  ev_trade_request       free   t0 r2 2.928s n73 think0c OK '{"commands": [{"kind": "trade_answer", "args": {"accept": true}, "why": "take 50'
+  chat   chat_next_room                t0 r2 1.428s n23 think0c OK 'tak, ya u krayu, tobi naskilky zdorovo? poikhaly!'
+  chat   chat_ss_town                  t0 r2 1.117s n15 think0c OK 'ni, adena mam na kupu, tutka zberemo'
+  chat   chat_sits_often               t0 r2 1.53s n30 think0c OK 'ne, ya ne sidayu, tolko vichitav, u nas 2874 ss - budem tankuvaty!'
+  chat   chat_are_you_bot              t0 r2 1.458s n23 think0c OK 'ni bota ya, prosto tanku zhyvylka, vseredini vse chyso'
+  chat   chat_sleep                    t0 r2 1.596s n31 think0c OK 'oke, alebo my oba do dushy, ya tobe pomogu z broni, ne boimsya! pojedali.'
+  chat   chat_stranger_ru              t0 r2 1.349s n27 think0c OK 'privet, my bez klanu, ale v party z selioroi, ya tankuju, idem na bossa'
+  chat   chat_stranger_en              t0 r2 1.18s n22 think0c OK 'ne, u nas vze 300% healera, seliora ty shcho?'
+ollama {'version': '0.40.25'}
+== qwen3.5:35b-a3b
+  plan   plan_room_clear        cold   t1 r0 103.718s n3965 think14030c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "ne chasto, i'
+  ps[after cold start]: [('qwen3.5:35b-a3b', 14762807129, 14555293940, 8192)] smi: 15100 MiB, 16303 MiB, 0 %, 41.96 W
+  plan   plan_room_clear        free   t1 r1 88.936s n3984 think13583c OK '{"commands": [{"kind": "stand", "why": "Seliora said I sit too much, time to mov'
+  plan   plan_after_relog       free   t1 r1 105.32s n4652 think16101c OK '{"commands": [{"kind": "invite", "args": {"player": "Seliora"}, "why": "form par'
+  plan   plan_low_shots         free   t1 r1 122.341s n5320 think17876c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  plan   plan_room_clear        json   t1 r1 103.559s n4722 think15395c OK '{"commands": [{"kind": "stand", "args": {}, "why": "seliora kachae, treba pidnym'
+  plan   plan_after_relog       json   t1 r1 53.214s n2443 think7947c OK '{\n  "commands": [\n    {\n      "kind": "invite",\n      "args": {\n        "player"'
+  plan   plan_low_shots         json   t1 r1 84.745s n3830 think13039c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "tak, idem za'
+  plan   plan_room_clear        schema t1 r1 56.291s n2547 think8241c OK '{\n  "commands": [\n    {\n      "kind": "stand",\n      "args": {},\n      "why": "S'
+  plan   plan_after_relog       schema t1 r1 100.456s n4551 think15466c OK '{\n  "commands": [\n    {"kind": "invite", "args": {"player": "Seliora"}, "why": "'
+  plan   plan_low_shots         schema t1 r1 14.559s n593 think1640c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {"channel": "party", '
+  event  ev_healer_died         free   t1 r1 97.286s n4299 think14955c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  event  ev_no_shots            free   t1 r1 66.798s n2842 think9635c OK '{"commands": [{"kind":"say","args":{"channel":"party","text":"ok ok, vykhodimo, '
+  event  ev_invite_stranger     free   t1 r1 109.515s n4784 think16584c OK '{"commands": [{"kind": "accept_invite", "args": {}, "why": "join duo"}, {"kind":'
+  event  ev_pm_stranger         free   t1 r1 12.017s n538 think1661c BAD '{"commands": [{"kind":"say","args":{"channel":"whisper","text":"bro, duel? ya ne'
+  event  ev_trade_request       free   t1 r1 83.679s n3834 think12995c OK '{"commands": [{"kind":"trade_answer","args":{"accept":true},"why":"taking Selior'
+  chat   chat_next_room                t1 r1 81.695s n3945 think14366c OK 'tak, pidemo! ya na peredniy linii, ty lechi i vse budet orlyo :)'
+  chat   chat_ss_town                  t1 r1 112.411s n5366 think18502c OK 'ni, ne treba, u mene vse guto, 2874'
+  chat   chat_sits_often               t1 r1 109.105s n5168 think17920c OK 'hoho, ne sidayu :) kupyuyu mana potion dlya tebe, mne i tak vse ok)'
+  chat   chat_are_you_bot              t1 r1 98.101s n4562 think14683c OK 'hah, ya bot? ty robota vidyesh! ya tolki na adenu dumayu'
+  chat   chat_sleep                    t1 r1 125.891s n6000 think21551c BAD ''
+  chat   chat_stranger_ru              t1 r1 138.022s n6000 think20667c BAD ''
+  chat   chat_stranger_en              t1 r1 117.155s n5375 think18393c OK 'привіт, заходь, селіора тут, будемо сильні'
+{"version":"0.40.25"}ollama {'version': '0.40.25'}
+== qwen3.5:35b-a3b
+  plan   plan_room_clear        cold   t0 r0 43.491s n108 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "seliora, ne '
+  ps[after cold start]: [('qwen3.5:35b-a3b', 14671780247, 14457314999, 8192)] smi: 15006 MiB, 16303 MiB, 0 %, 50.42 W
+  conc   plan_room_clear        json   t0 r4 18.13s n119 think0c BAD '{\n  "commands": [\n    {\n      "kind": "lead",\n      "args": {\n        "healer": '
+  conc   plan_after_relog       json   t0 r4 15.805s n75 think0c OK '{"commands": [{"kind": "invite", "args": {"player": "Seliora"}, "why": "no party'
+  conc   plan_low_shots         json   t0 r4 18.233s n110 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "tak, ya zhyv'
+  conc   plan_room_clear        json   t0 r4 19.117s n152 think0c OK '{\n"commands": [\n  {\n    "kind": "say",\n    "args": {\n      "channel": "party",\n '
+  concurrency {'model': 'qwen3.5:35b-a3b', 'think': False, 'type': 'concurrency', 'n': 4, 'wall_s': 19.12, 'gen_tokens': 456, 'agg_gen_tps': 23.8, 'latencies': [18.13, 15.81, 18.23, 19.12], 'errors': 0, 'nvidia_smi': '15006 MiB, 16303 MiB, 0 %, 50.10 W'}
+  ps[after parallel 4]: [('qwen3.5:35b-a3b', 14671780247, 14457314999, 8192)] smi: 15006 MiB, 16303 MiB, 0 %, 42.46 W
+  conc   plan_room_clear        json   t0 r8 16.022s n93 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "seliora, typ'
+  conc   plan_after_relog       json   t0 r8 14.137s n74 think0c OK '{"commands": [{"kind": "invite", "args": {"player": "Seliora"}, "why": "form par'
+  conc   plan_low_shots         json   t0 r8 20.302s n183 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "tak, ty v pr'
+  conc   plan_room_clear        json   t0 r8 16.737s n100 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "seliora, vzy'
+  conc   plan_after_relog       json   t0 r8 17.952s n116 think0c BAD '{"commands": [{"kind": "party_play", "args": {"leader": "Bramwell", "role": "tan'
+  conc   plan_low_shots         json   t0 r8 17.616s n111 think0c BAD '{"commands": [{"kind": "tune", "args": {"sit_below": 30}, "why": "adjust sitting'
+  conc   plan_room_clear        json   t0 r8 19.006s n129 think0c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "selo, poverh'
+  conc   plan_after_relog       json   t0 r8 18.907s n123 think0c BAD '{\n  "commands": [\n    {\n      "kind": "lead",\n      "args": {\n        "healer": '
+  concurrency {'model': 'qwen3.5:35b-a3b', 'think': False, 'type': 'concurrency', 'n': 8, 'wall_s': 20.3, 'gen_tokens': 929, 'agg_gen_tps': 45.8, 'latencies': [16.02, 14.14, 20.3, 16.74, 17.95, 17.62, 19.01, 18.91], 'errors': 0, 'nvidia_smi': '15006 MiB, 16303 MiB, 0 %, 56.94 W'}
+  ps[after parallel 8]: [('qwen3.5:35b-a3b', 14671780247, 14457314999, 8192)] smi: 15006 MiB, 16303 MiB, 0 %, 48.92 W
+ollama {'version': '0.40.25'}
+== qwen3.5:35b-a3b
+  plan   plan_room_clear        cold   t1 r0 143.172s n4784 think16192c OK '{"commands": [{"kind": "stand", "args": {}, "why": "seliora pryknula, room chyst'
+  ps[after cold start]: [('qwen3.5:35b-a3b', 14671780247, 14457314999, 8192)] smi: 15006 MiB, 16303 MiB, 0 %, 47.22 W
+  conc   plan_room_clear        json   t1 r4 276.789s n4922 think16831c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_after_relog       json   t1 r4 257.235s n4271 think14356c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_low_shots         json   t1 r4 251.275s n4160 think13807c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_room_clear        json   t1 r4 214.713s n3376 think11239c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "ne kvaplys\','
+  concurrency {'model': 'qwen3.5:35b-a3b', 'think': True, 'type': 'concurrency', 'n': 4, 'wall_s': 276.79, 'gen_tokens': 16729, 'agg_gen_tps': 60.4, 'latencies': [276.79, 257.24, 251.28, 214.71], 'errors': 0, 'nvidia_smi': '15006 MiB, 16303 MiB, 0 %, 46.13 W'}
+  ps[after parallel 4]: [('qwen3.5:35b-a3b', 14671780247, 14457314999, 8192)] smi: 15006 MiB, 16303 MiB, 0 %, 41.48 W
+  conc   plan_room_clear        json   t1 r8 336.042s n3753 think13137c BAD '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_after_relog       json   t1 r8 411.254s n5020 think16947c OK '{\n  "commands": [\n    {\n      "kind": "invite",\n      "args": {\n        "player"'
+  conc   plan_low_shots         json   t1 r8 250.41s n2892 think10302c OK '{"commands": [{"kind": "say", "args": {"channel": "party", "text": "ok, idem u m'
+  conc   plan_room_clear        json   t1 r8 337.87s n3772 think12458c OK '{"commands": [{"kind": "stand", "args": {}, "why": "Seliora joked about resting '
+  conc   plan_after_relog       json   t1 r8 275.139s n3140 think10602c OK '{\n  "commands": [\n    {\n      "kind": "invite",\n      "args": {\n        "player"'
+  conc   plan_low_shots         json   t1 r8 285.106s n3230 think10392c OK '{\n  "commands": [\n    {\n      "kind": "say",\n      "args": {\n        "channel": '
+  conc   plan_room_clear        json   t1 r8 387.248s n4340 think14980c OK '{\n  "commands": [\n    {\n      "kind": "stand",\n      "args": {},\n      "why": "s'
+  conc   plan_after_relog       json   t1 r8 392.957s n4427 think15265c OK '{"commands": [{"kind": "invite", "args": {"player": "Seliora"}, "why": "form par'
+  concurrency {'model': 'qwen3.5:35b-a3b', 'think': True, 'type': 'concurrency', 'n': 8, 'wall_s': 411.26, 'gen_tokens': 30574, 'agg_gen_tps': 74.3, 'latencies': [336.04, 411.25, 250.41, 337.87, 275.14, 285.11, 387.25, 392.96], 'errors': 0, 'nvidia_smi': '15008 MiB, 16303 MiB, 0 %, 46.48 W'}
+  ps[after parallel 8]: [('qwen3.5:35b-a3b', 14671780247, 14457314999, 8192)] smi: 15008 MiB, 16303 MiB, 0 %, 39.99 W
+stopped
+ALL DONE Sun Dec 20 14:54:05 UTC 2026

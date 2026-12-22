@@ -92,12 +92,15 @@ class GameServerPacket(IntEnum):
     CHAR_TEMPLATES = 0x17
     CHAR_CREATE_OK = 0x19
     CHAR_CREATE_FAIL = 0x1A
+    ACTION_FAILED = 0x25
+    LEAVE_WORLD = 0x7E
     ITEM_LIST = 0x1B
     SUNRISE = 0x1C
     SUNSET = 0x1D
     SERVER_CLOSE = 0x26
     INVENTORY_UPDATE = 0x27
     TELEPORT_TO_LOCATION = 0x28
+    TARGET_SELECTED = 0x29
     CHANGE_WAIT_TYPE = 0x2F
     MAGIC_SKILL_USE = 0x48
     CREATURE_SAY = 0x4A
@@ -136,6 +139,12 @@ class GameServerPacket(IntEnum):
     MULTI_SELL_LIST = 0xD0
     RADAR_CONTROL = 0xEB
     PARTY_SPELLED = 0xEE
+    PRIVATE_STORE_MANAGE_LIST_SELL = 0x9A
+    PRIVATE_STORE_LIST_SELL = 0x9B
+    PRIVATE_STORE_MSG_SELL = 0x9C
+    PRIVATE_STORE_MANAGE_LIST_BUY = 0xB7
+    PRIVATE_STORE_LIST_BUY = 0xB8
+    PRIVATE_STORE_MSG_BUY = 0xB9
     EX_PACKET = 0xFE
 
 
@@ -147,6 +156,7 @@ class GameClientPacket(IntEnum):
     ENTER_WORLD = 0x03
     ACTION = 0x04
     AUTH_LOGIN = 0x08
+    LOGOUT = 0x09
     ATTACK_REQUEST = 0x0A
     CHARACTER_CREATE = 0x0B
     CHARACTER_SELECT = 0x0D
@@ -192,6 +202,16 @@ class GameClientPacket(IntEnum):
     REQUEST_CRYSTALLIZE_ITEM = 0x72
     MULTI_SELL_CHOOSE = 0xA7
     BYPASS_USER_CMD = 0xAA
+    REQUEST_PRIVATE_STORE_MANAGE_SELL = 0x73
+    SET_PRIVATE_STORE_LIST_SELL = 0x74
+    REQUEST_PRIVATE_STORE_QUIT_SELL = 0x76
+    SET_PRIVATE_STORE_MSG_SELL = 0x77
+    REQUEST_PRIVATE_STORE_BUY = 0x79
+    REQUEST_PRIVATE_STORE_MANAGE_BUY = 0x90
+    SET_PRIVATE_STORE_LIST_BUY = 0x91
+    REQUEST_PRIVATE_STORE_QUIT_BUY = 0x93
+    SET_PRIVATE_STORE_MSG_BUY = 0x94
+    REQUEST_PRIVATE_STORE_SELL = 0x96
     EX_PACKET = 0xD0
 
 
@@ -632,6 +652,90 @@ def build_auto_soulshot(item_id: int, enable: bool = True) -> bytes:
     return pack(p)
 
 
+# -- private stores ------------------------------------------------------------
+#
+# A sell store lists the seller's own items by object id; a buy store lists item ids, and a player selling into it
+# names his own object ids. The server checks every price against its list: a request with another price is ignored.
+
+#: PrivateStoreType ids (CharInfo / UserInfo)
+STORE_NONE, STORE_SELL, STORE_SELL_MANAGE, STORE_BUY, STORE_BUY_MANAGE, STORE_MANUFACTURE, STORE_PACKAGE_SELL = \
+    0, 1, 2, 3, 4, 5, 8
+#: the server refuses a longer store message (SetPrivateStoreMsgSell / Buy: MAX_MSG_LENGTH, more is "illegal")
+STORE_MSG_MAX = 29
+
+
+def build_private_store_manage(sell: bool) -> bytes:
+    """RequestPrivateStoreManageSell (0x73) / ...Buy (0x90): the store window; the server answers PrivateStoreManageList."""
+    op = GameClientPacket.REQUEST_PRIVATE_STORE_MANAGE_SELL if sell else GameClientPacket.REQUEST_PRIVATE_STORE_MANAGE_BUY
+    return pack(bytearray([op]))
+
+
+def build_logout() -> bytes:
+    """Logout (0x09): leave the game; a character sitting in a store stays as an offline store (OfflineTradeEnable)."""
+    return pack(bytearray([GameClientPacket.LOGOUT]))
+
+
+def build_private_store_quit(sell: bool) -> bytes:
+    """RequestPrivateStoreQuitSell (0x76) / ...Buy (0x93): close the store and stand up."""
+    op = GameClientPacket.REQUEST_PRIVATE_STORE_QUIT_SELL if sell else GameClientPacket.REQUEST_PRIVATE_STORE_QUIT_BUY
+    return pack(bytearray([op]))
+
+
+def build_private_store_msg(sell: bool, text: str) -> bytes:
+    """SetPrivateStoreMsgSell (0x77) / ...Buy (0x94): the title over the store, cut to ``STORE_MSG_MAX`` letters."""
+    op = GameClientPacket.SET_PRIVATE_STORE_MSG_SELL if sell else GameClientPacket.SET_PRIVATE_STORE_MSG_BUY
+    return pack(bytearray([op]) + _utf16(text[:STORE_MSG_MAX]))
+
+
+def build_private_store_list_sell(items: list[tuple[int, int, int]], package: bool = False) -> bytes:
+    """
+    SetPrivateStoreListSell (0x74): open a sell store with (object id, count, price per piece) of the inventory.
+
+    Format: c d d (d d d)*
+    """
+    p = bytearray([GameClientPacket.SET_PRIVATE_STORE_LIST_SELL]) + struct.pack("<ii", int(package), len(items))
+    for object_id, count, price in items:
+        p += struct.pack("<iii", object_id, count, price)
+    return pack(p)
+
+
+def build_private_store_list_buy(items: list[tuple[int, int, int]]) -> bytes:
+    """
+    SetPrivateStoreListBuy (0x91): open a buy store for (item id, count, price per piece).
+
+    Format: c d (d h h d d)*
+    """
+    p = bytearray([GameClientPacket.SET_PRIVATE_STORE_LIST_BUY]) + struct.pack("<i", len(items))
+    for item_id, count, price in items:
+        p += struct.pack("<iHHii", item_id, 0, 0, count, price)
+    return pack(p)
+
+
+def build_private_store_buy(store_id: int, items: list[tuple[int, int, int]]) -> bytes:
+    """
+    RequestPrivateStoreBuy (0x79): buy (object id of the seller's item, count, price) from the sell store of
+    ``store_id``.
+
+    Format: c d d (d d d)*
+    """
+    p = bytearray([GameClientPacket.REQUEST_PRIVATE_STORE_BUY]) + struct.pack("<ii", store_id, len(items))
+    for object_id, count, price in items:
+        p += struct.pack("<iii", object_id, count, price)
+    return pack(p)
+
+
+def build_private_store_sell(store_id: int, items: list[tuple[int, int, int, int]]) -> bytes:
+    """
+    RequestPrivateStoreSell (0x96): sell (own object id, item id, count, price) into the buy store of ``store_id``.
+
+    Format: c d d (d d h h d d)*
+    """
+    p = bytearray([GameClientPacket.REQUEST_PRIVATE_STORE_SELL]) + struct.pack("<ii", store_id, len(items))
+    for object_id, item_id, count, price in items:
+        p += struct.pack("<iiHHii", object_id, item_id, 0, 0, count, price)
+    return pack(p)
+
+
 # ---------------------------------------------------------------------------
 # Packet parsers (server -> client)
 # ---------------------------------------------------------------------------
@@ -924,6 +1028,41 @@ def parse_creature_say(body: bytes) -> tuple[str, str]:
     name, pos = _read_utf16le_string(body, 9)
     msg, _ = _read_utf16le_string(body, pos)
     return name, msg
+
+
+#: CreatureSay / Say2 chat types (``ChatType`` on the server)
+CHAT_ALL, CHAT_SHOUT, CHAT_WHISPER, CHAT_PARTY, CHAT_CLAN, CHAT_TRADE, CHAT_ALLIANCE, CHAT_HERO = 0, 1, 2, 3, 4, 8, 9, 17
+
+
+def parse_chat(body: bytes) -> dict:
+    """CreatureSay (0x4A) in full: ``object_id`` of the speaker (0: the server), ``chat_type``, ``name``, ``text``."""
+    if len(body) < 11:
+        return {}
+    object_id, chat_type = struct.unpack_from("<ii", body, 1)
+    name, pos = _read_utf16le_string(body, 9)
+    text, _ = _read_utf16le_string(body, pos) if pos + 2 <= len(body) else ("", pos)
+    return {"object_id": object_id, "chat_type": chat_type, "name": name, "text": text}
+
+
+def parse_target_selected(body: bytes) -> dict:
+    """TargetSelected (0x29): another player chose a target (``object_id`` -> ``target_id``)."""
+    if len(body) < 9:
+        return {}
+    object_id, target_id = struct.unpack_from("<ii", body, 1)
+    return {"object_id": object_id, "target_id": target_id}
+
+
+def parse_char_info_head(body: bytes) -> dict:
+    """The start of CharInfo (0x03): where another player is, its ``object_id``, ``name``, race, sex and base class."""
+    if len(body) < 23:
+        return {}
+    x, y, z, _vehicle, object_id = struct.unpack_from("<iiiii", body, 1)
+    name, pos = _read_utf16le_string(body, 21)
+    race = sex = base_class = None
+    if pos + 12 <= len(body):
+        race, sex, base_class = struct.unpack_from("<iii", body, pos)
+    return {"x": x, "y": y, "z": z, "object_id": object_id, "name": name, "race": race, "female": bool(sex),
+            "base_class": base_class}
 
 
 def parse_spawn_item(body: bytes) -> dict:
@@ -1393,3 +1532,109 @@ def parse_trade_add(body: bytes) -> dict:
     """TradeOwnAdd (0x20) / TradeOtherAdd (0x21): an item put into the trade window."""
     object_id, item_id, count = struct.unpack_from("<iii", body, 5)
     return {"object_id": object_id, "item_id": item_id, "count": count}
+
+
+
+# -- private stores ------------------------------------------------------------
+
+_STORE_SELL_ITEM = struct.Struct("<iiiiHHHiii")  # type2, object id, item id, count, -, enchant, -, body part, price, reference
+_STORE_BUY_ITEM = struct.Struct("<iiHiiHiHii")  # object id, item id, enchant, count, reference, -, body part, type2, price, wanted
+_MANAGE_SELL_ITEM = struct.Struct("<iiiiHHHii")  # type2, object id, item id, count, -, enchant, -, body part, price
+_MANAGE_BUY_ITEM = struct.Struct("<iHiiHiH")  # item id, enchant, count, reference, -, body part, type2
+_MANAGE_BUY_SET = struct.Struct("<iHiiHiHii")  # item id, -, count, reference, -, body part, type2, price, reference
+
+
+def _store_sell_items(body: bytes, pos: int, row: struct.Struct, with_reference: bool) -> tuple[list[dict], int]:
+    count = struct.unpack_from("<i", body, pos)[0]
+    pos += 4
+    items = []
+    for _ in range(count):
+        if pos + row.size > len(body):
+            break
+        v = row.unpack_from(body, pos)
+        pos += row.size
+        item = {"type2": v[0], "object_id": v[1], "item_id": v[2], "count": v[3], "enchant": v[5], "price": v[8]}
+        if with_reference:
+            item["reference"] = v[9]
+        items.append(item)
+    return items, pos
+
+
+def parse_private_store_list_sell(body: bytes) -> dict:
+    """PrivateStoreListSell (0x9B): the sell store of ``store_id``: ``items`` with their ``price``; ``adena`` = mine."""
+    store_id, package, adena = struct.unpack_from("<iii", body, 1)
+    items, _ = _store_sell_items(body, 13, _STORE_SELL_ITEM, True)
+    return {"store_id": store_id, "package": bool(package), "adena": adena, "items": items}
+
+
+def parse_private_store_list_buy(body: bytes) -> dict:
+    """
+    PrivateStoreListBuy (0xB8): the buy store of ``store_id``: per item the ``price`` it pays and how many it still
+    takes (``wanted``); ``object_id`` / ``count`` are my own stack of it (object id 0: I have none).
+    """
+    store_id, adena, count = struct.unpack_from("<iii", body, 1)
+    pos, items = 13, []
+    for _ in range(count):
+        if pos + _STORE_BUY_ITEM.size > len(body):
+            break
+        oid, item_id, enchant, mine, reference, _, _, _, price, wanted = _STORE_BUY_ITEM.unpack_from(body, pos)
+        pos += _STORE_BUY_ITEM.size
+        items.append({"object_id": oid, "item_id": item_id, "enchant": enchant, "count": mine, "reference": reference,
+                      "price": price, "wanted": wanted})
+    return {"store_id": store_id, "adena": adena, "items": items}
+
+
+def parse_private_store_manage_list_sell(body: bytes) -> dict:
+    """PrivateStoreManageListSell (0x9A): my own sell window: what I could put up (``items``) and what is up (``listed``)."""
+    owner_id, package, adena = struct.unpack_from("<iii", body, 1)
+    items, pos = _store_sell_items(body, 13, _MANAGE_SELL_ITEM, False)
+    listed, _ = _store_sell_items(body, pos, _STORE_SELL_ITEM, True) if pos + 4 <= len(body) else ([], pos)
+    return {"owner_id": owner_id, "package": bool(package), "adena": adena, "items": items, "listed": listed}
+
+
+def parse_private_store_manage_list_buy(body: bytes) -> dict:
+    """PrivateStoreManageListBuy (0xB7): my own buy window: my inventory (``items``) and what I buy (``listed``)."""
+    owner_id, adena, count = struct.unpack_from("<iii", body, 1)
+    pos, items, listed = 13, [], []
+    for _ in range(count):
+        if pos + _MANAGE_BUY_ITEM.size > len(body):
+            break
+        item_id, enchant, n, reference, _, _, _ = _MANAGE_BUY_ITEM.unpack_from(body, pos)
+        pos += _MANAGE_BUY_ITEM.size
+        items.append({"item_id": item_id, "enchant": enchant, "count": n, "reference": reference})
+    if pos + 4 <= len(body):
+        count = struct.unpack_from("<i", body, pos)[0]
+        pos += 4
+        for _ in range(count):
+            if pos + _MANAGE_BUY_SET.size > len(body):
+                break
+            item_id, _, n, reference, _, _, _, price, _ = _MANAGE_BUY_SET.unpack_from(body, pos)
+            pos += _MANAGE_BUY_SET.size
+            listed.append({"item_id": item_id, "count": n, "reference": reference, "price": price})
+    return {"owner_id": owner_id, "adena": adena, "items": items, "listed": listed}
+
+
+def parse_private_store_msg(body: bytes) -> dict:
+    """PrivateStoreMsgSell (0x9C) / PrivateStoreMsgBuy (0xB9): the title over the store of ``object_id``."""
+    object_id = struct.unpack_from("<i", body, 1)[0]
+    text, _ = _read_utf16le_string(body, 5)
+    return {"object_id": object_id, "text": text}
+
+
+#: CharInfo between the base class and the title: 12 paperdoll ids, the C6 block of shorts with two augmentation ids
+#: (48 bytes), 14 ints of flags and speeds, 4 doubles, hair style / colour and face
+_CHAR_INFO_TO_TITLE = 12 * 4 + 48 + 14 * 4 + 4 * 8 + 3 * 4
+#: after the title: clan, crest, ally, ally crest, relation, then the bytes sitting, running, combat, dead, invisible,
+#: mount and the private store
+_CHAR_INFO_TITLE_TO_STORE = 5 * 4 + 6
+
+
+def parse_char_info_store(body: bytes) -> dict:
+    """CharInfo (0x03): the player's ``title``, whether it ``sits`` and its private store type (``store``)."""
+    name_end = _read_utf16le_string(body, 21)[1]
+    pos = name_end + 12 + _CHAR_INFO_TO_TITLE
+    title, pos = _read_utf16le_string(body, pos)
+    pos += _CHAR_INFO_TITLE_TO_STORE
+    if pos >= len(body):
+        return {}
+    return {"title": title, "sits": body[pos - 6] == 0, "store": body[pos]}

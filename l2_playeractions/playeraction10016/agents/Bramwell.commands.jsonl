@@ -1,0 +1,54 @@
+{"kind": "invite", "player": "Seliora", "distribution": 1, "why": "the owner's cleric asked for a party; random loot", "id": "c1797773302-f86923"}
+{"kind": "invite", "player": "Borvik", "distribution": 1, "why": "the spoiler", "id": "c1797773303-8a283b"}
+{"kind": "invite", "args": {"player": "Seliora", "distribution": 1}, "why": "the owner's cleric asked for a party; random loot", "id": "c1797773328-02f59e"}
+{"kind": "invite", "args": {"player": "Borvik", "distribution": 1}, "why": "the spoiler", "id": "c1797773332-2a1042"}
+{"kind": "say", "args": {"channel": "party", "text": "Привіт, Селіоро! Рада тебе бачити) Лут рандомом, спойл у Борвіка. Тримайся за мною, я тягну мобів до тебе"}, "why": "greet the owner's cleric", "id": "c1797773373-06dac9"}
+{"id": "s1797773375-dcf42c", "kind": "say", "args": {"channel": "party", "text": "сек"}, "why": "answer to Seliora"}
+{"kind": "lead", "args": {"healer": "Seliora", "x": -49800, "y": -249500, "z": -7904, "radius": 1500}, "why": "first rooms of the Catacomb of the Heretic, mobs 30-32 only", "id": "c1797773379-dde841"}
+{"kind": "go_to", "args": {"player": "Seliora"}, "why": "the healer is attacked behind, protect her", "id": "c1797773447-4277ea"}
+{"kind": "log_out", "why": "died, respawned in Gludio; back by the DB to the party", "id": "c1797773501-60c844"}
+{"kind": "say", "args": {"channel": "party", "text": "Мене вбили, кинуло в Глудіо( Зараз повернусь, тримайтесь біля входу"}, "why": "answer Seliora", "id": "c1797773538-f3aae9"}
+{"kind": "party_play", "args": {"leader": "Seliora", "role": "tank"}, "why": "stay with the healer, no solo walk to the anchor", "id": "c1797773639-0a08c9"}
+{"kind": "say", "args": {"channel": "party", "text": "Я тут, біля вас. Селіоро, кинь мені інвайт"}, "why": "back", "id": "c1797773640-971d94"}
+{"kind": "say", "args": {"channel": "all", "text": "Селіоро, я тут. Кинь інвайт, бо паті тепер твоя"}, "why": "not in the party, party chat goes nowhere", "id": "c1797773641-273f96"}
+{"kind": "lead", "args": {"healer": "Seliora", "x": -51080, "y": -248600, "z": -7904, "radius": 1000}, "why": "Seliora: tank; pull in this first room, next to the healer", "id": "c1797773699-6c0670"}
+{"kind": "say", "args": {"channel": "party", "text": "ок, тягну. Хіл на тобі"}, "why": "ack", "id": "c1797773699-bd7438"}
+{"id": "s1797774364-860eaf", "kind": "hold", "args": {}, "why": "Seliora asked in the chat: wait"}
+{"id": "s1797774366-a5be0b", "kind": "say", "args": {"channel": "party", "text": "добре, чекаю"}, "why": "answer to Seliora"}
+{"id": "s1797774613-8b8fd6", "kind": "town", "args": {}, "why": "Seliora asked in the chat: to_town"}
+{"id": "s1797774616-5bb32b", "kind": "say", "args": {"channel": "party", "text": "ок, в місто"}, "why": "answer to Seliora"}
+{"id": "s1797774679-c8527e", "kind": "town", "args": {}, "why": "Seliora asked in the chat: to_town"}
+{"id": "s1797774737-a57919", "kind": "say", "args": {"channel": "party", "text": "ну"}, "why": "answer to Seliora"}
+{"kind": "shop", "why": "Seliora's player: buy potions in Dion since we are here", "id": "c1797774932-53db2a"}
+{"kind": "say", "args": {"channel": "party", "text": "ок, беру хілки і біжу за тобою"}, "why": "ack", "id": "c1797774932-5f0f9d"}
+{"kind": "party_play", "args": {"leader": "Seliora", "role": "tank"}, "why": "run with Seliora to the catacomb", "id": "c1797774988-7ecc53"}
+{"kind": "say", "args": {"channel": "party", "text": "все, купив 20 хілок. біжу за тобою"}, "why": "done", "id": "c1797774988-11d2e0"}
+{"kind": "say", "args": {"channel": "party", "text": "ок, зараз будемо"}, "why": "moving to Seliora", "id": "c1797775246-9603ac"}
+{"kind": "log_out", "why": "the owner is inside the catacomb; move by DB", "id": "c1797775248-bbf437"}
+{"kind": "invite", "args": {"player": "Seliora", "distribution": 1}, "why": "regroup in the catacomb", "id": "c1797775291-63e92e"}
+{"kind": "invite", "args": {"player": "Borvik", "distribution": 1}, "why": "regroup", "id": "c1797775294-41e77a"}
+{"kind": "say", "args": {"channel": "party", "text": "ми тут. кидаю інвайт, прийми"}, "why": "regroup", "id": "c1797775299-696fd6"}
+{"kind": "invite", "args": {"player": "Borvik", "distribution": 1}, "why": "regroup", "id": "c1797775327-1bcf24"}
+{"kind": "invite", "args": {"player": "Seliora", "distribution": 1}, "why": "regroup in the catacomb", "id": "c1797775339-8d2db6"}
+{"kind": "say", "args": {"channel": "all", "text": "Селіоро, ми поруч, кинув інвайт"}, "why": "she is not in the party yet", "id": "c1797775340-9aea64"}
+{"id": "s1797775394-6d8348", "kind": "accept_invite", "args": {}, "why": "invitation of Borvik (attitude +0.10)"}
+{"kind": "accept_invite", "why": "regroup", "id": "c1797775396-4c78f8"}
+{"kind": "lead", "args": {"healer": "Seliora"}, "why": "tank: pull around the healer, first rooms", "id": "c1797775407-37ef8f"}
+{"kind": "say", "args": {"channel": "party", "text": "всі в паті. йдемо в першу кімнату, тягну до тебе"}, "why": "go", "id": "c1797775408-3c9390"}
+{"id": "s1797775498-58e5e5", "kind": "go_to", "args": {"player": "Seliora"}, "why": "Seliora asked in the chat: come"}
+{"id": "s1797776647-9238e9", "kind": "say", "args": {"channel": "party", "text": "ну)"}, "why": "answer to Seliora"}
+{"id": "s1797776678-168bf9", "kind": "say", "args": {"channel": "party", "text": "хз"}, "why": "answer to Seliora"}
+{"kind": "use_item", "args": {"item_id": 1375}, "why": "Seliora asked: drink the haste potion", "id": "c1797777159-f38ae7"}
+{"kind": "say", "args": {"channel": "party", "text": "ок, п'ю хасту. сорі, не зрозумів спершу"}, "why": "answer Seliora", "id": "c1797777160-14ca95"}
+{"id": "s1797778623-c33192", "kind": "say", "args": {"channel": "party", "text": "потім скажу"}, "why": "answer to Seliora"}
+{"kind": "say", "args": {"channel": "party", "text": "далі кімнати з 33-37, і 35-37 агряться. добиваємо цю й можемо глибше, але ризиковано. йдемо?"}, "why": "answer Seliora's 'Ходімо глибше?'", "id": "c1797778731-f36a97"}
+{"id": "s1797778831-685e53", "kind": "say", "args": {"channel": "party", "text": "добиваємо цю й ідемо далі xD"}, "why": "answer to Seliora"}
+{"id": "s1797779172-02fa9d", "kind": "town", "args": {}, "why": "Seliora asked in the chat: to_town"}
+{"id": "s1797779175-b5e780", "kind": "say", "args": {"channel": "party", "text": "скролюсь у місто)))"}, "why": "answer to Seliora"}
+{"id": "s1797779213-6a616a", "kind": "town", "args": {}, "why": "Seliora asked in the chat: to_town"}
+{"id": "s1797779217-daac90", "kind": "say", "args": {"channel": "party", "text": "скролюсь у місто"}, "why": "answer to Seliora"}
+{"id": "s1797779272-73ae3f", "kind": "say", "args": {"channel": "party", "text": "баф спав"}, "why": "buff reminder"}
+{"id": "s1797779360-c9220a", "kind": "say", "args": {"channel": "party", "text": "дякую"}, "why": "buff reminder"}
+{"id": "s1797779400-2cfeee", "kind": "say", "args": {"channel": "party", "text": "нзч"}, "why": "answer to Seliora"}
+{"kind": "say", "args": {"channel": "party", "text": "дякую за паті, виходжу"}, "why": "the session ends, server restart", "id": "c1797779544-1f5034"}
+{"kind": "log_out", "why": "server restart", "id": "c1797779551-f1dd65"}

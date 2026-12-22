@@ -1,0 +1,146 @@
+"""
+Other players' stores: which stand near, what they sell or buy for how much, buying from and selling to them.
+
+Every list looked at goes into the character's PriceBook (``ask`` from a sell store, ``bid`` from a buy store), so a
+walk over the market teaches it the prices.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import time
+from typing import Callable
+
+from l2_client import packets
+
+from .journal import MarketLog
+from .prices import PriceBook
+
+log = logging.getLogger(__name__)
+
+#: a store is clicked from this close (the server walks the rest; a deal needs 150)
+NEAR = 80.0
+KIND_OF = {packets.STORE_SELL: "sell", packets.STORE_PACKAGE_SELL: "sell", packets.STORE_BUY: "buy",
+           packets.STORE_MANUFACTURE: "craft"}
+
+
+class ShopBrowser:
+    """Looks into, buys from and sells to the private stores around one character."""
+
+    def __init__(self, session, walk: Callable[[float, float], bool], prices: PriceBook, log_: MarketLog | None = None):
+        self.session = session
+        #: walks the character to (x, y); whether it got there
+        self.walk = walk
+        self.prices = prices
+        self.log = log_
+        #: store owner -> when its list was looked at last
+        self.looked: dict[int, float] = {}
+
+    def shops_near(self, kind: str | None = None, radius: float = 3000.0) -> list[dict]:
+        """The stores in sight (``kind`` sell / buy / craft), nearest first."""
+        s = self.session
+        x, y, _ = s.position
+        out = []
+        for oid, shop in s.shops.items():
+            k = KIND_OF.get(shop.get("store"))
+            if k is None or kind and k != kind or "x" not in shop:
+                continue
+            d = math.hypot(shop["x"] - x, shop["y"] - y)
+            if d <= radius:
+                out.append({"object_id": oid, "kind": k, "distance": round(d), **shop})
+        return sorted(out, key=lambda shop: shop["distance"])
+
+    def look(self, object_id: int) -> dict | None:
+        """Walk to the store, open its list and note its prices; the list (``kind`` sell or buy)."""
+        s = self.session
+        shop = s.shops.get(object_id)
+        if not shop or "x" not in shop:
+            return None
+        if s.distance(shop["x"], shop["y"]) > NEAR * 1.5:
+            self.walk(shop["x"], shop["y"])
+        asked = time.time()
+
+        def opened() -> bool:
+            got = s.store_list
+            return bool(got) and got["received"] >= asked and got["store_id"] == object_id
+
+        x, y, z = s.position
+        s.send(packets.build_action(object_id, x, y, z))  # selects the player ...
+        if not s.wait_until(opened, 0.8):
+            s.send(packets.build_action(object_id, x, y, z))  # ... and opens its store
+        if not s.wait_until(opened, 4.0):
+            log.warning("The store of %s did not open", shop.get("name"))
+            return None
+        got = s.store_list
+        self.looked[object_id] = time.time()
+        sighting = "ask" if got["kind"] == "sell" else "bid"
+        for item in got["items"]:
+            count = item["count"] if got["kind"] == "sell" else item.get("wanted", 0)
+            self.prices.see(item["item_id"], item["price"], sighting, shop.get("name", ""), count)
+        if self.log:
+            self.log.write("store_seen", owner=shop.get("name"), store=got["kind"], title=shop.get("title", ""),
+                           items=[{"item_id": i["item_id"], "count": i["count"] if got["kind"] == "sell"
+                                   else i.get("wanted", 0), "price": i["price"]} for i in got["items"]])
+        return got
+
+    def buy(self, object_id: int, wanted: dict[int, int], most: dict[int, int] | None = None) -> dict[int, int]:
+        """Buy up to ``wanted`` (item id -> count) from a sell store at no more than ``most`` per piece; what was bought."""
+        s = self.session
+        got = self.look(object_id)
+        if not got or got["kind"] != "sell":
+            return {}
+        most = most or {i: self.prices.most(i) for i in wanted}
+        adena, order = s.adena, []
+        for item in got["items"]:
+            item_id = item["item_id"]
+            if item_id not in wanted or item["price"] > most.get(item_id, 0):
+                continue
+            count = min(item["count"], wanted[item_id], adena // max(item["price"], 1))
+            if count > 0:
+                order.append((item["object_id"], count, item["price"], item_id))
+                adena -= count * item["price"]
+        if not order or got["package"] and len(order) < len(got["items"]):
+            return {}
+        before = {i: s.item_count(i) for *_, i in order}
+        s.transact(packets.build_private_store_buy(object_id, [(o, n, p) for o, n, p, _ in order]))
+        s.wait_until(lambda: any(s.item_count(i) > before[i] for i in before), 4.0)
+        bought = {i: s.item_count(i) - before[i] for i in before if s.item_count(i) > before[i]}
+        self._deals("bought", object_id, bought, {i: p for _, _, p, i in order})
+        return bought
+
+    def sell_to(self, object_id: int, items: dict[int, int], least: dict[int, int] | None = None) -> dict[int, int]:
+        """Sell up to ``items`` (item id -> count) to a buy store that pays at least ``least``; what was sold."""
+        s = self.session
+        got = self.look(object_id)
+        if not got or got["kind"] != "buy":
+            return {}
+        least = least or {i: self.prices.least(i) for i in items}
+        order = []
+        for item in got["items"]:
+            item_id = item["item_id"]
+            mine = s.items_of(item_id)
+            if item_id not in items or not mine or item["price"] < least.get(item_id, 0):
+                continue
+            stack = next((i for i in mine if not i.get("equipped")), None)
+            if stack is None:
+                continue
+            count = min(int(stack.get("count", 1)), items[item_id], item.get("wanted") or item["count"])
+            if count > 0:
+                order.append((stack["object_id"], item_id, count, item["price"]))
+        if not order:
+            return {}
+        before = {i: s.item_count(i) for _, i, _, _ in order}
+        s.transact(packets.build_private_store_sell(object_id, order))
+        s.wait_until(lambda: any(s.item_count(i) < before[i] for i in before), 4.0)
+        sold = {i: before[i] - s.item_count(i) for i in before if s.item_count(i) < before[i]}
+        self._deals("sold", object_id, sold, {i: p for _, i, _, p in order})
+        return sold
+
+    def _deals(self, side: str, object_id: int, counts: dict[int, int], prices: dict[int, int]) -> None:
+        name = (self.session.shops.get(object_id) or {}).get("name", "")
+        for item_id, count in counts.items():
+            self.prices.see(item_id, prices[item_id], "deal", name, count)
+            log.info("%s %d x %s at %d from/to %s", side, count, item_id, prices[item_id], name)
+            if self.log:
+                self.log.write("deal", side=side, **{"with": name}, item_id=item_id, count=count, price=prices[item_id])

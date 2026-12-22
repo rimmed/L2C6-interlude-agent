@@ -346,9 +346,17 @@ class Traveller:
                 log.warning("No spawn of %s known", s.knowledge.npc_name(npc_id))
                 s.journal.hint(REFUSED, "no spawn known")
                 return None
+            if not by_foot and s.distance(spawn.x, spawn.y) > JOURNEY:
+                # the nearest as the crow flies may lie behind mountains or cost more than the purse holds
+                spawn = self._easiest_spawn(npc_id, spawn)
+                if spawn is None:
+                    log.warning("No way to any %s", s.knowledge.npc_name(npc_id))
+                    s.journal.hint(REFUSED, "no way, or too little adena for it")
+                    return None
             log.info("Going to %s at %s", s.knowledge.npc_name(npc_id), spawn)
             if not by_foot and (s.distance(spawn.x, spawn.y) > JOURNEY or other_level(Point(*s.position), spawn)):
-                self.reach(spawn, arrive=900)
+                if not self.reach(spawn, arrive=900) and s.distance(spawn.x, spawn.y) > JOURNEY:
+                    return None  # still half the world away: no walk across it
 
             def close() -> bool:
                 seen = s.find_npc(npc_id)
@@ -360,6 +368,17 @@ class Traveller:
         if npc is None:
             log.warning("%s is not where the knowledge puts it", s.knowledge.npc_name(npc_id))
         return npc
+
+    def _easiest_spawn(self, npc_id: int, nearest: Point) -> Point | None:
+        """Of the spawns of ``npc_id`` within reach of the scope, the one of the least journey; ``None``: no way."""
+        s = self.session
+        spawns = s.knowledge.spawn_points(npc_id, self.scope)
+        if self.scope is not None:
+            spawns = spawns or [p for p in s.knowledge.spawn_points(npc_id) if s.distance(p.x, p.y) < OUT_OF_AREA]
+        spawns = spawns or [nearest]
+        efforts = {p: self.journey_effort(p) for p in spawns}
+        best = min(efforts, key=efforts.get)
+        return None if efforts[best] == float("inf") else best
 
     def _walk_around(self, npc: Npc) -> bool:
         """
@@ -481,6 +500,14 @@ class Traveller:
         The teleports of the least effort from here (or ``start``) to ``goal`` (``[]``: walk all the way), ``None``: no way.
         ``on_foot=False``: walking all the way was tried and does not lead there.
         """
+        return self._plan(goal, adena, on_foot, start)[0]
+
+    def journey_effort(self, goal: Point) -> float:
+        """What the journey to ``goal`` takes (walks and teleports), in units walked; infinite: no way."""
+        return self._plan(goal)[1]
+
+    def _plan(self, goal: Point, adena: int | None = None, on_foot: bool = True,
+              start: Point | None = None) -> tuple[list[Hop] | None, float]:
         s = self.session
         adena = s.adena if adena is None else adena
         start = start or Point(*s.position)
@@ -507,7 +534,7 @@ class Traveller:
                         best[hop.arrival] = total
                         count += 1
                         heapq.heappush(queue, (total, count, hop.arrival, paid + hop.fee, (*hops, hop)))
-        return None if found is None else list(found)
+        return (None, float("inf")) if found is None else (list(found), found_effort)
 
     def fare(self, goal: Point) -> int | None:
         """What the teleports to ``goal`` cost, from here or after a return to the town; ``None``: not enough adena."""

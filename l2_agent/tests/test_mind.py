@@ -1,0 +1,343 @@
+"""
+The mind's parts that need no server: directives, the port's files, the chat timing, the command line.
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_mind``.
+"""
+
+import json
+import tempfile
+import time
+import unittest
+from dataclasses import dataclass
+from pathlib import Path
+from unittest import mock
+
+from l2_agent.mind import cli
+from l2_agent.mind.chat import RATE_LINES, Chatter
+from l2_agent.mind.directives import CommandError, DirectiveBook, parse_command
+from l2_agent.mind.port import MindPort, append_line
+from l2_agent.mind.recorder import MindRecorder
+
+
+@dataclass
+class Opt:
+    step: tuple
+    score: float
+
+
+class DirectivesTest(unittest.TestCase):
+    def test_why_is_required(self):
+        with self.assertRaises(CommandError):
+            parse_command({"kind": "sit"})
+
+    def test_wrong_arguments(self):
+        for bad in ({"kind": "invite", "why": "x"}, {"kind": "party_play", "args": {"leader": "A", "role": "x"}, "why": "x"},
+                    {"kind": "say", "args": {"channel": "whisper", "text": "hi"}, "why": "x"},
+                    {"kind": "go_to", "args": {}, "why": "x"}, {"kind": "fly", "why": "x"},
+                    {"kind": "trade_add", "args": {"item_id": "57"}, "why": "x"}):
+            with self.assertRaises(CommandError, msg=bad):
+                parse_command(bad)
+
+    def test_modes_replace_each_other(self):
+        book = DirectiveBook()
+        self.assertEqual(book.mode.kind, "hold")
+        first = parse_command({"kind": "party_play", "args": {"leader": "Seliora"}, "why": "x"})
+        book.add(first)
+        self.assertEqual(book.mode.args["role"], "tank")
+        gone = book.add(parse_command({"kind": "lead", "why": "y"}))
+        self.assertEqual([d.id for d in gone], [first.id])
+        self.assertEqual(first.state, "replaced")
+        self.assertTrue(book.interrupt(1))
+        self.assertFalse(book.interrupt(book.generation))
+
+    def test_actions_interrupt_and_expire(self):
+        book = DirectiveBook()
+        sit = parse_command({"kind": "sit", "why": "x", "ttl": 1})
+        book.add(sit)
+        self.assertTrue(book.interrupt(book.generation))
+        gone = book.expire(time.time() + 5)
+        self.assertEqual(gone, [sit])
+        self.assertIsNone(book.next_action())
+
+    def test_bias(self):
+        book = DirectiveBook()
+        book.add(parse_command({"kind": "prefer", "args": {"step": "hunt"}, "why": "x"}))
+        book.add(parse_command({"kind": "avoid", "args": {"step": "shop"}, "why": "x"}))
+        hunt, shop, quest = book.bias([Opt(("hunt",), 0.4), Opt(("shop", 3), 0.8), Opt(("quest", 1), 0.5)])
+        self.assertGreater(hunt.score, 0.4)
+        self.assertLess(shop.score, 0.8)
+        self.assertEqual(quest.score, 0.5)
+
+    def test_cancel(self):
+        book = DirectiveBook()
+        mode = parse_command({"kind": "lead", "why": "x"})
+        book.add(mode)
+        book.add(parse_command({"kind": "cancel", "args": {"id": mode.id}, "why": "x"}))
+        self.assertEqual(book.mode.kind, "hold")
+        self.assertEqual(mode.state, "cancelled")
+
+
+class PortTest(unittest.TestCase):
+    def test_commands_from_the_offset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "acc").mkdir()
+            append_line(root / "acc" / "commands.jsonl", {"kind": "old"})
+            port = MindPort("acc", root)
+            self.assertEqual(port.read_commands(), [])  # older than the agent
+            append_line(port.commands, {"kind": "sit", "why": "x"})
+            with open(port.commands, "a") as f:
+                f.write("not json\n{\"kind\": \"half")
+            self.assertEqual(port.read_commands(), [{"kind": "sit", "why": "x"}, "not json"])
+            with open(port.commands, "a") as f:
+                f.write("\"}\n")
+            self.assertEqual(port.read_commands(), [{"kind": "half"}])
+            port.write_status({"a": 1})
+            self.assertEqual(json.loads(port.status.read_text()), {"a": 1})
+
+
+class ChatTest(unittest.TestCase):
+    def test_typing_and_rate(self):
+        sent = []
+        session = mock.Mock()
+        session.send = sent.append
+        persona = mock.Mock(extraversion=0.5)
+        chatter = Chatter(session, persona)
+        now = 1000.0
+        line = chatter.say("party", "ok " * 10, now=now)
+        self.assertGreater(line.due, now + 2)
+        chatter.tick(now + 1)
+        self.assertEqual(sent, [])
+        chatter.tick(line.due)
+        self.assertEqual(len(sent), 1)
+        for _ in range(RATE_LINES + 2):
+            chatter.say("all", "hi", now=line.due)
+        chatter.tick(line.due + 30)
+        self.assertEqual(len(sent), RATE_LINES)  # the 7th waits for the minute
+        with self.assertRaises(ValueError):
+            chatter.say("nowhere", "x")
+
+
+class CliTest(unittest.TestCase):
+    STATUS = {"time": 0, "name": "Bram", "class_id": 4, "level": 27, "hp": [10, 20], "mp": [5, 10], "cp": [1, 1],
+              "dead": False, "sitting": True, "target": None, "adena": 5,
+              "items": dict.fromkeys(("healing_potions", "soulshot_d", "spiritshot_d", "blessed_spiritshot_d",
+                                      "mana_potions", "scroll_of_escape"), 1),
+              "position": [1, 2, 3], "area": "Gludin", "party_leader": "me",
+              "party": [{"name": "Sel", "class_id": 15, "level": 25, "hp": 90, "mp": 50, "distance": 100, "leader": False,
+                         "sits": False, "target": None}],
+              "players": [], "monsters": [], "step": ["mind", "hold"], "play": "holds", "options": [],
+              "directives": [{"id": "default", "kind": "hold", "args": {}, "why": "w", "age_s": 1}], "closed": [],
+              "chat": [{"t": 0, "ch": "party", "name": "Sel", "text": "hi", "own": False}],
+              "persona": {"risk": 0.85}, "mood": {"tilt": 0}}
+
+    def test_render(self):
+        text = cli.render(self.STATUS)
+        self.assertIn("Bram Knight L27", text)
+        self.assertIn("Sel Cleric L25 hp90%", text)
+        self.assertIn("party Sel: hi", text)
+        self.assertLessEqual(len(text.splitlines()), 40)
+        self.assertEqual(len(cli.render(self.STATUS, short=True).splitlines()), 3)
+
+    def test_cursor_and_send(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            append_line(folder / "events.jsonl", {"id": 1, "kind": "chat", "time": 0, "channel": "all", "name": "a",
+                                                  "text": "b"})
+            cursor = cli.Cursor(folder, "t")
+            self.assertEqual(len(cursor.read()), 1)
+            self.assertEqual(cursor.read(), [])
+            with mock.patch.object(cli, "ACK_WAIT_S", 0.5):
+                self.assertIsNone(cli.send(folder, {"kind": "sit", "why": "x"}))
+            command = json.loads((folder / "commands.jsonl").read_text())
+            self.assertEqual(command["kind"], "sit")
+
+    def test_recorder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = MindRecorder("acc", Path(tmp), backend="b", model="m")
+            rec.observation("status", {"x": 1})
+            rec.decision({"kind": "sit", "why": "tired"}, {"ok": True})
+            day = next(Path(tmp).iterdir()) / "acc"
+            line = json.loads((day / "decisions.jsonl").read_text())
+            self.assertEqual((line["why"], line["model"]), ("tired", "m"))
+            self.assertIsNotNone(line["after_obs_s"])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class ChatTextTest(unittest.TestCase):
+    def test_latin_and_split(self):
+        from l2_agent.mind.chat import latin, split_line
+
+        self.assertEqual(latin("Привіт, Їжак! Щось є?"), "Pryvit, Jizhak! Shchos je?")
+        long = "slovo " * 40
+        parts = split_line(long.strip())
+        self.assertTrue(all(len(p) <= 100 for p in parts))
+        self.assertEqual(" ".join(parts), long.strip())
+
+    def test_for_client(self):
+        from l2_agent.mind.chat import for_client
+
+        self.assertEqual(for_client("Ґанок, ґудзик"), "Ганок, гудзик")
+        self.assertEqual(for_client("Ґанок", cyrillic=False), "Ganok")
+
+    def test_chatter_splits_long_lines(self):
+        sent = []
+        session = mock.Mock()
+        session.send = sent.append
+        chatter = Chatter(session, persona=None, rng=__import__("random").Random(1))
+        chatter.say("party", "дуже " * 40, now=0.0)
+        self.assertGreater(len(chatter.pending), 1)
+        self.assertTrue(all(len(line.text) <= 100 and "ґ" not in line.text for line in chatter.pending))
+
+
+class WatchTest(unittest.TestCase):
+    def test_what_wakes_the_mind(self):
+        self.assertTrue(cli.needs_mind({"kind": "chat", "channel": "party", "own": False}))
+        self.assertFalse(cli.needs_mind({"kind": "chat", "channel": "party", "own": True}))
+        self.assertFalse(cli.needs_mind({"kind": "heartbeat"}))
+        self.assertTrue(cli.needs_mind({"kind": "low_supplies"}))
+        self.assertTrue(cli.needs_mind({"kind": "invite_answer", "accepted": False}))
+        self.assertFalse(cli.needs_mind({"kind": "invite_answer", "accepted": True}))
+
+
+class ReportTest(unittest.TestCase):
+    def test_gains_over_runs_and_spending(self):
+        from l2_agent.mind.report import _gains, _spent
+
+        beats = [{"kills": 0, "run_start": True}, {"kills": 5}, {"kills": 9},
+                 {"kills": 0, "run_start": True}, {"kills": 3}]  # a new login: the counter starts again
+        self.assertEqual(_gains(beats, "kills"), 12)
+        shots = [{"shots": 3000}, {"shots": 2000}, {"shots": 0}, {"shots": 500}, {"shots": 300}]  # bought 500 between
+        self.assertEqual(_spent(shots, "shots"), 3200)
+
+
+class ReloadTest(unittest.TestCase):
+    def test_party_play_is_reloaded_when_the_file_changes(self):
+        from l2_agent.mind import mind
+
+        for module in mind._PLAY_MODULES.values():
+            module.__dict__.pop("_mind_loaded_mtime", None)
+        self.assertFalse(mind._reload_party_play())  # first look: remembers the time
+        mind._party_play._mind_loaded_mtime -= 10  # as if the file changed since
+        self.assertTrue(mind._reload_party_play())
+        self.assertIs(mind._healer.PartyPlay, mind._party_play.PartyPlay)  # the healer is built on the new one
+        self.assertFalse(mind._reload_party_play())
+
+    def test_a_reload_of_mind_does_not_forget_a_changed_play_file(self):
+        import importlib
+
+        from l2_agent.mind import mind
+
+        mind._reload_party_play()
+        mind._party_play._mind_loaded_mtime -= 10  # the file changed ...
+        mind = importlib.reload(mind)  # ... and mind.py was hot-reloaded before the next step of the mode
+        self.assertTrue(mind._reload_party_play())
+
+
+class HotReloadTest(unittest.TestCase):
+    def test_changed_module_moves_objects_names_and_hooks_to_the_new_code(self):
+        import sys
+
+        from l2_agent.mind import directives, hot, mind  # noqa: F401 (mind: a module that took names)
+
+        reloader = hot.HotReload(("directives",))
+        book = directives.DirectiveBook()
+        hook = [book.interrupt]
+        old_class, old_parse = type(book), directives.parse_command
+        counter = directives._ids
+        self.assertEqual(reloader.reload([book], [hook]), [])  # nothing changed
+        reloader._mtimes["directives"] -= 10  # as if the file changed since
+        self.assertTrue(reloader.pending(now=1e12))
+        self.assertEqual(reloader.reload([book], [hook]), ["directives"])
+        new = sys.modules["l2_agent.mind.directives"]
+        self.assertIsNot(type(book), old_class)
+        self.assertIs(type(book), new.DirectiveBook)
+        self.assertIs(mind.parse_command, new.parse_command)
+        self.assertIsNot(mind.parse_command, old_parse)
+        self.assertIs(new._ids, counter, "the ids keep counting")
+        self.assertIs(hook[0].__func__, new.DirectiveBook.interrupt)
+        self.assertFalse(reloader.pending(now=2e12))
+
+
+class StandInTest(unittest.TestCase):
+    def test_only_questions_and_the_name_want_an_answer(self):
+        from types import SimpleNamespace
+
+        from l2_agent.mind.mind import Mind
+
+        me = SimpleNamespace(session=SimpleNamespace(conn=SimpleNamespace(character_name="Bramwell")))
+        asks = lambda channel, text: Mind._asks(me, {"channel": channel, "text": text})  # noqa: E731
+        self.assertFalse(asks("party", "сідаю на ману"))
+        self.assertFalse(asks("party", "беру Lith Scout"))
+        self.assertTrue(asks("party", "kudy idemo?"))
+        self.assertTrue(asks("party", "bramwell, chekaj"))
+        self.assertTrue(asks("whisper", "hi"))
+
+
+class SelfSupplyTest(unittest.TestCase):
+    def _mind(self, z):
+        from types import SimpleNamespace
+
+        from l2_agent.mind.mind import Mind
+
+        said, added, emitted = [], [], []
+        me = SimpleNamespace(
+            tuning={"self_supply_s": 300.0}, _mind_at=0.0, _supplied_at=0.0,
+            book=SimpleNamespace(actions=[], mode=SimpleNamespace(kind="party_play"), add=added.append),
+            session=SimpleNamespace(world=SimpleNamespace(dead=False), position=(0, 0, z), adena=50000, party=True,
+                                    item_count=lambda item: 3),
+            character=SimpleNamespace(market=None, equipment=SimpleNamespace(_shot_item=lambda: 1463)),
+            chatter=SimpleNamespace(say=lambda channel, text, now=None: said.append(text)),
+            feed=SimpleNamespace(emit=lambda kind, **data: emitted.append((kind, data))))
+        Mind._self_supply(me, 10000.0)
+        return said, added, emitted
+
+    def test_goes_to_town_from_a_hunting_ground(self):
+        said, added, _ = self._mind(-3000)
+        self.assertEqual([d.kind for d in added], ["resupply"])
+        self.assertIn("збігаю в місто", said[0])
+
+    def test_stays_in_a_catacomb(self):
+        said, added, emitted = self._mind(-7904)  # the Catacomb of the Heretic: no way back past the Ziggurat
+        self.assertEqual(added, [])
+        self.assertIn("не пройду", said[0])
+        self.assertEqual(emitted[0][0], "self_supply")
+
+
+class InviteTest(unittest.TestCase):
+    """Only the party leader invites; a friend who does not answer an auto invitation is not asked every 2 min."""
+
+    def mind(self, party=None):
+        from types import SimpleNamespace
+
+        from l2_agent.mind.mind import Mind
+
+        sent = []
+        m = Mind.__new__(Mind)
+        m.session = SimpleNamespace(party=party, char=SimpleNamespace(object_id=1), send=sent.append,
+                                    party_answer=None)
+        m.tuning = {"loot_distribution": 1}
+        m._invited, m._declined, m.feed = None, set(), SimpleNamespace(emit=lambda *a, **k: None)
+        return m, sent
+
+    def test_a_member_does_not_invite(self):
+        from types import SimpleNamespace
+
+        from l2_agent.mind.directives import Directive
+
+        m, sent = self.mind(SimpleNamespace(leader_id=2))
+        self.assertEqual(m._fast(Directive("d", "invite", {"player": "Arti"})), (False, "only the party leader invites"))
+        self.assertFalse(sent)
+        m, sent = self.mind(SimpleNamespace(leader_id=1))
+        self.assertEqual(m._fast(Directive("d", "invite", {"player": "Arti"})), (True, "asked"))
+        self.assertEqual(len(sent), 1)
+
+    def test_no_answer_to_an_auto_invitation(self):
+        m, _ = self.mind()
+        m._invited = ("Arti", 0.0, "auto")
+        m._invite_answer(now=1000.0)
+        self.assertIn("arti", m._declined)
+        self.assertIsNone(m._invited)

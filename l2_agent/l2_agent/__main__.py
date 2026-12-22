@@ -40,6 +40,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="Visit every NPC of Talking Island and write what was found (checkpoints/agent/explore_*)")
     p.add_argument("--gm-speed", type=int, default=0,
                    help="Ask for //gmspeed N after login (tests: the character must have GM access)")
+    p.add_argument("--mind", action="store_true",
+                   help="Take directives from a mind (python -m l2_agent.mind); without one the character holds its spot")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
@@ -57,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     for text in args.character:
         account, password, name, class_id = text.split(",")
         logins.append(login(account, password, name, int(class_id)))
-    agent = Agent(args.agent or args.account, logins, CharacterConfig(gm_speed=args.gm_speed))
+    agent = Agent(args.agent or args.account, logins, CharacterConfig(gm_speed=args.gm_speed, mind=args.mind))
     try:
         if args.explore:
             character = agent.characters[0]

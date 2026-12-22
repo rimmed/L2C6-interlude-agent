@@ -50,27 +50,32 @@ class Agent:
     def run(self, max_minutes: float = 0.0) -> None:
         """Play until every character has reached its goal or the time is over."""
         end = time.time() + max_minutes * 60 if max_minutes else float("inf")
+        over = False  # the session ended as planned: the character may leave an offline store
         try:
             self._play(self.characters[0])
             while time.time() < end:
                 if not self.playing.play_round():
                     left = self._others()
                     if not left:
+                        over = True
                         return
                     self._play(self.rng.choice(left))
+                elif self.characters[0].cfg.mind:
+                    continue  # breaks and other characters are the mind's to decide
                 elif self._wants_another():
                     self._play(self.rng.choice(self._others()))
                 elif self._wants_break():
                     self._take_break()
+            over = True
         finally:
             if self.playing is not None:
-                self.playing.log_out()
+                self.playing.log_out(offline=over)
 
     def _play(self, character: Character) -> None:
         """Leave the game with the character played so far and enter it with ``character``."""
         if self.playing is not None:
             log.info("%s changes from %s to %s", self.name, self.playing.account, character.account)
-            self.playing.log_out()
+            self.playing.log_out(offline=True)
             self.mood.boredom *= 0.4  # something else to look at
             time.sleep(LEAVE_S)
         self.playing, self._since = character, time.time()
