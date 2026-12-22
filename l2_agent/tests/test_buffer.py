@@ -298,7 +298,7 @@ class BuffingTest(BufferFixture):
         super().setUp()
         self.main.char.object_id = 5
         self.main.conn = SimpleNamespace(character_name="Main")
-        self.me.at(10000 + 300, 10000)
+        self.me.at(10000 + 150, 10000)
         self.me.char.skills = [{"id": 271, "level": 1}, {"id": 274, "level": 1}]
         self.window = self.play.window
         self.window.up, self.window.role = True, self.play

@@ -28,7 +28,7 @@ import time
 from l2_client import packets
 
 from . import buffsets
-from .buffsets import PARTY_RANGE, TARGET_RANGE, Buff
+from .buffsets import TARGET_RANGE, Buff
 from .equipment import LESSER_HEALING_POTION
 from .knowledge import Point
 from .parking import place
@@ -44,6 +44,8 @@ FAR = 6000.0
 SIT_AFTER_S = (2.0, 9.0)
 #: potions: below this share of HP, at most this often
 POTION_AT, POTION_EVERY_S = 0.55, 15.0
+#: a party skill is cast this close to the main character (its 1000 reach needs a clear line as well)
+PARTY_SIGHT = 250.0
 #: still attacked this long beside the main character (it does not help): run off, this far from the attackers
 FLEE_AFTER_S, FLEE_FAR = (15.0, 25.0), 1500.0
 POTIONS = (1539, 1061, LESSER_HEALING_POTION)  # greater, normal, lesser healing potion
@@ -244,9 +246,11 @@ class BufferPlay:
             self._finish(now)
             return
         b = self._queue[0]
-        reach = PARTY_RANGE - 150 if b.party else TARGET_RANGE - 100
+        # a dance reaches the party only in sight of the dancer (the server checks it on the geodata): it comes close,
+        # where no rock or slope stands between them, as dancers stand beside their party
+        reach = PARTY_SIGHT if b.party else TARGET_RANGE - 100
         if s.distance(main.x, main.y) > reach:
-            self.walker.go(main, arrive=reach - 200)
+            self.walker.go(main, arrive=reach / 2 if b.party else reach - 200)
             self.walker.step(now)
             return
         if self.walker.busy:
