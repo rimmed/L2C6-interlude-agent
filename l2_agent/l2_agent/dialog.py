@@ -80,6 +80,34 @@ class Talker:
             self._note(npc_id)
         return s.dialog
 
+    def submit(self, button: Link, values: dict[str, object], timeout: float = 4.0,
+               expect: Callable[[], bool] | None = None) -> Dialog | None:
+        """
+        Fill in a form and press ``button``: each ``$var`` of its command becomes ``values[var]`` (the names as the
+        page's ``<edit var>`` has them, case ignored); the typing takes as long as a player's.
+        """
+        typed = {k.lower(): str(v) for k, v in values.items()}
+
+        def fill(m: re.Match) -> str:
+            return typed.get(m.group(1).lower(), m.group(0))
+
+        command = re.sub(r"\$(\w+)", fill, button.command)
+        if "$" in command:
+            log.warning("Form field left empty: %s (%s)", button.command, values)
+            return None
+        self.session.idle(sum(self.rng.uniform(0.15, 0.35) for _ in "".join(typed.values())) + self.rng.uniform(0.3, 0.8))
+        return self.follow(Link("bypass", command, button.text), timeout=timeout, expect=expect)
+
+    def button(self, dialog: Dialog | None, *patterns: str) -> Link | None:
+        """The first button of a form whose text or command matches one of ``patterns``."""
+        if dialog is None:
+            return None
+        for pattern in patterns:
+            for b in dialog.buttons:
+                if re.search(pattern, b.text, re.I) or re.search(pattern, b.command, re.I):
+                    return b
+        return None
+
     @recorded("quest_abort", lambda self, quest_id: {"quest": quest_id})
     def abort_quest(self, quest_id: int) -> bool:
         """Give up a started quest (the button of the quest journal)."""

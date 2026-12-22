@@ -31,6 +31,7 @@ from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
 from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .session import Session, SessionConfig
+from .signs.desk import SignsDesk
 from .skills import SkillTrainer
 from .trade import Trader
 from .travel import Traveller
@@ -40,9 +41,10 @@ log = logging.getLogger(__name__)
 GOAL_LEVEL = 20
 #: from this level on the starting region is left over its gatekeeper
 TRAVEL_LEVEL = 15
-#: quests left alone: the tutorial (the errands) and those needing what the character cannot do yet (426 Quest for
-#: Fishing Shot: fishing)
-SKIPPED_QUESTS = {255, 999, 426}
+#: quests left alone: the tutorial (the errands), those needing what the character cannot do yet (426 Quest for
+#: Fishing Shot: fishing) and those of the Seven Signs, which the signs desk plays (385 Yoke of the Past, 505 Blood
+#: Offering: the festival)
+SKIPPED_QUESTS = {255, 999, 426, 385, 505}
 #: the test quests of the first classes: the career's
 CLASS_QUESTS = range(401, 419)
 QUESTS_WEIGHED = 8
@@ -102,6 +104,7 @@ class Character:
         self.session: Session | None = None
         self.mind = None
         self.market: MarketDesk | None = None
+        self.signs: SignsDesk | None = None
 
     @property
     def account(self) -> str:
@@ -136,6 +139,9 @@ class Character:
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
+        if self.cfg.signs:
+            self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
+                                   self.talker, self.trader, self.hunter, self.cfg.state_dir, rng=self.rng)
         s.listeners.append(self._refresh_status)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
@@ -264,6 +270,8 @@ class Character:
         if self.mind is not None and step[0] != "mind":
             self.mind.feed.emit("step_started", step=list(step))
         with s.journal.action("step", step=list(step), adena=s.adena, exp=getattr(s.char, "exp", 0)) as action:
+            if self.signs is not None and step[0] != "signs" and not self.signs.surface():
+                log.warning("Stuck underground: %s", self.signs.dungeons.refusal)
             ok = getattr(self, "_do_" + step[0])(*step[1:])
             if not ok:
                 action.end(*(("interrupted", "dead") if s.world.dead else ("failed", "step not done")))
@@ -386,6 +394,8 @@ class Character:
             out = [Option(o.step, 0.6 * o.score) if o.step == ("career",) else o for o in out]
         out += self._quest_options()
         out += self._market_options()
+        if self.signs is not None:
+            out += [Option(step, score) for step, score in self.signs.options()]
         region = self.traveller.region
         if self.traveller.here == region.area and region.travel_to and level >= TRAVEL_LEVEL and not career:
             fee = self.traveller.fee(region.gatekeeper, region.travel_to) or 0
@@ -540,6 +550,14 @@ class Character:
             return {}
         self.market.plan(write=True)
         return {"hold": self.market.held(), "stash": {d.batch.item_id for d in self.market.chosen("keep")}}
+
+    def _do_signs(self, what: str) -> bool:
+        s, level, deaths = self.session, self.session.char.level, self.fighter.deaths
+        ok = self.signs.run(what, until=lambda: s.char.level > level or self._must_shop() or (
+            self.mind is not None and self.mind.interrupt()), timeout=self.rng.uniform(0.5, 1.5) * self.cfg.hunt_round_s)
+        for _ in range(self.fighter.deaths - deaths):
+            self.mood.died()
+        return ok
 
     def _do_market_sell(self) -> bool:
         self.market.plan(write=True)

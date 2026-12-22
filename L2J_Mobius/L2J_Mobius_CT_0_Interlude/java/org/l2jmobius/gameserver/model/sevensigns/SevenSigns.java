@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.concurrent.ScheduledFuture;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -116,6 +117,7 @@ public class SevenSigns
 	public static final int RED_CONTRIB_POINTS = 10;
 	
 	private final Calendar _nextPeriodChange = Calendar.getInstance();
+	private ScheduledFuture<?> _periodChangeTask;
 	
 	protected int _activePeriod;
 	protected int _currentCycle;
@@ -188,7 +190,7 @@ public class SevenSigns
 		}
 		
 		// Schedule a time for the next period change.
-		ThreadPool.schedule(new SevenSignsPeriodChange(), milliToChange);
+		_periodChangeTask = ThreadPool.schedule(new SevenSignsPeriodChange(), milliToChange);
 		LOGGER.info("SevenSigns: Next period begins in " + TimeUtil.formatDuration(milliToChange));
 	}
 	
@@ -1613,8 +1615,47 @@ public class SevenSigns
 			setCalendarForNextPeriodChange();
 			
 			final SevenSignsPeriodChange sspc = new SevenSignsPeriodChange();
-			ThreadPool.schedule(sspc, getMilliToPeriodChange());
+			_periodChangeTask = ThreadPool.schedule(sspc, getMilliToPeriodChange());
 		}
+	}
+	
+	/**
+	 * Ends the current period now, as the scheduled change would (admin command //ssq_period, for tests). The next change is scheduled from now on: a minor period lasts its 15 minutes, a major one ends on the next Monday.
+	 */
+	public synchronized void forcePeriodChange()
+	{
+		if (_periodChangeTask != null)
+		{
+			_periodChangeTask.cancel(false);
+		}
+		
+		_nextPeriodChange.setTimeInMillis(System.currentTimeMillis());
+		new SevenSignsPeriodChange().run();
+	}
+	
+	/**
+	 * Sets the stone scores of both sides (admin command //ssq_winner, for tests): they decide who is ahead in the competition and who won it in the validation period.
+	 * @param dawn the stone score of the Lords of Dawn
+	 * @param dusk the stone score of the Revolutionaries of Dusk
+	 */
+	public void setStoneScores(double dawn, double dusk)
+	{
+		_dawnStoneScore = dawn;
+		_duskStoneScore = dusk;
+		saveSevenSignsStatus();
+		spawnSevenSignsNPC();
+	}
+	
+	/**
+	 * Gives a seal to a side (admin command //ssq_seal, for tests) and spawns or removes the NPCs that depend on it.
+	 * @param seal SEAL_AVARICE, SEAL_GNOSIS or SEAL_STRIFE
+	 * @param cabal CABAL_NULL, CABAL_DUSK or CABAL_DAWN
+	 */
+	public void setSealOwner(int seal, int cabal)
+	{
+		_signsSealOwners.put(seal, cabal);
+		saveSevenSignsStatus();
+		spawnSevenSignsNPC();
 	}
 	
 	public boolean checkIsDawnPostingTicket(int itemId)

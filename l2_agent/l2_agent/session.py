@@ -120,6 +120,10 @@ class Dialog:
     html: str
     received: float
     links: list["Link"] = field(default_factory=list)
+    #: the buttons of a form (``<button action=...>``) and its input fields (``<edit var=...>``): a button's command
+    #: carries ``$var`` for what is typed (:meth:`dialog.Talker.submit`)
+    buttons: list["Link"] = field(default_factory=list)
+    fields: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -437,7 +441,8 @@ class Session:
                 self.players.pop(tp["object_id"], None)
         elif pid == G.NPC_HTML_MESSAGE:
             msg = packets.parse_npc_html_message(body)
-            self.dialog = Dialog(msg["npc_object_id"], msg["html"], now, parse_links(msg["html"]))
+            self.dialog = Dialog(msg["npc_object_id"], msg["html"], now, parse_links(msg["html"]),
+                                 parse_buttons(msg["html"]), parse_fields(msg["html"]))
         elif pid == G.BUY_LIST:
             self.buy_list = {**packets.parse_buy_list(body), "received": now}
         elif pid == G.SELL_LIST:
@@ -624,3 +629,24 @@ def parse_links(html: str) -> list[Link]:
         elif action.startswith("link"):
             links.append(Link("link", action[4:].strip(), text))
     return links
+
+
+def parse_buttons(html: str) -> list[Link]:
+    """The buttons of a dialog in their order: ``<button value="text" action="bypass -h X">`` (a form's submit)."""
+    import re
+
+    buttons = []
+    for tag in re.findall(r"<button\s[^>]*>", html, re.I):
+        action = re.search(r'action="([^"]+)"', tag, re.I)
+        if action is None or not action.group(1).startswith("bypass"):
+            continue
+        value = re.search(r'value="([^"]*)"', tag, re.I)
+        buttons.append(Link("bypass", re.sub(r"^bypass\s+(-h\s+)?", "", action.group(1)), value.group(1) if value else ""))
+    return buttons
+
+
+def parse_fields(html: str) -> list[str]:
+    """The input fields of a dialog (``<edit var="amount">``), by their variable names."""
+    import re
+
+    return re.findall(r'<edit\s[^>]*var="?(\w+)', html, re.I)
