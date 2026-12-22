@@ -39,6 +39,7 @@ import org.l2jmobius.gameserver.network.SystemMessageId;
 import org.l2jmobius.gameserver.network.serverpackets.InventoryUpdate;
 import org.l2jmobius.gameserver.network.serverpackets.StatusUpdate;
 import org.l2jmobius.gameserver.network.serverpackets.SystemMessage;
+import org.l2jmobius.gameserver.util.PlayerActionLogger;
 
 /**
  * @author Advi
@@ -792,6 +793,7 @@ public class TradeList
 			}
 			
 			removeItem(item.getObjectId(), -1, item.getCount());
+			PlayerActionLogger.logStoreDeal(_owner, player, newItem, item.getCount(), item.getPrice(), true);
 			
 			// Add changes to inventory update packets
 			if ((oldItem.getCount() > 0) && (oldItem != newItem))
@@ -960,6 +962,7 @@ public class TradeList
 			
 			removeItem(-1, item.getItemId(), item.getCount());
 			ok = true;
+			PlayerActionLogger.logStoreDeal(_owner, player, newItem, item.getCount(), item.getPrice(), false);
 			
 			// increase total price only after successful transaction
 			totalPrice = _totalPrice;

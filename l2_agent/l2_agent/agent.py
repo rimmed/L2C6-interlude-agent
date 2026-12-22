@@ -58,6 +58,8 @@ class Agent:
                     if not left:
                         return
                     self._play(self.rng.choice(left))
+                elif self.characters[0].cfg.mind:
+                    continue  # breaks and other characters are the mind's to decide
                 elif self._wants_another():
                     self._play(self.rng.choice(self._others()))
                 elif self._wants_break():

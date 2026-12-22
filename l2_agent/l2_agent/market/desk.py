@@ -1,0 +1,269 @@
+"""
+The market as one character uses it: its prices, what it may part with, the decisions on its loot and the ways to
+carry them out (own store, someone's buy store, the warehouse, the merchant).
+
+The character's utility AI (:mod:`l2_agent.character`) and the mind's commands call it; it calls the session, the
+NPC trader and the traveller below it.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import random
+import time
+from pathlib import Path
+from typing import Callable
+
+from l2_client.packets import STORE_MSG_MAX
+
+from ..knowledge import Point
+from .browse import ShopBrowser
+from .disposition import Decision, LootDisposition, MarketView
+from .journal import MARKET_DIR, MarketLog
+from .prices import PriceBook
+from .shop import PrivateShop
+from .stock import StockPolicy
+
+log = logging.getLogger(__name__)
+
+#: the market spots: where stores stand and players walk by (the test market: Gludin Village, the owner's choice)
+MARKETS = {"Gludin": Point(-81000, 150000, -3040)}  # the square west of the lottery seller
+#: within this of a market spot the character is on the market
+MARKET_RADIUS = 1500.0
+#: a store is put this far from the spot's centre, and this far from a sitting player / an NPC (the server's limits
+#: ShopMinRangeFromPlayer 50, ShopMinRangeFromNpc 100, with a margin)
+SPREAD = (80.0, 400.0)
+FROM_PLAYER, FROM_NPC = 70.0, 130.0
+#: what a minute of play brings per character level (adena): an estimate until the journals tell
+ADENA_PER_LEVEL_MIN = 40.0
+#: store titles: {names} are the goods (cut to the 29 letters the server takes)
+SELL_TITLES = ("WTS {names}", "продам {names}", "WTS mats", "{names} недорого", "Продаю {names}")
+BUY_TITLES = ("WTB {names}", "куплю {names}", "Скупка {names}", "WTB mats")
+#: a store's list looked at this long ago is looked at again
+LOOK_AGAIN_S = 600.0
+
+
+class MarketDesk:
+    """The market of one character."""
+
+    def __init__(self, session, agent: str, traits: dict[str, float], motives: dict[str, float],
+                 trader=None, traveller=None, keep: set[int] | frozenset = frozenset(), root: Path | None = None,
+                 rng: random.Random | None = None):
+        self.session = session
+        self.trader = trader
+        self.traveller = traveller
+        self.rng = rng or random.Random()
+        root = root or MARKET_DIR
+        self.log = MarketLog(agent, root)
+        k = session.knowledge
+        self.prices = PriceBook(k, motives.get("economy", 0.5), traits.get("honesty", 0.5),
+                                root / "prices" / f"{agent}.json", sold_by_npc=lambda i: bool(k.sellers_of(i)))
+        self.stock = StockPolicy(k.items, traits.get("conscientiousness", 0.5), getattr(session.char, "race", None),
+                                 keep)
+        self.disposition = LootDisposition(self.prices, traits, motives, self.rng)
+        self.shop = PrivateShop(session, self.log)
+        self.browser = ShopBrowser(session, self._walk_to, self.prices, self.log)
+        self.minutes_left: Callable[[], float] = lambda: 120.0
+        self.decisions: list[Decision] = []
+        self.decided_at = 0.0
+
+    # -- where -------------------------------------------------------------
+
+    def market_spot(self) -> Point | None:
+        """The nearest market spot within the character's area (not over half the map)."""
+        x, y, _ = self.session.position
+        spot = min(MARKETS.values(), key=lambda p: math.hypot(p.x - x, p.y - y))
+        return spot if math.hypot(spot.x - x, spot.y - y) < 20000 else None
+
+    @property
+    def on_market(self) -> bool:
+        spot = self.market_spot()
+        return spot is not None and self.session.distance(spot.x, spot.y) <= MARKET_RADIUS
+
+    def _walk_to(self, x: float, y: float, arrive: float = 60.0) -> bool:
+        if self.traveller is None:
+            return False
+        return bool(self.traveller.walk(Point(int(x), int(y), self.session.position[2]), arrive=arrive))
+
+    def free_place(self) -> Point | None:
+        """A spot near the market's centre with room for a store."""
+        s, spot = self.session, self.market_spot()
+        if spot is None:
+            return None
+        busy = [(shop["x"], shop["y"]) for shop in s.shops.values() if "x" in shop]
+        busy += [s.players[o] for o in s.players_sitting if o in s.players]
+        npcs = [(n.x, n.y) for n in s.npcs.values()]
+        for _ in range(12):
+            angle, r = self.rng.uniform(0, 2 * math.pi), self.rng.uniform(*SPREAD)
+            x, y = spot.x + r * math.cos(angle), spot.y + r * math.sin(angle)
+            if all(math.hypot(x - a, y - b) >= FROM_PLAYER for a, b in busy) \
+                    and all(math.hypot(x - a, y - b) >= FROM_NPC for a, b in npcs):
+                return Point(int(x), int(y), spot.z)
+        return None
+
+    # -- deciding ------------------------------------------------------------
+
+    def view(self) -> MarketView:
+        s = self.session
+        buyers = self.browser.shops_near("buy")
+        unseen = sum(1 for shop in buyers if time.time() - self.browser.looked.get(shop["object_id"], 0) > LOOK_AGAIN_S)
+        return MarketView(self.on_market, unseen, self.minutes_left(),
+                          ADENA_PER_LEVEL_MIN * max(int(getattr(s.char, "level", 1) or 1), 1),
+                          frozenset(shop.get("name", "") for shop in buyers))
+
+    def plan(self, write: bool = False) -> list[Decision]:
+        """A decision for every batch in the bag; ``write``: into the market data set."""
+        s = self.session
+        self.decisions = self.disposition.plan(self.stock.batches(s.char.items), self.view())
+        self.decided_at = time.time()
+        if write:
+            view = self.view()
+            for d in self.decisions:
+                self.log.write("decision", **d.line(), on_market=view.on_market, level=s.char.level, carried=s.adena)
+        return self.decisions
+
+    def chosen(self, path: str) -> list[Decision]:
+        return [d for d in self.decisions if d.path == path]
+
+    def held(self) -> set[int]:
+        """Items the merchant must not get: those going to a store or the warehouse."""
+        return {d.batch.item_id for d in self.decisions if d.path != "npc_sell"}
+
+    def gain(self, path: str) -> float:
+        """What the decisions for ``path`` bring over the merchant (adena)."""
+        return sum(d.scores[path] - d.scores.get("npc_sell", 0.0) for d in self.chosen(path))
+
+    # -- doing ---------------------------------------------------------------
+
+    def title(self, names: list[str], sell: bool) -> str:
+        """A store title of the persona's words with as many of the goods as fit the server's 29 letters."""
+        template = self.rng.choice(SELL_TITLES if sell else BUY_TITLES)
+        short = [n.split(":")[-1].strip() for n in names]
+        for n in range(len(short), 0, -1):
+            title = template.format(names=", ".join(short[:n]) + (" ..." if n < len(short) else ""))
+            if len(title) <= STORE_MSG_MAX:
+                return title
+        return template.format(names="mats")[:STORE_MSG_MAX]
+
+    def market_sell(self, minutes: float | None = None, stop: Callable[[], bool] | None = None,
+                    items: list[tuple[int, int, int]] | None = None, title: str | None = None) -> bool:
+        """
+        Go to the market, open a sell store with ``items`` (item id, count, price) or the batches decided for it,
+        sit ``minutes`` (the persona's) or until ``stop()``.
+        """
+        s = self.session
+        if items is None:
+            decisions = sorted(self.chosen("market_sell"), key=lambda d: -d.adena.get("market_sell", 0))
+            items = [(d.batch.item_id, d.batch.count, d.price) for d in decisions]
+        if not items or not self._go_to_place():
+            return False
+        order, names = [], []
+        for item_id, count, price in items:
+            stack = next((i for i in s.items_of(item_id) if not i.get("equipped")), None)
+            if stack is None:
+                continue
+            order.append((stack["object_id"], min(count, int(stack.get("count", 1))), int(price)))
+            names.append(s.knowledge.item_name(item_id))
+        order = order[:self.shop.slots(True)]
+        if not order or not self.shop.open_sell(order, title or self.title(names[:len(order)], True)):
+            return False
+        sit = minutes if minutes is not None else 10.0 + 20.0 * self.disposition.patience
+        self.shop.sit(sit, stop)
+        self.prices.save()
+        return True
+
+    def market_buy(self, wanted: list[tuple[int, int, int]], minutes: float = 20.0,
+                   stop: Callable[[], bool] | None = None, title: str | None = None) -> bool:
+        """Open a buy store for (item id, count, price) on the market and sit in it."""
+        if not wanted or not self._go_to_place():
+            return False
+        names = [self.session.knowledge.item_name(i) for i, _, _ in wanted]
+        if not self.shop.open_buy(wanted, title or self.title(names, False)):
+            return False
+        self.shop.sit(minutes, stop)
+        return True
+
+    def _go_to_place(self) -> bool:
+        if self.shop.kind is not None:
+            return True
+        spot = self.market_spot()
+        if spot is not None and self.session.distance(spot.x, spot.y) > MARKET_RADIUS:
+            self._walk_to(spot.x, spot.y, 300.0)
+        place = self.free_place()
+        if place is None:
+            return self.on_market
+        return self._walk_to(place.x, place.y, 30.0) or self.on_market
+
+    def browse(self, kind: str | None = None, limit: int = 6) -> int:
+        """Look into the stores in sight not looked into of late; how many."""
+        looked = 0
+        for shop in self.browser.shops_near(kind)[:limit]:
+            if time.time() - self.browser.looked.get(shop["object_id"], 0) < LOOK_AGAIN_S:
+                continue
+            if self.browser.look(shop["object_id"]) is not None:
+                looked += 1
+            self.session.idle(self.rng.uniform(1.0, 3.0))  # reads the list as a player does
+        self.prices.save()
+        return looked
+
+    def sell_to_buyshops(self) -> int:
+        """Sell the batches decided for it to the buy store that pays most; the adena earned."""
+        s, before = self.session, self.session.adena
+        if any(d.target == "" for d in self.chosen("sell_to_buyshop")):
+            self.browse("buy")
+            self.plan(write=True)
+        for d in self.chosen("sell_to_buyshop"):
+            owner = next((o for o, shop in s.shops.items() if shop.get("name") == d.target), None)
+            if owner is not None:
+                self.browser.sell_to(owner, {d.batch.item_id: d.batch.count}, {d.batch.item_id: d.price})
+        self.prices.save()
+        return s.adena - before
+
+    def buy_from(self, seller: str, item_id: int, count: int, max_price: int | None = None) -> int:
+        """Buy from the sell store of ``seller``; how many."""
+        owner = next((o for o, shop in self.session.shops.items() if shop.get("name", "").lower() == seller.lower()),
+                     None)
+        if owner is None:
+            return 0
+        most = {item_id: max_price} if max_price else None
+        return self.browser.buy(owner, {item_id: count}, most).get(item_id, 0)
+
+    def sell_to(self, buyer: str, item_id: int, count: int, min_price: int | None = None) -> int:
+        """Sell into the buy store of ``buyer``; how many."""
+        owner = next((o for o, shop in self.session.shops.items() if shop.get("name", "").lower() == buyer.lower()),
+                     None)
+        if owner is None:
+            return 0
+        least = {item_id: min_price} if min_price else None
+        return self.browser.sell_to(owner, {item_id: count}, least).get(item_id, 0)
+
+    def deposit(self, item_ids: set[int] | None = None) -> list[int]:
+        """Stow the batches decided for the warehouse (or ``item_ids``) in the nearest private warehouse."""
+        if self.trader is None or self.traveller is None:
+            return []
+        ids = item_ids if item_ids is not None else {d.batch.item_id for d in self.chosen("keep")}
+        if not ids:
+            return []
+        for _ in range(2):  # the nearest may be a freightman: then the next one
+            warehouse = self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse)
+            if warehouse is None:
+                return []
+            stored = self.trader.deposit(warehouse, ids)
+            if stored or warehouse not in self.trader.no_warehouse:
+                for item_id in stored:
+                    self.log.write("deposit", item_id=item_id, npc=warehouse)
+                return stored
+        return []
+
+    def npc_sell(self, keep: set[int]) -> int:
+        """Sell the batches decided for the merchant (and nothing in ``keep``) to the nearest grocer."""
+        if self.trader is None or self.traveller is None:
+            return 0
+        grocer = self.traveller.merchant(1060) or self.traveller.nearest_type("Merchant")  # a grocer (potions)
+        if grocer is None:
+            return 0
+        earned = self.trader.sell(grocer, keep | self.held())
+        self.log.write("npc_sell", npc=grocer, adena=earned,
+                       items=[d.batch.item_id for d in self.chosen("npc_sell")])
+        return earned

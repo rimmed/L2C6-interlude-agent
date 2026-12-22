@@ -1,0 +1,39 @@
+{"kind": "log_out", "why": "pause trading: the owner plays in the catacomb", "id": "c1797773145-345f7a"}
+{"kind": "accept_invite", "why": "Bramwell's party", "id": "c1797773303-e93487"}
+{"id": "s1797773336-b9d995", "kind": "accept_invite", "args": {}, "why": "invitation of Bramwell (attitude +0.05)"}
+{"kind": "accept_invite", "why": "Bramwell's party", "id": "c1797773337-3973d3"}
+{"kind": "say", "args": {"channel": "party", "text": "привіт) я спойлю, хіл на тобі"}, "why": "greet", "id": "c1797773377-a9d673"}
+{"kind": "party_play", "args": {"leader": "Bramwell", "role": "spoiler"}, "why": "spoiler in the catacomb", "id": "c1797773378-2b6d66"}
+{"kind": "party_play", "args": {"leader": "Seliora", "role": "spoiler"}, "why": "Bramwell died; stay with the healer", "id": "c1797773501-f199bd"}
+{"kind": "party_play", "args": {"leader": "Bramwell", "role": "spoiler"}, "why": "back to the tank", "id": "c1797773700-02f0df"}
+{"id": "s1797774337-64b899", "kind": "say", "args": {"channel": "party", "text": "хм, не знаю)))"}, "why": "answer to Seliora"}
+{"id": "s1797774364-6def20", "kind": "hold", "args": {}, "why": "Seliora asked in the chat: wait"}
+{"id": "s1797774613-5f2c20", "kind": "town", "args": {}, "why": "Seliora asked in the chat: to_town"}
+{"id": "s1797774679-b79f2e", "kind": "town", "args": {}, "why": "Seliora asked in the chat: to_town"}
+{"id": "s1797774681-515f35", "kind": "say", "args": {"channel": "party", "text": "ок, в місто"}, "why": "answer to Seliora"}
+{"kind": "party_play", "args": {"leader": "Seliora", "role": "spoiler"}, "why": "run with Seliora to the catacomb", "id": "c1797774933-0d00d2"}
+{"id": "s1797775011-b1cd14", "kind": "say", "args": {"channel": "party", "text": "хм, не знаю"}, "why": "answer to Seliora"}
+{"kind": "log_out", "why": "the owner is inside the catacomb; move by DB", "id": "c1797775248-89c718"}
+{"id": "s1797775297-b773ec", "kind": "invite", "args": {"player": "Seliora"}, "why": "Seliora asked in the chat: invite"}
+{"kind": "accept_invite", "why": "regroup", "id": "c1797775298-600b0e"}
+{"id": "s1797775301-51208b", "kind": "say", "args": {"channel": "party", "text": "інвайт кинув :)"}, "why": "answer to Seliora"}
+{"kind": "accept_invite", "why": "regroup", "id": "c1797775334-d3cad6"}
+{"id": "s1797775374-c30a0a", "kind": "invite", "args": {"player": "Seliora"}, "why": "Seliora asked in the chat: invite"}
+{"id": "s1797775376-dbfd85", "kind": "say", "args": {"channel": "party", "text": "зараз кину інвайт"}, "why": "answer to Seliora"}
+{"kind": "invite", "args": {"player": "Bramwell", "distribution": 1}, "why": "the tank", "id": "c1797775391-bc5926"}
+{"kind": "party_play", "args": {"leader": "Bramwell", "role": "spoiler"}, "why": "spoil behind the tank", "id": "c1797775408-c28b83"}
+{"id": "s1797775416-099465", "kind": "say", "args": {"channel": "party", "text": "сек :)"}, "why": "answer to Seliora"}
+{"id": "s1797775454-1c8fd5", "kind": "say", "args": {"channel": "party", "text": "хз"}, "why": "answer to Seliora"}
+{"id": "s1797775498-3814cb", "kind": "go_to", "args": {"player": "Seliora"}, "why": "Seliora asked in the chat: come"}
+{"id": "s1797775501-16799e", "kind": "say", "args": {"channel": "party", "text": "йду"}, "why": "answer to Seliora"}
+{"kind": "say", "args": {"channel": "party", "text": "купив шоти, але назад у кати сам не пройду. зараз буду"}, "why": "explain", "id": "c1797776788-27ac04"}
+{"kind": "log_out", "why": "back into the catacomb by DB", "id": "c1797776793-091278"}
+{"kind": "say", "args": {"channel": "all", "text": "Селіоро, кинь мені інвайт, я поруч"}, "why": "she leads the party now", "id": "c1797776832-d25c21"}
+{"id": "s1797776860-5f52ab", "kind": "decline_invite", "args": {}, "why": "invitation of Seliora (attitude +0.10)"}
+{"id": "s1797776868-cd2cab", "kind": "accept_invite", "args": {}, "why": "invitation of Seliora (attitude +0.10)"}
+{"id": "s1797779172-f80e39", "kind": "town", "args": {}, "why": "Seliora asked in the chat: to_town"}
+{"id": "s1797779213-de44c0", "kind": "town", "args": {}, "why": "Seliora asked in the chat: to_town"}
+{"id": "s1797779332-2e09fb", "kind": "say", "args": {"channel": "party", "text": "баф спав"}, "why": "buff reminder"}
+{"id": "s1797779375-acb899", "kind": "say", "args": {"channel": "party", "text": "дякую"}, "why": "buff reminder"}
+{"kind": "say", "args": {"channel": "party", "text": "дяк за паті, бб"}, "why": "end", "id": "c1797779547-b6672d"}
+{"kind": "log_out", "why": "server restart", "id": "c1797779552-29a04b"}

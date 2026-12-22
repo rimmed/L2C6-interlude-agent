@@ -45,6 +45,7 @@ import org.l2jmobius.gameserver.network.Disconnection;
 import org.l2jmobius.gameserver.network.GameClient;
 import org.l2jmobius.gameserver.network.holders.TradeItem;
 import org.l2jmobius.gameserver.network.serverpackets.LeaveWorld;
+import org.l2jmobius.gameserver.util.PlayerActionLogger;
 
 public class OfflineTraderTable
 {
@@ -594,6 +595,7 @@ public class OfflineTraderTable
 		
 		player.storeMe();
 		LOGGER_ACCOUNTING.info("Entering offline mode, " + client);
+		PlayerActionLogger.logStoreOffline(player);
 		
 		if (!OfflineTradeConfig.OFFLINE_ABNORMAL_EFFECTS.isEmpty())
 		{

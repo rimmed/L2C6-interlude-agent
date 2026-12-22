@@ -6022,7 +6022,12 @@ public class Player extends Playable
 	 */
 	public void setPrivateStoreType(PrivateStoreType privateStoreType)
 	{
+		final PrivateStoreType before = _privateStoreType;
 		_privateStoreType = privateStoreType;
+		if (before != privateStoreType)
+		{
+			PlayerActionLogger.logStoreType(this, before);
+		}
 		if (OfflineTradeConfig.OFFLINE_DISCONNECT_FINISHED && (privateStoreType == PrivateStoreType.NONE) && ((_client == null) || _client.isDetached()))
 		{
 			OfflineTraderTable.getInstance().removeTrader(getObjectId());

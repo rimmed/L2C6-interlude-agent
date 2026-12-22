@@ -1,0 +1,26 @@
+# The social layer
+
+The agents' chat and party life over the mind's port, in a process of its own (no language model yet). The mind
+knows nothing of it: without it an agent plays as before. Run from `l2_agent/`:
+
+```
+tmux new-session -d -s society ".venv/bin/python -m l2_agent.society run ptykn01 ptycl02 ptysp01 \
+    2>&1 | tee -a checkpoints/agent/logs/society.log"
+python -m l2_agent.society route "idy za mnoju"     # how a line is understood
+python -m l2_agent.society people Bramwell          # whom an agent knows, its attitude, facts
+python -m l2_agent.society run ... --manual         # lines for an agent wait for a person / Claude first:
+python -m l2_agent.society pending Bramwell         #   the waiting lines
+python -m l2_agent.society answer Bramwell <id> "..."
+```
+
+* `router.py` - whom a line is for (`me`, `party`, `all`) and its kind; frequent requests in Ukrainian and in Latin
+  letters (follow, come, wait, sit, stand, pull, give shots, town, buff, heal, invite, leave, assist);
+* `intents.py` - a request -> port commands and the key of the answer; only the party and friends are obeyed;
+* `talker.py` - whether to answer, template words, answers from the state (level, shots, where), manual backend;
+* `style.py` - the persona's typing (length, small letters, `)))`, typos); no Russian goes out;
+* `memory.py` - `<STATE_DIR>/social/<agent>.json`: last 20 lines per player, attitude -1..1, facts;
+* `party_contract.py` - the party's contract, strangers' invitations, LFP lines, friends to call;
+* `society.py` - one decision per line for all its agents (no chorus), reaction times, rate limits,
+  the data set `<STATE_DIR>/social/dialogs/<date>.jsonl`.
+
+`l2_agent/testing/voice.py` is a test player that says what is appended to a file (`party|text`, `whisper:Name|text`).

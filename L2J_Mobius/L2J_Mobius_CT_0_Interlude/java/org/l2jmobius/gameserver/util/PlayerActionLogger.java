@@ -38,12 +38,16 @@ import org.l2jmobius.gameserver.model.actor.Creature;
 import org.l2jmobius.gameserver.model.actor.Npc;
 import org.l2jmobius.gameserver.model.actor.Player;
 import org.l2jmobius.gameserver.model.actor.Summon;
+import org.l2jmobius.gameserver.model.actor.enums.player.PrivateStoreType;
 import org.l2jmobius.gameserver.model.actor.holders.creature.TimeStamp;
 import org.l2jmobius.gameserver.model.actor.holders.npc.AggroInfo;
+import org.l2jmobius.gameserver.model.groups.Party;
 import org.l2jmobius.gameserver.model.item.instance.Item;
 import org.l2jmobius.gameserver.model.itemcontainer.Inventory;
 import org.l2jmobius.gameserver.model.skill.BuffInfo;
 import org.l2jmobius.gameserver.model.skill.Skill;
+import org.l2jmobius.gameserver.network.holders.TradeItem;
+import org.l2jmobius.gameserver.network.holders.TradeList;
 
 /**
  * Player action log (format 2): one compact, human-readable line per action.
@@ -60,6 +64,7 @@ import org.l2jmobius.gameserver.model.skill.Skill;
  * RL agents are not logged.
  * A summon's actions are written on its owner's lines: {@code SUMMON} / {@code UNSUMMON} / {@code PETDIED}, the owner's commands ({@code PETCMD}), its casts ({@code PETSKILL}), its damage ({@code DMG ... by pet}), its kills ({@code KILL ... by pet}) and the damage it takes ({@code PETHIT}).
  * A kill is one {@code KILL} line with every drop ({@code drop Name[count] auto|ground; ...}, {@code drop -} without drops).
+ * A private store is written on {@code STORE} lines: {@code open <type> [offline] msg <title>}, {@code close <type> <reason>}, {@code offline <type>} and one {@code deal sold|bought <item>[id] x<count> @<price> with <name> store <type>} for each side of every deal (the line's character sold or bought); they carry a {@code | store <type> n<items>; <item>[id] x<count> @<price>; ...} block with what the store holds, and any action line of a character in a store has it too.
  * Character state that rarely changes is written on its own lines, only when it changed: {@code STATS} (level, exp, sp, combat stats, the class id {@code cls} and the healing potions carried {@code hpot}), {@code EQUIP} (paperdoll) and {@code SKILLS} (known skills). A parser keeps the last state per character.
  */
 public class PlayerActionLogger
@@ -268,6 +273,54 @@ public class PlayerActionLogger
 		return sb.toString();
 	}
 
+	/**
+	 * The character's party, or {@code null} outside one:
+	 * {@code party leader Name n<size>; Name#oid c<class> L<lvl> hp<pct> mp<pct> d<dist> tgt <oid|->[ sit][ dead]; ...}
+	 * with one entry for every other member.
+	 */
+	private static String party(Player player)
+	{
+		final Party party = player.getParty();
+		if (party == null)
+		{
+			return null;
+		}
+		
+		final List<Player> members = party.getMembers();
+		final Player leader = party.getLeader();
+		final StringBuilder sb = new StringBuilder(64 + (members.size() * 64));
+		sb.append("party leader ").append((leader != null) ? leader.getName() : "-").append(" n").append(members.size());
+		for (Player member : members)
+		{
+			if ((member == null) || (member == player))
+			{
+				continue;
+			}
+			sb.append("; ").append(member.getName()).append('#').append(member.getObjectId());
+			sb.append(" c").append(member.getPlayerClass().getId());
+			sb.append(" L").append(member.getLevel());
+			sb.append(" hp").append(percent(member.getCurrentHp(), member.getMaxHp()));
+			sb.append(" mp").append(percent(member.getCurrentMp(), member.getMaxMp()));
+			sb.append(" d").append((int) player.calculateDistance3D(member));
+			final WorldObject target = member.getTarget();
+			sb.append(" tgt ").append((target != null) ? String.valueOf(target.getObjectId()) : "-");
+			if (member.isSitting())
+			{
+				sb.append(" sit");
+			}
+			if (member.isDead())
+			{
+				sb.append(" dead");
+			}
+		}
+		return sb.toString();
+	}
+	
+	private static int percent(double current, int max)
+	{
+		return (max > 0) ? (int) Math.round((current * 100) / max) : 0;
+	}
+	
 	private static String env(Player player)
 	{
 		final StringBuilder sb = new StringBuilder(256);
@@ -351,7 +404,65 @@ public class PlayerActionLogger
 		return first ? null : sb.toString();
 	}
 	
-	/** The {@code | me | sel | env | cd} tail of an action line. */
+	/** {@code sell|package|buy|craft}: the open store types; {@code null} for none (or the store window only). */
+	private static String storeType(PrivateStoreType type)
+	{
+		if (type == null)
+		{
+			return null;
+		}
+		switch (type)
+		{
+			case SELL:
+			{
+				return "sell";
+			}
+			case PACKAGE_SELL:
+			{
+				return "package";
+			}
+			case BUY:
+			{
+				return "buy";
+			}
+			case MANUFACTURE:
+			{
+				return "craft";
+			}
+			default:
+			{
+				return null;
+			}
+		}
+	}
+	
+	/**
+	 * The character's open store, or {@code null}:
+	 * {@code store <type> n<items>; <item>[itemId] x<count> @<price>; ...}
+	 */
+	private static String store(Player player)
+	{
+		final String type = storeType(player.getPrivateStoreType());
+		if (type == null)
+		{
+			return null;
+		}
+		final StringBuilder sb = new StringBuilder(128);
+		sb.append("store ").append(type);
+		if (player.getPrivateStoreType() == PrivateStoreType.MANUFACTURE)
+		{
+			return sb.append(" n").append(player.getManufactureItems().size()).toString();
+		}
+		final TradeList list = (player.getPrivateStoreType() == PrivateStoreType.BUY) ? player.getBuyList() : player.getSellList();
+		sb.append(" n").append(list.getItemCount());
+		for (TradeItem item : list.getItems())
+		{
+			sb.append("; ").append(item.getItem().getName()).append('[').append(item.getItem().getId()).append("] x").append(item.getCount()).append(" @").append(item.getPrice());
+		}
+		return sb.toString();
+	}
+	
+	/** The {@code | me | sel | pet | party | env | cd} tail of an action line. */
 	private static String tail(Player player, WorldObject target, boolean casting)
 	{
 		final StringBuilder sb = new StringBuilder(512);
@@ -365,6 +476,16 @@ public class PlayerActionLogger
 		if (pet != null)
 		{
 			sb.append(" | ").append(pet);
+		}
+		final String party = party(player);
+		if (party != null)
+		{
+			sb.append(" | ").append(party);
+		}
+		final String store = store(player);
+		if (store != null)
+		{
+			sb.append(" | ").append(store);
 		}
 		sb.append(" | ").append(env(player));
 		final String cd = cd(player);
@@ -764,5 +885,87 @@ public class PlayerActionLogger
 		if ((player == null) || isAgent(player)) return;
 		LOGGER.info(player.getName() + " REVIVED @" + player.getX() + "," + player.getY() + "," + player.getZ() + " via " + method);
 		flush();
+	}
+	
+	// -------------------------------------------------------------------------
+	// Private stores
+	// -------------------------------------------------------------------------
+	
+	private static boolean offline(Player player)
+	{
+		return (player.getClient() == null) || player.getClient().isDetached();
+	}
+	
+	/** A {@code STORE} line: the payload, the store block when one is open, the character's {@code me} block. */
+	private static void storeLine(Player player, String payload)
+	{
+		final String store = store(player);
+		LOGGER.info(player.getName() + " STORE " + payload + ((store != null) ? " | " + store : "") + " | " + me(player, false));
+		flush();
+	}
+	
+	/**
+	 * The store type of a character changed: a store opened ({@code open}) or closed ({@code close}, with the reason {@code empty} when all was sold or bought, {@code offline} for an offline trader leaving, else {@code quit}).
+	 * @param player the store's owner
+	 * @param before the store type before the change
+	 */
+	public static void logStoreType(Player player, PrivateStoreType before)
+	{
+		if ((player == null) || isAgent(player))
+		{
+			return;
+		}
+		final PrivateStoreType now = player.getPrivateStoreType();
+		final String was = storeType(before);
+		final String is = storeType(now);
+		if ((was != null) && !was.equals(is))
+		{
+			final TradeList list = (before == PrivateStoreType.BUY) ? player.getBuyList() : player.getSellList();
+			final String reason = offline(player) ? "offline" : ((before != PrivateStoreType.MANUFACTURE) && (list.getItemCount() == 0)) ? "empty" : "quit";
+			storeLine(player, "close " + was + " " + reason);
+		}
+		if ((is != null) && !is.equals(was))
+		{
+			final String title = (now == PrivateStoreType.MANUFACTURE) ? player.getStoreName() : ((now == PrivateStoreType.BUY) ? player.getBuyList() : player.getSellList()).getTitle();
+			storeLine(player, "open " + is + (offline(player) ? " offline" : "") + " msg " + ((title == null) ? "" : title.replace('|', '/')));
+		}
+	}
+	
+	/** The character left the game and its store stays (an offline trader). */
+	public static void logStoreOffline(Player player)
+	{
+		if ((player == null) || isAgent(player))
+		{
+			return;
+		}
+		final String type = storeType(player.getPrivateStoreType());
+		storeLine(player, "offline " + ((type != null) ? type : "-"));
+	}
+	
+	/**
+	 * One deal of a private store, written for both sides.
+	 * @param owner the store's owner
+	 * @param customer the player who bought from it (a sell store) or sold to it (a buy store)
+	 * @param item the item that changed hands
+	 * @param count how many
+	 * @param price the price per piece
+	 * @param sellStore the deal was in a sell store
+	 */
+	public static void logStoreDeal(Player owner, Player customer, Item item, long count, long price, boolean sellStore)
+	{
+		if ((owner == null) || (customer == null) || (item == null))
+		{
+			return;
+		}
+		final String goods = item.getTemplate().getName() + "[" + item.getId() + "] x" + count + " @" + price;
+		final String type = sellStore ? "sell" : "buy";
+		if (!isAgent(owner))
+		{
+			storeLine(owner, "deal " + (sellStore ? "sold " : "bought ") + goods + " with " + customer.getName() + " store " + type);
+		}
+		if (!isAgent(customer))
+		{
+			storeLine(customer, "deal " + (sellStore ? "bought " : "sold ") + goods + " with " + owner.getName() + " store " + type);
+		}
 	}
 }

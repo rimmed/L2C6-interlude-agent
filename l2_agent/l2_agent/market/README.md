@@ -1,0 +1,34 @@
+# The market
+
+Private stores of players and what a character does with its loot (stages 1-2 of the plan "Торгівля агентів").
+
+| file | class | what |
+|---|---|---|
+| `prices.py` | `PriceBook` | NPC price as the floor, prices seen in stores / deals with freshness (half-life 6 h), the persona's greed (`economy`, low `honesty`) |
+| `stock.py` | `StockPolicy` | which stacks may go (materials, recipes, spare gear, loot) and which stay (adena, shots, potions, scrolls, quest items) |
+| `disposition.py` | `LootDisposition` | per batch: `keep` (warehouse), `sell_to_buyshop`, `market_sell` (own store), `npc_sell`; score = adena - minutes x what a minute is worth + future-need bonus, the persona shifts it |
+| `shop.py` | `PrivateShop` | the character's own sell / buy store: open, sit, close, deals |
+| `browse.py` | `ShopBrowser` | the stores around: look (prices go to the PriceBook), buy, sell to a buy store |
+| `desk.py` | `MarketDesk` | all of it for one character: the market spot, the plan, the steps |
+| `journal.py` | `MarketLog` | `checkpoints/agent/market/<agent>.jsonl`: decisions with every score, stores, deals, prices seen |
+| `offline.py` | `OfflineShop` | stage 3 (not done) |
+
+The package imports neither `mind` nor `society`. The utility AI's steps (`character.py`): `market_sell`,
+`sell_to_buyshop`, `browse_shops`, `warehouse_deposit`, `npc_sell` (in a town only). The mind's commands:
+
+```
+$M do '{"kind":"shop_open","args":{"kind":"sell","minutes":20}}' --why "..."          # the loot decided for the store
+$M do '{"kind":"shop_open","args":{"kind":"buy","items":[{"item_id":1868,"count":50,"price":70}],"title":"WTB Thread"}}' --why "..."
+$M do '{"kind":"shop_close"}' --why "..."
+$M do '{"kind":"shop_browse"}' --why "..."
+$M do '{"kind":"shop_buy","args":{"seller":"Borvik","item_id":1868,"count":5,"max_price":120}}' --why "..."
+$M do '{"kind":"shop_sell_to","args":{"buyer":"Kavron","item_id":1868,"min_price":60}}' --why "..."
+$M do '{"kind":"deposit"}' --why "..."                                                    # what was decided to keep
+```
+
+A store sits until its minutes are over, all is sold, or a new command comes. The server writes `STORE` lines and a
+`| store` block to the player action log (open, close, every deal for both sides, offline).
+
+Numbers that are estimates until the market data tells: what a minute of play is worth (40 adena x level), the chance
+a store sells on the market spot (0.7), what players pay for an item never seen traded (0.8 of the reference price).
+The test market is Gludin Village (`desk.MARKETS`).

@@ -1,0 +1,94 @@
+"""
+Long party sessions: a raise is taken, the dead wait for the party's cleric, the mode survives a new login.
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_party_life``.
+"""
+
+import json
+import struct
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from l2_agent import combat
+from l2_agent.mind.directives import DirectiveBook, parse_command
+from l2_agent.mind.mind import Mind
+from l2_agent.session import RESURRECTION_ASKED, Session
+from l2_client import packets
+from l2_client.packets import GameServerPacket as G
+
+
+def confirm_dlg(message: int, requester: int) -> bytes:
+    """ConfirmDlg with one player-name parameter, then time and requester."""
+    name = "Mirena".encode("utf-16-le") + b"\x00\x00"
+    return bytes([G.CONFIRM_DLG]) + struct.pack("<ii", message, 1) + struct.pack("<i", 0) + name \
+        + struct.pack("<ii", 0, requester)
+
+
+class RaiseTest(unittest.TestCase):
+    def _session(self, dead: bool):
+        s = Session.__new__(Session)
+        s.world = SimpleNamespace(char=SimpleNamespace(object_id=1), dead=dead)
+        s.sent, s.notes = [], []
+        s.send = s.sent.append
+        s.journal = SimpleNamespace(write=s.notes.append)
+        return s
+
+    def test_a_raise_is_taken_when_dead(self):
+        s = self._session(dead=True)
+        s._handle(confirm_dlg(RESURRECTION_ASKED, 77), time.time())
+        self.assertEqual(s.sent, [packets.build_dlg_answer(RESURRECTION_ASKED, 1, 77)])
+        self.assertEqual(s.confirm["requester"], 77)
+
+    def test_other_dialogs_and_the_living_are_left_alone(self):
+        s = self._session(dead=False)
+        s._handle(confirm_dlg(RESURRECTION_ASKED, 77), time.time())
+        s._handle(confirm_dlg(1842, 5), time.time())
+        self.assertEqual(s.sent, [])
+
+    def test_the_dead_wait_for_a_living_cleric_of_the_party(self):
+        members = {2: {"class_id": 15, "cur_hp": 300, "pos": (100, 0, 0)}}
+        session = SimpleNamespace(party=SimpleNamespace(members=members), distance=lambda x, y: (x * x + y * y) ** 0.5)
+        fighter = SimpleNamespace(session=session)
+        self.assertTrue(combat.Fighter._raiser_near(fighter))
+        members[2]["cur_hp"] = 0
+        self.assertFalse(combat.Fighter._raiser_near(fighter))
+        members[2].update(cur_hp=300, class_id=4)  # a knight cannot raise
+        self.assertFalse(combat.Fighter._raiser_near(fighter))
+
+
+class ModeKeptTest(unittest.TestCase):
+    def _mind(self, folder: Path):
+        m = Mind.__new__(Mind)
+        m.port = SimpleNamespace(dir=folder)
+        m.book = DirectiveBook()
+        m.events = []
+        m.feed = SimpleNamespace(emit=lambda kind, **kw: m.events.append(kind))
+        m._mode_saved = ("", 0.0)
+        return m
+
+    def test_the_mode_goes_on_after_a_new_login(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = self._mind(Path(tmp))
+            first.book.add(parse_command({"kind": "party_play", "args": {"leader": "Bramwell", "role": "healer"},
+                                          "why": "test"}))
+            first._save_mode(time.time())
+            again = self._mind(Path(tmp))
+            again._restore_mode()
+            self.assertEqual(again.book.mode.kind, "party_play")
+            self.assertEqual(again.book.mode.args["role"], "healer")
+            self.assertEqual(again.events, ["mode_restored"])
+
+    def test_an_old_mode_is_not_taken(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "mode.json").write_text(json.dumps({"kind": "lead", "args": {}, "why": "x",
+                                                             "time": time.time() - 4000}))
+            m = self._mind(Path(tmp))
+            m._restore_mode()
+            self.assertEqual(m.book.mode.kind, "hold")
+
+
+if __name__ == "__main__":
+    unittest.main()

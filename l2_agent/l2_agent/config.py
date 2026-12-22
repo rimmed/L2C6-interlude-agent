@@ -32,6 +32,11 @@ class CharacterConfig:
     crowd_radius: float = 1500.0
     #: //gmspeed asked for after the login (tests: the character must have GM access), 0: none
     gm_speed: int = 0
+    #: a mind gives directives through files (:mod:`l2_agent.mind`): without one the character holds its spot
+    mind: bool = False
+    #: the character trades with players: its loot goes to a store, a buy store, the warehouse or the merchant
+    #: (:mod:`l2_agent.market`); without it the shop step stows materials and recipes and sells the rest to the merchant
+    market: bool = True
 
 
 @dataclass

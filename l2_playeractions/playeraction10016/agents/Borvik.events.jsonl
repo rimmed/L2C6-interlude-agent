@@ -1,0 +1,385 @@
+{"id": 3, "time": 1797773145.53, "kind": "ack", "command_id": "c1797773145-345f7a", "ok": true, "what": "log_out"}
+{"id": "c1797773145-345f7a", "time": 1797773145.6, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 5, "time": 1797773145.6, "kind": "agent_stopped"}
+{"id": 1, "time": 1797773273.23, "kind": "agent_started", "account": "ptysp01", "name": "Borvik"}
+{"id": 2, "time": 1797773273.23, "kind": "player_near", "name": "Seliora", "object_id": 268475823, "base_class": 15, "distance": 117}
+{"id": 3, "time": 1797773273.23, "kind": "player_near", "name": "Bramwell", "object_id": 268475797, "base_class": 4, "distance": 130}
+{"id": 4, "time": 1797773273.86, "kind": "chat", "channel": "all", "name": "Seliora", "text": "Привіт! паті?", "own": false}
+{"id": 5, "time": 1797773303.91, "kind": "ack", "command_id": "c1797773303-e93487", "ok": true, "what": "accept_invite"}
+{"id": "c1797773303-e93487", "time": 1797773303.91, "kind": "directive_failed", "what": "accept_invite", "note": "no invitation"}
+{"id": 7, "time": 1797773332.77, "kind": "party_invite", "name": "Bramwell", "distribution": 1}
+{"id": 8, "time": 1797773336.18, "kind": "ack", "command_id": "s1797773336-b9d995", "ok": true, "what": "accept_invite"}
+{"id": "s1797773336-b9d995", "time": 1797773336.18, "kind": "directive_done", "what": "accept_invite", "note": ""}
+{"id": 10, "time": 1797773336.38, "kind": "party_joined", "members": ["Bramwell", "Seliora"], "leader": "Bramwell"}
+{"id": 11, "time": 1797773337.23, "kind": "ack", "command_id": "c1797773337-3973d3", "ok": true, "what": "accept_invite"}
+{"id": "c1797773337-3973d3", "time": 1797773337.23, "kind": "directive_failed", "what": "accept_invite", "note": "no invitation"}
+{"id": 13, "time": 1797773363.72, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [-53050, -250320, -7904], "level": 28, "exp": 3694900, "adena": 22156, "shots": 2073, "potions": 60, "kills": 0}
+{"id": 14, "time": 1797773373.46, "kind": "chat", "channel": "party", "name": "Seliora", "text": "Ходімо?", "own": false}
+{"id": 15, "time": 1797773377.81, "kind": "ack", "command_id": "c1797773377-a9d673", "ok": true, "what": "say"}
+{"id": 16, "time": 1797773378.42, "kind": "ack", "command_id": "c1797773378-2b6d66", "ok": true, "what": "party_play"}
+{"id": 17, "time": 1797773384.52, "kind": "said", "channel": "party", "text": "привіт) я спойлю, хіл на тобі", "to": "", "directive": "c1797773377-a9d673"}
+{"id": 18, "time": 1797773384.52, "kind": "chat", "channel": "party", "name": "Borvik", "text": "привіт) я спойлю, хіл на тобі", "own": true}
+{"id": 19, "time": 1797773389.13, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "Привіт, Селіоро! Рада тебе бачити) Лут рандомом, спойл у Борвіка. Тримайся за мною, я тягну мобів до", "own": false}
+{"id": 20, "time": 1797773390.93, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "тебе", "own": false}
+{"id": 21, "time": 1797773392.21, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "сек", "own": false}
+{"id": 22, "time": 1797773432.77, "kind": "member_low_hp", "name": "Seliora", "hp": 38}
+{"id": 23, "time": 1797773453.82, "kind": "heartbeat", "hp": 100, "mp": 66, "at": [-50888, -247768, -7904], "level": 28, "exp": 3703556, "adena": 24483, "shots": 2055, "potions": 60, "kills": 1}
+{"id": 24, "time": 1797773463.78, "kind": "member_low_hp", "name": "Bramwell", "hp": 33}
+{"id": 25, "time": 1797773469.47, "kind": "member_died", "name": "Bramwell"}
+{"id": "c1797773378-2b6d66", "time": 1797773501.33, "kind": "directive_replaced", "what": "party_play"}
+{"id": 27, "time": 1797773501.33, "kind": "ack", "command_id": "c1797773501-f199bd", "ok": true, "what": "party_play"}
+{"id": 28, "time": 1797773508.83, "kind": "chat", "channel": "party", "name": "Seliora", "text": "Брамвіл ти де? чого туди пішов?", "own": false}
+{"id": 29, "time": 1797773544.12, "kind": "heartbeat", "hp": 100, "mp": 88, "at": [-49816, -245960, -7904], "level": 28, "exp": 3703556, "adena": 24483, "shots": 2055, "potions": 60, "kills": 1}
+{"id": 30, "time": 1797773551.4, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "Мене вбили, кинуло в Глудіо( Зараз повернусь, тримайтесь біля входу", "own": false}
+{"id": 31, "time": 1797773578.02, "kind": "party_changed", "joined": [], "left": ["Bramwell"]}
+{"id": 32, "time": 1797773634.6, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [-51960, -249432, -7904], "level": 28, "exp": 3703556, "adena": 24483, "shots": 2055, "potions": 60, "kills": 1}
+{"id": 33, "time": 1797773645.67, "kind": "party_changed", "joined": ["Bramwell"], "left": []}
+{"id": 34, "time": 1797773649.02, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "Я тут, біля вас. Селіоро, кинь мені інвайт", "own": false}
+{"id": 35, "time": 1797773656.52, "kind": "chat", "channel": "all", "name": "Bramwell", "text": "Селіоро, я тут. Кинь інвайт, бо паті тепер твоя", "own": false}
+{"id": 36, "time": 1797773661.75, "kind": "chat", "channel": "party", "name": "Seliora", "text": "танкуй", "own": false}
+{"id": "c1797773501-f199bd", "time": 1797773700.86, "kind": "directive_replaced", "what": "party_play"}
+{"id": 38, "time": 1797773700.86, "kind": "ack", "command_id": "c1797773700-02f0df", "ok": true, "what": "party_play"}
+{"id": 39, "time": 1797773703.07, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lv 30 [G]", "own": false}
+{"id": 40, "time": 1797773708.9, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "ок, тягну. Хіл на тобі", "own": false}
+{"id": 41, "time": 1797773724.71, "kind": "heartbeat", "hp": 100, "mp": 54, "at": [-51229, -248667, -7904], "level": 28, "exp": 3703556, "adena": 24483, "shots": 2031, "potions": 60, "kills": 1}
+{"id": 42, "time": 1797773774.12, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lv 30 [G]", "own": false}
+{"id": 43, "time": 1797773782.07, "kind": "member_low_hp", "name": "Bramwell", "hp": 37}
+{"id": 44, "time": 1797773788.87, "kind": "member_died", "name": "Bramwell"}
+{"id": 45, "time": 1797773814.87, "kind": "heartbeat", "hp": 100, "mp": 50, "at": [-50799, -249076, -7904], "level": 28, "exp": 3727315, "adena": 27370, "shots": 1935, "potions": 66, "kills": 2}
+{"id": 46, "time": 1797773838.32, "kind": "member_low_hp", "name": "Bramwell", "hp": 38}
+{"id": 47, "time": 1797773905.17, "kind": "heartbeat", "hp": 100, "mp": 47, "at": [-51032, -248925, -7904], "level": 28, "exp": 3753641, "adena": 27370, "shots": 1836, "potions": 68, "kills": 3}
+{"id": 48, "time": 1797773924.41, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lv 30 [G]", "own": false}
+{"id": 49, "time": 1797773954.02, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lv 30 [G]", "own": false}
+{"id": 50, "time": 1797773992.8, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lv 30 [G]", "own": false}
+{"id": 51, "time": 1797773995.61, "kind": "heartbeat", "hp": 98, "mp": 44, "at": [-50966, -249246, -7904], "level": 28, "exp": 3769938, "adena": 27370, "shots": 1749, "potions": 71, "kills": 5}
+{"id": 52, "time": 1797774003.49, "kind": "chat", "channel": "party", "name": "Seliora", "text": "банки на швидкість бою випейти, як що є", "own": false}
+{"id": 53, "time": 1797774013.34, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 54, "time": 1797774044.47, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lv 30 [G]", "own": false}
+{"id": 55, "time": 1797774086.11, "kind": "heartbeat", "hp": 89, "mp": 43, "at": [-51171, -250292, -7904], "level": 28, "exp": 3786235, "adena": 29162, "shots": 1602, "potions": 72, "kills": 7}
+{"id": 56, "time": 1797774095.97, "kind": "member_low_hp", "name": "Bramwell", "hp": 39}
+{"id": 57, "time": 1797774139.08, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 58, "time": 1797774163.38, "kind": "chat", "channel": "party", "name": "Seliora", "text": "в кімна ті ще 3 моба", "own": false}
+{"id": 59, "time": 1797774176.45, "kind": "heartbeat", "hp": 100, "mp": 63, "at": [-51507, -249269, -7904], "level": 28, "exp": 3820023, "adena": 30303, "shots": 1515, "potions": 77, "kills": 11}
+{"id": 60, "time": 1797774181.54, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lv 30 [G]", "own": false}
+{"id": 61, "time": 1797774229.78, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lv 30 [G]", "own": false}
+{"id": 62, "time": 1797774255.1, "kind": "member_low_hp", "name": "Bramwell", "hp": 38}
+{"id": 63, "time": 1797774266.6, "kind": "heartbeat", "hp": 93, "mp": 51, "at": [-50879, -249642, -7904], "level": 28, "exp": 3846170, "adena": 34143, "shots": 1386, "potions": 81, "kills": 14}
+{"id": 64, "time": 1797774301.35, "kind": "reloaded", "modules": ["mind"]}
+{"id": 65, "time": 1797774312.31, "kind": "member_low_hp", "name": "Seliora", "hp": 34}
+{"id": 66, "time": 1797774317.01, "kind": "member_died", "name": "Seliora"}
+{"id": 67, "time": 1797774333.87, "kind": "chat", "channel": "party", "name": "Seliora", "text": "свиток для воскресіння є?", "own": false}
+{"id": 68, "time": 1797774335.87, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 69, "time": 1797774337.24, "kind": "ack", "command_id": "s1797774337-64b899", "ok": true, "what": "say"}
+{"id": 70, "time": 1797774342.82, "kind": "said", "channel": "party", "text": "хм, не знаю)))", "to": "", "directive": "s1797774337-64b899"}
+{"id": 71, "time": 1797774342.82, "kind": "chat", "channel": "party", "name": "Borvik", "text": "хм, не знаю)))", "own": true}
+{"id": 72, "time": 1797774354.02, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lv 30 [G]", "own": false}
+{"id": 73, "time": 1797774356.71, "kind": "heartbeat", "hp": 100, "mp": 52, "at": [-51221, -249805, -7904], "level": 28, "exp": 3882907, "adena": 35549, "shots": 1269, "potions": 87, "kills": 18}
+{"id": 74, "time": 1797774364.2, "kind": "chat", "channel": "party", "name": "Seliora", "text": "тоді чекайте. скоро повернуся", "own": false}
+{"id": "c1797773700-02f0df", "time": 1797774364.29, "kind": "directive_replaced", "what": "party_play"}
+{"id": 76, "time": 1797774364.29, "kind": "ack", "command_id": "s1797774364-6def20", "ok": true, "what": "hold"}
+{"id": 77, "time": 1797774370.56, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "добре, чекаю", "own": false}
+{"id": 78, "time": 1797774446.92, "kind": "heartbeat", "hp": 100, "mp": 69, "at": [-51221, -249805, -7904], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1242, "potions": 87, "kills": 19}
+{"id": 79, "time": 1797774537.22, "kind": "heartbeat", "hp": 100, "mp": 95, "at": [-51221, -249805, -7904], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1242, "potions": 87, "kills": 19}
+{"id": 80, "time": 1797774594.48, "kind": "reloaded", "modules": ["mind"]}
+{"id": 81, "time": 1797774613.29, "kind": "chat", "channel": "party", "name": "Seliora", "text": "біжу, телепорта немає у локації  поряд з катами", "own": false}
+{"id": 82, "time": 1797774613.72, "kind": "ack", "command_id": "s1797774613-5f2c20", "ok": true, "what": "town"}
+{"id": "s1797774613-5f2c20", "time": 1797774614.77, "kind": "directive_done", "what": "town", "note": ""}
+{"id": 84, "time": 1797774619.67, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "ок, в місто", "own": false}
+{"id": 85, "time": 1797774627.37, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [-51221, -249805, -7904], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1242, "potions": 87, "kills": 19}
+{"id": 86, "time": 1797774678.93, "kind": "chat", "channel": "party", "name": "Seliora", "text": "а вам нащо у місто, я б добаг", "own": false}
+{"id": 87, "time": 1797774679.23, "kind": "ack", "command_id": "s1797774679-b79f2e", "ok": true, "what": "town"}
+{"id": "s1797774679-b79f2e", "time": 1797774680.28, "kind": "directive_done", "what": "town", "note": ""}
+{"id": 89, "time": 1797774681.77, "kind": "ack", "command_id": "s1797774681-515f35", "ok": true, "what": "say"}
+{"id": 90, "time": 1797774685.81, "kind": "said", "channel": "party", "text": "ок, в місто", "to": "", "directive": "s1797774681-515f35"}
+{"id": 91, "time": 1797774685.82, "kind": "chat", "channel": "party", "name": "Borvik", "text": "ок, в місто", "own": true}
+{"id": 92, "time": 1797774712.88, "kind": "chat", "channel": "party", "name": "Seliora", "text": "я вже напівдорозі до катакомб", "own": false}
+{"id": 93, "time": 1797774717.82, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [19048, 145160, -3128], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1242, "potions": 87, "kills": 19}
+{"id": 94, "time": 1797774735.94, "kind": "chat", "channel": "party", "name": "Seliora", "text": "не стійте, бежіть у катакомби", "own": false}
+{"id": 95, "time": 1797774739.67, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "ну", "own": false}
+{"id": 96, "time": 1797774807.96, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [19048, 145160, -3128], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1242, "potions": 87, "kills": 19}
+{"id": 97, "time": 1797774898.45, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [19048, 145160, -3128], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1242, "potions": 87, "kills": 19}
+{"id": "s1797774364-6def20", "time": 1797774933.39, "kind": "directive_replaced", "what": "hold"}
+{"id": 99, "time": 1797774933.39, "kind": "ack", "command_id": "c1797774933-0d00d2", "ok": true, "what": "party_play"}
+{"id": 100, "time": 1797774939.46, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "ок, беру хілки і біжу за тобою", "own": false}
+{"id": 101, "time": 1797774988.66, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [18968, 145640, -3104], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1242, "potions": 87, "kills": 19}
+{"id": 102, "time": 1797774996.37, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "все, купив 20 хілок. біжу за тобою", "own": false}
+{"id": 103, "time": 1797775008.51, "kind": "chat", "channel": "party", "name": "Seliora", "text": "готові? біжемо у катакомби", "own": false}
+{"id": 104, "time": 1797775011.77, "kind": "ack", "command_id": "s1797775011-b1cd14", "ok": true, "what": "say"}
+{"id": 105, "time": 1797775015.87, "kind": "said", "channel": "party", "text": "хм, не знаю", "to": "", "directive": "s1797775011-b1cd14"}
+{"id": 106, "time": 1797775016.05, "kind": "chat", "channel": "party", "name": "Borvik", "text": "хм, не знаю", "own": true}
+{"id": 107, "time": 1797775078.69, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [26217, 146195, -3128], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1242, "potions": 87, "kills": 19}
+{"id": 108, "time": 1797775169.1, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [37716, 145747, -3680], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1242, "potions": 87, "kills": 19}
+{"id": 109, "time": 1797775248.47, "kind": "party_changed", "joined": [], "left": ["Bramwell"]}
+{"id": 110, "time": 1797775248.72, "kind": "ack", "command_id": "c1797775248-89c718", "ok": true, "what": "log_out"}
+{"id": "c1797775248-89c718", "time": 1797775248.72, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 112, "time": 1797775248.72, "kind": "agent_stopped"}
+{"id": 1, "time": 1797775265.34, "kind": "mode_restored", "what": "party_play", "args": {"leader": "Seliora", "role": "spoiler"}}
+{"id": 2, "time": 1797775265.34, "kind": "agent_started", "account": "ptysp01", "name": "Borvik"}
+{"id": 3, "time": 1797775265.34, "kind": "player_near", "name": "Seliora", "object_id": 268475823, "base_class": 15, "distance": 142}
+{"id": 4, "time": 1797775265.34, "kind": "player_near", "name": "Bramwell", "object_id": 268475797, "base_class": 4, "distance": 104}
+{"id": 5, "time": 1797775265.34, "kind": "auto_invited", "name": "Seliora"}
+{"id": 6, "time": 1797775267.02, "kind": "invite_answer", "name": "Seliora", "accepted": true, "directive": "auto"}
+{"id": 7, "time": 1797775267.42, "kind": "party_joined", "members": ["Seliora"], "leader": "me"}
+{"id": 8, "time": 1797775297.41, "kind": "chat", "channel": "party", "name": "Seliora", "text": "Боврік, дай паті Брамвілу", "own": false}
+{"id": 9, "time": 1797775297.91, "kind": "ack", "command_id": "s1797775297-b773ec", "ok": true, "what": "invite"}
+{"id": "s1797775297-b773ec", "time": 1797775297.91, "kind": "directive_done", "what": "invite", "note": "asked"}
+{"id": 11, "time": 1797775298.58, "kind": "ack", "command_id": "c1797775298-600b0e", "ok": true, "what": "accept_invite"}
+{"id": "c1797775298-600b0e", "time": 1797775298.58, "kind": "directive_failed", "what": "accept_invite", "note": "no invitation"}
+{"id": 13, "time": 1797775301.91, "kind": "ack", "command_id": "s1797775301-51208b", "ok": true, "what": "say"}
+{"id": 14, "time": 1797775305.47, "kind": "said", "channel": "party", "text": "інвайт кинув :)", "to": "", "directive": "s1797775301-51208b"}
+{"id": 15, "time": 1797775305.47, "kind": "chat", "channel": "party", "name": "Borvik", "text": "інвайт кинув :)", "own": true}
+{"id": 16, "time": 1797775317.91, "kind": "invite_answer", "name": "Seliora", "accepted": false, "why": "no answer", "directive": "s1797775297-b773ec"}
+{"id": 17, "time": 1797775334.58, "kind": "ack", "command_id": "c1797775334-d3cad6", "ok": true, "what": "accept_invite"}
+{"id": "c1797775334-d3cad6", "time": 1797775334.58, "kind": "directive_failed", "what": "accept_invite", "note": "no invitation"}
+{"id": 19, "time": 1797775346.16, "kind": "chat", "channel": "all", "name": "Bramwell", "text": "Селіоро, ми поруч, кинув інвайт", "own": false}
+{"id": 20, "time": 1797775355.46, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [-53050, -250320, -7904], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1239, "potions": 87, "kills": 0}
+{"id": 21, "time": 1797775374.53, "kind": "chat", "channel": "all", "name": "Seliora", "text": "борвік, кинь паті Брамвілу", "own": false}
+{"id": 22, "time": 1797775374.75, "kind": "ack", "command_id": "s1797775374-c30a0a", "ok": true, "what": "invite"}
+{"id": "s1797775374-c30a0a", "time": 1797775374.75, "kind": "directive_done", "what": "invite", "note": "asked"}
+{"id": 24, "time": 1797775376.78, "kind": "ack", "command_id": "s1797775376-dbfd85", "ok": true, "what": "say"}
+{"id": 25, "time": 1797775382.51, "kind": "said", "channel": "party", "text": "зараз кину інвайт", "to": "", "directive": "s1797775376-dbfd85"}
+{"id": 26, "time": 1797775382.51, "kind": "chat", "channel": "party", "name": "Borvik", "text": "зараз кину інвайт", "own": true}
+{"id": 27, "time": 1797775391.08, "kind": "ack", "command_id": "c1797775391-bc5926", "ok": true, "what": "invite"}
+{"id": "c1797775391-bc5926", "time": 1797775391.08, "kind": "directive_done", "what": "invite", "note": "asked"}
+{"id": 29, "time": 1797775394.82, "kind": "invite_answer", "name": "Bramwell", "accepted": true, "directive": "c1797775391-bc5926"}
+{"id": 30, "time": 1797775395.07, "kind": "party_changed", "joined": ["Bramwell"], "left": []}
+{"id": "d1797775265-1", "time": 1797775408.38, "kind": "directive_replaced", "what": "party_play"}
+{"id": 32, "time": 1797775408.38, "kind": "ack", "command_id": "c1797775408-c28b83", "ok": true, "what": "party_play"}
+{"id": 33, "time": 1797775414.32, "kind": "chat", "channel": "party", "name": "Seliora", "text": "го?", "own": false}
+{"id": 34, "time": 1797775416.06, "kind": "ack", "command_id": "s1797775416-099465", "ok": true, "what": "say"}
+{"id": 35, "time": 1797775418.77, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "всі в паті. йдемо в першу кімнату, тягну до тебе", "own": false}
+{"id": 36, "time": 1797775419.02, "kind": "said", "channel": "party", "text": "сек :)", "to": "", "directive": "s1797775416-099465"}
+{"id": 37, "time": 1797775419.03, "kind": "chat", "channel": "party", "name": "Borvik", "text": "сек :)", "own": true}
+{"id": 38, "time": 1797775445.61, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [-53050, -250320, -7904], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1239, "potions": 87, "kills": 0}
+{"id": 39, "time": 1797775451.91, "kind": "chat", "channel": "party", "name": "Seliora", "text": "чого чекаємо?", "own": false}
+{"id": 40, "time": 1797775454.66, "kind": "ack", "command_id": "s1797775454-1c8fd5", "ok": true, "what": "say"}
+{"id": 41, "time": 1797775456.07, "kind": "said", "channel": "party", "text": "хз", "to": "", "directive": "s1797775454-1c8fd5"}
+{"id": 42, "time": 1797775456.07, "kind": "chat", "channel": "party", "name": "Borvik", "text": "хз", "own": true}
+{"id": 43, "time": 1797775470.62, "kind": "chat", "channel": "party", "name": "Seliora", "text": "го в першу кінмату", "own": false}
+{"id": 44, "time": 1797775498.93, "kind": "chat", "channel": "party", "name": "Seliora", "text": "ідіть до мене", "own": false}
+{"id": 45, "time": 1797775498.98, "kind": "ack", "command_id": "s1797775498-3814cb", "ok": true, "what": "go_to"}
+{"id": 46, "time": 1797775502.02, "kind": "ack", "command_id": "s1797775501-16799e", "ok": true, "what": "say"}
+{"id": 47, "time": 1797775503.62, "kind": "said", "channel": "party", "text": "йду", "to": "", "directive": "s1797775501-16799e"}
+{"id": 48, "time": 1797775503.62, "kind": "chat", "channel": "party", "name": "Borvik", "text": "йду", "own": true}
+{"id": "s1797775498-3814cb", "time": 1797775513.22, "kind": "directive_done", "what": "go_to", "note": "at (-51839, -249396, -7904)"}
+{"id": 50, "time": 1797775518.22, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 51, "time": 1797775535.77, "kind": "heartbeat", "hp": 99, "mp": 94, "at": [-51336, -249069, -7904], "level": 28, "exp": 3894512, "adena": 35549, "shots": 1233, "potions": 87, "kills": 0}
+{"id": 52, "time": 1797775536.29, "kind": "member_low_hp", "name": "Bramwell", "hp": 32}
+{"id": 53, "time": 1797775573.91, "kind": "chat", "channel": "party", "name": "Seliora", "text": "банки на хасту не забувайте пити", "own": false}
+{"id": 54, "time": 1797775574.22, "kind": "member_low_hp", "name": "Bramwell", "hp": 40}
+{"id": 55, "time": 1797775619.75, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 56, "time": 1797775626.2, "kind": "heartbeat", "hp": 100, "mp": 49, "at": [-51155, -249381, -7904], "level": 28, "exp": 3928300, "adena": 35549, "shots": 1065, "potions": 92, "kills": 1}
+{"id": 57, "time": 1797775648.22, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 58, "time": 1797775691.61, "kind": "level_up", "level": 29}
+{"id": 59, "time": 1797775698.82, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 60, "time": 1797775716.53, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [-51109, -250392, -7904], "level": 29, "exp": 3953253, "adena": 36666, "shots": 942, "potions": 92, "kills": 3}
+{"id": 61, "time": 1797775729.23, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 62, "time": 1797775779.15, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lith Guard", "own": false}
+{"id": 63, "time": 1797775806.73, "kind": "heartbeat", "hp": 96, "mp": 61, "at": [-51088, -249125, -7904], "level": 29, "exp": 3962324, "adena": 38421, "shots": 828, "potions": 92, "kills": 4}
+{"id": 64, "time": 1797775819.87, "kind": "member_low_hp", "name": "Seliora", "hp": 33}
+{"id": 65, "time": 1797775824.12, "kind": "member_low_hp", "name": "Seliora", "hp": 38}
+{"id": 66, "time": 1797775824.12, "kind": "member_low_hp", "name": "Bramwell", "hp": 37}
+{"id": 67, "time": 1797775856.81, "kind": "member_low_hp", "name": "Seliora", "hp": 31}
+{"id": 68, "time": 1797775883.62, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 69, "time": 1797775897.13, "kind": "heartbeat", "hp": 94, "mp": 57, "at": [-50862, -248606, -7904], "level": 29, "exp": 4005738, "adena": 39844, "shots": 675, "potions": 98, "kills": 8}
+{"id": 70, "time": 1797775935.29, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 71, "time": 1797775983.74, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lith Guard", "own": false}
+{"id": 72, "time": 1797775987.52, "kind": "heartbeat", "hp": 100, "mp": 84, "at": [-51165, -249366, -7904], "level": 29, "exp": 4024067, "adena": 41892, "shots": 618, "potions": 99, "kills": 10}
+{"id": 73, "time": 1797776049.47, "kind": "low_supplies", "what": "shots", "left": 498}
+{"id": 74, "time": 1797776077.57, "kind": "heartbeat", "hp": 100, "mp": 58, "at": [-51047, -249231, -7904], "level": 29, "exp": 4050403, "adena": 41892, "shots": 444, "potions": 100, "kills": 12}
+{"id": 75, "time": 1797776083.84, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 76, "time": 1797776165.6, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 77, "time": 1797776167.62, "kind": "heartbeat", "hp": 100, "mp": 58, "at": [-51141, -249824, -7904], "level": 29, "exp": 4085810, "adena": 42933, "shots": 300, "potions": 102, "kills": 16}
+{"id": 78, "time": 1797776201.6, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 79, "time": 1797776258.0, "kind": "heartbeat", "hp": 95, "mp": 59, "at": [-50984, -249048, -7904], "level": 29, "exp": 4102687, "adena": 42933, "shots": 192, "potions": 104, "kills": 17}
+{"id": 80, "time": 1797776282.82, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 81, "time": 1797776306.41, "kind": "member_low_hp", "name": "Seliora", "hp": 30}
+{"id": 82, "time": 1797776331.49, "kind": "chat", "channel": "party", "name": "Seliora", "text": "Брамвіл вітаю з рівнем :)", "own": false}
+{"id": 83, "time": 1797776332.92, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 84, "time": 1797776348.38, "kind": "heartbeat", "hp": 100, "mp": 80, "at": [-51122, -249196, -7904], "level": 29, "exp": 4137294, "adena": 45576, "shots": 66, "potions": 107, "kills": 19}
+{"id": 85, "time": 1797776349.97, "kind": "low_supplies", "what": "shots", "left": 66}
+{"id": 86, "time": 1797776365.25, "kind": "chat", "channel": "party", "name": "Seliora", "text": "Не витрачай ману на різні скіли, витрачай на агро в основному", "own": false}
+{"id": 87, "time": 1797776366.23, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": "d1797776374-2", "time": 1797776374.17, "kind": "self_supply"}
+{"id": 89, "time": 1797776384.97, "kind": "said", "channel": "party", "text": "СС закінчились, збігаю в місто і назад, чекай тут", "to": "", "directive": ""}
+{"id": 90, "time": 1797776384.97, "kind": "chat", "channel": "party", "name": "Borvik", "text": "СС закінчились, збігаю в місто і назад, чекай тут", "own": true}
+{"id": 91, "time": 1797776415.19, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": "d1797776374-2", "time": 1797776419.43, "kind": "directive_failed", "what": "resupply", "note": "shop ok, shots 3000, back failed"}
+{"id": 93, "time": 1797776438.77, "kind": "heartbeat", "hp": 100, "mp": 97, "at": [19224, 146168, -3064], "level": 29, "exp": 4137294, "adena": 38812, "shots": 3000, "potions": 107, "kills": 19}
+{"id": 94, "time": 1797776470.83, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 95, "time": 1797776521.72, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lith Guard", "own": false}
+{"id": 96, "time": 1797776529.02, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [19224, 146168, -3064], "level": 29, "exp": 4137294, "adena": 38812, "shots": 3000, "potions": 107, "kills": 19}
+{"id": 97, "time": 1797776566.97, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 98, "time": 1797776619.27, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [19224, 146168, -3064], "level": 29, "exp": 4137294, "adena": 38812, "shots": 3000, "potions": 107, "kills": 19}
+{"id": 99, "time": 1797776637.23, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lith Guard", "own": false}
+{"id": 100, "time": 1797776643.75, "kind": "chat", "channel": "party", "name": "Seliora", "text": "банку на хайсту випий", "own": false}
+{"id": 101, "time": 1797776649.62, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "ну)", "own": false}
+{"id": 102, "time": 1797776674.56, "kind": "chat", "channel": "party", "name": "Seliora", "text": "шо ну? випий банку на швидкість бою", "own": false}
+{"id": 103, "time": 1797776677.62, "kind": "member_low_hp", "name": "Bramwell", "hp": 38}
+{"id": 104, "time": 1797776680.75, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "хз", "own": false}
+{"id": 105, "time": 1797776686.01, "kind": "member_low_hp", "name": "Bramwell", "hp": 39}
+{"id": 106, "time": 1797776709.48, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [19224, 146168, -3064], "level": 29, "exp": 4137294, "adena": 38812, "shots": 3000, "potions": 107, "kills": 19}
+{"id": 107, "time": 1797776712.63, "kind": "member_low_hp", "name": "Bramwell", "hp": 39}
+{"id": 108, "time": 1797776771.72, "kind": "member_low_hp", "name": "Bramwell", "hp": 39}
+{"id": 109, "time": 1797776788.62, "kind": "ack", "command_id": "c1797776788-27ac04", "ok": true, "what": "say"}
+{"id": 110, "time": 1797776793.32, "kind": "ack", "command_id": "c1797776793-091278", "ok": true, "what": "log_out"}
+{"id": "c1797776793-091278", "time": 1797776793.32, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 112, "time": 1797776793.32, "kind": "agent_stopped"}
+{"id": 1, "time": 1797776804.68, "kind": "mode_restored", "what": "party_play", "args": {"leader": "Bramwell", "role": "spoiler"}}
+{"id": 2, "time": 1797776804.68, "kind": "agent_started", "account": "ptysp01", "name": "Borvik"}
+{"id": 3, "time": 1797776804.68, "kind": "player_near", "name": "Bramwell", "object_id": 268475797, "base_class": 4, "distance": 90}
+{"id": 4, "time": 1797776804.68, "kind": "player_near", "name": "Seliora", "object_id": 268475823, "base_class": 15, "distance": 273}
+{"id": 5, "time": 1797776804.68, "kind": "auto_invited", "name": "Bramwell"}
+{"id": 6, "time": 1797776824.72, "kind": "invite_answer", "name": "Bramwell", "accepted": false, "why": "no answer", "directive": "auto"}
+{"id": 7, "time": 1797776832.57, "kind": "ack", "command_id": "c1797776832-d25c21", "ok": true, "what": "say"}
+{"id": 8, "time": 1797776840.61, "kind": "said", "channel": "all", "text": "Селіоро, кинь мені інвайт, я поруч", "to": "", "directive": "c1797776832-d25c21"}
+{"id": 9, "time": 1797776840.61, "kind": "chat", "channel": "all", "name": "Borvik", "text": "Селіоро, кинь мені інвайт, я поруч", "own": true}
+{"id": 10, "time": 1797776847.17, "kind": "reloaded", "modules": ["mind"]}
+{"id": 11, "time": 1797776857.19, "kind": "party_invite", "name": "Seliora", "distribution": 1}
+{"id": 12, "time": 1797776860.72, "kind": "ack", "command_id": "s1797776860-5f52ab", "ok": true, "what": "decline_invite"}
+{"id": "s1797776860-5f52ab", "time": 1797776860.72, "kind": "directive_done", "what": "decline_invite", "note": ""}
+{"id": 14, "time": 1797776865.02, "kind": "party_invite", "name": "Seliora", "distribution": 1}
+{"id": 15, "time": 1797776868.22, "kind": "ack", "command_id": "s1797776868-cd2cab", "ok": true, "what": "accept_invite"}
+{"id": "s1797776868-cd2cab", "time": 1797776868.22, "kind": "directive_done", "what": "accept_invite", "note": ""}
+{"id": 17, "time": 1797776868.67, "kind": "party_joined", "members": ["Seliora", "Bramwell"], "leader": "Seliora"}
+{"id": 18, "time": 1797776894.79, "kind": "heartbeat", "hp": 100, "mp": 95, "at": [-51656, -249464, -7904], "level": 29, "exp": 4159942, "adena": 38812, "shots": 2940, "potions": 108, "kills": 1}
+{"id": 19, "time": 1797776913.02, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 20, "time": 1797776972.0, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 21, "time": 1797776985.22, "kind": "heartbeat", "hp": 99, "mp": 71, "at": [-50932, -249494, -7904], "level": 29, "exp": 4177449, "adena": 40270, "shots": 2817, "potions": 110, "kills": 2}
+{"id": 22, "time": 1797777015.98, "kind": "member_low_hp", "name": "Bramwell", "hp": 39}
+{"id": 23, "time": 1797777056.34, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 24, "time": 1797777074.87, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lith Guard", "own": false}
+{"id": 25, "time": 1797777075.28, "kind": "heartbeat", "hp": 100, "mp": 85, "at": [-51223, -248833, -7904], "level": 29, "exp": 4202604, "adena": 41410, "shots": 2724, "potions": 113, "kills": 3}
+{"id": 26, "time": 1797777117.96, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 27, "time": 1797777124.08, "kind": "reloaded", "modules": ["mind"]}
+{"id": 28, "time": 1797777165.66, "kind": "heartbeat", "hp": 100, "mp": 52, "at": [-51117, -250215, -7904], "level": 29, "exp": 4228954, "adena": 41410, "shots": 2610, "potions": 115, "kills": 6}
+{"id": 29, "time": 1797777167.97, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "ок, п'ю хасту. сорі, не зрозумів спершу", "own": false}
+{"id": 30, "time": 1797777180.17, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 31, "time": 1797777200.87, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 32, "time": 1797777237.79, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lith Guard", "own": false}
+{"id": 33, "time": 1797777255.86, "kind": "heartbeat", "hp": 98, "mp": 70, "at": [-50915, -250261, -7904], "level": 29, "exp": 4245087, "adena": 46972, "shots": 2514, "potions": 115, "kills": 8}
+{"id": 34, "time": 1797777264.24, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 35, "time": 1797777286.92, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 36, "time": 1797777329.76, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 37, "time": 1797777346.14, "kind": "heartbeat", "hp": 98, "mp": 66, "at": [-50741, -249166, -7904], "level": 29, "exp": 4271437, "adena": 48224, "shots": 2397, "potions": 118, "kills": 11}
+{"id": 38, "time": 1797777369.81, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 39, "time": 1797777387.35, "kind": "reloaded", "modules": ["tuning"]}
+{"id": 40, "time": 1797777392.03, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 41, "time": 1797777396.37, "kind": "reloaded", "modules": ["tuning"]}
+{"id": 42, "time": 1797777401.76, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 43, "time": 1797777411.44, "kind": "reloaded", "modules": ["tuning"]}
+{"id": 44, "time": 1797777415.5, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lith Guard", "own": false}
+{"id": 45, "time": 1797777436.31, "kind": "heartbeat", "hp": 100, "mp": 54, "at": [-51131, -249205, -7904], "level": 29, "exp": 4303882, "adena": 50443, "shots": 2271, "potions": 119, "kills": 15}
+{"id": 46, "time": 1797777463.19, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "в тому кінці ще Gigant Footman, тягну", "own": false}
+{"id": 47, "time": 1797777510.63, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "в тому кінці ще Gigant Footman, тягну", "own": false}
+{"id": 48, "time": 1797777526.6, "kind": "heartbeat", "hp": 100, "mp": 59, "at": [-51027, -249370, -7904], "level": 29, "exp": 4339075, "adena": 51571, "shots": 2139, "potions": 121, "kills": 18}
+{"id": 49, "time": 1797777539.33, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 50, "time": 1797777583.57, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 51, "time": 1797777616.72, "kind": "heartbeat", "hp": 100, "mp": 47, "at": [-50951, -249025, -7904], "level": 29, "exp": 4371520, "adena": 54137, "shots": 1971, "potions": 124, "kills": 21}
+{"id": 52, "time": 1797777626.06, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lith Guard", "own": false}
+{"id": 53, "time": 1797777642.29, "kind": "member_low_hp", "name": "Bramwell", "hp": 39}
+{"id": 54, "time": 1797777706.99, "kind": "heartbeat", "hp": 76, "mp": 46, "at": [-50927, -249652, -7904], "level": 29, "exp": 4406713, "adena": 54137, "shots": 1833, "potions": 127, "kills": 24}
+{"id": 55, "time": 1797777720.63, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 56, "time": 1797777749.07, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "в тому кінці ще Barrow Sentinel, тягну", "own": false}
+{"id": 57, "time": 1797777797.01, "kind": "heartbeat", "hp": 75, "mp": 53, "at": [-51199, -249115, -7904], "level": 29, "exp": 4431689, "adena": 54137, "shots": 1719, "potions": 126, "kills": 26}
+{"id": 58, "time": 1797777800.77, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 59, "time": 1797777844.52, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 60, "time": 1797777887.06, "kind": "heartbeat", "hp": 91, "mp": 31, "at": [-51181, -249996, -7904], "level": 29, "exp": 4465508, "adena": 60308, "shots": 1557, "potions": 133, "kills": 30}
+{"id": 61, "time": 1797777909.07, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 62, "time": 1797777948.38, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 63, "time": 1797777964.68, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 64, "time": 1797777977.22, "kind": "heartbeat", "hp": 97, "mp": 34, "at": [-51032, -250026, -7904], "level": 29, "exp": 4490663, "adena": 60308, "shots": 1407, "potions": 138, "kills": 32}
+{"id": 65, "time": 1797777992.17, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 66, "time": 1797777995.59, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lith Guard", "own": false}
+{"id": 67, "time": 1797778067.38, "kind": "heartbeat", "hp": 94, "mp": 23, "at": [-51042, -248578, -7904], "level": 29, "exp": 4533325, "adena": 61539, "shots": 1248, "potions": 143, "kills": 36}
+{"id": 68, "time": 1797778071.77, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "в тому кінці ще Barrow Monk, тягну", "own": false}
+{"id": 69, "time": 1797778090.45, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 70, "time": 1797778109.44, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "в тому кінці ще Barrow Sentinel, тягну", "own": false}
+{"id": 71, "time": 1797778153.87, "kind": "level_up", "level": 30}
+{"id": 72, "time": 1797778157.49, "kind": "heartbeat", "hp": 96, "mp": 100, "at": [-51222, -249444, -7904], "level": 30, "exp": 4558122, "adena": 64771, "shots": 1122, "potions": 143, "kills": 38}
+{"id": 73, "time": 1797778228.62, "kind": "reloaded", "modules": ["mind"]}
+{"id": 74, "time": 1797778248.02, "kind": "heartbeat", "hp": 100, "mp": 79, "at": [-51173, -249720, -7904], "level": 30, "exp": 4576626, "adena": 66261, "shots": 1074, "potions": 148, "kills": 39}
+{"id": 75, "time": 1797778252.51, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 76, "time": 1797778280.12, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 77, "time": 1797778306.14, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 78, "time": 1797778338.2, "kind": "heartbeat", "hp": 100, "mp": 68, "at": [-50817, -250238, -7904], "level": 30, "exp": 4602758, "adena": 67993, "shots": 921, "potions": 150, "kills": 42}
+{"id": 79, "time": 1797778355.17, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "в тому кінці ще Lith Guard, тягну", "own": false}
+{"id": 80, "time": 1797778418.63, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "в тому кінці ще Gigant Footman, тягну", "own": false}
+{"id": 81, "time": 1797778428.49, "kind": "heartbeat", "hp": 100, "mp": 55, "at": [-51118, -250423, -7904], "level": 30, "exp": 4637395, "adena": 69920, "shots": 768, "potions": 153, "kills": 46}
+{"id": 82, "time": 1797778444.35, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 83, "time": 1797778473.91, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 84, "time": 1797778502.68, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 85, "time": 1797778518.66, "kind": "heartbeat", "hp": 91, "mp": 47, "at": [-50943, -250451, -7904], "level": 30, "exp": 4671848, "adena": 71642, "shots": 603, "potions": 156, "kills": 50}
+{"id": 86, "time": 1797778539.62, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "в тому кінці ще Barrow Sentinel, тягну", "own": false}
+{"id": 87, "time": 1797778577.47, "kind": "low_supplies", "what": "shots", "left": 498}
+{"id": 88, "time": 1797778605.27, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 89, "time": 1797778608.87, "kind": "heartbeat", "hp": 100, "mp": 46, "at": [-50923, -248966, -7904], "level": 30, "exp": 4706669, "adena": 71642, "shots": 462, "potions": 160, "kills": 54}
+{"id": 90, "time": 1797778620.95, "kind": "chat", "channel": "party", "name": "Seliora", "text": "Ходімо глибше?", "own": false}
+{"id": 91, "time": 1797778624.01, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "в тому кінці ще Gigant Footman, тягну", "own": false}
+{"id": 92, "time": 1797778626.5, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "потім скажу", "own": false}
+{"id": 93, "time": 1797778644.02, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 94, "time": 1797778693.26, "kind": "member_low_hp", "name": "Bramwell", "hp": 40}
+{"id": 95, "time": 1797778699.08, "kind": "heartbeat", "hp": 98, "mp": 40, "at": [-50863, -249635, -7904], "level": 30, "exp": 4724599, "adena": 71642, "shots": 315, "potions": 160, "kills": 56}
+{"id": 96, "time": 1797778734.8, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 97, "time": 1797778753.72, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "далі кімнати з 33-37, і 35-37 агряться. добиваємо цю й можемо глибше, але ризиковано. йдемо?", "own": false}
+{"id": 98, "time": 1797778764.24, "kind": "chat", "channel": "party", "name": "Seliora", "text": "йдемо", "own": false}
+{"id": 99, "time": 1797778771.06, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Lith Guard", "own": false}
+{"id": 100, "time": 1797778789.46, "kind": "heartbeat", "hp": 84, "mp": 34, "at": [-50772, -249435, -7904], "level": 30, "exp": 4766886, "adena": 72659, "shots": 150, "potions": 167, "kills": 60}
+{"id": 101, "time": 1797778816.42, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 102, "time": 1797778828.74, "kind": "chat", "channel": "party", "name": "Seliora", "text": "йдемо далі? чи сидіти будемо?", "own": false}
+{"id": 103, "time": 1797778837.96, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "добиваємо цю й ідемо далі xD", "own": false}
+{"id": 104, "time": 1797778848.38, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 105, "time": 1797778877.79, "kind": "low_supplies", "what": "shots", "left": 51}
+{"id": "", "time": 1797778878.42, "kind": "self_supply", "note": "no way back from here: stays without shots"}
+{"id": 107, "time": 1797778879.9, "kind": "heartbeat", "hp": 100, "mp": 41, "at": [-51082, -249379, -7904], "level": 30, "exp": 4784794, "adena": 72659, "shots": 48, "potions": 171, "kills": 62}
+{"id": 108, "time": 1797778891.87, "kind": "said", "channel": "party", "text": "СС закінчились, а назад у кати сам не пройду. б'ю без шотів", "to": "", "directive": ""}
+{"id": 109, "time": 1797778891.87, "kind": "chat", "channel": "party", "name": "Borvik", "text": "СС закінчились, а назад у кати сам не пройду. б'ю без шотів", "own": true}
+{"id": 110, "time": 1797778906.94, "kind": "member_low_hp", "name": "Bramwell", "hp": 39}
+{"id": 111, "time": 1797778970.26, "kind": "heartbeat", "hp": 100, "mp": 23, "at": [-51049, -249355, -7904], "level": 30, "exp": 4827314, "adena": 72659, "shots": 0, "potions": 175, "kills": 65}
+{"id": 112, "time": 1797778974.02, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 113, "time": 1797779038.96, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "в тому кінці ще Lith Guard, тягну", "own": false}
+{"id": 114, "time": 1797779060.52, "kind": "heartbeat", "hp": 100, "mp": 35, "at": [-51055, -249694, -7904], "level": 30, "exp": 4843641, "adena": 75731, "shots": 0, "potions": 177, "kills": 67}
+{"id": 115, "time": 1797779068.24, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 116, "time": 1797779100.23, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Monk", "own": false}
+{"id": 117, "time": 1797779143.31, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "СС закінчились, а назад у кати сам не пройду. б'ю без шотів", "own": false}
+{"id": 118, "time": 1797779150.93, "kind": "heartbeat", "hp": 100, "mp": 35, "at": [-50928, -249370, -7904], "level": 30, "exp": 4869834, "adena": 78684, "shots": 0, "potions": 177, "kills": 70}
+{"id": 119, "time": 1797779166.29, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 120, "time": 1797779172.62, "kind": "chat", "channel": "party", "name": "Seliora", "text": "тоді на сьогодні все. ходімо у місто", "own": false}
+{"id": 121, "time": 1797779172.86, "kind": "ack", "command_id": "s1797779172-f80e39", "ok": true, "what": "town"}
+{"id": "s1797779172-f80e39", "time": 1797779173.92, "kind": "directive_done", "what": "town", "note": ""}
+{"id": 123, "time": 1797779178.01, "kind": "low_supplies", "what": "shots", "left": 0}
+{"id": 124, "time": 1797779178.72, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Barrow Sentinel", "own": false}
+{"id": 125, "time": 1797779183.56, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "скролюсь у місто)))", "own": false}
+{"id": 126, "time": 1797779205.38, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "беру Gigant Footman", "own": false}
+{"id": 127, "time": 1797779213.15, "kind": "chat", "channel": "party", "name": "Seliora", "text": "в коридор і там скрол у місто", "own": false}
+{"id": 128, "time": 1797779213.51, "kind": "ack", "command_id": "s1797779213-de44c0", "ok": true, "what": "town"}
+{"id": "s1797779213-de44c0", "time": 1797779214.53, "kind": "directive_done", "what": "town", "note": ""}
+{"id": 130, "time": 1797779220.96, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "скролюсь у місто", "own": false}
+{"id": 131, "time": 1797779229.92, "kind": "member_low_hp", "name": "Seliora", "hp": 39}
+{"id": 132, "time": 1797779240.91, "kind": "member_died", "name": "Seliora"}
+{"id": 133, "time": 1797779241.43, "kind": "member_low_hp", "name": "Bramwell", "hp": 37}
+{"id": 134, "time": 1797779241.44, "kind": "heartbeat", "hp": 100, "mp": 61, "at": [18565, 145118, -3107], "level": 30, "exp": 4877310, "adena": 78684, "shots": 0, "potions": 179, "kills": 71}
+{"id": 135, "time": 1797779266.2, "kind": "member_died", "name": "Bramwell"}
+{"id": 136, "time": 1797779276.26, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 137, "time": 1797779278.87, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "баф спав", "own": false}
+{"id": 138, "time": 1797779331.92, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [19144, 143992, -3064], "level": 30, "exp": 4877310, "adena": 78684, "shots": 0, "potions": 179, "kills": 71}
+{"id": 139, "time": 1797779332.77, "kind": "ack", "command_id": "s1797779332-2e09fb", "ok": true, "what": "say"}
+{"id": 140, "time": 1797779335.87, "kind": "said", "channel": "party", "text": "баф спав", "to": "", "directive": "s1797779332-2e09fb"}
+{"id": 141, "time": 1797779335.87, "kind": "chat", "channel": "party", "name": "Borvik", "text": "баф спав", "own": true}
+{"id": 142, "time": 1797779363.12, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "дякую", "own": false}
+{"id": 143, "time": 1797779375.63, "kind": "ack", "command_id": "s1797779375-acb899", "ok": true, "what": "say"}
+{"id": 144, "time": 1797779377.92, "kind": "said", "channel": "party", "text": "дякую", "to": "", "directive": "s1797779375-acb899"}
+{"id": 145, "time": 1797779377.92, "kind": "chat", "channel": "party", "name": "Borvik", "text": "дякую", "own": true}
+{"id": 146, "time": 1797779397.54, "kind": "chat", "channel": "party", "name": "Seliora", "text": "дякую за паті. я офф", "own": false}
+{"id": 147, "time": 1797779401.87, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "нзч", "own": false}
+{"id": 148, "time": 1797779406.77, "kind": "party_changed", "joined": [], "left": ["Seliora"]}
+{"id": 149, "time": 1797779421.97, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [19144, 143992, -3064], "level": 30, "exp": 4877310, "adena": 78684, "shots": 0, "potions": 179, "kills": 71}
+{"id": 150, "time": 1797779478.43, "kind": "low_supplies", "what": "shots", "left": 0}
+{"id": 151, "time": 1797779510.65, "kind": "player_near", "name": "Oslenel", "object_id": 268480469, "base_class": 0, "distance": 1165}
+{"id": 152, "time": 1797779512.22, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [19144, 143992, -3064], "level": 30, "exp": 4877310, "adena": 78684, "shots": 0, "potions": 179, "kills": 71}
+{"id": 153, "time": 1797779547.82, "kind": "ack", "command_id": "c1797779547-b6672d", "ok": true, "what": "say"}
+{"id": 154, "time": 1797779550.43, "kind": "chat", "channel": "party", "name": "Bramwell", "text": "дякую за паті, виходжу", "own": false}
+{"id": 155, "time": 1797779551.93, "kind": "party_changed", "joined": [], "left": ["Bramwell"]}
+{"id": 156, "time": 1797779552.29, "kind": "ack", "command_id": "c1797779552-29a04b", "ok": true, "what": "log_out"}
+{"id": "c1797779552-29a04b", "time": 1797779552.29, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 158, "time": 1797779552.29, "kind": "agent_stopped"}
