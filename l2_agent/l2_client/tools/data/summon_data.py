@@ -86,6 +86,15 @@ def load_summon_data(path: str = DEFAULT_NPC_XML_PATH) -> None:
     global _loaded
     if _loaded:
         return
+    from . import gameref  # noqa: PLC0415
+
+    if gameref.source() == "gameref":
+        ref = gameref.load()
+        for key, skills in ref.summons.items():
+            _templates[int(key)] = [PetSkill(a, s, lv, bool(o)) for a, s, lv, o in skills]
+        ref.summons = None  # copied
+        _loaded = True
+        return
     for name in sorted(os.listdir(path)):
         if not name.endswith(".xml"):
             continue
@@ -124,3 +133,10 @@ def is_summon_template(npc_id: int) -> bool:
     if not _loaded:
         load_summon_data()
     return int(npc_id) in _templates
+
+
+def summon_ids() -> list[int]:
+    """Every summon template id (``type="Pet"``)."""
+    if not _loaded:
+        load_summon_data()
+    return sorted(_templates)

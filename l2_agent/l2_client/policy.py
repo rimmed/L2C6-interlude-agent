@@ -53,7 +53,7 @@ import numpy as np
 
 from . import skill_features
 from .mob_features import MOB_TEMPLATE_FEATURES, encode_mob_template
-from .tools.data import class_panels, item_data, npc_data, skill_data, summon_data
+from .tools.data import class_panels, gameref, item_data, npc_data, skill_data, summon_data
 
 #: Action classes the bot can execute.  The rest of the label space (inflicted_damage, killed, ...)
 #: is the game answering the player and is never a valid command.
@@ -287,6 +287,19 @@ class CombatPolicy:
         if trained_on != class_panels.panels_hash():
             print(f"[MODEL] !! {meta_path.name} was trained on " + (f"class panels {trained_on}" if trained_on else
                   "per-character skill panels") + f", the client uses class panels {class_panels.panels_hash()}")
+        self._check_gameref(meta_path)
+
+    def _check_gameref(self, meta_path: Path) -> None:
+        """The skills' and monsters' records the features are made of must be the ones the model was trained with."""
+        trained_on = self.meta["features"].get("gameref")
+        if trained_on is None:
+            print(f"[MODEL] {meta_path.name} does not name its game reference (an older model): not checked")
+            return
+        current = gameref.current_hash()
+        if trained_on != current:
+            raise ValueError(f"{meta_path}: trained with the game reference {trained_on[:12]}, this client has "
+                             f"{current[:12]} ({gameref.source()}): rebuild gameref.npz from the datapack the model "
+                             f"knows, or use a model trained on this one")
 
     def _init_layout(self, server_speed: float, max_target_dz: float | None) -> None:
         self.seq_len: int = self.meta["seq_len"]

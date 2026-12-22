@@ -69,6 +69,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from l2_actor import replay  # noqa: E402 - PROJECT_ROOT is added just above
 from l2_client.policy import POINTER_ACTIONS  # noqa: E402
+from l2_client.tools.data import gameref  # noqa: E402
 from l2_NN.dataloader import dataloder as dl  # noqa: E402
 from l2_NN.dataloader.augment import AugmentConfig  # noqa: E402
 from l2_NN.dataloader.dataloder import SKILL_ACTION_IDS, Lineage2EventDataset  # noqa: E402
@@ -499,6 +500,8 @@ class Trainer:
             "skill": list(saved.get("skill") or dl.skill_feature_names(self.model_config["skill_features"])),
             # the class panels the model was trained on (None: the per-character panels of older models)
             "skill_panels": saved.get("skill_panels"),
+            # the game reference of the demonstrations and of the actors' features (this machine's)
+            "gameref": gameref.current_hash(),
         }
         self.demo_columns = {
             key: torch.tensor(dl.feature_columns(self.features[name], current))
