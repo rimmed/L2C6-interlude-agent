@@ -5,14 +5,20 @@
 
 from __future__ import annotations
 
-import argparse
-import json
-import logging
-import signal
-import threading
-import time
+import os
 
-from .client import DEFAULT_SOCKET, KbClient
+# pyarrow's default pool (mimalloc) keeps ~120 MB of the Parquet reads after the tables are built; the system
+# allocator gives them back (measured: the service's USS 302 -> 181 MB). Set before pyarrow is imported.
+os.environ.setdefault("ARROW_DEFAULT_MEMORY_POOL", "system")
+
+import argparse  # noqa: E402
+import json  # noqa: E402
+import logging  # noqa: E402
+import signal  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+from .client import DEFAULT_SOCKET, KbClient  # noqa: E402
 
 
 def _serve(args) -> None:
