@@ -137,7 +137,10 @@ class BuffRun:
                     s.idle(self.rng.uniform(0.4, 1.2))
             s.wait_until(lambda: all(self._in_party(n) for n in names) or bool(c.fighter.attackers()), INVITE_S)
         self.pilot.request_buffs(s.char.object_id, wanted)
+        request_id = self.pilot.request["id"]
         s.wait_until(lambda: self.pilot.request_done() or bool(c.fighter.attackers()), CAST_S)
+        # what the buffers that saw the request through offer (one taken off by an attack missed nothing)
+        served = {b.skill_id for w in ready if self.pilot.done.get(w.account) == request_id for b in w.role.offer}
         self.pilot.end_request()
         if s.party is not None and self._own_party():
             s.wait_until(lambda: s.party is None, LEAVE_S)
@@ -148,7 +151,7 @@ class BuffRun:
         got = set(after) - set(before)
         renewed = {b.skill_id for b in wanted if b.skill_id in before and after.get(b.skill_id, 0.0)
                    > before[b.skill_id] - (end - now) + 5.0}
-        missed = {b.skill_id for b in wanted if b.skill_id not in got and b.skill_id not in renewed
+        missed = {b.skill_id for b in wanted if b.skill_id in served and b.skill_id not in got and b.skill_id not in renewed
                   and after.get(b.skill_id, 0.0) < (self._due_s if b.party else DUE_TARGET_S)}
         if not c.fighter.attackers():  # an attack cut it short: not the buffers' fault
             for sid in missed:
@@ -182,5 +185,19 @@ class BuffRun:
                 oid in entries and s.distance(entries[oid]["x"], entries[oid]["y"]) < 500 for oid in attackers)
 
         c.traveller.nav.move_to(Point(int(x), int(y), int(z)), arrive=250, timeout=30.0, interrupt=close)
-        c.fighter.fight(until=lambda: not c.fighter.attackers() and not s.world.target_alive()
-                        and not any(oid in s.world.char.radar.entries for oid in attackers), timeout=60.0)
+        entries = s.world.char.radar.entries
+        near = [entries[oid] for oid in attackers if oid in entries]
+        if not near:
+            return
+        # what attacks the buffer, not whatever else is about: choose it first, and only its kind
+        m = near[0]
+        if s.world.target_id != m["object_id"]:
+            px, py, pz = s.position
+            s.send(packets.build_action(m["object_id"], int(px), int(py), int(pz)))
+            s.idle(self.rng.uniform(0.3, 0.8))
+        home = s.world.home  # the fight takes where it stands for its home: the hunt's stays
+        result = c.fighter.fight(until=lambda: not c.fighter.attackers() and not any(
+            oid in s.world.char.radar.entries for oid in attackers), timeout=60.0,
+            monsters={e["npc_id"] for e in near if e.get("npc_id")} or None)
+        s.world.home = home
+        log.info("Helped %s: %s", account, result)

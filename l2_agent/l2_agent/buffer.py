@@ -21,6 +21,7 @@ An invitation of the main character is taken, one of anybody else turned down af
 from __future__ import annotations
 
 import logging
+import math
 import random
 import time
 
@@ -43,6 +44,8 @@ FAR = 6000.0
 SIT_AFTER_S = (2.0, 9.0)
 #: potions: below this share of HP, at most this often
 POTION_AT, POTION_EVERY_S = 0.55, 15.0
+#: still attacked this long beside the main character (it does not help): run off, this far from the attackers
+FLEE_AFTER_S, FLEE_FAR = (15.0, 25.0), 1500.0
 POTIONS = (1539, 1061, LESSER_HEALING_POTION)  # greater, normal, lesser healing potion
 #: dead: ask for the town this long after
 REVIVE_AFTER_S = (8.0, 25.0)
@@ -73,6 +76,10 @@ class BufferPlay:
         self._sit_at: float | None = None
         self._stood_at = 0.0
         self._potion_at = 0.0
+        self._defend_since = 0.0
+        self._flee_after = self.rng.uniform(*FLEE_AFTER_S)
+        self._fleeing = 0
+        self._flee_to: Point | None = None
         self._dead_at: float | None = None
         self._attacked_spot: Point | None = None
         #: the request of the main character being answered, the skills of it left, the cast under way
@@ -304,6 +311,8 @@ class BufferPlay:
                 self._attacked_spot = here
                 self.pilot.ban(here)
             self.pilot.call_for_help(self.window, list(attackers))
+            self._defend_since, self._fleeing = now, 0
+            self._flee_after = self.rng.uniform(*FLEE_AFTER_S)
         self._set(DEFEND)
         self._sit_at = None
         char = s.char
@@ -316,10 +325,31 @@ class BufferPlay:
                     self.potions += 1
                     log.info("Buffer drinks a potion at %.0f%% HP", 100 * char.cur_hp / char.max_hp)
                     break
+        if now - self._defend_since > self._flee_after:
+            self._flee(now, attackers)
+            return
         main = self.pilot.lead.position()
         if main is not None and s.distance(main.x, main.y) > 120:
             self.walker.go(main, arrive=100.0)
             self.walker.step(now)
+
+    def _flee(self, now: float, attackers: dict[int, dict]) -> None:
+        """Nobody helps: run off from the attackers (a monster gives up the chase far from its place)."""
+        s = self.session
+        if self.walker.busy and self._fleeing and self.walker.goal == self._flee_to:
+            self.walker.step(now)
+            return
+        x, y, z = s.position
+        ax = sum(m["x"] for m in attackers.values()) / len(attackers)
+        ay = sum(m["y"] for m in attackers.values()) / len(attackers)
+        # straight away first, then off to either side if that leads nowhere
+        angle = math.atan2(y - ay, x - ax) + (0.0, 1.0, -1.0, 2.0, -2.0)[self._fleeing % 5]
+        self._fleeing += 1
+        if self._fleeing == 1:
+            log.info("Buffer still attacked by %s: runs off", [m.get("name") for m in attackers.values()])
+        self._flee_to = Point(int(x + FLEE_FAR * math.cos(angle)), int(y + FLEE_FAR * math.sin(angle)), int(z))
+        self.walker.go(self._flee_to, arrive=150.0)
+        self.walker.step(now)
 
     def _dead(self, now: float) -> None:
         self._set(DEAD)

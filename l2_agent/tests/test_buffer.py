@@ -248,6 +248,18 @@ class BufferTest(BufferFixture):
         self.play.step(now + 3)
         self.assertEqual(self.play.potions, 1, "not a second potion at once")
 
+    def test_runs_off_when_nobody_helps(self):
+        now = time.time()
+        self.play.step(now)
+        x, y, _ = self.me.position
+        self.me.entries[77] = {"name": "Watchman", "x": x - 50, "y": y, "z": 0, "attacking_me_until": now + 600}
+        self.play.step(now + 1)
+        self.assertEqual(self.play.state, buffer.DEFEND)
+        self.play.step(now + 1 + buffer.FLEE_AFTER_S[1] + 0.5)
+        goal = self.play.walker.goal
+        self.assertGreater(goal.x - x, buffer.FLEE_FAR - 1, "away from the attacker")
+        self.assertEqual(len(self.pilot.calls), 1, "one call for help, not one a step")
+
     def test_waits_when_the_main_character_is_far(self):
         self.me.at(10000 + 9000, 10000)
         self.play.step(time.time())
