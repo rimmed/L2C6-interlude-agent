@@ -93,6 +93,20 @@ _SU_LEVEL, _SU_CUR_HP, _SU_MAX_HP, _SU_CUR_MP, _SU_MAX_MP, _SU_CUR_CP, _SU_MAX_C
 )
 
 
+#: ONNX files read ahead (:func:`preload_model`): a process that forks agents reads the model once for all of them
+_MODEL_BYTES: dict[str, bytes] = {}
+
+
+def _model_key(path: str | Path) -> str:
+    return str(Path(path).resolve())
+
+
+def preload_model(path: str | Path) -> bytes:
+    """Read the ONNX file now; every :class:`CombatPolicy` of this process (and of its forks) opens these bytes."""
+    data = _MODEL_BYTES[_model_key(path)] = Path(path).read_bytes()
+    return data
+
+
 @dataclass(frozen=True)
 class Decision:
     """One step of the policy, already resolved to game objects."""
@@ -237,7 +251,7 @@ class CombatPolicy:
         self._threads = threads
         self._rng = np.random.default_rng()
         if model_path is not None:
-            self._open_session(Path(model_path), providers, device)
+            self._open_session(_MODEL_BYTES.get(_model_key(model_path), Path(model_path)), providers, device)
 
         #: Wall-clock milliseconds of every ``session.run`` (pure inference) and of every whole
         #: :meth:`decide` call (feature encoding + inference + masking), in call order.

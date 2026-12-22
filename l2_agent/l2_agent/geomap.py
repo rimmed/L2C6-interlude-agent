@@ -56,6 +56,9 @@ MAX_SIDE = 6000
 #: the regions as .npy files, mapped by every agent (written once by the first that needs one), in a directory per
 #: state of the geodata table: a repaired table is not read from the old files
 CACHE_DIR = Path(os.environ.get("L2_GEO_CACHE", "/dev/shm/l2_geocache"))
+#: (geodata file, its mtime and size, zones file) -> (region index, water zones): read once a process, so the agents
+#: forked from a process that made a map (``l2_agent.forkhost``) share them
+_SHARED: dict[tuple, tuple[dict, list]] = {}
 
 
 class GeoMap:
@@ -66,13 +69,21 @@ class GeoMap:
         self.file = pq.ParquetFile(path)
         stat = Path(path).stat()
         self.cache_dir = CACHE_DIR / f"{stat.st_mtime_ns:x}_{stat.st_size:x}"
-        names = self.file.read(columns=["rx", "ry"]).to_pylist()
-        groups = [g for g in range(self.file.num_row_groups) for _ in range(self.file.metadata.row_group(g).num_rows)]
-        offsets = [i - groups.index(g) for i, g in enumerate(groups)]
-        #: (rx, ry) -> (row group, row in it) of the region
-        self.index = {(r["rx"], r["ry"]): (groups[i], offsets[i]) for i, r in enumerate(names)}
+        key = (str(Path(path).resolve()), stat.st_mtime_ns, stat.st_size, str(zones))
+        shared = _SHARED.get(key)
+        if shared is None:
+            names = self.file.read(columns=["rx", "ry"]).to_pylist()
+            groups = [g for g in range(self.file.num_row_groups)
+                      for _ in range(self.file.metadata.row_group(g).num_rows)]
+            offsets = [i - groups.index(g) for i, g in enumerate(groups)]
+            index = {(r["rx"], r["ry"]): (groups[i], offsets[i]) for i, r in enumerate(names)}
+            water = _water_zones(zones) if zones is not None and Path(zones).exists() else []
+            shared = _SHARED[key] = (index, water)
+        #: (rx, ry) -> (row group, row in it) of the region; read only, shared by the maps of one process
+        self.index: dict[tuple[int, int], tuple[int, int]] = shared[0]
         self._regions: OrderedDict[tuple[int, int], tuple[np.ndarray, np.ndarray, np.ndarray]] = OrderedDict()
-        self.water = _water_zones(zones) if zones is not None and Path(zones).exists() else []
+        #: read only, shared like ``index``
+        self.water: list[_Zone] = shared[1]
         self._views: OrderedDict[tuple[int, int, int, int], tuple] = OrderedDict()
         #: goal cells found out of reach, until when to take that for granted
         self._no_way: dict[tuple, float] = {}

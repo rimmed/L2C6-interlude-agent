@@ -22,8 +22,12 @@ import subprocess
 import sys
 import time
 
-from .config import STATE_DIR
-from .nicks import nick
+from .forkhost.preload import use_system_arrow_pool
+
+use_system_arrow_pool()  # before pandas imports pyarrow; the agents started with --no-fork inherit it too
+
+from .config import STATE_DIR  # noqa: E402
+from .nicks import nick  # noqa: E402
 
 FLEET_DIR = STATE_DIR / "fleet"
 CLASSES = {0: "Fighter", 10: "Mystic", 18: "Elven Fighter", 25: "Elven Mystic", 31: "Dark Fighter", 38: "Dark Mystic",
@@ -87,18 +91,11 @@ class Forked:
 def preload() -> None:
     """
     What every agent reads at its start, read once in the fleet process: the agents forked from it share these pages
-    (about 300 MB an agent otherwise). The model and the geodata file each agent opens itself.
+    (about 300 MB an agent otherwise). The same as the fork host's (``l2_agent.forkhost``).
     """
-    from l2_client.tools.data import item_data, npc_data, skill_data
+    from .forkhost.preload import Preloader
 
-    from . import agent  # noqa: F401 - the agent's modules
-    from .knowledge import Knowledge
-    from .session import DATAPACK
-
-    npc_data.load_npc_names(str(DATAPACK / "npcs"))
-    item_data.load_item_data(str(DATAPACK / "items"))
-    skill_data.load_skill_data(str(DATAPACK / "skills"))
-    Knowledge.shared().preload()
+    Preloader().load()
 
 
 def start(account: str, name: str, class_id: int, extra: list[str], fork: bool = False) -> subprocess.Popen | Forked:

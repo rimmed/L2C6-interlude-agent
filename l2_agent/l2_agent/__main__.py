@@ -13,11 +13,14 @@ import logging
 import os
 import sys
 
-from .agent import Agent
-from .config import STATE_DIR, CharacterConfig
-from .explore import explore
-from .regions import RACES
-from .session import SessionConfig
+# pyarrow's default pool (mimalloc) keeps ~120 MB of an agent after the tables are read; it reads this at import
+os.environ.setdefault("ARROW_DEFAULT_MEMORY_POOL", "system")
+
+from .agent import Agent  # noqa: E402
+from .config import STATE_DIR, CharacterConfig  # noqa: E402
+from .explore import explore  # noqa: E402
+from .regions import RACES  # noqa: E402
+from .session import SessionConfig  # noqa: E402
 
 JOURNAL_DIR = STATE_DIR / "journal"
 

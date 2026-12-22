@@ -1,4 +1,4 @@
-# forkhost (WIP: structure only, no code yet)
+# forkhost
 
 One host process loads what every agent reads, then forks the agents, so they share those pages
 (copy-on-write). Measured 2026-12-20 before login: forked child PSS 27 MB at 8 agents vs 227 MB for separate
@@ -16,5 +16,12 @@ processes; live separate agent 528 MB RSS, 405 MB with `ARROW_DEFAULT_MEMORY_POO
 - Outside: `fleet.py` uses `Preloader`; `testing/llm_load.py start|stop --forkhost`, monitor finds agents by the pid
   in `mind/<account>/agent.json` and adds a PSS column.
 
-Left: the code, unit tests (host/client with a fake child main), live test 10 agents ptyllm01-10 ~15 min
-(PSS/USS per agent and total, errors, pulls/adena, CPU), compared with 10 separate processes.
+Use (from ``l2_agent/``)::
+
+    python -m l2_agent.forkhost serve            # preload, then wait (tmux)
+    python -m l2_agent.forkhost spawn -- --account A --password P --agent NAME --mind
+    python -m l2_agent.forkhost list | stop A | stop --all | shutdown
+    python -m l2_agent.testing.llm_load start --forkhost   # the LLM load test with forked agents
+
+``python -m l2_agent`` and ``l2_agent.fleet`` also set ``ARROW_DEFAULT_MEMORY_POOL=system`` (an explicit value is kept).
+Tests: ``python -m unittest tests.test_forkhost``.

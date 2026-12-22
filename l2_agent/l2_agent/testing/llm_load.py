@@ -10,7 +10,7 @@ the code and the models are links to this worktree and the shared checkpoints. S
     python -m l2_agent.testing.llm_load plan    --parties 10 [--where catacombs|open]  # who, class, where (plan.json)
     python -m l2_agent.testing.llm_load rundir                         # the folder, the personas (no server)
     python -m l2_agent.testing.llm_load prepare                        # the server: characters, level, gear, place
-    python -m l2_agent.testing.llm_load start   [--tools]              # tmux llmload: agents, society, monitor
+    python -m l2_agent.testing.llm_load start   [--tools] [--forkhost] # tmux llmload: agents, society, monitor
     python -m l2_agent.testing.llm_load party                          # invitations and modes through the minds' ports
     python -m l2_agent.testing.llm_load stop
     python -m l2_agent.testing.llm_load report                         # the numbers of LLMLog, dialogs, journals
@@ -29,12 +29,18 @@ import subprocess
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..forkhost.client import ForkHostClient
 
 #: the worktree this module lies in (``l2_agent/`` of it)
 HERE = Path(__file__).resolve().parents[2]
 SHARED_CHECKPOINTS = Path.home() / "workspace" / "L2J_Mobius_fork" / "l2_agent" / "checkpoints"
 RUN_DIR = Path.home() / "workspace" / "llmtest" / "l2_agent"
 TMUX = "llmload"
+#: the fork host's socket in the run folder (``start --forkhost``)
+FORKHOST_SOCKET = Path("checkpoints/agent/forkhost.sock")
 LEVEL, EXP = 32, 5_990_000
 #: the classes of a party: (role, class, starting class, mage)
 ROLES = (("tank", 4, 0, False), ("healer", 15, 10, True))
@@ -279,15 +285,40 @@ def _tmux(*args: str) -> None:
     subprocess.run(["tmux", *args], check=True)
 
 
-def start(run: Path, tools: bool, plan_every: float, parties: int, first_party: int = 0) -> None:
+def _forkhost(run: Path, first: bool) -> ForkHostClient:
+    """The fork host of the run (a tmux window ``forkhost``), started when it is not there; waits for its preload."""
+    from ..forkhost.client import ForkHostClient  # noqa: PLC0415
+
+    client = ForkHostClient(run / FORKHOST_SOCKET)
+    if not client.ping():
+        cmd = (f"cd {run} && .venv/bin/python -u -W ignore -m l2_agent.forkhost serve "
+               f"2>&1 | tee -a checkpoints/agent/logs/forkhost.log")
+        if first:
+            _tmux("new-session", "-d", "-s", TMUX, "-n", "forkhost", cmd)
+        else:
+            _tmux("new-window", "-d", "-t", TMUX, "-n", "forkhost", cmd)
+        if not client.wait_ready(300.0):
+            raise RuntimeError("the fork host did not come up in 5 minutes (see logs/forkhost.log)")
+    return client
+
+
+def start(run: Path, tools: bool, plan_every: float, parties: int, first_party: int = 0, forkhost: bool = False) -> None:
     """
     The agents of ``parties`` parties (a window each), a society for them, the monitor; in tmux ``llmload``. Called
-    again with ``first_party`` it adds parties (their own society) to the running test.
+    again with ``first_party`` it adds parties (their own society) to the running test. ``forkhost``: the agents are
+    forked from one host process (``l2_agent.forkhost``, its own window) instead, which shares their common data.
     """
     py = ".venv/bin/python -u -W ignore"
     members = _members(run, parties, first_party)
     first = subprocess.run(["tmux", "has-session", "-t", TMUX], capture_output=True).returncode != 0
-    for m in members:
+    if forkhost:
+        client = _forkhost(run, first)
+        first = False
+        for m in members:
+            client.spawn(["--account", m.account, "--password", m.account + "pw", "--agent", m.name, "--mind"],
+                         log=run / "checkpoints" / "agent" / "logs" / f"{m.account}.log")
+            time.sleep(3.0)  # the logins one after another
+    for m in ([] if forkhost else members):
         cmd = (f"cd {run} && {py} -m l2_agent --account {m.account} --password {m.account}pw --agent {m.name} "
                f"--mind 2>&1 | tee -a checkpoints/agent/logs/{m.account}.log")
         if first:
@@ -340,7 +371,18 @@ def party(run: Path, parties: int, first_party: int = 0, only: set[str] | None =
             send(m, "party_play", {"leader": tank.name, "role": m.role}, "load test: play in the party")
 
 
-def stop() -> None:
+def stop(run: Path) -> None:
+    from ..forkhost.client import ForkHostClient, ForkHostError  # noqa: PLC0415
+
+    client = ForkHostClient(run / FORKHOST_SOCKET, timeout=30.0)
+    if client.ping():
+        try:
+            client.shutdown()  # the host stops its agents (they log out) and itself
+            deadline = time.time() + 30.0
+            while client.ping() and time.time() < deadline:
+                time.sleep(1.0)
+        except ForkHostError:
+            pass
     subprocess.run(["tmux", "kill-session", "-t", TMUX], check=False)
 
 
@@ -351,15 +393,16 @@ def monitor(run: Path, every_s: float = 30.0) -> None:
     prev = _cpu()
     with out.open("a") as f:
         if new:
-            f.write("time,agents,agents_rss_mb,mem_available_mb,cpu_pct,server_load1,server_java_pct,gpu_mem_mb\n")
+            f.write("time,agents,agents_rss_mb,mem_available_mb,cpu_pct,server_load1,server_java_pct,gpu_mem_mb,"
+                    "agents_pss_mb\n")
         while True:
             time.sleep(every_s)
             cur = _cpu()
             busy = 100.0 * (1 - (cur[1] - prev[1]) / max(cur[0] - prev[0], 1))
             prev = cur
-            n, rss = _agents_rss(run)
+            n, rss, pss = _agents_memory(run)
             load, java = _server()
-            f.write(f"{int(time.time())},{n},{rss},{_available()},{busy:.0f},{load},{java},{_gpu()}\n")
+            f.write(f"{int(time.time())},{n},{rss},{_available()},{busy:.0f},{load},{java},{_gpu()},{pss}\n")
             f.flush()
 
 
@@ -375,22 +418,30 @@ def _available() -> int:
     return -1
 
 
-def _agents_rss(run: Path) -> tuple[int, int]:
-    n = rss = 0
-    for pid in os.listdir("/proc"):
-        if not pid.isdigit():
-            continue
+def _agents_memory(run: Path) -> tuple[int, int, int]:
+    """
+    Agents running, their RSS and PSS sum (MB). An agent is found by the pid its mind port writes
+    (``mind/<account>/agent.json``), so the forked agents (whose command line is the fork host's) count too. The RSS
+    sum counts a page shared by forks once per agent; the PSS sum is what they take together.
+    """
+    n = rss = pss = 0
+    for path in (run / "checkpoints" / "agent" / "mind").glob("ptyllm*/agent.json"):
         try:
-            cmd = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace")
-            cwd = os.readlink(f"/proc/{pid}/cwd")
-        except OSError:
+            pid = json.loads(path.read_text())["pid"]
+            if Path(f"/proc/{pid}/cwd").resolve() != run.resolve():
+                continue
+            if "l2_agent" not in Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace"):
+                continue  # the pid of an agent that is gone, now another program's
+            rollup = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
+        except (OSError, ValueError, KeyError):
             continue
-        if "l2_agent" in cmd and "--account\0ptyllm" in cmd and cwd == str(run) and "python" in cmd.split("\0")[0]:
-            n += 1
-            for line in Path(f"/proc/{pid}/status").read_text().splitlines():
-                if line.startswith("VmRSS"):
-                    rss += int(line.split()[1]) // 1024
-    return n, rss
+        n += 1
+        for line in rollup:
+            if line.startswith("Rss:"):
+                rss += int(line.split()[1]) // 1024
+            elif line.startswith("Pss:"):
+                pss += int(line.split()[1]) // 1024
+    return n, rss, pss
 
 
 def _server() -> tuple[str, str]:
@@ -475,6 +526,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--where", choices=("catacombs", "open"), default="catacombs")
     p.add_argument("--first-party", type=int, default=0, help="start / party: from this party on")
     p.add_argument("--tools", action="store_true")
+    p.add_argument("--forkhost", action="store_true", help="start: fork the agents from one host process")
     p.add_argument("--plan-every", type=float, default=900.0)
     p.add_argument("--since", type=float, default=0.0)
     p.add_argument("--only", default="", help="party / move / skills: only these accounts (comma separated)")
@@ -495,11 +547,11 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "skills":
         skills(run, set(args.only.split(",")) if args.only else None)
     elif args.cmd == "start":
-        start(run, args.tools, args.plan_every, args.parties, args.first_party)
+        start(run, args.tools, args.plan_every, args.parties, args.first_party, args.forkhost)
     elif args.cmd == "party":
         party(run, args.parties, args.first_party, set(args.only.split(",")) if args.only else None)
     elif args.cmd == "stop":
-        stop()
+        stop(run)
     elif args.cmd == "monitor":
         monitor(run)
     elif args.cmd == "move":
