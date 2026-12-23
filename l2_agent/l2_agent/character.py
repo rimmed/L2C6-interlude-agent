@@ -276,7 +276,7 @@ class Character:
             self.mind.feed.emit("step_started", step=list(step))
         started = time.time()
         with s.journal.action("step", step=list(step), adena=s.adena, exp=getattr(s.char, "exp", 0)) as action:
-            if self.signs is not None and step[0] != "signs" and not self.signs.surface():
+            if self.signs is not None and step[0] not in ("signs", "mind") and not self.signs.surface():
                 log.warning("Stuck underground: %s", self.signs.dungeons.refusal)
             ok = getattr(self, "_do_" + step[0])(*step[1:])
             if not ok:

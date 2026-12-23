@@ -260,7 +260,8 @@ class Mind:
         as a player does after the other came back: at most every ``AUTO_INVITE_S``, and not when the other declined.
         """
         s = self.session
-        if s.party or self._invited is not None or now - self._auto_invited_at < AUTO_INVITE_S:
+        if not self.tuning.get("auto_invite", 1.0) or s.party or self._invited is not None \
+                or now - self._auto_invited_at < AUTO_INVITE_S:
             return
         mode = self.book.mode.args
         known = (self.friends | {str(mode.get(k, "")).lower() for k in ("leader", "healer")}) - {""} - s.own_windows
@@ -445,9 +446,12 @@ class Mind:
         fresh = _reload_party_play()
         new_mode = getattr(self, "_play_for", None) != mode.id
         if fresh or self.play is None or self.play.way != way or new_mode:
-            kind_of_play = _healer.HealerPlay if a.get("role") == "healer" else _party_play.PartyPlay
+            # told only to stop, the character stays what it was: a damage dealer must not begin to taunt
+            role = a.get("role") or (getattr(self.play, "role", None) if kind == "hold" else None) or "tank"
+            healer = a.get("healer") or (getattr(self.play, "healer", None) if kind == "hold" else None) or ""
+            kind_of_play = _healer.HealerPlay if role == "healer" else _party_play.PartyPlay
             self.play = kind_of_play(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
-                                  role=a.get("role", "tank"), healer=a.get("healer", ""), anchor=anchor,
+                                  role=role, healer=healer, anchor=anchor,
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning)
             self._play_for = mode.id
             self.play.say = lambda text: self.chatter.say("party", text, directive=mode.id)

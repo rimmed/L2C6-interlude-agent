@@ -24,6 +24,14 @@ DANCES_MYSTIC = (273, 276, 309, 311)
 #: Sword Singer songs: Earth, Warding, Wind, Hunter, Vitality, Champion | Warding, Wind, Meditation, Earth, Vitality
 SONGS_FIGHTER = (264, 267, 268, 269, 304, 364)
 SONGS_MYSTIC = (267, 268, 363, 264, 304)
+#: what a dancer or a singer keeps on the party while it fights itself, most worth first: the skill, the share of its MP
+#: it must have, and for whom ("fighter", "mystic": one that deals damage, "" anybody). Fury, Warrior, Fire, Hunter |
+#: Mystic, Concentration | Earth, Vampire, Champion, Vitality, Inspiration, Meditation, Warding; Light (holy) only
+#: against the undead
+BATTLE = ((275, 0.0, "fighter"), (271, 0.0, "fighter"), (274, 0.0, "fighter"), (269, 0.0, "fighter"),
+          (273, 0.0, "mystic"), (276, 0.2, "mystic"), (264, 0.2, ""), (310, 0.3, "fighter"), (364, 0.3, "fighter"),
+          (304, 0.4, ""), (272, 0.4, "fighter"), (363, 0.4, "mystic"), (267, 0.6, ""), (277, 0.6, "fighter"))
+DANCE_OF_LIGHT = 277
 #: mystic buffs: Might, Shield, Haste, Wind Walk, Guidance, Death Whisper, Focus, Bless the Body, Bless the Soul,
 #: Mental Shield, Magic Barrier, Vampiric Rage, Berserker Spirit, Agility | Acumen, Empower, Concentration, Wild Magic
 BUFFS_FIGHTER = (1068, 1040, 1086, 1204, 1240, 1242, 1077, 1045, 1048, 1035, 1036, 1268, 1062, 1087)
