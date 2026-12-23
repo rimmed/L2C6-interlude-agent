@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..knowledge import Knowledge
+from ..kbservice.tables import KbTables
 
 DATAPACK = Path(__file__).resolve().parents[3] / "L2J_Mobius" / "L2J_Mobius_CT_0_Interlude" / "dist" / "game" / "data"
 
@@ -108,7 +108,7 @@ class Task:
 class VillageAudit:
     """The checks of the datapack for the NPCs of the starting villages, and the live test's task list."""
 
-    def __init__(self, knowledge: Knowledge, datapack: Path = DATAPACK, places: dict | None = None):
+    def __init__(self, knowledge: KbTables, datapack: Path = DATAPACK, places: dict | None = None):
         self.k = knowledge
         self.places = PLACES if places is None else places
         self.data = Path(datapack)
@@ -307,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--only", nargs="*", help="villages / towns (default: all of them)")
     args = p.parse_args(argv)
     places = {n: PLACES[n] for n in args.only} if args.only else PLACES
-    audit = VillageAudit(Knowledge(args.data) if args.data else Knowledge(), Path(args.datapack), places)
+    audit = VillageAudit(KbTables(args.data) if args.data else KbTables(), Path(args.datapack), places)
     audit.run()
     write(args.issues, audit.issues)
     write(args.tasks, audit.tasks)

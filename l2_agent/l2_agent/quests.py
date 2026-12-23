@@ -65,7 +65,9 @@ class QuestBook:
         self.session = session
 
     def facts(self, quest_id: int) -> QuestFacts:
-        q = self.session.knowledge.quests.loc[quest_id]
+        q = self.session.knowledge.quest(quest_id)
+        if q is None:
+            raise LookupError(f"quest {quest_id}: not in the reference (or the reference is unavailable)")
         source = q["source"]
         events = re.findall(r'(?:equals(?:IgnoreCase)?\("([^"]+)"\)|case\s+"([^"]+)"\s*:)[^{}]*?\{?[^{}]*?startQuest',
                             source, re.S)
@@ -244,15 +246,18 @@ class QuestRunner:
         """(spawn point, monsters there) of the quest's monsters in the area, alike points merged."""
         k, level = self.session.knowledge, self.session.char.level
         # only monsters the character can take (up to QUEST_LEVELS above it), in no aggressive stronger company
-        fit = [m for m in facts.kill_npcs if m in k.npcs.index and int(k.npcs.at[m, "level"]) <= level + QUEST_LEVELS]
-        rows = k.spawns[k.spawns["npc_id"].isin(fit)]
-        out: dict[Point, int] = {}
-        for r in rows.itertuples():
-            if r.cx != r.cx:
+        fit = [m for m in facts.kill_npcs if (npc := k.npc(m)) is not None and int(npc["level"]) <= level + QUEST_LEVELS]
+        found: list[tuple[Point, int]] = []
+        for r in k.spawns_of(fit) if fit else ():
+            if r["cx"] != r["cx"]:
                 continue
-            p = Point(int(r.cx), int(r.cy), int(r.cz) if r.cz == r.cz else 0)
-            if p not in self._unreachable and (self.area is None or self.area.contains(p.x, p.y)) and not k.dangerous(p.x, p.y, level):
-                out[p] = out.get(p, 0) + int(r.count or 1)
+            p = Point(int(r["cx"]), int(r["cy"]), int(r["cz"]) if r["cz"] == r["cz"] else 0)
+            if p not in self._unreachable and (self.area is None or self.area.contains(p.x, p.y)):
+                found.append((p, int(r["count"] or 1)))
+        out: dict[Point, int] = {}
+        for (p, count), danger in zip(found, k.dangerous_at([p for p, _ in found], level)):
+            if not danger:
+                out[p] = out.get(p, 0) + count
         return list(out.items())
 
     def too_hard(self, quest_id: int) -> bool:
@@ -360,7 +365,7 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
     """
     s = runner.session
     facts = runner.book.facts(quest_id)
-    row = s.knowledge.quests.loc[quest_id]
+    row = s.knowledge.quest(quest_id)
     constants = {c["name"]: int(c["value"]) for c in row["constants"]}
     targets = item_targets(facts, row["source"], constants)
     resumed = quest_id in runner.refresh()  # taken before (e.g. before a restart)

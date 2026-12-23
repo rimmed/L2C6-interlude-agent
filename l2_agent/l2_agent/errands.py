@@ -162,7 +162,7 @@ class Errands:
         if not low <= self.session.char.level <= high or self._has_buffs():
             return None
         folk = self.session.knowledge.npcs_in(self.traveller.here, ("Folk",))
-        guides = sorted({int(n) for n, name in zip(folk["npc_id"], folk["name"]) if name == "Newbie Guide"})
+        guides = sorted({int(n["npc_id"]) for n in folk if n["name"] == "Newbie Guide"})
         return self.traveller.nearest(guides) if guides else None
 
     def _has_buffs(self) -> bool:
@@ -210,9 +210,9 @@ class Errands:
         for book, merchant in self.books(wanted).items():
             by_merchant.setdefault(merchant, {})[book] = 1
         bought = {}
-        lists = self.session.knowledge.buylists
+        k = self.session.knowledge
         for merchant, books in by_merchant.items():
-            rows = lists[lists["item_id"].isin(list(books)) & lists["npc_ids"].apply(lambda ids, m=merchant: m in set(ids))]
-            for list_id in sorted({int(x) for x in rows["list_id"]}):
+            rows = k.buylist_rows(item_ids=list(books), npc_ids=[merchant])
+            for list_id in sorted({int(r["list_id"]) for r in rows}):
                 bought.update(self.trader.buy(merchant, books, list_id=list_id))
         return any(bought.values())

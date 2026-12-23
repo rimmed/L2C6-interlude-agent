@@ -66,12 +66,12 @@ def run_tools(config: LLMConfig, batch: int = 0) -> list[dict]:
 def _run_tools(config: LLMConfig, questions) -> list[dict]:
     from ..persona import Persona  # noqa: PLC0415
     from ..society.llm_backend import LLMTalkerBackend  # noqa: PLC0415
-    from .tools import Tools  # noqa: PLC0415
+    from .tools import make_tools  # noqa: PLC0415
 
     scheduler = LLMScheduler(config)
     llm_log = LLMLog(model=config.model)
-    tools = Tools()
-    tools.kb  # noqa: B018
+    tools = make_tools()
+    tools.warm()
     asked = []
     for i, (text, want) in enumerate(questions):
         backend = LLMTalkerBackend(f"Tool{i}", scheduler, Persona.draw(f"tool{i}"), role="spoiler", log=llm_log,

@@ -64,10 +64,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.llm or args.plan:
             scheduler, llm_log = _llm(args.llm_url, args.llm_model)
         if args.tools and scheduler is not None:
-            from ..llm.tools import Tools  # noqa: PLC0415
+            from ..llm.tools import make_tools  # noqa: PLC0415
 
-            tools = Tools()
-            tools.kb  # noqa: B018 (read the tables before the play starts)
+            tools = make_tools()
+            tools.warm()
         if args.plan:
             from .planner import LLMPlanner  # noqa: PLC0415
 

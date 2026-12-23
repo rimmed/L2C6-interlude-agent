@@ -37,7 +37,7 @@ def _save(visits: list[dict], shops: list[dict], out_dir: Path, area: Area) -> t
 
 def explore(session: Session, traveller: Traveller, trader: Trader, area: Area, out_dir: Path) -> tuple[Path, Path]:
     """Visit the NPCs of ``area`` nearest first; write ``explore_npcs`` and ``explore_shops`` Parquet files."""
-    k = session.knowledge
+    k = session.knowledge.tables
     npcs = k.npcs_in(area, TALK_TYPES).drop_duplicates("npc_id")
     todo = {int(r.npc_id): (r.cx, r.cy) for r in npcs.itertuples()}
     visits, shops = [], []

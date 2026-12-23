@@ -8,8 +8,6 @@ from __future__ import annotations
 import logging
 import math
 
-import pandas as pd
-
 from l2_actor.executor import BUFF_POTIONS, HEALING_POTION_IDS
 from l2_client import packets
 
@@ -86,20 +84,18 @@ class Equipment:
         worn = self._worn(mage)
         best: dict[str, tuple[float, dict]] = {}
         for item in s.char.items:
-            if item.get("equipped") or item["item_id"] not in k.items.index:
-                continue
-            row = k.items.loc[item["item_id"]]
-            if not _fits(row, mage):
+            row = k.item(item["item_id"]) if not item.get("equipped") else None
+            if row is None or not _fits(row, mage):
                 continue
             slot, strength = _slot(row), _strength(row, mage)
             if strength > worn.get(slot, 0.0) and strength > best.get(slot, (0.0, None))[0]:
                 best[slot] = (strength, item)
         for slot, (_, item) in best.items():
             if slot in PAIRS:  # the server would swap always the same one of the two: make room for it
-                worn_here = [i for i in s.char.items if i.get("equipped") and i["item_id"] in k.items.index
-                             and _slot(k.items.loc[i["item_id"]]) == slot]
+                worn_here = [i for i in s.char.items if i.get("equipped") and (row := k.item(i["item_id"])) is not None
+                             and _slot(row) == slot]
                 if len(worn_here) >= 2:
-                    self._take_off(min(worn_here, key=lambda i: _strength(k.items.loc[i["item_id"]], mage)))
+                    self._take_off(min(worn_here, key=lambda i: _strength(k.item(i["item_id"]), mage)))
             self.wear(item, slot)
 
     def _take_off(self, item: dict) -> bool:
@@ -146,8 +142,8 @@ class Equipment:
         worn: dict[str, list[float]] = {}
         for i in self.session.char.items:
             # A worn piece the agent would not choose (a bow without arrows) counts as an empty slot.
-            if i.get("equipped") and i["item_id"] in k.items.index and _fits(k.items.loc[i["item_id"]], mage):
-                row = k.items.loc[i["item_id"]]
+            row = k.item(i["item_id"]) if i.get("equipped") else None
+            if row is not None and _fits(row, mage):
                 worn.setdefault(_slot(row), []).append(_strength(row, mage))
         return {slot: 0.0 if slot in PAIRS and len(all_) < 2 else min(all_) for slot, all_ in worn.items()}
 
@@ -155,10 +151,10 @@ class Equipment:
         """The no-grade piece on sale here that adds most strength per adena over the worn one."""
         s, k = self.session, self.session.knowledge
         mage = is_mage(s.char.class_id)
-        merchants = set(k.npcs_in(self.traveller.town, ("Merchant",))["npc_id"].astype(int))
-        lists = k.buylists[k.buylists["npc_ids"].apply(lambda ids: bool(merchants & {int(n) for n in ids}))]
-        offer = lists.merge(k.items, left_on="item_id", right_index=True)
-        offer = offer[offer["crystal_type"].isna() & offer["type"].isin(("Weapon", "Armor"))]
+        merchants = {int(n["npc_id"]) for n in k.npcs_in(self.traveller.town, ("Merchant",))}
+        offer = [row for row in (k.buylist_rows(npc_ids=sorted(merchants)) if merchants else [])
+                 if (item := k.item(row["item_id"])) is not None and item["crystal_type"] is None
+                 and item["type"] in ("Weapon", "Armor")]
         # from the travelling age on some adena stays for the gatekeepers
         budget = s.adena - self.kept - (self.cfg.reserve if s.char.level < 14 else max(self.cfg.reserve, 10000))
         worn = self._worn(mage)
@@ -166,17 +162,18 @@ class Equipment:
         best = None
         # a player far behind with the weapon saves for one: only cheap pieces of armor until then
         dream = 0.0
-        for row in offer.itertuples():
-            item = k.items.loc[row.item_id]
+        for row in offer:
+            item = k.item(row["item_id"])
             if _slot(item) == "weapon" and _fits(item, mage) and _strength(item, mage) > 1.5 * worn.get("weapon", 0.0) \
                     and budget < TAX * float(item["price"]) <= SAVE_FOR * s.adena:
                 dream = max(dream, float(item["price"]))
-        for row in offer.itertuples():
-            item = k.items.loc[row.item_id]
+        for row in offer:
+            item = k.item(row["item_id"])
             if not _fits(item, mage):
                 continue
-            sellers = [int(n) for n in row.npc_ids if int(n) in merchants]
-            price = max(self.trader.price(n, row.price_x if not pd.isna(row.price_x) else row.price_y) for n in sellers)
+            sellers = [int(n) for n in row["npc_ids"] if int(n) in merchants]
+            listed = row["price"] if not math.isnan(row["price"]) else item["price"]
+            price = max(self.trader.price(n, listed) for n in sellers)
             strength = worn.get(_slot(item), 0.0)
             gain = _strength(item, mage) - strength
             # how much more damage it deals or stops; a dearer piece saves buying the next one soon
@@ -184,8 +181,8 @@ class Equipment:
                 else math.log(1.0 + gain / (60.0 + armor))
             worth = better / math.sqrt(max(price, 1))
             if 0 < price <= (budget * SAVING_SHARE if dream and _slot(item) != "weapon" else budget) and gain > 0 and (best is None or worth > best["worth"]):
-                best = {"worth": worth, "item": int(row.item_id), "price": price, "gain": gain, "worn": strength,
-                        "list": int(row.list_id), "npcs": sellers}
+                best = {"worth": worth, "item": int(row["item_id"]), "price": price, "gain": gain, "worn": strength,
+                        "list": int(row["list_id"]), "npcs": sellers}
         if best is not None:
             best["merchant"] = self.traveller.nearest(best["npcs"])
         return best
@@ -221,11 +218,11 @@ class Equipment:
 
     def _shot_item(self) -> int | None:
         s = self.session
-        weapon = next((i for i in s.char.items if i.get("equipped") and i["item_id"] in s.knowledge.items.index
-                       and s.knowledge.items.at[i["item_id"], "type"] == "Weapon"), None)
+        weapon = next((row for i in s.char.items if i.get("equipped") and (row := s.knowledge.item(i["item_id"])) is not None
+                       and row["type"] == "Weapon"), None)
         if weapon is None:
             return None
-        grade = s.knowledge.items.at[weapon["item_id"], "crystal_type"]
+        grade = weapon["crystal_type"]
         return (SPIRITSHOTS if is_mage(s.char.class_id) else SOULSHOTS).get(grade if isinstance(grade, str) else "")
 
     def auto_shots(self) -> None:
@@ -294,8 +291,7 @@ class Equipment:
 
     def _skill_items(self) -> set[int]:
         """What the class's skills consume when learned (spellbooks): kept, not sold."""
-        tree = self.session.knowledge.skill_trees
-        rows = tree[tree["class_id"] == self.session.char.class_id]["items"]
+        rows = [r["items"] for r in self.session.knowledge.skill_tree(self.session.char.class_id)]
         return {int(i["item_id"]) for items in rows if items is not None for i in items}
 
     def supply(self, care: float, gear: bool = True, hold: set[int] | None = None, stash: set[int] | None = None) -> bool:
@@ -311,8 +307,8 @@ class Equipment:
             log.warning("No grocer in %s", self.traveller.here.name)
             return False
         if stash is None:
-            stash = {i["item_id"] for i in s.char.items if i["item_id"] in k.items.index
-                     and k.items.at[i["item_id"], "etcitem_type"] in ("MATERIAL", "RECIPE")} if gear else set()
+            stash = {i["item_id"] for i in s.char.items if (row := k.item(i["item_id"])) is not None
+                     and row["etcitem_type"] in ("MATERIAL", "RECIPE")} if gear else set()
         if stash:  # crafting materials and recipes are kept, as a player would, not sold (but when short of adena)
             for _ in range(2):  # the nearest may be a freightman: then the next one
                 warehouse = self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse)

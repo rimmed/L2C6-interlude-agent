@@ -25,7 +25,7 @@ from .disposition import Decision, LootDisposition, MarketView
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
 from .prices import DEAR_FROM, PriceBook
-from .relevance import Context, Relevance, spot_items
+from .relevance import Context, Relevance
 from .shop import PrivateShop
 from .stock import StockPolicy
 
@@ -86,7 +86,7 @@ class MarketDesk:
                                 memory=memory, seed=agent, relevance=self._relevance,
                                 importance_mode=importance_mode or os.environ.get("L2_PRICE_IMPORTANCE", "relevance"),
                                 rare=self._rare)
-        self.stock = StockPolicy(k.items, traits.get("conscientiousness", 0.5), getattr(session.char, "race", None),
+        self.stock = StockPolicy(k.item, traits.get("conscientiousness", 0.5), getattr(session.char, "race", None),
                                  keep)
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng)
         self.shop = PrivateShop(session, self.log)
@@ -99,10 +99,10 @@ class MarketDesk:
     # -- what its price memory keeps (:mod:`.relevance`) ----------------------
 
     def _grade_of(self, item_id: int) -> str | None:
-        items = self.session.knowledge.items
-        if item_id not in items.index:
+        row = self.session.knowledge.item(item_id)
+        if row is None:
             return None
-        grade = items.at[item_id, "crystal_type"]
+        grade = row["crystal_type"]
         return grade if isinstance(grade, str) and grade in "DCBAS" else None
 
     def _rare(self, item_id: int) -> bool:
@@ -110,8 +110,8 @@ class MarketDesk:
         return self.session.knowledge.item_price(item_id) >= DEAR_FROM or self._grade_of(item_id) in ("B", "A", "S")
 
     def _is_material(self, item_id: int) -> bool:
-        items = self.session.knowledge.items
-        return item_id in items.index and items.at[item_id, "etcitem_type"] == "MATERIAL"
+        row = self.session.knowledge.item(item_id)
+        return row is not None and row["etcitem_type"] == "MATERIAL"
 
     def context(self, now: float | None = None) -> Context:
         """What the character has, wants and hunts now (looked at once a minute)."""
@@ -126,8 +126,7 @@ class MarketDesk:
         if self.hunt_at is not None:
             key = (int(self.hunt_at[0] // 1000), int(self.hunt_at[1] // 1000))
             if self._spot is None or self._spot[0] != key:
-                k = s.knowledge
-                self._spot = (key, spot_items(k.npcs, k.spawns, *self.hunt_at))
+                self._spot = (key, s.knowledge.spot_items(*self.hunt_at))
             spot = self._spot[1]
         held = {int(it.get("item_id", 0)) for it in s.char.items} - {0, 57}
         ctx = Context(held=held | self.stowed, wanted=set(self.wanted_ids), spot=spot,

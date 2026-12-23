@@ -165,7 +165,7 @@ class Traveller:
         here = self.here
         for where in ((here,) if npc_type == "Teleporter" else (self.town, here)):
             npcs = self.session.knowledge.npcs_in(where, (npc_type,))
-            ids = sorted({int(n) for n in npcs["npc_id"]} - set(exclude))
+            ids = sorted({int(n["npc_id"]) for n in npcs} - set(exclude))
             if ids:
                 return self.nearest(ids)
         return None
@@ -426,10 +426,9 @@ class Traveller:
     # ------------------------------------------------------------------
 
     def fee(self, npc_id: int, destination: str, listing: str | None = None) -> int | None:
-        t = self.session.knowledge.teleports
-        kind = (t["list_name"] == listing) if listing else (t["type"] == "NORMAL")
-        rows = t[(t["npc_id"] == npc_id) & kind & (t["name"] == destination)]
-        return None if not len(rows) else 0 if self._rides_free() else int(rows.iloc[0]["fee_count"])
+        rows = [r for r in self.session.knowledge.teleports_of(npc_id)
+                if (r["list_name"] == listing if listing else r["type"] == "NORMAL") and r["name"] == destination]
+        return None if not rows else 0 if self._rides_free() else int(rows[0]["fee_count"])
 
     def _rides_free(self) -> bool:
         return self.session.char.level <= FREE_TELEPORT_LEVEL
@@ -473,26 +472,7 @@ class Traveller:
 
     def _network(self) -> list[tuple[int, Point, list[Hop]]]:
         """(gatekeeper, where it stands, its ordinary destinations) of every gatekeeper that has some."""
-        k = self.session.knowledge
-        if getattr(k, "_gatekeepers", None) is None:
-            t = k.teleports
-            t = t[(t["fee_item_id"] == 57) & t["name"].notna()
-                  & ((t["type"] == "NORMAL") | ((t["type"] == "OTHER") & t["list_name"].notna()
-                                                & (t["list_name"] != "OTHER")))]
-            out = []
-            for npc_id, rows in t.groupby("npc_id"):
-                spawns = k.spawn_points(int(npc_id))
-                if not spawns or npc_id not in k.npcs.index or k.npcs.at[npc_id, "type"] != "Teleporter":
-                    continue
-                hops = [Hop(int(npc_id), r.name_, int(r.fee_count), Point(int(r.x), int(r.y), int(r.z)),
-                            None if r.type == "NORMAL" else r.list_name)
-                        for r in rows.rename(columns={"name": "name_"}).itertuples()
-                        if r.type == "NORMAL" or spawns[0].distance(r.x, r.y) < LIFT_RANGE]
-                if not hops:
-                    continue
-                out.append((int(npc_id), spawns[0], hops))
-            k._gatekeepers = out
-        return k._gatekeepers
+        return self.session.knowledge.gatekeepers()  # asked once: the client keeps the answer
 
     def plan(self, goal: Point, adena: int | None = None, on_foot: bool = True,
              start: Point | None = None) -> list[Hop] | None:
@@ -541,8 +521,10 @@ class Traveller:
         hops = self.plan(goal)
         if hops is None:
             x, y, _ = self.session.position
-            town = min((stands for _, stands, _ in self._network()), key=lambda p: p.distance(x, y))
-            hops = self.plan(goal, start=town)
+            towns = [stands for _, stands, _ in self._network()]
+            if not towns:
+                return None  # the reference is unavailable: no journey now
+            hops = self.plan(goal, start=min(towns, key=lambda p: p.distance(x, y)))
         return None if hops is None else sum(hop.fee for hop in hops)
 
     def _stand(self, npc_id: int) -> Point:
@@ -607,3 +589,27 @@ class Traveller:
                 return False
             on_foot, jumped = True, not s.world.dead  # from the new place
         return False
+
+
+def gatekeeper_network(tables) -> list[tuple[int, Point, list[Hop]]]:
+    """
+    (gatekeeper, where it stands, its ordinary destinations) of every gatekeeper that has some, from the reference
+    tables (:class:`~.kbservice.tables.KbTables`): the knowledge service builds it once.
+    """
+    t = tables.teleports
+    t = t[(t["fee_item_id"] == 57) & t["name"].notna()
+          & ((t["type"] == "NORMAL") | ((t["type"] == "OTHER") & t["list_name"].notna()
+                                        & (t["list_name"] != "OTHER")))]
+    out = []
+    for npc_id, rows in t.groupby("npc_id"):
+        spawns = tables.spawn_points(int(npc_id))
+        if not spawns or npc_id not in tables.npcs.index or tables.npcs.at[npc_id, "type"] != "Teleporter":
+            continue
+        hops = [Hop(int(npc_id), r.name_, int(r.fee_count), Point(int(r.x), int(r.y), int(r.z)),
+                    None if r.type == "NORMAL" else r.list_name)
+                for r in rows.rename(columns={"name": "name_"}).itertuples()
+                if r.type == "NORMAL" or spawns[0].distance(r.x, r.y) < LIFT_RANGE]
+        if not hops:
+            continue
+        out.append((int(npc_id), spawns[0], hops))
+    return out

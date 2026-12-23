@@ -90,11 +90,10 @@ class SkillPanels:
                 "chain": [self.names.get(c, str(c)) for c in reversed(self.chain(class_id))], "rows": rows}
 
     def is_passive(self, skill_id: int) -> bool:
-        return self.skill_data._SKILL_RAW.get(skill_id, {}).get("operate_type") == "P"
+        return self.skill_data.is_passive(skill_id)
 
     def describe(self, info, before: dict[int, int], category: str | None = None) -> dict:
-        raw = self.skill_data._SKILL_RAW.get(info.skill_id, {})
-        needs = sorted({kind for kinds in raw.get("using", ()) for kind in kinds})
+        needs = self.skill_data.using_kinds(info.skill_id)
         return {"id": info.skill_id, "name": info.name, "level": info.level, "category": category or info.category,
                 "needs": needs, "icon": info.skill_id in self.icons,
                 "new": info.skill_id not in before, "up": info.skill_id in before and before[info.skill_id] != info.level}

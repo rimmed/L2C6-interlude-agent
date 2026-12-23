@@ -61,6 +61,20 @@ def load_item_data(path: str = DEFAULT_ITEM_XML_PATH):
     global _loaded, _ITEM_TYPE_MAP, _ITEM_GRADE, _ITEM_NAME
     if _loaded:
         return
+    from . import gameref  # noqa: PLC0415
+
+    if gameref.source() == "gameref":
+        ref = gameref.load()
+        items = ref.items
+        for item_id, name, grade, kind in zip(items["ids"], items["name"], items["grade"], items["kind"]):
+            _ITEM_NAME[item_id] = name
+            if grade is not None:
+                _ITEM_GRADE[item_id] = grade
+            if kind is not None:
+                _ITEM_KIND[item_id] = (kind[0], kind[1])
+        ref.items = {"ids": items["ids"]}  # copied; the ids stay for the summary
+        _loaded = True
+        return
 
     if not os.path.isdir(path):
         print(f"[ITEM_DATA] !! Directory not found: {path}")
@@ -128,3 +142,17 @@ def is_shield(item_id: int) -> bool:
 def get_item_grade(item_id: int) -> int:
     """Return the crystal grade for an item ID (0-5), or -1 if unknown."""
     return _ITEM_GRADE.get(item_id, -1)
+
+
+def item_ids() -> list[int]:
+    """Every item id of the datapack."""
+    return sorted(_ITEM_NAME)
+
+
+def item_grade_value(item_id: int) -> int | None:
+    return _ITEM_GRADE.get(item_id)
+
+
+def item_kind_value(item_id: int) -> list[str] | None:
+    kind = _ITEM_KIND.get(item_id)
+    return list(kind) if kind is not None else None

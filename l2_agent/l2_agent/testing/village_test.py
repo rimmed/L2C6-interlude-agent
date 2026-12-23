@@ -159,7 +159,7 @@ class VillageTester:
             return Result("fail", "the list did not open")
         if not shop["items"]:
             return Result("fail", "the list is empty")
-        known = s.knowledge.buylists[s.knowledge.buylists["list_id"] == list_id]
+        known = s.knowledge.tables.buylists[s.knowledge.tables.buylists["list_id"] == list_id]
         detail = f"{len(shop['items'])} goods (datapack {len(known)})"
         for item in sorted(shop["items"], key=lambda i: i["price"]):
             if item["item_id"] in self.bought or item["price"] > s.adena:
@@ -173,7 +173,7 @@ class VillageTester:
 
     def sell(self, npc_id: int, _arg: str) -> Result:
         s = self.session
-        goods = [i for i in self.bought if s.item_count(i) and s.knowledge.items.at[i, "is_sellable"] is not False]
+        goods = [i for i in self.bought if s.item_count(i) and s.knowledge.tables.items.at[i, "is_sellable"] is not False]
         shop = self.trader._open(npc_id, r"_Sell\b|\bsell\b", "sell_list")
         if shop is None:
             return Result("fail", "the sell list did not open")
@@ -189,7 +189,7 @@ class VillageTester:
 
     def warehouse(self, npc_id: int, _arg: str) -> Result:
         s = self.session
-        goods = [i for i in self.bought if s.item_count(i) and s.knowledge.items.at[i, "is_depositable"] is not False]
+        goods = [i for i in self.bought if s.item_count(i) and s.knowledge.tables.items.at[i, "is_depositable"] is not False]
         if not goods:
             return Result("fail", "nothing to store")
         # all of them: the client's inventory may still show a sold item, the deposit list of the server does not

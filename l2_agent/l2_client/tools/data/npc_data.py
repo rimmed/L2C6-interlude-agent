@@ -59,6 +59,24 @@ def load_npc_names(path: str = DEFAULT_NPC_XML_PATH) -> dict[int, str]:
     global _npc_names, _npc_levels, _npc_hp, _npc_race, _npc_type, _loaded
     if _loaded:
         return _npc_names
+    from . import gameref  # noqa: PLC0415
+
+    if gameref.source() == "gameref":
+        ref = gameref.load()
+        for key, (name, level, hp, kind_race, kind) in ref.npcs.items():
+            npc_id = int(key)
+            _npc_names[npc_id] = name
+            _npc_levels[npc_id] = level
+            if hp is not None:
+                _npc_hp[npc_id] = hp
+            if kind_race is not None:
+                _npc_race[npc_id] = kind_race
+            if kind is not None:
+                _npc_type[npc_id] = kind
+        ref.npcs = None  # copied
+        _loaded = True
+        load_monster_templates(path)
+        return _npc_names
 
     if not os.path.isdir(path):
         print(f"[NPC_DATA]  !! Directory not found: {path}")
@@ -157,6 +175,8 @@ RANGED_ATTACK_RANGE = 200
 _monsters: dict[int, MonsterTemplate] = {}
 _monsters_loaded = False
 _monsters_lock = threading.Lock()
+#: the offline reference (:mod:`gameref`) the templates come from, ``None`` when they are read from the XML
+_monsters_ref = None
 
 
 def load_monster_templates(path: str = DEFAULT_NPC_XML_PATH) -> dict[int, MonsterTemplate]:
@@ -165,10 +185,15 @@ def load_monster_templates(path: str = DEFAULT_NPC_XML_PATH) -> dict[int, Monste
     :class:`MonsterTemplate` s. The passive skills of a template (HP Increase, Strong P. Def., weak points
     ...) are applied through :mod:`skill_data`, which is loaded from the ``skills`` folder next to ``path``.
     """
-    global _monsters_loaded
+    global _monsters_loaded, _monsters_ref
     with _monsters_lock:
         if not _monsters_loaded:
-            _load_monster_templates(path)
+            from . import gameref  # noqa: PLC0415
+
+            if gameref.source() == "gameref":
+                _monsters_ref = gameref.load()  # templates are made when asked (get_monster_template)
+            else:
+                _load_monster_templates(path)
             _monsters_loaded = True
     return _monsters
 
@@ -242,4 +267,46 @@ def _monster_template(npc: ET.Element) -> MonsterTemplate | None:
 
 def get_monster_template(template_id: int) -> MonsterTemplate | None:
     """The :class:`MonsterTemplate` of an NPC template id (:func:`load_monster_templates` first), ``None`` if unknown."""
-    return _monsters.get(template_id)
+    template = _monsters.get(template_id)
+    if template is None and _monsters_ref is not None:
+        template = _gameref_template(template_id)
+        if template is not None:
+            _monsters[template_id] = template
+    return template
+
+
+def _gameref_template(template_id: int) -> MonsterTemplate | None:
+    ref = _monsters_ref
+    row = ref.monster_row(template_id)
+    if row is None:
+        return None
+    aggro_range, max_hp, p_def, m_def = (float(v) for v in ref.mon_f[row])
+    aggressive, ranged = (bool(v) for v in ref.mon_flags[row])
+    return MonsterTemplate(aggressive=aggressive, aggro_range=int(aggro_range), ranged=ranged,
+                           race=ref.races[ref.mon_race[row]], max_hp=max_hp, p_def=p_def, m_def=m_def,
+                           defence_traits={name: float(v) for name, v in zip(ref.trait_names, ref.mon_traits[row])
+                                           if v == v})  # NaN: no such trait
+
+
+def monster_ids() -> list[int]:
+    """Every NPC id with a monster template."""
+    if _monsters_ref is not None:
+        return [int(i) for i in _monsters_ref.mon_ids]
+    return sorted(_monsters)
+
+
+def npc_ids() -> list[int]:
+    """Every NPC id with a name."""
+    return sorted(_npc_names)
+
+
+def npc_hp_value(template_id: int) -> float | None:
+    return _npc_hp.get(template_id)
+
+
+def npc_race_value(template_id: int) -> str | None:
+    return _npc_race.get(template_id)
+
+
+def npc_type_value(template_id: int) -> str | None:
+    return _npc_type.get(template_id)

@@ -406,7 +406,7 @@ class Character:
     def _quest_options(self) -> list[Option]:
         s, p, here = self.session, self.persona, self.traveller.here
         out, saving = [], self._saving()
-        for quest_id in (int(q) for q in s.knowledge.quests_starting_in(here, s.char.level).index):
+        for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
             if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self.quests.too_hard(quest_id):
                 continue
@@ -594,7 +594,7 @@ class Character:
             result = "done" if run_plan(self.quests, quest_id) else "stuck"
         else:
             result = run_generic(self.quests, quest_id, pause=self._must_shop)
-        log.info("Quest %d %s: %s", quest_id, self.session.knowledge.quests.at[quest_id, "name"], result)
+        log.info("Quest %d %s: %s", quest_id, (self.session.knowledge.quest(quest_id) or {}).get("name"), result)
         if result == "done":
             self.state.done_quests.append(quest_id)
         elif result == "refused":  # not for this character: never again

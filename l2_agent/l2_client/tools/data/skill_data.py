@@ -28,6 +28,7 @@ import os
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import NamedTuple
 
 # Path to skill XML files relative to the project root.
 DEFAULT_SKILL_XML_PATH = "../L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/game/data/stats/skills"
@@ -49,6 +50,35 @@ _SKILL_RAW: dict[int, dict] = {}
 _LEARNABLE: set[int] = set()
 #: skill id -> {skill level: lowest character level (``getLevel``) at which any class tree teaches it}
 _LEARN_LEVEL: dict[int, dict[int, int]] = {}
+
+
+class SkillAttrs(NamedTuple):
+    """What the agent asks of a skill besides its level values (from the XML or :mod:`gameref`)."""
+
+    operate_type: str
+    target_type: str
+    abnormal_type: str
+    #: ``<conditions><using kind=...>``: each set must be met by the equipment
+    using: tuple[frozenset[str], ...]
+    effects: frozenset[str]
+    target_race: str | None
+
+    def to_json(self) -> list:
+        return [self.operate_type, self.target_type, self.abnormal_type, [sorted(u) for u in self.using],
+                sorted(self.effects), self.target_race]
+
+    @classmethod
+    def from_json(cls, v: list) -> "SkillAttrs":
+        return cls(v[0], v[1], v[2], tuple(frozenset(u) for u in v[3]), frozenset(v[4]), v[5])
+
+
+#: skill id -> its attributes, from either source
+_ATTRS: dict[int, SkillAttrs] = {}
+#: read from :mod:`gameref` (the XML tables in ``_SKILL_RAW`` are then empty): the loaded reference
+_REF = None
+#: gameref: skill id -> {stat: value or per-level values} of a passive's multipliers / of its defence traits
+_STAT_MUL: dict[int, dict[str, float | list[float]]] = {}
+_TRAITS: dict[int, dict[str, float | list[float]]] = {}
 
 # ---------------------------------------------------------------------------
 # Combat catalog
@@ -146,6 +176,12 @@ def load_skill_data(path: str = DEFAULT_SKILL_XML_PATH) -> None:
     global _loaded, _SKILL_NAME, _SKILL_LEVELS, _SKILL_REUSE_MS, _SKILL_RAW
     if _loaded:
         return
+    from . import gameref  # noqa: PLC0415
+
+    if gameref.source() == "gameref":
+        _load_gameref(gameref.load())
+        _loaded = True
+        return
 
     if not os.path.isdir(path):
         print(f"[SKILL_DATA] !! Directory not found: {path}")
@@ -176,13 +212,66 @@ def load_skill_data(path: str = DEFAULT_SKILL_XML_PATH) -> None:
             reuse = _read_reuse_delay(skill_elem)
             if reuse is not None:
                 _SKILL_REUSE_MS[skill_id] = reuse
-            _SKILL_RAW[skill_id] = _read_raw(skill_elem, name, levels)
+            raw = _SKILL_RAW[skill_id] = _read_raw(skill_elem, name, levels)
+            _ATTRS[skill_id] = SkillAttrs(raw["operate_type"], raw["target_type"], raw["abnormal_type"], raw["using"],
+                                          raw["effects"], raw["target_race"])
             count += 1
 
     trees = os.path.join(os.path.dirname(os.path.normpath(path)), "players", "skillTrees")
     _load_learnable(trees)
     _loaded = True
     print(f"[SKILL_DATA] Loaded {count} skills from {path} ({len(_LEARNABLE)} learnable)")
+
+
+def _load_gameref(ref) -> None:
+    """Fill the lookups from the offline reference (:mod:`gameref`) instead of the XML."""
+    global _REF
+    if ref.meta.get("legacy_panels") != LEGACY_PANELS:
+        raise ValueError(f"{ref.path} was built with L2_LEGACY_PANELS={ref.meta.get('legacy_panels')}, "
+                         f"this process runs with {LEGACY_PANELS}: use L2_DATA_SOURCE=xml or rebuild it")
+    for key, s in ref.skills.items():
+        sid = int(key)
+        _SKILL_NAME[sid] = s["name"]
+        _SKILL_LEVELS[sid] = s["levels"]
+        if s["reuse"] is not None:
+            _SKILL_REUSE_MS[sid] = s["reuse"]
+        if s["learnable"]:
+            _LEARNABLE.add(sid)
+        if s["learn"]:
+            _LEARN_LEVEL[sid] = {int(k): v for k, v in s["learn"].items()}
+        _ATTRS[sid] = SkillAttrs.from_json(s["attrs"])
+        if s["stat_mul"]:
+            _STAT_MUL[sid] = s["stat_mul"]
+        if s["traits"]:
+            _TRAITS[sid] = s["traits"]
+    ref.skills = None  # copied: the JSON form is not kept twice
+    _REF = ref
+
+
+def _pick(value: float | list[float], level: int) -> float:
+    """A resolved value at ``level``: a literal, or the level's entry of a table (clamped like :func:`_value_at`)."""
+    if isinstance(value, list):
+        return value[min(max(level, 1), len(value)) - 1]
+    return value
+
+
+def _resolve(raw: dict, text: str, default: float) -> float | list[float]:
+    """``text`` for every level at once: the literal's value, or the values of its ``#table``."""
+    if text.startswith("#"):
+        table = raw["tables"].get(text, [])
+        if not table:
+            return default
+        values = []
+        for entry in table:
+            try:
+                values.append(float(entry))
+            except ValueError:
+                values.append(default)
+        return values
+    try:
+        return float(text)
+    except ValueError:
+        return default
 
 
 def _read_raw(skill_elem: ET.Element, name: str, levels: int) -> dict:
@@ -263,8 +352,8 @@ def _value_at(raw: dict, text: str, level: int, default: float = 0.0) -> float:
 
 def get_abnormal_type(skill_id: int) -> str:
     """Effect slot of a buff (e.g. ``SPEED_UP``): two effects of one type do not stack; ``""`` if none."""
-    raw = _SKILL_RAW.get(skill_id)
-    return raw["abnormal_type"] if raw else ""
+    attrs = _ATTRS.get(skill_id)
+    return attrs.abnormal_type if attrs else ""
 
 
 #: ``<using kind>`` values that name a weapon type; ``LIGHT`` / ``HEAVY`` / ``MAGIC`` name the body armor.
@@ -280,8 +369,8 @@ def usable_with(skill_id: int, weapon: str, armor: str, shield: bool) -> bool:
     armor type, ``shield`` whether something is in the left hand. A skill without such a condition is
     always usable.
     """
-    raw = _SKILL_RAW.get(skill_id)
-    for kinds in raw["using"] if raw else ():
+    attrs = _ATTRS.get(skill_id)
+    for kinds in attrs.using if attrs else ():
         weapons, armors = kinds & WEAPON_KINDS, kinds & ARMOR_KINDS
         ok = (bool(weapons) and (weapon or "FIST") in weapons) or (bool(armors) and armor in armors) \
             or ("SHIELD" in kinds and shield)
@@ -296,9 +385,12 @@ SIEGE_WEAPON_SUMMONS: frozenset[int] = frozenset({13, 299, 448})
 
 def stat_multipliers(skill_id: int, level: int) -> dict[str, float]:
     """``stat -> multiplier`` of a passive skill at ``level`` (``{"maxHp": 12.0}`` for HP Increase), ``{}`` if none."""
-    raw = _SKILL_RAW.get(skill_id)
-    if not raw or raw["operate_type"] != "P":
+    attrs = _ATTRS.get(skill_id)
+    if not attrs or attrs.operate_type != "P":
         return {}
+    if _REF is not None:
+        return {stat: _pick(v, level) for stat, v in _STAT_MUL.get(skill_id, {}).items()}
+    raw = _SKILL_RAW[skill_id]
     return {stat: _value_at(raw, text, level, 1.0) for stat, text in raw["stat_mul"].items()}
 
 
@@ -308,6 +400,8 @@ def defence_traits(skill_id: int, level: int) -> dict[str, float]:
 
     The damage of that trait is multiplied by ``1 - value / 100`` (Formulas.calcWeaponTraitBonus).
     """
+    if _REF is not None:
+        return {trait: _pick(v, level) for trait, v in _TRAITS.get(skill_id, {}).items()}
     raw = _SKILL_RAW.get(skill_id)
     if not raw:
         return {}
@@ -316,30 +410,32 @@ def defence_traits(skill_id: int, level: int) -> dict[str, float]:
 
 def target_race(skill_id: int) -> str | None:
     """The race the skill's target must be (``UNDEAD`` for Disrupt Undead ...), ``None`` for any."""
-    raw = _SKILL_RAW.get(skill_id)
-    return raw.get("target_race") if raw else None
+    attrs = _ATTRS.get(skill_id)
+    return attrs.target_race if attrs else None
 
 
 def burns_mana_only(skill_id: int) -> bool:
     """The skill damages the target's MP, not its HP (Mana Burn): no use for killing a monster."""
-    raw = _SKILL_RAW.get(skill_id)
-    return bool(raw) and raw["effects"] == {"MagicalDamageMp"}
+    attrs = _ATTRS.get(skill_id)
+    return bool(attrs) and attrs.effects == {"MagicalDamageMp"}
 
 
 def needs_summon(skill_id: int) -> bool:
     """The skill targets the character's summon (Servitor Heal, Bright Servitor ...): useless without one."""
-    raw = _SKILL_RAW.get(skill_id)
-    return bool(raw) and raw["target_type"] in ("SERVITOR", "PET", "SUMMON")
+    attrs = _ATTRS.get(skill_id)
+    return bool(attrs) and attrs.target_type in ("SERVITOR", "PET", "SUMMON")
 
 
 def summons_servitor(skill_id: int) -> bool:
     """The skill brings a servitor or pet (not a cubic): the server refuses it while one is out."""
-    raw = _SKILL_RAW.get(skill_id)
-    return bool(raw) and "Summon" in raw["effects"]
+    attrs = _ATTRS.get(skill_id)
+    return bool(attrs) and "Summon" in attrs.effects
 
 
 def get_skill_info(skill_id: int, level: int = 1) -> SkillInfo | None:
     """Static description of a skill at ``level``, or ``None`` for an unknown skill."""
+    if _REF is not None:
+        return _gameref_skill_info(skill_id, level)
     raw = _SKILL_RAW.get(skill_id)
     if raw is None:
         return None
@@ -385,9 +481,91 @@ def get_skill_info(skill_id: int, level: int = 1) -> SkillInfo | None:
     )
 
 
+def _gameref_skill_info(skill_id: int, level: int) -> SkillInfo | None:
+    row = _REF.skill_row(skill_id, level)
+    if row is None:
+        return None
+    f = _REF.skill_f[row]
+    return SkillInfo(
+        skill_id=skill_id,
+        level=min(max(level, 1), max(_SKILL_LEVELS[skill_id], 1)),
+        name=_SKILL_NAME[skill_id],
+        category=_REF.categories[_REF.skill_cat[row]],
+        target=_REF.targets[_REF.skill_tgt[row]],
+        is_magic=bool(_REF.skill_magic[row]),
+        power=float(f[0]),
+        mp_cost=float(f[1]),
+        cast_range=float(f[2]),
+        hit_time_ms=float(f[3]),
+        reuse_ms=float(f[4]),
+        learnable=skill_id in _LEARNABLE,
+        magic_level=int(f[5]),
+    )
+
+
+def all_skill_ids() -> list[int]:
+    """Every skill id of the datapack."""
+    return sorted(_ATTRS)
+
+
+def skill_attrs(skill_id: int) -> SkillAttrs | None:
+    """The attributes of a skill (operate type, effects, equipment conditions ...), ``None`` if unknown."""
+    return _ATTRS.get(skill_id)
+
+
+def is_passive(skill_id: int) -> bool:
+    """A passive skill (``operateType`` ``P``)."""
+    attrs = _ATTRS.get(skill_id)
+    return bool(attrs) and attrs.operate_type == "P"
+
+
+def using_kinds(skill_id: int) -> list[str]:
+    """Every weapon / armor kind the skill's ``<using>`` conditions name, sorted."""
+    attrs = _ATTRS.get(skill_id)
+    return sorted({kind for kinds in attrs.using for kind in kinds}) if attrs else []
+
+
+def magic_level_value(skill_id: int, level: int) -> float:
+    """``<magicLevel>`` of a skill level as read (:attr:`SkillInfo.magic_level` is its ``int``), 0 if unknown."""
+    if _REF is not None:
+        row = _REF.skill_row(skill_id, level)
+        return 0.0 if row is None else float(_REF.skill_f[row][5])
+    raw = _SKILL_RAW.get(skill_id)
+    return _level_value(raw, "magicLevel", level) if raw else 0.0
+
+
+def learn_levels(skill_id: int) -> dict[int, int]:
+    """``{skill level: character level}`` the player skill trees teach the skill at (``{}`` outside them)."""
+    return dict(_LEARN_LEVEL.get(skill_id, {}))
+
+
+def has_reuse_delay(skill_id: int) -> bool:
+    return skill_id in _SKILL_REUSE_MS
+
+
+def stat_multiplier_values(skill_id: int) -> dict[str, float | list[float]]:
+    """The multipliers of a passive skill for every level at once (what :mod:`gameref` stores)."""
+    if _REF is not None:
+        return dict(_STAT_MUL.get(skill_id, {})) if is_passive(skill_id) else {}
+    raw = _SKILL_RAW.get(skill_id)
+    if not raw or raw["operate_type"] != "P":
+        return {}
+    return {stat: _resolve(raw, text, 1.0) for stat, text in raw["stat_mul"].items()}
+
+
+def defence_trait_values(skill_id: int) -> dict[str, float | list[float]]:
+    """The ``DefenceTrait`` values of a skill for every level at once (what :mod:`gameref` stores)."""
+    if _REF is not None:
+        return dict(_TRAITS.get(skill_id, {}))
+    raw = _SKILL_RAW.get(skill_id)
+    if not raw:
+        return {}
+    return {trait: _resolve(raw, text, 0.0) for trait, text in raw["defence_traits"].items()}
+
+
 def combat_skill_ids() -> list[int]:
     """Ids of every learnable skill of a combat category (the pool of possible panel skills)."""
-    return sorted(sid for sid in _SKILL_RAW if (info := get_skill_info(sid)) is not None and info.combat)
+    return sorted(sid for sid in _ATTRS if (info := get_skill_info(sid)) is not None and info.combat)
 
 
 def best_level_for(skill_id: int, character_level: int) -> int:
@@ -400,12 +578,11 @@ def best_level_for(skill_id: int, character_level: int) -> int:
     learn = _LEARN_LEVEL.get(skill_id)
     if learn:
         return max((lvl for lvl, need in learn.items() if need <= character_level), default=0)
-    raw = _SKILL_RAW.get(skill_id)
-    if raw is None:
+    if skill_id not in _ATTRS:
         return 0
     best = 0
-    for level in range(1, max(raw["levels"], 1) + 1):
-        if _level_value(raw, "magicLevel", level) <= character_level:
+    for level in range(1, max(_SKILL_LEVELS[skill_id], 1) + 1):
+        if magic_level_value(skill_id, level) <= character_level:
             best = level
     return best
 

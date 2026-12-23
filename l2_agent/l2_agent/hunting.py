@@ -108,9 +108,9 @@ class Hunter:
             return self.ground
         grounds = s.knowledge.hunting_grounds(here, level, below=GROUND_BELOW,
                                               above=0 if weak else GROUND_ABOVE, passive_only=weak)
-        if grounds.empty:
+        if not grounds:
             return None
-        rows = grounds.to_dict("records")
+        rows = grounds
         worth = [math.exp(-((g["level"] - wanted) ** 2) / 4.0) * max(float(g["count"]), 1.0) for g in rows]
         weights = []
         for g in rows:
@@ -152,7 +152,7 @@ class Hunter:
         s, k = self.session, self.session.knowledge
         x, y, _ = s.position
         spots = [p for m in monsters for p in k.spawn_points(m) if p not in self._unreachable]
-        spots = [p for p in spots if not k.dangerous(p.x, p.y, s.char.level)] or spots
+        spots = [p for p, danger in zip(spots, k.dangerous_at(spots, s.char.level)) if not danger] or spots
         if not spots:
             return None
         here = [p for p in spots if p.distance(x, y) < 6000]
