@@ -605,6 +605,7 @@ class Traveller:
         may_jump = self.observer is None or self.observer.may_leave()
         for _ in range(4):
             hops = self.plan(goal, on_foot=on_foot)
+            may_jump = may_jump and (self.observer is None or self.observer.may_leave())  # a jump may have left one
             if not may_jump and (hops or on_foot is False):
                 self.held_back = True
                 s.journal.hint(REFUSED, "the windows could not follow a jump")

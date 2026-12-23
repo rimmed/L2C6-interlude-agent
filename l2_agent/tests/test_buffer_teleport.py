@@ -137,12 +137,14 @@ class TripTest(Fixture):
         self.play.step(now + 4)
         self.assertEqual(self.play.trip.done, 1)
 
-    def test_no_scroll_strands_it(self):
+    def test_no_scroll_takes_the_long_way(self):
         self.jump(kind="escape")
-        self.play.step(time.time())
-        self.play.step(time.time() + 1)
-        self.assertEqual(self.play.state, buffer.STRANDED)
-        self.assertEqual(self.play.jumps, 0)
+        now = time.time()
+        for k in range(3):
+            self.play.step(now + k)
+        self.assertEqual(self.play.state, buffer.TRIP)
+        self.assertEqual(self.play.trip._phase, "cast")
+        self.assertGreater(self.play.trip._until - now, 300, "/unstuck: a long cast")
 
     def test_close_to_the_main_character_already_it_needs_no_trip(self):
         self.jump(kind="escape", to=(10300, 10000))

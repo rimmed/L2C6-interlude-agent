@@ -23,6 +23,8 @@ from .walker import ARRIVED, STUCK
 log = logging.getLogger(__name__)
 
 SCROLL_OF_ESCAPE = 736
+#: without a scroll: /unstuck, which takes the character to the nearest town as well, after a long cast
+UNSTUCK, UNSTUCK_S = 52, 330.0
 #: the gatekeeper is talked to from this close; it is looked for this close to where the main character stood
 TALK_FROM, NPC_NEAR = 150.0, 600.0
 #: a dialog page is waited for this long, the teleport after the click this long, the scroll's cast this long
@@ -96,10 +98,6 @@ class Trip:
     def _escape(self, now: float, leg) -> None:
         s = self.session
         if self._phase == "start":
-            scroll = next(iter(s.items_of(SCROLL_OF_ESCAPE)), None)
-            if scroll is None:
-                self._fail("no Scroll of Escape")
-                return
             self.walker.stop()
             if s.world.sitting:
                 s.send(packets.build_request_action_use(0))
@@ -108,10 +106,12 @@ class Trip:
             return
         if self._phase == "read":
             scroll = next(iter(s.items_of(SCROLL_OF_ESCAPE)), None)
-            if scroll is None:
-                self._fail("no Scroll of Escape")
-                return
             self._teleports = s.world.teleports
+            if scroll is None:  # the long way to the same town
+                s.send(packets.build_user_command(UNSTUCK))
+                log.info("Trip: no Scroll of Escape, /unstuck after the main character")
+                self._phase, self._until = "cast", now + UNSTUCK_S
+                return
             s.send(packets.build_use_item(scroll["object_id"]))
             log.info("Trip: reads a Scroll of Escape after the main character")
             self._phase, self._until = "cast", now + ESCAPE_S
