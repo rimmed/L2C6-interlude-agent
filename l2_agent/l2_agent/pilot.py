@@ -313,4 +313,9 @@ class Pilot:
     def _report(self, now: float) -> None:
         states = ", ".join(f"{w.account} {w.state}" for w in self.windows)
         log.info("Windows: %s; %d servings, the longest pause %.1f s", states, self.served, self.max_gap)
+        stats = self.geo.stats() if self.geo is not None and hasattr(self.geo, "stats") else {}
+        if stats:
+            log.info("Route searches so far: %s", "; ".join(
+                f"{name} {n} in {sec:.1f} s ({failed} found no way, {failed_s:.1f} s)"
+                for name, (n, sec, failed, failed_s) in sorted(stats.items())))
         self._report_at, self.served, self.max_gap = now, 0, 0.0
