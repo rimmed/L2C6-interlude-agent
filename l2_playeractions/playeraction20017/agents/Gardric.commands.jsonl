@@ -1,0 +1,35 @@
+{"kind": "lead", "args": {"healer": "Solmira"}, "why": "party of the prophet", "id": "c1798054875-e694dd"}
+{"id": "s1798054999-21385e", "kind": "say", "args": {"channel": "all", "text": "зайди в місто"}, "why": "answer to Solmira"}
+{"id": "s1798055193-3b7263", "kind": "say", "args": {"channel": "party", "text": "танці спали"}, "why": "buff reminder"}
+{"id": "s1798055541-909c9f", "kind": "say", "args": {"channel": "party", "text": "vex, ребаф таніцв"}, "why": "buff reminder"}
+{"id": "s1798055562-84746a", "kind": "say", "args": {"channel": "party", "text": "дякую"}, "why": "buff reminder"}
+{"id": "s1798055671-af70ea", "kind": "say", "args": {"channel": "party", "text": "танці спали"}, "why": "buff reminder"}
+{"id": "s1798055722-eff9ca", "kind": "say", "args": {"channel": "party", "text": "дяк"}, "why": "buff reminder"}
+{"id": "s1798055834-49d186", "kind": "say", "args": {"channel": "party", "text": "станцюй плз"}, "why": "buff reminder"}
+{"id": "s1798055892-f87ffc", "kind": "say", "args": {"channel": "party", "text": "дякую)"}, "why": "buff reminder"}
+{"id": "s1798055986-984e61", "kind": "say", "args": {"channel": "party", "text": "танці злетіли))"}, "why": "buff reminder"}
+{"id": "s1798056013-bd9983", "kind": "say", "args": {"channel": "party", "text": "дякую)"}, "why": "buff reminder"}
+{"id": "s1798056128-c5ad3a", "kind": "say", "args": {"channel": "party", "text": "дансер, танці плз))"}, "why": "buff reminder"}
+{"id": "s1798056228-500fbb", "kind": "say", "args": {"channel": "party", "text": "о, дяк"}, "why": "buff reminder"}
+{"id": "s1798056318-881083", "kind": "say", "args": {"channel": "party", "text": "танці злетіли)"}, "why": "buff reminder"}
+{"id": "s1798056445-efc9b0", "kind": "say", "args": {"channel": "party", "text": "так, веду вже, веди наступного"}, "why": "answer to Solmira"}
+{"id": "s1798056456-c6303a", "kind": "say", "args": {"channel": "party", "text": "так, веду, але сповільнюсь якщо мп мало"}, "why": "answer to Solmira"}
+{"id": "s1798056627-e9cd21", "kind": "say", "args": {"channel": "party", "text": "танці зелтіли"}, "why": "buff reminder"}
+{"id": "s1798056685-ababd9", "kind": "say", "args": {"channel": "party", "text": "+"}, "why": "answer to Solmira"}
+{"id": "s1798057574-c89dac", "kind": "say", "args": {"channel": "party", "text": "бафни, будь ласка"}, "why": "buff reminder"}
+{"kind": "deal", "args": {"player": "Vexara", "give": [{"item_id": 1464, "count": 2300}], "wait_s": 25}, "ttl": 45, "id": "c1798057575-b2736e"}
+{"kind": "deal", "args": {"player": "Vexara", "give": [{"item_id": 1464, "count": 2300}], "wait_s": 25}, "ttl": 45, "why": "shots for the dancer", "id": "c1798057616-3d9b0e"}
+{"id": "s1798057620-43add7", "kind": "say", "args": {"channel": "whisper", "text": "дякую, приємно мати справу", "to": "Vexara"}, "why": "answer to Vexara"}
+{"kind": "say", "args": {"channel": "party", "text": "вийду на хвилинку за сосками, кинь потім паті плз"}, "why": "talk", "id": "c1798057689-f76cda"}
+{"kind": "log_out", "args": {}, "why": "refill the shots", "id": "c1798057694-704ead"}
+{"kind": "lead", "args": {"healer": "Solmira"}, "why": "party of the prophet", "id": "c1798057730-24b728"}
+{"id": "s1798058176-c917e4", "kind": "say", "args": {"channel": "party", "text": "баф злетів"}, "why": "buff reminder"}
+{"id": "s1798058185-679c78", "kind": "say", "args": {"channel": "party", "text": "дякую"}, "why": "buff reminder"}
+{"id": "s1798058669-1be17a", "kind": "say", "args": {"channel": "party", "text": "баф спав"}, "why": "buff reminder"}
+{"kind": "deal", "args": {"player": "Vexara", "give": [{"item_id": 1464, "count": 3200}], "wait_s": 25}, "ttl": 45, "why": "shots for the dancer", "id": "c1798058670-ff4cd2"}
+{"id": "s1798058675-08ee84", "kind": "say", "args": {"channel": "whisper", "text": "дякую, приємно мати справу", "to": "Vexara"}, "why": "answer to Vexara"}
+{"id": "s1798058756-c70982", "kind": "say", "args": {"channel": "party", "text": "дякую)"}, "why": "buff reminder"}
+{"id": "s1798059200-bec771", "kind": "hold", "args": {}, "why": "Solmira asked in the chat: wait"}
+{"id": "s1798059232-7ab611", "kind": "say", "args": {"channel": "party", "text": "Vex, ребаф танців"}, "why": "buff reminder"}
+{"id": "s1798059249-6b67f6", "kind": "say", "args": {"channel": "party", "text": "баф злетів"}, "why": "buff reminder"}
+{"kind": "log_out", "args": {}, "why": "the game is over", "id": "c1798059298-4a8590"}

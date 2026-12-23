@@ -1,0 +1,26 @@
+{"kind": "party_play", "args": {"leader": "Gardric", "role": "dps", "healer": "Solmira"}, "why": "party of the prophet", "id": "c1798054875-27b12f"}
+{"id": "s1798055019-bf288d", "kind": "say", "args": {"channel": "party", "text": "бафни плз"}, "why": "buff reminder"}
+{"id": "s1798055122-eeb205", "kind": "say", "args": {"channel": "party", "text": "дяк)))"}, "why": "buff reminder"}
+{"id": "s1798055140-0abc60", "kind": "say", "args": {"channel": "party", "text": "Sol, баф"}, "why": "buff reminder"}
+{"id": "s1798055143-20e5e2", "kind": "say", "args": {"channel": "party", "text": "о, дяк"}, "why": "buff reminder"}
+{"id": "s1798055280-f4ab1a", "kind": "say", "args": {"channel": "party", "text": "бафни плз))"}, "why": "buff reminder"}
+{"id": "s1798055452-733aeb", "kind": "say", "args": {"channel": "party", "text": "бафни плз"}, "why": "buff reminder"}
+{"id": "s1798056926-fb7437", "kind": "say", "args": {"channel": "party", "text": "баф злетів"}, "why": "buff reminder"}
+{"id": "s1798056941-d98a4c", "kind": "say", "args": {"channel": "party", "text": "дяк :)"}, "why": "buff reminder"}
+{"id": "s1798057046-478d44", "kind": "say", "args": {"channel": "party", "text": "баф спав"}, "why": "buff reminder"}
+{"id": "s1798057353-67c4e7", "kind": "say", "args": {"channel": "party", "text": "бафни, будь ласка"}, "why": "buff reminder"}
+{"kind": "say", "args": {"channel": "party", "text": "сек, закінчились соски, візьму в Gardric після цього моба"}, "why": "talk", "id": "c1798057522-69e0ff"}
+{"kind": "deal", "args": {"player": "Gardric", "take": [{"item_id": 1464, "count": 2300}], "wait_s": 25}, "ttl": 45, "id": "c1798057574-25cd09"}
+{"kind": "auto_shots", "args": {}, "ttl": 45, "id": "c1798057595-126ca9"}
+{"kind": "deal", "args": {"player": "Gardric", "take": [{"item_id": 1464, "count": 2300}], "wait_s": 25}, "ttl": 45, "why": "shots for the dancer", "id": "c1798057616-1dcc80"}
+{"id": "s1798057623-7e0f73", "kind": "say", "args": {"channel": "whisper", "text": "дяк)", "to": "Gardric"}, "why": "answer to Gardric"}
+{"kind": "auto_shots", "args": {}, "ttl": 45, "why": "shots for the dancer", "id": "c1798057636-8f2a8d"}
+{"id": "s1798057689-7f96a8", "kind": "say", "args": {"channel": "party", "text": "бафни, будь ласка"}, "why": "buff reminder"}
+{"kind": "deal", "args": {"player": "Gardric", "take": [{"item_id": 1464, "count": 3200}], "wait_s": 25}, "ttl": 45, "why": "shots for the dancer", "id": "c1798058669-9ff4a0"}
+{"id": "s1798058674-3274a8", "kind": "say", "args": {"channel": "whisper", "text": "дяк)", "to": "Gardric"}, "why": "answer to Gardric"}
+{"kind": "auto_shots", "args": {}, "ttl": 45, "why": "shots for the dancer", "id": "c1798058690-6ec48c"}
+{"id": "s1798058848-421888", "kind": "say", "args": {"channel": "party", "text": "баф спав)))"}, "why": "buff reminder"}
+{"id": "s1798059189-0a0e78", "kind": "say", "args": {"channel": "party", "text": "баф злетів :)"}, "why": "buff reminder"}
+{"id": "s1798059200-713716", "kind": "hold", "args": {}, "why": "Solmira asked in the chat: wait"}
+{"id": "s1798059203-81e37c", "kind": "say", "args": {"channel": "party", "text": "ок, чекаю"}, "why": "answer to Solmira"}
+{"kind": "log_out", "args": {}, "why": "the game is over", "id": "c1798059299-880510"}
