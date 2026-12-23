@@ -36,6 +36,8 @@ FAR = 8000.0
 NO_WAY_AROUND = 1500.0
 #: grounds this near to one that killed the character are left to others: the way there is mostly the same
 DEADLY_AROUND = 6000.0
+#: put farther than this from the hunting ground alive (not a respawn): the hunt there is over
+TELEPORTED_FAR = 3000.0
 #: the dwarves' skill, the system messages that it worked (now or before) and the casts at one monster at most
 SPOIL, SPOILED, SPOIL_TRIES = 254, (612, 357), 8
 #: a hunting ground's level is wanted this far around the character's
@@ -54,6 +56,8 @@ class Hunter:
         self.fighter = fighter
         self.cfg = cfg
         self.rng = random.Random()
+        #: called between two monsters, out of a fight (``BuffRun.between``: the buffers of the process)
+        self.between: Callable[[float], None] | None = None
         #: the hunting ground the character keeps to at the moment: its spawn row
         self.ground: dict | None = None
         #: spawns of quest monsters and hunting grounds without a way to them
@@ -92,10 +96,12 @@ class Hunter:
             self.ground = None
         result = self.hunt(home, until=until, timeout=timeout, max_deaths=2)
         log.info("Hunt: %s", result)
-        if result.deaths or not result.kills:
-            self.ground = None  # too hard or empty
+        if result.deaths or not result.kills or result.reason == "teleported":
+            self.ground = None  # too hard, empty or not to be stayed in
         if result.deaths:
             self._deadly.add(home)
+        elif result.reason == "teleported":
+            self._unreachable.add(home)
         return result
 
     def _choose_ground(self, wanted: float, keep: bool) -> dict | None:
@@ -189,6 +195,7 @@ class Hunter:
         tally = Tally(fighter)
         deadline = time.time() + timeout
         was_dead = False
+        teleports = world.teleports
         self._to_spoil = spoil or set()
         while True:
             if was_dead and not world.dead:
@@ -199,6 +206,12 @@ class Hunter:
                 self.traveller.reach(home, arrive=400)
                 world.home = (home.x, home.y, home.z)
             was_dead = world.dead
+            if world.teleports != teleports and not world.dead:
+                teleports = world.teleports
+                if s.distance(home.x, home.y) > TELEPORTED_FAR:
+                    # the server put it elsewhere alive (a zone that sends players out): this ground is no good
+                    log.info("Teleported away from the hunting ground to %s", s.position)
+                    return tally.result("teleported")
             if until():
                 return tally.result("done")
             if time.time() > deadline:
@@ -207,6 +220,10 @@ class Hunter:
                 return tally.result("deaths")
             s.pump(0.05)
             now = time.time()
+            if self.between is not None and not world.dead and not fighter.attackers(now) \
+                    and not world.target_alive() and not fighter.loot_near():
+                self.between(now)  # out of a fight: the buffers (l2_agent.buffrun)
+                now = time.time()
             if fighter.ready(now, monsters) and not self._spoil(now):
                 fighter.decide(now)
             if timeout > 60:

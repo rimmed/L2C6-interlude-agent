@@ -182,6 +182,10 @@ def _softmax(logits: np.ndarray) -> np.ndarray:
     return exp / exp.sum()
 
 
+#: onnxruntime sessions shared by the policies of one process (``share_session``): (model, providers, threads) -> session
+_SHARED_SESSIONS: dict[tuple, Any] = {}
+
+
 class CombatPolicy:
     """Stateful wrapper around the ONNX combat model."""
 
@@ -197,6 +201,7 @@ class CombatPolicy:
         class_excluded_skills: dict[int, frozenset[int]] | None = None,
         caster_classes: frozenset[int] = frozenset(),
         threads: int | None = None,
+        share_session: bool = False,
     ):
         """
         :param model_path: ``.onnx`` file; its ``.json`` metadata must sit next to it. ``None`` builds
@@ -214,6 +219,8 @@ class CombatPolicy:
             attack spell is usable (from a target that does not hit them, a monster hitting them can still be picked)
         :param threads: onnxruntime intra-op threads (``None`` = its default, one per core); many
             actors in one process need 1, or every session starts a pool of all cores
+        :param share_session: one onnxruntime session per model, providers and threads for the whole process (the
+            characters of one agent process): ``run`` keeps no state, each policy keeps its own
         """
         self.excluded_skills = frozenset(excluded_skills)
         self.class_excluded_skills = dict(class_excluded_skills or {})
@@ -235,6 +242,7 @@ class CombatPolicy:
         self.device = "none"
         self._providers: list[str] | None = None
         self._threads = threads
+        self._share = share_session
         self._rng = np.random.default_rng()
         if model_path is not None:
             self._open_session(Path(model_path), providers, device)
@@ -258,6 +266,12 @@ class CombatPolicy:
                 providers = ["CPUExecutionProvider"]
             else:
                 raise ValueError(f"device must be 'cpu' or 'gpu', got {device!r}")
+        key = (str(model) if not isinstance(model, bytes) else None, tuple(providers), self._threads)
+        if self._share and key[0] is not None and key in _SHARED_SESSIONS:
+            self.session = _SHARED_SESSIONS[key]
+            self._providers = providers
+            self.device = "gpu" if self.session.get_providers()[0] == "CUDAExecutionProvider" else "cpu"
+            return
         options = ort.SessionOptions()
         if self._threads is not None:
             options.intra_op_num_threads = self._threads
@@ -268,6 +282,8 @@ class CombatPolicy:
         if providers[0] not in self.session.get_providers()[:1]:
             raise RuntimeError(f"requested {providers[0]}, but the session runs on {self.session.get_providers()}")
         self.device = "gpu" if self.session.get_providers()[0] == "CUDAExecutionProvider" else "cpu"
+        if self._share and key[0] is not None:
+            _SHARED_SESSIONS[key] = self.session
 
     def _check_skill_encoding(self, meta_path: Path) -> None:
         """The model was trained with these skill-feature scales; a different encoder would feed it garbage."""
