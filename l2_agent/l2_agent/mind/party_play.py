@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
+import struct
 import random
 import time
 from typing import Callable
@@ -60,8 +61,6 @@ HOLD_FAR = 3000.0
 EMERGENCY_SKILLS = frozenset({92, 110})  # Shield Stun, Ultimate Defense
 #: back to "free" only this far above the limit, so the tier does not flicker
 MP_HYSTERESIS = 0.05
-#: lead: "беру <monster>" in the party chat at most this often
-PULL_SAY_S = 25.0
 #: the spoiler: Spoil, the system messages that it took, Sweeper; casts of Spoil at one monster at most, the seconds
 #: the fight waits after a cast, a spoiled corpse is swept this many times at most this often
 SPOIL, SPOILED, SWEEPER = 254, (612, 357), 42
@@ -79,6 +78,16 @@ RAISE_RANGE, RAISE_EVERY_S, RAISE_CAST_S = 300.0, 40.0, 17.0
 #: several members may have a scroll: each next one (by object id) begins this much later, and not at all for this long
 #: while another stands with the dead one as its target
 RAISE_TURN_S, RAISE_LEFT_S = 3.0, 25.0
+#: no hit on the target and not a step (this many units) for so long: walk to the leader who fights it, this close; not
+#: when it is that close already
+STOOD_S, STOOD_NEAR, WALK_ROUND_TO, WALK_ROUND_MIN = 3.0, 30.0, 50.0, 80.0
+#: standing this long before a target out of reach is being stuck: walk up to it, this close
+HALTED_S, WALK_UP_TO = 1.8, 60.0
+#: those who fight from afar with spells (the orc mystics fight hand to hand too)
+SPELL_CLASSES = frozenset({*range(10, 18), *range(25, 31), *range(38, 44), *range(94, 99), 103, 104, 105, 110, 111, 112})
+#: a target this close and not hit for so long is struck; the lead says at most this often that it waits for the MP
+STRIKE_REACH, STRIKE_AGAIN_S = 90.0, 1.7
+SAY_MP_S, SAY_MP = 90.0, ("чекаю на твою ману", "відновлюй ману, поки не тягну", "мани мало, почекаємо")
 ASK_HEAL_S, ASK_HEAL = 45.0, ("хіл!", "хп мало, хіл плз", "хілни мене")
 
 
@@ -114,7 +123,6 @@ class PartyPlay:
         self.pull: int = 0
         self._pull_at = 0.0
         self._pulled_back = False
-        self._said_pull_at = 0.0
         self._aggression_at = 0.0
         #: monster -> when the guard last cast Aggression on it
         self._aggro_at: dict[int, float] = {}
@@ -139,6 +147,10 @@ class PartyPlay:
         self._raised_at: dict[int, float] = {}
         self._fallen_at: dict[int, float] = {}  # a dead member -> when it was first seen with no fight on
         self._reading_until = 0.0
+        self._struck_at = self._said_mp_at = 0.0
+        self._halted: tuple = (0.0, None, 0)  # since when it stands, where, with which target
+        self._stood_for = 0  # the target of that time
+        self._stood: tuple[float, tuple[float, float] | None] = (0.0, None)  # since when the character stands, where
         self._asked_heal_at = 0.0
         self.note = ""
 
@@ -195,10 +207,27 @@ class PartyPlay:
             attack = packets.parse_attack(body)
             if attack:
                 self._note(attack["attacker_id"], [hit[0] for hit in attack["hits"]], now)
+                self._place(body, attack)
         elif pid == G.MAGIC_SKILL_USE:
             cast = packets.parse_magic_skill_use(body)
             if cast and cast["caster_id"] != cast["target_id"]:
                 self._note(cast["caster_id"], [cast["target_id"]], now)
+
+    def _place(self, body: bytes, attack: dict) -> None:
+        """
+        The radar keeps a monster where it was first seen. Once it has come to the tank the way "to it" leads off,
+        around a corner, and the character runs there and back between the blows. A blow tells where both stand:
+        attacker x/y/z after the first hit, target x/y/z at the end.
+        """
+        world, party = self.session.world, set(self.members()) | {self.session.char.object_id}
+        attacker, target = attack["attacker_id"], attack["hits"][0][0]
+        if len(body) < 40 or not party & {attacker, target}:
+            return
+        for oid, spot in ((attacker, struct.unpack_from("<iii", body, 14)),
+                          (target, struct.unpack_from("<iii", body, len(body) - 12))):
+            entry = world.char.radar.entries.get(oid) or world._ignored_entries.get(oid)
+            if entry is not None and any(spot):
+                entry["x"], entry["y"], entry["z"] = spot
 
     def _note(self, attacker: int, targets: list[int], now: float) -> None:
         s = self.session
@@ -355,6 +384,10 @@ class PartyPlay:
             return
         if not fighting and self._raise_fallen(now, stop):
             return
+        if fighting and (self._walk_up(now, wanted, stop) or self._walk_round(now, stop)):
+            return
+        if fighting:
+            self._keep_hitting(now, wanted)
         if self.role == "spoiler" and self._spoiler(now):
             self.note = "spoil"
             return
@@ -379,6 +412,8 @@ class PartyPlay:
             self._hold(stop)
         elif not (not self._healer_ready() and self._to_healer(stop)):
             self.note = "waits for the healer" if not self._healer_ready() else "looks for a monster"
+            if self.note == "waits for the healer":
+                self._say_waits_for_mp(now)
 
     def _to_healer(self, stop: Callable[[], bool]) -> bool:
         """
@@ -475,6 +510,97 @@ class PartyPlay:
             self._mana_at = now
             self._use(MANA_POTION)
         return False
+
+    def _walk_up(self, now: float, wanted: set[int], stop: Callable[[], bool]) -> bool:
+        """
+        Whoever fights hand to hand stands before a target out of reach: walk to it. An attack order walks straight
+        and ends at the first corner without a word, while the character believes it went on: the server's own
+        place comes back with the first step of an ordinary walk, which goes around.
+        """
+        s, world = self.session, self.session.world
+        x, y, _ = s.position
+        target = world.target_id
+        entry = world.char.radar.entries.get(target) if target in wanted else None
+        moving = s.motion is not None and not s.motion.arrived(now)
+        if self._halted[1] is None or s.distance(*self._halted[1]) > STOOD_NEAR or target != self._halted[2] \
+                or moving or now < world.cast_until:
+            self._halted = (now, (x, y), target)
+        if entry is None or not world.target_alive() or world.sitting or not self._melee() \
+                or now - max(self._halted[0], getattr(world, "last_hit_at", 0.0)) < HALTED_S \
+                or not STRIKE_REACH < s.distance(entry["x"], entry["y"]) <= LEADER_AWAY:
+            return False
+        self._halted = (now, (x, y), target)
+        spot = Point(int(entry["x"]), int(entry["y"]), int(entry.get("z", s.position[2])))
+        log.info("Halted at %s, %.0f from %s: walks up to it", s.position, s.distance(spot.x, spot.y), target)
+        s.journal.write({"kind": "walk_up", "status": "note", "at": list(s.position), "to": [spot.x, spot.y],
+                         "target": target})
+        self.note = "walks up to the target"
+        s.send(packets.build_move_to_location(spot.x, spot.y, spot.z, *s.position))
+        s.wait_until(lambda: s.motion is not None and not s.motion.arrived(time.time()), 0.5)
+
+        def there() -> bool:
+            mob = world.char.radar.entries.get(target)
+            return stop() or mob is None or s.distance(mob["x"], mob["y"]) <= WALK_UP_TO
+
+        self.nav.move_to(spot, arrive=WALK_UP_TO, timeout=8.0, interrupt=there)
+        if world.target_alive():
+            s.send(packets.build_attack_request(target, *s.position))
+        return True
+
+    def _melee(self) -> bool:
+        weapon = (getattr(self.session.encoder, "_equipment", None) or ("",))[0]
+        return weapon != "BOW" and getattr(self.session.char, "class_id", 0) not in SPELL_CLASSES
+
+    def _walk_round(self, now: float, stop: Callable[[], bool]) -> bool:
+        """
+        Behind the leader: the target is not hit and the character stands. The server walks an attacker straight at
+        its target, with no way around a pillar, and the monster may stand elsewhere than it was last seen to go; the
+        leader who fights it is beside it, so walk to the leader (an ordinary walk does go around).
+        """
+        s = self.session
+        x, y, _ = s.position
+        target = s.world.target_id
+        if self._stood[1] is None or s.distance(*self._stood[1]) > STOOD_NEAR or target != self._stood_for \
+                or now < s.world.cast_until:  # standing before the fight or in a dance is not being stuck
+            self._stood, self._stood_for = (now, (x, y)), target
+        leader = self.member_id(self.leader) if self.way == "follow" else None
+        spot = self.where(leader)
+        if spot is None or not s.world.target_alive() or s.player_targets.get(leader, (0,))[0] != target \
+                or now < s.world.cast_until or s.world.sitting \
+                or now - max(self._stood[0], getattr(s.world, "last_hit_at", 0.0)) < STOOD_S \
+                or not WALK_ROUND_MIN < s.distance(spot[0], spot[1]) <= LEADER_AWAY:
+            return False
+        self._stood = (now, (x, y))  # the next try only after another STOOD_S
+        log.info("Stands at %s without a hit on %s: walks to %s", s.position, target, self.leader)
+        s.journal.write({"kind": "walk_round", "status": "note", "at": list(s.position), "to": [spot[0], spot[1]],
+                         "target": target})
+        self.note = "walks around to the target"
+        self.nav.move_to(Point(int(spot[0]), int(spot[1]), int(spot[2])), arrive=WALK_ROUND_TO, timeout=5.0,
+                         interrupt=lambda: stop() or not s.world.target_alive())
+        return True
+
+    def _keep_hitting(self, now: float, wanted: set[int]) -> None:
+        """
+        A target of the fight within reach and no hit on it for a while: strike. Choosing a target stops the blows
+        and the model at times looks from one monster to another for seconds.
+        """
+        s, world = self.session, self.session.world
+        target = world.char.radar.entries.get(world.target_id) if world.target_id in wanted else None
+        if target is None or not world.target_alive() or world.sitting or now < world.cast_until \
+                or now - max(getattr(world, "last_hit_at", 0.0), self._struck_at) < STRIKE_AGAIN_S \
+                or s.distance(target["x"], target["y"]) > STRIKE_REACH:
+            return
+        self._struck_at = now
+        s.send(packets.build_attack_request(world.target_id, *s.position))
+
+    def _say_waits_for_mp(self, now: float) -> None:
+        """The healer is here and alive, its MP is low: say why nothing is pulled (a party asks itself otherwise)."""
+        m = self.members().get(self.healer_id()) or {}
+        if self.say is None or not m.get("max_mp") or m.get("cur_hp", 1) <= 0 or now - self._said_mp_at < SAY_MP_S \
+                or m.get("cur_mp", 0) / m["max_mp"] >= self.tuning["healer_mp"]:
+            return
+        self._said_mp_at = now
+        self.say(SAY_MP[int(now) % len(SAY_MP)])
 
     def _duals(self) -> bool:
         """Dual swords in hand (no dance without them; a song needs no weapon)."""
@@ -881,10 +1007,6 @@ class PartyPlay:
             self.anchor = home
             log.info("Pulls %s (%.0f from the healer)", e.get("name"), far)
             self.note = f"pulls {e.get('name')}"
-            if self.say is not None and self.members() and now - self._said_pull_at > PULL_SAY_S:
-                name = self._mob_name(oid, e)
-                self.say(f"в тому кінці ще {name}, тягну" if far > self.radius else f"беру {name}")
-                self._said_pull_at = now
             self._engage(self.pull)
             return
 
@@ -914,14 +1036,6 @@ class PartyPlay:
         self.nav.move_to(home, arrive=self.tuning["tank_stop"], timeout=8.0,
                          interrupt=lambda: stop() or bool(self.threats(time.time())))
         return True
-
-    def _mob_name(self, oid: int, entry: dict) -> str:
-        """The monster's name for the chat: the datapack's when the radar has only the title's markers (Lv 30 [G])."""
-        name = str(entry.get("name") or "")
-        npc = self.session.npcs.get(oid)
-        if (not name or name.startswith("Lv ") or "[" in name) and npc is not None:
-            return npc_data.get_npc_name(npc.npc_id) or name
-        return name
 
     def _engage(self, mob: int) -> None:
         """Take the monster as the target and attack it: the model alone does not walk to a passive one far off."""
