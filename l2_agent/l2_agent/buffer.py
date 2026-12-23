@@ -154,6 +154,9 @@ class BufferPlay:
         self._dead_at = None
         self._answer_invite(now)
         self._answer_trade(now)
+        if self.pilot.trading == self.window.account:  # it comes over to trade: wait for it where it stands
+            self.walker.stop()
+            return
         attackers = {oid: m for oid, m in s.world.char.radar.entries.items() if m.get("attacking_me_until", 0.0) > now}
         if attackers:
             self._defend(now, attackers)

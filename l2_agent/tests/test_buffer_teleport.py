@@ -169,6 +169,15 @@ class TradeTest(Fixture):
         self.assertEqual(len(self.me.sent), 1)
         self.assertEqual(self.play.trades, 1)
 
+    def test_it_stands_still_while_the_main_character_comes_to_trade(self):
+        self.main.at(11500, 10000)  # on the move, 1300 off
+        self.pilot.trading = "buf1"
+        self.play.step(time.time())
+        self.assertFalse(self.play.walker.busy)
+        self.pilot.trading = None
+        self.play.step(time.time() + 1)
+        self.assertTrue(self.play.walker.busy, "follows again")
+
     def test_a_strangers_trade_is_turned_down(self):
         now = time.time()
         self.me.trade_request = (99, now)

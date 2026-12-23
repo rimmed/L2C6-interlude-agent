@@ -192,6 +192,9 @@ class Pilot:
         self.done: dict[str, int] = {}
         #: skills a buffer sent that never started (no weapon for it, not learned...): skill id -> when
         self.failed: dict[int, float] = {}
+        #: the window the main character is trading with (``l2_agent.escort``): it stands still meanwhile (the server
+        #: cancels a trade of characters more than 150 apart)
+        self.trading: str | None = None
         self._requests = 0
         if role is not None:
             for w in windows:

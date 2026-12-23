@@ -31,8 +31,8 @@ ADENA_KEEP, SCROLLS_KEEP = 50_000, 2
 SUPPLY_FROM, TRADE_FROM, TRADE_S = 3000.0, 150.0, 20.0
 #: after a jump the buffers are waited for this long at most
 WAIT_S = (60.0, 90.0)
-#: a supply that did not work is not tried again for this long
-SUPPLY_AGAIN_S = 300.0
+#: a supply that did not work is not tried again for this long; a pause before each trade
+SUPPLY_AGAIN_S, BETWEEN_TRADES_S = 120.0, (1.5, 3.5)
 
 
 class Escort:
@@ -123,7 +123,15 @@ class Escort:
 
     def give(self, window, adena: int, scrolls: int) -> bool:
         """Walk over to ``window`` and trade it ``adena`` and ``scrolls``; whether the trade went through."""
+        self.pilot.trading = window.account
+        try:
+            return self._give(window, adena, scrolls)
+        finally:
+            self.pilot.trading = None
+
+    def _give(self, window, adena: int, scrolls: int) -> bool:
         s, c = self.session, self.character
+        s.idle(self.rng.uniform(*BETWEEN_TRADES_S))  # the window stops; the last trade settles
         x, y, z = window.session.position
         if s.distance(x, y) > TRADE_FROM and not c.traveller.nav.move_to(
                 Point(int(x), int(y), int(z)), arrive=TRADE_FROM * 0.7, timeout=60.0,
