@@ -59,12 +59,16 @@ class FakeSession:
         self.compass_zone = 0x0F
         self.char = SimpleNamespace(radar=SimpleNamespace(entries=self.entries), cur_hp=1000.0, max_hp=1000,
                                     cur_mp=500.0, max_mp=500, class_id=0, level=40)
-        self.world = SimpleNamespace(dead=False, sitting=False, char=self.char, cast_until=0.0)
+        self.world = SimpleNamespace(dead=False, sitting=False, char=self.char, cast_until=0.0, teleports=0)
         self.char.skills, self.char.buffs, self.char.object_id = [], [], 0
         self.conn = SimpleNamespace(character_name="me")
         self.items = {}
         self.party = None
         self.party_invite = None
+        self.trade_request = None
+        self.trade = None
+        self.npcs = {}
+        self.dialog = None
         self.own_windows = set()
         self.knowledge = SimpleNamespace(threats=lambda a, b, level, margin: [], npc=lambda npc_id: None)
         self.cfg = SimpleNamespace(account="main", server_ip="10.0.0.1")
@@ -85,6 +89,13 @@ class FakeSession:
 
     def items_of(self, item_id):
         return [{"object_id": 900 + item_id}] if self.items.get(item_id) else []
+
+    def item_count(self, item_id):
+        return self.items.get(item_id, 0)
+
+    @property
+    def adena(self):
+        return self.items.get(57, 0)
 
 
 class ParkingTest(unittest.TestCase):

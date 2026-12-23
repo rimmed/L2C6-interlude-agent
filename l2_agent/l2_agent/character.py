@@ -52,6 +52,8 @@ QUESTS_WEIGHED = 8
 FAILURE_FACTOR = 0.45
 #: ... and half forgiven after this long
 FORGIVE_S = 2400.0
+#: a failed step shorter than this counts as a quick failure; the pause after quick failures in a row grows to this
+QUICK_FAIL_S, PACE_MAX_S = 5.0, 30.0
 #: how much each death on the test quest takes from the wish to go on with it at once
 CAREER_FEAR = 0.12
 #: a character that saves for a fare hunts monsters this many levels lower
@@ -95,6 +97,7 @@ class Character:
         self.left_offline = False
         #: step -> (failures, when the last was)
         self.failures: dict[str, tuple[float, float]] = {}
+        self._quick_fails = 0
         #: (when, at which level) it died on the test quest without getting on
         self._career_deaths: list[tuple[float, int]] = []
         #: the step under way and when the status file was written last: a long step (a hunt, a walk) rewrites it
@@ -269,6 +272,7 @@ class Character:
         self._status(step)
         if self.mind is not None and step[0] != "mind":
             self.mind.feed.emit("step_started", step=list(step))
+        started = time.time()
         with s.journal.action("step", step=list(step), adena=s.adena, exp=getattr(s.char, "exp", 0)) as action:
             if self.signs is not None and step[0] != "signs" and not self.signs.surface():
                 log.warning("Stuck underground: %s", self.signs.dungeons.refusal)
@@ -279,10 +283,27 @@ class Character:
         if self.mind is not None and step[0] != "mind":
             self.mind.feed.emit("step_finished", step=list(step), ok=bool(ok))
         self._note_result(step, ok)
+        self._pace(ok, time.time() - started)
         self.state.deaths += self.fighter.deaths
         self.fighter.deaths = 0
         self._save()
         return True
+
+    def _pace(self, ok: bool, took: float) -> None:
+        """
+        Failed steps that end at once one after another (nothing to be done from here: no way, no NPC): a pause
+        that grows with each, as a player stops to think; the pump goes on meanwhile (the windows are served).
+        """
+        if ok or took >= QUICK_FAIL_S:
+            self._quick_fails = 0
+            return
+        self._quick_fails += 1
+        if self._quick_fails < 2:
+            return
+        pause = min(2.0 ** (self._quick_fails - 1), PACE_MAX_S) * self.rng.uniform(0.7, 1.3)
+        if self._quick_fails in (2, 5) or self._quick_fails % 20 == 0:
+            log.info("%d quick failures in a row: a pause of %.0f s", self._quick_fails, pause)
+        self.session.wait_until(lambda: self.in_fight, pause)
 
     def pause(self, seconds: float) -> None:
         """The player is away from the keyboard: the character sits until the time is over or a monster attacks."""

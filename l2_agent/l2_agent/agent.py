@@ -87,9 +87,15 @@ class Agent:
         character.log_in()
         if self.pilot is not None:
             from .buffrun import BuffRun  # noqa: PLC0415
+            from .escort import Escort  # noqa: PLC0415
 
             self.pilot.attach(character.session)
-            character.hunter.between = BuffRun(character, self.pilot, self.rng).between
+            escort = Escort(character, self.pilot, self.rng)
+            character.traveller.observer = escort
+            character.equipment.scrolls_for_windows = escort.scrolls_wanted
+            character.hunter.between = BuffRun(character, self.pilot, self.rng, escort).between
+            if character.mind is not None:
+                character.mind.companions = self.pilot.companions
 
     def _others(self) -> list[Character]:
         return [c for c in self.characters if c is not self.playing and not c.done]

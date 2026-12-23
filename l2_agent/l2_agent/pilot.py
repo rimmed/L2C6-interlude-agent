@@ -18,6 +18,7 @@ import random
 import time
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 
 from . import logctx, parking
 from .knowledge import Point
@@ -46,6 +47,28 @@ SAME_CENTRE, NO_SPOT_AGAIN_S = 800.0, 60.0
 PEACE_ZONE = 0x0C
 #: aggressive spawns this far round the centre are asked for
 SPAWN_MARGIN = 3500.0
+#: a jump told of (``Lead.leaving``) belongs to the teleport that follows within this long; the jumps kept
+ANNOUNCED_S, ROUTE_KEPT = 60.0, 30
+#: a window this close to the main character has caught up with it
+CAUGHT_UP = 2500.0
+
+
+@dataclass
+class Departure:
+    """
+    A jump of the main character: ``gatekeeper`` (``npc_id`` to ``destination`` of its list ``listing`` for ``fee``),
+    ``escape`` (a Scroll of Escape, and any teleport nobody told of: a respawn in town, a GM) or ``unstuck``.
+    ``start`` is where it stood (beside the gatekeeper), ``end`` where it came out.
+    """
+
+    kind: str
+    start: Point
+    end: Point | None = None
+    npc_id: int = 0
+    destination: str = ""
+    listing: str | None = None
+    fee: int = 0
+    at: float = 0.0
 
 
 class Lead:
@@ -56,16 +79,63 @@ class Lead:
         self.trail: deque[tuple[float, int, int, int]] = deque()
         self._noted = 0.0
         self._centre: Point | None = None
+        #: its jumps (:class:`Departure`) and how many there were before the kept ones; the one told of, not yet made
+        self.route: list[Departure] = []
+        self.dropped = 0
+        self.pending: Departure | None = None
+        self._teleports: int | None = None
+
+    @property
+    def jumps(self) -> int:
+        """How many jumps the main character made: a window that replayed this many is with it."""
+        return self.dropped + len(self.route)
+
+    def since(self, jumps: int) -> list[Departure]:
+        """The jumps after the first ``jumps`` (those dropped already are lost: the window cannot follow those)."""
+        return self.route[max(0, jumps - self.dropped):]
+
+    def leaving(self, departure: Departure) -> None:
+        """The main character is about to jump (its traveller tells): what kind of jump the next teleport is."""
+        departure.at = time.time()
+        self.pending = departure
 
     def note(self, now: float) -> None:
         s = self.session
-        if s is None or s.world is None or now - self._noted < TRAIL_EVERY_S:
+        if s is None or s.world is None:
+            return
+        self._jumped(now)
+        if now - self._noted < TRAIL_EVERY_S:
             return
         self._noted = now
         x, y, z = s.position
         self.trail.append((now, int(x), int(y), int(z)))
         while self.trail and self.trail[0][0] < now - TRAIL_S:
             self.trail.popleft()
+
+    def _jumped(self, now: float) -> None:
+        s = self.session
+        teleports = s.world.teleports
+        if self._teleports is None or teleports < self._teleports:  # a new session
+            self._teleports = teleports
+            return
+        if teleports == self._teleports:
+            return
+        self._teleports = teleports
+        here = self.position()
+        pending, self.pending = self.pending, None
+        if pending is not None and now - pending.at <= ANNOUNCED_S:
+            jump = pending
+        else:  # a respawn, a scroll read by someone else's order...: the nearest town is the best guess
+            last = self.trail[-1] if self.trail else None
+            jump = Departure("escape", Point(last[1], last[2], last[3]) if last else here, at=now)
+        jump.end = here
+        self.route.append(jump)
+        if len(self.route) > ROUTE_KEPT:
+            self.dropped += len(self.route) - ROUTE_KEPT
+            del self.route[:-ROUTE_KEPT]
+        self.trail.clear()
+        self._centre = None
+        log.info("The main character jumped (%s%s) to %s", jump.kind, f" to {jump.destination}" if jump.destination else "", here)
 
     def position(self) -> Point | None:
         s = self.session
@@ -259,6 +329,42 @@ class Pilot:
 
     def buffers(self) -> list[Window]:
         return [w for w in self.windows if w.up and hasattr(w.role, "offer")]
+
+    # ------------------------------------------------------------------
+    # Journeys (``l2_agent.escort`` on the main character's side, ``l2_agent.windowtrip`` on the windows')
+    # ------------------------------------------------------------------
+
+    def stranded(self) -> list[Window]:
+        """Windows that could not follow the main character's jumps."""
+        return [w for w in self.buffers() if getattr(w.role, "stranded", False)]
+
+    def caught_up(self) -> bool:
+        """Every window that can follow made the main character's jumps and is close to it."""
+        here = self.lead.position()
+        if here is None:
+            return True
+        for w in self.buffers():
+            role = w.role
+            if getattr(role, "stranded", False):
+                continue
+            if getattr(role, "jumps", self.lead.jumps) < self.lead.jumps or w.session.distance(here.x, here.y) > CAUGHT_UP:
+                return False
+        return True
+
+    def companions(self) -> list[dict]:
+        """The windows as the main character's mind sees them: its own other characters."""
+        here = self.lead.position()
+        out = []
+        for w in self.windows:
+            if not w.up:
+                continue
+            s = w.session
+            x, y, _ = s.position
+            out.append({"name": s.conn.character_name, "class_id": s.char.class_id, "level": s.char.level,
+                        "role": "buffer" if hasattr(w.role, "offer") else "window",
+                        "state": getattr(w.role, "state", None), "adena": s.adena,
+                        "distance": round(math.hypot(x - here.x, y - here.y)) if here else None})
+        return out
 
     def ready_buffers(self) -> list[Window]:
         return [w for w in self.buffers() if w.role.ready]
