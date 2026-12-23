@@ -1,8 +1,12 @@
-# playeraction10016: party in the Catacomb of the Heretic, 2026-12-20
+# playeraction20016: party in the Catacomb of the Heretic, 2026-12-20
 
 The first party session for training the combat model in a party: a live player as the healer, two agents.
 
+Party logs are numbered `2xxxx` (solo logs `1xxxx`); this one was `playeraction10016` until 2026-12-23.
+
 * **Date / time (server, UTC):** 2026-12-20, 13:26-15:09 (about 1 h 45 min; the server log has no lines of the three after 15:09:45)
+* **Session of the live player** (`accounting0.log` of the game server, UTC): Seliora logged in 13:24:35, logged out
+  15:10:06, no relogs between
 * **Place:** Catacomb of the Heretic, the entrance wing (rooms of level 30-32 monsters: Barrow Sentinel/Monk,
   Lith Guard, Gigant Footman); a few minutes in Dion (a death, a scroll to town, shopping)
 * **Characters:**
@@ -14,8 +18,12 @@ The first party session for training the combat model in a party: a live player 
 
 ## Files
 
-* `../playeraction10016.log` - the server's PlayerActionLogger lines of the three characters, 13:25 onward, unchanged
-  (every line carries `| party ...`); 23 879 lines
+* `../playeraction20016.log` - the server's PlayerActionLogger lines of the three characters, 13:26:31.831-15:09:45.532,
+  unchanged; 23 879 lines. All of them are inside the session above, so the cut to login..logout on 2026-12-23 removed
+  nothing: the file is byte for byte the former `playeraction10016.log`
+* Missing at the start: the 101 lines of 13:24:35-13:26:31 (server `playeraction2.log`), with the STATS / EQUIP / SKILLS
+  that Seliora and Borvik got at login. So `equipment` is empty in all 1 843 frames of Seliora and `known_skills` in
+  1 545 of them
 * `l2jc6_playeractions.parquet`, `l2jc6_characters.parquet`, `l2jc6_character_skills.parquet` - that log through
   `l2_agent/l2_NN/tools/playeraction_log2parquet.py` (23 181 frames x 91 columns, `party` filled in 22 797)
 * `agents/` - the agents' side: `<Name>.events.jsonl` (what each agent saw and did: chat, acks, heartbeats),
