@@ -216,7 +216,9 @@ class GeoMap:
             return None
         s, g = self.cell(start.x, start.y), self.cell(goal.x, goal.y)
         tried = (s[0] // NO_WAY_CELLS, s[1] // NO_WAY_CELLS, g)  # from elsewhere there may be a way
-        quick = (s[0] // QUICK_NO_WAY_CELLS, s[1] // QUICK_NO_WAY_CELLS, g, 0)
+        # a goal near a failed one fails as well (a follower's goals walk along a fence): squares at both ends
+        quick = (s[0] // QUICK_NO_WAY_CELLS, s[1] // QUICK_NO_WAY_CELLS,
+                 g[0] // QUICK_NO_WAY_CELLS, g[1] // QUICK_NO_WAY_CELLS)
         now = time.time()
         if max(abs(s[0] - g[0]), abs(s[1] - g[1])) > MAX_SIDE or now < self._no_way.get(tried, 0.0) \
                 or now < self._no_way.get(quick, 0.0):
@@ -234,8 +236,7 @@ class GeoMap:
                 # the whole surroundings searched: do not do it again for every try; a quick failure for a while
                 if spent > 1.0:
                     self._no_way[tried] = time.time() + NO_WAY_S
-                else:
-                    self._no_way[quick] = time.time() + QUICK_NO_WAY_S
+                self._no_way[quick] = time.time() + QUICK_NO_WAY_S
                 if len(self._no_way) > 4096:
                     self._no_way = {k: t for k, t in self._no_way.items() if t > time.time()}
         if route is None:

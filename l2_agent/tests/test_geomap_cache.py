@@ -34,6 +34,15 @@ class NoWayCacheTest(unittest.TestCase):
         g.find_path(Point(1030 + 16 * geomap.QUICK_NO_WAY_CELLS, 1030, 0), b)
         self.assertEqual(g.calls, 2, "from another square it may well go")
 
+    def test_a_goal_near_a_failed_one_is_not_searched(self):
+        g = bare(None)
+        a = Point(1030, 1030, 0)
+        g.find_path(a, Point(3080, 1030, 0))
+        g.find_path(a, Point(3200, 1100, 0))  # the same 256-unit square: a follower's next goal along the fence
+        self.assertEqual(g.calls, 1)
+        g.find_path(a, Point(3080 + 16 * geomap.QUICK_NO_WAY_CELLS, 1030, 0))
+        self.assertEqual(g.calls, 2)
+
     def test_a_found_way_is_not_cached(self):
         g = bare([Point(1, 1, 0)])
         for _ in range(3):
