@@ -16,13 +16,16 @@ dependencies = [
     "onnxscript>=0.7.2",
     "onnxruntime-gpu>=1.31.0",
     "redis>=8.1.0",
-    "scipy>=1.18.1",
-    "numba>=0.68.1",
+    "scipy>=1.18.1",  # offline tools (geo/topology.py); never in an agent (tests/test_imports.py)
 ]
 
 [dependency-groups]
 dev = [
     "ruff>=0.15.22",
+]
+# the former numba A*, only as the reference of the parity test (l2_agent/testing/astar_parity.py, tests/test_astar.py)
+parity = [
+    "numba>=0.68.1",
 ]
 
 [tool.ruff]
