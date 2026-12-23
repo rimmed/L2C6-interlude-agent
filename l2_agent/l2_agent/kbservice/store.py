@@ -17,17 +17,8 @@ import numpy as np
 import pandas as pd
 
 from ..knowledge import Area, Point
+from .fields import ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT, NPC_COLUMNS, SPAWN_COLUMNS  # noqa: F401
 from .tables import KbTables
-
-#: format of :meth:`KbStore.localref`
-LOCALREF_FORMAT = 1
-#: the item columns an agent keeps (:class:`.localref.LocalRef`); ``stats`` keeps these of its entries
-ITEM_STRINGS = ("name", "type", "crystal_type", "etcitem_type", "bodypart", "weapon_type", "armor_type")
-ITEM_FLAGS = ("for_npc", "is_magic_weapon", "is_questitem", "is_tradable")
-ITEM_STATS = ("pAtk", "mAtk", "pDef", "mDef")
-#: the columns of a spawn row in an answer (no territory polygons)
-SPAWN_COLUMNS = ("npc_id", "cx", "cy", "cz", "count", "file")
-NPC_COLUMNS = ("name", "type", "level", "is_aggressive")
 
 
 def _records(df: pd.DataFrame, columns: tuple[str, ...] | list[str] | None = None) -> list[dict]:

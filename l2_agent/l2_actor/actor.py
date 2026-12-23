@@ -59,6 +59,7 @@ from l2_actor.reward import RewardConfig
 from l2_actor.world import WorldState
 from l2_client import packets
 from l2_client.connection import GameConnection, login
+from l2_client.constants import BASE_MYSTIC_EXCLUDED_SKILLS, BASE_MYSTICS
 from l2_client.policy import CombatPolicy, Decision, Observation
 from l2_client.tools.data import item_data, npc_data, skill_data
 
@@ -67,13 +68,6 @@ log = logging.getLogger("l2_actor")
 AGENT_ROOT = Path(__file__).resolve().parents[1]
 DATAPACK = AGENT_ROOT.parent / "L2J_Mobius" / "L2J_Mobius_CT_0_Interlude" / "dist" / "game" / "data" / "stats"
 
-#: Human, Elven and Dark Mystic (levels 1-19), the weak bracket of K/D: with MP to spare they hit with the staff in
-#: 30% of their actions and cast in 12% (K/D 1.1 at levels 10-19 against 16.8 of the fighters; 2.0 with these rules).
-#: Heal, Cure Poison, Group Heal, Might, Curse: Weakness, Curse: Poison and Wind Shackle are left off the panel, and
-#: a base mystic does not hit with its weapon nor switch from a live target while it can cast an attack spell.
-BASE_MYSTICS = frozenset((10, 25, 38))
-_BASE_MYSTIC_SUPPORT = frozenset((1011, 1012, 1027, 1068, 1164, 1168, 1206))
-BASE_MYSTIC_EXCLUDED_SKILLS = dict.fromkeys(BASE_MYSTICS, _BASE_MYSTIC_SUPPORT)
 
 
 @dataclass

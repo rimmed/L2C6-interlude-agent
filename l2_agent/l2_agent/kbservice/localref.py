@@ -14,7 +14,7 @@ import math
 import os
 from pathlib import Path
 
-from .store import ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT
+from .fields import ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT
 
 log = logging.getLogger(__name__)
 

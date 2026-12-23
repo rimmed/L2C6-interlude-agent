@@ -15,7 +15,6 @@ import sys
 
 from .agent import Agent
 from .config import STATE_DIR, CharacterConfig
-from .explore import explore
 from .regions import RACES
 from .session import SessionConfig
 
@@ -65,6 +64,8 @@ def main(argv: list[str] | None = None) -> int:
     agent = Agent(args.agent or args.account, logins, CharacterConfig(gm_speed=args.gm_speed, mind=args.mind))
     try:
         if args.explore:
+            from .explore import explore  # noqa: PLC0415 (pandas: only for an exploration)
+
             character = agent.characters[0]
             character.log_in()
             try:

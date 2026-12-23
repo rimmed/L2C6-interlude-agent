@@ -15,14 +15,16 @@ cache (``L2_GEO_CACHE``, default ``/dev/shm/l2_geocache``) that every agent maps
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import subprocess
+import sys
 import time
 from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
-import pyarrow.parquet as pq
 from numba.typed import List
 
 from . import pathfinder
@@ -63,16 +65,19 @@ class GeoMap:
 
     def __init__(self, path: Path | str = DATA_DIR / "l2jc6_geodata.parquet",
                  zones: Path | str | None = DATA_DIR / "l2jc6_zones.parquet"):
-        self.file = pq.ParquetFile(path)
-        stat = Path(path).stat()
+        self.path = Path(path)
+        stat = self.path.stat()
         self.cache_dir = CACHE_DIR / f"{stat.st_mtime_ns:x}_{stat.st_size:x}"
-        names = self.file.read(columns=["rx", "ry"]).to_pylist()
-        groups = [g for g in range(self.file.num_row_groups) for _ in range(self.file.metadata.row_group(g).num_rows)]
-        offsets = [i - groups.index(g) for i, g in enumerate(groups)]
+        zones = Path(zones) if zones is not None and Path(zones).exists() else None
+        zstat = zones.stat() if zones is not None else None
+        water_file = self.cache_dir / (f"water_{zstat.st_mtime_ns:x}_{zstat.st_size:x}.json" if zstat else "water_none.json")
+        if not (self.cache_dir / "index.npy").exists() or not water_file.exists():
+            _prep("index", str(self.path), str(zones or ""), str(self.cache_dir), str(water_file))
         #: (rx, ry) -> (row group, row in it) of the region
-        self.index = {(r["rx"], r["ry"]): (groups[i], offsets[i]) for i, r in enumerate(names)}
+        self.index = {(int(rx), int(ry)): (int(g), int(o)) for rx, ry, g, o in np.load(self.cache_dir / "index.npy")}
         self._regions: OrderedDict[tuple[int, int], tuple[np.ndarray, np.ndarray, np.ndarray]] = OrderedDict()
-        self.water = _water_zones(zones) if zones is not None and Path(zones).exists() else []
+        self.water = [_Zone(z["shape"], z["nodes"], z["min_z"], z["max_z"], z["radius"])
+                      for z in json.loads(water_file.read_text())]
         self._views: OrderedDict[tuple[int, int, int, int], tuple] = OrderedDict()
         #: goal cells found out of reach, until when to take that for granted
         self._no_way: dict[tuple, float] = {}
@@ -102,20 +107,8 @@ class GeoMap:
         """The region's arrays mapped from the shared cache, written there first when missing."""
         names = ("layers", "height", "nswe")
         paths = [self.cache_dir / f"{key[0]}_{key[1]}_{n}.npy" for n in names]
-        if not all(p.exists() for p in paths):
-            row = self.file.read_row_group(group, columns=["max_layers", *names]).slice(offset, 1).to_pylist()[0]
-            k, shape = row["max_layers"], (REGION_CELLS, REGION_CELLS)
-            arrays = (np.frombuffer(row["layers"], np.uint8).reshape(shape),
-                      np.frombuffer(row["height"], "<i2").reshape(*shape, k),
-                      np.frombuffer(row["nswe"], np.uint8).reshape(*shape, k))
-            self.cache_dir.mkdir(parents=True, exist_ok=True)
-            for path, array in zip(paths, arrays):
-                if not path.exists():  # another agent may be writing it too: each writes its own and renames
-                    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-                    with open(tmp, "wb") as f:
-                        np.save(f, array)
-                    os.replace(tmp, path)
-            del row, arrays
+        if not all(p.exists() for p in paths):  # another agent may be writing it too: each writes its own and renames
+            _prep("region", str(self.path), str(self.cache_dir), str(key[0]), str(key[1]))
         return tuple(np.load(p, mmap_mode="r") for p in paths)
 
     def height_near(self, x: float, y: float, z: float) -> int | None:
@@ -270,7 +263,19 @@ class _Zone:
         return inside  # Cuboid: the box
 
 
+def _prep(*args: str) -> None:
+    """Have ``geoprep.py`` turn the Parquet tables into the cache's files (pyarrow in that process, not here)."""
+    started = time.monotonic()
+    subprocess.run([sys.executable, str(Path(__file__).with_name("geoprep.py")), *args], check=True,
+                   stdout=subprocess.DEVNULL)
+    log.info("Geodata %s %s prepared in %.1f s", args[0], " ".join(args[3:]) if args[0] == "region" else "",
+             time.monotonic() - started)
+
+
 def _water_zones(path: Path | str) -> list[_Zone]:
+    """The water zones of a zones table (the map tools; the agent reads them from the cache)."""
+    import pyarrow.parquet as pq  # noqa: PLC0415
+
     table = pq.read_table(path, columns=["type", "shape", "nodes", "min_z", "max_z", "radius"]).to_pylist()
     return [_Zone(r["shape"], r["nodes"], r["min_z"], r["max_z"], r["radius"]) for r in table
             if r["type"] == "WaterZone" and r["nodes"] and r["min_z"] is not None and r["max_z"] is not None]
