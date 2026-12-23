@@ -73,8 +73,9 @@ MODE_ARGS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
 }
 BIAS_ARGS = {"step": (str, True), "weight": ((int, float), False)}
 ROLES = ("tank", "dps", "support", "healer", "spoiler")
+#: RequestSocialAction takes only 2..13: the server kicks the character for any other id (14 was "sad")
 GESTURES = {"greet": 2, "victory": 3, "advance": 4, "no": 5, "yes": 6, "bow": 7, "unaware": 8, "wait": 9,
-            "laugh": 10, "think": 11, "applause": 12, "dance": 13, "sad": 14}
+            "laugh": 10, "think": 11, "applause": 12, "dance": 13}
 CHANNELS = ("all", "party", "whisper", "shout", "trade")
 #: how long a directive lasts by default (seconds): an action that could not be done by then is dropped
 DEFAULT_TTL = {"mode": 0.0, "bias": 1800.0, "action": 120.0}
