@@ -76,6 +76,10 @@ class BuffRun:
         now = time.time() if now is None else now
         return [b for b in self.pilot.offered(mystic) if self._missed.get(b.skill_id, 0.0) <= now]
 
+    def wanted_now(self, now: float) -> bool:
+        """Whether :meth:`between` has something to do now (a play that runs on its own stops for it)."""
+        return any(now - at <= HELP_FRESH_S for at, _, _ in self.pilot.calls) or self.due(now)
+
     def due(self, now: float) -> bool:
         if now < self._next_at or not self.pilot.ready_buffers():
             return False

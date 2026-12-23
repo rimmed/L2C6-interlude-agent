@@ -426,6 +426,18 @@ class BuffRunTest(unittest.TestCase):
         self.assertFalse(self.run.due(now))
         self.assertTrue(self.run.due(now + 95), "about to end")
 
+    def test_a_party_play_stops_for_it_when_due_or_called(self):
+        now = time.time()
+        self.assertTrue(self.run.wanted_now(now))
+        self.run._next_at = now + 30
+        self.assertFalse(self.run.wanted_now(now))
+        self.pilot.calls = [(now - 2, "buf", [77])]
+        self.assertTrue(self.run.wanted_now(now), "a buffer calls for help")
+
+    def test_the_leader_of_a_party_of_others_goes_for_them(self):
+        self.s.party = SimpleNamespace(leader_id=5, members={9: {"name": "Other"}})
+        self.assertTrue(self.run.due(time.time()))
+
     def test_not_in_a_party_of_others(self):
         self.s.party = SimpleNamespace(leader_id=9, members={9: {"name": "Other"}})
         self.assertFalse(self.run.due(time.time()))

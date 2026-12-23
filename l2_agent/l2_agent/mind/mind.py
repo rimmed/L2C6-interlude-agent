@@ -123,8 +123,10 @@ class Mind:
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
         self.social = Social(s)
         self.play: PartyPlay | None = None
-        #: the windows beside the character (``Pilot.companions``), set when it has some
+        #: the windows beside the character (``Pilot.companions``), set when it has some; the run to its buffers
+        #: (``l2_agent.buffrun.BuffRun``): its party play stops for it when the buffs are due
         self.companions = None
+        self.buff_run = None
         self.logout = False
         self._market_at, self._market_cache = 0.0, None
         if character.market is not None and character.market.offline.returned:
@@ -452,7 +454,15 @@ class Mind:
             # to the anchor only for a new directive: a hot reload of the play (fresh) must not send it back there
             if new_mode and anchor is not None and s.distance(anchor.x, anchor.y) > 300:
                 c.traveller.walk(anchor, arrive=150, interrupt=lambda: self.book.interrupt(generation))
-        why = self.play.run(stop=lambda: self.book.interrupt(generation) or self.hot.pending(), timeout=MODE_STEP_S)
+        buffs = self.buff_run
+        if buffs is not None and not c.in_fight and not s.world.dead:
+            buffs.between(time.time())  # a party of others too: its leader takes the buffers in, all near get the dances
+
+        def stop() -> bool:
+            return self.book.interrupt(generation) or self.hot.pending() or (
+                buffs is not None and not c.in_fight and buffs.wanted_now(time.time()))
+
+        why = self.play.run(stop=stop, timeout=MODE_STEP_S)
         return why != "dead"
 
     def hot_reload(self) -> list[str]:
