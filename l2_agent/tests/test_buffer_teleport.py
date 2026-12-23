@@ -286,7 +286,7 @@ class HoleTest(unittest.TestCase):
 
 
 class PaceTest(unittest.TestCase):
-    """Quick failures in a row: a pause that grows, up to a limit; a success or a long step ends it."""
+    """Quick steps in a row: a pause that grows, up to a limit; a step that took a while ends it."""
 
     def test_pauses_grow(self):
         waits = []
@@ -298,6 +298,8 @@ class PaceTest(unittest.TestCase):
         self.assertLess(waits[0], waits[3])
         self.assertLessEqual(max(waits), 30.0 * 1.3)
         Character._pace(c, True, 0.1)
+        self.assertEqual(c._quick_fails, 9, "a step that did nothing at once counts as well")
+        Character._pace(c, True, 30.0)
         self.assertEqual(c._quick_fails, 0)
         Character._pace(c, False, 60.0)
         self.assertEqual(c._quick_fails, 0, "a long step that failed is no spin")

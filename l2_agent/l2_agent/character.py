@@ -54,6 +54,8 @@ FAILURE_FACTOR = 0.45
 FORGIVE_S = 2400.0
 #: a failed step shorter than this counts as a quick failure; the pause after quick failures in a row grows to this
 QUICK_FAIL_S, PACE_MAX_S = 5.0, 30.0
+#: a step that worked counts as quick below this (it did nothing)
+QUICK_STEP_S = 1.5
 #: how much each death on the test quest takes from the wish to go on with it at once
 CAREER_FEAR = 0.12
 #: a character that saves for a fare hunts monsters this many levels lower
@@ -291,10 +293,11 @@ class Character:
 
     def _pace(self, ok: bool, took: float) -> None:
         """
-        Failed steps that end at once one after another (nothing to be done from here: no way, no NPC): a pause
-        that grows with each, as a player stops to think; the pump goes on meanwhile (the windows are served).
+        Steps that end at once one after another (a failed one, or one that did nothing: no way, no NPC, the ground
+        taken by others): a pause that grows with each, as a player stops to think; the pump goes on meanwhile (the
+        windows are served).
         """
-        if ok or took >= QUICK_FAIL_S:
+        if took >= (QUICK_FAIL_S if not ok else QUICK_STEP_S):
             self._quick_fails = 0
             return
         self._quick_fails += 1
@@ -302,7 +305,7 @@ class Character:
             return
         pause = min(2.0 ** (self._quick_fails - 1), PACE_MAX_S) * self.rng.uniform(0.7, 1.3)
         if self._quick_fails in (2, 5) or self._quick_fails % 20 == 0:
-            log.info("%d quick failures in a row: a pause of %.0f s", self._quick_fails, pause)
+            log.info("%d quick steps in a row: a pause of %.0f s", self._quick_fails, pause)
         self.session.wait_until(lambda: self.in_fight, pause)
 
     def pause(self, seconds: float) -> None:
