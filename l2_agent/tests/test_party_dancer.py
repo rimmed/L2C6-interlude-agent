@@ -37,7 +37,7 @@ def make(mp=600, tank_at=(100, 0)):
     s.players[TANK] = tank_at
     s.bag = {MANA_POTION: 5, RAISE_SCROLL: 2}
     s.items_of = lambda i: [{"object_id": i, "item_id": i}] if s.bag.get(i) else []
-    fighter = FakeFighter()
+    fighter = FakeFighter(s)
     play = PartyPlay(s, fighter, SimpleNamespace(geomap=FakeGeo(), move_to=lambda *a, **k: True), "follow",
                      leader="Tank", role="dps", healer="Prophet", tuning=dict(DEFAULTS))
     s.mob(10, 120, 0)
@@ -210,93 +210,6 @@ class RaiseTest(unittest.TestCase):
 
     def test_a_prophet_is_a_healer(self):
         self.assertEqual(roles.role_of(17), "healer")
-
-
-class WalkRoundTest(unittest.TestCase):
-    """The server walks an attacker straight into a pillar: after a while without a hit it goes to the tank."""
-
-    def _stuck(self, tank_at=(200, 0)):
-        s, play = make(tank_at=tank_at)
-        walks = []
-        play.nav.move_to = lambda *a, **k: walks.append(a[0]) or True
-        s.world.target_id, s.world.target_alive = 10, lambda: True
-        s.world.cast_until, s.world.last_hit_at = 0.0, 0.0
-        s.player_targets[TANK] = (10, time.time())
-        return s, play, walks
-
-    def test_walks_to_the_tank_after_standing(self):
-        s, play, walks = self._stuck()
-        now = time.time()
-        self.assertFalse(play._walk_round(now, lambda: False))
-        self.assertFalse(play._walk_round(now + 2, lambda: False))
-        self.assertTrue(play._walk_round(now + 3.5, lambda: False))
-        self.assertEqual((walks[0].x, walks[0].y), (200, 0))
-        self.assertFalse(play._walk_round(now + 4, lambda: False), "not again at once")
-
-    def test_not_when_it_hits_moves_or_stands_by_the_tank(self):
-        now = time.time()
-        s, play, walks = self._stuck()
-        play._walk_round(now, lambda: False)
-        s.world.last_hit_at = now + 2
-        play._walk_round(now + 3.5, lambda: False)
-        s, play, walks2 = self._stuck()
-        play._walk_round(now, lambda: False)
-        s.position = (60, 0, -5000)
-        play._walk_round(now + 3.5, lambda: False)
-        s, play, walks3 = self._stuck(tank_at=(40, 0))
-        play._walk_round(now, lambda: False)
-        play._walk_round(now + 3.5, lambda: False)
-        s, play, walks4 = self._stuck()
-        s.player_targets[TANK] = (11, now)  # it fights another one
-        play._walk_round(now, lambda: False)
-        play._walk_round(now + 3.5, lambda: False)
-        s, play, walks5 = self._stuck()
-        s.world.target_id = 0  # stood idle before the fight, then danced
-        play._walk_round(now, lambda: False)
-        s.world.target_id = 10
-        play._walk_round(now + 60, lambda: False)
-        s.world.cast_until = now + 64
-        play._walk_round(now + 63.5, lambda: False)
-        play._walk_round(now + 65, lambda: False)
-        self.assertEqual(walks + walks2 + walks3 + walks4 + walks5, [])
-
-
-class WalkUpTest(unittest.TestCase):
-    """An attack order ends at the first corner; whoever stands before a target out of reach walks to it."""
-
-    def _halted(self, way="lead", mob_at=(500, 0), seconds=2.0, **char):
-        s, play = make()
-        play.way = way
-        vars(s.char).update(char)
-        s.mob(10, *mob_at)
-        s.world.target_id, s.world.target_alive = 10, lambda: True
-        s.world.cast_until, s.world.last_hit_at = 0.0, 0.0
-        walks, now = [], time.time()
-        play.nav.move_to = lambda *a, **k: walks.append((a[0].x, a[0].y)) or True
-        play._walk_up(now, {10}, lambda: False)
-        self.assertEqual(walks, [])
-        play._walk_up(now + seconds, {10}, lambda: False)
-        return s, play, walks, now
-
-    def test_the_leader_and_a_follower_walk_to_it(self):
-        for way in ("lead", "follow"):
-            s, play, walks, now = self._halted(way)
-            self.assertEqual(walks, [(500, 0)])
-            self.assertEqual(s.sent[-1], packets.build_attack_request(10, *s.position))
-            self.assertFalse(play._walk_up(now + 2.5, {10}, lambda: False), "not again at once")
-
-    def test_not_too_early_nor_in_reach_nor_from_afar(self):
-        self.assertEqual(self._halted(seconds=1.0)[2], [])
-        self.assertEqual(self._halted(mob_at=(50, 0))[2], [])
-        self.assertEqual(self._halted(class_id=12)[2], [], "a sorcerer stands where it is")
-
-    def test_not_while_it_walks_or_a_monster_of_others(self):
-        s, play, walks, now = self._halted(seconds=0.1)
-        s.motion = SimpleNamespace(arrived=lambda at: False)
-        play._walk_up(now + 5, {10}, lambda: False)
-        s.motion = None
-        play._walk_up(now + 9, set(), lambda: False)
-        self.assertEqual(walks, [])
 
 
 class KeepHittingTest(unittest.TestCase):

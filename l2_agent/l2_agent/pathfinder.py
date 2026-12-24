@@ -93,6 +93,9 @@ def _lib() -> ctypes.CDLL:
     lib.astar_search.restype = ctypes.c_int
     lib.astar_turns.argtypes = [R, W, D, ctypes.POINTER(ctypes.c_int32), _i64, _i64, _i64, _i64, _p64]
     lib.astar_turns.restype = _i64
+    lib.astar_spread.argtypes = [R, W, _i64, _i64, _i64, _i64, _i64, _i64, ctypes.c_void_p, ctypes.c_void_p,
+                                 ctypes.c_void_p]
+    lib.astar_spread.restype = ctypes.c_int
     lib.astar_free.argtypes = [ctypes.c_void_p]
     lib.astar_free.restype = None
     return lib
@@ -208,6 +211,25 @@ def turns(regs: Regs, w: Water, d: Danger, way: np.ndarray, max_climb: int, max_
     if count < 0:
         raise MemoryError("A*: out of memory")
     return [int(i) for i in out[:count]]
+
+
+#: the steps of :func:`spread` (``DX``, ``DY`` of ``_astar.c``), counted from 1
+STEPS = ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
+
+
+def spread(regs: Regs, w: Water, sx: int, sy: int, sz: int, radius: int, max_climb: int,
+           max_drop: int) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """
+    The ways from a cell to all within ``radius`` cells: arrays [2 * radius + 1, 2 * radius + 1] around it of the way's
+    length in cells (-1: none), the height there and the last step (index into ``STEPS``); ``None`` without ground.
+    """
+    side = 2 * radius + 1
+    length, height, came = (np.empty((side, side), t) for t in (np.float32, np.int16, np.uint8))
+    status = _lib().astar_spread(ctypes.byref(regs), ctypes.byref(w), sx, sy, sz, radius, max_climb, max_drop,
+                                 length.ctypes.data, height.ctypes.data, came.ctypes.data)
+    if status == -2:
+        raise MemoryError("spread: out of memory")
+    return (length, height, came) if status else None
 
 
 if __name__ == "__main__":

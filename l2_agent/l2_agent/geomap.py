@@ -267,6 +267,21 @@ class GeoMap:
                 return [Point(*self.centre(int(way[i, 0]), int(way[i, 1])), int(way[i, 2])) for i in picks]
         return None
 
+    def spread(self, start: Point, radius: int) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+        """The ways from ``start`` to every cell within ``radius`` cells (``pathfinder.spread``)."""
+        x, y = self.cell(start.x, start.y)
+        regs, water = self._compiled(x - radius, y - radius, x + radius, y + radius)
+        return pathfinder.spread(regs, water, x, y, int(start.z), radius, MAX_CLIMB, MAX_STEP)
+
+    def turns(self, way: np.ndarray) -> list[Point]:
+        """The turn points of a way over cells (rows of cell x, cell y, height)."""
+        if len(way) < 2:
+            return [Point(*self.centre(int(x), int(y)), int(z)) for x, y, z in way]
+        (x0, y0, _), (x1, y1, _) = way.min(axis=0), way.max(axis=0)
+        regs, water = self._compiled(int(x0), int(y0), int(x1), int(y1))
+        picks = pathfinder.turns(regs, water, pathfinder.NO_DANGER, way, MAX_CLIMB, MAX_STEP, LONGEST)
+        return [Point(*self.centre(int(way[i, 0]), int(way[i, 1])), int(way[i, 2])) for i in picks]
+
     def straight(self, start: Point, goal: Point, strict: bool = True) -> bool:
         """Whether the server lets a character walk straight from ``start`` to ``goal`` (``strict``: over open cells)."""
         a, b = self.cell(start.x, start.y), self.cell(goal.x, goal.y)

@@ -20,6 +20,7 @@ import numpy as np
 from l2_actor.executor import find_healing_potion
 from l2_client import packets
 
+from .approach import Approach, Step
 from .journal import FAILED, INTERRUPTED, OK, recorded
 from .knowledge import Point
 from .navigation import Navigator
@@ -52,11 +53,6 @@ class CombatConfig:
     others_mob_s: float = 15.0
 
 
-
-#: a target farther than this must have a clear straight way to it, else the agent walks around first ...
-CLOSE = 120.0
-#: ... checked this often, for targets at most this far by foot
-APPROACH_S, APPROACH_MAX = 1.5, 4000.0
 
 #: seconds without a hit on the target after which the character just strikes it
 HANDS_ON_S = 5.0
@@ -133,7 +129,7 @@ class Fighter:
         self._pickup: tuple[int, float] = (0, 0.0)
         self._pickup_distance = 0.0
         self._pickup_tries = 0
-        self._approach: tuple[int, float] = (0, 0.0)
+        self.approach = Approach(session, nav)
         #: the target and the least distance to it so far
         self._nearest: tuple[int, float] = (0, 0.0)
         self._hands_at = 0.0
@@ -254,39 +250,20 @@ class Fighter:
 
     def _come_closer(self, now: float) -> bool:
         """
-        Walk around to a target behind a cliff, a fence or a wall; the server only goes straight at it and the
-        character would stand there. A target without a way to it is left alone. ``True`` when it walked.
+        The way to the target (:class:`approach.Approach`): ``True`` when the character walked some of it, or when there
+        is none and the target is left alone.
         """
         s, world = self.session, self.session.world
-        geomap = self.nav.geomap
-        target = world.char.radar.entries.get(world.target_id) if world.target_id else None
-        if geomap is None or target is None or target.get("attacking_me_until", 0.0) > now:
+        target = world.target_id
+        entry = world.char.radar.entries.get(target) if target else None
+        if entry is None:
             return False
-        spot = Point(int(target["x"]), int(target["y"]), int(target["z"]))
-        far = world.distance_to(spot.x, spot.y)
-        checked, at = self._approach
-        if (far <= CLOSE and abs(world.pos[2] - spot.z) <= CLOSE) or (checked == world.target_id and now - at < APPROACH_S):
-            return False
-        self._approach = (world.target_id, now)
-        here = Point(*s.position)
-        if geomap.straight(here, spot, strict=False):
-            return False
-        route = geomap.find_path(here, spot)
-        length = sum(a.distance(b.x, b.y) for a, b in zip([here, *(route or [])], route or []))
-        if not route or route[-1].distance(spot.x, spot.y) > CLOSE or length > APPROACH_MAX:
-            log.debug("No way to %s at %s", target.get("name"), spot)
-            world.ignore_target(world.target_id, s.executor.cfg.ignore_target_s, now)
+        fought = bool(self.attackers(now))
+        step = self.approach.step(target, now, interrupt=lambda: not fought and bool(self.attackers()))
+        if step is Step.NO_WAY:
+            world.ignore_target(target, s.executor.cfg.ignore_target_s, now)
             s.encoder.reset_session()
-            return True
-        target_id = world.target_id
-
-        def clear() -> bool:
-            mob = world.char.radar.entries.get(target_id)
-            return mob is None or bool(self.attackers()) or geomap.straight(
-                Point(*s.position), Point(int(mob["x"]), int(mob["y"]), int(mob["z"])), strict=False)
-
-        self.nav.move_to(spot, arrive=CLOSE, timeout=10.0 + length / 80.0, interrupt=clear)
-        return True
+        return step is not Step.HIT
 
     def _note_approach(self, now: float) -> None:
         """A far target is not stuck while the character gets closer to it."""

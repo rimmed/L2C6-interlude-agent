@@ -458,4 +458,61 @@ int64_t astar_turns(const Regs *g, const Water *wt, const Danger *dg, const int3
     return count;
 }
 
+/* The ways from a cell to every cell within radius (cells along an axis) at once: for the cell (x, y) of the square of
+ * side 2 * radius + 1 around it, [x * side + y]: the length of the way in cells (-1: none), its height and the step that
+ * led there (1 + the index into DX, DY; 0: the start). The cheapest way as in the search (open cells, no water), one
+ * layer a cell: the one the way comes to first. 1 done, 0 no ground at the start, -2 out of memory. */
+int astar_spread(const Regs *g, const Water *wt, int64_t sx, int64_t sy, int64_t sz, int64_t radius, int64_t max_climb,
+                 int64_t max_drop, float *length, int16_t *height, uint8_t *from) {
+    int64_t side = 2 * radius + 1, size = side * side, z, nswe;
+    for (int64_t i = 0; i < size; i++) length[i] = -1.0f;
+    if (astar_nearest(g, sx, sy, sz, &z, &nswe) < 0) return 0;
+    float *cost = malloc((size_t)size * sizeof(float));
+    uint8_t *info = calloc((size_t)size, 1); /* closed << 4 | nswe */
+    Heap heap = {0};
+    int status = 1;
+    int64_t start = radius * side + radius;
+    if (!cost || !info || !heap_push(&heap, (Entry){0.0f, (int32_t)start})) {
+        status = -2;
+        goto done;
+    }
+    cost[start] = length[start] = 0.0f;
+    height[start] = (int16_t)z;
+    from[start] = 0;
+    info[start] = (uint8_t)nswe;
+    while (heap.size) {
+        int64_t i = heap_pop(&heap).i;
+        if (info[i] & 16) continue;
+        info[i] |= 16;
+        int64_t x = i / side, y = i % side;
+        for (int m = 0; m < 8; m++) {
+            int64_t nx = x + DX[m], ny = y + DY[m], h, n;
+            if (nx < 0 || ny < 0 || nx >= side || ny >= side) continue;
+            int64_t j = nx * side + ny;
+            if (info[j] & 16) continue;
+            int64_t cx = sx - radius + x, cy = sy - radius + y;
+            if (step(g, cx, cy, height[i], info[i] & 15, DX[m], DY[m], max_climb, max_drop, &h, &n) < 0) continue;
+            float stride = m >= 4 ? 1.41421f : 1.0f;
+            float c = cost[i] + stride + (float)iabs(h - height[i]) / 32.0f;
+            if (n != OPEN) c += (float)TIGHT_COST;
+            if (astar_is_wet(wt, cx + DX[m], cy + DY[m], h)) c += (float)WET_COST;
+            if (length[j] >= 0.0f && c >= cost[j]) continue;
+            cost[j] = c;
+            length[j] = length[i] + stride;
+            height[j] = (int16_t)h;
+            from[j] = (uint8_t)(m + 1);
+            info[j] = (uint8_t)n;
+            if (!heap_push(&heap, (Entry){c, (int32_t)j})) {
+                status = -2;
+                goto done;
+            }
+        }
+    }
+done:
+    free(cost);
+    free(info);
+    free(heap.items);
+    return status;
+}
+
 void astar_free(void *p) { free(p); }

@@ -82,8 +82,24 @@ class FakeSession:
             self.char.radar.entries[oid] = entry
 
 
+class FakeApproach:
+    """An open floor: the ways are straight, ``blocked`` places have none."""
+
+    def __init__(self, session=None, blocked=()):
+        self.session, self.blocked, self.failed, self.interrupt = session, set(blocked), {}, None
+
+    def way_length(self, mob, now):
+        world = self.session.world
+        e = world.char.radar.entries.get(mob) or world._ignored_entries.get(mob)
+        return None if (e["x"], e["y"]) in self.blocked else self.session.distance(e["x"], e["y"])
+
+    def clear(self, mob):
+        return True
+
+
 class FakeFighter:
-    def __init__(self):
+    def __init__(self, session=None, blocked=()):
+        self.approach = FakeApproach(session, blocked)
         self.cfg = SimpleNamespace(others_mob_s=10.0)
         self.ticks = 0
 
@@ -101,11 +117,8 @@ class FakeFighter:
 
 
 class FakeGeo:
-    def __init__(self, blocked=()):
-        self.blocked = set(blocked)
-
     def find_path(self, start, goal, danger=()):
-        return None if (goal.x, goal.y) in self.blocked else [goal]
+        return [goal]
 
 
 def attack(attacker: int, target: int) -> bytes:
@@ -116,7 +129,7 @@ def attack(attacker: int, target: int) -> bytes:
 
 def make(way="follow", role="tank", blocked=()):
     s = FakeSession()
-    play = PartyPlay(s, FakeFighter(), SimpleNamespace(geomap=FakeGeo(blocked), move_to=lambda *a, **k: True),
+    play = PartyPlay(s, FakeFighter(s, blocked), SimpleNamespace(geomap=FakeGeo(), move_to=lambda *a, **k: True),
                      way=way, leader="Healer", role=role, healer="Healer", tuning=dict(DEFAULTS))
     return s, play
 
@@ -165,12 +178,12 @@ class GuardTest(unittest.TestCase):
 
 
 class LeadTest(unittest.TestCase):
-    def test_pulls_nearest_the_healer_with_a_way(self):
+    def test_pulls_the_nearest_on_foot_by_the_healer(self):
         s, play = make(way="lead", blocked={(200, 150)})
         s.position = (-600, 0, -5000)
         s.mob(10, 200, 150, name="Behind a wall")  # nearest the healer, but no way
         s.mob(11, 500, 0, name="Reachable")
-        s.mob(12, -900, 0, name="Near me")  # near the character, far from the healer
+        s.mob(12, -1000, 0, name="Near me")  # near the character, past pull_radius of the healer
         s.mob(13, 300, 0, z=-3300, name="Above ground")
         play.tick(time.time())
         self.assertEqual(play.pull, 11)
@@ -239,6 +252,16 @@ class HoldTest(unittest.TestCase):
         s.sent.clear()
         play.tick(now + 3.0)  # taken but not dead: hit again
         self.assertTrue(s.sent)
+
+    def test_no_attack_order_without_a_clear_line(self):
+        s, play = make(way="hold", role="dps")
+        s.mob(10, 300, 0)
+        play.fighter.approach.clear = lambda mob: False
+        now = time.time()
+        play.listen(attack(10, HEALER), now)
+        play.tick(now)
+        self.assertEqual(s.world.target_id, 10)
+        self.assertNotIn(packets.build_attack_request(10, 0, 0, -5000), s.sent)
 
 
 class LeadToHealerTest(unittest.TestCase):

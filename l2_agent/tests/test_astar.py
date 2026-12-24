@@ -154,6 +154,29 @@ class AStar(unittest.TestCase):
         self.assertGreater(stopped, 20)
         self.assertGreater(arrived, 5)
 
+    def test_spread_goes_where_the_search_goes(self):
+        regs, water, _ = c_views(self.world)
+        checked = 0
+        for sx, sy, sz, gx, gy, gz, *_ in self.cases:
+            ways = c_impl.spread(regs, water, sx, sy, sz, 45, MAX_CLIMB, MAX_DROP)
+            if ways is None:
+                self.assertEqual(c_impl.nearest(regs, sx, sy, sz)[0], -1)
+                continue
+            length, height, came = ways
+            self.assertEqual((length[45, 45], came[45, 45]), (0, 0))
+            if max(abs(gx - sx), abs(gy - sy)) > 45 or length[gx - sx + 45, gy - sy + 45] < 0:
+                continue
+            x, y, steps = gx - sx + 45, gy - sy + 45, 0.0
+            while came[x, y]:  # back to the start, each step on the ground the server allows
+                dx, dy = c_impl.STEPS[came[x, y]]
+                self.assertLessEqual(int(height[x, y]) - int(height[x - dx, y - dy]), MAX_CLIMB)
+                steps += 1.41421 if dx and dy else 1.0
+                x, y = x - dx, y - dy
+            self.assertEqual((x, y), (45, 45))
+            self.assertAlmostEqual(steps, float(length[gx - sx + 45, gy - sy + 45]), places=2)
+            checked += 1
+        self.assertGreater(checked, 40)
+
     def test_same_as_numba(self):
         try:
             from numba.typed import List
@@ -199,6 +222,7 @@ def _sanitized() -> None:
     regs, water, _ = c_views(world())
     for case in cases():
         order(regs, water, case)
+        c_impl.spread(regs, water, *case[:3], 60, MAX_CLIMB, MAX_DROP)
     # odd inputs: an empty way, one cell, a way through the missing region
     for way in (np.zeros((0, 3), np.int32), np.array([[2100, 10, 0]], np.int32),
                 np.array([[2047, 2047, 0], [2048, 2048, 0], [1, 1, 0]], np.int32)):
