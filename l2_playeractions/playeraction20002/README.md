@@ -1,4 +1,4 @@
-# playeraction20017: party in the Catacomb of the Branded, 2026-12-23
+# playeraction20002: party in the Catacomb of the Branded, 2026-12-23
 
 A live player as the prophet (healer and buffer) with two agents: a tank and a blade dancer.
 
@@ -16,7 +16,7 @@ A live player as the prophet (healer and buffer) with two agents: a tank and a b
 
 ## Files
 
-* `../playeraction20017.log` - the server's PlayerActionLogger lines between the login and the logout of Solmira,
+* `../playeraction20002.log` - the server's PlayerActionLogger lines between the login and the logout of Solmira,
   19:40:42.281-20:54:14.694, unchanged; 24 059 lines (Gardric 11 613, Vexara 10 748, Solmira 1 698). The login lines
   (STATS / EQUIP / SKILLS) of all three are inside. No other character has lines in that time, nothing was left out;
   the session lies in one file of the server log (`playeraction0.log`, not rotated)
