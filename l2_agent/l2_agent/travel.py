@@ -48,6 +48,9 @@ ESCAPE_FROM, ESCAPE_CAST_S = 14000.0, 26.0
 UNSTUCK, UNSTUCK_CAST_S = 52, 310.0
 #: this near to a gatekeeper the scroll would lead nowhere
 IN_TOWN = 5000.0
+#: no way from the same square of this size this many times within this long: the character is in a hole and gets
+#: out as a player does (a Scroll of Escape, /unstuck), at most once in ``HOLE_AGAIN_S``
+HOLE_CELL, HOLE_TIMES, HOLE_S, HOLE_AGAIN_S = 256, 3, 60.0, 120.0
 #: a goal nearer than this that cannot be walked to is not tried over a gatekeeper
 GATEKEEPER_FROM = 5000.0
 #: straight distances are this much shorter than the ways
@@ -119,6 +122,13 @@ class Traveller:
         #: where the last fights on the way were; until when the character runs past the monsters
         self._fights: deque[Point] = deque(maxlen=8)
         self._run_until = 0.0
+        #: told of the character's jumps and asked before them (``l2_agent.escort.Escort``: the windows beside it)
+        self.observer = None
+        #: when a way from here was not found, and from where (a square of ``HOLE_CELL``); when it last got out
+        self._no_ways: deque[tuple[float, tuple[int, int]]] = deque(maxlen=HOLE_TIMES)
+        self._got_out_at = 0.0
+        #: the last journey was not made because the windows could not follow a jump
+        self.held_back = False
 
     # ------------------------------------------------------------------
     # Where the character is, what is near
@@ -222,6 +232,8 @@ class Traveller:
                 self.interrupted = False
                 if time.time() < deadline and self._shut_in():
                     self._get_out()
+                else:
+                    self.no_way()
                 return False  # stuck, or out of time
             self.interrupted = True
             if asked:
@@ -247,13 +259,32 @@ class Traveller:
     def _get_out(self) -> bool:
         """Out of a hole as a player gets out: with a Scroll of Escape, else with /unstuck."""
         log.warning("No way out of here on foot: %s", self.session.position)
+        self._got_out_at = time.time()
+        self._no_ways.clear()
         return self.escape() or self._unstuck()
+
+    def no_way(self) -> bool:
+        """
+        No way from here was found (a walk, an NPC, a journey): the third time from the same spot within a minute the
+        character is in a hole and gets out of it; whether it did.
+        """
+        now = time.time()
+        x, y, _ = self.session.position
+        here = (int(x) // HOLE_CELL, int(y) // HOLE_CELL)
+        self._no_ways.append((now, here))
+        recent = [t for t, cell in self._no_ways if cell == here and now - t <= HOLE_S]
+        if len(recent) < HOLE_TIMES or now - self._got_out_at < HOLE_AGAIN_S or self.session.world.dead:
+            return False
+        log.warning("No way from here %d times in %.0f s", len(recent), now - recent[0])
+        return self._get_out()
 
     @recorded("unstuck", lambda self: {})
     def _unstuck(self) -> bool:
         s = self.session
         teleports = s.world.teleports
         s.idle(0.6)
+        if self.observer is not None:
+            self.observer.leaving("unstuck")
         s.send(packets.build_user_command(UNSTUCK))
         s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or bool(self.fighter.attackers()), UNSTUCK_CAST_S)
         if s.world.teleports == teleports or s.world.dead:
@@ -351,6 +382,7 @@ class Traveller:
                 spawn = self._easiest_spawn(npc_id, spawn)
                 if spawn is None:
                     log.warning("No way to any %s", s.knowledge.npc_name(npc_id))
+                    self.no_way()
                     s.journal.hint(REFUSED, "no way, or too little adena for it")
                     return None
             log.info("Going to %s at %s", s.knowledge.npc_name(npc_id), spawn)
@@ -449,6 +481,7 @@ class Traveller:
             log.info("Teleport to %s costs %d adena, the character has %d", destination, fee, s.adena)
             s.journal.hint(REFUSED, "too little adena")
             return False
+        listing_name = listing
         dialog = self.visit(npc_id, by_foot=by_foot)
         show = t.choose(dialog, rf"_showTeleports {re.escape(listing)}$" if listing else r"_showTeleports$")
         listing = t.follow(show) if show is not None else dialog
@@ -458,10 +491,14 @@ class Traveller:
                         [lk.text for lk in (listing.links if listing else [])])
             return False
         teleports = s.world.teleports
+        if self.observer is not None:
+            self.observer.leaving("gatekeeper", npc_id=npc_id, destination=destination, listing=listing_name, fee=fee)
         t.follow(link, expect=lambda: s.world.teleports > teleports, timeout=15.0)
         if s.world.teleports > teleports:
             s.idle(2.0)  # the new surroundings arrive
             log.info("Teleported to %s for %d adena", destination, fee)
+            if self.observer is not None:
+                self.observer.after_jump()
             return True
         log.warning("The teleport to %s did not happen", destination)
         return False
@@ -540,6 +577,8 @@ class Traveller:
             return False
         teleports, deaths = s.world.teleports, s.world.events.deaths
         s.idle(0.6)  # it is not read on the run
+        if self.observer is not None:
+            self.observer.leaving("escape")
         s.send(packets.build_use_item(scroll["object_id"]))
         log.info("Reading a Scroll of Escape")
         s.wait_until(lambda: s.world.teleports > teleports or s.world.dead, ESCAPE_CAST_S)
@@ -547,6 +586,8 @@ class Traveller:
             s.journal.hint(INTERRUPTED, "the cast was broken")
             return False
         s.idle(2.0)
+        if self.observer is not None:
+            self.observer.after_jump()
         return True
 
     @recorded("journey", lambda self, goal, *a, **k: {"to": [goal.x, goal.y, goal.z], "adena": self.session.adena})
@@ -558,13 +599,23 @@ class Traveller:
         s = self.session
         deaths = self.fighter.deaths
         on_foot, walked, jumped = True, False, False
+        self.held_back = False
+        if self.observer is not None:
+            self.observer.before_journey()
+        may_jump = self.observer is None or self.observer.may_leave()
         for _ in range(4):
             hops = self.plan(goal, on_foot=on_foot)
+            may_jump = may_jump and (self.observer is None or self.observer.may_leave())  # a jump may have left one
+            if not may_jump and (hops or on_foot is False):
+                self.held_back = True
+                s.journal.hint(REFUSED, "the windows could not follow a jump")
+                return False
             walk = _walk_effort(Point(*s.position), self._stand(hops[0].npc_id) if hops else goal, levels=False) / DETOUR
             x, y, _ = s.position
             in_town = any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._network())
             # not from where a gatekeeper has just sent it: the long walk from there was the plan
-            if walk > ESCAPE_FROM and not in_town and not jumped and s.item_count(SCROLL_OF_ESCAPE) and self.escape():
+            if walk > ESCAPE_FROM and not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) \
+                    and self.escape():
                 continue
             if hops is None:
                 s.journal.hint(REFUSED, "no way, or too little adena for it")

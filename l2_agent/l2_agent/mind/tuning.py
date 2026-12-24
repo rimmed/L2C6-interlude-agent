@@ -44,6 +44,14 @@ DEFAULTS: dict[str, float] = {
     "battle_heal_below": 0.4,
     "group_heal_below": 0.7,
     "healer_sit_mp": 0.3,
+    # who knows dances or songs, in the fight: 1 keeps them on the party (buffsets.BATTLE), 0 leaves them; a Mana
+    # Potion below this share of MP while it dances
+    "dances": 1.0,
+    "dancer_mp_potion": 0.35,
+    # "хіл!" in the party chat below this share of HP (at most every 45 s; 0: never)
+    "ask_heal_hp": 0.35,
+    # with a healer of the party near no healing potion above this share of HP: the heals are the healer's part
+    "potion_hp_healer": 0.4,
     # guard: a monster on another party member is taken by Aggression (at most this often per monster) or attacked
     "aggression_every_s": 4,
     # ... when it hit the member within this many seconds and is within guard_range of the character
@@ -61,6 +69,8 @@ DEFAULTS: dict[str, float] = {
     # the shop action buys shots up to this many, keeping this much adena
     "ss_buy_target": 3000,
     "adena_reserve": 30000,
+    # 1: without a party it invites its friends in sight by itself, 0: it waits to be invited
+    "auto_invite": 1.0,
     # without a word of the mind this long, the agent goes for shots itself when it has none (0: never)
     "self_supply_s": 300.0,
     # chat: 1 Cyrillic as it is (but ґ as г: the client has no glyph for it), 0 all in Latin

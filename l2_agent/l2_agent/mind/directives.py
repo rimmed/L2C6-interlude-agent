@@ -66,7 +66,7 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
 }
 MODE_ARGS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "hold": {"x": (int, False), "y": (int, False), "z": (int, False)},
-    "party_play": {"leader": (str, True), "role": (str, False)},
+    "party_play": {"leader": (str, True), "role": (str, False), "healer": (str, False)},
     "lead": {"healer": (str, False), "x": (int, False), "y": (int, False), "z": (int, False),
              "radius": ((int, float), False)},
     "free": {},

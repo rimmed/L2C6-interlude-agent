@@ -123,6 +123,10 @@ class Mind:
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
         self.social = Social(s)
         self.play: PartyPlay | None = None
+        #: the windows beside the character (``Pilot.companions``), set when it has some; the run to its buffers
+        #: (``l2_agent.buffrun.BuffRun``): its party play stops for it when the buffs are due
+        self.companions = None
+        self.buff_run = None
         self.logout = False
         self._market_at, self._market_cache = 0.0, None
         if character.market is not None and character.market.offline.returned:
@@ -256,7 +260,8 @@ class Mind:
         as a player does after the other came back: at most every ``AUTO_INVITE_S``, and not when the other declined.
         """
         s = self.session
-        if s.party or self._invited is not None or now - self._auto_invited_at < AUTO_INVITE_S:
+        if not self.tuning.get("auto_invite", 1.0) or s.party or self._invited is not None \
+                or now - self._auto_invited_at < AUTO_INVITE_S:
             return
         mode = self.book.mode.args
         known = (self.friends | {str(mode.get(k, "")).lower() for k in ("leader", "healer")}) - {""} - s.own_windows
@@ -441,16 +446,27 @@ class Mind:
         fresh = _reload_party_play()
         new_mode = getattr(self, "_play_for", None) != mode.id
         if fresh or self.play is None or self.play.way != way or new_mode:
-            kind_of_play = _healer.HealerPlay if a.get("role") == "healer" else _party_play.PartyPlay
+            # told only to stop, the character stays what it was: a damage dealer must not begin to taunt
+            role = a.get("role") or (getattr(self.play, "role", None) if kind == "hold" else None) or "tank"
+            healer = a.get("healer") or (getattr(self.play, "healer", None) if kind == "hold" else None) or ""
+            kind_of_play = _healer.HealerPlay if role == "healer" else _party_play.PartyPlay
             self.play = kind_of_play(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
-                                  role=a.get("role", "tank"), healer=a.get("healer", ""), anchor=anchor,
+                                  role=role, healer=healer, anchor=anchor,
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning)
             self._play_for = mode.id
             self.play.say = lambda text: self.chatter.say("party", text, directive=mode.id)
             # to the anchor only for a new directive: a hot reload of the play (fresh) must not send it back there
             if new_mode and anchor is not None and s.distance(anchor.x, anchor.y) > 300:
                 c.traveller.walk(anchor, arrive=150, interrupt=lambda: self.book.interrupt(generation))
-        why = self.play.run(stop=lambda: self.book.interrupt(generation) or self.hot.pending(), timeout=MODE_STEP_S)
+        buffs = self.buff_run
+        if buffs is not None and not c.in_fight and not s.world.dead:
+            buffs.between(time.time())  # a party of others too: its leader takes the buffers in, all near get the dances
+
+        def stop() -> bool:
+            return self.book.interrupt(generation) or self.hot.pending() or (
+                buffs is not None and not c.in_fight and buffs.wanted_now(time.time()))
+
+        why = self.play.run(stop=stop, timeout=MODE_STEP_S)
         return why != "dead"
 
     def hot_reload(self) -> list[str]:
@@ -725,8 +741,11 @@ class Mind:
         char, now = s.char, time.time()
         x, y, z = s.position
         party = []
+        own = s.own_windows
         if s.party:
             for oid, m in s.party.members.items():
+                if (m.get("name") or "").lower() in own:
+                    continue  # its own windows: not people (``companions``)
                 spot = PartyPlay(s, c.fighter, c.fighter.nav).where(oid)
                 target = s.player_targets.get(oid)
                 party.append({"name": m.get("name"), "class_id": m.get("class_id"), "level": m.get("level"),
@@ -737,6 +756,8 @@ class Mind:
         players = []
         for oid, (px, py) in s.players.items():
             info = s.player_info.get(oid) or {}
+            if (info.get("name") or "").lower() in own:
+                continue
             players.append({"name": info.get("name"), "base_class": info.get("base_class"),
                             "distance": round(math.hypot(px - x, py - y))})
         monsters = sorted(({"name": e.get("name"), "level": e.get("level"), "distance": round(math.hypot(e["x"] - x, e["y"] - y)),
@@ -759,7 +780,8 @@ class Mind:
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
             "position": [x, y, z], "area": c.traveller.here.name, "dead": s.world.dead, "sitting": s.world.sitting,
             "target": self._describe(s.world.target_id), "party": party,
-            "party_leader": None if not s.party else ("me" if s.party.leader_id == char.object_id else next(
+            "companions": self.companions() if self.companions is not None else [],
+            "party_leader": None if not s.party or not party else ("me" if s.party.leader_id == char.object_id else next(
                 (m["name"] for m in party if m["leader"]), None)),
             "invited_by": self.social.invited_by, "trade": None if s.trade is None else {
                 "partner": (s.player_info.get(s.trade.partner_id) or {}).get("name"), "own": s.trade.own,

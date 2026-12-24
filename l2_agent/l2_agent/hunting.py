@@ -34,6 +34,8 @@ FARE_SHARE = 3
 FAR = 8000.0
 #: grounds this near to one without a way to it are left out
 NO_WAY_AROUND = 1500.0
+#: a ground not jumped to because the windows could not follow is kept off this long
+HELD_S = 600.0
 #: grounds this near to one that killed the character are left to others: the way there is mostly the same
 DEADLY_AROUND = 6000.0
 #: put farther than this from the hunting ground alive (not a respawn): the hunt there is over
@@ -62,6 +64,8 @@ class Hunter:
         self.ground: dict | None = None
         #: spawns of quest monsters and hunting grounds without a way to them
         self._unreachable: set[Point] = set()
+        #: grounds the character did not jump to because its windows could not follow: when (kept off a while)
+        self._held: dict[Point, float] = {}
         #: hunting grounds where or on the way to which the character died
         self._deadly: set[Point] = set()
         #: when a monster to fight was last in sight
@@ -88,6 +92,9 @@ class Hunter:
         deaths = self.fighter.deaths
         if not self.traveller.reach(home, arrive=600) and s.distance(home.x, home.y) > 1500:
             self.ground = None
+            if self.traveller.held_back:  # not the ground's fault: another one on foot for now
+                self._held[home] = time.time()
+                return None
             # the fare for another try would be lost as well
             (self._deadly if self.fighter.deaths > deaths else self._unreachable).add(home)
             return None
@@ -123,6 +130,8 @@ class Hunter:
             # a place is worth all the fitting monsters around it, not only those of the one spawn
             company = sum(w for w, q in zip(worth, rows) if math.hypot(q["cx"] - g["cx"], q["cy"] - g["cy"]) < COMPANY)
             if any(p.distance(g["cx"], g["cy"]) < NO_WAY_AROUND for p in self._unreachable) \
+                    or any(p.distance(g["cx"], g["cy"]) < NO_WAY_AROUND and time.time() - t < HELD_S
+                           for p, t in self._held.items()) \
                     or any(p.distance(g["cx"], g["cy"]) < DEADLY_AROUND for p in self._deadly):
                 company = 0.0
             weights.append(company / (1.0 + self._way(g) / FAR) ** 1.5 + 1e-9)

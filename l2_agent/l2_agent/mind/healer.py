@@ -6,7 +6,7 @@ It follows the leader at ``healer_keep``, and in this order each tick:
 1. raises a dead member (Resurrection);
 2. heals: Group Heal when two or more are below ``group_heal_below``, Battle Heal on one below ``battle_heal_below``,
    Heal on one below ``heal_below`` (the lowest share of HP first, itself included);
-3. buffs the members (Might, Shield, Wind Walk) and itself when the effect is missing, only while nobody is hurt;
+3. buffs the members (what it knows of ``buffsets.BUFFS_FIGHTER``: Might, Shield, Haste, ...) and itself when the effect is missing, only while nobody is hurt;
 4. sits for MP below ``healer_sit_mp`` when nothing happens, stands at ``rest_until`` or when it is needed.
 
 Its blessed spiritshots are loaded by the server (automatic shots). It does not attack.
@@ -19,6 +19,7 @@ from typing import Callable
 
 from l2_client import packets
 
+from .. import buffsets
 from ..knowledge import Point
 from .party_play import LEADER_AWAY, PartyPlay
 
@@ -27,7 +28,7 @@ log = logging.getLogger(__name__)
 HEAL, BATTLE_HEAL, GROUP_HEAL, RESURRECTION = 1011, 1015, 1027, 1016
 MIGHT, SHIELD, WIND_WALK = 1068, 1040, 1204
 #: the buffs given to every member and to itself, and how long one lasts (seconds; asked again a minute before)
-BUFFS = {MIGHT: 1200.0, SHIELD: 1200.0, WIND_WALK: 1200.0}
+BUFFS = {b: buffsets.TARGET_LASTS_S for b in buffsets.BUFFS_FIGHTER}
 #: a heal reaches this far; farther the healer walks closer first
 CAST_RANGE = 600.0
 #: a skill is not sent again within this long of its last cast (the server's reuse comes on top)
@@ -80,7 +81,7 @@ class HealerPlay(PartyPlay):
         self._forget(now)
         if not self._shots_on:
             self._shots_on = True
-            for shot in (3947, 3948, 2509, 2510):  # blessed / plain spiritshots (no grade, D)
+            for shot in (3949, 3948, 3947, 2511, 2510, 2509):  # blessed / plain spiritshots (C, D, no grade)
                 if s.item_count(shot):
                     s.send(packets.build_auto_soulshot(shot, True))
                     break
@@ -98,6 +99,8 @@ class HealerPlay(PartyPlay):
         for p in people:
             if p["dead"] and not p["me"] and self._cast(RESURRECTION, p, now):
                 return
+        if not self._knows(RESURRECTION) and self._raise_fallen(now, stop):
+            return
         if len([p for p in alive if p["hp"] < t["group_heal_below"]]) >= 2 and self._cast(GROUP_HEAL, None, now):
             return
         for p in hurt:
