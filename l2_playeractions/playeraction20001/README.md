@@ -1,8 +1,9 @@
-# playeraction20016: party in the Catacomb of the Heretic, 2026-12-20
+# playeraction20001: party in the Catacomb of the Heretic, 2026-12-20
 
 The first party session for training the combat model in a party: a live player as the healer, two agents.
 
-Party logs are numbered `2xxxx` (solo logs `1xxxx`); this one was `playeraction10016` until 2026-12-23.
+Party logs are numbered from `20001` (solo logs `1xxxx`); this one was `playeraction10016` until 2026-12-23 and
+`playeraction20016` until 2026-12-24.
 
 * **Date / time (server, UTC):** 2026-12-20, 13:24-15:10 (about 1 h 45 min; the server log has no lines of the three after 15:09:45)
 * **Session of the live player** (`accounting0.log` of the game server, UTC): Seliora logged in 13:24:35, logged out
@@ -18,7 +19,7 @@ Party logs are numbered `2xxxx` (solo logs `1xxxx`); this one was `playeraction1
 
 ## Files
 
-* `../playeraction20016.log` - the server's PlayerActionLogger lines of the three characters for the session above,
+* `../playeraction20001.log` - the server's PlayerActionLogger lines of the three characters for the session above,
   13:24:35.343-15:09:45.532, unchanged; 23 980 lines (Bramwell 11 859, Borvik 10 069, Seliora 2 052). The first 101
   lines (13:24:35-13:26:31: STATS / EQUIP / SKILLS at login) were missing in `playeraction10016.log` and were added on
   2026-12-23 from the server's `playeraction2.log`; the rest is byte for byte the former file. Checked against the
