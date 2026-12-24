@@ -54,6 +54,8 @@ NO_WAY_CELLS = 64
 #: a quick search that found no way (a goal on a wall, inside a fence) is not tried again for so long from the same
 #: smaller square: a follower re-plans its walk every few steps, and the same failed search cost it again each time
 QUICK_NO_WAY_S, QUICK_NO_WAY_CELLS = 120.0, 16
+#: a run, units a second (the server moves a character ten times a second)
+RUN = 150.0
 #: regions kept mapped
 CACHE = 6
 #: the farthest goal (cells along an axis) a path is searched to; a longer one needs a gatekeeper
@@ -273,6 +275,24 @@ class GeoMap:
         regs, water = self._compiled(min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
         end = pathfinder.line(regs, water, *a, int(start.z), *b, MAX_CLIMB, MAX_STEP, strict)
         return end != pathfinder.BLOCKED and abs(end - goal.z) <= MAX_STEP
+
+    def last_free(self, start: Point, goal: Point, reach: float = 0.0, speed: float = RUN) -> tuple[Point, bool]:
+        """
+        Where an attack order from ``start`` at a target at ``goal``, struck from ``reach``, ends, and whether the
+        character strikes from there. The server walks an attacker straight, without a way around, over cells open on
+        all sides only: a wall beside the way stops it as one across does (``_astar.c``).
+        """
+        far = start.distance(goal.x, goal.y)
+        if far <= reach:
+            return start, True
+        a, b = self.cell(start.x, start.y), self.cell(goal.x, goal.y)
+        if max(abs(a[0] - b[0]), abs(a[1] - b[1])) > MAX_SIDE:
+            return start, False
+        regs, water = self._compiled(min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+        share = (far - reach) / far
+        end = pathfinder.last_free(regs, water, start.x, start.y, int(start.z), start.x + (goal.x - start.x) * share,
+                                   start.y + (goal.y - start.y) * share, max(speed / 10, 1.0), MAX_CLIMB, MAX_STEP)
+        return (start, False) if end is None else (Point(*end[:3]), end[3])
 
 
 class _Zone:

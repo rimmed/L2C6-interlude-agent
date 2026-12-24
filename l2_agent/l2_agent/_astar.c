@@ -201,6 +201,31 @@ int64_t astar_line(const Regs *g, const Water *w, int64_t x0, int64_t y0, int64_
     return z;
 }
 
+/* Where an attack order ends that goes straight from a to b (world units): 1 when it gets there, 0 when the server stops
+ * it on the way, -1 without ground at the start; the last place and its height into last. An attacker gets no way
+ * around: every tick the server looks one tick of its run ahead (stride) and stops it before the first cell that is not
+ * open on all sides (Creature.updatePosition, GeoEngine.canMoveToTarget with AvoidObstructedPathNodes). */
+int astar_last_free(const Regs *g, const Water *w, double ax, double ay, int64_t az, double bx, double by, double stride,
+                    int64_t max_climb, int64_t max_drop, int64_t *last) {
+    int64_t z, nswe;
+    last[0] = (int64_t)ax;
+    last[1] = (int64_t)ay;
+    last[2] = az;
+    if (astar_nearest(g, last[0] >> 4, last[1] >> 4, az, &z, &nswe) < 0) return -1;
+    last[2] = z;
+    double dx = bx - ax, dy = by - ay, far = sqrt(dx * dx + dy * dy);
+    for (double gone = 0.0; gone < far;) {
+        gone = gone + stride < far ? gone + stride : far;
+        int64_t x = (int64_t)(ax + dx * gone / far), y = (int64_t)(ay + dy * gone / far);
+        int64_t end = astar_line(g, w, last[0] >> 4, last[1] >> 4, last[2], x >> 4, y >> 4, max_climb, max_drop, 1, 0);
+        if (end == BLOCKED) return 0;
+        last[0] = x;
+        last[1] = y;
+        last[2] = end;
+    }
+    return 1;
+}
+
 /* -- the search ----------------------------------------------------------------------------------------------- */
 
 static inline int64_t slot(const int64_t *keys, int64_t mask, int64_t key) {

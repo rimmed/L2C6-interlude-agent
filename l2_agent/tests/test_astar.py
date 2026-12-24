@@ -101,6 +101,12 @@ def run(impl, views, cs) -> list:
     return out
 
 
+def order(regs, water, case):
+    """An attack order between the centres of the cells of a case."""
+    sx, sy, sz, gx, gy = case[:5]
+    return c_impl.last_free(regs, water, sx * 16 + 8, sy * 16 + 8, sz, gx * 16 + 8, gy * 16 + 8, 15.0, MAX_CLIMB, MAX_DROP)
+
+
 def c_views(w):
     layers, heights, nswes, grid, gx0, gy0, zones, nodes = w
     return c_impl.regions(layers, heights, nswes, grid, gx0, gy0), c_impl.water(zones, nodes), c_impl.danger
@@ -126,6 +132,27 @@ class AStar(unittest.TestCase):
             if status == 1:  # each step to a neighbour
                 steps = np.abs(np.diff(np.array(way)[:, :2], axis=0))
                 self.assertTrue((steps.max(axis=1) == 1).all() if len(way) > 1 else True)
+
+    def test_last_free_walks_over_open_cells_only(self):
+        regs, water, _ = c_views(self.world)
+        stopped = arrived = 0
+        for case in self.cases:
+            sx, sy, sz, gx, gy = case[:5]
+            end = order(regs, water, case)
+            if end is None:
+                self.assertEqual(c_impl.nearest(regs, sx, sy, sz)[0], -1)
+                continue
+            x, y, z, there = end
+            if there:
+                self.assertEqual((x >> 4, y >> 4), (gx, gy))
+                arrived += 1
+                if (x >> 4, y >> 4) != (sx, sy):
+                    self.assertEqual(c_impl.nearest(regs, gx, gy, z)[2], 15)
+            else:
+                self.assertLessEqual(max(abs((x >> 4) - sx), abs((y >> 4) - sy)), max(abs(gx - sx), abs(gy - sy)))
+                stopped += 1
+        self.assertGreater(stopped, 20)
+        self.assertGreater(arrived, 5)
 
     def test_same_as_numba(self):
         try:
@@ -169,8 +196,10 @@ class AStar(unittest.TestCase):
 def _sanitized() -> None:
     """The child of test_sanitizers: every call with the library built with the sanitizers."""
     res = run(c_impl, c_views(world()), cases())
-    # odd inputs: an empty way, one cell, a way through the missing region
     regs, water, _ = c_views(world())
+    for case in cases():
+        order(regs, water, case)
+    # odd inputs: an empty way, one cell, a way through the missing region
     for way in (np.zeros((0, 3), np.int32), np.array([[2100, 10, 0]], np.int32),
                 np.array([[2047, 2047, 0], [2048, 2048, 0], [1, 1, 0]], np.int32)):
         c_impl.turns(regs, water, c_impl.NO_DANGER, way, MAX_CLIMB, MAX_DROP, LONGEST)

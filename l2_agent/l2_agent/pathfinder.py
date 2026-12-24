@@ -85,6 +85,9 @@ def _lib() -> ctypes.CDLL:
     lib.astar_exposure.restype = ctypes.c_double
     lib.astar_line.argtypes = [R, W, _i64, _i64, _i64, _i64, _i64, _i64, _i64, ctypes.c_int, ctypes.c_int]
     lib.astar_line.restype = _i64
+    f64 = ctypes.c_double
+    lib.astar_last_free.argtypes = [R, W, f64, f64, _i64, f64, f64, f64, _i64, _i64, _p64]
+    lib.astar_last_free.restype = ctypes.c_int
     lib.astar_search.argtypes = [R, W, D, _i64, _i64, _i64, _i64, _i64, _i64, _p64, _i64, _i64, _i64, _i64,
                                  ctypes.POINTER(ctypes.POINTER(ctypes.c_int32)), _p64]
     lib.astar_search.restype = ctypes.c_int
@@ -161,6 +164,15 @@ def line(regs: Regs, w: Water, x0: int, y0: int, z0: int, x1: int, y1: int, max_
     """Height at the end of a straight walk from cell to cell along the server's line, or ``BLOCKED``."""
     return int(_lib().astar_line(ctypes.byref(regs), ctypes.byref(w), x0, y0, z0, x1, y1, max_climb, max_drop,
                                  int(strict), int(swim)))
+
+
+def last_free(regs: Regs, w: Water, ax: float, ay: float, az: int, bx: float, by: float, stride: float,
+              max_climb: int, max_drop: int) -> tuple[int, int, int, bool] | None:
+    """Where an attack order from a to b (world units) ends and whether that is b; ``None`` without ground at a."""
+    last = (ctypes.c_int64 * 3)()
+    status = _lib().astar_last_free(ctypes.byref(regs), ctypes.byref(w), ax, ay, az, bx, by, stride, max_climb, max_drop,
+                                    last)
+    return None if status < 0 else (int(last[0]), int(last[1]), int(last[2]), status == 1)
 
 
 def search(regs: Regs, w: Water, d: Danger, sx: int, sy: int, sz: int, gx: int, gy: int, gz: int,
