@@ -57,12 +57,16 @@ class FakeSession:
         self.players_sitting: set = set()
         self.sent: list[bytes] = []
         self.notes: list[dict] = []
+        self.motion = None
         self.journal = SimpleNamespace(write=self.notes.append)
         self.encoder = SimpleNamespace(_cooldown_until={}, excluded_skills=frozenset(), _known_skills={AGGRESSION})
         self.executor = SimpleNamespace(cfg=SimpleNamespace(rest_mp=0.0, rest_hp=0.0, rest_until=0.0))
 
     def send(self, data: bytes) -> None:
         self.sent.append(data)
+
+    def wait_until(self, predicate, timeout: float, step: float = 0.1) -> bool:
+        return bool(predicate())
 
     def distance(self, x: float, y: float) -> float:
         return ((self.position[0] - x) ** 2 + (self.position[1] - y) ** 2) ** 0.5
@@ -186,7 +190,7 @@ class LeadTest(unittest.TestCase):
         s.mob(11, 1500, 0)  # past the pull radius, within the room
         play.tick(time.time())
         self.assertEqual(play.pull, 11)
-        self.assertTrue(said and said[0].startswith("в тому кінці ще"))
+        self.assertEqual(said, [], "the target is not announced: the party sees it")
 
     def test_the_directive_radius_is_not_stretched(self):
         s, play = make(way="lead")

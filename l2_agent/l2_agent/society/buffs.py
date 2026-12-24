@@ -13,6 +13,8 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass, field
 
+from ..roles import DANCE, LEARNT, SONG
+
 
 @dataclass(frozen=True)
 class Kind:
@@ -33,12 +35,12 @@ BUFFS = Kind("buff", frozenset({
     ("баф злетів", "ребаф плз", "бафни, будь ласка", "{short}, баф", "баф спав", "{short}, ребаф)", "бафни плз"))
 #: songs of the sword singer / sword muse (Song of Earth ... Champion; not Silence)
 SONGS = Kind("songs", frozenset({264, 265, 266, 267, 268, 269, 270, 304, 305, 306, 308, 349, 363, 364}),
-             frozenset({21, 100}),
+             frozenset(LEARNT[SONG]),
              ("пісні злетіли", "SS, заспівай", "{short}, пісні плз", "{short}, ребаф пісень", "заспівай, будь ласка",
               "пісні спали"))
 #: dances of the blade dancer / spectral dancer (Warrior ... Protection; not Medusa)
 DANCES = Kind("dances", frozenset({271, 272, 273, 274, 275, 276, 277, 307, 309, 310, 311}),
-              frozenset({34, 107}),
+              frozenset(LEARNT[DANCE]),
               ("танці злетіли", "дансер, танці плз", "{short}, танці плз", "{short}, ребаф танців", "станцюй плз",
                "танці спали"))
 KINDS = (BUFFS, SONGS, DANCES)

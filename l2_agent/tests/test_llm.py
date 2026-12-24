@@ -256,7 +256,7 @@ class SchemaTest(unittest.TestCase):
 
     def test_describe(self):
         text = schema.describe(["party_play", "say", "tune"])
-        self.assertIn("party_play {leader: string, role?: tank|dps|support|healer|spoiler}", text)
+        self.assertIn("party_play {leader: string, role?: tank|dps|support|healer|spoiler, healer?: string}", text)
         self.assertIn("say {channel: all|party|whisper|shout|trade, text: string, to?: string}", text)
         self.assertIn("pull_radius", text)
 

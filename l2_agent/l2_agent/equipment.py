@@ -11,6 +11,7 @@ import math
 from l2_actor.executor import BUFF_POTIONS, HEALING_POTION_IDS
 from l2_client import packets
 
+from . import buffsets
 from .config import CharacterConfig
 from .journal import recorded
 from .persona import clamp
@@ -68,6 +69,8 @@ class Equipment:
         self._held = 0
         #: adena the shops must leave: the fare of the next journey
         self.kept = 0
+        #: Scrolls of Escape its windows lack (``Escort.scrolls_wanted``), bought with its own
+        self.scrolls_for_windows = None
         self._upgrade_key: tuple | None = None
         self._upgrade: dict | None = None
 
@@ -85,7 +88,7 @@ class Equipment:
         best: dict[str, tuple[float, dict]] = {}
         for item in s.char.items:
             row = k.item(item["item_id"]) if not item.get("equipped") else None
-            if row is None or not _fits(row, mage):
+            if row is None or not self._suits(row, mage):
                 continue
             slot, strength = _slot(row), _strength(row, mage)
             if strength > worn.get(slot, 0.0) and strength > best.get(slot, (0.0, None))[0]:
@@ -136,6 +139,13 @@ class Equipment:
         s.idle(0.3)
         return worn
 
+    def _suits(self, item, mage: bool) -> bool:
+        """:func:`_fits`, and the weapon of who knows dances is a pair of dual swords only."""
+        dances = any(sk.get("id") in buffsets.DANCES for sk in self.session.char.skills)  # none without dual swords
+        if dances and item["type"] == "Weapon":
+            return item["weapon_type"] == "DUAL" and item["for_npc"] is not True
+        return _fits(item, mage)
+
     def _worn(self, mage: bool) -> dict[str, float]:
         """The strength worn in each slot; of two earrings or rings the weaker one, 0 while a place is free."""
         k = self.session.knowledge
@@ -143,8 +153,10 @@ class Equipment:
         for i in self.session.char.items:
             # A worn piece the agent would not choose (a bow without arrows) counts as an empty slot.
             row = k.item(i["item_id"]) if i.get("equipped") else None
-            if row is not None and _fits(row, mage):
+            if row is not None and self._suits(row, mage):
                 worn.setdefault(_slot(row), []).append(_strength(row, mage))
+                if row["bodypart"] == "onepiece":  # covers the legs too: gaiters would take it off
+                    worn.setdefault("legs", []).append(_strength(row, mage))
         return {slot: 0.0 if slot in PAIRS and len(all_) < 2 else min(all_) for slot, all_ in worn.items()}
 
     def best_upgrade(self) -> dict | None:
@@ -154,7 +166,7 @@ class Equipment:
         merchants = {int(n["npc_id"]) for n in k.npcs_in(self.traveller.town, ("Merchant",))}
         offer = [row for row in (k.buylist_rows(npc_ids=sorted(merchants)) if merchants else [])
                  if (item := k.item(row["item_id"])) is not None and item["crystal_type"] is None
-                 and item["type"] in ("Weapon", "Armor")]
+                 and item["type"] in ("Weapon", "Armor") and self._suits(item, mage)]
         # from the travelling age on some adena stays for the gatekeepers
         budget = s.adena - self.kept - (self.cfg.reserve if s.char.level < 14 else max(self.cfg.reserve, 10000))
         worn = self._worn(mage)
@@ -328,8 +340,10 @@ class Equipment:
             count = min(cfg.shots_buy, max(s.adena - cfg.reserve - self.kept, 0) // 3 // price)
             if count >= 50:
                 wanted[shot] = count
-        if s.char.level >= ESCAPE_LEVEL and s.adena > 5000 and s.item_count(SCROLL_OF_ESCAPE) < 2:
-            wanted[SCROLL_OF_ESCAPE] = 3
+        # and the scrolls its windows lack: it hands them over (``l2_agent.escort``)
+        extra = self.scrolls_for_windows() if self.scrolls_for_windows is not None else 0
+        if s.char.level >= ESCAPE_LEVEL and s.adena > 5000 + 500 * extra and s.item_count(SCROLL_OF_ESCAPE) < 2 + extra:
+            wanted[SCROLL_OF_ESCAPE] = 3 + extra
         if wanted:
             self.trader.buy(grocer, wanted)
         if s.char.death_penalty_buff_level and s.item_count(self._recovery()):

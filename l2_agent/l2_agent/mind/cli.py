@@ -72,6 +72,11 @@ def render(status: dict | None, short: bool = False) -> str:
         f"at {status['position']} ({status['area']})",
         f"party (leader {status['party_leader'] or '-'}): {party}",
     ]
+    if status.get("companions"):
+        lines.append("own windows (your other characters at the same keyboard, not people: never talk to them, they "
+                     "are no party; party chat is only for other players in your party): " + ", ".join(
+                         f"{c['name']} {CLASS_NAMES.get(c['class_id'], c['class_id'])} {c['role']} {c['state'] or '-'}"
+                         f" d{c['distance'] if c['distance'] is not None else '?'}" for c in status["companions"]))
     if status.get("invited_by"):
         lines.append(f"INVITATION from {status['invited_by']} (accept_invite / decline_invite)")
     if status.get("trade"):
