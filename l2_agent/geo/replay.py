@@ -2,7 +2,7 @@
 What happened on the map in a playeraction log: where the characters walked and stood, where the monsters were, and
 the stops before a target, each with what the geodata says of the way to it.
 
-    python -m geo.replay ../l2_playeractions/playeraction20017.log --names Gardric Vexara --out party.html
+    python -m geo.replay ../l2_playeractions/playeraction20002.log --names Gardric Vexara --out party.html
 
 The page is one file: the floor of the level the party played on with the walls of the geodata (the closed sides of a
 cell, NSWE), the tracks, the monsters, the stops and a slider for the time.
