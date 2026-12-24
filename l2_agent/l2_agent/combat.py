@@ -23,6 +23,7 @@ from l2_client import packets
 from .journal import FAILED, INTERRUPTED, OK, recorded
 from .knowledge import Point
 from .navigation import Navigator
+from .roles import RESURRECTION, heals
 from .session import Session
 
 log = logging.getLogger(__name__)
@@ -39,7 +40,11 @@ class CombatConfig:
     respawn_after: float = 3.0
     #: ... or this long when a living party member can raise (a cleric of the party comes to resurrect)
     wait_for_raise: float = 150.0
+    #: ... or this long when a living party member is near: it may have a scroll of resurrection
+    wait_for_scroll: float = 60.0
     buff_potions: bool = True
+    #: no healing potion above this share of HP: the model drank three of four in full health
+    potion_hp: float = 0.7
     #: items on the ground within this distance are picked up between fights (the model loots only now and then)
     pickup_range: float = 900.0
     #: a monster another player fights is left to it for this long (not the character's target, not one attacking
@@ -47,8 +52,6 @@ class CombatConfig:
     others_mob_s: float = 15.0
 
 
-#: classes that know Resurrection: Cleric, Bishop, Elven Oracle / Elder, Shillien Oracle / Elder and their 3rd classes
-RAISERS = {15, 16, 29, 30, 42, 43, 97, 105, 112}
 
 #: a target farther than this must have a clear straight way to it, else the agent walks around first ...
 CLOSE = 120.0
@@ -71,8 +74,6 @@ SPOIL, SPOILED, SPOILS = 254, (612, 357), 2
 STRIKE_REST_S, STRIKE_IDLE_S, STRIKE_AGAIN_S = 240.0, 6.0, 10.0
 #: share of HP below which the character rests before it goes on through a dangerous place
 CAREFUL_HP = 0.7
-#: no healing potion above this share of HP: the model drank three of four in full health
-POTION_HP = 0.7
 
 #: farther items the agent walks to before it asks the server to pick them up
 PICKUP_WALK = 150.0
@@ -222,7 +223,7 @@ class Fighter:
             obs.valid["moved"] = False
         if self.attackers(now) and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
             obs.valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
-        if s.char.cur_hp > POTION_HP * max(s.char.max_hp, 1):
+        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1):
             obs.valid["used_item"] = False
         decision = s.encoder.act(obs, sample=not self.cfg.greedy, rng=self.rng)
         if fighting and decision.action == "moved":
@@ -521,16 +522,19 @@ class Fighter:
                 s.pump(0.1)
                 s.executor.rest(time.time())
 
-    def _raiser_near(self) -> bool:
-        """A living party member of a class that raises the dead (Cleric, Oracle lines) within 3000."""
+    def _raise_wait(self) -> float:
+        """
+        How long the dead character waits before it asks for the town: a party member alive within 3000 may have a
+        scroll; longer when someone there knows Resurrection (a dead one, or the character itself, is raised first).
+        """
         s = self.session
         party = getattr(s, "party", None)
-        for m in (party.members.values() if party is not None else ()):
-            if m.get("class_id") in RAISERS and m.get("cur_hp", 1) > 0:
-                pos = m.get("pos")
-                if pos is None or s.distance(pos[0], pos[1]) <= 3000:
-                    return True
-        return False
+        near = [m for m in (party.members.values() if party is not None else ())
+                if (pos := m.get("pos")) is None or s.distance(pos[0], pos[1]) <= 3000]
+        if not any(m.get("cur_hp", 1) > 0 for m in near):
+            return self.cfg.respawn_after
+        raiser = any(sk.get("id") == RESURRECTION for sk in s.char.skills) or any(heals(m) for m in near)
+        return self.cfg.wait_for_raise if raiser else self.cfg.wait_for_scroll
 
     def _on_dead(self, now: float) -> None:
         world = self.session.world
@@ -540,7 +544,7 @@ class Fighter:
             log.warning("Died at %s", world.pos)
             self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did),
                                         "attackers": [m.get("name") for m in self.attackers(now)]})
-        wait = self.cfg.wait_for_raise if self._raiser_near() else self.cfg.respawn_after
+        wait = self._raise_wait()
         if now - world.dead_since >= wait and now - self._restart_sent > 10.0:
             self.session.send(packets.build_request_restart_point(0))  # to the nearest town
             self._restart_sent = now

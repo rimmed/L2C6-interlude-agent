@@ -50,13 +50,15 @@ class RaiseTest(unittest.TestCase):
 
     def test_the_dead_wait_for_a_living_cleric_of_the_party(self):
         members = {2: {"class_id": 15, "cur_hp": 300, "pos": (100, 0, 0)}}
-        session = SimpleNamespace(party=SimpleNamespace(members=members), distance=lambda x, y: (x * x + y * y) ** 0.5)
-        fighter = SimpleNamespace(session=session)
-        self.assertTrue(combat.Fighter._raiser_near(fighter))
+        session = SimpleNamespace(party=SimpleNamespace(members=members), distance=lambda x, y: (x * x + y * y) ** 0.5,
+                                  char=SimpleNamespace(skills=[]))
+        cfg = combat.CombatConfig()
+        fighter = SimpleNamespace(session=session, cfg=cfg)
+        self.assertEqual(combat.Fighter._raise_wait(fighter), cfg.wait_for_raise)
         members[2]["cur_hp"] = 0
-        self.assertFalse(combat.Fighter._raiser_near(fighter))
-        members[2].update(cur_hp=300, class_id=4)  # a knight cannot raise
-        self.assertFalse(combat.Fighter._raiser_near(fighter))
+        self.assertEqual(combat.Fighter._raise_wait(fighter), cfg.respawn_after)
+        members[2].update(cur_hp=300, class_id=4)  # a knight cannot raise, but it may have a scroll
+        self.assertEqual(combat.Fighter._raise_wait(fighter), cfg.wait_for_scroll)
 
 
 class ModeKeptTest(unittest.TestCase):

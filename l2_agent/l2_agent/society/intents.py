@@ -11,12 +11,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ..roles import heals, role_of
 from .router import Intent
 
-#: classes whose party role is the healer / the tank (the rest deal damage); the spoiler is a dwarf of the Scavenger line
-HEALERS = {15, 16, 29, 30, 42, 43, 97, 105, 112}
-TANKS = {4, 5, 6, 19, 20, 32, 33, 90, 91, 99, 106}
-SPOILERS = {54, 55, 117}
 #: Soulshot D-grade, how many a gift is, and how many the character keeps for itself
 SOULSHOT_D = 1463
 SHOTS_GIFT, SHOTS_KEEP = 500, 1000
@@ -28,15 +25,6 @@ DRINK_WORDS = {"haste": "хасту", "heal": "хілку", "mana": "ману"}
 ROOM_S = 1800
 #: below this attitude a request is refused
 REFUSE_BELOW = -0.4
-
-
-def role_of(class_id: int) -> str:
-    """The party role of a class: ``healer``, ``tank``, ``spoiler`` or ``dps``."""
-    if class_id in HEALERS:
-        return "healer"
-    if class_id in TANKS:
-        return "tank"
-    return "spoiler" if class_id in SPOILERS else "dps"
 
 
 @dataclass
@@ -63,7 +51,7 @@ class IntentMapper:
         why = f"{speaker} asked in the chat: {intent.name}"
         role = role_of(int(status.get("class_id") or 0))
         mode = (status.get("step") or ["", ""])[-1]
-        healer = next((m["name"] for m in status.get("party") or [] if int(m.get("class_id") or 0) in HEALERS), "")
+        healer = next((m["name"] for m in status.get("party") or [] if heals(m)), "")
         n = intent.name
 
         def cmd(kind: str, **args) -> dict:
