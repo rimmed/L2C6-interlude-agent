@@ -68,6 +68,8 @@ class Equipment:
         self._held = 0
         #: adena the shops must leave: the fare of the next journey
         self.kept = 0
+        #: Scrolls of Escape its windows lack (``Escort.scrolls_wanted``), bought with its own
+        self.scrolls_for_windows = None
         self._upgrade_key: tuple | None = None
         self._upgrade: dict | None = None
 
@@ -328,8 +330,10 @@ class Equipment:
             count = min(cfg.shots_buy, max(s.adena - cfg.reserve - self.kept, 0) // 3 // price)
             if count >= 50:
                 wanted[shot] = count
-        if s.char.level >= ESCAPE_LEVEL and s.adena > 5000 and s.item_count(SCROLL_OF_ESCAPE) < 2:
-            wanted[SCROLL_OF_ESCAPE] = 3
+        # and the scrolls its windows lack: it hands them over (``l2_agent.escort``)
+        extra = self.scrolls_for_windows() if self.scrolls_for_windows is not None else 0
+        if s.char.level >= ESCAPE_LEVEL and s.adena > 5000 + 500 * extra and s.item_count(SCROLL_OF_ESCAPE) < 2 + extra:
+            wanted[SCROLL_OF_ESCAPE] = 3 + extra
         if wanted:
             self.trader.buy(grocer, wanted)
         if s.char.death_penalty_buff_level and s.item_count(self._recovery()):

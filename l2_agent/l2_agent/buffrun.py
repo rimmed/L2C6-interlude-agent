@@ -39,8 +39,10 @@ MISSED_S = 600.0
 class BuffRun:
     """Runs over to the buffers when the buffs end, and to a buffer in trouble."""
 
-    def __init__(self, character, pilot, rng: random.Random | None = None):
+    def __init__(self, character, pilot, rng: random.Random | None = None, escort=None):
         self.character = character
+        #: hands the buffers adena and scrolls for their fares (``l2_agent.escort``), after a run and when they lack
+        self.escort = escort
         self.session = character.session
         self.pilot = pilot
         self.rng = rng or random.Random()
@@ -74,6 +76,10 @@ class BuffRun:
         now = time.time() if now is None else now
         return [b for b in self.pilot.offered(mystic) if self._missed.get(b.skill_id, 0.0) <= now]
 
+    def wanted_now(self, now: float) -> bool:
+        """Whether :meth:`between` has something to do now (a play that runs on its own stops for it)."""
+        return any(now - at <= HELP_FRESH_S for at, _, _ in self.pilot.calls) or self.due(now)
+
     def due(self, now: float) -> bool:
         if now < self._next_at or not self.pilot.ready_buffers():
             return False
@@ -105,6 +111,8 @@ class BuffRun:
                 return
         if self.due(now):
             self.run()
+        elif self.escort is not None:
+            self.escort.supply()
 
     # ------------------------------------------------------------------
     # Doing it
@@ -156,6 +164,8 @@ class BuffRun:
                 self._missed[sid] = end + MISSED_S
         self.runs += 1
         log.info("Buffed: %d new, %d renewed, %d missed in %.0f s", len(got), len(renewed), len(missed), end - started)
+        if self.escort is not None and not c.fighter.attackers():
+            self.escort.supply()
         s.journal.write({"kind": "buff_run", "status": "ok" if got or renewed else "failed", "new": sorted(got),
                          "renewed": sorted(renewed), "missed": sorted(missed), "seconds": round(end - started, 1),
                          "buffers": [w.account for w in ready]})

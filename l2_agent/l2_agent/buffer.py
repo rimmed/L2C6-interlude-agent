@@ -12,10 +12,15 @@ States, one step per serving (never waits):
   marked unsafe so the next one is chosen elsewhere;
 * ``buffing``: the main character came over for its buffs (``l2_agent.buffrun``): cast the set
   (``l2_agent.buffsets``), dances and songs once it is in the party, then leave the party;
-* ``far``: the main character is out of reach (a teleport): wait where it is;
+* ``trip``: the main character jumped (a gatekeeper, a Scroll of Escape; the pilot knows which,
+  :class:`l2_agent.pilot.Departure`): make the same jumps after it (``l2_agent.windowtrip``);
+* ``stranded``: a jump could not be made (no adena for the fare, no scroll, no way to the gatekeeper): wait, try again
+  after a while; the main character meanwhile goes nowhere it would have to jump to (``l2_agent.escort``);
+* ``far``: the main character is out of reach on foot: wait where it is;
 * ``dead``: back to town after a while.
 
-An invitation of the main character is taken, one of anybody else turned down after a moment.
+An invitation of the main character is taken, one of anybody else turned down after a moment; so is its trade (the
+adena and scrolls it hands over for the fares), pressed OK once it put its things in and pressed OK itself.
 """
 
 from __future__ import annotations
@@ -33,6 +38,9 @@ from .equipment import LESSER_HEALING_POTION
 from .knowledge import Point
 from .parking import place
 from .walker import STUCK, Walker
+from .windowtrip import DONE as TRIP_DONE
+from .windowtrip import FAILED as TRIP_FAILED
+from .windowtrip import Trip
 
 log = logging.getLogger(__name__)
 
@@ -59,8 +67,11 @@ CAST_START_S = 2.0
 STAND_UP_S = 2.5
 #: someone else's invitation is turned down after this long
 DECLINE_AFTER_S = (2.0, 6.0)
+#: a stranded buffer tries the jumps again after this long
+STRANDED_AGAIN_S = (240.0, 420.0)
 
 FOLLOW, TO_SPOT, PARKED, NEAR, DEFEND, FAR_AWAY, DEAD = "follow", "to_spot", "parked", "near", "defend", "far", "dead"
+TRIP, STRANDED = "trip", "stranded"
 BUFFING = "buffing"
 
 
@@ -90,11 +101,21 @@ class BufferPlay:
         self._sent: tuple[int, float] | None = None
         self._targeted = False
         self._joined = False
+        #: the main character's jumps made after it (``pilot.lead.jumps`` when with it), the trip under way, and
+        #: whether a jump failed (when to try again)
+        self.jumps = pilot.lead.jumps
+        self.trip: Trip | None = None
+        self.stranded = False
+        self._again_at = 0.0
+        self._trade_ok_at = 0.0
+        self._pressed = None
         #: counters for the status and the tests
         self.attacked = 0
         self.potions = 0
         self.casts = 0
         self.failed_casts = 0
+        self.trips = 0
+        self.trades = 0
 
     @property
     def index(self) -> int:
@@ -104,6 +125,7 @@ class BufferPlay:
         return {"role": "buffer", "state": self.state,
                 "spot": [self.spot.x, self.spot.y, self.spot.z] if self.spot else None, "attacked": self.attacked,
                 "potions": self.potions, "casts": self.casts, "failed_casts": self.failed_casts,
+                "trips": self.trips, "trades": self.trades, "jumps": self.jumps,
                 "offer": [b.skill_id for b in self.offer]}
 
     @property
@@ -131,6 +153,10 @@ class BufferPlay:
             return
         self._dead_at = None
         self._answer_invite(now)
+        self._answer_trade(now)
+        if self.pilot.trading == self.window.account:  # it comes over to trade: wait for it where it stands
+            self.walker.stop()
+            return
         attackers = {oid: m for oid, m in s.world.char.radar.entries.items() if m.get("attacking_me_until", 0.0) > now}
         if attackers:
             self._defend(now, attackers)
@@ -145,6 +171,8 @@ class BufferPlay:
             return
         if self._request is not None:
             self._finish(now)
+        if self._journey(now, main):
+            return
         if s.distance(main.x, main.y) > FAR:
             self._set(FAR_AWAY)
             self.walker.stop()
@@ -162,6 +190,71 @@ class BufferPlay:
                 self._follow(now, main)  # still being found
             return
         self._park(now, place(spot, self.index, random.Random(f"{self.window.account}/{spot}")))
+
+    # ------------------------------------------------------------------
+    # After the main character's jumps
+    # ------------------------------------------------------------------
+
+    def _journey(self, now: float, main: Point) -> bool:
+        """Make the main character's jumps after it; ``True`` while that takes the step."""
+        lead, s = self.pilot.lead, self.session
+        self.jumps = max(self.jumps, lead.dropped)
+        if self.trip is not None:
+            state = self.trip.step(now)
+            if state == TRIP_DONE:
+                self.jumps += self.trip.done
+                self.trip = None
+                return False
+            if state == TRIP_FAILED:
+                self.jumps += self.trip.done
+                self.trip = None
+                self.stranded = True
+                self._again_at = now + self.rng.uniform(*STRANDED_AGAIN_S)
+                self._set(STRANDED)
+                return True
+            more = lead.since(self.jumps + len(self.trip.legs))
+            if more:
+                self.trip.add(more)
+            return True
+        if self.jumps >= lead.jumps:
+            self.stranded = False
+            return False
+        if s.distance(main.x, main.y) <= FOLLOW_FAR * 2:  # with it already (it came back, or the jump was short)
+            self.jumps, self.stranded = lead.jumps, False
+            return False
+        if self.stranded and now < self._again_at:
+            self._set(STRANDED)
+            return True
+        self.stranded = False
+        self.trips += 1
+        self.walker.stop()
+        self.trip = Trip(s, self.walker, lead.since(self.jumps), self.rng)
+        self._set(TRIP)
+        self.trip.step(now)
+        return True
+
+    def _answer_trade(self, now: float) -> None:
+        """The main character's trade: take it; press OK once it put its things in and pressed OK."""
+        s, main = self.session, self.pilot.main
+        own = main.char.object_id if main is not None and main.world is not None else None
+        request = s.trade_request
+        if request is not None and s.trade is None:
+            if request[0] == own:
+                s.send(packets.build_answer_trade_request(True))
+                s.trade_request = None
+            elif now - request[1] >= self.rng.uniform(*DECLINE_AFTER_S):
+                s.send(packets.build_answer_trade_request(False))
+                s.trade_request = None
+        trade = s.trade
+        if trade is None or trade.partner_id != own:
+            return
+        if trade.other_ok and trade.other and not trade.own_ok and now - self._trade_ok_at > 2.0:
+            s.send(packets.build_trade_done(True))
+            self._trade_ok_at = now
+            if self._pressed is not trade:
+                self._pressed = trade
+                self.trades += 1
+            log.info("Buffer takes %s from the main character", [(i.get("item_id"), i.get("count")) for i in trade.other])
 
     def _set(self, state: str) -> None:
         if state != self.state:
