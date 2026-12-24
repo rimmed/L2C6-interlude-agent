@@ -79,6 +79,8 @@ class HealerPlay(PartyPlay):
     def tick(self, now: float, stop: Callable[[], bool] = lambda: False) -> None:
         s, t = self.session, self.tuning
         self._forget(now)
+        if self._withdraws(now, stop):
+            return
         if not self._shots_on:
             self._shots_on = True
             for shot in (3949, 3948, 3947, 2511, 2510, 2509):  # blessed / plain spiritshots (C, D, no grade)

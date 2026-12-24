@@ -22,6 +22,7 @@ from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
 from ..knowledge import Point
+from ..roles import role_of
 from ..social import Social
 from . import healer as _healer
 from . import party_play as _party_play
@@ -45,7 +46,8 @@ MARKET_VIEW_S = 30.0
 #: a command name the mind may use for another
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
-FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture")
+FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture",
+        "choose_room")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -375,6 +377,9 @@ class Mind:
             if self.play is None:
                 return False, "no party play running"
             return (True, "") if self.play.focus(a["target_id"]) else (False, "not a known monster")
+        if k == "choose_room":
+            rooms = self.character.fighter.rooms
+            return (True, "") if rooms.wish(a["room"]) else (False, "not a room to choose now")
         return False, f"not a fast action: {k}"
 
     def _take(self, command) -> None:
@@ -445,14 +450,16 @@ class Mind:
         self.hot_reload()
         fresh = _reload_party_play()
         new_mode = getattr(self, "_play_for", None) != mode.id
-        if fresh or self.play is None or self.play.way != way or new_mode:
+        if fresh or self.play is None or self.play.asked != way or new_mode:
             # told only to stop, the character stays what it was: a damage dealer must not begin to taunt
-            role = a.get("role") or (getattr(self.play, "role", None) if kind == "hold" else None) or "tank"
+            role = a.get("role") or (getattr(self.play, "role", None) if kind == "hold" else None) \
+                or (role_of(s.char.class_id) if mode.id == "default" else "tank")
             healer = a.get("healer") or (getattr(self.play, "healer", None) if kind == "hold" else None) or ""
             kind_of_play = _healer.HealerPlay if role == "healer" else _party_play.PartyPlay
             self.play = kind_of_play(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
                                   role=role, healer=healer, anchor=anchor,
-                                  radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning)
+                                  radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning,
+                                  auto=mode.id == "default")
             self._play_for = mode.id
             self.play.say = lambda text: self.chatter.say("party", text, directive=mode.id)
             self.play.supplies.deal = lambda player, give, take: self._take(
@@ -796,6 +803,7 @@ class Mind:
             "shops": [{"name": shop.get("name"), "kind": shop["kind"], "title": shop.get("title"),
                        "distance": shop["distance"]} for shop in (c.market.browser.shops_near()[:8] if c.market else [])],
             "step": list(c._step), "play": self.play.note if self.play else "",
+            "rooms": c.fighter.rooms.brief(),
             "options": [[list(o.step), round(o.score, 2)] for o in self.options[:5]],
             "directives": [d.brief() for d in self.book.active()],
             "closed": [d.brief() for d in self.book.closed[-5:]],

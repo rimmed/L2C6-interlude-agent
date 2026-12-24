@@ -26,11 +26,9 @@ DEFAULTS: dict[str, float] = {
     # in the middle of a fight it sits only below this share of HP and when nothing attacks it
     "emergency_rest_hp": 0.3,
     # monsters within this distance (same floor, with a way to them) make the room "not clear": no rest yet; lead
-    # pulls within pull_radius of the healer, and from the rest of the room when nothing is nearer
+    # pulls within pull_radius of the party, and from the rest of the room when nothing is nearer
     "room_radius": 1800.0,
     "pull_radius": 1100.0,
-    # ... and in a dungeon never farther on foot from the healer than this (near.py)
-    "pull_way": 1000.0,
     # lead: pull only with this share of HP, the healer within healer_near and with healer_mp of its MP
     "pull_hp": 0.5,
     "healer_near": 1200.0,
@@ -68,7 +66,7 @@ DEFAULTS: dict[str, float] = {
     "unreachable_s": 120.0,
     # lead: a way to the monster longer than this many times the straight line counts as no way
     "detour_max": 2.0,
-    # lead: with the monster on it, back to the healer when farther from it than this
+    # lead: with the monster on it, back to the party when farther from it than this
     "pull_back": 450.0,
     # party loot of Bramwell's invitations: 0 finders keepers, 1 random, 2 random with spoil, 3/4 by turn
     "loot_distribution": 1.0,

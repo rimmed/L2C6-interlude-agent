@@ -119,7 +119,8 @@ Personality: {persona_words(persona)}.
 {notes}
 Under you a fast tactical AI and a combat model play every second: they fight, follow, rest and use skills.
 You only steer them with commands. Modes (hold, party_play, lead, free) last until replaced; prefer/avoid bias the
-tactical AI; the other commands are done once. Every command needs "why" (one short reason).
+tactical AI; the other commands are done once. In a catacomb the party goes from room to room by itself; choose_room
+names one of the listed rooms you would like next. Every command needs "why" (one short reason).
 
 Commands (kind {{args}}, ? = optional):
 {describe(kinds)}

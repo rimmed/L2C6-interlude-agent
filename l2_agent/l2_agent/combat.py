@@ -25,6 +25,7 @@ from .journal import FAILED, INTERRUPTED, OK, recorded
 from .knowledge import Point
 from .navigation import Navigator
 from .roles import RESURRECTION, heals
+from .rooms.keeper import RoomKeeper
 from .session import Session
 
 log = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ class CombatConfig:
     #: ... or this long when a living party member can raise (a cleric of the party comes to resurrect)
     wait_for_raise: float = 150.0
     #: ... or this long when a living party member is near: it may have a scroll of resurrection
-    wait_for_scroll: float = 60.0
+    wait_for_scroll: float = 120.0
     buff_potions: bool = True
     #: no healing potion above this share of HP: the model drank three of four in full health
     potion_hp: float = 0.7
@@ -130,6 +131,8 @@ class Fighter:
         self._pickup_distance = 0.0
         self._pickup_tries = 0
         self.approach = Approach(session, nav)
+        #: the rules of the rooms in the catacombs and necropolises, for the hunt alone and the party
+        self.rooms = RoomKeeper(session, self.approach)
         #: the target and the least distance to it so far
         self._nearest: tuple[int, float] = (0, 0.0)
         self._hands_at = 0.0
@@ -236,6 +239,15 @@ class Fighter:
                               len(self.attackers(now)), len(world.char.radar.entries)))
         self._last_decision = now
         self._hands_on(now)
+
+    def engage(self, mob: int) -> None:
+        """Take a monster as the target and go for it: the model alone does not walk to a passive one far off."""
+        s = self.session
+        x, y, z = s.position
+        s.send(packets.build_action(mob, x, y, z))
+        s.world.target_id = mob
+        if self.approach.clear(mob):
+            s.send(packets.build_attack_request(mob, x, y, z))
 
     def _may_spoil(self, now: float) -> bool:
         """Whether a Spoil at the target makes sense: the model casts it on and on, and every cast costs a blow."""

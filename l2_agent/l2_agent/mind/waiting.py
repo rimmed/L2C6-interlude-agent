@@ -1,6 +1,8 @@
 """
 Why the leader of a party does not pull now: one reason at a time, said in the party chat when it lasts.
 
+In a catacomb or necropolis the keeper of the rooms decides (:mod:`..rooms.keeper`); there only the words count.
+
 The conditions lived all over the party play and the player saw a tank that stands. Here :meth:`Waiting.why` names the
 one that holds; «веди» of a member lifts every wait but two: «стій» and the character's own HP below half.
 """
@@ -28,10 +30,9 @@ REASONS = {
     "healer_missing": ("waits for the healer to join", "чекаю хіла в паті"),
     "healer_dead": ("the healer is dead", "хіл лежить, треба підняти"),
     "healer_far": ("waits for the healer", "хіл далеко, чекаю"),
-    "healer_sits": ("the healer sits", "хіл на регені, чекаю"),
     "healer_mp": ("waits for the healer's MP", "чекаю на твою ману"),
     "rest": ("rests (the room is clear)", "кімната чиста, відновлююсь"),
-    "nobody": ("looks for a monster", "поруч нікого, йдемо далі?"),
+    "nobody": ("looks for a monster", "поруч нікого"),
 }
 
 
@@ -43,7 +44,6 @@ class Waiting:
         self._heard_at = time.time() - 15.0  # the word that brought this play about counts too
         self.stopped = False
         self._go_until = self._further_until = 0.0
-        self._sits_since = 0.0
         #: shots are about to change hands (:class:`supplies.Supplies`) until then
         self.trade_until = 0.0
         self._since = 0.0
@@ -72,6 +72,11 @@ class Waiting:
         self._listen()
         return not self.stopped and now < self._go_until and self._hp() >= OVERRIDE_HP
 
+    def told_to_stop(self) -> bool:
+        """«стій», until «веди»."""
+        self._listen()
+        return self.stopped
+
     def further(self, now: float) -> bool:
         """«го далі»: the next room too."""
         self._listen()
@@ -94,8 +99,6 @@ class Waiting:
             return "healer_dead"
         if spot is None or play.session.distance(spot[0], spot[1]) > t["healer_near"]:
             return "healer_far"
-        if healer in play.session.players_sitting:
-            return "healer_sits"  # it rests: what attacks the party is fought, nothing new is brought
         # a tank does not wait for the MP of its healer: who runs dry says so
         tank = play.role == "tank" and role_of(getattr(play.session.char, "class_id", 0)) == "tank"
         if not tank and m.get("max_mp") and m.get("cur_mp", 0) / m["max_mp"] < t["healer_mp"]:
@@ -111,26 +114,14 @@ class Waiting:
             return "trade"
         if self._hp() < (OVERRIDE_HP if go else self.play.tuning["pull_hp"]):
             return "hp"
-        sits = self.play.healer_id() in self.play.session.players_sitting
-        self._sits_since = (self._sits_since or now) if sits else 0.0
-        if go:  # but who sat down after the word rests again
-            return "healer_sits" if self._sits_since > self._go_until - OVERRIDE_S else None
+        if go:
+            return None
         healer = self.healer()
         if healer is not None:
             return healer
         if self.play.recovering() and not self.play.room_monsters(now):
             return "rest"
         return None
-
-    def offer(self, now: float) -> None:
-        """A tank told to follow stands beside its leader among monsters: once it asks whether to begin."""
-        play = self.play
-        self._since = self._since or now
-        if self.stopped or play.say is None or "offer" in self._said or now - self._since < SAY_AFTER_S \
-                or play.leader_id_sits() or not play.room_monsters(now):
-            return
-        self._said["offer"] = now
-        play.say("ми на місці? скажи «веди», і почну")
 
     def tick(self, now: float, idle: bool) -> None:
         """``idle``: the leader stands, neither fights nor walks. Says the reason once when it lasts."""

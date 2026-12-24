@@ -17,6 +17,11 @@ its radar for a moment, as ``Fighter.ready`` does with ``monsters``).
 Above everything stands the guard: a monster that hits another party member is taken at once, in every way of play,
 sitting or not. A knight casts Aggression on it (each such monster in turn), else the character attacks it, and while
 the guard lasts the model sees only those monsters. The model itself does not know about the others of the party.
+
+In the catacombs and necropolises the rules of the rooms hold (:mod:`..rooms.keeper`): who leads the party there clears
+one room after the other by itself and takes a fight that goes badly out into the corridor. With no word at all
+(``auto``) the tank leads, without one the party's leader; the others follow. One told to follow begins by itself when
+its leader stands among monsters for a while. Only «стій» and a ``hold`` of the mind keep the character where it is.
 """
 
 from __future__ import annotations
@@ -34,21 +39,22 @@ from l2_client.tools.data import npc_data
 
 from .. import buffsets
 from .. import cubics as cubic_skills
+from ..approach import SPELL_CLASSES
 from ..combat import CombatConfig, Fighter
 from ..knowledge import Point
 from ..navigation import Navigator
 from ..roles import heals, mp_cost, role_of, roots_caster, tanks, taunts
+from ..rooms.keeper import MATE_HP, MIND_MP, RESTED_HP, WORDS
 from ..session import Session
 from . import cubics as _cubics
-from . import near as _near
 from . import supplies as _supplies
 from . import waiting as _waiting
 from .tuning import DEFAULTS
 
 if "PartyPlay" in globals():  # a hot reload of this file takes its parts along
-    for _part in (_waiting, _supplies, _cubics, _near):
+    for _part in (_waiting, _supplies, _cubics):
         importlib.reload(_part)
-Cubics, Near, Supplies, Waiting = _cubics.Cubics, _near.Near, _supplies.Supplies, _waiting.Waiting
+Cubics, Supplies, Waiting = _cubics.Cubics, _supplies.Supplies, _waiting.Waiting
 
 log = logging.getLogger(__name__)
 
@@ -89,6 +95,10 @@ RAISE_RANGE, RAISE_EVERY_S, RAISE_CAST_S = 300.0, 40.0, 17.0
 RAISE_TURN_S, RAISE_LEFT_S = 3.0, 25.0
 #: a target this close and not hit for so long is struck
 STRIKE_REACH, STRIKE_AGAIN_S = 90.0, 1.7
+#: in a dungeon: this close to the leader (the ways turn), and to one that sits; the same word about the rooms again after this long
+FOLLOWS_BY, SITS_BY, SAY_ROOM_S = 400.0, 200.0, 120.0
+#: the scroll out of a dungeon with no room for the character alone: read once, again only after this long
+SCROLL_OF_ESCAPE, ESCAPE_S = 736, 60.0
 ASK_HEAL_S, ASK_HEAL = 45.0, ("хіл!", "хп мало, хіл плз", "хілни мене")
 
 
@@ -104,7 +114,7 @@ class PartyPlay:
 
     def __init__(self, session: Session, fighter: Fighter, nav: Navigator, way: str = "hold", leader: str = "",
                  role: str = "tank", healer: str = "", anchor: Point | None = None, radius: float | None = None,
-                 tuning: dict | None = None):
+                 tuning: dict | None = None, auto: bool = False):
         if way not in ("follow", "lead", "hold"):
             raise ValueError(way)
         self.session = session
@@ -112,6 +122,12 @@ class PartyPlay:
         self.nav = nav
         self.way = way
         self.leader = leader
+        #: what the mind asked for (in a dungeon the way and the leader follow from who leads); ``auto``: nothing at all
+        self.asked, self.asked_leader, self.auto = way, leader, auto
+        self.rooms = getattr(fighter, "rooms", None)
+        self.in_rooms = False
+        self._said_room: dict[str, float] = {}
+        self._escaped_at = 0.0
         self.role = role if role in ("tank", "dps", "support", "spoiler") else "tank"
         self._spoils = {}
         self.healer = healer
@@ -153,7 +169,6 @@ class PartyPlay:
         self.waiting = Waiting(self)
         self.supplies = Supplies(self)
         self.cubics = Cubics(self)
-        self.near = Near(self)
         self._asked_heal_at = 0.0
         self.note = ""
 
@@ -349,6 +364,8 @@ class PartyPlay:
             fighter.cfg.others_mob_s = others
             fighter.cfg.potion_hp = CombatConfig.potion_hp
             s.encoder.excluded_skills = excluded
+            if self.rooms is not None:
+                self.rooms.own_rest(False)
             cfg.rest_mp, cfg.rest_hp, cfg.rest_until = rest
             self._budget = ""
             self.restrict(set(self.session.char.radar.entries), time.time() + HIDE_S)  # let everything back
@@ -357,6 +374,8 @@ class PartyPlay:
         s, fighter = self.session, self.fighter
         s.tracker.enabled = bool(self.tuning["tracking"])
         self._forget(now)
+        if self._withdraws(now, stop):
+            return
         guarding = self._guard(now)
         fighter.approach.interrupt = lambda: stop() or not guarding and bool(self.threats(time.time()))
         if self.cubics.tick(now, calm=not guarding and self._calm(now)):
@@ -364,7 +383,8 @@ class PartyPlay:
             return
         if self.way == "lead" and not guarding:
             self._keep_pull(now)
-            self._choose_pull(now)
+            if not self.in_rooms:
+                self._choose_pull(now)
             if self.pull and self._pull_back(now, stop):
                 return
         wanted = self.wanted(now)
@@ -387,8 +407,10 @@ class PartyPlay:
             return
         if fighting:
             self.waiting.tick(now, idle=False)
-        if fighting or fighter.loot_near() or (fighter.needs_rest() and not self._sat_for_leader):
+        if fighting or fighter.loot_near() or (not self.in_rooms and fighter.needs_rest() and not self._sat_for_leader):
             self._sat_for_leader = False
+            if self.in_rooms and s.world.sitting:
+                self.rooms.sit(False, now)
             home = self._home()
             s.world.home = (home.x, home.y, home.z)
             if guarding:
@@ -404,14 +426,97 @@ class PartyPlay:
             return
         if self.way == "follow":
             self._follow(now, stop)
-            if self.role == "tank" and self.note.startswith("by ") and self.members():
-                self.waiting.offer(now)
-            else:
-                self.waiting.tick(now, idle=False)
+            self.waiting.tick(now, idle=False)
         elif self.way == "hold":
             self._hold(stop)
-        elif self.waiting.why(now) not in ("healer_far", "healer_sits") or not self._to_healer(stop):
+        elif self.in_rooms:
+            self._by_rooms(now, stop)
+        elif self.waiting.why(now) != "healer_far" or not self._to_healer(stop):
             self.waiting.tick(now, idle=True)
+
+    # ------------------------------------------------------------------
+    # In a dungeon
+    # ------------------------------------------------------------------
+
+    def _withdraws(self, now: float, stop: Callable[[], bool]) -> bool:
+        """Who leads in a dungeon, and the way out of a fight that goes badly: ``True`` while it lasts."""
+        rooms = self.rooms
+        self.in_rooms = rooms is not None and rooms.tick(now)
+        if rooms is not None:
+            rooms.own_rest(self.in_rooms)
+        if not self.in_rooms:
+            if (self.way, self.leader) != (self.asked, self.asked_leader):
+                self.way, self.leader, self.pull = self.asked, self.asked_leader, 0
+            return False
+        self._take_part(now)
+        order = rooms.retreat(now, self.way == "lead")
+        self._say_rooms(now)
+        if order is None:
+            return False
+        self.pull, self.note = 0, f"withdraws ({order.why})"
+        self.restrict(set(), now)
+        rooms.act(order, self.nav, stop, now)
+        return True
+
+    def _take_part(self, now: float) -> None:
+        """Lead or follow: as asked, without a word by who we are."""
+        if self.waiting.told_to_stop() or self.asked == "hold" and not self.auto:
+            self.way, self.pull = "hold", 0
+            return
+        me, rooms = self.session.char.object_id, self.rooms
+        lead = me if self.asked == "lead" else self.member_id(self.asked_leader)
+        if lead is None:
+            lead = rooms.lead_id(rooms.mates())
+        if self.role != "healer" and rooms.leads(now, lead):
+            if self.way != "lead":
+                log.info("Leads the party through the rooms")
+            self.way = "lead"
+        elif lead != me:
+            if self.way == "lead":
+                self.pull = 0
+            self.way, self.leader = "follow", self.members().get(lead, {}).get("name") or self.asked_leader
+        else:
+            self.way = "hold"  # a healer alone
+
+    def _say_rooms(self, now: float) -> None:
+        said, self.rooms.said = self.rooms.said, []
+        for text in said:
+            if self.say is not None and self.members():
+                self.say(text)
+
+    def _by_rooms(self, now: float, stop: Callable[[], bool]) -> None:
+        """Out of a fight the one who leads does as the keeper of the rooms says."""
+        s, rooms = self.session, self.rooms
+        if now < self.waiting.trade_until:
+            self.note = "hands over shots"
+            return
+        self._skip = {m: t for m, t in self._skip.items() if t > now}
+        order = rooms.decide(now, further=self.waiting.further(now), skip=self._skip)
+        self._say_rooms(now)
+        if order.kind == "hit":
+            if order.mob:
+                rooms.sit(False, now)
+                self.pull, self._pull_at, self._pulled_back = order.mob, now, False
+                name = (self._entry(order.mob) or {}).get("name")
+                log.info("Pulls %s in room %d", name, order.room)
+                self.note = f"pulls {name}"
+                self._engage(order.mob)
+            return
+        self.note = f"{order.kind}: {order.why}"
+        if order.kind in ("rest", "leave") and self.say is not None and self.members() and order.why != "sits" \
+                and now - self._said_room.get(order.kind, -1e9) > SAY_ROOM_S:
+            self._said_room[order.kind] = now
+            self.say(WORDS[order.kind])
+        if order.kind == "leave" and self.auto and len(rooms.near(rooms.mates())) < 2 and now - self._escaped_at > ESCAPE_S \
+                and s.distance(order.spot.x, order.spot.y) < 500 and not self.fighter.attackers(now):
+            if s.world.sitting:
+                rooms.sit(False, now)
+                return
+            self._escaped_at = now
+            if self._use(SCROLL_OF_ESCAPE):  # nothing to do here for it alone: out, as a player leaves
+                log.info("No room here is for it alone: reads a scroll of escape")
+                return
+        rooms.act(order, self.nav, stop, now)
 
     def _calm(self, now: float) -> bool:
         """In a party, standing, with nobody of it in a fight and no pull under way: a moment for a long cast."""
@@ -674,6 +779,8 @@ class PartyPlay:
         As players do: clear the room first, rest when it is clear (until HP and MP are back or monsters come);
         in the middle of it sit only in an emergency (little HP and nothing attacking).
         """
+        if self.in_rooms:
+            return  # the keeper of the rooms says when to sit
         s, t = self.session, self.tuning
         cfg = s.executor.cfg
         busy = fighting or bool(self.room_monsters(now))
@@ -855,6 +962,11 @@ class PartyPlay:
             return
         self._away = False
         leader_sits = leader in s.players_sitting
+        if self.in_rooms:
+            leader_sits = self._tired() or leader_sits
+            keep, stop_at = min(keep, FOLLOWS_BY), min(stop_at, FOLLOWS_BY * 0.6)
+            if leader in s.players_sitting:
+                keep, stop_at = SITS_BY, SITS_BY * 0.7
         if far > keep:
             if s.world.sitting:
                 s.send(packets.build_request_action_use(0))
@@ -874,6 +986,13 @@ class PartyPlay:
             s.wait_until(lambda: not s.world.sitting, 2.0)
         self.note = f"by {self.leader}" + (" (sits)" if s.world.sitting else "")
 
+    def _tired(self) -> bool:
+        """In a dungeon, out of a fight: the character needs a rest of its own (then the leader waits for it)."""
+        c = self.session.char
+        hp = c.cur_hp / c.max_hp if c.max_hp else 1.0
+        mp = c.cur_mp / c.max_mp if c.max_mp and c.class_id in SPELL_CLASSES else 1.0
+        return min(hp, mp) < RESTED_HP if self.session.world.sitting else hp < MATE_HP or mp < MIND_MP
+
     def _hold(self, stop: Callable[[], bool]) -> None:
         s = self.session
         if s.distance(self.anchor.x, self.anchor.y) > HOLD_FAR:
@@ -885,10 +1004,13 @@ class PartyPlay:
         else:
             self.note = "holds its spot"
 
-    def _healer_spot(self) -> Point:
-        """Where the healer is (the character's own spot without one in sight): the pulls are measured from it."""
-        spot = self.where(self.healer_id())
-        return Point(*map(int, spot)) if spot is not None else Point(*self.session.position)
+    def _party_spot(self) -> Point:
+        """The middle of the members near (the character's own spot without one): the pulls are measured from it."""
+        s = self.session
+        spots = [p for o in self.members() if (p := self.where(o)) is not None and s.distance(p[0], p[1]) <= LEADER_AWAY]
+        if not spots:
+            return Point(*map(int, s.position))
+        return Point(int(sum(p[0] for p in spots) / len(spots)), int(sum(p[1] for p in spots) / len(spots)), int(s.position[2]))
 
     def _way(self, mob: int, now: float) -> float | None:
         """How far the monster is on foot; ``None``: no way, or one longer than ``detour_max`` times the straight line."""
@@ -927,22 +1049,20 @@ class PartyPlay:
 
     def _choose_pull(self, now: float) -> None:
         """
-        The next monster: the nearest on foot, on the same floor, first those within ``pull_radius`` of the healer (the
-        room is cleared outwards from where the party stands). Not while resting with the room clear: then the party
-        rests until it is up or monsters come back. In a dungeon only as far as :mod:`near` goes: the next room may be
-        another party's. A member who says to go on («далі») lifts that for a while.
+        The next monster: the nearest on foot, on the same floor, first those within ``pull_radius`` of the party (the
+        ground is cleared outwards from where it stands). Not while resting with the ground clear: then the party rests
+        until it is up or monsters come back. In a dungeon the keeper of the rooms chooses (:meth:`_by_rooms`).
         """
         s = self.session
         if self.pull or s.world.target_alive() or self.fighter.attackers(now) or self.on_party:
             return
         if self.waiting.why(now) is not None:
             return
-        home = self._healer_spot()
+        home = self._party_spot()
         z = s.position[2]
         # the nearest first; with none within pull_radius the rest of the room (room_radius) too, as a tank goes to the
         # far end for the next one instead of sitting down - but never past the radius of the directive
         reach = self.radius if self._radius else max(self.radius, self.tuning["room_radius"])
-        limited = not self.waiting.further(now) and self.near.limited(home)
         candidates = []
         for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
             npc = s.npcs.get(oid)
@@ -955,8 +1075,6 @@ class PartyPlay:
             far = math.hypot(e["x"] - home.x, e["y"] - home.y)
             if far > reach:
                 continue
-            if limited and not self.near.within(Point(int(e["x"]), int(e["y"]), int(e.get("z", z)))):
-                continue  # another room
             way = self._way(oid, now)
             if way is None:
                 self._give_up(oid, now, "no way to it")
@@ -983,7 +1101,7 @@ class PartyPlay:
         return min(hp, mp) < t["sit_below"]
 
     def _pull_back(self, now: float, stop: Callable[[], bool]) -> bool:
-        """The pulled monster is on the character: back to the healer once, so the fight is where the heals are."""
+        """The pulled monster is on the character: back to the party once, so the fight is where the others are."""
         if self._pulled_back or not self.members():
             return False
         s = self.session
@@ -991,10 +1109,10 @@ class PartyPlay:
         if entry.get("attacking_me_until", 0.0) <= now:
             return False
         self._pulled_back = True
-        home = self._healer_spot()
+        home = self._party_spot()
         if s.distance(home.x, home.y) <= self.tuning["pull_back"]:
             return False
-        self.note = "pulls it to the healer"
+        self.note = "pulls it to the party"
         self.nav.move_to(home, arrive=self.tuning["tank_stop"], timeout=8.0,
                          interrupt=lambda: stop() or bool(self.threats(time.time())))
         return True

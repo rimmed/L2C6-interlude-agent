@@ -17,6 +17,7 @@ from .combat import Fighter, HuntResult, Tally, judge_hunt
 from .config import CharacterConfig
 from .journal import recorded
 from .knowledge import Area, Point
+from .rooms.keeper import FIGHTS_S
 from .session import Session
 from .travel import Traveller, hops_effort
 
@@ -47,6 +48,8 @@ GROUND_BELOW, GROUND_ABOVE = 4, 2
 #: classes without an attack spell until this level (the Orc Mystic's first is Life Drain at 7): they fight with
 #: the staff in a robe and died 400 times in an evening against 18 deaths of the Orc Fighters
 WEAK_UNTIL = {49: 7}
+#: in a dungeon: a monster gone for and not in the fight after this long is left alone for so long
+REACHED_S, LEFT_ALONE_S = 40.0, 120.0
 
 
 class Hunter:
@@ -73,6 +76,9 @@ class Hunter:
         #: monsters to spoil in this hunt; the target being spoiled: (object id, casts, when the last was, it worked)
         self._to_spoil: set[int] = set()
         self._spoiling: tuple[int, int, float, bool] = (0, 0, 0.0, False)
+        #: in a dungeon: (the monster gone for, since when); monsters without a way to them -> until when
+        self._pull: tuple[int, float] = (0, 0.0)
+        self._skip: dict[int, float] = {}
 
     # ------------------------------------------------------------------
     # The ground
@@ -196,8 +202,16 @@ class Hunter:
         """
         Fight around ``home`` until ``until()`` holds. ``monsters``: template ids the character may fight, see
         :meth:`combat.Fighter.ready`. ``spoil``: those of them a dwarf must spoil before the kill (a quest counts no
-        other).
+        other). In a catacomb or necropolis the keeper of the rooms leads (:mod:`rooms.keeper`): from room to room,
+        ``home`` is only where it came in.
         """
+        try:
+            return self._hunt(home, until, timeout, max_deaths, monsters, spoil)
+        finally:
+            self.fighter.rooms.own_rest(False)
+
+    def _hunt(self, home: Point, until: Callable[[], bool], timeout: float, max_deaths: int, monsters: set[int] | None,
+              spoil: set[int] | None) -> HuntResult:
         s, fighter = self.session, self.fighter
         world = s.world
         world.home = (home.x, home.y, home.z)
@@ -233,10 +247,52 @@ class Hunter:
                     and not world.target_alive() and not fighter.loot_near():
                 self.between(now)  # out of a fight: the buffers (l2_agent.buffrun)
                 now = time.time()
+            rooms = fighter.rooms
+            in_rooms = not world.dead and rooms.tick(now)
+            rooms.own_rest(in_rooms)
+            if in_rooms and self._by_rooms(rooms, now, until, monsters):
+                if rooms.order.kind == "leave" and s.distance(rooms.order.spot.x, rooms.order.spot.y) <= 400:
+                    return tally.result("too strong")
+                continue
             if fighter.ready(now, monsters) and not self._spoil(now):
                 fighter.decide(now)
-            if timeout > 60:
+            if timeout > 60 and not in_rooms:
                 self._look_around(home, monsters, until, deadline)
+
+    def _by_rooms(self, rooms, now: float, until: Callable[[], bool], monsters: set[int] | None) -> bool:
+        """In a dungeon: what the keeper of the rooms says; ``False``: a fight or the loot, the model's part."""
+        s, world = self.session, self.session.world
+        order = rooms.retreat(now, True)
+        if order is not None:
+            self._pull = (0, 0.0)
+            rooms.act(order, self.traveller.nav, until, now)
+            return True
+        mob, since = self._pull
+        engaged = rooms.engaged(now)
+        if mob and (mob not in rooms.monsters() or now - since > REACHED_S and mob not in engaged):
+            if mob in rooms.monsters():
+                self._skip[mob] = now + LEFT_ALONE_S
+            mob, self._pull = 0, (0, 0.0)
+        if engaged or mob or self.fighter.loot_near():
+            for oid in list(world.char.radar.entries):
+                if oid not in engaged and oid != mob:
+                    world.ignore_target(oid, FIGHTS_S / 4, now)  # the model sees the fight only
+            rooms.sit(False, now)
+            return False
+        self._skip = {m: t for m, t in self._skip.items() if t > now}
+        other = {m for m, e in rooms.monsters().items() if monsters is not None and e.get("npc_id") not in monsters}
+        order = rooms.decide(now, skip=self._skip.keys() | other)
+        if order.kind == "hit" and order.mob:
+            rooms.sit(False, now)
+            world.ignored.pop(order.mob, None)
+            entry = world._ignored_entries.pop(order.mob, None)
+            if entry is not None:
+                world.char.radar.entries[order.mob] = entry
+            self._pull = (order.mob, now)
+            self.fighter.engage(order.mob)
+            return False
+        rooms.act(order, self.traveller.nav, until, now)
+        return True
 
     def _look_around(self, home: Point, monsters: set[int] | None, until: Callable[[], bool], deadline: float) -> None:
         """Nothing to fight in sight: walk about the hunting ground until there is (the spawns lie far apart there)."""

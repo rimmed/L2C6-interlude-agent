@@ -34,6 +34,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "trade_cancel": {},
     "trade_answer": {"accept": (bool, True)},
     "attack": {"target_id": (int, True)},
+    # in a catacomb or necropolis: the room to clear next, one of the status' ``rooms`` (others are refused)
+    "choose_room": {"room": (int, True)},
     "sit": {},
     "stand": {},
     "gesture": {"name": (str, True)},

@@ -30,6 +30,7 @@ from .navigation import Navigator
 from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
 from .quests import PLANS, QuestRunner, run_generic, run_plan
+from .rooms.comfort import Comfort
 from .session import Session, SessionConfig
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
@@ -130,6 +131,7 @@ class Character:
         self.talker = Talker(s)
         self.fighter = Fighter(s, nav)
         self.fighter.cfg.decision_interval = self.persona.reaction_s
+        self.fighter.rooms.comfort = Comfort(self.persona.risk)
         self.traveller = Traveller(s, nav, self.talker, self.fighter)
         self.hunter = Hunter(s, self.traveller, self.fighter, self.cfg)
         self.trader = Trader(s, self.traveller, self.talker)
