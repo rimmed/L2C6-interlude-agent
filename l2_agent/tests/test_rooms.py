@@ -471,6 +471,22 @@ class RoomsTest(unittest.TestCase):
         self.assertGreaterEqual(t, NOTICE_S - 1)
         self.assertEqual(play.said.count("йдемо далі"), 1)
 
+    def test_cut_off_from_the_party_it_runs_to_it(self):
+        """2026-12-24: a rogue ran on into the next room when the tank turned round, and stood there until it died."""
+        for far, runs in ((900, True), (200, False)):
+            s, now = self.session(class_id=7, party=True), time.time()
+            self.mobs(s, self.easy)
+            s.party.members[TANK]["pos"] = (s.position[0] + far, s.position[1], s.position[2])
+            s.players[TANK] = s.party.members[TANK]["pos"][:2]
+            k = self.keeper(s)
+            for m in (100, 101):
+                k.listen(attack(m, s.char.object_id), now)
+            k.tick(now)
+            order = k.retreat(now, False)
+            self.assertEqual(order is not None, runs)
+            if runs:
+                self.assertEqual((order.spot.x, order.spot.y), tuple(map(int, s.players[TANK])))
+
     def test_a_word_to_withdraw(self):
         s, now = self.session(party=True), time.time()
         self.mobs(s, self.easy)

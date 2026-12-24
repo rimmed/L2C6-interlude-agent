@@ -986,8 +986,14 @@ class PartyPlay:
                 s.wait_until(lambda: not s.world.sitting, 2.0)
             self.note = f"follows {self.leader} ({far:.0f})"
             self._sat_for_leader = False
+
+            def turned() -> bool:
+                """The leader is beside us again: on to where it was going would lead into the next room alone."""
+                at = self.where(leader)
+                return at is not None and s.distance(at[0], at[1]) < stop_at
+
             self.nav.move_to(Point(int(spot[0]), int(spot[1]), int(spot[2])), arrive=stop_at, timeout=6.0,
-                             interrupt=lambda: stop() or bool(self.wanted(time.time())))
+                             interrupt=lambda: stop() or turned() or bool(self.wanted(time.time())))
             return
         if leader_sits and not s.world.sitting:
             s.send(packets.build_request_action_use(0))

@@ -57,6 +57,8 @@ CHOOSE_S, UNDER_WAY_S, NO_WAY_S, BEATEN_S = 5.0, 90.0, 300.0, 1200.0
 BETTER = 1.3
 #: a withdrawal lasts at most this long, the next one not before this long, the last one waits so long for the others
 RETREAT_S, RETREAT_AGAIN_S, COVER_S = 25.0, 40.0, 3.0
+#: two monsters on a member this far from all the others: it runs to them, again only after so long
+CUT_OFF, CUT_OFF_AGAIN_S = 500.0, 10.0
 #: a retreat must save at least this share of HP; the monsters behind a runner hit it this much of the time (estimate)
 SAVES, CHASED = 0.08, 0.6
 #: a way through the corridors is this much longer than the straight one; a flight must leave this share of HP
@@ -673,6 +675,11 @@ class RoomKeeper:
         if left is not None and leading:
             self.withdrawal = _Retreat(Point(*map(int, left), self.session.position[2]), now, mates[0].hp, said=True)
             return self._withdraw(self.withdrawal, now, mates, leading)
+        party = self._cut_off(mates, now) if not leading else None
+        if party is not None:
+            self._withdrew_at = now
+            self.withdrawal = _Retreat(Point(*map(int, party), self.session.position[2]), now, mates[0].hp, said=True)
+            return self._withdraw(self.withdrawal, now, mates, leading)
         if not leading or front.hp > 0.85 or not self.fight.alive or now - self._weighed_at < 1.0:
             return None
         self._weighed_at = now
@@ -718,6 +725,17 @@ class RoomKeeper:
         end = self.map.dungeon.inside
         way = self.session.distance(end.x, end.y) * WINDS
         return front.member.hp - taken * CHASED * way / run > GETS_OUT * front.member.max_hp
+
+    def _cut_off(self, mates: list[Mate], now: float) -> tuple[float, float] | None:
+        """Alone among monsters away from the others: the way back to them, the monsters come along."""
+        me = self.session.char.object_id
+        on_me = sum(who == me and now - at < FIGHTS_S for who, at in self.on_us.values())
+        others = self.near(mates)[1:]
+        if on_me < 2 or not others or now - self._withdrew_at < CUT_OFF_AGAIN_S:
+            return None
+        far = lambda m: self.session.distance(*m.at)
+        nearest = min(others, key=far)
+        return nearest.at if far(nearest) > CUT_OFF else None
 
     def _left_by(self, mates: list[Mate], now: float) -> tuple[float, float] | None:
         """A member with little HP that runs from the fight: we go with it and cover."""
