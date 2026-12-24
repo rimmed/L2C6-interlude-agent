@@ -284,6 +284,30 @@ class RoomMap:
                 return out
         return out or (self._corner(own, start, empty, avoid) if own is not None else [])
 
+    def flight(self, start: Point, most: float) -> SafeSpot | None:
+        """
+        Where to run with monsters behind: the place farthest off, up to ``most``, that no monster looks at, and the way
+        there through the passages only. Every other room on the way would send its own after the runner.
+        """
+        spread = self.geomap.spread(start, FAR)
+        if spread is None:
+            return None
+        length, height, came = spread
+        own, labels = self.room_of(start.x, start.y), self._window(start, FAR)
+        open_ = {PASSAGE, *([own.id] if own else [])}
+        grid = np.zeros(length.shape, bool)
+        grid[::STEP, ::STEP] = True
+        xs, ys = np.nonzero(grid & (length >= 0) & (length * CELL <= most) & (labels == PASSAGE))
+        cx, cy = GeoMap.cell(start.x, start.y)
+        for i in np.argsort(-length[xs, ys], kind="stable"):
+            x, y = int(xs[i]), int(ys[i])
+            if not self._through(x, y, came, labels, open_):
+                continue
+            spot = Point(*GeoMap.centre(x + cx - FAR, y + cy - FAR), int(height[x, y]))
+            if self.safe(spot):
+                return SafeSpot(spot, float(length[x, y]) * CELL, "passage")
+        return None
+
     def _corner(self, room: Room, start: Point, empty: set[int], avoid: list[Point]) -> list[SafeSpot]:
         """
         A room at the end of others has no passage of its own: the place in it farthest from where its monsters are

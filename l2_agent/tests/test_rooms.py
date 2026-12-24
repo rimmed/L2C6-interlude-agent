@@ -325,6 +325,36 @@ class RoomsTest(unittest.TestCase):
         play.tick(now + 2)
         self.assertEqual(s.sent[sent:], [packets.build_request_action_use(0)], "up when the leader is up")
 
+    def test_a_flight_leads_past_no_other_room(self):
+        """2026-12-24: alone a rogue ran to the entrance, and the rooms on the way sent their monsters after it."""
+        for room in list(self.map.rooms.values())[:12]:
+            spot = self.map.flight(room.middle, 3000.0)
+            if spot is None:
+                continue
+            self.assertEqual(self.map.label(spot.point.x, spot.point.y), PASSAGE)
+            self.assertTrue(self.map.safe(spot.point))
+            self.assertLessEqual(spot.way, 3000.0)
+            self.assertGreaterEqual(spot.way, min(s.way for s in self.map.safe_spots(room.middle)))
+
+    def test_alone_it_runs_and_drinks_on_the_way(self):
+        hard = max(self.map.rooms.values(), key=lambda r: r.level * r.count)
+        s, now = self.session(hard), time.time()
+        k = self.keeper(s)
+        s.items_of = lambda item: [{"object_id": 555, "item_id": item, "count": 9}] if item == 1539 else []
+        s.item_count = lambda item: 9 if item == 1539 else 0
+        for first in (100, 102, 104):
+            self.mobs(s, hard, first)
+        fled = None
+        for t in range(12):
+            s.char.cur_hp = 2600 - 400 * min(t, 5)
+            for m in range(100, 106):
+                k.listen(attack(m, s.char.object_id), now + t)
+            k.tick(now + t)
+            fled = k.retreat(now + t, True) or fled
+        self.assertEqual((fled.kind, fled.why), ("retreat", "flees"))
+        self.assertIn(packets.build_use_item(555), s.sent)
+        self.assertNotEqual(fled.spot, self.map.dungeon.inside)
+
     def test_a_lost_fight_closes_the_room(self):
         s, now = self.session(), time.time()
         k = self.keeper(s)

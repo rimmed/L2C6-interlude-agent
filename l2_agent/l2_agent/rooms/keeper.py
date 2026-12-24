@@ -61,8 +61,9 @@ RETREAT_S, RETREAT_AGAIN_S, COVER_S = 25.0, 40.0, 3.0
 CUT_OFF, CUT_OFF_AGAIN_S = 500.0, 10.0
 #: a retreat must save at least this share of HP; the monsters behind a runner hit it this much of the time (estimate)
 SAVES, CHASED = 0.08, 0.6
-#: a way through the corridors is this much longer than the straight one; a flight must leave this share of HP
-WINDS, GETS_OUT = 1.4, 0.15
+#: a flight goes at most this far at once, must leave this share of HP when others fight on; a runner turns round to fight
+#: from this share on
+FLIGHT, GETS_OUT, TURNS_AT = 3000.0, 0.15, 0.5
 #: potions: item -> HP a second (skills 2037, 2032, 2031), for 15 s, one in ten
 POTIONS, POTION_EVERY_S = {1539: 50.0, 1061: 24.0, 1060: 8.0}, 12.0
 #: a monster this many levels below gives little
@@ -686,11 +687,10 @@ class RoomKeeper:
         team = self.team(mates)
         _, seconds = self.comfort.outlook(self.fight, team)
         more = self.joining(now, seconds)
-        item, gives = self.potion() if front is mates[0] else (0, 0.0)
+        gives = self.potion()[1] if front is mates[0] else 0.0
         low, _ = self.comfort.outlook(self.fight, team, more)
-        if item and low < self.comfort.comfortable and front.hp < 0.75 and now - self._drank_at > POTION_EVERY_S:
-            self._drank_at = now
-            self.session.send(packets.build_use_item(self.session.items_of(item)[0]["object_id"]))
+        if gives and low < self.comfort.comfortable:
+            self._drink(front.hp, now)
         here, _ = self.comfort.outlook(self.fight, team, more, extra=gives)
         if here >= self.comfort.hard or now - self._withdrew_at < RETREAT_AGAIN_S:
             return None
@@ -706,10 +706,8 @@ class RoomKeeper:
                                     "way": round(spots[0].way), "hp": round(front.hp, 2), "more": more})
         if out > here + SAVES and out > 0:
             self.withdrawal = _Retreat(spots[0].point, now, mates[0].hp)
-        elif max(here, out) <= 0 and front.hp < 0.5 \
-                and (len(self.near(mates)) < 2 or self._gets_out(front, taken, run)):
-            # with others beside it it fights on: they kill what it holds, and nobody takes the monsters off a runner
-            self.withdrawal = _Retreat(self.map.dungeon.inside, now, mates[0].hp, flees=True)
+        elif max(here, out) <= 0 and front.hp < 0.5 and (flight := self._flight(mates, front, taken, run, gives)) is not None:
+            self.withdrawal = _Retreat(flight, now, mates[0].hp, flees=True)
             self.fight.lost = True
         else:
             return None
@@ -720,11 +718,31 @@ class RoomKeeper:
         """Whether an own defence holds the character to its place (Ultimate Defense): behind it one fights on."""
         return any(roots_caster(int(b.get("skill_id", 0))) for b in getattr(self.session.char, "buffs", None) or ())
 
-    def _gets_out(self, front: Mate, taken: float, run: float) -> bool:
-        """Whether the one in front lives to see the entrance: the monsters follow all the way."""
-        end = self.map.dungeon.inside
-        way = self.session.distance(end.x, end.y) * WINDS
-        return front.member.hp - taken * CHASED * way / run > GETS_OUT * front.member.max_hp
+    def _drink(self, hp: float, now: float) -> None:
+        """A healing potion when the last one is over."""
+        item, _ = self.potion()
+        if item and hp < 0.75 and now - self._drank_at > POTION_EVERY_S:
+            self._drank_at = now
+            self.session.send(packets.build_use_item(self.session.items_of(item)[0]["object_id"]))
+
+    def _flight(self, mates: list[Mate], front: Mate, taken: float, run: float, gives: float) -> Point | None:
+        """
+        Where to run when neither the room nor the corridor can be held: far along the passages, past no other room.
+        With others beside it only one that lives to see the end of it runs: they kill what it holds, and nobody takes
+        the monsters off a runner.
+        """
+        spot = self.map.flight(Point(*map(int, self.session.position)), FLIGHT)
+        if spot is None:
+            return None
+        left = front.member.hp - (taken * CHASED - gives) * spot.way / run
+        return spot.point if len(self.near(mates)) < 2 or left > GETS_OUT * front.member.max_hp else None
+
+    def _holds(self, mates: list[Mate], now: float) -> bool:
+        """A runner looks back once a second: whether what is still behind can be fought now."""
+        if self.fight is None or not self.fight.alive or now - self._weighed_at < 1.0 or mates[0].hp < TURNS_AT:
+            return False
+        self._weighed_at = now
+        return self.comfort.outlook(self.fight, self.team(mates), extra=self.potion()[1])[0] >= self.comfort.hard + SAVES
 
     def _cut_off(self, mates: list[Mate], now: float) -> tuple[float, float] | None:
         """Alone among monsters away from the others: the way back to them, the monsters come along."""
@@ -757,9 +775,12 @@ class RoomKeeper:
             if others:
                 self.said.append(WORDS["retreat"])
         arrived = s.distance(r.spot.x, r.spot.y) < 120
-        calm = r.flees and not self.engaged(now)
+        calm = r.flees and (not self.engaged(now) or self._holds(mates, now))
+        if r.flees:
+            self._drink(mates[0].hp, now)
         if arrived or calm or now - r.began > (RETREAT_S * 3 if r.flees else RETREAT_S) or mates[0].dead:
-            self.withdrawal, self._withdrew_at = None, now
+            # a runner still followed at the end of the way runs on when it must
+            self.withdrawal, self._withdrew_at = None, 0.0 if r.flees else now
             s.journal.write({"kind": "retreat", "status": "note", "seconds": round(now - (r.runs or r.began), 1), "arrived": arrived,
                              "flees": r.flees, "hp": [round(r.hp, 2), round(mates[0].hp, 2)]})
             return None
