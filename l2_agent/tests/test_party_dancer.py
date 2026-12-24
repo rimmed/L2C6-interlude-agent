@@ -285,6 +285,21 @@ class GearTest(unittest.TestCase):
         eq.wear_best()
         self.assertEqual(put_on, [])
 
+    def test_a_rogue_keeps_its_dagger(self):
+        """2026-12-24: a rogue of level 32 put a Mithril Dagger away for a Squire's Sword."""
+        dagger = dict(type="Weapon", weapon_type="DAGGER", bodypart="rhand", stats={"pAtk": 94.0})
+        for bag, worn, wanted in (((2, 5), 5, []), ((2, 5), 2, [5]), ((2,), None, [2])):
+            rows = {i: {"for_npc": None, "is_magic_weapon": None, "armor_type": None, **r} for i, r in {**self.ROWS, 5: dagger}.items()}
+            items = [{"item_id": i, "object_id": i, "equipped": i == worn} for i in bag]
+            eq = Equipment.__new__(Equipment)
+            eq._held = 0
+            eq.session = SimpleNamespace(char=SimpleNamespace(class_id=7, skills=[{"id": 209}], items=items),
+                                         knowledge=SimpleNamespace(item=rows.get))
+            put_on = []
+            eq.wear = lambda item, slot="": put_on.append(item["item_id"])
+            eq.wear_best()
+            self.assertEqual(put_on, wanted)
+
 
 class AskHealTest(unittest.TestCase):
     def test_asks_once_in_a_while(self):

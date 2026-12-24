@@ -207,8 +207,10 @@ class Comfort:
         self._facts: dict[tuple, deque] = {}
         #: room -> how many monsters came at once
         self._came: dict[int, deque] = {}
-        #: (team, room) -> how low the HP went in each fight there, begun whole
+        #: (team, room) -> (how low the HP went, the share of HP the potions gave) in each fight there, begun whole
         self._lows: dict[tuple, deque] = {}
+        #: the one in front has no healing potion left: what the potions gave in the earlier fights will be missing
+        self.dry = False
         #: room -> fights lost there (a death, a flight)
         self.lost: dict[int, int] = {}
 
@@ -253,7 +255,7 @@ class Comfort:
         low, _ = _lowest(front.max_hp, front.max_hp, blows[::-1], [kill_s * b / max(blow, 0.1) for b in blows[::-1]], heal)
         lows = self._lows.get((self.key(team), room.id))
         if lows:  # what it was like in this very room says more than the formula: the worse half of it
-            worst = sorted(lows)[:(len(lows) + 1) // 2]
+            worst = sorted(low - drunk * self.dry for low, drunk in lows)[:(len(lows) + 1) // 2]
             low += len(lows) / (len(lows) + DOUBT / 2) * (sum(worst) / len(worst) - low)
         if self.lost.get(room.id):
             verdict = Verdict.DANGEROUS
@@ -311,7 +313,8 @@ class Comfort:
             min(max(fight.taken / max(blow * fight.mob_s, 1.0), LEAST), MOST), fight.healed / fight.seconds))
         self._came.setdefault(fight.room, deque(maxlen=KEPT)).append(fight.together)
         if fight.dead:
-            self._lows.setdefault((self.key(team), fight.room), deque(maxlen=KEPT)).append(fight.low + 1.0 - fight.start)
+            self._lows.setdefault((self.key(team), fight.room), deque(maxlen=KEPT)).append(
+                (fight.low + 1.0 - fight.start, 0.0 if any(m.heals for m in team) else fight.healed / max(fight.max_hp, 1.0)))
 
     def forgive(self, room: int) -> None:
         """Stronger now (a level, another team): a room lost once may be tried again."""

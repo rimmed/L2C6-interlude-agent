@@ -128,6 +128,8 @@ class PartyPlay:
         self.in_rooms = False
         self._said_room: dict[str, float] = {}
         self._escaped_at = 0.0
+        #: the room we were in when somebody said to go on
+        self._further_from = 0
         self.role = role if role in ("tank", "dps", "support", "spoiler") else "tank"
         self._spoils = {}
         self.healer = healer
@@ -491,7 +493,12 @@ class PartyPlay:
             self.note = "hands over shots"
             return
         self._skip = {m: t for m, t in self._skip.items() if t > now}
-        order = rooms.decide(now, further=self.waiting.further(now), skip=self._skip)
+        room, further = rooms.room.id if rooms.room is not None else 0, self.waiting.further(now)
+        if further and self._further_from and room and room != self._further_from:
+            self.waiting.went()
+            further = False
+        self._further_from = (self._further_from or room) if further else 0
+        order = rooms.decide(now, further=further, skip=self._skip)
         self._say_rooms(now)
         if order.kind == "hit":
             if order.mob:
@@ -503,6 +510,8 @@ class PartyPlay:
                 self._engage(order.mob)
             return
         self.note = f"{order.kind}: {order.why}"
+        if order.why == "sits":
+            self.note = f"waits for {self._sitter()}"
         if order.kind in ("rest", "leave") and self.say is not None and self.members() and order.why != "sits" \
                 and now - self._said_room.get(order.kind, -1e9) > SAY_ROOM_S:
             self._said_room[order.kind] = now
@@ -524,6 +533,10 @@ class PartyPlay:
         return bool(self.members()) and not (
             world.sitting or self.pull or self.on_party or self.party_hits or world.target_alive()
             or self.fighter.attackers(now) or now < self.waiting.trade_until or now < self._reading_until)
+
+    def _sitter(self) -> str:
+        """Who of the party sits and is waited for."""
+        return next((m.get("name") or "a member" for o, m in self.members().items() if o in self.session.players_sitting), "a member")
 
     def leader_id_sits(self) -> bool:
         return self.member_id(self.leader) in self.session.players_sitting
@@ -980,7 +993,7 @@ class PartyPlay:
             s.send(packets.build_request_action_use(0))
             self._sat_for_leader = True
             s.wait_until(lambda: s.world.sitting, 2.0)
-        elif not leader_sits and s.world.sitting and self._sat_for_leader:
+        elif not leader_sits and s.world.sitting and (self._sat_for_leader or self.in_rooms):
             s.send(packets.build_request_action_use(0))
             self._sat_for_leader = False
             s.wait_until(lambda: not s.world.sitting, 2.0)

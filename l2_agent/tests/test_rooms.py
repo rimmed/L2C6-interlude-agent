@@ -15,6 +15,7 @@ from l2_agent.geomap import GeoMap
 from l2_agent.hunting import Hunter
 from l2_agent.knowledge import DATA_DIR, Point
 from l2_agent.localmap import LocalMap
+from l2_agent.mind.healer import HealerPlay
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
 from l2_agent.rooms.comfort import Comfort, Fight, Member, Verdict
@@ -258,6 +259,72 @@ class RoomsTest(unittest.TestCase):
             if rooted:
                 self.assertFalse(orders, "Ultimate Defense holds it to its place")
 
+    def test_those_standing_near_may_join(self):
+        room = max(self.map.rooms.values(), key=lambda r: r.count)
+        s, now = self.session(room), time.time()
+        k = self.keeper(s)
+        for first in range(100, 108, 2):
+            self.mobs(s, room, first)
+        k.listen(attack(100, s.char.object_id), now)
+        k.tick(now)
+        self.assertGreater(k.joining(now, 10.0), 0)
+
+    def test_the_rooms_on_the_way_come_first(self):
+        s, now = self.session(), time.time()
+        s.char.p_atk = 900
+        k = self.keeper(s)
+        k.tick(now)
+        k.decide(now)
+        k.survey(now)
+        far = next(n for n, t in k._through.items() if any(m in k.choice and m != self.easy.id for m in t))
+        k._worth = lambda room, f, way, now: 1000.0 if room.id == far else 1.0
+        order = k._choose(now, True)
+        self.assertEqual(order.kind, "go")
+        self.assertIn(order.room, k._through[far])
+
+    def test_without_potions_a_room_is_harder(self):
+        """2026-12-24: the tank's last potion was gone, the room still comfortable by the fights won with potions."""
+        c, me = Comfort(), [Member(1, 49, "tank", 2150, 2150, 420, 480, 560)]
+        kind = self.easy.mobs[0][0]
+        for n in range(3):
+            fight = Fight(self.easy.id, 0.0)
+            fight.note(1.0, 2150, 2150, {n: (kind.npc_id, 1.0)})
+            fight.note(10.0, 1300, 2150, {n: (kind.npc_id, 0.5)})
+            fight.note(20.0, 2050, 2150, {n: (kind.npc_id, 0.1)}, {n})
+            c.learn(fight, me)
+        whole = c.forecast(self.easy, me).low
+        c.dry = True
+        self.assertLess(c.forecast(self.easy, me).low, whole - 0.2)
+
+    def test_rests_until_the_next_fight_is_comfortable(self):
+        s, now = self.session(), time.time()
+        s.char.p_atk = 900
+        k = self.keeper(s)
+        self.mobs(s, self.easy)
+        k.tick(now)
+        k.decide(now)
+        low = k.comfort.forecast(self.easy, k.team(k.mates())).low
+        enough = max(1 - low + k.comfort.hard + 0.15, 0.7)
+        self.assertLess(enough, 0.9)
+        k.resting = True
+        s.char.cur_hp = (enough - 0.03) * s.char.max_hp
+        self.assertEqual(k.decide(now + 1).kind, "rest")
+        s.char.cur_hp = (enough + 0.01) * s.char.max_hp
+        self.assertEqual(k.decide(now + 2).kind, "hit")
+
+    def test_the_healer_rests_with_the_leader(self):
+        s, now = self.session(class_id=15, party=True), time.time()
+        play, k = self.play(s, role="healer", kind=HealerPlay)
+        s.char.cur_mp, s.char.max_mp = 500, 1000
+        s.players_sitting.add(TANK)
+        play.tick(now)
+        self.assertEqual(s.sent[-1], packets.build_request_action_use(0))
+        s.world.sitting = True
+        s.players_sitting.clear()
+        sent = len(s.sent)
+        play.tick(now + 2)
+        self.assertEqual(s.sent[sent:], [packets.build_request_action_use(0)], "up when the leader is up")
+
     def test_a_lost_fight_closes_the_room(self):
         s, now = self.session(), time.time()
         k = self.keeper(s)
@@ -271,12 +338,12 @@ class RoomsTest(unittest.TestCase):
 
     # -- the party -------------------------------------------------------------------------------------------------
 
-    def play(self, s, way="hold", auto=True, role="dps", leader=""):
+    def play(self, s, way="hold", auto=True, role="dps", leader="", kind=PartyPlay):
         fighter = FakeFighter(s)
         k = self.keeper(s)
         fighter.approach, fighter.rooms = k.approach, k
         walked = []
-        play = PartyPlay(s, fighter, SimpleNamespace(geomap=self.geomap, move_to=lambda p, **kw: walked.append(p) or True),
+        play = kind(s, fighter, SimpleNamespace(geomap=self.geomap, move_to=lambda p, **kw: walked.append(p) or True),
                          way=way, auto=auto, role=role, leader=leader, tuning=dict(DEFAULTS))
         play.said, play.walked = [], walked
         play.say = play.said.append
@@ -301,6 +368,21 @@ class RoomsTest(unittest.TestCase):
         play, _ = self.play(s)
         play.tick(now)
         self.assertEqual((play.way, play.pull), ("lead", 100))
+
+    def test_going_on_ends_at_the_next_room(self):
+        """2026-12-24: «йдемо далі» of a member held for two minutes, the tank turned round in the door of each room."""
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=17, name="Friend")
+        play, k = self.play(s, role="tank")
+        self.mobs(s, self.easy)
+        k.tick(now)
+        k.decide(now)
+        s.chat.append({"time": now + 1, "own": False, "channel": "party", "name": "Friend", "text": "йдемо далі", "object_id": TANK})
+        play.tick(now + 1)
+        self.assertTrue(play.waiting.further(now + 1))
+        k.room = self.other_room(self.easy)
+        play._by_rooms(now + 2, lambda: False)
+        self.assertFalse(play.waiting.further(now + 2))
 
     def test_told_to_stop_it_stops(self):
         s, now = self.session(), time.time()
@@ -327,8 +409,11 @@ class RoomsTest(unittest.TestCase):
         k = self.keeper(s)
         k.tick(now)
         s.players_sitting.add(TANK)
+        self.assertEqual(k.decide(now).kind, "hit", "whole, or short of MP it does not live on: it gets up with us")
+        s.party.members[TANK]["cur_hp"] = 1500
         self.assertEqual((k.decide(now).kind, k.order.why), ("rest", "sits"))
         s.players_sitting.clear()
+        s.party.members[TANK]["cur_hp"] = 2800
         self.assertEqual(k.decide(now).kind, "hit")
         s.players[TANK] = (s.position[0] + 1500, s.position[1])
         self.assertEqual((k.decide(now).kind, k.order.why), ("stand", "behind"))
@@ -336,7 +421,7 @@ class RoomsTest(unittest.TestCase):
 
     def test_who_sat_down_stands_up_for_the_others(self):
         s, now = self.session(class_id=33, party=True), time.time()
-        s.party.members[TANK].update(class_id=17)
+        s.party.members[TANK].update(class_id=17, cur_hp=1500)
         self.mobs(s, self.easy)
         k = self.keeper(s)
         k.tick(now)

@@ -38,6 +38,8 @@ AWAY, TOGETHER = 4000.0, 900.0
 BEHIND_S = 8.0
 #: a new monster with at least this share of HP of each; a rest once begun goes on until this one
 MATE_HP, RESTED_HP = 0.5, 0.9
+#: ... for a comfortable room until its next fight leaves this much more than the least, and not below this share
+RESTED_OVER, RESTED_LEAST = 0.15, 0.7
 #: who lives on its MP is ready with this share of it, and rested with this one
 MIND_MP, RESTED_MP = 0.25, 0.7
 #: a leader that has stood this long among monsters leaves the beginning to us, each next member this much later; it
@@ -145,6 +147,8 @@ class RoomKeeper:
         self.order = Order("stand")
         #: the rooms to choose from: id -> (way, forecast); a room the planner would like next
         self.choice: dict[int, tuple[float, Forecast]] = {}
+        #: room -> the rooms its way leads through
+        self._through: dict[int, frozenset[int]] = {}
         self._wish = 0
         self.said: list[str] = []
         self._rests: dict[str, float] | None = None
@@ -321,6 +325,7 @@ class RoomKeeper:
         if now - self._seen_at >= 1.0:
             self._seen_at = now
             self.watch.see(self.map, now)
+            self.comfort.dry = self.team(mates)[0].object_id == mates[0].member.object_id and not self.potion()[0]
         if self._level != getattr(s.char, "level", 0) or any(now - t > BEATEN_S for t in self._beaten.values()):
             self._level = getattr(s.char, "level", 0)
             for room in list(self._beaten):
@@ -441,6 +446,7 @@ class RoomKeeper:
         """The rooms we may go to: free, with a way through no dangerous one, not too strong for us."""
         here, team = Point(*map(int, self.session.position)), self.team(self.mates())
         out: dict[int, tuple[float, Forecast]] = {}
+        self._through = {}
         for reach in (NEAR, FAR):
             forecasts = {n: self.comfort.forecast(r, team) for n, r in self.map.rooms.items()}
             closed = {n for n, f in forecasts.items() if f.verdict == Verdict.DANGEROUS and (self.room is None or n != self.room.id)}
@@ -449,6 +455,7 @@ class RoomKeeper:
                 if f.verdict != Verdict.DANGEROUS and not through & closed and self._bad.get(n, 0.0) <= now \
                         and not self.theirs(self.map.rooms[n], now):
                     out[n] = (way, f)
+                    self._through[n] = through
             others = {n for n in out if self.room is None or n != self.room.id}
             if others:
                 break
@@ -472,13 +479,16 @@ class RoomKeeper:
         team = self.team(mates)
         f = self.comfort.forecast(room, team) if room is not None else None
         front = next((m for m in here if m.member.object_id == team[0].object_id), mates[0])
-        if any(m.sits for m in here if m is not mates[0]):
+        if any(m.sits and self._lacks(m) for m in here if m is not mates[0]):
             return "sits"
         whole = RESTED_HP if self.resting or f is not None and f.verdict == Verdict.HARD else MATE_HP
+        if self.resting and f is not None and f.verdict == Verdict.COMFORTABLE:
+            # not until it is whole: until the next fight here ends well above the line
+            whole = min(RESTED_HP, max(1.0 - f.low + self.comfort.hard + RESTED_OVER, RESTED_LEAST))
         if front.hp < whole or f is not None and front.hp - (1.0 - max(f.low, 0.0)) < self.comfort.hard:
             if front.hp < RESTED_HP:
                 return "hp"
-        if any(m.hp < (0.8 if self.resting else MATE_HP) for m in here):
+        if any(m.hp < (0.8 if self.resting else MATE_HP) for m in here if m is not front):
             return "hp"
         dry = {m.member.object_id for m in here if m.mp < (RESTED_MP if self.resting else MIND_MP)
                and (m.member.role == "healer" or self._casts(m.class_id))}
@@ -487,6 +497,10 @@ class RoomKeeper:
             if not able or self.comfort.forecast(room, able).verdict == Verdict.DANGEROUS:
                 return "mp"
         return ""
+
+    def _lacks(self, m: Mate) -> bool:
+        """Whether one who sits still needs it: HP, or MP where the fight hangs on it. The others get up when we go."""
+        return m.hp < RESTED_HP or m.mp < RESTED_MP and (m.member.role == "healer" or self._casts(m.class_id))
 
     @staticmethod
     def _casts(class_id: int) -> bool:
@@ -604,6 +618,10 @@ class RoomKeeper:
                 return Order("wait", "respawn", room=own)
             return Order("leave", "too strong here", spot=self.map.dungeon.inside)
         best = max(others, key=others.__getitem__)
+        # not through a room full of monsters with all of them behind: the rooms on the way come first
+        first = [n for n in self._through.get(best, ()) if n in others and not self.back_in(self.map.rooms[n], now)]
+        if first:
+            best = min(first, key=lambda n: rooms[n][0])
         return Order("go", rooms[best][1].verdict.name.lower(), spot=self.map.rooms[best].middle, room=best)
 
     def safe_spot(self, now: float) -> Point | None:
@@ -624,13 +642,17 @@ class RoomKeeper:
     # ------------------------------------------------------------------
 
     def joining(self, now: float, seconds: float) -> int:
-        """Monsters that come into the fight soon: those born again in it."""
+        """Monsters that come into the fight soon: some of those that stand in the room, and those born again in it."""
         room = self.map.rooms.get(self.fight.room) if self.fight else None
         if room is None:
             return 0
         back = sum(t + room.respawn_s[0] < now + seconds for t in self.killed.get(room.id, {}).values()
                    if now - t < room.respawn_s[1])
-        return round(back * (JOINS_AGGRESSIVE if any(m.aggro for m, _ in room.mobs) else JOINS_KIND))
+        wild = {m.npc_id for m, _ in room.mobs if m.aggro}
+        idle = [e.get("npc_id") for m, e in self.monsters().items()
+                if m not in self.fight.mobs and getattr(self.map.room_of(e["x"], e["y"]), "id", 0) == room.id]
+        return round(back * (JOINS_AGGRESSIVE if wild else JOINS_KIND)
+                     + sum(JOINS_AGGRESSIVE if npc in wild else JOINS_KIND for npc in idle))
 
     def potion(self) -> tuple[int, float]:
         return next(((i, hp) for i, hp in POTIONS.items() if self.session.item_count(i)), (0, 0.0))
@@ -774,6 +796,8 @@ class RoomKeeper:
             c = s.char
             hp, mp = c.cur_hp / max(c.max_hp, 1), c.cur_mp / max(c.max_mp, 1)
             lacks = min(hp, mp if self._casts(getattr(c, "class_id", 0)) or role_of(getattr(c, "class_id", 0)) == "healer" else 1.0)
+            if order.why == "sits" and self.acting:
+                lacks = min(hp, mp)  # beside one that rests: sit too when there is something to regain
             if order.kind == "wait":
                 self.sit(True, now)  # they are back in a minute or two: as players wait
             elif not s.world.sitting and lacks < RESTED_HP or s.world.sitting and lacks >= 0.97:

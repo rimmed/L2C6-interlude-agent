@@ -82,6 +82,10 @@ class Waiting:
         self._listen()
         return now < self._further_until
 
+    def went(self) -> None:
+        """The next room is reached: the word is done, else the character would turn round in the door of each room."""
+        self._further_until = 0.0
+
     def _hp(self) -> float:
         char = self.play.session.char
         return char.cur_hp / char.max_hp if char.max_hp else 1.0

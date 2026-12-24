@@ -52,6 +52,8 @@ MUST_SHOP = 0.6
 SAVE_FOR, SAVING_SHARE = 3.0, 0.1
 #: one-handed weapon types a fighter of the starting classes uses (no bow without arrows, no two-handed)
 FIGHTER_WEAPONS = {"SWORD", "BLUNT"}
+#: who learnt it fights with a dagger when it has one
+DAGGER_MASTERY = 209
 _SLOTS = {"rhand": "weapon", "lrhand": "weapon", "rear;lear": "ear", "rfinger;lfinger": "finger", "onepiece": "chest"}
 #: slots with a place for two pieces
 PAIRS = ("ear", "finger")
@@ -144,6 +146,12 @@ class Equipment:
         dances = any(sk.get("id") in buffsets.DANCES for sk in self.session.char.skills)  # none without dual swords
         if dances and item["type"] == "Weapon":
             return item["weapon_type"] == "DUAL" and item["for_npc"] is not True
+        if item["type"] == "Weapon" and any(sk.get("id") == DAGGER_MASTERY for sk in self.session.char.skills):
+            # a rogue put its dagger away for a Squire's Sword; without a dagger in the bag any weapon is better than none
+            daggers = [row for i in self.session.char.items if (row := self.session.knowledge.item(i["item_id"])) is not None
+                       and row["weapon_type"] == "DAGGER"]
+            if daggers:
+                return item["weapon_type"] == "DAGGER" and item["for_npc"] is not True
         return _fits(item, mage)
 
     def _worn(self, mage: bool) -> dict[str, float]:
