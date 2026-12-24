@@ -37,7 +37,9 @@ from ..knowledge import Point
 from ..navigation import Navigator
 from ..roles import heals, mp_cost, role_of, roots_caster, tanks, taunts
 from ..session import Session
+from .supplies import Supplies
 from .tuning import DEFAULTS
+from .waiting import Waiting
 
 log = logging.getLogger(__name__)
 
@@ -76,15 +78,16 @@ RAISE_RANGE, RAISE_EVERY_S, RAISE_CAST_S = 300.0, 40.0, 17.0
 #: several members may have a scroll: each next one (by object id) begins this much later, and not at all for this long
 #: while another stands with the dead one as its target
 RAISE_TURN_S, RAISE_LEFT_S = 3.0, 25.0
-#: a target this close and not hit for so long is struck; the lead says at most this often that it waits for the MP
+#: a target this close and not hit for so long is struck
 STRIKE_REACH, STRIKE_AGAIN_S = 90.0, 1.7
-SAY_MP_S, SAY_MP = 90.0, ("чекаю на твою ману", "відновлюй ману, поки не тягну", "мани мало, почекаємо")
 ASK_HEAL_S, ASK_HEAL = 45.0, ("хіл!", "хп мало, хіл плз", "хілни мене")
 
 
 class PartyPlay:
     """One of the three ways to play with the party."""
 
+    #: the tank's skills whose effect is on it now
+    _defence_on: frozenset = frozenset()
     #: the leader went far away (a town) and the character waits at the spot where it was then
     _away = False
     #: the spoiler's monsters: id -> {"tries", "at", "ok", "sweeps", "swept_at"} (a class default for hot reload)
@@ -136,7 +139,10 @@ class PartyPlay:
         self._raised_at: dict[int, float] = {}
         self._fallen_at: dict[int, float] = {}  # a dead member -> when it was first seen with no fight on
         self._reading_until = 0.0
-        self._struck_at = self._said_mp_at = 0.0
+        self._struck_at = 0.0
+        #: why a leader does not pull now; the shots of the character
+        self.waiting = Waiting(self)
+        self.supplies = Supplies(self)
         self._asked_heal_at = 0.0
         self.note = ""
 
@@ -350,6 +356,7 @@ class PartyPlay:
         wanted = self.wanted(now)
         self.restrict(wanted, now)
         fighting = bool(wanted) or s.world.target_alive()
+        self.supplies.share(now, quiet=not fighting and not self.fighter.attackers(now))
         self._mp_budget()
         self._rest_rules(now, fighting)
         self._ask_for_heal(now)
@@ -364,6 +371,8 @@ class PartyPlay:
         if self.role == "spoiler" and self._spoiler(now):
             self.note = "spoil"
             return
+        if fighting:
+            self.waiting.tick(now, idle=False)
         if fighting or fighter.loot_near() or (fighter.needs_rest() and not self._sat_for_leader):
             self._sat_for_leader = False
             home = self._home()
@@ -383,10 +392,8 @@ class PartyPlay:
             self._follow(now, stop)
         elif self.way == "hold":
             self._hold(stop)
-        elif not (not self._healer_ready() and self._to_healer(stop)):
-            self.note = "waits for the healer" if not self._healer_ready() else "looks for a monster"
-            if self.note == "waits for the healer":
-                self._say_waits_for_mp(now)
+        elif self.waiting.why(now) != "healer_far" or not self._to_healer(stop):
+            self.waiting.tick(now, idle=True)
 
     def _to_healer(self, stop: Callable[[], bool]) -> bool:
         """
@@ -497,15 +504,6 @@ class PartyPlay:
             return
         self._struck_at = now
         s.send(packets.build_attack_request(world.target_id, *s.position))
-
-    def _say_waits_for_mp(self, now: float) -> None:
-        """The healer is here and alive, its MP is low: say why nothing is pulled (a party asks itself otherwise)."""
-        m = self.members().get(self.healer_id()) or {}
-        if self.say is None or not m.get("max_mp") or m.get("cur_hp", 1) <= 0 or now - self._said_mp_at < SAY_MP_S \
-                or m.get("cur_mp", 0) / m["max_mp"] >= self.tuning["healer_mp"]:
-            return
-        self._said_mp_at = now
-        self.say(SAY_MP[int(now) % len(SAY_MP)])
 
     def _duals(self) -> bool:
         """Dual swords in hand (no dance without them; a song needs no weapon)."""
@@ -700,12 +698,22 @@ class PartyPlay:
                 else "tank saving"
             if char.max_hp and char.cur_hp / char.max_hp < self.tuning["emergency_hp"]:
                 tier = "tank emergency"
+        # the defence that is on already is not cast again (the model cast Majesty of 300 s every half a minute)
+        on: frozenset = frozenset()
+        known_on: frozenset = frozenset()
+        if self._role_only:
+            on = frozenset(b.get("skill_id") for b in getattr(char, "buffs", None) or [])
+            known_on = on & set(getattr(encoder, "_known_skills", ()))
+        if known_on != self._defence_on:
+            self._defence_on, self._budget = known_on, ""
         if tier == self._budget:
             return
         known = set(getattr(encoder, "_known_skills", ()))
         allowed = known if tier == "free" else EMERGENCY_SKILLS if tier == "emergency" else set()
         if tier in ("tank", "tank emergency"):
-            allowed = {k for k in known if tanks(k) and (tier == "tank emergency" or not roots_caster(k))}
+            # the hate is the guard's alone: the model cast Aura of Hate with the monsters 500 away
+            allowed = {k for k in known if tanks(k) and not taunts(k) and k not in on
+                       and (tier == "tank emergency" or not roots_caster(k))}
         # the dances and songs are kept by _dance: the model would cast them whenever it has the MP
         masked = frozenset(known - set(allowed)) | ((buffsets.DANCES | buffsets.SONGS) & known)
         if self.role == "dps":
@@ -848,19 +856,6 @@ class PartyPlay:
         else:
             self.note = "holds its spot"
 
-    def _healer_ready(self) -> bool:
-        healer = self.healer_id()
-        if self.healer and healer not in self.members():
-            return False  # the healer it is to play with has not come yet
-        if healer is None:
-            return not self.members()  # alone: nobody to wait for
-        spot, m = self.where(healer), self.members().get(healer, {})
-        if m.get("max_hp") and m.get("cur_hp", 1) <= 0:
-            return False  # dead: raised first
-        if spot is None or self.session.distance(spot[0], spot[1]) > self.tuning["healer_near"]:
-            return False
-        return not m.get("max_mp") or m.get("cur_mp", 0) / m["max_mp"] >= self.tuning["healer_mp"]
-
     def _healer_spot(self) -> Point:
         """Where the healer is (the character's own spot without one in sight): the pulls are measured from it."""
         spot = self.where(self.healer_id())
@@ -910,12 +905,7 @@ class PartyPlay:
         s = self.session
         if self.pull or s.world.target_alive() or self.fighter.attackers(now) or self.on_party:
             return
-        char = s.char
-        if char.max_hp and char.cur_hp / char.max_hp < self.tuning["pull_hp"] or not self._healer_ready():
-            return
-        room = self.room_monsters(now)
-        if not room and self._recovering():
-            self.note = "rests (the room is clear)"
+        if self.waiting.why(now) is not None:
             return
         home = self._healer_spot()
         z = s.position[2]
@@ -949,7 +939,7 @@ class PartyPlay:
             self._engage(self.pull)
             return
 
-    def _recovering(self) -> bool:
+    def recovering(self) -> bool:
         """Sitting (or about to) because HP or MP is not back yet."""
         s, t = self.session, self.tuning
         char = s.char

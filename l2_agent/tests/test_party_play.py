@@ -63,6 +63,9 @@ class FakeSession:
         self.encoder = SimpleNamespace(_cooldown_until={}, excluded_skills=frozenset(), _known_skills={AGGRESSION})
         self.executor = SimpleNamespace(cfg=SimpleNamespace(rest_mp=0.0, rest_hp=0.0, rest_until=0.0))
 
+    def item_count(self, item_id: int) -> int:
+        return 0
+
     def send(self, data: bytes) -> None:
         self.sent.append(data)
 
@@ -242,9 +245,12 @@ class TankRoleTest(unittest.TestCase):
 
     def test_the_model_casts_only_the_part_of_a_tank(self):
         s, play = self._tank()
-        self.assertEqual(self._offered(s, play), {18, AGGRESSION, 92, 82}, "no damage, no heal, no rooting stance")
+        self.assertEqual(self._offered(s, play), {92, 82}, "no damage, no heal; the hate is the guard's")
+        s.char.buffs = [{"skill_id": 82}]
+        self.assertEqual(self._offered(s, play), {92}, "not again while it is on")
+        s.char.buffs = []
         s.char.cur_hp = 200
-        self.assertEqual(self._offered(s, play), {18, AGGRESSION, 92, 82, 110}, "about to die")
+        self.assertEqual(self._offered(s, play), {92, 82, 110}, "about to die")
         s.char.cur_hp, s.char.cur_mp = 1000, 80
         self.assertEqual(self._offered(s, play), set(), "the rest of the MP is for the guard's hate")
 
@@ -263,11 +269,11 @@ class TankRoleTest(unittest.TestCase):
         play._rest_rules(time.time(), False)
         cfg = s.executor.cfg
         self.assertEqual((cfg.rest_mp, cfg.rest_until), (0.0, 0.0))
-        self.assertFalse(play._recovering())
+        self.assertFalse(play.recovering())
         s.char.cur_hp = 500
         play._rest_rules(time.time(), False)
         self.assertEqual((cfg.rest_mp, cfg.rest_hp, cfg.rest_until), (0.0, DEFAULTS["sit_below"], DEFAULTS["rest_until"]))
-        self.assertTrue(play._recovering())
+        self.assertTrue(play.recovering())
 
     def test_one_aura_for_two_around_one_aggression_for_one(self):
         now = time.time()

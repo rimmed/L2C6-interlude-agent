@@ -455,6 +455,10 @@ class Mind:
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning)
             self._play_for = mode.id
             self.play.say = lambda text: self.chatter.say("party", text, directive=mode.id)
+            self.play.supplies.deal = lambda player, give, take: self._take(
+                {"kind": "deal", "why": "shots within the party", "ttl": 60, "args": {
+                    "player": player, "wait_s": 40, **{k: [{"item_id": i, "count": n} for i, n in items.items()]
+                                                       for k, items in (("give", give), ("take", take)) if items}}})
             # to the anchor only for a new directive: a hot reload of the play (fresh) must not send it back there
             if new_mode and anchor is not None and s.distance(anchor.x, anchor.y) > 300:
                 c.traveller.walk(anchor, arrive=150, interrupt=lambda: self.book.interrupt(generation))

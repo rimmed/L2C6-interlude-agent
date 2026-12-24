@@ -189,16 +189,16 @@ class RaiseTest(unittest.TestCase):
     def test_the_lead_does_not_pull_with_a_dead_healer(self):
         s, play = make()
         play.way = "lead"
-        self.assertTrue(play._healer_ready())
+        self.assertIsNone(play.waiting.healer())
         s.party.members[PROPHET]["cur_hp"] = 0
-        self.assertFalse(play._healer_ready())
+        self.assertEqual(play.waiting.healer(), "healer_dead")
 
     def test_the_lead_waits_for_its_healer_to_join(self):
         s, play = make()
         play.way = "lead"
         prophet = s.party.members.pop(PROPHET)
         s.player_info[PROPHET] = prophet  # in sight, not in the party
-        self.assertFalse(play._healer_ready())
+        self.assertEqual(play.waiting.healer(), "healer_missing")
 
     def test_potions_are_kept_with_a_healer_near(self):
         s, play = make()
@@ -236,17 +236,6 @@ class KeepHittingTest(unittest.TestCase):
             play._keep_hitting(time.time(), wanted)
             self.assertEqual(s.sent, [])
 
-    def test_says_that_it_waits_for_the_mp(self):
-        s, play = make()
-        said, now = [], time.time()
-        play.say = said.append
-        s.party.members[PROPHET].update(cur_mp=100, max_mp=1000)
-        play._say_waits_for_mp(now)
-        play._say_waits_for_mp(now + 30)
-        self.assertEqual(len(said), 1)
-        s.party.members[PROPHET].update(cur_mp=900)
-        play._say_waits_for_mp(now + 200)
-        self.assertEqual(len(said), 1)
 
 
 class RolesTest(unittest.TestCase):
