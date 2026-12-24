@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import logging
 import math
-import struct
 import random
 import time
 from typing import Callable
@@ -207,27 +206,10 @@ class PartyPlay:
             attack = packets.parse_attack(body)
             if attack:
                 self._note(attack["attacker_id"], [hit[0] for hit in attack["hits"]], now)
-                self._place(body, attack)
         elif pid == G.MAGIC_SKILL_USE:
             cast = packets.parse_magic_skill_use(body)
             if cast and cast["caster_id"] != cast["target_id"]:
                 self._note(cast["caster_id"], [cast["target_id"]], now)
-
-    def _place(self, body: bytes, attack: dict) -> None:
-        """
-        The radar keeps a monster where it was first seen. Once it has come to the tank the way "to it" leads off,
-        around a corner, and the character runs there and back between the blows. A blow tells where both stand:
-        attacker x/y/z after the first hit, target x/y/z at the end.
-        """
-        world, party = self.session.world, set(self.members()) | {self.session.char.object_id}
-        attacker, target = attack["attacker_id"], attack["hits"][0][0]
-        if len(body) < 40 or not party & {attacker, target}:
-            return
-        for oid, spot in ((attacker, struct.unpack_from("<iii", body, 14)),
-                          (target, struct.unpack_from("<iii", body, len(body) - 12))):
-            entry = world.char.radar.entries.get(oid) or world._ignored_entries.get(oid)
-            if entry is not None and any(spot):
-                entry["x"], entry["y"], entry["z"] = spot
 
     def _note(self, attacker: int, targets: list[int], now: float) -> None:
         s = self.session
@@ -365,6 +347,7 @@ class PartyPlay:
 
     def tick(self, now: float, stop: Callable[[], bool] = lambda: False) -> None:
         s, fighter = self.session, self.fighter
+        s.tracker.enabled = bool(self.tuning["tracking"])
         self._forget(now)
         guarding = self._guard(now)
         if self.way == "lead" and not guarding:

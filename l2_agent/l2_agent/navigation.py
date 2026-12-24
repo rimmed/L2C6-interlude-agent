@@ -92,6 +92,7 @@ class Navigator:
         self.geomap = geomap
         if geomap is not None:
             session.ground = geomap.height_near
+            session.tracker.order_end = geomap.last_free
         self.cfg = cfg or NavConfig()
         self.rng = rng or random.Random()
         #: places where the agent got stuck (for the exploration report)

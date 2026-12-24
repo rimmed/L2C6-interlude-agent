@@ -5,7 +5,6 @@ session of the party tests.
 Run from ``l2_agent/``: ``python -m unittest tests.test_party_dancer``.
 """
 
-import struct
 import time
 import unittest
 from pathlib import Path
@@ -298,34 +297,6 @@ class WalkUpTest(unittest.TestCase):
         s.motion = None
         play._walk_up(now + 9, set(), lambda: False)
         self.assertEqual(walks, [])
-
-
-class PlaceTest(unittest.TestCase):
-    """The radar follows the monsters of the fight by the blows."""
-
-    @staticmethod
-    def _blow(attacker, target, at, to, further=()):
-        return bytes([packets.GameServerPacket.ATTACK]) + struct.pack("<iiiB", attacker, target, 30, 0) \
-            + struct.pack("<iii", *at) + struct.pack("<H", len(further)) \
-            + b"".join(struct.pack("<iiB", o, 30, 0) for o in further) + struct.pack("<iii", *to)
-
-    def test_a_blow_tells_where_the_monster_is(self):
-        s, play = make()
-        s.mob(10, 900, 0)
-        s.mob(11, 900, 0, hidden=True)
-        play.listen(self._blow(10, TANK, (30, 5, -4990), (0, 0, -5000)), time.time())
-        entry = s.char.radar.entries[10]
-        self.assertEqual((entry["x"], entry["y"], entry["z"]), (30, 5, -4990))
-        play.listen(self._blow(TANK, 10, (0, 0, -5000), (40, 6, -4990), further=(11,)), time.time())
-        self.assertEqual((entry["x"], entry["y"]), (40, 6))
-        play.listen(self._blow(11, TANK, (50, 7, -4990), (0, 0, -5000)), time.time())
-        self.assertEqual(s.char.radar.entries[11]["x"], 50, "one kept off the radar too")
-
-    def test_others_fights_are_left_alone(self):
-        s, play = make()
-        s.mob(10, 900, 0)
-        play.listen(self._blow(10, 777, (30, 5, -4990), (0, 0, -5000)), time.time())
-        self.assertEqual(s.char.radar.entries[10]["x"], 900)
 
 
 class KeepHittingTest(unittest.TestCase):

@@ -58,6 +58,7 @@ class FakeSession:
         self.sent: list[bytes] = []
         self.notes: list[dict] = []
         self.motion = None
+        self.tracker = SimpleNamespace(enabled=True)
         self.journal = SimpleNamespace(write=self.notes.append)
         self.encoder = SimpleNamespace(_cooldown_until={}, excluded_skills=frozenset(), _known_skills={AGGRESSION})
         self.executor = SimpleNamespace(cfg=SimpleNamespace(rest_mp=0.0, rest_hp=0.0, rest_until=0.0))

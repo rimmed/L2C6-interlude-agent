@@ -73,6 +73,8 @@ DEFAULTS: dict[str, float] = {
     "auto_invite": 1.0,
     # without a word of the mind this long, the agent goes for shots itself when it has none (0: never)
     "self_supply_s": 300.0,
+    # 1: the monsters' and the character's places are counted between the server's packets (tracking.py), 0: as before it
+    "tracking": 1.0,
     # chat: 1 Cyrillic as it is (but ґ as г: the client has no glyph for it), 0 all in Latin
     "chat_cyrillic": 1.0,
 }

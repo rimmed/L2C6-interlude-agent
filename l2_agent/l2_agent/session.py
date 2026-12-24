@@ -28,6 +28,7 @@ from l2_client.tools.data import item_data, npc_data, skill_data
 
 from .journal import Journal
 from .knowledge import Knowledge, Point
+from .tracking import PACKETS, Track, Tracker
 
 log = logging.getLogger(__name__)
 
@@ -39,9 +40,6 @@ LEAVE_WAIT_S = 4.0
 #: The combat model's encoder still reads its features from the datapack XML (the same code as in training);
 #: the agent's own knowledge comes from Parquet.
 DATAPACK = Path(__file__).resolve().parents[2] / "L2J_Mobius" / "L2J_Mobius_CT_0_Interlude" / "dist" / "game" / "data" / "stats"
-STOP_MOVE = 0x47
-MOVE_TO_PAWN = 0x60
-VALIDATE_LOCATION = 0x61
 #: the server drops a transaction within FloodProtectorTransactionInterval (1 s) of the last one
 TRANSACTION_INTERVAL_S = 1.2
 #: the private store packets the session reads
@@ -60,8 +58,7 @@ CHANNELS = {packets.CHAT_ALL: "all", packets.CHAT_SHOUT: "shout", packets.CHAT_W
 CHAT_KEPT = 200
 #: incoming packets the session or the world state (l2_actor.world) reads
 HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_DONE), int(G.ASK_JOIN_ALLIANCE),
-                                 int(G.EX_PACKET)} | {STOP_MOVE, MOVE_TO_PAWN, VALIDATE_LOCATION,
-                                                                       0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT}
+                                 int(G.EX_PACKET)} | PACKETS | {0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT}
 
 
 #: SystemMessages of a private store deal, from the side that gets them: "$s1 purchased ..." = I sold to $s1,
@@ -88,28 +85,6 @@ class Npc:
     attackable: bool
     dead: bool
     seen_at: float
-
-
-@dataclass
-class Motion:
-    """The character's last move: from ``origin`` to ``destination``, started at ``started`` (real time)."""
-
-    origin: tuple[int, int, int]
-    destination: tuple[int, int, int]
-    started: float
-    speed: float  # units per real second
-
-    def position(self, now: float) -> tuple[int, int, int]:
-        ox, oy, oz = self.origin
-        dx, dy, dz = (d - o for d, o in zip(self.destination, self.origin))
-        length = math.hypot(dx, dy)
-        if length < 1 or self.speed <= 0:
-            return self.destination
-        share = min(1.0, (now - self.started) * self.speed / length)
-        return int(ox + dx * share), int(oy + dy * share), int(oz + dz * share)
-
-    def arrived(self, now: float) -> bool:
-        return self.position(now) == self.destination
 
 
 @dataclass
@@ -170,6 +145,8 @@ class SessionConfig:
     server_speed: float = 1.0
     device: str = "cpu"
     threads: int = 1
+    #: count the movements between the server's packets (``tracking.py``); off: as before it, to compare
+    tracking: bool = True
     #: where the action journal goes (``<account>.jsonl``); ``None``: no journal
     journal_dir: Path | None = None
 
@@ -195,7 +172,8 @@ class Session:
         self.players_sitting: set[int] = set()
         #: the chat as the character sees it, its own lines too: {time, channel, object_id, name, text, own}
         self.chat: deque[dict] = deque(maxlen=CHAT_KEPT)
-        self.motion: Motion | None = None
+        #: where everybody in sight is now, the character too (:attr:`position`, :attr:`motion`)
+        self.tracker = Tracker(self, cfg.tracking)
         #: ground height at (x, y) nearest to z, set by the navigator that has the geodata
         self.ground: Callable[[float, float, float], int | None] | None = None
         self.dialog: Dialog | None = None
@@ -336,9 +314,11 @@ class Session:
             now = time.time()  # after the wait: an answer must not look older than the request it answers
             self.journal.note_received(body, now, HANDLED)
             self.world.handle(body, now)
+            self.tracker.handle(body, now)
             self._handle(body, now)
             for listener in self.listeners:
                 listener(body, now)
+        self.tracker.sync(time.time())
         for ticker in self.tickers:
             ticker(time.time())
 
@@ -410,35 +390,9 @@ class Session:
             die = packets.parse_die(body)
             if die and die["object_id"] in self.npcs:
                 self.npcs[die["object_id"]].dead = True
-        elif pid == G.CHAR_MOVE_TO_LOCATION and len(body) >= 29:
-            oid, tx, ty, tz, ox, oy, oz = struct.unpack_from("<iiiiiii", body, 1)
-            if oid == char.object_id:
-                speed = float(getattr(char, "run_spd", 0) or 120) * float(getattr(char, "move_multiplier", 1.0) or 1.0)
-                self.motion = Motion((ox, oy, oz), (tx, ty, tz), now, speed * self.cfg.server_speed)
-            elif oid in self.npcs:
-                npc = self.npcs[oid]
-                npc.x, npc.y, npc.z = tx, ty, tz
-            elif oid in self.players:
-                self.players[oid] = (tx, ty)
-        elif pid == MOVE_TO_PAWN and len(body) >= 37:
-            # The server is to walk the character to an NPC or monster it clicked. Where it really goes comes in the
-            # CharMoveToLocation legs that follow (a blocked way leaves it short of the target); this packet only
-            # tells where the server has the character now.
-            oid, _target, _reach, x, y, z = struct.unpack_from("<iiiiii", body, 1)
-            if oid == char.object_id:
-                self.motion = None
-                self.world.pos = (x, y, z)
-                char.x, char.y, char.z = x, y, z
-        elif pid in (STOP_MOVE, VALIDATE_LOCATION) and len(body) >= 17:
-            oid, x, y, z = struct.unpack_from("<iiii", body, 1)
-            if oid == char.object_id:
-                self.motion = None
-                self.world.pos = (x, y, z)
-                char.x, char.y, char.z = x, y, z
         elif pid == G.TELEPORT_TO_LOCATION:
             tp = packets.parse_teleport_to_location(body)
             if tp and tp["object_id"] == char.object_id:  # the character itself: a new place, new surroundings
-                self.motion = None
                 self.npcs.clear()
                 self.players.clear()
             elif tp:  # another player (a respawn in the village, a gatekeeper): only it is gone from here
@@ -585,10 +539,16 @@ class Session:
         return self.world.char
 
     @property
+    def motion(self) -> Track | None:
+        """The character's last move, ``None`` when it was seen to stop."""
+        return self.tracker.tracks.get(self.char.object_id)
+
+    @property
     def position(self) -> tuple[int, int, int]:
         """Where the character is now: along its last move, else the last known spot."""
-        if self.motion is not None:
-            x, y, z = self.motion.position(time.time())
+        motion = self.motion
+        if motion is not None:
+            x, y, z = motion.position(time.time())
             if self.ground is not None:  # the height comes from the ground, the move knows only its ends
                 z = self.ground(x, y, z) or z
             self.world.pos = (x, y, z)
