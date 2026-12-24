@@ -69,7 +69,13 @@ class IntentMapper:
             return Plan([cmd("stand")], "stand")
         if n == "pull":
             if role != "tank":
-                leader = status.get("party_leader")
+                # behind the tank, which is not always who has the party's crown
+                tank = next((m["name"] for m in status.get("party") or []
+                             if m.get("class_id") is not None and role_of(int(m["class_id"])) == "tank"), None)
+                leader = tank or status.get("party_leader")
+                if tank and mode == "party_play" and not any(
+                        (d.get("args") or {}).get("leader") == tank for d in status.get("directives") or []):
+                    return Plan([cmd("party_play", leader=tank, role=role)], "")  # it followed the one who led the way
                 if mode == "hold" and leader not in (None, "", "me"):  # stopped by a "стій": back behind the leader
                     return Plan([cmd("party_play", leader=leader, role=role)], "")
                 return Plan(answer="" if status.get("party") else "not_my_role")

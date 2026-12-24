@@ -21,6 +21,7 @@ the guard lasts the model sees only those monsters. The model itself does not kn
 
 from __future__ import annotations
 
+import importlib
 import logging
 import math
 import random
@@ -32,14 +33,22 @@ from l2_client.packets import GameServerPacket as G
 from l2_client.tools.data import npc_data
 
 from .. import buffsets
+from .. import cubics as cubic_skills
 from ..combat import CombatConfig, Fighter
 from ..knowledge import Point
 from ..navigation import Navigator
 from ..roles import heals, mp_cost, role_of, roots_caster, tanks, taunts
 from ..session import Session
-from .supplies import Supplies
+from . import cubics as _cubics
+from . import near as _near
+from . import supplies as _supplies
+from . import waiting as _waiting
 from .tuning import DEFAULTS
-from .waiting import Waiting
+
+if "PartyPlay" in globals():  # a hot reload of this file takes its parts along
+    for _part in (_waiting, _supplies, _cubics, _near):
+        importlib.reload(_part)
+Cubics, Near, Supplies, Waiting = _cubics.Cubics, _near.Near, _supplies.Supplies, _waiting.Waiting
 
 log = logging.getLogger(__name__)
 
@@ -143,6 +152,8 @@ class PartyPlay:
         #: why a leader does not pull now; the shots of the character
         self.waiting = Waiting(self)
         self.supplies = Supplies(self)
+        self.cubics = Cubics(self)
+        self.near = Near(self)
         self._asked_heal_at = 0.0
         self.note = ""
 
@@ -348,6 +359,9 @@ class PartyPlay:
         self._forget(now)
         guarding = self._guard(now)
         fighter.approach.interrupt = lambda: stop() or not guarding and bool(self.threats(time.time()))
+        if self.cubics.tick(now, calm=not guarding and self._calm(now)):
+            self.note = "summons a cubic"
+            return
         if self.way == "lead" and not guarding:
             self._keep_pull(now)
             self._choose_pull(now)
@@ -390,10 +404,24 @@ class PartyPlay:
             return
         if self.way == "follow":
             self._follow(now, stop)
+            if self.role == "tank" and self.note.startswith("by ") and self.members():
+                self.waiting.offer(now)
+            else:
+                self.waiting.tick(now, idle=False)
         elif self.way == "hold":
             self._hold(stop)
-        elif self.waiting.why(now) != "healer_far" or not self._to_healer(stop):
+        elif self.waiting.why(now) not in ("healer_far", "healer_sits") or not self._to_healer(stop):
             self.waiting.tick(now, idle=True)
+
+    def _calm(self, now: float) -> bool:
+        """In a party, standing, with nobody of it in a fight and no pull under way: a moment for a long cast."""
+        world = self.session.world
+        return bool(self.members()) and not (
+            world.sitting or self.pull or self.on_party or self.party_hits or world.target_alive()
+            or self.fighter.attackers(now) or now < self.waiting.trade_until or now < self._reading_until)
+
+    def leader_id_sits(self) -> bool:
+        return self.member_id(self.leader) in self.session.players_sitting
 
     def _to_healer(self, stop: Callable[[], bool]) -> bool:
         """
@@ -716,6 +744,7 @@ class PartyPlay:
                        and (tier == "tank emergency" or not roots_caster(k))}
         # the dances and songs are kept by _dance: the model would cast them whenever it has the MP
         masked = frozenset(known - set(allowed)) | ((buffsets.DANCES | buffsets.SONGS) & known)
+        masked |= {k for k in known if cubic_skills.summons(k)}  # kept out by self.cubics
         if self.role == "dps":
             # the monsters stay on the tank, and nobody rooted for half a minute follows them
             masked |= {k for k in known if taunts(k) or roots_caster(k)}
@@ -900,7 +929,8 @@ class PartyPlay:
         """
         The next monster: the nearest on foot, on the same floor, first those within ``pull_radius`` of the healer (the
         room is cleared outwards from where the party stands). Not while resting with the room clear: then the party
-        rests until it is up or monsters come back.
+        rests until it is up or monsters come back. In a dungeon only as far as :mod:`near` goes: the next room may be
+        another party's. A member who says to go on («далі») lifts that for a while.
         """
         s = self.session
         if self.pull or s.world.target_alive() or self.fighter.attackers(now) or self.on_party:
@@ -912,6 +942,7 @@ class PartyPlay:
         # the nearest first; with none within pull_radius the rest of the room (room_radius) too, as a tank goes to the
         # far end for the next one instead of sitting down - but never past the radius of the directive
         reach = self.radius if self._radius else max(self.radius, self.tuning["room_radius"])
+        limited = not self.waiting.further(now) and self.near.limited(home)
         candidates = []
         for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
             npc = s.npcs.get(oid)
@@ -924,6 +955,8 @@ class PartyPlay:
             far = math.hypot(e["x"] - home.x, e["y"] - home.y)
             if far > reach:
                 continue
+            if limited and not self.near.within(Point(int(e["x"]), int(e["y"]), int(e.get("z", z)))):
+                continue  # another room
             way = self._way(oid, now)
             if way is None:
                 self._give_up(oid, now, "no way to it")

@@ -8,7 +8,7 @@ import time
 import unittest
 
 from l2_agent.mind.supplies import NAMES
-from tests.test_party_play import HEALER, make
+from tests.test_party_play import HEALER, attack, make
 
 SHOT = 1464
 
@@ -58,6 +58,55 @@ class WaitingTest(unittest.TestCase):
         says(s, "го, веди", now + 203)
         self.assertIsNone(play.waiting.why(now + 203))
         self.assertEqual(play.waiting.why(now + 400), "healer_dead", "the word is two minutes old")
+        s.party.members[HEALER]["cur_hp"] = 500
+        says(s, "після цих мобів сідаємо на реген, мало мп", now + 401)
+        self.assertEqual(play.waiting.why(now + 401), "stop")
+        says(s, "веди", now + 402)
+        self.assertIsNone(play.waiting.why(now + 402))
+
+    def test_nothing_new_while_the_healer_sits(self):
+        now = time.time()
+        s, play = lead(class_id=33)
+        s.mob(11, 500, 0)
+        s.players_sitting.add(HEALER)
+        play.tick(now)
+        self.assertEqual((play.pull, play.waiting.why(now)), (0, "healer_sits"))
+        play.listen(attack(11, HEALER), now)
+        self.assertIn(11, play.wanted(now), "what attacks the party is fought")
+        play.on_party.clear()
+        s.players_sitting.clear()
+        play.tick(now + 1)
+        self.assertEqual(play.pull, 11)
+        s, play = lead(class_id=33)
+        s.mob(11, 500, 0)
+        s.players_sitting.add(HEALER)
+        says(s, "веди", now + 1)
+        play.tick(now + 1)
+        self.assertEqual(play.pull, 11)
+
+    def test_sitting_down_after_the_word_counts(self):
+        now = time.time()
+        s, play = lead(class_id=33)
+        s.players_sitting.add(HEALER)
+        self.assertEqual(play.waiting.why(now), "healer_sits")
+        says(s, "я все, веди далі", now + 1)
+        self.assertIsNone(play.waiting.why(now + 1))
+        self.assertFalse(play.waiting.further(now + 1), "go on leading, not: to the next room")
+        s.players_sitting.clear()
+        self.assertIsNone(play.waiting.why(now + 5))
+        s.players_sitting.add(HEALER)
+        self.assertEqual(play.waiting.why(now + 30), "healer_sits")
+
+    def test_a_tank_behind_a_player_asks_to_begin(self):
+        now = time.time()
+        s, play = make(way="follow")
+        s.char.class_id, s.chat, play.said = 33, [], []
+        play.say = play.said.append
+        s.mob(11, 500, 0)
+        for i in range(60):
+            play.tick(now + i)
+        self.assertEqual(len(play.said), 1, play.said)
+        self.assertIn("веди", play.said[0])
 
     def test_the_go_makes_it_pull(self):
         now = time.time()

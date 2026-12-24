@@ -15,7 +15,7 @@ from l2_agent.mind.port import append_line
 from l2_agent.society.intents import IntentMapper, role_of
 from l2_agent.society.memory import SocialState
 from l2_agent.society.party_contract import PartyContract, PartyFinder
-from l2_agent.society.router import ALL, COMMAND, ME, NOBODY, PARTY, ChatRouter, Intent, classify
+from l2_agent.society.router import intent_of, ALL, COMMAND, ME, NOBODY, PARTY, ChatRouter, Intent, classify
 from l2_agent.society.society import Society
 from l2_agent.society.style import ChatStyle, ukrainian
 from l2_agent.society.talker import TemplateBackend
@@ -31,7 +31,8 @@ class RouterTest(unittest.TestCase):
             "come": ["ходи сюди", "hody sjudy", "біжи до мене"],
             "sit": ["сідай", "sidaj", "сідайте відпочинемо"],
             "wait": ["стій", "stij", "чекай тут", "stop", "почекай"],
-            "pull": ["пул", "тягни", "pull", "beri"],
+            "pull": ["пул", "тягни", "pull", "beri", "веди", "бийте мобів", "будемо у цій кімнаті", "качаємось тут",
+                     "можете бити"],
             "give_shots": ["дай шоти", "kin ss", "dai shoty pls", "ss pls"],
             "to_town": ["в місто", "SoE"],
             "buff": ["бафни", "buff pls"],
@@ -132,6 +133,24 @@ class IntentTest(unittest.TestCase):
         back = m.plan(Intent("pull"), "Seliora", stopped, True)
         self.assertEqual((back.commands[0]["kind"], back.commands[0]["args"], back.answer),
                          ("party_play", {"leader": "Bramwell", "role": "healer"}, ""))
+        # a player has the crown, the tank leads: the damage dealer goes back behind the tank
+        stopped = {"class_id": 34, "step": ["mind", "hold"], "party_leader": "Solmira",
+                   "party": [{"name": "Solmira", "class_id": 17}, {"name": "Drelvath", "class_id": 33}]}
+        for text in ("веди", "го, ведіть"):
+            back = m.plan(intent_of(text), "Solmira", stopped, True)
+            self.assertEqual(back.commands[0]["args"], {"leader": "Drelvath", "role": "dps"})
+        # «за мною» put both behind the player, «бийте мобів» puts them to work again
+        after = {**stopped, "step": ["mind", "party_play"],
+                 "directives": [{"kind": "party_play", "args": {"leader": "Solmira"}}]}
+        back = m.plan(intent_of("бийте мобів"), "Solmira", after, True)
+        self.assertEqual(back.commands[0]["args"], {"leader": "Drelvath", "role": "dps"})
+        after["directives"][0]["args"]["leader"] = "Drelvath"
+        self.assertEqual(m.plan(intent_of("бийте мобів"), "Solmira", after, True).commands, [])
+        tank = {"class_id": 33, "step": ["mind", "party_play"], "party_leader": "Solmira",
+                "party": [{"name": "Solmira", "class_id": 17}, {"name": "Vexara", "class_id": 34}]}
+        self.assertEqual(m.plan(intent_of("бийте мобів"), "Solmira", tank, True).commands[0]["kind"], "lead")
+        for text in ("не бийте мобів", "не будемо у цій кімнаті"):
+            self.assertNotEqual(getattr(intent_of(text), "name", None), "pull", text)
         self.assertEqual(role_of(15), "healer")
         self.assertEqual(role_of(54), "spoiler")
 

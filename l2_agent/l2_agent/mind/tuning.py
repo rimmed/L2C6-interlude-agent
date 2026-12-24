@@ -29,6 +29,8 @@ DEFAULTS: dict[str, float] = {
     # pulls within pull_radius of the healer, and from the rest of the room when nothing is nearer
     "room_radius": 1800.0,
     "pull_radius": 1100.0,
+    # ... and in a dungeon never farther on foot from the healer than this (near.py)
+    "pull_way": 1000.0,
     # lead: pull only with this share of HP, the healer within healer_near and with healer_mp of its MP
     "pull_hp": 0.5,
     "healer_near": 1200.0,

@@ -13,7 +13,9 @@ import time
 from ..roles import role_of
 
 GO = re.compile(r"\b(веди|ведіть|го далі|пішли далі|йдем(о)? далі)\b")
-STOP = re.compile(r"\b(стій|стійте|стоп|чекай|зачекай|почекай|не веди)\b")
+STOP = re.compile(r"\b(стій|стійте|стоп|чекай|зачекай|почекай|не веди|сідаємо|сідаєм|сядьмо|на реген)\b")
+#: ... and these let it leave the room as well («веди далі» only means: go on leading)
+FURTHER = re.compile(r"\b(го|пішли|йдемо?) далі\b")
 #: «веди» holds this long, own HP below this share waits all the same
 OVERRIDE_S, OVERRIDE_HP = 120.0, 0.5
 #: standing this long the character says why; the same reason again only after this long or after a fight
@@ -26,9 +28,10 @@ REASONS = {
     "healer_missing": ("waits for the healer to join", "чекаю хіла в паті"),
     "healer_dead": ("the healer is dead", "хіл лежить, треба підняти"),
     "healer_far": ("waits for the healer", "хіл далеко, чекаю"),
+    "healer_sits": ("the healer sits", "хіл на регені, чекаю"),
     "healer_mp": ("waits for the healer's MP", "чекаю на твою ману"),
     "rest": ("rests (the room is clear)", "кімната чиста, відновлююсь"),
-    "nobody": ("looks for a monster", "поруч нікого, куди далі?"),
+    "nobody": ("looks for a monster", "поруч нікого, йдемо далі?"),
 }
 
 
@@ -39,7 +42,8 @@ class Waiting:
         self.play = play
         self._heard_at = time.time() - 15.0  # the word that brought this play about counts too
         self.stopped = False
-        self._go_until = 0.0
+        self._go_until = self._further_until = 0.0
+        self._sits_since = 0.0
         #: shots are about to change hands (:class:`supplies.Supplies`) until then
         self.trade_until = 0.0
         self._since = 0.0
@@ -57,15 +61,21 @@ class Waiting:
             if "?" in text or any(re.search(rf"\b{re.escape(n)}\b", text) for n in names):
                 continue  # a question, or a word to another member
             if STOP.search(text):
-                self.stopped, self._go_until = True, 0.0
+                self.stopped, self._go_until, self._further_until = True, 0.0, 0.0
             elif GO.search(text):
                 self.stopped, self._go_until = False, line["time"] + OVERRIDE_S
+                self._further_until = self._go_until if FURTHER.search(text) else 0.0
                 self._said.clear()
 
     def override(self, now: float) -> bool:
         """«веди»: every wait is over, but not «стій» and not with the character's own HP below half."""
         self._listen()
         return not self.stopped and now < self._go_until and self._hp() >= OVERRIDE_HP
+
+    def further(self, now: float) -> bool:
+        """«го далі»: the next room too."""
+        self._listen()
+        return now < self._further_until
 
     def _hp(self) -> float:
         char = self.play.session.char
@@ -84,6 +94,8 @@ class Waiting:
             return "healer_dead"
         if spot is None or play.session.distance(spot[0], spot[1]) > t["healer_near"]:
             return "healer_far"
+        if healer in play.session.players_sitting:
+            return "healer_sits"  # it rests: what attacks the party is fought, nothing new is brought
         # a tank does not wait for the MP of its healer: who runs dry says so
         tank = play.role == "tank" and role_of(getattr(play.session.char, "class_id", 0)) == "tank"
         if not tank and m.get("max_mp") and m.get("cur_mp", 0) / m["max_mp"] < t["healer_mp"]:
@@ -99,14 +111,26 @@ class Waiting:
             return "trade"
         if self._hp() < (OVERRIDE_HP if go else self.play.tuning["pull_hp"]):
             return "hp"
-        if go:
-            return None
+        sits = self.play.healer_id() in self.play.session.players_sitting
+        self._sits_since = (self._sits_since or now) if sits else 0.0
+        if go:  # but who sat down after the word rests again
+            return "healer_sits" if self._sits_since > self._go_until - OVERRIDE_S else None
         healer = self.healer()
         if healer is not None:
             return healer
         if self.play.recovering() and not self.play.room_monsters(now):
             return "rest"
         return None
+
+    def offer(self, now: float) -> None:
+        """A tank told to follow stands beside its leader among monsters: once it asks whether to begin."""
+        play = self.play
+        self._since = self._since or now
+        if self.stopped or play.say is None or "offer" in self._said or now - self._since < SAY_AFTER_S \
+                or play.leader_id_sits() or not play.room_monsters(now):
+            return
+        self._said["offer"] = now
+        play.say("ми на місці? скажи «веди», і почну")
 
     def tick(self, now: float, idle: bool) -> None:
         """``idle``: the leader stands, neither fights nor walks. Says the reason once when it lasts."""
