@@ -1,0 +1,79 @@
+{"time": 1798118117.5573683, "speaker": "Drelvath", "channel": "party", "text": "ребаф плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798118232.2913685, "speaker": "Drelvath", "channel": "party", "text": "танці злетіли)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798118256.8412528, "agent": "Drelvath", "speaker": "Solmira", "kind": "invitation", "answer": "no"}
+{"time": 1798118340.0956647, "agent": "Drelvath", "speaker": "Solmira", "kind": "invitation", "answer": "yes"}
+{"time": 1798118592.6418006, "speaker": "Drelvath", "channel": "party", "text": "бафни, будь ласка xD", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798118619.6953976, "speaker": "Drelvath", "channel": "party", "text": "дяк", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798118837.2594235, "speaker": "Solmira", "channel": "party", "text": "після цих мобів сідаємо на реген, мало мп", "kind": "smalltalk", "intent": null, "agents": ["Drelvath", "Vexara"], "answer": null}
+{"time": 1798118894.3694685, "speaker": "Solmira", "channel": "party", "text": "я бачу", "kind": "smalltalk", "intent": null, "agents": ["Drelvath", "Vexara"], "answer": null}
+{"time": 1798118913.4078918, "speaker": "Drelvath", "channel": "party", "text": "станцюй плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798118934.4754665, "speaker": "Drelvath", "channel": "party", "text": "дякую)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798118960.528633, "speaker": "Vexara", "channel": "party", "text": "баф злетів", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798118981.5716894, "speaker": "Vexara", "channel": "party", "text": "дякую)", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798119093.5235705, "speaker": "Vexara", "channel": "party", "text": "ребаф плз))", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798119111.5691264, "speaker": "Vexara", "channel": "party", "text": "дякую", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798119250.4941602, "speaker": "Vexara", "channel": "party", "text": "бафни, будь ласка", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798119574.5082803, "speaker": "Vexara", "channel": "party", "text": "sol, баф))", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798119690.7798042, "speaker": "Drelvath", "channel": "party", "text": "баф спав", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798119730.3730114, "speaker": "Drelvath", "channel": "party", "text": "дяк xD", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798119867.2871675, "speaker": "Solmira", "channel": "party", "text": "стоп", "kind": "command", "intent": "wait", "backend": "rules", "plan": "wait", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["hold"], "Vexara": ["hold"]}, "agent": "Drelvath", "answer": "стою))"}
+{"time": 1798119872.8016088, "speaker": "Solmira", "channel": "party", "text": "сідайте на реген", "kind": "command", "intent": "sit", "backend": "rules", "plan": "sit", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["sit"], "Vexara": ["sit"]}, "agent": "Vexara", "answer": "сів)"}
+{"time": 1798119874.8060148, "speaker": "Vexara", "channel": "party", "text": "баф злтеів", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798119889.3572009, "speaker": "Solmira", "channel": "party", "text": "сідайте на реген", "kind": "command", "intent": "sit", "backend": "rules", "plan": "sit", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["sit"], "Vexara": ["sit"]}, "agent": "Drelvath", "answer": "ок)))"}
+{"time": 1798119903.8915644, "speaker": "Solmira", "channel": "party", "text": "у мене не достатньо мани на баф та хіл", "kind": "command", "intent": "buff", "backend": "rules", "plan": "not_my_role", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": [], "Vexara": []}, "agent": "Vexara", "answer": "це не до мене"}
+{"time": 1798119932.4615705, "speaker": "Drelvath", "channel": "party", "text": "танці злетіли", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798119991.1232061, "speaker": "Drelvath", "channel": "party", "text": "баф спав", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798120175.0323253, "speaker": "Vexara", "channel": "party", "text": "бафни, будь ласка", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798120204.090861, "speaker": "Vexara", "channel": "party", "text": "о, дяк)))", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798120232.653476, "speaker": "Drelvath", "channel": "party", "text": "танці спали", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798120244.6781328, "speaker": "Drelvath", "channel": "party", "text": "бафни, будь ласка", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798120247.6842487, "speaker": "Drelvath", "channel": "party", "text": "дяк)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798120273.7399304, "speaker": "Solmira", "channel": "party", "text": "веди", "kind": "smalltalk", "intent": null, "backend": "template (llm: OSError(113, 'No route to host'))", "agent": "Vexara", "answer": "ну))"}
+{"time": 1798120293.2794693, "speaker": "Drelvath", "channel": "party", "text": "дякую))", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798120399.083499, "speaker": "Drelvath", "channel": "party", "text": "дансер, танці плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798120564.5525548, "speaker": "Solmira", "channel": "party", "text": "я все, веди далі", "kind": "command", "intent": "pull", "backend": "rules", "plan": "already", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": [], "Vexara": []}, "agent": "Drelvath", "answer": "вже тягну)))"}
+{"time": 1798120723.0194376, "speaker": "Drelvath", "channel": "party", "text": "дансер, танці плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798120771.6601822, "speaker": "Drelvath", "channel": "party", "text": "дякую)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798120862.0096035, "speaker": "Drelvath", "channel": "party", "text": "танці спали", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798121024.6172347, "speaker": "Solmira", "channel": "party", "text": "за мною", "kind": "command", "intent": "follow", "backend": "rules", "plan": "follow", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["party_play"], "Vexara": ["party_play"]}, "agent": "Vexara", "answer": "го)"}
+{"time": 1798121040.6536036, "speaker": "Solmira", "channel": "party", "text": "ось кімната", "kind": "smalltalk", "intent": null, "agents": ["Drelvath", "Vexara"], "answer": null}
+{"time": 1798121087.8295527, "speaker": "Solmira", "channel": "party", "text": "будемо у цій кімнаті", "kind": "smalltalk", "intent": null, "agents": ["Drelvath", "Vexara"], "answer": null}
+{"time": 1798121120.4044054, "speaker": "Solmira", "channel": "party", "text": "бийте мобів", "kind": "smalltalk", "intent": null, "agents": ["Drelvath", "Vexara"], "answer": null}
+{"time": 1798121162.0442216, "speaker": "Drelvath", "channel": "party", "text": "дансер, танці плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798121204.6240451, "speaker": "Drelvath", "channel": "party", "text": "дякую)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798121234.6903327, "speaker": "Solmira", "channel": "party", "text": "го далі", "kind": "command", "intent": "deeper", "backend": "rules", "plan": "deeper_finish", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": [], "Vexara": []}, "agent": "Drelvath", "answer": "добиваємо цю й ідемо далі :)"}
+{"time": 1798121421.5486443, "speaker": "Vexara", "channel": "party", "text": "ребаф плз :)", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798121436.6378813, "speaker": "Vexara", "channel": "party", "text": "о, дяк", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798121531.4223564, "speaker": "Drelvath", "channel": "party", "text": "бафни, будь ласка)))", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798121571.50111, "agent": "Drelvath", "speaker": "Vexara", "kind": "deal_done", "status": "no_partner", "trick": false, "caught": false, "note": "no trade window", "give": [{"item_id": 1464, "count": 500}], "take": []}
+{"time": 1798121571.5017576, "agent": "Vexara", "speaker": "Drelvath", "kind": "deal_done", "status": "no_partner", "trick": false, "caught": false, "note": "no trade window", "give": [], "take": [{"item_id": 1464, "count": 500}]}
+{"time": 1798121574.007057, "speaker": "Drelvath", "kind": "deal_done", "status": "no_partner", "agent": "Vexara", "answer": "не дочекався, пиши як будеш поруч"}
+{"time": 1798121575.0097015, "speaker": "Vexara", "kind": "deal_done", "status": "no_partner", "agent": "Drelvath", "answer": "ти де? не бачу тебе"}
+{"time": 1798121610.6718566, "speaker": "Drelvath", "channel": "party", "text": "дяк", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798121627.7090805, "speaker": "Vexara", "channel": "party", "text": "баф злетів)", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798121743.5898237, "speaker": "Drelvath", "channel": "party", "text": "танці спали", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798121752.1144657, "speaker": "Solmira", "channel": "party", "text": "ідіть до мене", "kind": "command", "intent": "come", "backend": "rules", "plan": "come", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["go_to"], "Vexara": ["go_to"]}, "agent": "Vexara", "answer": "біжу"}
+{"time": 1798121798.7613046, "speaker": "Solmira", "channel": "party", "text": "до мене, сідайте", "kind": "command", "intent": "sit", "backend": "rules", "plan": "sit", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["sit"], "Vexara": ["sit"]}, "agent": "Vexara", "answer": "ок"}
+{"time": 1798121811.330552, "speaker": "Solmira", "channel": "party", "text": "до мене", "kind": "smalltalk", "intent": null, "backend": "template (llm: OSError(113, 'No route to host'))", "agent": "Vexara", "answer": "так"}
+{"time": 1798121831.9098127, "speaker": "Drelvath", "channel": "party", "text": "sol, ребаф)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798121895.6200168, "agent": "Vexara", "speaker": "Drelvath", "kind": "deal_done", "status": "cancelled", "trick": false, "caught": false, "note": "the partner cancelled", "give": [], "take": [{"item_id": 1464, "count": 1100}]}
+{"time": 1798121928.197016, "speaker": "Vexara", "channel": "party", "text": "баф спав", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798121931.710355, "agent": "Drelvath", "speaker": "Vexara", "kind": "deal_done", "status": "no_partner", "trick": true, "caught": true, "note": "no trade window", "give": [{"item_id": 1464, "count": 1100}], "take": []}
+{"time": 1798121935.7211475, "speaker": "Vexara", "kind": "deal_done", "status": "no_partner", "agent": "Drelvath", "answer": "ти де? не бачу тебе"}
+{"time": 1798122044.0514672, "speaker": "Drelvath", "channel": "party", "text": "дансер, танці плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798122132.2676914, "speaker": "Drelvath", "channel": "party", "text": "sol, баф", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798122188.8956692, "agent": "Drelvath", "speaker": "Vexara", "kind": "deal_done", "status": "done", "trick": false, "caught": false, "note": "", "give": [{"item_id": 1464, "count": 1200}], "take": []}
+{"time": 1798122188.8965147, "agent": "Vexara", "speaker": "Drelvath", "kind": "deal_done", "status": "done", "trick": false, "caught": false, "note": "", "give": [], "take": [{"item_id": 1464, "count": 1200}]}
+{"time": 1798122190.4009874, "speaker": "Drelvath", "kind": "deal_done", "status": "done", "agent": "Vexara", "answer": "дякую, приємно мати справу xD"}
+{"time": 1798122191.9049752, "speaker": "Vexara", "kind": "deal_done", "status": "done", "agent": "Drelvath", "answer": "+, дяукю"}
+{"time": 1798122218.4657154, "agent": "Drelvath", "speaker": "Vexara", "kind": "deal_done", "status": "done", "trick": false, "caught": false, "note": "", "give": [], "take": [{"item_id": 1464, "count": 550}]}
+{"time": 1798122218.4664197, "agent": "Vexara", "speaker": "Drelvath", "kind": "deal_done", "status": "done", "trick": false, "caught": false, "note": "", "give": [{"item_id": 1464, "count": 550}], "take": []}
+{"time": 1798122220.9731393, "speaker": "Vexara", "kind": "deal_done", "status": "done", "agent": "Drelvath", "answer": "дякую, звертайся xD"}
+{"time": 1798122222.477619, "speaker": "Drelvath", "kind": "deal_done", "status": "done", "agent": "Vexara", "answer": "дякую, приємно мати справу"}
+{"time": 1798122228.4917667, "speaker": "Vexara", "channel": "party", "text": "баф злетів", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798122539.7985775, "speaker": "Vexara", "channel": "party", "text": "ребаф плз", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798122566.8625798, "speaker": "Vexara", "channel": "party", "text": "дякую", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798122586.4403002, "speaker": "Drelvath", "channel": "party", "text": "Vex, ребаф танців", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798122685.880592, "speaker": "Drelvath", "channel": "party", "text": "sol, баф xD", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798122700.9595695, "speaker": "Solmira", "channel": "party", "text": "до мене", "kind": "smalltalk", "intent": null, "backend": "template (llm: OSError(113, 'No route to host'))", "agent": "Vexara", "answer": "угу"}
+{"time": 1798122708.477564, "speaker": "Solmira", "channel": "party", "text": "йдіть до мене", "kind": "command", "intent": "come", "backend": "rules", "plan": "come", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["go_to"], "Vexara": ["go_to"]}, "agent": "Drelvath", "answer": "ок, йду"}

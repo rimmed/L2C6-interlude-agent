@@ -1,0 +1,58 @@
+{"kind": "lead", "args": {"healer": "Solmira"}, "why": "party of the prophet", "id": "c1798116191-5d0352"}
+{"kind": "hold", "args": {}, "why": "a relog for the cubics", "id": "c1798118115-0ff7de"}
+{"id": "s1798118117-b5081e", "kind": "say", "args": {"channel": "party", "text": "ребаф плз"}, "why": "buff reminder"}
+{"id": "s1798118232-b1f117", "kind": "say", "args": {"channel": "party", "text": "танці злетіли)"}, "why": "buff reminder"}
+{"kind": "say", "args": {"channel": "party", "text": "перезайду на хвилинку, візьму кристали на кубіки. мобів не чіпайте, потім кинь паті"}, "why": "relog", "id": "c1798118236-77bd15"}
+{"kind": "log_out", "args": {}, "why": "relog", "id": "c1798118240-656b1b"}
+{"id": "s1798118256-faafbf", "kind": "decline_invite", "args": {}, "why": "invitation of Solmira (attitude +0.05)"}
+{"kind": "lead", "args": {"healer": "Solmira"}, "why": "party of the prophet", "id": "c1798118258-0b38e5"}
+{"kind": "say", "args": {"channel": "say", "text": "я тут, кинь паті"}, "why": "back", "id": "c1798118258-7461e8"}
+{"kind": "hold", "args": {}, "why": "a relog for the crystals", "id": "c1798118288-42b790"}
+{"kind": "say", "args": {"channel": "party", "text": "сорі, кристали не взяв. ще раз на хвилинку, потім знов кинь паті"}, "why": "relog", "id": "c1798118302-8e2f9d"}
+{"kind": "log_out", "args": {}, "why": "relog", "id": "c1798118306-0e1e14"}
+{"kind": "lead", "args": {"healer": "Solmira"}, "why": "party of the prophet", "id": "c1798118339-5096ed"}
+{"id": "s1798118340-94f189", "kind": "accept_invite", "args": {}, "why": "invitation of Solmira (attitude +0.10)"}
+{"id": "s1798118592-e51a1a", "kind": "say", "args": {"channel": "party", "text": "бафни, будь ласка xD"}, "why": "buff reminder"}
+{"id": "s1798118619-02ec56", "kind": "say", "args": {"channel": "party", "text": "дяк"}, "why": "buff reminder"}
+{"id": "s1798118913-48c4cf", "kind": "say", "args": {"channel": "party", "text": "станцюй плз"}, "why": "buff reminder"}
+{"id": "s1798118934-c77bb9", "kind": "say", "args": {"channel": "party", "text": "дякую)"}, "why": "buff reminder"}
+{"id": "s1798119690-b1bf96", "kind": "say", "args": {"channel": "party", "text": "баф спав"}, "why": "buff reminder"}
+{"id": "s1798119730-88a1a5", "kind": "say", "args": {"channel": "party", "text": "дяк xD"}, "why": "buff reminder"}
+{"id": "s1798119863-4337bd", "kind": "hold", "args": {}, "why": "Solmira asked in the chat: wait"}
+{"id": "s1798119867-b6b574", "kind": "say", "args": {"channel": "party", "text": "стою))"}, "why": "answer to Solmira"}
+{"id": "s1798119870-be2e37", "kind": "sit", "args": {}, "why": "Solmira asked in the chat: sit"}
+{"id": "s1798119885-002411", "kind": "sit", "args": {}, "why": "Solmira asked in the chat: sit"}
+{"id": "s1798119889-3eecfa", "kind": "say", "args": {"channel": "party", "text": "ок)))"}, "why": "answer to Solmira"}
+{"id": "s1798119932-719a32", "kind": "say", "args": {"channel": "party", "text": "танці злетіли"}, "why": "buff reminder"}
+{"id": "s1798119991-f130ea", "kind": "say", "args": {"channel": "party", "text": "баф спав"}, "why": "buff reminder"}
+{"id": "s1798120232-656488", "kind": "say", "args": {"channel": "party", "text": "танці спали"}, "why": "buff reminder"}
+{"id": "s1798120244-6b707e", "kind": "say", "args": {"channel": "party", "text": "бафни, будь ласка"}, "why": "buff reminder"}
+{"id": "s1798120247-7b2815", "kind": "say", "args": {"channel": "party", "text": "дяк)"}, "why": "buff reminder"}
+{"id": "s1798120293-0157fc", "kind": "say", "args": {"channel": "party", "text": "дякую))"}, "why": "buff reminder"}
+{"kind": "lead", "args": {"healer": "Solmira"}, "why": "Solmira: веди", "id": "c1798120295-914865"}
+{"id": "s1798120399-1b59fd", "kind": "say", "args": {"channel": "party", "text": "дансер, танці плз"}, "why": "buff reminder"}
+{"id": "s1798120564-2769c6", "kind": "say", "args": {"channel": "party", "text": "вже тягну)))"}, "why": "answer to Solmira"}
+{"id": "s1798120723-30139f", "kind": "say", "args": {"channel": "party", "text": "дансер, танці плз"}, "why": "buff reminder"}
+{"id": "s1798120771-47ea95", "kind": "say", "args": {"channel": "party", "text": "дякую)"}, "why": "buff reminder"}
+{"id": "s1798120862-160c81", "kind": "say", "args": {"channel": "party", "text": "танці спали"}, "why": "buff reminder"}
+{"id": "s1798121023-8053d6", "kind": "party_play", "args": {"leader": "Solmira", "role": "tank"}, "why": "Solmira asked in the chat: follow"}
+{"id": "s1798121162-07dfda", "kind": "say", "args": {"channel": "party", "text": "дансер, танці плз"}, "why": "buff reminder"}
+{"id": "s1798121204-0cacbb", "kind": "say", "args": {"channel": "party", "text": "дякую)"}, "why": "buff reminder"}
+{"kind": "lead", "args": {"healer": "Solmira"}, "why": "Solmira: бийте мобів", "id": "c1798121225-31c012"}
+{"id": "s1798121234-5654dd", "kind": "say", "args": {"channel": "party", "text": "добиваємо цю й ідемо далі :)"}, "why": "answer to Solmira"}
+{"id": "s1798121531-2cff6a", "kind": "say", "args": {"channel": "party", "text": "бафни, будь ласка)))"}, "why": "buff reminder"}
+{"id": "s1798121575-2de0f0", "kind": "say", "args": {"channel": "whisper", "text": "ти де? не бачу тебе", "to": "Vexara"}, "why": "answer to Vexara"}
+{"id": "s1798121610-747ca9", "kind": "say", "args": {"channel": "party", "text": "дяк"}, "why": "buff reminder"}
+{"id": "s1798121743-0581b5", "kind": "say", "args": {"channel": "party", "text": "танці спали"}, "why": "buff reminder"}
+{"id": "s1798121749-a92b1b", "kind": "go_to", "args": {"player": "Solmira"}, "why": "Solmira asked in the chat: come"}
+{"id": "s1798121796-c3664b", "kind": "sit", "args": {}, "why": "Solmira asked in the chat: sit"}
+{"id": "s1798121831-005eb3", "kind": "say", "args": {"channel": "party", "text": "sol, ребаф)"}, "why": "buff reminder"}
+{"id": "s1798121935-7a754e", "kind": "say", "args": {"channel": "whisper", "text": "ти де? не бачу тебе", "to": "Vexara"}, "why": "answer to Vexara"}
+{"id": "s1798122044-80049b", "kind": "say", "args": {"channel": "party", "text": "дансер, танці плз"}, "why": "buff reminder"}
+{"id": "s1798122132-a7687b", "kind": "say", "args": {"channel": "party", "text": "sol, баф"}, "why": "buff reminder"}
+{"id": "s1798122191-e6f70e", "kind": "say", "args": {"channel": "whisper", "text": "+, дяукю", "to": "Vexara"}, "why": "answer to Vexara"}
+{"id": "s1798122220-2e2eaa", "kind": "say", "args": {"channel": "whisper", "text": "дякую, звертайся xD", "to": "Vexara"}, "why": "answer to Vexara"}
+{"id": "s1798122586-d67d99", "kind": "say", "args": {"channel": "party", "text": "Vex, ребаф танців"}, "why": "buff reminder"}
+{"id": "s1798122685-1ba0ac", "kind": "say", "args": {"channel": "party", "text": "sol, баф xD"}, "why": "buff reminder"}
+{"id": "s1798122704-5a22de", "kind": "go_to", "args": {"player": "Solmira"}, "why": "Solmira asked in the chat: come"}
+{"id": "s1798122708-2ef9de", "kind": "say", "args": {"channel": "party", "text": "ок, йду"}, "why": "answer to Solmira"}
