@@ -6,6 +6,8 @@ what its parents learnt) and from which level. ``tests/test_party_dancer.py`` ch
 
 from __future__ import annotations
 
+from l2_client.tools.data import skill_data
+
 RESURRECTION, AGGRESSION, SPOIL, DANCE, SONG = 1016, 28, 254, 271, 267
 
 #: skill -> class -> the level it is learnt at (Dance of the Warrior and Song of Warding: the first dance and song)
@@ -40,3 +42,46 @@ def role_of(class_id: int) -> str:
     if learns(class_id, AGGRESSION) and not learns(class_id, DANCE) and not learns(class_id, SONG):
         return "tank"
     return "spoiler" if learns(class_id, SPOIL) else "dps"
+
+
+#: what a tank's skills do (the effects of the skill data): the monsters go for it, or stand still
+HATE_EFFECTS = frozenset({"GetAgro", "TargetMe", "AddHate"})
+STUN_EFFECTS = frozenset({"Stun"})
+#: the self-made defence: abnormal types of Ultimate Defense and Majesty
+DEFENCE_TYPES = frozenset({"PD_UP_SPECIAL", "MAJESTY"})
+
+
+def _data(skill: int, level: int = 1) -> tuple:
+    """(attributes, description) of a skill, ``None`` for an unknown one."""
+    skill_data.load_skill_data()  # once a process
+    return skill_data.skill_attrs(skill), skill_data.get_skill_info(skill, level)
+
+
+def mp_cost(skill: int, level: int = 1) -> float:
+    info = _data(skill, level)[1]
+    return info.mp_cost if info is not None else 0.0
+
+
+def taunts(skill: int) -> bool:
+    """Whether the skill turns monsters to its caster and does nothing else (Aggression, Aura of Hate)."""
+    attrs, info = _data(skill)
+    return attrs is not None and info is not None and info.category == "debuff" and bool(attrs.effects & HATE_EFFECTS)
+
+
+def roots_caster(skill: int) -> bool:
+    """Whether its caster stands rooted for as long as it lasts (Ultimate Defense: 30 s)."""
+    attrs, _ = _data(skill)
+    return attrs is not None and "ImmobileBuff" in attrs.effects
+
+
+def tanks(skill: int) -> bool:
+    """
+    Whether the skill is a tank's part: hate, a stun, its own defence. Not one that deals damage besides, it costs the
+    MP the hate needs.
+    """
+    attrs, info = _data(skill)
+    if attrs is None or info is None:
+        return False
+    if info.category == "debuff":
+        return bool(attrs.effects & (HATE_EFFECTS | STUN_EFFECTS))
+    return info.category == "buff" and info.target == "self" and attrs.abnormal_type in DEFENCE_TYPES

@@ -35,7 +35,7 @@ from .. import buffsets
 from ..combat import CombatConfig, Fighter
 from ..knowledge import Point
 from ..navigation import Navigator
-from ..roles import heals
+from ..roles import heals, mp_cost, role_of, roots_caster, tanks, taunts
 from ..session import Session
 from .tuning import DEFAULTS
 
@@ -47,10 +47,9 @@ PARTY_FIGHT_S = 8.0
 LEADER_TARGET_S = 60.0
 #: monsters kept off the radar are let back after this long
 HIDE_S = 1.5
-#: Aggression (knights)
-AGGRESSION = 28
-TAUNTS = frozenset({18, AGGRESSION})  # Aura of Hate
-AGGRESSION_MP = 15  # about its cost at the levels a knight has it
+#: Aggression (knights) and the same on all monsters around, within this distance (affectRange 200, the places are a
+#: little off); after either a monster is given this long to turn
+AGGRESSION, AURA_OF_HATE, AURA_RANGE, TURNS_S = 28, 18, 180.0, 2.5
 #: hold: back to the spot when farther than this
 HOLD_RADIUS = 300.0
 #: hold: a spot farther than this is not walked back to
@@ -253,6 +252,9 @@ class PartyPlay:
         for mob, (who, at) in self.on_party.items():
             if who == me or who == front or now - at > self.tuning["guard_s"]:
                 continue
+            track = s.tracker.tracks.get(mob)
+            if track is not None and track.follows == me:
+                continue  # it has turned to the character already and is on its way
             npc = s.npcs.get(mob)
             entry = self._unhide(mob)
             if entry is None or (npc is not None and npc.dead):
@@ -657,6 +659,10 @@ class PartyPlay:
         else:
             cfg.rest_mp = cfg.rest_hp = t["sit_below"]
             cfg.rest_until = t["rest_until"]
+        if self._role_only:  # it does not wait for its MP: up as soon as the HP is back
+            cfg.rest_mp = 0.0
+            if char.max_hp and char.cur_hp / char.max_hp >= t["rest_until"]:
+                cfg.rest_until = 0.0
         resting = s.world.sitting and not busy
         if resting and not self._resting_said and self.say is not None and self.way == "lead":
             self.say("кімната чиста, сідаю відновитись")
@@ -667,6 +673,12 @@ class PartyPlay:
             self._resting_said = True
         elif busy and not s.world.sitting:
             self._resting_said = False
+
+    @property
+    def _role_only(self) -> bool:
+        """Whether the character is the tank of a party that only holds the monsters (tuning ``tank_role_only``)."""
+        return self.role == "tank" and bool(self.tuning["tank_role_only"]) and bool(self.members()) \
+            and role_of(getattr(self.session.char, "class_id", 0)) == "tank"
 
     def _mp_budget(self) -> None:
         """Mask the model's skills by the MP left: a tank in a long fight needs its MP for Aggression."""
@@ -682,14 +694,23 @@ class PartyPlay:
             hp = [char.cur_hp / char.max_hp if char.max_hp else 1.0]
             hp += [m["cur_hp"] / m["max_hp"] for m in self.members().values() if m.get("max_hp")]
             tier = "emergency" if min(hp) < self.tuning["emergency_hp"] else "saving"
+        if self._role_only:
+            # hate is the guard's to cast at any time; a stance that roots its caster only when it is about to die
+            tier = "tank" if share > self.tuning["tank_mp_reserve"] + (0.0 if self._budget == "tank" else MP_HYSTERESIS) \
+                else "tank saving"
+            if char.max_hp and char.cur_hp / char.max_hp < self.tuning["emergency_hp"]:
+                tier = "tank emergency"
         if tier == self._budget:
             return
         known = set(getattr(encoder, "_known_skills", ()))
         allowed = known if tier == "free" else EMERGENCY_SKILLS if tier == "emergency" else set()
+        if tier in ("tank", "tank emergency"):
+            allowed = {k for k in known if tanks(k) and (tier == "tank emergency" or not roots_caster(k))}
         # the dances and songs are kept by _dance: the model would cast them whenever it has the MP
         masked = frozenset(known - set(allowed)) | ((buffsets.DANCES | buffsets.SONGS) & known)
         if self.role == "dps":
-            masked |= TAUNTS & known  # the monsters stay on the tank
+            # the monsters stay on the tank, and nobody rooted for half a minute follows them
+            masked |= {k for k in known if taunts(k) or roots_caster(k)}
         encoder.excluded_skills = frozenset(self._base_excluded) | masked
         self._budget = tier
         s.journal.write({"kind": "mp_budget", "status": "note", "tier": tier, "mp": round(share, 2),
@@ -728,16 +749,23 @@ class PartyPlay:
             self._sat_for_leader = False
         mob = threats[0]
         entry = world.char.radar.entries.get(mob, {})
-        if self.role == "tank" and self._can_aggression(now) \
-                and now - self._aggro_at.get(mob, 0.0) >= self.tuning["aggression_every_s"]:
-            s.send(packets.build_action(mob, x, y, z))
-            world.target_id = mob
-            s.send(packets.build_use_skill(AGGRESSION))
-            self._aggro_at[mob] = self._aggression_at = now
-            self.note = f"aggression on {entry.get('name')}"
-            log.info("Aggression on %s (it hit a party member)", entry.get("name"))
-            s.journal.write({"kind": "reflex", "status": "note", "skill": AGGRESSION, "target": mob})
+        waiting = [m for m in threats if now - self._aggro_at.get(m, 0.0) >= self.tuning["aggression_every_s"]]
+        skill = self._taunt(waiting, now) if self.role == "tank" and waiting else 0
+        if skill:
+            taken = self._around(waiting) if skill == AURA_OF_HATE else [mob]
+            if skill == AGGRESSION:
+                s.send(packets.build_action(mob, x, y, z))
+                world.target_id = mob
+            s.send(packets.build_use_skill(skill))
+            self._aggression_at = now
+            self._aggro_at.update({m: now for m in taken})
+            self.note = f"aggression on {entry.get('name')}" if skill == AGGRESSION else f"hate on {len(taken)} around"
+            log.info("%s on %s (hit a party member)", "Aggression" if skill == AGGRESSION else "Aura of Hate",
+                     entry.get("name") if skill == AGGRESSION else f"{len(taken)} around")
+            s.journal.write({"kind": "reflex", "status": "note", "skill": skill, "target": mob, "taken": len(taken)})
             return True
+        if now - self._aggression_at < TURNS_S and mob in self._aggro_at:
+            return True  # the hate was only just cast: it may turn by itself
         # without Aggression (no MP) hit it again and again: a target taken but not attacked left it on the healer
         again = 2.5 if world.target_id in threats else 1.5
         if now >= world.cast_until and now - self._guard_engaged_at > again:
@@ -747,13 +775,30 @@ class PartyPlay:
             s.journal.write({"kind": "reflex", "status": "note", "skill": 0, "target": mob})
         return True
 
-    def _can_aggression(self, now: float) -> bool:
+    def _around(self, mobs: list[int]) -> list[int]:
+        """Those of the monsters an aura around the character reaches."""
+        return [m for m in mobs if (e := self._entry(m)) is not None
+                and self.session.distance(e["x"], e["y"]) <= AURA_RANGE]
+
+    def _taunt(self, threats: list[int], now: float) -> int:
+        """
+        The hate to cast for these monsters: Aura of Hate when it costs less than Aggression on each one it reaches,
+        0 when there is none to cast now.
+        """
         s = self.session
         if now < s.world.cast_until or now - self._aggression_at < 1.0:
-            return False
-        if not any(sk.get("id", sk.get("skill_id")) == AGGRESSION for sk in s.char.skills):
-            return False
-        return s.encoder._cooldown_until.get(AGGRESSION, 0.0) <= now and s.char.cur_mp >= AGGRESSION_MP
+            return 0
+        cost = {}
+        for sk in s.char.skills:
+            skill = sk.get("id", sk.get("skill_id"))
+            if skill in (AGGRESSION, AURA_OF_HATE):
+                cost[skill] = mp_cost(skill, sk.get("level", 1))
+        ready = {skill for skill, mp in cost.items()
+                 if s.char.cur_mp >= mp and s.encoder._cooldown_until.get(skill, 0.0) <= now}
+        around = len(self._around(threats))
+        if AURA_OF_HATE in ready and around >= 2 and cost[AURA_OF_HATE] < cost.get(AGGRESSION, math.inf) * around:
+            return AURA_OF_HATE
+        return AGGRESSION if AGGRESSION in ready else 0
 
     def _follow(self, now: float, stop: Callable[[], bool]) -> None:
         s = self.session
@@ -909,7 +954,7 @@ class PartyPlay:
         s, t = self.session, self.tuning
         char = s.char
         hp = char.cur_hp / char.max_hp if char.max_hp else 1.0
-        mp = char.cur_mp / char.max_mp if char.max_mp else 1.0
+        mp = char.cur_mp / char.max_mp if char.max_mp and not self._role_only else 1.0
         if s.world.sitting:
             return min(hp, mp) < t["rest_until"]
         return min(hp, mp) < t["sit_below"]

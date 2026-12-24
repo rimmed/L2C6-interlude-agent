@@ -58,7 +58,7 @@ class FakeSession:
         self.sent: list[bytes] = []
         self.notes: list[dict] = []
         self.motion = None
-        self.tracker = SimpleNamespace(enabled=True)
+        self.tracker = SimpleNamespace(enabled=True, tracks={})
         self.journal = SimpleNamespace(write=self.notes.append)
         self.encoder = SimpleNamespace(_cooldown_until={}, excluded_skills=frozenset(), _known_skills={AGGRESSION})
         self.executor = SimpleNamespace(cfg=SimpleNamespace(rest_mp=0.0, rest_hp=0.0, rest_until=0.0))
@@ -222,6 +222,72 @@ class LeadTest(unittest.TestCase):
         play.tick(now + DEFAULTS["pull_timeout_s"] + 1)
         self.assertNotEqual(play.pull, 11)
         self.assertGreater(play._skip.get(11, 0.0), now)
+
+
+class TankRoleTest(unittest.TestCase):
+    """A tank in a party spends its MP on holding the monsters and does not sit for it."""
+
+    KNOWN = {18, AGGRESSION, 92, 110, 82, 70, 49, 196, 45}
+
+    def _tank(self, mp=200, **kw):
+        s, play = make(**kw)
+        s.char.class_id, s.char.cur_mp = 5, mp
+        s.char.skills = [{"id": k, "level": 21 if k == AGGRESSION else 9} for k in sorted(self.KNOWN)]  # level 46
+        s.encoder._known_skills = set(self.KNOWN)
+        return s, play
+
+    def _offered(self, s, play):
+        play._mp_budget()
+        return self.KNOWN - s.encoder.excluded_skills
+
+    def test_the_model_casts_only_the_part_of_a_tank(self):
+        s, play = self._tank()
+        self.assertEqual(self._offered(s, play), {18, AGGRESSION, 92, 82}, "no damage, no heal, no rooting stance")
+        s.char.cur_hp = 200
+        self.assertEqual(self._offered(s, play), {18, AGGRESSION, 92, 82, 110}, "about to die")
+        s.char.cur_hp, s.char.cur_mp = 1000, 80
+        self.assertEqual(self._offered(s, play), set(), "the rest of the MP is for the guard's hate")
+
+    def test_others_and_the_lone_keep_their_skills(self):
+        s, play = self._tank()
+        play.tuning["tank_role_only"] = 0
+        self.assertEqual(self._offered(s, play), self.KNOWN)
+        s, play = self._tank()
+        s.party.members.clear()
+        self.assertEqual(self._offered(s, play), self.KNOWN)
+        s, play = self._tank(role="dps")
+        self.assertEqual(self._offered(s, play), self.KNOWN - {18, AGGRESSION, 110})
+
+    def test_no_rest_for_mp_but_for_hp(self):
+        s, play = self._tank(mp=10, way="lead")
+        play._rest_rules(time.time(), False)
+        cfg = s.executor.cfg
+        self.assertEqual((cfg.rest_mp, cfg.rest_until), (0.0, 0.0))
+        self.assertFalse(play._recovering())
+        s.char.cur_hp = 500
+        play._rest_rules(time.time(), False)
+        self.assertEqual((cfg.rest_mp, cfg.rest_hp, cfg.rest_until), (0.0, DEFAULTS["sit_below"], DEFAULTS["rest_until"]))
+        self.assertTrue(play._recovering())
+
+    def test_one_aura_for_two_around_one_aggression_for_one(self):
+        now = time.time()
+        for spots, skill in ((((100, 0), (0, 100)), 18), (((100, 0), (400, 0)), AGGRESSION), (((100, 0),), AGGRESSION)):
+            s, play = self._tank()
+            for i, spot in enumerate(spots):
+                s.mob(10 + i, *spot)
+                play.listen(attack(10 + i, HEALER), now)
+            play.tick(now)
+            hates = [p for p in s.sent if p in (packets.build_use_skill(18), USE_SKILL)]
+            self.assertEqual(hates, [packets.build_use_skill(skill)], spots)
+
+    def test_no_hate_for_one_that_comes_already(self):
+        s, play = self._tank()
+        s.mob(10, 300, 0)
+        now = time.time()
+        play.listen(attack(10, HEALER), now)
+        s.tracker.tracks[10] = SimpleNamespace(follows=ME)
+        play.tick(now)
+        self.assertNotIn(USE_SKILL, s.sent)
 
 
 class HoldTest(unittest.TestCase):

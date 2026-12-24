@@ -16,6 +16,10 @@ DEFAULTS: dict[str, float] = {
     "mp_free": 0.8,
     # ... and those only while the character or a party member has less than this share of HP
     "emergency_hp": 0.4,
+    # 1: the model of a tank in a party casts only what holds the monsters (roles.tanks: hate, stuns, its defence), above
+    # tank_mp_reserve of its MP, and the tank does not sit down for MP; 0: as the others (until the model learns it)
+    "tank_role_only": 1.0,
+    "tank_mp_reserve": 0.5,
     # rest: only when the room is clear, below this share of HP or MP, up again at rest_until or when monsters come
     "sit_below": 0.8,
     "rest_until": 0.95,
