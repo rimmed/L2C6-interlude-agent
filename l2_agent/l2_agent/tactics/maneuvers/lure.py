@@ -35,11 +35,13 @@ class Lure:
         self.mob, self.spot, self.wild = mob, spot, wild
         #: what came of it: "came", "no" (it does not follow or cannot be reached), "" (broken off)
         self.done = ""
+        #: the monster that came, 0: none; not always the one we went for
+        self.came = 0
 
     def step(self, play, now: float, stop) -> bool:
         """There and back: it takes the time it takes, but ends at once when others of us are hit."""
         s = play.session
-        self.done = ""
+        self.done, self.came = "", 0
         entry = play._unhide(self.mob)  # on the radar, or it is not told whom it runs at
         if entry is None or s.char.cur_hp < GOES_HP * max(s.char.max_hp, 1):
             return False
@@ -65,6 +67,7 @@ class Lure:
         if off():
             return True
         self.done = "came" if seen() else "no"
+        self.came = self._who(play) if self.done == "came" else 0
         play.nav.move_to(self.spot, arrive=60, timeout=BACK_S, interrupt=off)
         return True
 
@@ -88,10 +91,17 @@ class Lure:
 
     def noticed(self, play) -> bool:
         """Whether it (or another one) is after us."""
+        return play.hit_now() or self._who(play) != 0
+
+    def _who(self, play) -> int:
+        """The monster that is after us: the one we went for before any other, then the nearest. 0: none."""
         now, s = time.time(), play.session
-        track = s.tracker.tracks.get(self.mob)
-        entry = play._entry(self.mob) or {}
-        return play.hit_now() or entry.get("attacking_me_until", 0.0) > now \
-            or track is not None and track.follows == s.char.object_id
+        after = []
+        for m, e in play.rooms.monsters().items():
+            track, (_, hit_at) = s.tracker.tracks.get(m), play.on_party.get(m, (0, 0.0))
+            if e.get("attacking_me_until", 0.0) > now or now - hit_at <= 3.0 \
+                    or track is not None and track.follows == s.char.object_id:
+                after.append((m != self.mob, s.distance(e["x"], e["y"]), m))
+        return min(after)[2] if after else 0
 
 

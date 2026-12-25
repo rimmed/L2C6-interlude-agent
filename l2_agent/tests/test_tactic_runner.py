@@ -141,6 +141,55 @@ class LeaderTest(RunnerCase):
         play.fight._dirty = True
         self.assertEqual(play.wanted(now + 1), {100})
 
+    def test_it_is_not_struck_while_it_passes_the_calm_ones(self):
+        """Trial of 2026-12-25: struck 290 from the calm ones it called them, three and four were on us."""
+        s, play, _ = self.make(calm=((40, 0), (1300, 0)))
+        now = self.go(play)
+        play._entry(100).update(x=-200, y=0)
+        play.fight._dirty = True
+        self.assertEqual(play.wanted(now + 1), set(), "the calm one is 240 from it")
+        play._entry(100).update(x=-480)
+        play.fight._dirty = True
+        self.assertEqual(play.wanted(now + 2), {100}, "it is here")
+
+    def test_one_that_does_not_come_nearer_is_fought(self):
+        s, play, _ = self.make(calm=((40, 0), (1300, 0)))
+        now = self.go(play)
+        play._entry(100).update(x=-200, y=0)
+        for t in range(1, 9):
+            play.fight._dirty = True
+            wanted = play.wanted(now + t)
+        self.assertEqual(wanted, {100})
+
+    def test_the_one_that_came_is_the_pull(self):
+        """Trial of 2026-12-25: another one than the lured came and was written down as the lured."""
+        s, play, k = self.make(wild=((700, 0), (900, 0)), calm=())
+        now = time.time()
+        k.tick(now)
+        lure = Lure(101, SPOT, True)
+        play.tick(now)
+        s.position = (SPOT.x, SPOT.y, SPOT.z)
+        for e in s.char.radar.entries.values():
+            e.pop("attacking_me_until", None)
+        play._unhide(100)
+        lure.step(play, now, lambda: False)
+        self.assertEqual((lure.done, lure.came), ("came", 100))
+
+    def test_a_new_room_is_ours_before_its_monsters_see_us(self):
+        """Trial of 2026-12-25: the tank walked into a new room, two were on it before the first tactic."""
+        s, play, k = self.make(at=(-1500, 0), wild=((500, 0),), calm=())
+        k.room = None
+        k.act(Order("go", "hard", spot=k.map.room.middle, room=1), play.nav, lambda: False, time.time())
+        self.assertEqual(k.room, k.map.room)
+        self.assertLess(s.position[0], 0)
+        self.assertFalse(any(e.get("attacking_me_until") for e in s.char.radar.entries.values()))
+        k.act(Order("go", "back", spot=k.map.room.middle, room=1), play.nav, lambda: False, time.time())
+        self.assertGreaterEqual(s.position[0], 0, "back into the room we hold")
+
+    def test_the_aggressive_beside_the_way_come_too(self):
+        s, play, k = self.make(wild=((1400, 0), (400, 420)), calm=())
+        self.assertEqual(play.tactics._company(100, play.tactics.living(k.room), SPOT), 1)
+
     def test_what_hits_us_is_fought_wherever_it_is(self):
         s, play, _ = self.make()
         now = self.go(play)

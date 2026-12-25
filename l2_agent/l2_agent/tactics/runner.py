@@ -22,7 +22,7 @@ from .facts.party import PartyProfile, Seat
 from .facts.place import RoomPlace
 from .facts.situation import Situation
 from .maneuvers import can
-from .maneuvers.hold import Hold
+from .maneuvers.hold import FRESH_S, NEAR, Hold
 from .maneuvers.lure import NEARER, SEES, STRIKES_FROM, Lure
 from .tactic import Tactic
 
@@ -48,6 +48,9 @@ APART_S = 12.0
 PARTS_S = 45.0
 #: how far a struck monster calls its kin when its table does not say; the size of its body
 HELP, BODY = 300.0, 20.0
+#: one brought from the room is left alone until it is this near to one of us at the place, or for so long: struck earlier
+#: it calls the calm ones it still walks past
+MEETS, COMES_S = 150.0, 6.0
 #: after so many monsters that did not come we fight as before for a while
 TRIES, WITHOUT_S = 3, 300.0
 #: the HP of the members is told in steps: a new situation only when it changes by this much
@@ -57,6 +60,14 @@ STEP_HP = 100
 def kind_help(kind) -> float:
     """How far from a struck monster its kin comes to help."""
     return (kind.help if kind is not None else HELP) + BODY
+
+
+def _from_way(at: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+    """How near one passes to a point on the straight way from ``a`` to ``b``."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    long = dx * dx + dy * dy
+    t = min(max(((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / long, 0.0), 1.0) if long else 0.0
+    return math.dist(at, (a[0] + t * dx, a[1] + t * dy))
 
 
 class TacticRunner:
@@ -81,6 +92,8 @@ class TacticRunner:
         self._told: str = ""
         self._led_away = self._crowded_since = 0.0
         self._journal: tuple[int, str] = (0, "")
+        #: monster -> since when it is left alone on its way to us
+        self._on_way: dict[int, float] = {}
 
     @classmethod
     def of(cls, rooms, session) -> TacticRunner:
@@ -138,8 +151,10 @@ class TacticRunner:
         """Those of the monsters that are not to be fought: they are not at our place yet."""
         frame = self.frame(play, now) if self.rooms is not None else None
         if frame is None:
+            self._on_way = {}
             return set()
-        out = set()
+        out, ours, idle = set(), None, {}
+        self._on_way = {m: t for m, t in self._on_way.items() if m in mobs}
         for m in mobs:
             e = play._entry(m)
             who, hit_at = play.on_party.get(m, (0, 0.0))
@@ -147,7 +162,32 @@ class TacticRunner:
                 hit_at = 0.0  # it is on its way to us: whoever runs to meet it wakes the others in the room
             if not frame.lets((e["x"], e["y"]) if e else None, hit_at, now):
                 out.add(m)
+                continue
+            if ours is None:
+                ours = [x for x in self.rooms.near(self.rooms.mates()) if frame.spot.distance(*x.at) <= NEAR]
+                engaged = self.rooms.engaged(now)
+                idle = {o: x for o, x in self.rooms.monsters().items() if o not in engaged | mobs}
+            if e and self._still_comes(play, m, e, play.on_party.get(m, (0, 0.0)), ours, idle, now):
+                out.add(m)
         return out
+
+    def _still_comes(self, play, mob: int, entry: dict, hit: tuple[int, float], ours: list, idle: dict[int, dict],
+                     now: float) -> bool:
+        """
+        Whether a monster is on its way to us still past others that would come at the first blow on it. One that hits
+        anybody but the leader who brings it, or does not come nearer, is fought all the same.
+        """
+        who, hit_at = hit
+        at, lead = (entry["x"], entry["y"]), play.session.char.object_id if play.way == "lead" else play.member_id(play.leader)
+        if any(math.dist(at, x.at) <= MEETS for x in ours):
+            return False
+        if now - hit_at <= FRESH_S and (who != lead or any(x.member.object_id == lead and x.hp < HELPED_HP
+                                                           for x in self.rooms.mates())):
+            return False
+        near = kind_help(self._kind(mob, entry))
+        if not any(math.dist(at, (o["x"], o["y"])) <= near for o in idle.values()):
+            return False
+        return now - self._on_way.setdefault(mob, now) < COMES_S
 
     def _brings(self, play, who: int) -> bool:
         """Whether the one hit is the leader on the way back with a monster, and strong enough to get here."""
@@ -302,14 +342,16 @@ class TacticRunner:
             return False
         if lure.done == "came":
             self._fails = 0
-            play.pull, play._pull_at, play._pulled_back = mob, now, True
+            # another one may have been nearer to the way
+            play.pull, play._pull_at, play._pulled_back = lure.came or mob, now, True
         elif lure.done == "no":
             self._fails += 1
             play._give_up(mob, now, "does not follow")
             if self._fails >= TRIES:
                 self._fails, self._without = 0, now + WITHOUT_S
                 self._goes_in(play, now)
-        s.journal.write({"kind": "lure", "status": "note", "target": mob, "came": lure.done, "room": room.id})
+        s.journal.write({"kind": "lure", "status": "note", "target": mob, "came": lure.done, "who": lure.came,
+                         "room": room.id})
         return True
 
     def _which(self, play, room: Room, tactic: Tactic, now: float) -> tuple[int, int]:
@@ -333,7 +375,7 @@ class TacticRunner:
     def _company(self, mob: int, living: dict[int, dict], spot: Point) -> int:
         """
         How many come along when a monster is led to the spot. The server's rules: an aggressive one comes for who it sees
-        near, a monster calls its kin only once it was struck (``AttackableAI.onActionAggression``).
+        near, on the way there too; a monster calls its kin only once it was struck (``AttackableAI.onActionAggression``).
         """
         e, kind = living[mob], self._kind(mob, living[mob])
         wild = kind is not None and bool(kind.aggro)
@@ -346,7 +388,7 @@ class TacticRunner:
             if m == mob or other is None:
                 continue
             at = o["x"], o["y"]
-            sees = other.aggro and math.dist(at, stands) <= SEES
+            sees = other.aggro and _from_way(at, (spot.x, spot.y), stands) <= SEES
             out += bool(sees or not wild and math.dist(at, (e["x"], e["y"])) <= kind_help(kind))
         return out
 

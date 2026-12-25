@@ -60,6 +60,9 @@ NOTICE_S = 10.0
 CHOOSE_S, UNDER_WAY_S, NO_WAY_S, BEATEN_S = 5.0, 90.0, 300.0, 1200.0
 #: the server lets no monster see farther, whatever its own number says (NPC.ini, MaxAggroRange)
 SEES = 450.0
+#: on the way to a room it is ours from this far of the nearest monster of it: out of their sight still, so that the plan
+#: and the dances are made before the first of them comes
+BEFORE = 700.0
 #: a room the tactics know no way to begin in is left alone for so long, twice as long each time, up to this (seconds)
 REFUSED_S, REFUSED_MOST_S = 120.0, 1200.0
 #: a member in a room farther from us than this and nearer to its monsters has gone in ahead
@@ -1137,7 +1140,7 @@ class RoomKeeper:
                 self.tick(at)
                 if room and self._behind(self.mates()):
                     return True  # not too far ahead of the others
-                return bool(room) and (self.watch.occupied(room, at) or self._inside(room))
+                return bool(room) and (self.watch.occupied(room, at) or self._inside(room) or self._before(room, at))
 
             before = s.distance(spot.x, spot.y)
             began = time.time()
@@ -1146,7 +1149,7 @@ class RoomKeeper:
                 self._bad[room] = now + NO_WAY_S
                 self._chosen = (0.0, None)
                 log.info("No way to room %d", room)
-            if room and self._inside(room) and not self.watch.occupied(room, time.time()):
+            if room and (self._inside(room) or self._before(room, time.time())) and not self.watch.occupied(room, time.time()):
                 self._hold(self.map.rooms[room], time.time())
                 self._chosen = (0.0, None)
             return True
@@ -1163,6 +1166,17 @@ class RoomKeeper:
                 self.sit(not s.world.sitting, now)
             return True
         return False
+
+    def _before(self, room: int, now: float) -> bool:
+        """
+        Whether a room we go to for the first time lies before us with its monsters. Taken only once we stood in it, it
+        had two aggressive ones on the tank before the first thought of a tactic (2026-12-25).
+        """
+        s = self.session
+        if self.map is None or self.room is not None and self.room.id == room:
+            return False
+        return any(s.distance(e["x"], e["y"]) <= BEFORE and s.noticed(m, now)
+                   and getattr(self.map.room_of(e["x"], e["y"]), "id", 0) == room for m, e in self.monsters().items())
 
     def _inside(self, room: int) -> bool:
         here = self.map.room_of(*self.session.position[:2]) if self.map is not None else None
