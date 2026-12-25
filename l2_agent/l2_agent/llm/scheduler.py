@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import heapq
 import itertools
+import json
 import logging
 import threading
 import time
@@ -64,6 +65,15 @@ class Ticket:
     def _finish(self, state: str, reply: LLMReply | None, now: float) -> None:
         self.state, self.reply, self.finished = state, reply, now
         self._event.set()
+
+
+
+def _command_kinds() -> frozenset:
+    """Every kind of game command (a model sometimes calls one as a tool)."""
+    from ..mind import directives as D  # noqa: PLC0415
+    from .schema import MARKET_KINDS  # noqa: PLC0415
+
+    return frozenset((*D.MODES, *D.BIASES, *D.ACTIONS, "tune", *MARKET_KINDS))
 
 
 class LLMScheduler:
@@ -186,24 +196,41 @@ class LLMScheduler:
         The model with its tools: it calls some (at most :data:`~.tools.MAX_ROUNDS` rounds), their answers go back as
         ``tool`` messages, then it answers. A format is not sent with the tools (a schema leaves no room for a tool
         call): an answer given beside the tools is asked once more with the format and without the tools.
+
+        Two slips end the tool rounds (seen on 2026-12-25): a game command called as a tool (``lead``, ``hold``: they
+        belong in the answer) and a call repeated with the same arguments; the model gets a hint, or the answer it
+        already has, and then the round without tools.
         """
         from .tools import MAX_ROUNDS  # noqa: PLC0415
 
         messages = list(ticket.messages)
         reply = LLMReply(error="no answer")
+        asked: dict[str, str] = {}
+        last = False
         for round_no in range(MAX_ROUNDS + 1):
-            tools = ticket.tools if round_no < MAX_ROUNDS else None
+            tools = ticket.tools if round_no < MAX_ROUNDS and not last else None
             reply = self._ask(ticket, messages, None if tools else ticket.fmt, tools)
             if not reply.ok or not reply.tool_calls or tools is None:
                 break
             messages.append({"role": "assistant", "content": reply.text or "", "tool_calls": reply.tool_calls})
             for call in reply.tool_calls:
                 fn = call.get("function") or {}
+                name, args = str(fn.get("name")), fn.get("arguments") or {}
+                key = name + json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
                 started = time.perf_counter()
-                answer = ticket.runner(str(fn.get("name")), fn.get("arguments") or {})
-                ticket.trace.append({"name": fn.get("name"), "args": fn.get("arguments"), "answer": answer[:2000],
+                if name in _command_kinds():
+                    answer = json.dumps({"note": f"{name} is a game command, not a lookup tool: put it in the "
+                                                 "commands of your final JSON answer"})
+                    last = True
+                elif key in asked:
+                    answer = json.dumps({"note": "you already asked this; the result is below, now give your answer",
+                                         "result": asked[key]}, ensure_ascii=False)
+                    last = True
+                else:
+                    answer = asked[key] = ticket.runner(name, args)
+                ticket.trace.append({"name": name, "args": args, "answer": answer[:2000],
                                      "ms": round(1000 * (time.perf_counter() - started), 1)})
-                messages.append({"role": "tool", "content": answer, "tool_name": fn.get("name")})
+                messages.append({"role": "tool", "content": answer, "tool_name": name})
         if reply.ok and ticket.fmt is not None and tools is not None:  # answered beside the tools, so without the
             # format: JSON of other keys ("command", "type", no "why") came in 25-44 % of the plans of 2026-12-20
             messages.append({"role": "assistant", "content": reply.text or ""})

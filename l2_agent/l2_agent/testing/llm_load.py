@@ -132,8 +132,11 @@ def open_spots(n: int, level: int = LEVEL, names: list[str] | None = None) -> li
         if not any(a.lower() in p["place"].lower() for a in AVOID)][:n]
     spots = []
     for place in places:
+        # on the surface: a spawn named for its map square ("21_21"); the dungeons under a place (the Catacomb of
+        # Dion under the Fortress of Resistance, z -5371, monsters of 32-40) have no name
         spot = kb.sql("SELECT s.x, s.y, s.z FROM spawn_at s JOIN npcs n ON n.id = s.npc_id WHERE s.place = ? "
-                      "AND n.type = 'Monster' AND n.level BETWEEN ? AND ? ORDER BY s.count DESC LIMIT 1",
+                      "AND n.type = 'Monster' AND n.level BETWEEN ? AND ? "
+                      "AND regexp_matches(coalesce(s.spawn_name, ''), '^[0-9]+_[0-9]+$') ORDER BY s.count DESC LIMIT 1",
                       [place["place"], level - 3, level + 2]).iloc[0]
         spots.append((float(spot.x), float(spot.y), float(spot.z)))
     return spots
@@ -227,12 +230,16 @@ def move(run: Path, where: str, parties: int, first: int = 0, only: set[str] | N
     plan = [Member(**m) for m in json.loads((run / "plan.json").read_text())]
     n = max(m.party for m in plan) + 1
     spots = open_spots(n, level, names) if where == "open" else catacomb_spots(n, level)
+    from ..geomap import GeoMap  # noqa: PLC0415
+
+    geo = GeoMap()
     for m in plan:
         if not first <= m.party < first + parties or (only is not None and m.account not in only):
             continue
         x, y, z = spots[m.party % len(spots)]
         k = int(m.account[-2:]) % 5
-        m.x, m.y, m.z = round(x + 60 * (k - 2)), round(y + 40 * (k % 2)), round(z)
+        m.x, m.y = round(x + 60 * (k - 2)), round(y + 40 * (k % 2))
+        m.z = round(geo.height_near(m.x, m.y, z) or z)  # the ground beside the spawn (hills: +-80 in 120)
         server.sql(f"UPDATE characters SET level={LEVEL}, exp={EXP} WHERE char_name='{m.name}' AND online=0")
         assert server.set_position(m.name, m.x, m.y, m.z, access_level=0), m.name
         print(f"{m.account} {m.name} party {m.party} at {m.x},{m.y},{m.z}", flush=True)

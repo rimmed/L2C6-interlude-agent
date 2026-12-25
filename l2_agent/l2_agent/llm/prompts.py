@@ -126,6 +126,8 @@ Commands (kind {{args}}, ? = optional):
 {LANGUAGE}
 {EXAMPLES}
 
+Lookup tools, when you have them, only answer questions about the game; a command is never a tool call, it goes
+only into the JSON answer.
 Answer ONLY with JSON: {{"commands": [up to 3 commands]}}; an empty list keeps everything as it is."""
 
 
