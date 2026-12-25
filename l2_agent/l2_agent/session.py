@@ -190,6 +190,9 @@ class Session:
         self.party_invite: dict | None = None
         #: the last confirmation dialog (ConfirmDlg): message id, who asks, when
         self.confirm: dict | None = None
+        #: how long the player takes to answer a dialog (the character sets its persona's); when a raise is answered
+        self.answers_in: Callable[[], float] = lambda: 0.0
+        self.raise_due = 0.0
         self.party_answer: tuple[int, float] | None = None
         #: who asks for a trade (object id, time), the open trade and how the last one ended (1 done, 0 cancelled)
         self.trade_request: tuple[int, float] | None = None
@@ -318,6 +321,7 @@ class Session:
             self._handle(body, now)
             for listener in self.listeners:
                 listener(body, now)
+        self._take_raise(time.time())
         self.tracker.sync(time.time())
         for ticker in self.tickers:
             ticker(time.time())
@@ -337,6 +341,15 @@ class Session:
         """How many other players are within ``radius`` of the spot (those the server shows the character)."""
         return sum(1 for px, py in self.players.values() if math.hypot(px - x, py - y) <= radius)
 
+    def _take_raise(self, now: float) -> None:
+        """Click on the dialog of a raise after a moment."""
+        if not self.raise_due or now < self.raise_due:
+            return
+        self.raise_due = 0.0
+        if self.confirm and self.confirm["message_id"] == RESURRECTION_ASKED and self.world.dead:
+            self.send(packets.build_dlg_answer(RESURRECTION_ASKED, 1, self.confirm["requester"]))
+            self.journal.write({"kind": "raise_accepted", "status": "note", "by": self.confirm["requester"]})
+
     def _handle(self, body: bytes, now: float) -> None:
         pid = body[0]
         char = self.world.char
@@ -345,8 +358,8 @@ class Session:
             requester = struct.unpack_from("<i", body, len(body) - 4)[0]
             self.confirm = {"message_id": message, "requester": requester, "received": now}
             if message == RESURRECTION_ASKED and self.world.dead:  # a raise is always taken, as a player does
-                self.send(packets.build_dlg_answer(message, 1, requester))
-                self.journal.write({"kind": "raise_accepted", "status": "note", "by": requester})
+                self.raise_due = now + self.answers_in()
+                self._take_raise(now)
             return
         if pid == G.NPC_INFO:
             npc = packets.parse_npc_info(body)

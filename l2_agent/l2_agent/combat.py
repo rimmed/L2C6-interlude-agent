@@ -534,6 +534,8 @@ class Fighter:
             self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did),
                                         "attackers": [m.get("name") for m in self.attackers(now)]})
         wait = self._raise_wait()
+        if getattr(self.session, "raise_due", 0.0):
+            return  # somebody raises it: about to click
         if now - world.dead_since >= wait and now - self._restart_sent > 10.0:
             self.session.send(packets.build_request_restart_point(0))  # to the nearest town
             self._restart_sent = now

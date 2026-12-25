@@ -54,8 +54,6 @@ REACTION_S = (1.0, 4.0)
 SAME_LINE_S = 5.0
 #: how long a follow-up command waits for its event (a trade window)
 THEN_WAIT_S = 30.0
-#: an invitation is decided this long after it came, if the agent has not taken it itself (a friend, its leader)
-INVITE_DECIDE_S = 3.0
 #: kinds a person (``--manual``) or the language model (``--llm``) answers (requests are answered at once by rules)
 MANUAL_KINDS = {QUESTION, SMALLTALK, GREETING, FAREWELL, THANKS, INSULT, TRADE}
 #: the server's trade chat is for this level on (ChatTrade)
@@ -256,7 +254,7 @@ class Society:
         if kind == "chat":
             self._chat(link, e, now)
         elif kind == "party_invite":
-            link.invites.append((str(e.get("name") or ""), now + INVITE_DECIDE_S))
+            link.invites.append((str(e.get("name") or ""), now + link.talker.persona.answers_in(self.rng)))
         elif kind == "trade_changed":
             link.trade_partner = str(e.get("player") or link.trade_partner)
         elif kind == "deal_done":

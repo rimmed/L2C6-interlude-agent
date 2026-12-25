@@ -322,8 +322,14 @@ class Mind:
         self.__dict__["_buff_seen"] = current
         return out
 
+    #: the invitation (its time) it is about to take, and when
+    _answer_at = (0.0, 0.0)
+
     def _friends(self) -> None:
-        """Remember the party's players; take an invitation of one of them (or of the mode's leader / healer) at once."""
+        """
+        Remember the party's players; take an invitation of one of them (or of the mode's leader / healer) after the
+        moment a player needs to see it and click.
+        """
         s = self.session
         if s.party:
             self.friends |= {(m.get("name") or "").lower() for m in s.party.members.values()} - s.own_windows
@@ -334,6 +340,10 @@ class Mind:
         mode = self.book.mode.args
         known = self.friends | {str(mode.get(k, "")).lower() for k in ("leader", "healer")}
         if (invite.get("name") or "").lower() in known - {""}:
+            if self._answer_at[0] != invite["received"]:
+                self._answer_at = (invite["received"], invite["received"] + s.answers_in())
+            if time.time() < self._answer_at[1]:
+                return
             s.send(packets.build_answer_join_party(True))
             s.party_invite = None
             self.feed.emit("auto_accepted", name=invite.get("name"))

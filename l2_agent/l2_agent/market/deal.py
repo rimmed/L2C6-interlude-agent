@@ -122,6 +122,10 @@ class DirectDeal:
             if s.trade is not None:
                 return True
             if self.social.trade_asked_by == oid:
+                due = s.trade_request[1] + s.answers_in() if s.trade_request else 0.0
+                s.wait_until(lambda: time.time() >= due or self.social.trade_asked_by != oid, 10.0)
+                if self.social.trade_asked_by != oid:
+                    continue
                 self.social.answer_trade(True)
                 continue
             if time.time() - asked_at > 20.0:

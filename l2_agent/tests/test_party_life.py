@@ -38,8 +38,11 @@ class RaiseTest(unittest.TestCase):
 
     def test_a_raise_is_taken_when_dead(self):
         s = self._session(dead=True)
-        s._handle(confirm_dlg(RESURRECTION_ASKED, 77), time.time())
-        self.assertEqual(s.sent, [packets.build_dlg_answer(RESURRECTION_ASKED, 1, 77)])
+        now, s.answers_in = time.time(), lambda: 2.0
+        s._handle(confirm_dlg(RESURRECTION_ASKED, 77), now)
+        self.assertEqual((s.sent, s.raise_due), ([], now + 2.0), "it reads it first")
+        s._take_raise(now + 2.1)
+        self.assertEqual((s.sent, s.raise_due), ([packets.build_dlg_answer(RESURRECTION_ASKED, 1, 77)], 0.0))
         self.assertEqual(s.confirm["requester"], 77)
 
     def test_other_dialogs_and_the_living_are_left_alone(self):
