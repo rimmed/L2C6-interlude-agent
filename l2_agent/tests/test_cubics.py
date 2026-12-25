@@ -113,9 +113,9 @@ class UpkeepTest(unittest.TestCase):
             play.listen(attack(11, target), now)
             self.assertEqual(server(s, play, now, 1)[0], [], target)
             play.on_party.clear()
-        play.party_hits[11] = now
+        play.fight.seen.hit[11] = {2: now}
         self.assertEqual(server(s, play, now, 1)[0], [])
-        play.party_hits.clear()
+        play.fight.seen.hit.clear()
         play.pull = 11
         self.assertEqual(server(s, play, now, 1)[0], [])
         play.pull, s.world.sitting = 0, True
@@ -160,7 +160,7 @@ class UpkeepTest(unittest.TestCase):
         self.assertEqual(len([t for t in play.said if "нема кристалів D" in t]), 1, play.said)
         s.crystals = 200
         self.assertEqual([c[0] for c in server(s, play, now, 30)[0]], [VAMPIRIC])
-        self.assertGreater(play.cubics.minutes_left(1458), 180)
+        self.assertGreater(play.preparation.cubics.minutes_left(1458), 180)
 
     def test_a_cast_that_brings_nothing_is_not_repeated_forever(self):
         s, play = knight()

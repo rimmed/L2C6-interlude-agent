@@ -476,7 +476,7 @@ class Mind:
             self.play = kind_of_play(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
                                   role=role, healer=healer, anchor=anchor,
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning,
-                                  auto=mode.id == "default")
+                                  auto=mode.id == "default", persona=c.persona)
             self._play_for = mode.id
             self.play.say = lambda text, holds=None: self.chatter.say("party", text, directive=mode.id, holds=holds)
             self.play.supplies.deal = lambda player, give, take: self._take(

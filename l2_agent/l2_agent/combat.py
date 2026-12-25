@@ -147,6 +147,8 @@ class Fighter:
         self.loot_left = 0
         self.loot_refused = 0
         self.deaths = 0
+        #: the target the party play chose, 0: the model's choice. It decides how to hit it, not whom
+        self.keeps = 0
 
     @recorded("hunt", lambda self, *a, monsters=None, **k: {"home": list(self.session.position),
                                                           "monsters": sorted(monsters or [])}, judge_hunt)
@@ -227,6 +229,8 @@ class Fighter:
         decision = s.encoder.act(obs, sample=not self.cfg.greedy, rng=self.rng)
         if fighting and decision.action == "moved":
             self._moved_at = now
+        if self.keeps in world.char.radar.entries and decision.mob_object_id is not None:
+            decision = replace(decision, mob_object_id=self.keeps)
         if decision.action == "used_skill" and decision.skill_id == SPOIL and not self._may_spoil(now):
             decision = replace(decision, action="attacked", skill_id=None)
         here = s.position

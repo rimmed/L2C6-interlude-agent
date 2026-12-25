@@ -81,7 +81,7 @@ class FakeSession:
 
     def mob(self, oid: int, x: int, y: int, z: int = -5000, name: str = "Mob", hidden: bool = False) -> None:
         self.npcs[oid] = SimpleNamespace(dead=False, attackable=True)
-        entry = {"x": x, "y": y, "z": z, "name": name}
+        entry = {"x": x, "y": y, "z": z, "name": name, "level": 45}
         if hidden:
             self.world._ignored_entries[oid] = entry
             self.world.ignored[oid] = time.time() + 1.5
