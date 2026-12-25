@@ -16,7 +16,7 @@ FORBIDDEN = ("pandas", "pyarrow", "duckdb", "sklearn", "matplotlib", "torch", "n
 #: what an agent imports at the start and while it plays (lazily)
 AGENT_MODULES = ("l2_agent.__main__", "l2_agent.mind", "l2_agent.mind.mind", "l2_agent.kbservice.client",
                  "l2_agent.kbservice.localref", "l2_agent.memtrace", "l2_agent.geomap",
-                 "l2_agent.pathfinder")
+                 "l2_agent.pathfinder", "l2_agent.rooms.keeper")
 
 PROBE = """
 import json, sys

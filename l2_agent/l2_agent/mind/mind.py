@@ -22,6 +22,7 @@ from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
 from ..knowledge import Point
+from ..roles import role_of
 from ..social import Social
 from . import healer as _healer
 from . import party_play as _party_play
@@ -45,7 +46,8 @@ MARKET_VIEW_S = 30.0
 #: a command name the mind may use for another
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
-FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture")
+FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture",
+        "choose_room")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -306,22 +308,33 @@ class Mind:
     def _buffs(self, now: float) -> list[dict]:
         """
         The effects on the character and the seconds left of each: AbnormalStatusUpdate says how long at the moment
-        it came, so the moment a duration is first seen (or changes: a rebuff) is kept.
+        it came, and every one brings a new list (a rebuff may bring the very same durations).
         """
-        seen = self.__dict__.setdefault("_buff_seen", {})
-        out, current = [], {}
-        for b in getattr(self.session.char, "buffs", []) or []:
-            sid, duration = int(b.get("skill_id", 0)), int(b.get("duration", -1))
-            at, was = seen.get(sid, (now, None))
-            if was != duration:
-                at = now
-            current[sid] = (at, duration)
-            out.append({"id": sid, "left": None if duration < 0 else max(0, round(duration - (now - at)))})
-        self.__dict__["_buff_seen"] = current
+        effects = getattr(self.session.char, "buffs", None) or []
+        packet, at = self.__dict__.get("_buffs_packet", (None, now))
+        if packet is not effects:
+            at = now
+            self.__dict__["_buffs_packet"] = (effects, now)
+        out = []
+        for b in effects:
+            duration = int(b.get("duration", -1))
+            out.append({"id": int(b.get("skill_id", 0)),
+                        "left": None if duration < 0 else max(0, round(duration - (now - at)))})
         return out
 
+    def _misses(self, skills: dict[int, float], now: float) -> bool:
+        """Whether one of the effects is off the character, or has no more than its seconds left (not given again)."""
+        left = {b["id"]: 1e9 if b["left"] is None else b["left"] for b in self._buffs(now)}
+        return any(left.get(i, 0.0) <= most for i, most in skills.items())
+
+    #: the invitation (its time) it is about to take, and when
+    _answer_at = (0.0, 0.0)
+
     def _friends(self) -> None:
-        """Remember the party's players; take an invitation of one of them (or of the mode's leader / healer) at once."""
+        """
+        Remember the party's players; take an invitation of one of them (or of the mode's leader / healer) after the
+        moment a player needs to see it and click.
+        """
         s = self.session
         if s.party:
             self.friends |= {(m.get("name") or "").lower() for m in s.party.members.values()} - s.own_windows
@@ -332,6 +345,10 @@ class Mind:
         mode = self.book.mode.args
         known = self.friends | {str(mode.get(k, "")).lower() for k in ("leader", "healer")}
         if (invite.get("name") or "").lower() in known - {""}:
+            if self._answer_at[0] != invite["received"]:
+                self._answer_at = (invite["received"], invite["received"] + s.answers_in())
+            if time.time() < self._answer_at[1]:
+                return
             s.send(packets.build_answer_join_party(True))
             s.party_invite = None
             self.feed.emit("auto_accepted", name=invite.get("name"))
@@ -375,6 +392,9 @@ class Mind:
             if self.play is None:
                 return False, "no party play running"
             return (True, "") if self.play.focus(a["target_id"]) else (False, "not a known monster")
+        if k == "choose_room":
+            rooms = self.character.fighter.rooms
+            return (True, "") if rooms.wish(a["room"]) else (False, "not a room to choose now")
         return False, f"not a fast action: {k}"
 
     def _take(self, command) -> None:
@@ -400,7 +420,9 @@ class Mind:
             return
         if directive.kind == "say":
             a = directive.args
-            self.chatter.say(a["channel"], a["text"], a.get("to", ""), directive.id)
+            missing = {int(i): float(left) for i, left in (a.get("missing") or {}).items()}
+            self.chatter.say(a["channel"], a["text"], a.get("to", ""), directive.id,
+                             holds=(lambda: self._misses(missing, time.time())) if missing else None)
             self.book.finish(directive, True)
         elif directive.kind in FAST:
             ok, note = self._fast(directive)
@@ -445,16 +467,22 @@ class Mind:
         self.hot_reload()
         fresh = _reload_party_play()
         new_mode = getattr(self, "_play_for", None) != mode.id
-        if fresh or self.play is None or self.play.way != way or new_mode:
+        if fresh or self.play is None or self.play.asked != way or new_mode:
             # told only to stop, the character stays what it was: a damage dealer must not begin to taunt
-            role = a.get("role") or (getattr(self.play, "role", None) if kind == "hold" else None) or "tank"
+            role = a.get("role") or (getattr(self.play, "role", None) if kind == "hold" else None) \
+                or (role_of(s.char.class_id) if mode.id == "default" else "tank")
             healer = a.get("healer") or (getattr(self.play, "healer", None) if kind == "hold" else None) or ""
             kind_of_play = _healer.HealerPlay if role == "healer" else _party_play.PartyPlay
             self.play = kind_of_play(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
                                   role=role, healer=healer, anchor=anchor,
-                                  radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning)
+                                  radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning,
+                                  auto=mode.id == "default")
             self._play_for = mode.id
-            self.play.say = lambda text: self.chatter.say("party", text, directive=mode.id)
+            self.play.say = lambda text, holds=None: self.chatter.say("party", text, directive=mode.id, holds=holds)
+            self.play.supplies.deal = lambda player, give, take: self._take(
+                {"kind": "deal", "why": "shots within the party", "ttl": 60, "args": {
+                    "player": player, "wait_s": 40, **{k: [{"item_id": i, "count": n} for i, n in items.items()]
+                                                       for k, items in (("give", give), ("take", take)) if items}}})
             # to the anchor only for a new directive: a hot reload of the play (fresh) must not send it back there
             if new_mode and anchor is not None and s.distance(anchor.x, anchor.y) > 300:
                 c.traveller.walk(anchor, arrive=150, interrupt=lambda: self.book.interrupt(generation))
@@ -792,6 +820,7 @@ class Mind:
             "shops": [{"name": shop.get("name"), "kind": shop["kind"], "title": shop.get("title"),
                        "distance": shop["distance"]} for shop in (c.market.browser.shops_near()[:8] if c.market else [])],
             "step": list(c._step), "play": self.play.note if self.play else "",
+            "rooms": c.fighter.rooms.brief(),
             "options": [[list(o.step), round(o.score, 2)] for o in self.options[:5]],
             "directives": [d.brief() for d in self.book.active()],
             "closed": [d.brief() for d in self.book.closed[-5:]],

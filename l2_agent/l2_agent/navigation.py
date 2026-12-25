@@ -92,6 +92,7 @@ class Navigator:
         self.geomap = geomap
         if geomap is not None:
             session.ground = geomap.height_near
+            session.tracker.order_end = geomap.last_free
         self.cfg = cfg or NavConfig()
         self.rng = rng or random.Random()
         #: places where the agent got stuck (for the exploration report)
@@ -104,11 +105,12 @@ class Navigator:
         self.interrupted = False
 
     def move_to(self, target: Point, arrive: float = 120.0, timeout: float = 600.0,
-                interrupt=None) -> bool:
+                interrupt=None, route: list[Point] | None = None) -> bool:
         """
         Walk until within ``arrive`` of ``target``, along the geodata path when there is one. ``interrupt()`` is asked
         every tick; when it returns ``True`` the walk stops (e.g. a monster attacks) and ``False`` is returned, as on
         death, timeout or when stuck. What to do about it is the caller's matter (:meth:`travel.Traveller.walk`).
+        ``route``: the turns of a way the caller knows already, for the first try.
         """
         s = self.session
         self.interrupted = False
@@ -123,7 +125,8 @@ class Navigator:
             before = s.distance(target.x, target.y)
             if before <= arrive:
                 return True
-            route = self._route(target) if before > ROUTE_MIN else None
+            if not route:
+                route = self._route(target) if before > ROUTE_MIN else None
             if not route and self.geomap is not None and (before > BLIND_WALK or other_level(Point(*s.position), target)):
                 return False  # no way there: not even straight on, to another floor
             if not route:
@@ -133,6 +136,7 @@ class Navigator:
                 return True
             if self.interrupted or s.world.dead or time.time() >= deadline:
                 return False
+            route = None
             # a stall on the way: plan again from where the character is; real progress earns new tries
             replans = 0 if s.distance(target.x, target.y) < before - 500 else replans + 1
         return False

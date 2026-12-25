@@ -482,7 +482,8 @@ class HuntTeleportedTest(unittest.TestCase):
         s.pump = pump
         s.distance = lambda x, y: math.hypot(s.position[0] - x, s.position[1] - y)
         fighter = SimpleNamespace(session=s, deaths=0, loot_left=0, loot_refused=0, ready=lambda *a: False,
-                                  attackers=lambda *a: [], loot_near=lambda: False)
+                                  attackers=lambda *a: [], loot_near=lambda: False,
+                                  rooms=SimpleNamespace(tick=lambda now: False, own_rest=lambda on: None))
         h = Hunter.__new__(Hunter)
         h.session, h.fighter, h.between, h._to_spoil = s, fighter, None, set()
         return h

@@ -201,6 +201,31 @@ int64_t astar_line(const Regs *g, const Water *w, int64_t x0, int64_t y0, int64_
     return z;
 }
 
+/* Where an attack order ends that goes straight from a to b (world units): 1 when it gets there, 0 when the server stops
+ * it on the way, -1 without ground at the start; the last place and its height into last. An attacker gets no way
+ * around: every tick the server looks one tick of its run ahead (stride) and stops it before the first cell that is not
+ * open on all sides (Creature.updatePosition, GeoEngine.canMoveToTarget with AvoidObstructedPathNodes). */
+int astar_last_free(const Regs *g, const Water *w, double ax, double ay, int64_t az, double bx, double by, double stride,
+                    int64_t max_climb, int64_t max_drop, int64_t *last) {
+    int64_t z, nswe;
+    last[0] = (int64_t)ax;
+    last[1] = (int64_t)ay;
+    last[2] = az;
+    if (astar_nearest(g, last[0] >> 4, last[1] >> 4, az, &z, &nswe) < 0) return -1;
+    last[2] = z;
+    double dx = bx - ax, dy = by - ay, far = sqrt(dx * dx + dy * dy);
+    for (double gone = 0.0; gone < far;) {
+        gone = gone + stride < far ? gone + stride : far;
+        int64_t x = (int64_t)(ax + dx * gone / far), y = (int64_t)(ay + dy * gone / far);
+        int64_t end = astar_line(g, w, last[0] >> 4, last[1] >> 4, last[2], x >> 4, y >> 4, max_climb, max_drop, 1, 0);
+        if (end == BLOCKED) return 0;
+        last[0] = x;
+        last[1] = y;
+        last[2] = end;
+    }
+    return 1;
+}
+
 /* -- the search ----------------------------------------------------------------------------------------------- */
 
 static inline int64_t slot(const int64_t *keys, int64_t mask, int64_t key) {
@@ -431,6 +456,63 @@ int64_t astar_turns(const Regs *g, const Water *wt, const Danger *dg, const int3
     free(risk);
     free(wets);
     return count;
+}
+
+/* The ways from a cell to every cell within radius (cells along an axis) at once: for the cell (x, y) of the square of
+ * side 2 * radius + 1 around it, [x * side + y]: the length of the way in cells (-1: none), its height and the step that
+ * led there (1 + the index into DX, DY; 0: the start). The cheapest way as in the search (open cells, no water), one
+ * layer a cell: the one the way comes to first. 1 done, 0 no ground at the start, -2 out of memory. */
+int astar_spread(const Regs *g, const Water *wt, int64_t sx, int64_t sy, int64_t sz, int64_t radius, int64_t max_climb,
+                 int64_t max_drop, float *length, int16_t *height, uint8_t *from) {
+    int64_t side = 2 * radius + 1, size = side * side, z, nswe;
+    for (int64_t i = 0; i < size; i++) length[i] = -1.0f;
+    if (astar_nearest(g, sx, sy, sz, &z, &nswe) < 0) return 0;
+    float *cost = malloc((size_t)size * sizeof(float));
+    uint8_t *info = calloc((size_t)size, 1); /* closed << 4 | nswe */
+    Heap heap = {0};
+    int status = 1;
+    int64_t start = radius * side + radius;
+    if (!cost || !info || !heap_push(&heap, (Entry){0.0f, (int32_t)start})) {
+        status = -2;
+        goto done;
+    }
+    cost[start] = length[start] = 0.0f;
+    height[start] = (int16_t)z;
+    from[start] = 0;
+    info[start] = (uint8_t)nswe;
+    while (heap.size) {
+        int64_t i = heap_pop(&heap).i;
+        if (info[i] & 16) continue;
+        info[i] |= 16;
+        int64_t x = i / side, y = i % side;
+        for (int m = 0; m < 8; m++) {
+            int64_t nx = x + DX[m], ny = y + DY[m], h, n;
+            if (nx < 0 || ny < 0 || nx >= side || ny >= side) continue;
+            int64_t j = nx * side + ny;
+            if (info[j] & 16) continue;
+            int64_t cx = sx - radius + x, cy = sy - radius + y;
+            if (step(g, cx, cy, height[i], info[i] & 15, DX[m], DY[m], max_climb, max_drop, &h, &n) < 0) continue;
+            float stride = m >= 4 ? 1.41421f : 1.0f;
+            float c = cost[i] + stride + (float)iabs(h - height[i]) / 32.0f;
+            if (n != OPEN) c += (float)TIGHT_COST;
+            if (astar_is_wet(wt, cx + DX[m], cy + DY[m], h)) c += (float)WET_COST;
+            if (length[j] >= 0.0f && c >= cost[j]) continue;
+            cost[j] = c;
+            length[j] = length[i] + stride;
+            height[j] = (int16_t)h;
+            from[j] = (uint8_t)(m + 1);
+            info[j] = (uint8_t)n;
+            if (!heap_push(&heap, (Entry){c, (int32_t)j})) {
+                status = -2;
+                goto done;
+            }
+        }
+    }
+done:
+    free(cost);
+    free(info);
+    free(heap.items);
+    return status;
 }
 
 void astar_free(void *p) { free(p); }

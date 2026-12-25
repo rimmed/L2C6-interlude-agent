@@ -54,8 +54,6 @@ REACTION_S = (1.0, 4.0)
 SAME_LINE_S = 5.0
 #: how long a follow-up command waits for its event (a trade window)
 THEN_WAIT_S = 30.0
-#: an invitation is decided this long after it came, if the agent has not taken it itself (a friend, its leader)
-INVITE_DECIDE_S = 3.0
 #: kinds a person (``--manual``) or the language model (``--llm``) answers (requests are answered at once by rules)
 MANUAL_KINDS = {QUESTION, SMALLTALK, GREETING, FAREWELL, THANKS, INSULT, TRADE}
 #: the server's trade chat is for this level on (ChatTrade)
@@ -118,7 +116,8 @@ class Society:
 
     def __init__(self, accounts: list[str], manual: bool = False, lfp: bool = False, rng: random.Random | None = None,
                  root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None,
-                 llm=None, llm_log=None, planner=None, tools=None, own_talk: bool = False, market_chat: bool = False):
+                 llm=None, llm_log=None, planner=None, tools=None, own_talk: bool = False, market_chat: bool = False,
+                 buff_hints: bool = True):
         self.own_talk = own_talk  # its agents talk with each other as with players (a test of the model)
         self.rng = rng or random.Random()
         self.manual = manual
@@ -134,7 +133,7 @@ class Society:
         self.persona_dir = persona_dir or STATE_DIR / "persona"
         self.links = [Link(a, mind_dir(a, root), Cursor(mind_dir(a, root), "society")) for a in accounts]
         self.mapper = IntentMapper()
-        self.buffs = BuffReminder(self.rng)
+        self.buffs = BuffReminder(self.rng, hints=buff_hints)
         self.backends = {}  # agent -> the backend asked first (manual or llm), its answer polled
         self.decided: dict[tuple, float] = {}
         self.scheduled: list[Scheduled] = []
@@ -171,12 +170,15 @@ class Society:
         append_line(link.folder / "commands.jsonl", command)
         log.info("%s <- %s %s", link.name, command["kind"], json.dumps(command.get("args") or {}, ensure_ascii=False))
 
-    def _say(self, link: Link, channel: str, text: str, to: str = "", now: float | None = None, why: str = "") -> bool:
+    def _say(self, link: Link, channel: str, text: str, to: str = "", now: float | None = None, why: str = "",
+             missing: dict[str, float] | None = None) -> bool:
+        """``missing``: buffs the line is about; the mind drops it when they are on by the time it is typed."""
         now = time.time() if now is None else now
         if now - link.said_at.get(channel, 0.0) < CHANNEL_EVERY_S.get(channel, 2.0):
             return False
         link.said_at[channel] = now
-        args = {"channel": channel, "text": text, **({"to": to} if to else {})}
+        args = {"channel": channel, "text": text, **({"to": to} if to else {}),
+                **({"missing": missing} if missing else {})}
         self._send(link, {"kind": "say", "args": args, "why": why or "society"})
         if link.state is not None:
             link.state.conversations.add(to or "*" + channel, link.name, text, channel, now)
@@ -256,7 +258,7 @@ class Society:
         if kind == "chat":
             self._chat(link, e, now)
         elif kind == "party_invite":
-            link.invites.append((str(e.get("name") or ""), now + INVITE_DECIDE_S))
+            link.invites.append((str(e.get("name") or ""), now + link.talker.persona.answers_in(self.rng)))
         elif kind == "trade_changed":
             link.trade_partner = str(e.get("player") or link.trade_partner)
         elif kind == "deal_done":
@@ -271,15 +273,17 @@ class Society:
     def _invited(self, link: Link, inviter: str) -> None:
         """An invitation: friends are taken by the agent itself; a stranger by the persona and the attitude."""
         attitude = link.state.relations.attitude(inviter)
-        if attitude >= FRIEND_FROM:
+        fellow = inviter in {other.name for other in self.links}  # the mind leaves the agents beside it to the society
+        if attitude >= FRIEND_FROM and not fellow:
             return
-        ours = self.own_talk and inviter in {other.name for other in self.links}
-        ok = ours or link.finder.should_accept(attitude, friend=False)
+        ok = fellow and self.own_talk or link.finder.should_accept(attitude, friend=attitude >= FRIEND_FROM)
         self._send(link, {"kind": "accept_invite" if ok else "decline_invite", "args": {},
                           "why": f"invitation of {inviter} (attitude {attitude:+.2f})"})
         self._record({"agent": link.name, "speaker": inviter, "kind": "invitation", "answer": "yes" if ok else "no"})
 
     def _chat(self, link: Link, e: dict, now: float) -> None:
+        if e.get("own"):
+            self.buffs.said(link.name, str(e.get("text") or ""))
         if e.get("own") or (not self.own_talk and e.get("name") in {other.name for other in self.links}):
             return  # its own agents do not talk with each other (their lines are for the players)
         channel = str(e.get("channel") or "")
@@ -445,7 +449,10 @@ class Society:
         if not link.status.get("party") or link.status.get("time", 0) < now - 30.0:
             return  # no party, or a status from before a stop
         text = link.talker.finish(self.buffs.line(link.name, link.status, now))
-        if text and self._say(link, "party", text, now=now, why="buff reminder"):
+        missing = self.buffs.wanted(link.name)  # none: these are thanks
+        if text and missing:
+            self.buffs.typed(link.name, text)
+        if text and self._say(link, "party", text, now=now, why="buff reminder", missing=missing):
             self._record({"speaker": link.name, "channel": "party", "text": text, "kind": "buff_reminder",
                           "agent": link.name})
 

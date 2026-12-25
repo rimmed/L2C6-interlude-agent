@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from .chat import MAX_LEN
-from .directives import ACTIONS, BIAS_ARGS, BIASES, CHANNELS, MODE_ARGS, MODES, ROLES, CommandError, parse_command
+from .directives import ACTIONS, BIAS_ARGS, BIASES, CHANNELS, INTERNAL, MODE_ARGS, MODES, ROLES, CommandError, parse_command
 from .port import append_line
 from .tuning import DEFAULTS
 
@@ -64,6 +64,7 @@ def command_schemas() -> list[dict]:
     out = []
     for group in (MODE_ARGS, {b: BIAS_ARGS for b in BIASES}, ACTIONS):
         for kind, spec in group.items():
+            spec = {name: v for name, v in spec.items() if (kind, name) not in INTERNAL}
             out.append({"type": "object", "properties": {"kind": {"const": kind}, "args": _arg_schema(spec),
                                                           "why": {"type": "string", "minLength": 1},
                                                           "ttl": {"type": "number"}},

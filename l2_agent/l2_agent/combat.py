@@ -20,10 +20,12 @@ import numpy as np
 from l2_actor.executor import find_healing_potion
 from l2_client import packets
 
+from .approach import Approach, Step
 from .journal import FAILED, INTERRUPTED, OK, recorded
 from .knowledge import Point
 from .navigation import Navigator
 from .roles import RESURRECTION, heals
+from .rooms.keeper import RoomKeeper
 from .session import Session
 
 log = logging.getLogger(__name__)
@@ -41,7 +43,7 @@ class CombatConfig:
     #: ... or this long when a living party member can raise (a cleric of the party comes to resurrect)
     wait_for_raise: float = 150.0
     #: ... or this long when a living party member is near: it may have a scroll of resurrection
-    wait_for_scroll: float = 60.0
+    wait_for_scroll: float = 120.0
     buff_potions: bool = True
     #: no healing potion above this share of HP: the model drank three of four in full health
     potion_hp: float = 0.7
@@ -52,11 +54,6 @@ class CombatConfig:
     others_mob_s: float = 15.0
 
 
-
-#: a target farther than this must have a clear straight way to it, else the agent walks around first ...
-CLOSE = 120.0
-#: ... checked this often, for targets at most this far by foot
-APPROACH_S, APPROACH_MAX = 1.5, 4000.0
 
 #: seconds without a hit on the target after which the character just strikes it
 HANDS_ON_S = 5.0
@@ -133,7 +130,9 @@ class Fighter:
         self._pickup: tuple[int, float] = (0, 0.0)
         self._pickup_distance = 0.0
         self._pickup_tries = 0
-        self._approach: tuple[int, float] = (0, 0.0)
+        self.approach = Approach(session, nav)
+        #: the rules of the rooms in the catacombs and necropolises, for the hunt alone and the party
+        self.rooms = RoomKeeper(session, self.approach)
         #: the target and the least distance to it so far
         self._nearest: tuple[int, float] = (0, 0.0)
         self._hands_at = 0.0
@@ -241,6 +240,15 @@ class Fighter:
         self._last_decision = now
         self._hands_on(now)
 
+    def engage(self, mob: int) -> None:
+        """Take a monster as the target and go for it: the model alone does not walk to a passive one far off."""
+        s = self.session
+        x, y, z = s.position
+        s.send(packets.build_action(mob, x, y, z))
+        s.world.target_id = mob
+        if self.approach.clear(mob):
+            s.send(packets.build_attack_request(mob, x, y, z))
+
     def _may_spoil(self, now: float) -> bool:
         """Whether a Spoil at the target makes sense: the model casts it on and on, and every cast costs a blow."""
         s = self.session
@@ -254,39 +262,20 @@ class Fighter:
 
     def _come_closer(self, now: float) -> bool:
         """
-        Walk around to a target behind a cliff, a fence or a wall; the server only goes straight at it and the
-        character would stand there. A target without a way to it is left alone. ``True`` when it walked.
+        The way to the target (:class:`approach.Approach`): ``True`` when the character walked some of it, or when there
+        is none and the target is left alone.
         """
         s, world = self.session, self.session.world
-        geomap = self.nav.geomap
-        target = world.char.radar.entries.get(world.target_id) if world.target_id else None
-        if geomap is None or target is None or target.get("attacking_me_until", 0.0) > now:
+        target = world.target_id
+        entry = world.char.radar.entries.get(target) if target else None
+        if entry is None:
             return False
-        spot = Point(int(target["x"]), int(target["y"]), int(target["z"]))
-        far = world.distance_to(spot.x, spot.y)
-        checked, at = self._approach
-        if (far <= CLOSE and abs(world.pos[2] - spot.z) <= CLOSE) or (checked == world.target_id and now - at < APPROACH_S):
-            return False
-        self._approach = (world.target_id, now)
-        here = Point(*s.position)
-        if geomap.straight(here, spot, strict=False):
-            return False
-        route = geomap.find_path(here, spot)
-        length = sum(a.distance(b.x, b.y) for a, b in zip([here, *(route or [])], route or []))
-        if not route or route[-1].distance(spot.x, spot.y) > CLOSE or length > APPROACH_MAX:
-            log.debug("No way to %s at %s", target.get("name"), spot)
-            world.ignore_target(world.target_id, s.executor.cfg.ignore_target_s, now)
+        fought = bool(self.attackers(now))
+        step = self.approach.step(target, now, interrupt=lambda: not fought and bool(self.attackers()))
+        if step is Step.NO_WAY:
+            world.ignore_target(target, s.executor.cfg.ignore_target_s, now)
             s.encoder.reset_session()
-            return True
-        target_id = world.target_id
-
-        def clear() -> bool:
-            mob = world.char.radar.entries.get(target_id)
-            return mob is None or bool(self.attackers()) or geomap.straight(
-                Point(*s.position), Point(int(mob["x"]), int(mob["y"]), int(mob["z"])), strict=False)
-
-        self.nav.move_to(spot, arrive=CLOSE, timeout=10.0 + length / 80.0, interrupt=clear)
-        return True
+        return step is not Step.HIT
 
     def _note_approach(self, now: float) -> None:
         """A far target is not stuck while the character gets closer to it."""
@@ -327,10 +316,16 @@ class Fighter:
         return (char.max_hp and char.cur_hp / char.max_hp < hp_min) or (char.max_mp and char.cur_mp / char.max_mp < mp_min)
 
     def _leave_others_mobs(self, now: float) -> None:
-        """Off the radar with the monsters other players fight; back on it with those left alone long enough."""
+        """
+        Off the radar with the monsters other players fight and those the player has not noticed yet; back on it with
+        those left alone long enough.
+        """
         world = self.session.world
         if self.cfg.others_mob_s <= 0:
             return
+        for oid, entry in list(world.char.radar.entries.items()):
+            if oid != world.target_id and entry.get("attacking_me_until", 0.0) <= now and not self.session.noticed(oid, now):
+                world.ignore_target(oid, 0.3, now)
         for entry in list(world.char.radar.entries.values()):
             if entry.get("by_other_until", 0.0) > now and entry["object_id"] != world.target_id \
                     and entry.get("attacking_me_until", 0.0) <= now:
@@ -545,6 +540,8 @@ class Fighter:
             self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did),
                                         "attackers": [m.get("name") for m in self.attackers(now)]})
         wait = self._raise_wait()
+        if getattr(self.session, "raise_due", 0.0):
+            return  # somebody raises it: about to click
         if now - world.dead_since >= wait and now - self._restart_sent > 10.0:
             self.session.send(packets.build_request_restart_point(0))  # to the nearest town
             self._restart_sent = now

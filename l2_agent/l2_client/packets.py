@@ -1101,7 +1101,7 @@ _NPCINFO_NAME_OFFSET = 122  # byte after opcode where the UTF-16-LE name starts
 
 
 def parse_npc_info(body: bytes) -> dict:
-    """Parse NpcInfo (0x16) -- extract objectId, position, heading, name, title."""
+    """Parse NpcInfo (0x16) -- extract objectId, position, heading, speeds, name, title."""
     if len(body) < _NPCINFO_NAME_OFFSET + 2:
         return {}
     obj_id = struct.unpack_from("<i", body, 1)[0]
@@ -1111,6 +1111,8 @@ def parse_npc_info(body: bytes) -> dict:
     y = struct.unpack_from("<i", body, 17)[0]
     z = struct.unpack_from("<i", body, 21)[0]
     heading = struct.unpack_from("<i", body, 25)[0]  # radians * 182.044 = degrees
+    run_spd, walk_spd = struct.unpack_from("<ii", body, 41)  # without the multiplier
+    move_multiplier = struct.unpack_from("<d", body, 73)[0]
     is_alike_dead = body[120]  # 1 = dead or fake-dead
     is_in_combat = body[119]   # 1 = in combat
 
@@ -1132,6 +1134,8 @@ def parse_npc_info(body: bytes) -> dict:
         "heading": heading,
         "is_alike_dead": is_alike_dead != 0,
         "is_in_combat": is_in_combat != 0,
+        "run_spd": run_spd, "walk_spd": walk_spd, "move_multiplier": move_multiplier,
+        "is_running": body[118] != 0,
         "name": name,
         "title": title,
         "level": level,

@@ -3,7 +3,13 @@ Reminding the party's supports of the buffs, as players do: an agent whose buff 
 within ``SOON_S``) says so in the party chat in a pause between the fights - "баф злетів", "Sel, баф" to the buffer,
 "пісні злетіли", "SS, заспівай" to the sword singer, "дансер, танці плз" to the blade dancer - and thanks when it is
 given again. Not more than once in ``AGENT_EVERY_S`` per agent and kind, one agent per support at a time
-(``GIVER_EVERY_S``), never without such a support in the party.
+(``GIVER_EVERY_S``), never without such a support in the party, nor to a dead one.
+
+What the support did not give again in its last round, while most of the kind is on, is its choice and not asked for
+(2026-12-25: nine chants of ten were given again, "баф спав" was said of the tenth). "Fell" is said of a buff that is
+gone for ``GONE_S``, not of one that ends soon, and the mind keeps the line back when the buff is there again by the
+time it is typed. One or two left out of the usual set are named once by one of the party soon after the round
+("а Predator?"), as they may be forgotten; ``hints=False`` turns that off.
 
 The buffs come from the agent's ``status.json`` (``buffs``: skill id and seconds left, :meth:`Mind._buffs`).
 """
@@ -11,9 +17,14 @@ The buffs come from the agent's ``status.json`` (``buffs``: skill id and seconds
 from __future__ import annotations
 
 import random
+import re
 from dataclasses import dataclass, field
 
-from ..roles import DANCE, LEARNT, SONG
+from l2_client.tools.data import skill_data
+
+from ..mind.chat import latin
+from ..roles import DANCE, LEARNT, SONG, SOON_S
+from ..session import DATAPACK
 
 
 @dataclass(frozen=True)
@@ -24,27 +35,32 @@ class Kind:
     skills: frozenset[int]
     givers: frozenset[int]
     ask: tuple[str, ...]
+    fell: tuple[str, ...]  # said only when one is gone
 
 
 #: buffs of the cleric / elder / prophet / shaman lines (and the orc shamans' chants)
 BUFFS = Kind("buff", frozenset({
     1035, 1036, 1040, 1043, 1044, 1045, 1048, 1059, 1062, 1068, 1073, 1077, 1078, 1085, 1086, 1087, 1204, 1240, 1242,
     1243, 1257, 1259, 1268, 1303, 1304,
-    1002, 1006, 1007, 1009, 1251, 1252, 1253, 1260, 1261, 1282, 1284}),
+    1002, 1006, 1007, 1009, 1251, 1252, 1253, 1260, 1261, 1282, 1284, 1308, 1309, 1310, 1362, 1363, 1390, 1391,
+    1413}),
     frozenset({15, 16, 17, 29, 30, 42, 43, 49, 50, 51, 52, 97, 98, 105, 112, 115, 116}),
-    ("баф злетів", "ребаф плз", "бафни, будь ласка", "{short}, баф", "баф спав", "{short}, ребаф)", "бафни плз"))
+    ("ребаф плз", "бафни, будь ласка", "{short}, баф", "{short}, ребаф)", "бафни плз"), ("баф злетів", "баф спав"))
 #: songs of the sword singer / sword muse (Song of Earth ... Champion; not Silence)
 SONGS = Kind("songs", frozenset({264, 265, 266, 267, 268, 269, 270, 304, 305, 306, 308, 349, 363, 364}),
              frozenset(LEARNT[SONG]),
-             ("пісні злетіли", "SS, заспівай", "{short}, пісні плз", "{short}, ребаф пісень", "заспівай, будь ласка",
-              "пісні спали"))
+             ("SS, заспівай", "{short}, пісні плз", "{short}, ребаф пісень", "заспівай, будь ласка"),
+             ("пісні злетіли", "пісні спали"))
 #: dances of the blade dancer / spectral dancer (Warrior ... Protection; not Medusa)
 DANCES = Kind("dances", frozenset({271, 272, 273, 274, 275, 276, 277, 307, 309, 310, 311}),
               frozenset(LEARNT[DANCE]),
-              ("танці злетіли", "дансер, танці плз", "{short}, танці плз", "{short}, ребаф танців", "станцюй плз",
-               "танці спали"))
+              ("дансер, танці плз", "{short}, танці плз", "{short}, ребаф танців", "станцюй плз"),
+              ("танці злетіли", "танці спали"))
 KINDS = (BUFFS, SONGS, DANCES)
-SOON_S = 30
+#: a buff is missed when it has been so for this long (an effect given again may be off for a moment)
+GONE_S = 4.0
+#: the buffs of one round are given within this long of each other
+ROUND_S = 40.0
 #: per agent and kind (songs and dances last 2 min: never more often than that)
 AGENT_EVERY_S = 120.0
 #: one agent per support at a time
@@ -53,6 +69,11 @@ GIVER_EVERY_S = 60.0
 AGAIN_S = 300.0
 #: thanks only for a rebuff within this long of the reminder
 THANKS_WITHIN_S = 120.0
+#: a round of at least so many buffs, and at most so many left out of it, is worth a hint
+HINT_ROUND, HINT_MAX = 3, 2
+#: the hint comes this long after the last buff of the round (the support may be casting still), or not at all
+HINT_AFTER_S, HINT_UNTIL_S = (5.0, 15.0), 60.0
+HINTS = ("а {names}?", "ще {names} плз", "{names} ще треба", "ще б {names})")
 THANKS = ("дяк", "дякую", "дяк)", "о, дяк", "дякую)")
 
 
@@ -61,22 +82,75 @@ class _Track:
     had: set[int] = field(default_factory=set)  # buffs of the kind seen on the agent
     asked_at: float = -1e9
     asked_for: set[int] = field(default_factory=set)
+    text: str = ""  # the reminder
+    said: bool = False  # it was typed and sent
+    given: dict[int, float] = field(default_factory=dict)  # buff -> when it was given last
+    left: dict[int, tuple[float, float]] = field(default_factory=dict)  # buff -> (seconds left, seen at)
+    missed_since: float | None = None
+    round_at: float = -1e9  # the last buff of the round looked at for a hint
+    hint_at: float | None = None
+    forgot: set[int] = field(default_factory=set)
+
+    def see(self, buffs: dict[int, float | None], now: float) -> None:
+        """Which of the buffs were given again since the last look, by the time they have left."""
+        for i, left in buffs.items():
+            was = self.left.get(i)
+            if was is None or left is not None and left > was[0] - (now - was[1]) + 10.0:
+                self.given[i] = now
+        self.left = {i: (1e9 if left is None else left, now) for i, left in buffs.items()}
+        self.had |= set(buffs)
+
+    def left_out(self, on: set[int]) -> set[int]:
+        """The buffs a later round went without, while at least half of the kind is on."""
+        if 2 * len(on) < len(self.had):
+            return set()
+        latest = max((self.given[i] for i in on), default=-1e9)
+        return {i for i in self.had - on if latest - self.given.get(i, -1e9) > ROUND_S}
+
+
+def short_name(skill: int) -> str:
+    """A buff as players call it: "Chant of Predator" - Predator."""
+    skill_data.load_skill_data(str(DATAPACK / "skills"))  # once a process
+    name = skill_data.get_skill_name(skill)
+    return re.sub(r"^(Chant|Song|Dance) of (the )?| (Chant|Song|Dance)$", "", name)
 
 
 class BuffReminder:
     """One per society: decides who of its agents reminds whom of which buffs, and the words."""
 
-    def __init__(self, rng: random.Random | None = None):
+    def __init__(self, rng: random.Random | None = None, hints: bool = True):
         self.rng = rng or random.Random()
+        self.hints = hints
+        self.hinted_at: dict[tuple[str, str], float] = {}  # (support, kind) -> the last hint of any agent
         self.tracks: dict[tuple[str, str], _Track] = {}
         self.giver_asked_at: dict[tuple[str, str], float] = {}
 
     @staticmethod
     def giver_of(status: dict, kind: Kind = BUFFS) -> str:
-        """The name of a party member who gives this kind of buffs ("" without one)."""
+        """The name of a party member who gives this kind of buffs, a living one first ("" without one)."""
         me = status.get("name")
-        return next((m["name"] for m in status.get("party") or []
-                     if int(m.get("class_id") or 0) in kind.givers and m.get("name") != me), "")
+        givers = [m for m in status.get("party") or [] if int(m.get("class_id") or 0) in kind.givers and m.get("name") != me]
+        return next((m["name"] for m in sorted(givers, key=lambda m: m.get("hp") == 0)), "")
+
+    def said(self, name: str, text: str) -> None:
+        """The agent's own line is in the chat: its reminder may be thanked for now."""
+        for (agent, _), track in self.tracks.items():
+            if agent == name and track.text and text in (track.text, latin(track.text)):
+                track.said = True
+
+    def wanted(self, name: str) -> dict[str, float]:
+        """The buffs the agent's last reminder is about -> with more seconds left than this one was given again."""
+        tracks = [t for (agent, _), t in self.tracks.items() if agent == name and t.asked_for]
+        if not tracks:
+            return {}
+        track = max(tracks, key=lambda t: t.asked_at)
+        return {str(i): max(SOON_S, track.left.get(i, (0.0, 0.0))[0]) for i in sorted(track.asked_for)}
+
+    def typed(self, name: str, text: str) -> None:
+        """The words of the last reminder as they were sent to be typed (the persona's style is on them)."""
+        tracks = [t for (agent, _), t in self.tracks.items() if agent == name and t.asked_for]
+        if tracks:
+            max(tracks, key=lambda t: t.asked_at).text = text
 
     @staticmethod
     def in_a_pause(status: dict) -> bool:
@@ -98,23 +172,62 @@ class BuffReminder:
     def _line(self, kind: Kind, name: str, status: dict, now: float) -> str | None:
         track = self.tracks.setdefault((name, kind.name), _Track())
         buffs = {int(b["id"]): b.get("left") for b in status.get("buffs") or [] if int(b.get("id", 0)) in kind.skills}
-        if track.asked_for and track.asked_for & {i for i, left in buffs.items() if left is None or left > SOON_S}:
-            fresh = now - track.asked_at <= THANKS_WITHIN_S
+        track.see(buffs, now)
+        if any(i in buffs and track.given.get(i, -1e9) > track.asked_at for i in track.asked_for):
+            fresh = track.said and now - track.asked_at <= THANKS_WITHIN_S  # no thanks for what was not asked
             track.asked_for = set()
-            track.had |= set(buffs)
             if fresh:
                 return self.rng.choice(THANKS)
-        track.had |= set(buffs)
         giver = self.giver_of(status, kind)
         if not giver:
             track.had = set(buffs)  # nobody to give them: the old ones are not asked for
             return None
-        wanted = {i for i in track.had if i not in buffs or (buffs[i] is not None and buffs[i] <= SOON_S)}
-        if not wanted or not self.in_a_pause(status):
+        if any(m.get("name") == giver and m.get("hp") == 0 for m in status.get("party") or []):
+            return None  # it lies dead
+        hint = self._hint(kind, giver, track, buffs, status, now) if self.hints else None
+        if hint:
+            return hint
+        lasting = {i for i, left in buffs.items() if left is None or left > SOON_S}
+        track.had -= track.left_out(lasting)
+        wanted = track.had - lasting
+        if not wanted:
+            track.missed_since = None
+            return None
+        track.missed_since = now if track.missed_since is None else track.missed_since
+        if now - track.missed_since < GONE_S or not self.in_a_pause(status):
             return None
         every = AGAIN_S if track.asked_for else AGENT_EVERY_S  # not answered: asked again only after a while
         if now - track.asked_at < every or now - self.giver_asked_at.get((giver, kind.name), -1e9) < GIVER_EVERY_S:
             return None
-        track.asked_at, track.asked_for = now, wanted
+        self._asks(track, wanted, now)
         self.giver_asked_at[(giver, kind.name)] = now
-        return self.rng.choice(kind.ask).format(short=giver[:3])
+        return self.rng.choice(kind.ask + (kind.fell if wanted - set(buffs) else ())).format(short=giver[:3])
+
+    @staticmethod
+    def _asks(track: _Track, wanted: set[int], now: float) -> None:
+        track.asked_at, track.asked_for, track.said, track.text = now, set(wanted), False, ""
+
+    def _hint(self, kind: Kind, giver: str, track: _Track, buffs: dict[int, float | None], status: dict,
+              now: float) -> str | None:
+        """The names of the one or two buffs of the usual set the support's last round went without."""
+        latest = max((track.given.get(i, -1e9) for i in buffs), default=-1e9)
+        if latest > track.round_at:  # the round goes on
+            track.round_at, track.hint_at = latest, latest + self.rng.uniform(*HINT_AFTER_S)
+            given = {i for i in buffs if latest - track.given.get(i, -1e9) <= ROUND_S}
+            left_out = track.had - given
+            track.forgot = left_out if len(given) >= HINT_ROUND and len(left_out) <= HINT_MAX else set()
+        if track.hint_at is None or now < track.hint_at:
+            return None
+        if now - track.round_at > HINT_UNTIL_S or not track.forgot \
+                or self.hinted_at.get((giver, kind.name), -1e9) >= track.round_at - ROUND_S:
+            track.hint_at = None  # too late, nothing left out, or another of the party has said it
+            return None
+        if not self.in_a_pause(status):
+            return None
+        names = " і ".join(filter(None, map(short_name, sorted(track.forgot))))
+        track.hint_at = None
+        if not names:
+            return None
+        self._asks(track, track.forgot, now)
+        self.hinted_at[(giver, kind.name)] = self.giver_asked_at[(giver, kind.name)] = now
+        return self.rng.choice(HINTS).format(names=names)

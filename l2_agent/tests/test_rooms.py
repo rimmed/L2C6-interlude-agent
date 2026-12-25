@@ -1,0 +1,775 @@
+"""
+The rooms of the catacombs and necropolises (``l2_agent/rooms``): the table against the datapack, the map on the geodata,
+strangers, the forecast and what the keeper decides, alone and in a party.
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_rooms``.
+"""
+
+import re
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from l2_agent.geomap import GeoMap
+from l2_agent.hunting import Hunter
+from l2_agent.knowledge import DATA_DIR, Point
+from l2_agent.localmap import LocalMap
+from l2_agent.mind.healer import HealerPlay
+from l2_agent.mind.party_play import PartyPlay
+from l2_agent.mind.tuning import DEFAULTS
+from l2_agent.rooms.comfort import Comfort, Fight, Forecast, Member, Verdict
+from l2_agent.rooms.keeper import NOTICE_S, WORDS, RoomKeeper
+from l2_agent.rooms.map import PASSAGE, RoomMap
+from l2_agent.rooms.table import dungeon_at, dungeons, mob
+from l2_agent.rooms.watch import RoomWatch
+from l2_client import packets
+from tests.test_party_play import FakeFighter, FakeSession, attack
+
+SPAWNS = Path(__file__).parents[2] / "L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/game/data/spawns/Catacombs"
+#: the place of the party on 2026-12-24, and the surface over it
+BRANDED = (47357, 176952, -4976)
+STRANGER, TANK = 77, 2
+
+
+class TableTest(unittest.TestCase):
+    def test_the_table_is_the_datapack(self):
+        if not SPAWNS.exists():
+            self.skipTest("no datapack")
+        self.assertEqual({p.stem for p in SPAWNS.glob("*.xml")}, set(dungeons()))
+        for path in SPAWNS.glob("*.xml"):
+            text = path.read_text(encoding="utf-8")
+            for axis in (0, 1):
+                there = [int(m[axis]) for m in re.findall(r'<node x="(-?\d+)" y="(-?\d+)"', text)]
+                ours = [p[axis] for s in dungeons()[path.stem].spawns for p in s.poly]
+                self.assertEqual((min(ours), max(ours)), (min(there), max(there)), path.stem)
+
+    def test_the_surface_above_is_none(self):
+        self.assertEqual(dungeon_at(*BRANDED).name, "CatacombOfTheBranded")
+        self.assertIsNone(dungeon_at(BRANDED[0], BRANDED[1], -3000))
+
+
+class ComfortTest(unittest.TestCase):
+    def test_a_wound_and_a_potion_count(self):
+        npc = next(i for i in range(20000, 23000) if mob(i) is not None and mob(i).level == 42)
+        fight, me = Fight(1, 0.0), [Member(1, 45, "dps", 2000, 2000)]
+        for t in range(5):
+            fight.note(t, 1600 - 100 * t, 2000, {5: (npc, 0.8), 6: (npc, 1.0)})
+        c = Comfort()
+        low = c.outlook(fight, me)[0]
+        self.assertLess(c.outlook(fight, me, more=1)[0], low)
+        self.assertLess(c.outlook(fight, me, lost=300)[0], low)
+        self.assertGreater(c.outlook(fight, me, extra=50)[0], low)
+
+
+@unittest.skipUnless((DATA_DIR / "l2jc6_geodata.parquet").exists(), "no geodata")
+class RoomsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.geomap = GeoMap()
+        cls.map = RoomMap.at(cls.geomap, *BRANDED)
+        cls.easy = sorted((r for r in cls.map.rooms.values()), key=lambda r: r.level)[0]
+
+    def session(self, room=None, class_id=34, party=False):
+        """A character (a Bladedancer of level 49 as in the log) in a room."""
+        s = FakeSession()
+        c = s.char
+        c.class_id, c.level, c.run_spd = class_id, 49, 130
+        c.cur_hp = c.max_hp = 2600
+        c.p_atk, c.p_atk_spd, c.p_def = 420, 480, 560
+        s.chat, s.own_windows, s.listeners = [], set(), []
+        s.items_of = lambda item: []
+        s.pump = lambda t: None
+        room = room or self.easy
+        s.position = (room.middle.x, room.middle.y, room.middle.z)
+        if party:
+            s.party.leader_id = TANK
+            s.party.members[TANK].update(class_id=33, level=49, cur_hp=2800, max_hp=2800, pos=s.position, name="Tank")
+            s.players[TANK] = s.position[:2]
+        else:
+            s.party, s.players = None, {}
+        s.tracker.position = lambda oid, now: next(((e["x"], e["y"], e["z"]) for e in [
+            s.char.radar.entries.get(oid) or s.world._ignored_entries.get(oid)] if e), None)
+        return s
+
+    def keeper(self, s, risk=0.5):
+        ground = LocalMap(s, self.geomap)
+        approach = SimpleNamespace(map=ground, failed={}, interrupt=None, clear=lambda m: True,
+                                   way_length=lambda m, now: ground.length_to(Point(*map(int, s.tracker.position(m, now)))))
+        return RoomKeeper(s, approach, risk)
+
+    def mobs(self, s, room, first=100):
+        kind, n = room.mobs[0]
+        for i in range(2):
+            x, y = room.middle.x + 60 * i, room.middle.y
+            s.mob(first + i, x, y, z=room.middle.z)
+            s.npcs[first + i].npc_id = kind.npc_id
+            s.char.radar.entries[first + i]["npc_id"] = kind.npc_id
+        return first
+
+    def other_room(self, room):
+        return self.map.neighbours(room)[0][0]
+
+    # -- the map ---------------------------------------------------------------------------------------------------
+
+    def test_rooms_and_passages(self):
+        self.assertEqual(len(self.map.rooms), 38)
+        for room in self.map.rooms.values():
+            self.assertEqual(self.map.room_of(room.middle.x, room.middle.y), room)
+            self.assertGreater(room.count, 0)
+        spots = self.map.safe_spots(self.easy.middle)
+        self.assertTrue(spots)
+        self.assertEqual(self.map.label(spots[0].point.x, spots[0].point.y), PASSAGE)
+        self.assertTrue(self.map.safe(spots[0].point))
+
+    def test_what_a_way_leads_through(self):
+        routes = self.map.routes(self.easy.middle)
+        ways = self.map.ways(self.easy.middle)
+        self.assertEqual(routes.keys(), ways.keys())
+        for n, (way, through) in routes.items():
+            self.assertAlmostEqual(way, ways[n], delta=1)
+            self.assertNotIn(n, through)
+
+    # -- strangers -------------------------------------------------------------------------------------------------
+
+    def test_who_takes_a_room(self):
+        s, now = self.session(), 1000.0
+        watch, room = RoomWatch(s), self.easy
+        at = (room.middle.x, room.middle.y)
+        s.players[STRANGER] = at
+        watch.see(self.map, now)
+        self.assertFalse(watch.occupied(room, now), "may only run through")
+        watch.see(self.map, now + 11)
+        self.assertTrue(watch.occupied(room, now + 11))
+        del s.players[STRANGER]
+        watch.see(self.map, now + 60)
+        self.assertTrue(watch.occupied(room, now + 60))
+        self.assertFalse(watch.occupied(room, now + 72))
+        s.players[STRANGER] = at
+        s.players_sitting.add(STRANGER)
+        watch.see(self.map, now + 200)
+        self.assertTrue(watch.occupied(room, now + 200))
+
+    def test_a_blow_takes_it_and_the_party_does_not(self):
+        s, now = self.session(party=True), 1000.0
+        mob_id = self.mobs(s, self.easy)
+        watch = RoomWatch(s)
+        watch.listen(attack(TANK, mob_id), now)
+        for t in (0, 20):
+            watch.see(self.map, now + t)
+        self.assertFalse(watch.occupied(self.easy, now + 20))
+        s.players[STRANGER] = (self.easy.middle.x, self.easy.middle.y)
+        watch.listen(attack(STRANGER, mob_id), now + 21)
+        watch.see(self.map, now + 21)
+        self.assertTrue(watch.occupied(self.easy, now + 21))
+        self.assertTrue(watch.theirs(mob_id, now + 22))
+
+    # -- the keeper alone ------------------------------------------------------------------------------------------
+
+    def test_alone_it_hits_the_nearest_rests_and_waits(self):
+        s, now = self.session(), time.time()
+        k = self.keeper(s)
+        self.mobs(s, self.easy)
+        self.assertTrue(k.tick(now))
+        s.unnoticed = {100}  # just come into sight: another one, though 100 is nearer
+        self.assertNotEqual(k.decide(now).mob, 100)
+        s.unnoticed = set()
+        self.assertEqual((k.decide(now).kind, k.decide(now).mob), ("hit", 100))
+        s.char.cur_hp = 700
+        order = k.decide(now + 1)
+        self.assertEqual((order.kind, order.why), ("rest", "hp"))
+        self.assertEqual(self.map.label(order.spot.x, order.spot.y), PASSAGE)
+        s.char.cur_hp = 1900
+        self.assertEqual(k.decide(now + 2).kind, "rest", "until it is whole")
+        s.char.cur_hp = 2600
+        self.assertEqual(k.decide(now + 3).kind, "hit")
+
+    def test_the_next_room_when_ours_is_empty(self):
+        s, now = self.session(), time.time()
+        s.char.p_atk = 900
+        k = self.keeper(s)
+        k.tick(now)
+        k.decide(now)
+        self.assertEqual(k.room.id, self.easy.id)
+        order = k.decide(now + 3)
+        self.assertIn(order.kind, ("go", "wait"))
+        if order.kind == "go":
+            self.assertIn(order.room, k.choice)
+            self.assertNotEqual(k.choice[order.room][1].verdict, Verdict.DANGEROUS)
+        wish = next(n for n in k.choice if n not in (self.easy.id, order.room))
+        self.assertTrue(k.wish(wish))
+        self.assertEqual(k.decide(now + 4).room, wish)
+        self.assertFalse(k.wish(9999))
+
+    def test_strangers_first_and_strangers_later(self):
+        for first in (True, False):
+            s, now = self.session(), time.time()
+            k = self.keeper(s)
+            self.mobs(s, self.easy)
+            if not first:
+                k.tick(now)
+                k.decide(now)
+            s.players[STRANGER] = (self.easy.middle.x + 200, self.easy.middle.y)
+            k.watch.listen(attack(STRANGER, 100), now + 1)
+            k.tick(now + 2)
+            order = k.decide(now + 2)
+            if first:
+                self.assertNotEqual(order.room, self.easy.id)
+                self.assertFalse(order.mob)
+            else:
+                self.assertEqual((order.kind, order.mob), ("hit", 101), "ours: we stay, and leave them theirs")
+            k.listen(attack(100, s.char.object_id), now + 3)
+            self.assertTrue(k.may_pull(100, now + 3), "who attacks us is fought")
+
+    def test_the_corridor_before_death(self):
+        hard = max(self.map.rooms.values(), key=lambda r: r.level * r.count)
+        s, now = self.session(hard), time.time()
+        k = self.keeper(s)
+        self.mobs(s, hard)
+        k.killed[hard.id] = {900 + i: now - hard.respawn_s[0] + 1 for i in range(4)}  # four are back in a moment
+        orders = []
+        for t in range(40):
+            s.char.cur_hp = 2600 - 40 * t
+            for m in (100, 101):
+                k.listen(attack(m, s.char.object_id), now + t)
+            k.tick(now + t)
+            order = k.retreat(now + t, True)
+            if order is not None:
+                orders.append((t, order))
+                break
+        self.assertTrue(orders, "it stands there until it dies")
+        self.assertEqual(orders[0][1].kind, "retreat")
+        self.assertGreater(s.char.cur_hp / s.char.max_hp, 0.2, "early")
+
+    def test_no_flight_that_leads_nowhere(self):
+        """2026-12-24: the tank ran 3000 units with four monsters behind and died alone at the entrance."""
+        hard = max(self.map.rooms.values(), key=lambda r: r.level * r.count)
+        for hp, rooted in ((900, False), (900, True)):
+            s, now = self.session(hard, party=True), time.time()
+            k = self.keeper(s)
+            self.mobs(s, hard)
+            if rooted:
+                s.char.buffs = [{"skill_id": 110, "duration": 30}]
+            orders = []
+            for t in range(12):
+                s.char.cur_hp = hp - 60 * t
+                for m in (100, 101, 102):
+                    k.listen(attack(m, s.char.object_id), now + t)
+                k.tick(now + t)
+                order = k.retreat(now + t, True)
+                orders += [order.why] if order is not None else []
+            self.assertNotIn("flees", orders)
+            if rooted:
+                self.assertFalse(orders, "Ultimate Defense holds it to its place")
+
+    def test_those_standing_near_may_join(self):
+        room = max(self.map.rooms.values(), key=lambda r: r.count)
+        s, now = self.session(room), time.time()
+        k = self.keeper(s)
+        for first in range(100, 108, 2):
+            self.mobs(s, room, first)
+        k.listen(attack(100, s.char.object_id), now)
+        k.tick(now)
+        self.assertGreater(k.joining(now, 10.0), 0)
+
+    def test_the_rooms_on_the_way_come_first(self):
+        s, now = self.session(), time.time()
+        s.char.p_atk = 900
+        k = self.keeper(s)
+        k.tick(now)
+        k.decide(now)
+        k.survey(now)
+        far = next(n for n, t in k._through.items() if any(m in k.choice and m != self.easy.id for m in t))
+        k._worth = lambda room, f, way, now: 1000.0 if room.id == far else 1.0
+        order = k._choose(now, True)
+        self.assertEqual(order.kind, "go")
+        self.assertIn(order.room, k._through[far])
+
+    def test_without_potions_a_room_is_harder(self):
+        """2026-12-24: the tank's last potion was gone, the room still comfortable by the fights won with potions."""
+        c, me = Comfort(), [Member(1, 49, "tank", 2150, 2150, 420, 480, 560)]
+        kind = self.easy.mobs[0][0]
+        for n in range(3):
+            fight = Fight(self.easy.id, 0.0)
+            fight.note(1.0, 2150, 2150, {n: (kind.npc_id, 1.0)})
+            fight.note(10.0, 1300, 2150, {n: (kind.npc_id, 0.5)})
+            fight.note(20.0, 2050, 2150, {n: (kind.npc_id, 0.1)}, {n})
+            c.learn(fight, me)
+        whole = c.forecast(self.easy, me).low
+        c.dry = True
+        self.assertLess(c.forecast(self.easy, me).low, whole - 0.2)
+
+    def test_rests_until_the_next_fight_is_comfortable(self):
+        s, now = self.session(), time.time()
+        s.char.p_atk = 900
+        k = self.keeper(s)
+        self.mobs(s, self.easy)
+        k.tick(now)
+        k.decide(now)
+        low = k.comfort.forecast(self.easy, k.team(k.mates())).low
+        enough = max(1 - low + k.comfort.hard + 0.15, 0.7)
+        self.assertLess(enough, 0.9)
+        k.resting = True
+        s.char.cur_hp = (enough - 0.03) * s.char.max_hp
+        self.assertEqual(k.decide(now + 1).kind, "rest")
+        s.char.cur_hp = (enough + 0.01) * s.char.max_hp
+        self.assertEqual(k.decide(now + 2).kind, "hit")
+
+    def test_no_rest_before_a_hard_fight_it_can_take(self):
+        """2026-12-25: at 85-89 % of HP the tank sat down with monsters in the room, the next fight took 26 %."""
+        s, now = self.session(), time.time()
+        k = self.keeper(s)
+        self.mobs(s, self.easy)
+        k.tick(now)
+        k.decide(now)
+        f = lambda low: lambda *_: Forecast(low, Verdict.HARD, 2.5, 14.0, 225.0, False)
+        k.comfort.forecast = f(0.74)
+        line = 1 - 0.74 + k.comfort.comfortable
+        self.assertTrue(0.6 < line < 0.86, line)
+        for hp, kind in ((line + 0.01, "hit"), (line - 0.03, "rest"), (line + 0.01, "rest"), (0.91, "hit")):
+            s.char.cur_hp = hp * s.char.max_hp
+            now += 1
+            self.assertEqual(k.decide(now).kind, kind, hp)
+        k.comfort.forecast = f(0.45)  # one that takes more than half: whole again before each
+        s.char.cur_hp = 0.88 * s.char.max_hp
+        self.assertEqual(k.decide(now + 1).kind, "rest")
+
+    def test_a_rest_is_said_once_and_only_when_it_lasts(self):
+        s, now = self.session(class_id=33, party=True), time.time()
+        play, k = self.play(s)
+        self.mobs(s, self.easy)
+        s.char.cur_hp = 0.3 * s.char.max_hp
+        for t in range(0, 40, 4):
+            play.tick(now + t)
+        self.assertEqual(play.said.count(WORDS["rest"]), 1)
+        holds = play.holds[play.said.index(WORDS["rest"])]
+        self.assertTrue(holds())
+        k.listen(attack(100, s.char.object_id), time.time())
+        self.assertFalse(holds(), "a monster is on us before it is typed")
+
+    def test_the_healer_rests_with_the_leader(self):
+        s, now = self.session(class_id=15, party=True), time.time()
+        play, k = self.play(s, role="healer", kind=HealerPlay)
+        s.char.cur_mp, s.char.max_mp = 500, 1000
+        s.players_sitting.add(TANK)
+        play.tick(now)
+        self.assertEqual(s.sent[-1], packets.build_request_action_use(0))
+        s.world.sitting = True
+        s.players_sitting.clear()
+        sent = len(s.sent)
+        play.tick(now + 2)
+        self.assertEqual(s.sent[sent:], [packets.build_request_action_use(0)], "up when the leader is up")
+
+    def test_a_flight_leads_past_no_other_room(self):
+        """2026-12-24: alone a rogue ran to the entrance, and the rooms on the way sent their monsters after it."""
+        for room in list(self.map.rooms.values())[:12]:
+            spot = self.map.flight(room.middle, 3000.0)
+            if spot is None:
+                continue
+            self.assertEqual(self.map.label(spot.point.x, spot.point.y), PASSAGE)
+            self.assertTrue(self.map.safe(spot.point))
+            self.assertLessEqual(spot.way, 3000.0)
+            self.assertGreaterEqual(spot.way, min(s.way for s in self.map.safe_spots(room.middle)))
+
+    def test_alone_it_runs_and_drinks_on_the_way(self):
+        hard = max(self.map.rooms.values(), key=lambda r: r.level * r.count)
+        s, now = self.session(hard), time.time()
+        k = self.keeper(s)
+        s.items_of = lambda item: [{"object_id": 555, "item_id": item, "count": 9}] if item == 1539 else []
+        s.item_count = lambda item: 9 if item == 1539 else 0
+        for first in (100, 102, 104):
+            self.mobs(s, hard, first)
+        fled = None
+        for t in range(12):
+            s.char.cur_hp = 2600 - 400 * min(t, 5)
+            for m in range(100, 106):
+                k.listen(attack(m, s.char.object_id), now + t)
+            k.tick(now + t)
+            fled = k.retreat(now + t, True) or fled
+        self.assertEqual((fled.kind, fled.why), ("retreat", "flees"))
+        self.assertIn(packets.build_use_item(555), s.sent)
+        self.assertNotEqual(fled.spot, self.map.dungeon.inside)
+
+    def test_a_lost_fight_closes_the_room(self):
+        s, now = self.session(), time.time()
+        k = self.keeper(s)
+        self.mobs(s, self.easy)
+        for t in range(3):
+            k.listen(attack(100, s.char.object_id), now + t)
+            k.tick(now + t)
+        s.world.dead, s.char.cur_hp = True, 0
+        k.tick(now + 4)
+        self.assertEqual(k.comfort.forecast(self.easy, k.team(k.mates())).verdict, Verdict.DANGEROUS)
+
+    # -- the party -------------------------------------------------------------------------------------------------
+
+    def play(self, s, way="hold", auto=True, role="dps", leader="", kind=PartyPlay):
+        fighter = FakeFighter(s)
+        k = self.keeper(s)
+        fighter.approach, fighter.rooms = k.approach, k
+        walked = []
+        play = kind(s, fighter, SimpleNamespace(geomap=self.geomap, move_to=lambda p, **kw: walked.append(p) or True),
+                         way=way, auto=auto, role=role, leader=leader, tuning=dict(DEFAULTS))
+        play.said, play.walked = [], walked
+        play.holds = []
+        play.say = lambda text, holds=None: (play.said.append(text), play.holds.append(holds))
+        return play, k
+
+    def test_without_a_word_the_tank_leads_and_the_dancer_follows(self):
+        s, now = self.session(party=True), time.time()
+        self.mobs(s, self.easy)
+        play, _ = self.play(s)
+        play.tick(now)
+        self.assertEqual((play.way, play.leader, play.pull), ("follow", "Tank", 0))
+        s = self.session(class_id=33, party=True)
+        s.party.members[TANK].update(class_id=17, name="Prophet")  # the player leads the party, the tank the way
+        self.mobs(s, self.easy)
+        play, _ = self.play(s, role="tank")
+        play.tick(now)
+        self.assertEqual((play.way, play.pull), ("lead", 100))
+
+    def test_alone_without_a_word(self):
+        s, now = self.session(), time.time()
+        self.mobs(s, self.easy)
+        play, _ = self.play(s)
+        play.tick(now)
+        self.assertEqual((play.way, play.pull), ("lead", 100))
+
+    def test_going_on_ends_at_the_next_room(self):
+        """2026-12-24: «йдемо далі» of a member held for two minutes, the tank turned round in the door of each room."""
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=17, name="Friend")
+        play, k = self.play(s, role="tank")
+        self.mobs(s, self.easy)
+        k.tick(now)
+        k.decide(now)
+        s.chat.append({"time": now + 1, "own": False, "channel": "party", "name": "Friend", "text": "йдемо далі", "object_id": TANK})
+        play.tick(now + 1)
+        self.assertTrue(play.waiting.further(now + 1))
+        k.room = self.other_room(self.easy)
+        play._by_rooms(now + 2, lambda: False)
+        self.assertFalse(play.waiting.further(now + 2))
+
+    def test_told_to_stop_it_stops(self):
+        s, now = self.session(), time.time()
+        self.mobs(s, self.easy)
+        play, _ = self.play(s, auto=False)
+        play.tick(now)
+        self.assertEqual((play.way, play.pull), ("hold", 0))
+
+    def test_begins_behind_a_player_who_stands(self):
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=17, name="Player")
+        self.mobs(s, self.easy)
+        play, _ = self.play(s, way="follow", auto=False, role="tank", leader="Player")
+        play.tick(now)
+        self.assertEqual((play.way, play.pull), ("follow", 0))
+        for t in range(1, 10):
+            play.tick(now + t)
+        self.assertEqual((play.way, play.pull), ("lead", 100))
+
+    def three(self, class_id):
+        """The tank (33), the dancer (34) and a player they follow, in a room with monsters; the first is us."""
+        s = self.session(class_id=class_id, party=True)
+        s.char.max_hp = s.char.cur_hp = 2600
+        s.party.members[TANK].update(class_id=52, name="Player")
+        other = 34 if class_id == 33 else 33
+        s.party.members[3] = {"name": "Other", "class_id": other, "level": 49, "cur_hp": 2600, "max_hp": 2600, "pos": s.position}
+        s.players[3] = s.position[:2]
+        self.mobs(s, self.easy)
+        return s
+
+    def test_only_one_begins_behind_a_player_who_stands(self):
+        """2026-12-25: after «за мною» the tank and the dancer both began, each its own way, and the party died of it."""
+        for class_id, sits, begins in ((33, False, True), (34, False, False), (34, True, False)):
+            s, now = self.three(class_id), time.time()
+            if sits:
+                s.players_sitting.add(3)
+            play, _ = self.play(s, way="follow", auto=False, role="tank" if class_id == 33 else "dps", leader="Player")
+            for t in range(28):
+                play.tick(now + t)
+            self.assertEqual(play.pull != 0, begins, (class_id, sits))
+
+    def test_the_second_begins_when_the_first_is_idle_too(self):
+        s, now = self.three(34), time.time()
+        k = self.keeper(s)
+        began = [t for t in range(60) if k.tick(now + t) and k.leads(now + t, TANK)]
+        self.assertTrue(began and began[0] > 30, began[:1])
+
+    def test_who_begins_does_so_a_while_after_the_fight_and_in_the_room_it_was_led_to(self):
+        s, now = self.three(33), time.time()
+        k = self.keeper(s)
+        k.tick(now)
+        k.room = self.other_room(self.easy)
+        k.listen(attack(100, TANK), now + 10)
+        began = 0
+        for t in range(1, 60):
+            k.tick(now + t)
+            if k.leads(now + t, TANK):
+                began = t
+                break
+        self.assertGreater(began, 10 + 8 + 5)
+        self.assertEqual(k.room.id, self.easy.id)
+
+    def test_a_tank_that_sat_is_not_idle_when_it_gets_up(self):
+        """2026-12-25: the tank sat until the monsters were back, got up to go, and the dancer led beside it at once."""
+        s, now = self.three(34), time.time()
+        s.party.members[TANK].update(class_id=33, name="Tank")
+        del s.party.members[3], s.players[3]
+        k = self.keeper(s)
+        s.players_sitting.add(TANK)
+        for t in range(60):
+            k.tick(now + t)
+            self.assertFalse(k.leads(now + t))
+        s.players_sitting.clear()
+        for t in range(60, 65):
+            k.tick(now + t)
+            self.assertFalse(k.leads(now + t))
+        k.acting = True
+        s.players[TANK] = (s.position[0] + 200, s.position[1])
+        k.tick(now + 66)
+        self.assertFalse(k.leads(now + 66), "it goes on itself: behind it again")
+
+    def test_a_party_takes_no_room_of_four(self):
+        s, now = self.three(33), time.time()
+        small = min((r for r in self.map.rooms.values() if r.count < 6), key=lambda r: r.level)
+        large = min((r for r in self.map.rooms.values() if r.count >= 6), key=lambda r: r.level)
+        k = self.keeper(s)
+        k.tick(now)
+        k.room = small
+        fine = k.comfort.forecast(small, k.team(k.mates()))
+        k.survey = lambda now: {small.id: (0.0, fine), large.id: (40000.0, fine)}
+        k._through = {}
+        self.assertEqual((k._choose(now, False).kind, k._choose(now, False).room), ("go", large.id))
+        k.survey = lambda now: {small.id: (0.0, fine)}
+        self.assertEqual(k._choose(now, False).kind, "wait", "nothing larger in reach")
+
+    def test_a_cleared_room_is_kept_until_they_are_back(self):
+        """2026-12-25: a party cleared eight monsters and ran to the full room beside it instead of waiting."""
+        s, now = self.three(33), time.time()
+        room = next(r for r in self.map.rooms.values() if r.count >= 6
+                    and any(n.count >= 6 and n.level <= r.level for n, _ in self.map.neighbours(r)[:2]))
+        for oid in (100, 101):
+            s.char.radar.entries.pop(oid)
+        s.position = (room.middle.x, room.middle.y, room.middle.z)
+        s.players[TANK] = s.players[3] = s.position[:2]
+        k = self.keeper(s)
+        k.tick(now)
+        k._hold(room, now)
+        k.killed[room.id] = {900 + i: now for i in range(room.count)}
+        k._empty[room.id] = now
+        fine = k.comfort.forecast(self.easy, k.team(k.mates()))
+        beside = self.map.neighbours(room)[0][0]
+        beside = beside if beside.count >= 6 else self.map.neighbours(room)[1][0]
+        k.survey = lambda now: {n: w for n, w in {room.id: (0.0, fine), beside.id: (600.0, fine)}.items() if k._bad.get(n, 0) <= now}
+        k._through = {}
+        for later in (1, 60, 130, 200):
+            order = k._choose(now + later, False)
+            self.assertEqual((order.kind, order.room), ("wait", room.id), later)
+        self.assertEqual(k._choose(now + 5, True).room, beside.id, "told to go on")
+        self.assertEqual(k._choose(now + room.respawn_s[1] + 70, False).room, beside.id, "nobody came back")
+
+    def test_a_party_leaves_a_fight_once(self):
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=34)
+        s.char.cur_hp = 700
+        self.mobs(s, self.easy)
+        k = self.keeper(s)
+        for m in (100, 101):
+            k.listen(attack(m, s.char.object_id), now)
+        k.tick(now)
+        k._left_fight = k.fight
+        self.assertIsNone(k.retreat(now + 1, True))
+
+    def test_no_retreat_through_the_rest_of_the_room(self):
+        """2026-12-25: the nearest corridor lay behind the monsters that slept; the party ran there and woke them."""
+        s, now = self.session(class_id=33), time.time()
+        room = next(r for r in self.map.rooms.values() if r.count >= 6 and any(k.aggro for k, _ in r.mobs)
+                    and (p := self.map.safe_spots(r.middle)) and p[0].kind == "passage" and r.middle.distance(p[0].point.x, p[0].point.y) > 900)
+        s = self.session(room=room, class_id=33)
+        k = self.keeper(s)
+        spot = self.map.safe_spots(room.middle)[0].point
+        kind = next(m for m, _ in room.mobs if m.aggro)
+        x, y = (room.middle.x + spot.x) // 2, (room.middle.y + spot.y) // 2
+        s.mob(200, x, y, z=room.middle.z)
+        s.npcs[200].npc_id = s.char.radar.entries[200]["npc_id"] = kind.npc_id
+        k.tick(now)
+        self.assertNotIn(spot, [p.point for p in k._ways_out(room.middle)])
+        k.listen(attack(200, s.char.object_id), time.time())
+        self.assertIn(spot, [p.point for p in k._ways_out(room.middle)], "one that fights us comes along anyway")
+
+    def test_a_word_to_keep_a_room(self):
+        for text, keeps in (("займаємо цю кімнату", True), ("давай у цій кімнаті будемо", True), ("будемо тут", True),
+                            ("не будемо тут", False), ("будемо у цій кімнаті?", False), ("тут весело", False)):
+            s, now = self.three(33), time.time()
+            other = self.other_room(self.easy)
+            s.players[TANK] = (other.middle.x, other.middle.y)
+            play, k = self.play(s, way="follow", auto=False, role="tank", leader="Player")
+            play.tick(now)
+            say = lambda words, at: s.chat.append({"time": at, "own": False, "channel": "party", "name": "Player",
+                                                   "text": words, "object_id": TANK})
+            say(text, now + 1)
+            play.tick(now + 1)
+            self.assertEqual(k.kept, other.id if keeps else 0, text)
+            if not keeps:
+                continue
+            self.assertEqual((k.room.id, play.way), (other.id, "lead"))
+            self.assertIn("ок, тримаємо цю кімнату", play.said)
+            k.killed[other.id] = {900 + i: now for i in range(other.count)}
+            self.assertEqual(k._choose(now + 2, False).room, other.id, "waits there for them to come back")
+            say("за мною", now + 3)
+            play.tick(now + 3)
+            self.assertEqual((k.kept, play.way), (0, "follow"))
+
+    def test_to_a_rest_not_through_living_monsters(self):
+        """2026-12-25: the tank went to rest by the far door of a room full of monsters and brought them all."""
+        checked = 0
+        for room in self.map.rooms.values():
+            here = room.middle
+            plain = self.map.safe_spots(here)
+            if not plain or plain[0].kind != "passage":
+                continue
+            to = plain[0].point
+            mob = ((here.x + to.x) / 2, (here.y + to.y) / 2, 300.0)
+            if here.distance(*mob[:2]) < 400:
+                continue
+            checked += 1
+            for spot in self.map.safe_spots(here, wild=[mob]):
+                self.assertGreater(spot.point.distance(*mob[:2]), 280)
+        self.assertGreater(checked, 0)
+
+    def test_nobody_is_left_sitting_or_behind(self):
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=17)
+        self.mobs(s, self.easy)
+        k = self.keeper(s)
+        k.tick(now)
+        s.players_sitting.add(TANK)
+        self.assertEqual(k.decide(now).kind, "hit", "whole, or short of MP it does not live on: it gets up with us")
+        s.party.members[TANK]["cur_hp"] = 1500
+        self.assertEqual((k.decide(now).kind, k.order.why), ("rest", "sits"))
+        s.players_sitting.clear()
+        s.party.members[TANK]["cur_hp"] = 2800
+        self.assertEqual(k.decide(now).kind, "hit")
+        s.players[TANK] = (s.position[0] + 1500, s.position[1])
+        self.assertEqual((k.decide(now).kind, k.order.why), ("stand", "behind"))
+        self.assertEqual(k.decide(now + 9).kind, "go")
+
+    def test_who_sat_down_stands_up_for_the_others(self):
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=17, cur_hp=1500)
+        self.mobs(s, self.easy)
+        k = self.keeper(s)
+        k.tick(now)
+        k.decide(now)
+        s.world.sitting = True
+        s.players_sitting.add(TANK)  # it sat down with the one who leads
+        order = k.decide(now + 1)
+        s.position = (order.spot.x, order.spot.y, order.spot.z)
+        k.act(order, None, lambda: False, now + 1)
+        self.assertEqual(s.sent[-1], packets.build_request_action_use(0))
+        s.world.sitting = False
+        s.players_sitting.clear()
+        self.assertEqual(k.decide(now + 2).kind, "hit")
+
+    def test_a_leader_who_waits_for_someone_keeps_the_lead(self):
+        for behind in (True, False):
+            s, now = self.session(party=True), time.time()
+            s.party.members[3] = {"name": "Late", "class_id": 7, "level": 49, "cur_hp": 1, "max_hp": 1, "pos": s.position}
+            s.players[3] = (s.position[0] + (1500 if behind else 50), s.position[1])
+            self.mobs(s, self.easy)
+            k = self.keeper(s)
+            for t in range(16):
+                k.tick(now + t)
+                leads = k.leads(now + t)
+            self.assertEqual(leads, not behind)
+
+    def test_a_dry_healer_waits_only_where_it_is_needed(self):
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=16, cur_mp=10, max_mp=900)
+        k = self.keeper(s)
+        k.tick(now)
+        mates = k.mates()
+        easy = self.easy
+        alone = k.comfort.forecast(easy, [m for m in k.team(mates) if m.role != "healer"]).verdict
+        self.assertEqual(k.unfit(easy, mates, now), "" if alone != Verdict.DANGEROUS else "mp")
+
+    def test_says_it_goes_on_and_gives_time(self):
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.char.p_atk = 900
+        s.party.members[TANK].update(class_id=17)
+        play, k = self.play(s, role="tank")
+        k.killed[self.easy.id] = {900 + i: now for i in range(self.easy.count)}
+        for t in range(int(NOTICE_S) + 6):
+            play.tick(now + t)
+            if play.walked and k.order.kind == "go":
+                break
+        self.assertGreaterEqual(t, NOTICE_S - 1)
+        self.assertEqual(play.said.count("йдемо далі"), 1)
+
+    def test_cut_off_from_the_party_it_runs_to_it(self):
+        """2026-12-24: a rogue ran on into the next room when the tank turned round, and stood there until it died."""
+        for far, runs in ((900, True), (200, False)):
+            s, now = self.session(class_id=7, party=True), time.time()
+            self.mobs(s, self.easy)
+            s.party.members[TANK]["pos"] = (s.position[0] + far, s.position[1], s.position[2])
+            s.players[TANK] = s.party.members[TANK]["pos"][:2]
+            k = self.keeper(s)
+            for m in (100, 101):
+                k.listen(attack(m, s.char.object_id), now)
+            k.tick(now)
+            order = k.retreat(now, False)
+            self.assertEqual(order is not None, runs)
+            if runs:
+                self.assertEqual((order.spot.x, order.spot.y), tuple(map(int, s.players[TANK])))
+
+    def test_a_word_to_withdraw(self):
+        s, now = self.session(party=True), time.time()
+        self.mobs(s, self.easy)
+        play, k = self.play(s)
+        play.tick(now)
+        for m in (100, 101):
+            play.rooms.listen(attack(m, s.char.object_id), now)
+        play.tick(now + 1)
+        s.chat.append({"time": now + 1.5, "channel": "party", "object_id": TANK, "name": "Tank",
+                       "text": "виходимо в коридор", "own": False})
+        ticks = play.fighter.ticks
+        for t in range(2, 8):
+            play.tick(now + t)
+        self.assertTrue(play.walked, play.note)
+        self.assertEqual(self.map.label(play.walked[-1].x, play.walked[-1].y), PASSAGE)
+        self.assertLess(play.fighter.ticks - ticks, 6, "the model is not asked while it withdraws")
+
+    def test_the_hunter_alone_goes_by_the_same_rules(self):
+        s, now = self.session(), time.time()
+        self.mobs(s, self.easy)
+        k = self.keeper(s)
+        k.tick(now)
+        engaged, walked = [], []
+        h = Hunter.__new__(Hunter)
+        h.session, h._pull, h._skip = s, (0, 0.0), {}
+        h.fighter = SimpleNamespace(rooms=k, loot_near=lambda: False, engage=engaged.append)
+        h.traveller = SimpleNamespace(nav=SimpleNamespace(move_to=lambda p, **kw: walked.append(p) or True))
+        self.assertFalse(h._by_rooms(k, now, lambda: False, None))
+        self.assertEqual(engaged, [100])
+        s.char.cur_hp, h._pull = 500, (0, 0.0)
+        self.assertTrue(h._by_rooms(k, now + 1, lambda: False, None))
+        self.assertEqual(self.map.label(walked[-1].x, walked[-1].y), PASSAGE)
+        s.char.cur_hp = 2600
+        self.assertTrue(h._by_rooms(k, now + 2, lambda: False, {1}) or engaged == [100], "others than the quest's are left")
+
+    def test_quick(self):
+        s, now = self.session(), time.time()
+        k = self.keeper(s)
+        self.mobs(s, self.easy)
+        k.tick(now)
+        k.decide(now)
+        t0 = time.perf_counter()
+        for i in range(100):
+            k.tick(now + i)
+            k.decide(now + i)
+        self.assertLess((time.perf_counter() - t0) / 100, 0.02)
+
+
+if __name__ == "__main__":
+    unittest.main()

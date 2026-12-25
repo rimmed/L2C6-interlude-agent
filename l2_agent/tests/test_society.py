@@ -15,7 +15,7 @@ from l2_agent.mind.port import append_line
 from l2_agent.society.intents import IntentMapper, role_of
 from l2_agent.society.memory import SocialState
 from l2_agent.society.party_contract import PartyContract, PartyFinder
-from l2_agent.society.router import ALL, COMMAND, ME, NOBODY, PARTY, ChatRouter, Intent, classify
+from l2_agent.society.router import intent_of, ALL, COMMAND, ME, NOBODY, PARTY, ChatRouter, Intent, classify
 from l2_agent.society.society import Society
 from l2_agent.society.style import ChatStyle, ukrainian
 from l2_agent.society.talker import TemplateBackend
@@ -31,7 +31,8 @@ class RouterTest(unittest.TestCase):
             "come": ["ходи сюди", "hody sjudy", "біжи до мене"],
             "sit": ["сідай", "sidaj", "сідайте відпочинемо"],
             "wait": ["стій", "stij", "чекай тут", "stop", "почекай"],
-            "pull": ["пул", "тягни", "pull", "beri"],
+            "pull": ["пул", "тягни", "pull", "beri", "веди", "бийте мобів", "будемо у цій кімнаті", "качаємось тут",
+                     "можете бити"],
             "give_shots": ["дай шоти", "kin ss", "dai shoty pls", "ss pls"],
             "to_town": ["в місто", "SoE"],
             "buff": ["бафни", "buff pls"],
@@ -132,6 +133,24 @@ class IntentTest(unittest.TestCase):
         back = m.plan(Intent("pull"), "Seliora", stopped, True)
         self.assertEqual((back.commands[0]["kind"], back.commands[0]["args"], back.answer),
                          ("party_play", {"leader": "Bramwell", "role": "healer"}, ""))
+        # a player has the crown, the tank leads: the damage dealer goes back behind the tank
+        stopped = {"class_id": 34, "step": ["mind", "hold"], "party_leader": "Solmira",
+                   "party": [{"name": "Solmira", "class_id": 17}, {"name": "Drelvath", "class_id": 33}]}
+        for text in ("веди", "го, ведіть"):
+            back = m.plan(intent_of(text), "Solmira", stopped, True)
+            self.assertEqual(back.commands[0]["args"], {"leader": "Drelvath", "role": "dps"})
+        # «за мною» put both behind the player, «бийте мобів» puts them to work again
+        after = {**stopped, "step": ["mind", "party_play"],
+                 "directives": [{"kind": "party_play", "args": {"leader": "Solmira"}}]}
+        back = m.plan(intent_of("бийте мобів"), "Solmira", after, True)
+        self.assertEqual(back.commands[0]["args"], {"leader": "Drelvath", "role": "dps"})
+        after["directives"][0]["args"]["leader"] = "Drelvath"
+        self.assertEqual(m.plan(intent_of("бийте мобів"), "Solmira", after, True).commands, [])
+        tank = {"class_id": 33, "step": ["mind", "party_play"], "party_leader": "Solmira",
+                "party": [{"name": "Solmira", "class_id": 17}, {"name": "Vexara", "class_id": 34}]}
+        self.assertEqual(m.plan(intent_of("бийте мобів"), "Solmira", tank, True).commands[0]["kind"], "lead")
+        for text in ("не бийте мобів", "не будемо у цій кімнаті"):
+            self.assertNotEqual(getattr(intent_of(text), "name", None), "pull", text)
         self.assertEqual(role_of(15), "healer")
         self.assertEqual(role_of(54), "spoiler")
 
@@ -267,6 +286,22 @@ class SocietyTest(unittest.TestCase):
         self.society.step(now)
         self.society.step(now + 10)
         self.assertFalse([c for c in self.commands("cl") if c["kind"] == "sit"])
+
+    def test_a_fellow_agents_invitation_is_answered_here(self):
+        """The mind leaves the agents beside it to the society; a player who is a friend is taken by the mind."""
+        for link in self.society.links:
+            link.state.relations.friends = lambda: {"Bramwell", "Seliora"}
+            link.state.relations.attitude = lambda name: 0.6
+        now = time.time()
+        path = self.mind / "cl" / "status.json"
+        alone = dict(json.loads(path.read_text()), party=[], party_leader="")
+        for n, inviter in ((3, "Bramwell"), (4, "Seliora")):
+            path.write_text(json.dumps(dict(alone, invited_by=inviter)))
+            append_line(self.mind / "cl" / "events.jsonl", {"id": n, "time": now, "kind": "party_invite",
+                                                            "name": inviter, "distribution": 1})
+            self.society.step(now + n)
+            self.society.step(now + n + 10)
+            self.assertEqual([c["kind"] for c in self.commands("cl")], ["accept_invite"])
 
     def test_shots_go_in_when_the_trade_window_opens(self):
         self.chat("Seliora", "party", "bram дай шоти")

@@ -16,6 +16,9 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 TRAITS = ("extraversion", "agreeableness", "conscientiousness", "stability", "openness", "honesty", "risk")
+#: a dialog (an invitation, a trade, a raise) is seen, read and clicked in about this many of the player's reactions;
+#: twice as long with the hands full; never later than this: the server gives 15 s
+DIALOG_REACTIONS, DIALOG_LEAST_S, DIALOG_MOST_S = 5.0, 1.3, 9.0
 MOTIVES = ("progress", "economy", "pvp", "status", "social", "teamplay", "exploration")
 
 
@@ -43,6 +46,21 @@ class Persona:
             if name in values:
                 return values[name]
         raise AttributeError(name)
+
+    def answers_in(self, rng: random.Random, busy: bool = False) -> float:
+        """Seconds until this player answers a dialog that came up: 1.5-5 mostly, longer in a fight."""
+        usual = self.reaction_s * DIALOG_REACTIONS * (2.0 if busy else 1.0)
+        return clamp(usual * rng.lognormvariate(0.0, 0.4), DIALOG_LEAST_S, DIALOG_MOST_S)
+
+    def notices_in(self, rng: random.Random, busy: bool = False, fights: bool = False) -> float:
+        """
+        Seconds until this player turns to a creature that came into sight: the client draws it, then a reaction; 1-3
+        mostly, longer when ``busy`` (in a fight, or it is behind). ``fights``: it hits one of us, only a short reaction.
+        """
+        if fights:
+            return clamp(self.reaction_s * rng.lognormvariate(-0.1, 0.35), 0.25, 1.5)
+        drawn = rng.uniform(0.5, 1.0)
+        return drawn + clamp(self.reaction_s * (4.0 if busy else 2.0) * rng.lognormvariate(0.0, 0.4), 0.4, 4.0)
 
     @classmethod
     def draw(cls, seed: str) -> "Persona":

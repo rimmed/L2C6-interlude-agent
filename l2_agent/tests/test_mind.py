@@ -335,6 +335,37 @@ class InviteTest(unittest.TestCase):
         self.assertEqual(m._fast(Directive("d", "invite", {"player": "Arti"})), (True, "asked"))
         self.assertEqual(len(sent), 1)
 
+    def test_a_friend_is_answered_after_a_moment(self):
+        """2026-12-25: the agents took an invitation in the same tick, no player does."""
+        import time as clock
+        from types import SimpleNamespace
+
+        m, sent = self.mind()
+        s, now = m.session, clock.time()
+        s.party_invite, s.own_windows, s.answers_in = {"name": "Arti", "received": now}, set(), lambda: 3.0
+        m.friends = {"arti"}
+        m.book = SimpleNamespace(mode=SimpleNamespace(args={}))
+        m._friends()
+        self.assertFalse(sent)
+        s.party_invite["received"] = now - 4.0  # another one, seen four seconds ago
+        m._friends()
+        self.assertEqual((len(sent), s.party_invite), (1, None))
+        s.party_invite = {"name": "Arti", "received": now - 14.0}
+        m._friends()
+        self.assertEqual(len(sent), 1, "too late: the server has dropped it")
+
+    def test_how_long_a_player_takes(self):
+        import random
+
+        from l2_agent.persona import Persona
+
+        rng, p = random.Random(1), Persona.draw("Arti")
+        calm = [p.answers_in(rng) for _ in range(500)]
+        busy = [p.answers_in(rng, True) for _ in range(500)]
+        self.assertTrue(all(1.3 <= t <= 9.0 for t in calm + busy))
+        self.assertGreater(sum(busy), 1.4 * sum(calm))
+        self.assertGreater(max(calm) - min(calm), 1.0)
+
     def test_no_answer_to_an_auto_invitation(self):
         m, _ = self.mind()
         m._invited = ("Arti", 0.0, "auto")

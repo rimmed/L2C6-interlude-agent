@@ -35,6 +35,8 @@ CAST_RANGE = 600.0
 RECAST_S = 1.5
 #: "сідаю на ману" at most this often
 SAY_SIT_S = 300.0
+#: beside a leader that rests it sits too below this share of MP
+RESTS_BELOW = 0.9
 
 
 class HealerPlay(PartyPlay):
@@ -49,6 +51,8 @@ class HealerPlay(PartyPlay):
         self._busy_until = 0.0
         self._shots_on = False
         self._said_sit_at = 0.0
+        #: it sat down only because the one who leads did
+        self._sat_beside = False
         self.casts: dict[str, int] = {}
 
     # ------------------------------------------------------------------
@@ -79,6 +83,8 @@ class HealerPlay(PartyPlay):
     def tick(self, now: float, stop: Callable[[], bool] = lambda: False) -> None:
         s, t = self.session, self.tuning
         self._forget(now)
+        if self._withdraws(now, stop):
+            return
         if not self._shots_on:
             self._shots_on = True
             for shot in (3949, 3948, 3947, 2511, 2510, 2509):  # blessed / plain spiritshots (C, D, no grade)
@@ -118,6 +124,17 @@ class HealerPlay(PartyPlay):
                     self.say("сідаю на ману")
                 self.note = "sits for MP"
                 return
+            rests = self.in_rooms and self.leader_id_sits()
+            if rests and not s.world.sitting and mp < RESTS_BELOW and self._by_leader():
+                s.send(packets.build_request_action_use(0))  # the one who leads recovers: so does the healer
+                self._busy_until = now + 1.0
+                self._sat_beside = True
+                return
+            if self._sat_beside and s.world.sitting and not rests and mp >= t["healer_sit_mp"]:
+                s.send(packets.build_request_action_use(0))  # up with it: nobody waits for the healer then
+                self._busy_until = now + 1.0
+                self._sat_beside = False
+                return
             if s.world.sitting and mp < t["rest_until"]:
                 self.note = "sits for MP"
                 return
@@ -150,6 +167,12 @@ class HealerPlay(PartyPlay):
                              timeout=4.0, interrupt=lambda: stop() or self._someone_hurt())
         else:
             self.note = f"by {self.leader}" + (" (sits)" if s.world.sitting else "")
+            if self.in_rooms and not s.world.sitting and self.leader_id_sits():
+                self.note = f"waits for {self.leader}"
+
+    def _by_leader(self) -> bool:
+        spot = self.where(self.member_id(self.leader))
+        return spot is not None and self.session.distance(spot[0], spot[1]) <= self.tuning["healer_keep"]
 
     def _someone_hurt(self) -> bool:
         return any(p["hp"] < self.tuning["heal_below"] or p["dead"] for p in self.people())

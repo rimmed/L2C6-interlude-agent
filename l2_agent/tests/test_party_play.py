@@ -56,11 +56,19 @@ class FakeSession:
         self.player_targets: dict = {}
         self.players_sitting: set = set()
         self.sent: list[bytes] = []
+        self.unnoticed: set[int] = set()
         self.notes: list[dict] = []
         self.motion = None
+        self.tracker = SimpleNamespace(enabled=True, tracks={})
         self.journal = SimpleNamespace(write=self.notes.append)
         self.encoder = SimpleNamespace(_cooldown_until={}, excluded_skills=frozenset(), _known_skills={AGGRESSION})
         self.executor = SimpleNamespace(cfg=SimpleNamespace(rest_mp=0.0, rest_hp=0.0, rest_until=0.0))
+
+    def item_count(self, item_id: int) -> int:
+        return 0
+
+    def noticed(self, oid: int, now: float, fights: bool = False) -> bool:
+        return oid not in self.unnoticed
 
     def send(self, data: bytes) -> None:
         self.sent.append(data)
@@ -81,8 +89,24 @@ class FakeSession:
             self.char.radar.entries[oid] = entry
 
 
+class FakeApproach:
+    """An open floor: the ways are straight, ``blocked`` places have none."""
+
+    def __init__(self, session=None, blocked=()):
+        self.session, self.blocked, self.failed, self.interrupt = session, set(blocked), {}, None
+
+    def way_length(self, mob, now):
+        world = self.session.world
+        e = world.char.radar.entries.get(mob) or world._ignored_entries.get(mob)
+        return None if (e["x"], e["y"]) in self.blocked else self.session.distance(e["x"], e["y"])
+
+    def clear(self, mob):
+        return True
+
+
 class FakeFighter:
-    def __init__(self):
+    def __init__(self, session=None, blocked=()):
+        self.approach = FakeApproach(session, blocked)
         self.cfg = SimpleNamespace(others_mob_s=10.0)
         self.ticks = 0
 
@@ -100,11 +124,8 @@ class FakeFighter:
 
 
 class FakeGeo:
-    def __init__(self, blocked=()):
-        self.blocked = set(blocked)
-
     def find_path(self, start, goal, danger=()):
-        return None if (goal.x, goal.y) in self.blocked else [goal]
+        return [goal]
 
 
 def attack(attacker: int, target: int) -> bytes:
@@ -115,7 +136,7 @@ def attack(attacker: int, target: int) -> bytes:
 
 def make(way="follow", role="tank", blocked=()):
     s = FakeSession()
-    play = PartyPlay(s, FakeFighter(), SimpleNamespace(geomap=FakeGeo(blocked), move_to=lambda *a, **k: True),
+    play = PartyPlay(s, FakeFighter(s, blocked), SimpleNamespace(geomap=FakeGeo(), move_to=lambda *a, **k: True),
                      way=way, leader="Healer", role=role, healer="Healer", tuning=dict(DEFAULTS))
     return s, play
 
@@ -164,16 +185,26 @@ class GuardTest(unittest.TestCase):
 
 
 class LeadTest(unittest.TestCase):
-    def test_pulls_nearest_the_healer_with_a_way(self):
+    def test_pulls_the_nearest_on_foot_by_the_healer(self):
         s, play = make(way="lead", blocked={(200, 150)})
         s.position = (-600, 0, -5000)
         s.mob(10, 200, 150, name="Behind a wall")  # nearest the healer, but no way
         s.mob(11, 500, 0, name="Reachable")
-        s.mob(12, -900, 0, name="Near me")  # near the character, far from the healer
+        s.mob(12, -1000, 0, name="Near me")  # near the character, past pull_radius of the healer
         s.mob(13, 300, 0, z=-3300, name="Above ground")
         play.tick(time.time())
         self.assertEqual(play.pull, 11)
         self.assertGreater(play._skip.get(10, 0.0), time.time(), "the walled one is given up for a while")
+
+    def test_one_just_come_into_sight_is_not_pulled(self):
+        s, play = make(way="lead")
+        s.mob(11, 500, 0)
+        s.unnoticed = {11}
+        play.tick(time.time())
+        self.assertEqual(play.pull, 0)
+        s.unnoticed = set()
+        play.tick(time.time())
+        self.assertEqual(play.pull, 11)
 
     def test_rests_when_the_room_is_clear(self):
         s, play = make(way="lead")
@@ -210,6 +241,75 @@ class LeadTest(unittest.TestCase):
         self.assertGreater(play._skip.get(11, 0.0), now)
 
 
+class TankRoleTest(unittest.TestCase):
+    """A tank in a party spends its MP on holding the monsters and does not sit for it."""
+
+    KNOWN = {18, AGGRESSION, 92, 110, 82, 70, 49, 196, 45}
+
+    def _tank(self, mp=200, **kw):
+        s, play = make(**kw)
+        s.char.class_id, s.char.cur_mp = 5, mp
+        s.char.skills = [{"id": k, "level": 21 if k == AGGRESSION else 9} for k in sorted(self.KNOWN)]  # level 46
+        s.encoder._known_skills = set(self.KNOWN)
+        return s, play
+
+    def _offered(self, s, play):
+        play._mp_budget()
+        return self.KNOWN - s.encoder.excluded_skills
+
+    def test_the_model_casts_only_the_part_of_a_tank(self):
+        s, play = self._tank()
+        self.assertEqual(self._offered(s, play), {92, 82}, "no damage, no heal; the hate is the guard's")
+        s.char.buffs = [{"skill_id": 82}]
+        self.assertEqual(self._offered(s, play), {92}, "not again while it is on")
+        s.char.buffs = []
+        s.char.cur_hp = 200
+        self.assertEqual(self._offered(s, play), {92, 82, 110}, "about to die")
+        s.char.cur_hp, s.char.cur_mp = 1000, 80
+        self.assertEqual(self._offered(s, play), set(), "the rest of the MP is for the guard's hate")
+
+    def test_others_and_the_lone_keep_their_skills(self):
+        s, play = self._tank()
+        play.tuning["tank_role_only"] = 0
+        self.assertEqual(self._offered(s, play), self.KNOWN)
+        s, play = self._tank()
+        s.party.members.clear()
+        self.assertEqual(self._offered(s, play), self.KNOWN)
+        s, play = self._tank(role="dps")
+        self.assertEqual(self._offered(s, play), self.KNOWN - {18, AGGRESSION, 110})
+
+    def test_no_rest_for_mp_but_for_hp(self):
+        s, play = self._tank(mp=10, way="lead")
+        play._rest_rules(time.time(), False)
+        cfg = s.executor.cfg
+        self.assertEqual((cfg.rest_mp, cfg.rest_until), (0.0, 0.0))
+        self.assertFalse(play.recovering())
+        s.char.cur_hp = 500
+        play._rest_rules(time.time(), False)
+        self.assertEqual((cfg.rest_mp, cfg.rest_hp, cfg.rest_until), (0.0, DEFAULTS["sit_below"], DEFAULTS["rest_until"]))
+        self.assertTrue(play.recovering())
+
+    def test_one_aura_for_two_around_one_aggression_for_one(self):
+        now = time.time()
+        for spots, skill in ((((100, 0), (0, 100)), 18), (((100, 0), (400, 0)), AGGRESSION), (((100, 0),), AGGRESSION)):
+            s, play = self._tank()
+            for i, spot in enumerate(spots):
+                s.mob(10 + i, *spot)
+                play.listen(attack(10 + i, HEALER), now)
+            play.tick(now)
+            hates = [p for p in s.sent if p in (packets.build_use_skill(18), USE_SKILL)]
+            self.assertEqual(hates, [packets.build_use_skill(skill)], spots)
+
+    def test_no_hate_for_one_that_comes_already(self):
+        s, play = self._tank()
+        s.mob(10, 300, 0)
+        now = time.time()
+        play.listen(attack(10, HEALER), now)
+        s.tracker.tracks[10] = SimpleNamespace(follows=ME)
+        play.tick(now)
+        self.assertNotIn(USE_SKILL, s.sent)
+
+
 class HoldTest(unittest.TestCase):
     def test_guard_in_hold(self):
         s, play = make(way="hold")
@@ -238,6 +338,16 @@ class HoldTest(unittest.TestCase):
         s.sent.clear()
         play.tick(now + 3.0)  # taken but not dead: hit again
         self.assertTrue(s.sent)
+
+    def test_no_attack_order_without_a_clear_line(self):
+        s, play = make(way="hold", role="dps")
+        s.mob(10, 300, 0)
+        play.fighter.approach.clear = lambda mob: False
+        now = time.time()
+        play.listen(attack(10, HEALER), now)
+        play.tick(now)
+        self.assertEqual(s.world.target_id, 10)
+        self.assertNotIn(packets.build_attack_request(10, 0, 0, -5000), s.sent)
 
 
 class LeadToHealerTest(unittest.TestCase):

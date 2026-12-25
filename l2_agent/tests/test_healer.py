@@ -27,7 +27,7 @@ def make():
     s.item_count = lambda item: 1000 if item == 3948 else 0
     walks = []
     nav = SimpleNamespace(geomap=FakeGeo(), move_to=lambda *a, **k: walks.append(a[0]) or True)
-    play = HealerPlay(s, FakeFighter(), nav, way="follow", leader="Bramwell", role="healer", tuning=dict(DEFAULTS))
+    play = HealerPlay(s, FakeFighter(s), nav, way="follow", leader="Bramwell", role="healer", tuning=dict(DEFAULTS))
     return s, play, walks
 
 

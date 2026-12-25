@@ -16,13 +16,17 @@ DEFAULTS: dict[str, float] = {
     "mp_free": 0.8,
     # ... and those only while the character or a party member has less than this share of HP
     "emergency_hp": 0.4,
+    # 1: the model of a tank in a party casts only stuns and its defence (roles.tanks; the hate is cast by the guard),
+    # above tank_mp_reserve of its MP, and the tank does not sit down for MP; 0: as the others (until the model learns it)
+    "tank_role_only": 1.0,
+    "tank_mp_reserve": 0.5,
     # rest: only when the room is clear, below this share of HP or MP, up again at rest_until or when monsters come
     "sit_below": 0.8,
     "rest_until": 0.95,
     # in the middle of a fight it sits only below this share of HP and when nothing attacks it
     "emergency_rest_hp": 0.3,
     # monsters within this distance (same floor, with a way to them) make the room "not clear": no rest yet; lead
-    # pulls within pull_radius of the healer, and from the rest of the room when nothing is nearer
+    # pulls within pull_radius of the party, and from the rest of the room when nothing is nearer
     "room_radius": 1800.0,
     "pull_radius": 1100.0,
     # lead: pull only with this share of HP, the healer within healer_near and with healer_mp of its MP
@@ -62,7 +66,7 @@ DEFAULTS: dict[str, float] = {
     "unreachable_s": 120.0,
     # lead: a way to the monster longer than this many times the straight line counts as no way
     "detour_max": 2.0,
-    # lead: with the monster on it, back to the healer when farther from it than this
+    # lead: with the monster on it, back to the party when farther from it than this
     "pull_back": 450.0,
     # party loot of Bramwell's invitations: 0 finders keepers, 1 random, 2 random with spoil, 3/4 by turn
     "loot_distribution": 1.0,
@@ -73,6 +77,8 @@ DEFAULTS: dict[str, float] = {
     "auto_invite": 1.0,
     # without a word of the mind this long, the agent goes for shots itself when it has none (0: never)
     "self_supply_s": 300.0,
+    # 1: the monsters' and the character's places are counted between the server's packets (tracking.py), 0: as before it
+    "tracking": 1.0,
     # chat: 1 Cyrillic as it is (but ґ as г: the client has no glyph for it), 0 all in Latin
     "chat_cyrillic": 1.0,
 }

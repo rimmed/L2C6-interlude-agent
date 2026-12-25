@@ -86,6 +86,10 @@ def render(status: dict | None, short: bool = False) -> str:
                                          f"d{p['distance']}" for p in status["players"]) or "-"))
     lines.append("monsters: " + (", ".join(f"{m['name']} L{m['level']} d{m['distance']}"
                                           f"{' ATTACKS ME' if m['attacks_me'] else ''}" for m in status["monsters"]) or "-"))
+    if status.get("rooms"):
+        r = status["rooms"]
+        lines.append(f"rooms ({r['dungeon']}, in room {r['room'] or '-'}, {r['doing']}; choose_room takes one of these): "
+                     + ("; ".join(f"{c['room']} L{c['level']} d{c['way']} {c['forecast']}" for c in r["rooms"]) or "none"))
     lines.append(f"step: {status['step']}  play: {status['play']}")
     lines.append("options: " + ", ".join(f"{'/'.join(map(str, s))} {v}" for s, v in status["options"]))
     lines.append("directives:")
