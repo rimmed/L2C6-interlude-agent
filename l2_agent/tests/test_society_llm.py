@@ -10,15 +10,18 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from l2_agent.llm.config import LLMConfig
 from l2_agent.llm.log import LLMLog
+from l2_agent.llm.prompts import plan_rules
 from l2_agent.llm.scheduler import LLMScheduler
+from l2_agent.llm.schema import PLAY_KINDS
 from l2_agent.mind.port import append_line
 from l2_agent.society.chat_filter import ChatFilter
 from l2_agent.society.llm_backend import LLMTalkerBackend
 from l2_agent.society.planner import LLMPlanner
-from l2_agent.society.society import Society
+from l2_agent.society.society import PARTY_TIES, SESSION_BUSINESS, Society
 from tests.test_llm import STATUS, FakeOllama
 
 
@@ -309,6 +312,19 @@ class PlannerTest(unittest.TestCase):
         self.run_for(self.start + 101, until=lambda: self.logged())
         self.assertEqual(self.logged()[0]["role"], "plan")
         self.assertEqual(self.commands(), [])
+
+    def test_the_ends_of_a_session_and_the_parties_are_not_the_models(self):
+        """21:12 on 2026-12-25: a healer 24 s in the game was logged out by the plan, others stood in ``hold`` alone."""
+        kinds = tuple(k for k in PLAY_KINDS if k not in PARTY_TIES | SESSION_BUSINESS)
+        rules = plan_rules(kinds)
+        self.assertNotIn("\nlog_out {", rules)
+        self.assertNotIn("\nhold {", rules)
+        self.assertIn("\nlog_out {", plan_rules())
+        link = self.society.links[0]
+        self.society.parties, link.session = True, SimpleNamespace(ending=False)
+        self.society._planned(link, [{"kind": k, "args": {}, "why": "x"} for k in ("log_out", "hold", "lead", "sit")],
+                              self.start + 1)
+        self.assertEqual([c["kind"] for c in self.commands()], ["sit"])
 
     def test_a_failed_model_sends_nothing(self):
         self.fake.status = 500

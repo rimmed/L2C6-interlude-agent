@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     if args.cmd == "run":
-        from .society import Society  # noqa: PLC0415 (the others need no persona or port)
+        from .society import PARTY_TIES, SESSION_BUSINESS, Society  # noqa: PLC0415 (the others need no persona or port)
 
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname).1s %(name)s: %(message)s",
                             datefmt="%H:%M:%S")
@@ -74,9 +74,12 @@ def main(argv: list[str] | None = None) -> int:
             tools = make_tools()
             tools.warm()
         if args.plan:
+            from ..llm.schema import PLAY_KINDS  # noqa: PLC0415
             from .planner import LLMPlanner  # noqa: PLC0415
 
-            planner = LLMPlanner(scheduler, llm_log, every_s=args.plan_every, tools=tools)
+            own = (PARTY_TIES if args.parties else set()) | (SESSION_BUSINESS if args.sessions else set())
+            planner = LLMPlanner(scheduler, llm_log, every_s=args.plan_every, tools=tools,
+                                 kinds=tuple(k for k in PLAY_KINDS if k not in own))
         Society(args.accounts, manual=args.manual, lfp=args.lfp, llm=scheduler if args.llm else None, llm_log=llm_log,
                 planner=planner, tools=tools, own_talk=args.own_talk, market_chat=args.market_chat,
                 buff_hints=not args.no_buff_hints, parties=args.parties, sessions=args.sessions).run()

@@ -82,8 +82,10 @@ CHANNEL_EVERY_S = {"all": 20.0, "shout": 120.0, "trade": 120.0, "party": 2.0, "w
 
 #: what the planner leaves alone while the agent is in a party or agrees on one (:attr:`.PartyFinder.busy`) ...
 PARTY_BUSINESS = {"hold", "party_play", "lead", "free", "go_to", "travel", "town", "resupply", "prepare"}
-#: ... and always, when the agents find their parties themselves
-PARTY_TIES = {"invite", "accept_invite", "decline_invite", "leave_party"}
+#: ... and always, when the agents find their parties themselves: a party of its own making, or a wait that nobody ends
+PARTY_TIES = {"invite", "accept_invite", "decline_invite", "leave_party", "party_play", "lead", "hold"}
+#: with sessions of their own the agents go out by :class:`~.session_plan.SessionPlan` (the goodbye, the store)
+SESSION_BUSINESS = {"log_out"}
 #: a line of the party talk that came too soon after another is tried again after this, so many times
 AGAIN_S, TRIES = 1.5, 4
 
@@ -544,6 +546,8 @@ class Society:
         """The model's commands: a line through the channel's limits, the rest as they are."""
         for command in commands:
             if link.session is not None and link.session.ending and command["kind"] != "say":
+                continue
+            if link.session is not None and command["kind"] in SESSION_BUSINESS:
                 continue
             if self.parties and (command["kind"] in PARTY_TIES
                                  or link.finder.busy and command["kind"] in PARTY_BUSINESS):
