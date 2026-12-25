@@ -68,6 +68,8 @@ FLIGHT, GETS_OUT, TURNS_AT = 3000.0, 0.15, 0.5
 POTIONS, POTION_EVERY_S = {1539: 50.0, 1061: 24.0, 1060: 8.0}, 12.0
 #: a monster this many levels below gives little
 LOW_LEVEL = 8
+#: so many of us near one another are a party that needs a room of at least so many monsters
+PARTY, PARTY_ROOM = 3, 6
 RUN = 120.0
 #: the executor's thresholds of a rest
 RESTS = ("rest_mp", "rest_mp_caster", "rest_hp", "rest_hp_dagger", "rest_until")
@@ -296,8 +298,9 @@ class RoomKeeper:
             return False
         where, since = self._stood.get(lead, (mate.at, now))
         if self.acting:
-            # it is somewhere else, or fights without us: after it
-            self.acting = self.session.distance(*mate.at) <= LEFT and (
+            # it is somewhere else, or fights without us: after it; and at once when who should lead goes on itself
+            goes = lead == self.lead_id(mates) and (mate.sits or now - since < 1.0)
+            self.acting = not goes and self.session.distance(*mate.at) <= LEFT and (
                 self.fight is not None or not any(who == lead and now - at < 2.0 for who, at in self.on_us.values()))
             return self.acting
         if me in order and not mate.sits and mates[0].member.role != "healer" and not self.fight \
@@ -340,7 +343,7 @@ class RoomKeeper:
         for m in mates[1:]:
             if m.at is not None:
                 old = self._stood.get(m.member.object_id)
-                if old is None or math.dist(old[0], m.at) > 60:
+                if old is None or m.sits or math.dist(old[0], m.at) > 60:  # who sits rests: it is not idle
                     self._stood[m.member.object_id] = (m.at, now)
         if now - self._seen_at >= 1.0:
             self._seen_at = now
@@ -368,7 +371,7 @@ class RoomKeeper:
                 continue
             who = next((m.at for m in mates if m.member.object_id == line.get("object_id")), None)
             start = Point(*map(int, who), self.session.position[2]) if who else Point(*map(int, self.session.position))
-            spots = self.map.safe_spots(start) or self.map.safe_spots(Point(*map(int, self.session.position)))
+            spots = self._ways_out(start) or self._ways_out(Point(*map(int, self.session.position)))
             if spots:
                 self.withdrawal = _Retreat(spots[0].point, now, mates[0].hp, said=True)
 
@@ -658,6 +661,9 @@ class RoomKeeper:
             if self.kept in rooms:
                 return Order("go", "asked", spot=self.map.rooms[self.kept].middle, room=self.kept)
         worth = {n: self._worth(self.map.rooms[n], f, way, now) for n, (way, f) in rooms.items()}
+        if len(self.near(self.mates())) >= PARTY and any(self.map.rooms[n].count >= PARTY_ROOM for n in rooms):
+            # four monsters do for one or two; a party would sit until they are back
+            worth = {n: w for n, w in worth.items() if self.map.rooms[n].count >= PARTY_ROOM}
         others = {n: w for n, w in worth.items() if n != own}
         if further and others:
             own = 0
@@ -669,7 +675,7 @@ class RoomKeeper:
             return Order("leave", "too strong here", spot=self.map.dungeon.inside)
         best = max(others, key=others.__getitem__)
         # not through a room full of monsters with all of them behind: the rooms on the way come first
-        first = [n for n in self._through.get(best, ()) if n in others and not self.back_in(self.map.rooms[n], now)]
+        first = [n for n in self._through.get(best, ()) if n in rooms and n != own and not self.back_in(self.map.rooms[n], now)]
         if first:
             best = min(first, key=lambda n: rooms[n][0])
         return Order("go", rooms[best][1].verdict.name.lower(), spot=self.map.rooms[best].middle, room=best)
@@ -683,16 +689,21 @@ class RoomKeeper:
                 and (spot is None or s.distance(spot.x, spot.y) < 3000):
             return spot
         strangers = [Point(int(x), int(y), s.position[2]) for oid, (x, y) in s.players.items() if oid not in self.watch.friends()]
-        here = Point(*map(int, s.position))
-        # not through living monsters when there is another place
-        spots = self.map.safe_spots(here, avoid=strangers, wild=self._wild()) or self.map.safe_spots(here, avoid=strangers)
+        spots = self._ways_out(Point(*map(int, s.position)), strangers) \
+            or self.map.safe_spots(Point(*map(int, s.position)), avoid=strangers)
         self._spot = (key, now, spots[0].point if spots else None)
         return self._spot[2]
 
+    def _ways_out(self, start: Point, strangers: list[Point] = ()) -> list:
+        """The places of rest one reaches from ``start`` without waking more monsters."""
+        return self.map.safe_spots(start, avoid=strangers, wild=self._wild())
+
     def _wild(self) -> list[tuple[float, float, float]]:
-        """The living aggressive monsters in sight: (x, y, how far they see)."""
-        out = []
+        """The living aggressive monsters in sight that do not fight us yet: (x, y, how far they see)."""
+        out, engaged = [], self.engaged(time.time())
         for m, e in self.monsters().items():
+            if m in engaged:
+                continue
             kind = kind_of(e.get("npc_id") or getattr(self.session.npcs.get(m), "npc_id", 0) or 0)
             if kind is not None and kind.aggro:
                 out.append((e["x"], e["y"], float(kind.aggro)))
@@ -752,7 +763,7 @@ class RoomKeeper:
         here, _ = self.comfort.outlook(self.fight, team, more, extra=gives)
         if here >= self.comfort.hard or now - self._withdrew_at < RETREAT_AGAIN_S:
             return None
-        spots = self.map.safe_spots(Point(*map(int, self.session.position)))
+        spots = self._ways_out(Point(*map(int, self.session.position)))
         if not spots:
             return None
         run = max(float(getattr(self.session.char, "run_spd", 0) or 0), RUN)

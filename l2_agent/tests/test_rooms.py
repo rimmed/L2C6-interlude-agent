@@ -475,6 +475,59 @@ class RoomsTest(unittest.TestCase):
         self.assertGreater(began, 10 + 8 + 5)
         self.assertEqual(k.room.id, self.easy.id)
 
+    def test_a_tank_that_sat_is_not_idle_when_it_gets_up(self):
+        """2026-12-25: the tank sat until the monsters were back, got up to go, and the dancer led beside it at once."""
+        s, now = self.three(34), time.time()
+        s.party.members[TANK].update(class_id=33, name="Tank")
+        del s.party.members[3], s.players[3]
+        k = self.keeper(s)
+        s.players_sitting.add(TANK)
+        for t in range(60):
+            k.tick(now + t)
+            self.assertFalse(k.leads(now + t))
+        s.players_sitting.clear()
+        for t in range(60, 65):
+            k.tick(now + t)
+            self.assertFalse(k.leads(now + t))
+        k.acting = True
+        s.players[TANK] = (s.position[0] + 200, s.position[1])
+        k.tick(now + 66)
+        self.assertFalse(k.leads(now + 66), "it goes on itself: behind it again")
+
+    def test_a_party_takes_no_room_of_four(self):
+        s, now = self.three(33), time.time()
+        small = min((r for r in self.map.rooms.values() if r.count < 6), key=lambda r: r.level)
+        large = min((r for r in self.map.rooms.values() if r.count >= 6), key=lambda r: r.level)
+        k = self.keeper(s)
+        k.tick(now)
+        k.room = small
+        fine = k.comfort.forecast(small, k.team(k.mates()))
+        k.survey = lambda now: {small.id: (0.0, fine), large.id: (40000.0, fine)}
+        k._through = {}
+        self.assertEqual((k._choose(now, False).kind, k._choose(now, False).room), ("go", large.id))
+        del s.party.members[3]
+        self.assertEqual(k._choose(now, False).kind, "wait", "two of us stay")
+        s.party.members[3] = {"name": "Other", "class_id": 34, "level": 49, "cur_hp": 1, "max_hp": 1, "pos": s.position}
+        k.survey = lambda now: {small.id: (0.0, fine)}
+        self.assertEqual(k._choose(now, False).kind, "wait", "nothing larger in reach")
+
+    def test_no_retreat_through_the_rest_of_the_room(self):
+        """2026-12-25: the nearest corridor lay behind the monsters that slept; the party ran there and woke them."""
+        s, now = self.session(class_id=33), time.time()
+        room = next(r for r in self.map.rooms.values() if r.count >= 6 and any(k.aggro for k, _ in r.mobs)
+                    and (p := self.map.safe_spots(r.middle)) and p[0].kind == "passage" and r.middle.distance(p[0].point.x, p[0].point.y) > 900)
+        s = self.session(room=room, class_id=33)
+        k = self.keeper(s)
+        spot = self.map.safe_spots(room.middle)[0].point
+        kind = next(m for m, _ in room.mobs if m.aggro)
+        x, y = (room.middle.x + spot.x) // 2, (room.middle.y + spot.y) // 2
+        s.mob(200, x, y, z=room.middle.z)
+        s.npcs[200].npc_id = s.char.radar.entries[200]["npc_id"] = kind.npc_id
+        k.tick(now)
+        self.assertNotIn(spot, [p.point for p in k._ways_out(room.middle)])
+        k.listen(attack(200, s.char.object_id), time.time())
+        self.assertIn(spot, [p.point for p in k._ways_out(room.middle)], "one that fights us comes along anyway")
+
     def test_a_word_to_keep_a_room(self):
         for text, keeps in (("займаємо цю кімнату", True), ("давай у цій кімнаті будемо", True), ("будемо тут", True),
                             ("не будемо тут", False), ("будемо у цій кімнаті?", False), ("тут весело", False)):
