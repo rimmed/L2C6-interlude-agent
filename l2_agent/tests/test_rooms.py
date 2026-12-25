@@ -8,6 +8,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_rooms``.
 import re
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -200,6 +201,8 @@ class RoomsTest(unittest.TestCase):
         self.assertTrue(k.wish(wish))
         self.assertEqual(k.decide(now + 4).room, wish)
         self.assertFalse(k.wish(9999))
+        k.choice = {}  # looked last when it was alone
+        self.assertTrue(k.wish(wish))
 
     def test_strangers_first_and_strangers_later(self):
         for first in (True, False):
@@ -714,11 +717,11 @@ class RoomsTest(unittest.TestCase):
         self.assertGreater(c.forecast(room, team(True)).low, c.forecast(room, team(False)).low + 0.1)
         self.assertAlmostEqual(c.forecast(room, team(False)).kill_s, 2 * c.forecast(room, team(True)).kill_s, delta=0.1)
         self.assertEqual(c.forecast(self.map.rooms[4], team(False)).verdict, Verdict.DANGEROUS)
+        # the numbers a tank read of itself in the game (2026-12-25), below what its level gives it
         crowd = self.map.rooms[6]
-        self.assertEqual(c.forecast(crowd, team(False)).verdict, Verdict.HARD)
-        c.dry = True
-        self.assertEqual(c.forecast(crowd, team(False)).verdict, Verdict.DANGEROUS, "one more of them is death")
-        self.assertEqual(c.forecast(crowd, team(True)).verdict, Verdict.HARD)
+        real = lambda shots: [replace(m, **(dict(patk=320.0, speed=432.0, pdef=620.0) if m.role == "tank" else {})) for m in team(shots)]
+        self.assertEqual(c.forecast(crowd, real(False)).verdict, Verdict.DANGEROUS)
+        self.assertEqual(c.forecast(crowd, real(True)).verdict, Verdict.HARD)
 
     def test_the_blows_tell_who_has_soulshots(self):
         s, now = self.session(party=True), time.time()

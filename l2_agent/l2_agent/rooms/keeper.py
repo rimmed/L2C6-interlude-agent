@@ -610,7 +610,11 @@ class RoomKeeper:
 
     def wish(self, room: int) -> bool:
         """The planner would like a room next: only one of :attr:`choice`."""
-        if room not in self.choice or self.map is None or self.theirs(self.map.rooms[room], time.time()):
+        if self.map is None or room not in self.map.rooms:
+            return False
+        if room not in self.choice:
+            self.survey(time.time())  # the last look may be from before the party was together
+        if room not in self.choice or self.theirs(self.map.rooms[room], time.time()):
             return False
         self._wish, self._chosen = room, (0.0, None)
         return True
