@@ -50,6 +50,7 @@ from ..tactics import choice as _choice
 from ..tactics import fight as _fight
 from ..tactics import plan as _plan
 from ..tactics import preparation as _preparation
+from ..tactics import runner as _runner
 from ..tactics import view as _view
 from . import cubics as _cubics
 from . import supplies as _supplies
@@ -58,7 +59,7 @@ from .directives import ASKED_REST
 from .tuning import DEFAULTS
 
 if "PartyPlay" in globals():  # a hot reload of this file takes its parts along
-    for _part in (_waiting, _supplies, _cubics, _view, _plan, _choice, _fight, _preparation):
+    for _part in (_waiting, _supplies, _cubics, _view, _plan, _choice, _fight, _preparation, _runner):
         importlib.reload(_part)
 Cubics, Supplies, Waiting = _cubics.Cubics, _supplies.Supplies, _waiting.Waiting
 PartyFight, Preparation = _fight.PartyFight, _preparation.Preparation
@@ -125,6 +126,8 @@ class PartyPlay:
         self.asked, self.asked_leader, self.auto = way, leader, auto
         self.rooms = getattr(fighter, "rooms", None)
         self.in_rooms = False
+        #: how the party fights in a dungeon: one for the character, whatever new play a word brings
+        self.tactics = _runner.TacticRunner.of(self.rooms, session)
         self._said_room: dict[str, float] = {}
         #: who leads us lies dead or is on its way back: nobody goes on without it
         self.bereft = False
@@ -371,7 +374,10 @@ class PartyPlay:
         if self.bereft:
             self._by_the_fallen(now, stop)
         elif self.way == "follow":
-            self._follow(now, stop)
+            if self.tactics.follow(self, now, stop):
+                self.note = self.tactics.note
+            else:
+                self._follow(now, stop)
             self.waiting.tick(now, idle=False)
         elif self.way == "hold":
             self._hold(stop)
@@ -395,6 +401,7 @@ class PartyPlay:
                 self.way, self.leader, self.pull = self.asked, self.asked_leader, 0
             return False
         self._take_part(now)
+        self.tactics.tick(self, now)
         order = rooms.retreat(now, self.way == "lead" or self.bereft and rooms.next_in(rooms.mates()))
         self._say_rooms(now)
         if order is None:
@@ -481,6 +488,9 @@ class PartyPlay:
             self.note = "waits for the dances"
             return
         if order.kind == "hit":
+            if order.mob and self.tactics.lead(self, now, stop):
+                self.note = self.tactics.note
+                return
             if order.mob:
                 rooms.sit(False, now)
                 self.pull, self._pull_at, self._pulled_back = order.mob, now, False
@@ -507,6 +517,10 @@ class PartyPlay:
                 log.info("No room here is for it alone: reads a scroll of escape")
                 return
         rooms.act(order, self.nav, stop, now)
+
+    def hit_now(self) -> bool:
+        """Whether a monster struck one of us a moment ago."""
+        return any(time.time() - at <= 3.0 for _, at in self.on_party.values())
 
     def _in_fight(self, now: float) -> bool:
         """Whether a monster hits one of us or is hit."""

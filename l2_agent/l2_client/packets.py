@@ -1053,16 +1053,18 @@ def parse_target_selected(body: bytes) -> dict:
 
 
 def parse_char_info_head(body: bytes) -> dict:
-    """The start of CharInfo (0x03): where another player is, its ``object_id``, ``name``, race, sex and base class."""
+    """The start of CharInfo (0x03): where another player is, its ``object_id``, ``name``, race, sex, base class and the item in hand."""
     if len(body) < 23:
         return {}
     x, y, z, _vehicle, object_id = struct.unpack_from("<iiiii", body, 1)
     name, pos = _read_utf16le_string(body, 21)
-    race = sex = base_class = None
+    race = sex = base_class = weapon = None
     if pos + 12 <= len(body):
         race, sex, base_class = struct.unpack_from("<iii", body, pos)
+    if pos + 24 <= len(body):  # under, head, right hand
+        weapon = struct.unpack_from("<i", body, pos + 20)[0]
     return {"x": x, "y": y, "z": z, "object_id": object_id, "name": name, "race": race, "female": bool(sex),
-            "base_class": base_class}
+            "base_class": base_class, "weapon": weapon}
 
 
 def parse_spawn_item(body: bytes) -> dict:

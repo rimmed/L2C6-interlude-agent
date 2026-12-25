@@ -114,6 +114,7 @@ class PartyFight:
         failed = play.fighter.approach.failed
         barred = {m for m in self.seen.engaged(now) | extra
                   if failed.get(m, 0.0) > now or not s.noticed(m, now, m in self.seen.on_us or m in self.seen.hit)}
+        barred |= play.tactics.beyond(play, (self.seen.engaged(now) | extra) - barred, now)
         rooms = play.rooms if play.in_rooms else None
         facts = (1.0, 1.0)
         if rooms is not None:
