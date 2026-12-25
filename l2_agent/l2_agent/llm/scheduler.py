@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .client import LLMReply, OllamaClient
+from .client import LLMReply, OllamaClient, OpenAIClient, make_client
 from .config import ROLES, LLMConfig
 
 log = logging.getLogger(__name__)
@@ -69,9 +69,9 @@ class Ticket:
 class LLMScheduler:
     """The queue and its workers (``config.in_flight`` of them, started with the first request)."""
 
-    def __init__(self, config: LLMConfig, client: OllamaClient | None = None, clock=time.time):
+    def __init__(self, config: LLMConfig, client: OllamaClient | OpenAIClient | None = None, clock=time.time):
         self.config = config
-        self.client = client or OllamaClient(config.url)
+        self.client = client or make_client(config)
         self.clock = clock
         self._heap: list[tuple[int, int, Ticket]] = []
         self._seq = itertools.count()

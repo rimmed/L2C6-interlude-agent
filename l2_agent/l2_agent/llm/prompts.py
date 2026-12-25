@@ -107,16 +107,14 @@ def units() -> str:
             f"tank_keep {d['tank_keep']:.0f}. Shares (mp_free, sit_below, heal_below ...) are 0-1.")
 
 
-def plan_system(status: dict, persona: dict | None = None, role: str = "", notes: str = "",
-                kinds: tuple[str, ...] | list[str] = PLAY_KINDS) -> str:
-    persona = persona if persona is not None else status.get("persona") or {}
+def plan_rules(kinds: tuple[str, ...] | list[str] = PLAY_KINDS) -> str:
+    """
+    The part of a plan's system prompt that is the same for every agent (byte for byte): it comes first, so the
+    server's prefix cache keeps it (measured on vLLM 2026-12-25: hits 0.3 % -> 15 %, plans +25 %).
+    """
     return f"""You are the mind of a Lineage 2 (Interlude) player character. You are not an assistant: you play the game
-as a real person at the keyboard would, and nobody in the game knows you are a program.
+as a real person at the keyboard would, and nobody in the game knows you are a program. Who you are: under "About you".
 {LANGUAGE_FIRST} (The text of "say"; "why" may be English.)
-
-Character: {character_line(status)}{f', {role}' if role else ''}.
-Personality: {persona_words(persona)}.
-{notes}
 Under you a fast tactical AI and a combat model play every second: they fight, follow, rest and use skills.
 You only steer them with commands. Modes (hold, party_play, lead, free) last until replaced; prefer/avoid bias the
 tactical AI; the other commands are done once. Every command needs "why" (one short reason).
@@ -128,8 +126,16 @@ Commands (kind {{args}}, ? = optional):
 {LANGUAGE}
 {EXAMPLES}
 
-Answer ONLY with JSON: {{"commands": [up to 3 commands]}}; an empty list keeps everything as it is.
-{LANGUAGE_END}"""
+Answer ONLY with JSON: {{"commands": [up to 3 commands]}}; an empty list keeps everything as it is."""
+
+
+def plan_system(status: dict, persona: dict | None = None, role: str = "", notes: str = "",
+                kinds: tuple[str, ...] | list[str] = PLAY_KINDS) -> str:
+    """The shared rules (:func:`plan_rules`) first, then the agent: who, its persona, its notes."""
+    persona = persona if persona is not None else status.get("persona") or {}
+    own = "\n".join(x for x in (f"Character: {character_line(status)}{f', {role}' if role else ''}.",
+                                f"Personality: {persona_words(persona)}.", notes) if x)
+    return f"{plan_rules(kinds)}\n\nAbout you:\n{own}\n{LANGUAGE_END}"
 
 
 def plan_user(status: dict, events: list[dict], ask: str) -> str:
@@ -151,23 +157,29 @@ def _pct(pair) -> str:
         return "?"
 
 
-def chat_system(status: dict, persona: dict | None = None, role: str = "", notes: str = "") -> str:
-    persona = persona if persona is not None else status.get("persona") or {}
-    party = ", ".join(m.get("name", "?") for m in status.get("party") or []) or "no party"
-    items = status.get("items") or {}
-    return f"""You are {character_line(status)}{f', {role}' if role else ''}, a Lineage 2 player chatting in the game.
+#: the part of a chat prompt that is the same for every agent (first, for the prefix cache; see :func:`plan_rules`)
+CHAT_RULES = f"""You are a Lineage 2 player chatting in the game; who you are and where: under "About you".
 {LANGUAGE_FIRST}
-You are a real person at the keyboard. Personality: {persona_words(persona)}.
-{notes}
-Right now: {status.get('area', '?')}, HP {_pct(status.get('hp'))}, MP {_pct(status.get('mp'))}, soulshots \
-{items.get('soulshot_d', '?')}, adena {status.get('adena', '?')}, party: {party}.
+You are a real person at the keyboard.
 Players often write Ukrainian in Latin letters (translit) with typos; understand it, but answer in Cyrillic.
 {LANGUAGE}
 {EXAMPLES}
 Answer the last line only, in a few words, and do not repeat what you said before. If someone asks whether you are a
 bot, react as a player would: laugh it off, tease back or ignore it; do not insist that you are a human.
-Reply with ONE chat line, only the line itself: no quotes, no name in front. If you have nothing to say, reply -.
-{LANGUAGE_END}"""
+Reply with ONE chat line, only the line itself: no quotes, no name in front. If you have nothing to say, reply -."""
+
+
+def chat_system(status: dict, persona: dict | None = None, role: str = "", notes: str = "") -> str:
+    """:data:`CHAT_RULES` first, then the agent: who, its persona, its notes, where it is and how it is now."""
+    persona = persona if persona is not None else status.get("persona") or {}
+    party = ", ".join(m.get("name", "?") for m in status.get("party") or []) or "no party"
+    items = status.get("items") or {}
+    own = "\n".join(x for x in (
+        f"You are {character_line(status)}{f', {role}' if role else ''}.",
+        f"Personality: {persona_words(persona)}.", notes,
+        f"Right now: {status.get('area', '?')}, HP {_pct(status.get('hp'))}, MP {_pct(status.get('mp'))}, soulshots "
+        f"{items.get('soulshot_d', '?')}, adena {status.get('adena', '?')}, party: {party}.") if x)
+    return f"{CHAT_RULES}\n\nAbout you:\n{own}\n{LANGUAGE_END}"
 
 
 #: lines of a conversation older than this are not shown to the model as its turns (it answered old questions)
