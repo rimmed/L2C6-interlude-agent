@@ -19,6 +19,7 @@ from l2_agent.rooms.table import Spawn
 from l2_agent.tactics.accord import heard, told
 from l2_agent.tactics.director import TacticDirector
 from l2_agent.tactics.facts.place import Place
+from l2_agent.tactics.maneuvers.lure import Lure
 from l2_agent.tactics.tactic import Amount, Tactic
 from l2_agent.testing.tactic_table import places
 from l2_client import packets
@@ -199,6 +200,37 @@ class LeaderTest(RunnerCase):
             now = self.go(play, start=now + 30)
         self.assertEqual(len(play.said), 1)
 
+    def test_the_plan_that_comes_back_is_said_again(self):
+        s, play, _ = self.make()
+        runner, now = play.tactics, time.time()
+        out, inside = Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT)), Tactic(Amount(1), Place("inside"))
+        for t, tactic in enumerate((out, out, inside, out, inside)):
+            runner._tell(play, tactic, now + 60 * t)
+        self.assertEqual(play.said, [told(out), told(inside), "знову б'ємо в коридорі", "заходимо"])
+        for line, outside in zip(play.said, (True, False, True, False)):
+            self.assertEqual(heard(line)[0], outside)
+            self.assertIsNone(WITHDRAW.search(line))
+
+    def test_giving_the_plan_up_is_said(self):
+        s, play, _ = self.make()
+        now = time.time()
+        play.tactics._tell(play, Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT)), now)
+        play.tactics._goes_in(play, now + 60)
+        self.assertEqual(play.said[-1], "заходимо")
+        self.assertIsNone(play.tactics.accord.plan)
+
+    def test_a_calm_one_is_struck_from_near(self):
+        s, play, _ = self.make(wild=())
+        play.tactics.accord.agree(Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT)), time.time())
+        near = []
+        play._engage = lambda mob: near.append(s.distance(play._entry(mob)["x"], play._entry(mob)["y"])) \
+            or play._entry(mob).update(attacking_me_until=time.time() + 5)
+        lure = Lure(110, SPOT, False)
+        lure.step(play, time.time(), lambda: False)
+        self.assertEqual(lure.done, "came")
+        self.assertLessEqual(near[0], 150)
+        self.assertLess(s.distance(SPOT.x, SPOT.y), 100)
+
     def test_a_blow_on_another_breaks_the_way_off(self):
         s, play, _ = self.make()
         now = time.time()
@@ -223,7 +255,7 @@ class OthersTest(RunnerCase):
         play.tick(now + 1)
         self.assertEqual((play.way, play.walked), ("follow", []))
         self.assertEqual(play.note, "holds the corridor")
-        play.tick(now + 40)
+        play.tick(now + 45)
         self.assertTrue(play.walked, "the tank does not come back: after it")
 
     def test_without_a_word_it_goes_after_the_tank(self):
@@ -234,14 +266,43 @@ class OthersTest(RunnerCase):
         play.tick(now + 1)
         self.assertTrue(play.walked)
 
-    def test_no_aggressive_one_left_no_reason_to_stay(self):
+    def test_it_stays_while_the_tank_brings_the_calm_ones(self):
+        """Trial of 2026-12-25: with no aggressive one near the dancer went in after the tank, five came at once."""
         s, play, _ = self.make(me=DANCER, wild=())
         self.told(s)
         now = time.time()
         play.tick(now)
         s.players[TANK] = (500, 0)
         play.tick(now + 1)
+        self.assertEqual((play.walked, play.note), ([], "holds the corridor"))
+
+    def test_it_goes_in_at_the_word(self):
+        s, play, _ = self.make(me=DANCER, wild=())
+        self.told(s)
+        now = time.time()
+        play.tick(now)
+        self.told(s, "заходимо")
+        s.chat[-1]["time"] = now + 0.5
+        s.players[TANK] = (500, 0)
+        play.tick(now + 1)
         self.assertTrue(play.walked)
+
+    def test_a_tank_that_waits_by_the_plan_still_leads(self):
+        for word, leads in (("агресивних приводжу по одному, б'ємо в коридорі", False), ("дай баф", True)):
+            s, play, _ = self.make(me=DANCER)
+            self.told(s, word)
+            now = time.time()
+            for t in range(0, 60, 2):
+                play.tick(now + t)
+            self.assertEqual(play.way == "lead", leads, word)
+
+    def test_a_tank_that_never_goes_on_is_not_waited_for_forever(self):
+        s, play, _ = self.make(me=DANCER)
+        self.told(s)
+        now = time.time()
+        for t in range(0, 130, 2):
+            play.tick(now + t)
+        self.assertEqual(play.way, "lead")
 
     def test_the_target_of_the_tank_is_left_until_it_comes(self):
         s, play, _ = self.make(me=DANCER)

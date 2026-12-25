@@ -40,6 +40,10 @@ def told(tactic: Tactic) -> str:
     return f"агресивних приводжу {SAYS.get(n, f'по {n}')}, б'ємо в коридорі"
 
 
+#: the same plans once more: everybody knows what they mean
+AGAIN = {True: "знову б'ємо в коридорі", False: "заходимо"}
+
+
 def heard(text: str) -> tuple[bool, int] | None:
     """(outside, how many) of a line, ``None``: it is about something else."""
     text = text.lower().replace("’", "'")
@@ -86,6 +90,10 @@ class PartyAccord:
         same = old is not None and (old.outside, old.count) == (self.plan.outside, self.plan.count) and (
             not outside or old.spot is not None and old.spot.distance(self.plan.spot.x, self.plan.spot.y) < 300)
         return "" if same else told(tactic)
+
+    def outside(self) -> bool:
+        """Whether the party was told to wait outside."""
+        return self.plan is not None and self.plan.outside
 
     def forget(self) -> None:
         self.plan = None

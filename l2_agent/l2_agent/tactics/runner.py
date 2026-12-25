@@ -16,7 +16,7 @@ from ..knowledge import Point
 from ..rooms.keeper import Order
 from ..rooms.map import Room
 from ..rooms.table import mob as kind_of
-from .accord import PartyAccord, told
+from .accord import AGAIN, PartyAccord
 from .director import Choice, TacticDirector
 from .facts.pack import PackProfile
 from .facts.party import PartyProfile, Seat
@@ -35,20 +35,21 @@ PLACES_S = 120.0
 GATHERED, WAITS_S = 400.0, 15.0
 #: from the word to the first step: they have to read it; the same line not again for so long
 READS_S, SAY_AGAIN_S = 3.0, 600.0
-#: who leads is out of sight in the room for so long before the others go after it
-AWAY_S = 25.0
+#: who leads is out of sight in the room for so long before the others go after it: the way there, the blow and the way back
+AWAY_S = 40.0
 #: the place counts for who is within this of it
 OURS = 1500.0
 #: after so many monsters that did not come we fight as before for a while
 TRIES, WITHOUT_S = 3, 300.0
-#: monsters this near one another come together
-BESIDE = 300.0
 #: the HP of the members is told in steps: a new situation only when it changes by this much
 STEP_HP = 100
 
 
 class TacticRunner:
     """One for a character."""
+
+    #: a leader who waits at the place by the plan is given so long before another one begins
+    PATIENCE_S = 90.0
 
     def __init__(self, rooms, session):
         self.rooms, self.session = rooms, session
@@ -61,7 +62,9 @@ class TacticRunner:
         self._fight = None
         self._fails, self._without = 0, 0.0
         self._waits_since = self._said_at = 0.0
-        self._said: dict[str, float] = {}
+        #: plan (outside or not) -> when it was last told in full; the plan told last
+        self._said: dict[bool, float] = {}
+        self._told: str = ""
         self._led_away = 0.0
         self._journal = ""
 
@@ -99,9 +102,9 @@ class TacticRunner:
             return None
         if play.way == "lead":
             return Hold(plan.spot)
-        # what everybody sees for himself: no aggressive one is left, or who leads fights elsewhere
+        # until who leads says to go in, whatever monsters are left; or it stays in there, or went elsewhere
         lead = play.where(play.member_id(play.leader))
-        if lead is None or not self._wild_near(plan.spot):
+        if lead is None:
             return None
         if math.dist(lead[:2], (plan.spot.x, plan.spot.y)) <= GATHERED:
             self._led_away = 0.0
@@ -109,12 +112,10 @@ class TacticRunner:
             self._led_away = self._led_away or now
         return Hold(plan.spot) if not self._led_away or now - self._led_away <= AWAY_S else None
 
-    def _wild_near(self, spot: Point) -> bool:
-        for oid, e in self.rooms.monsters().items():
-            kind = self._kind(oid, e)
-            if kind is not None and kind.aggro and spot.distance(e["x"], e["y"]) <= OURS:
-                return True
-        return False
+    def waits(self, at: tuple[float, float]) -> bool:
+        """Whether one who leads and stands there waits by the plan: it is not idle."""
+        plan = self.accord.plan
+        return plan is not None and plan.outside and plan.spot is not None and plan.spot.distance(*at) <= GATHERED
 
     def beyond(self, play, mobs: set[int], now: float) -> set[int]:
         """Those of the monsters that are not to be fought: they are not at our place yet."""
@@ -184,7 +185,7 @@ class TacticRunner:
         self._note_choice(room)
         tactic = self.choice.tactic
         if tactic is None:
-            self.accord.forget()
+            self._goes_in(play, now)
             return False
         self._tell(play, tactic, now)
         if tactic.place.kind != "corridor" or tactic.place.point is None:
@@ -228,7 +229,7 @@ class TacticRunner:
             play._give_up(mob, now, "does not follow")
             if self._fails >= TRIES:
                 self._fails, self._without = 0, now + WITHOUT_S
-                self.accord.forget()
+                self._goes_in(play, now)
         s.journal.write({"kind": "lure", "status": "note", "target": mob, "came": lure.done, "room": room.id})
         return True
 
@@ -243,18 +244,34 @@ class TacticRunner:
             if play._skip.get(m, 0.0) > now or not self.rooms.may_pull(m, now) or not self.session.noticed(m, now):
                 continue
             kind = self._kind(m, e)
-            beside = sum(math.dist((e["x"], e["y"]), (o["x"], o["y"])) <= BESIDE for o in living.values())
+            helps = kind.help if kind is not None else 0
+            beside = sum(o is e or math.dist((e["x"], e["y"]), (o["x"], o["y"])) <= helps for o in living.values())
             best.append((not (kind is not None and kind.aggro), max(beside - tactic.amount.count, 0),
                          self.session.distance(e["x"], e["y"]), m))
         return min(best)[-1] if best else 0
 
     def _tell(self, play, tactic: Tactic, now: float) -> None:
         line = self.accord.agree(tactic, now)
-        if not line or play.say is None or not play.members() or now - self._said.get(line, -1e9) < SAY_AGAIN_S:
+        if line:
+            self._say(play, line, self.accord.outside(), now)
+
+    def _goes_in(self, play, now: float) -> None:
+        """No tactic any more: those who were told to wait outside have to know."""
+        if self.accord.outside():
+            self._say(play, AGAIN[False], False, now)
+        self.accord.forget()
+
+    def _say(self, play, line: str, outside: bool, now: float) -> None:
+        """The whole plan the first time, a word or two when it comes back; never the same twice in a row."""
+        if play.say is None or not play.members():
             return
-        self._said[line], self._said_at = now, now
-        play.say(line, holds=lambda: self.choice is not None and self.choice.tactic is not None
-                 and told(self.choice.tactic) == line)
+        fresh = now - self._said.get(outside, -1e9) < SAY_AGAIN_S
+        if fresh and line == self._told:
+            return
+        self._told, self._said_at = line, now
+        if not fresh:
+            self._said[outside] = now
+        play.say(AGAIN[outside] if fresh else line, holds=lambda: self.accord.outside() == outside)
 
     def _note_choice(self, room: Room) -> None:
         text = "\n".join(self.choice.journal())

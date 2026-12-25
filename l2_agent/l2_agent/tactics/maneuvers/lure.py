@@ -15,7 +15,9 @@ log = logging.getLogger(__name__)
 #: an aggressive monster sees this far at most (server: 450); this much nearer one is seen for sure
 SEES, NEARER = 450.0, 120.0
 #: it looks round about once a second: so long in its sight, then it gets a blow; so long to land that
-LOOKS_S, BLOW_S = 3.0, 6.0
+LOOKS_S, BLOW_S = 3.0, 8.0
+#: one that attacks nobody by itself is walked up to within this, the blow is the last step
+STRIKES_FROM = 150.0
 #: walking there and back takes so long at most
 THERE_S, BACK_S = 12.0, 14.0
 #: with less than this share of HP nobody goes in for another one
@@ -47,7 +49,7 @@ class Lure:
             return self.noticed(play)
 
         reached = play.nav.move_to(Point(int(entry["x"]), int(entry["y"]), int(entry["z"])),
-                                   arrive=(SEES if self.wild else SEES * 1.5) - NEARER, timeout=THERE_S,
+                                   arrive=SEES - NEARER if self.wild else STRIKES_FROM, timeout=THERE_S,
                                    interrupt=lambda: off() or seen())
         if off():
             return True
