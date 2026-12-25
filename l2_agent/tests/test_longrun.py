@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from l2_agent.longrun import cli
 from l2_agent.longrun.launcher import Launcher, Machine, Player
 from l2_agent.longrun.report import RunReport
 from l2_agent.longrun.supervisor import CRASHES, HANGS_S, LEAST_REST_S, RunSupervisor
@@ -292,6 +293,23 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(([x["adena"] for x in r.deals], r.broken_deals), ([4500], {"refused": 1}))
             self.assertEqual((r.store_deals, r.store_adena, r.stores["sell"]), (1, 200, 1))
             self.assertIn("на 4 500 адени", r.text())
+
+
+class CommandLineTest(unittest.TestCase):
+    """The command of the README reaches the society."""
+
+    def test_what_stands_after_the_dashes_goes_to_the_society(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cli, "KbClient"), \
+                mock.patch.object(cli, "Launcher") as launcher, mock.patch.object(cli, "RunSupervisor") as run, \
+                mock.patch.object(cli, "write_report", return_value=""):
+            plan = Path(tmp) / "plan.json"
+            plan.write_text('[{"account": "a", "name": "A"}]')
+            cli.main(["run", str(plan), "--online", "100", "--hours", "10", "--", "--llm", "--plan"])
+            self.assertEqual(launcher.call_args.args[0],
+                             ["--parties", "--market-chat", "--sessions", "1.0", "--llm", "--plan"])
+            self.assertEqual((run.call_args.args[1], run.return_value.run.call_args.args), (100, (10.0,)))
+            cli.main(["run", str(plan), "--online", "1", "--hours", "1", "--no-parties"])
+            self.assertEqual(launcher.call_args.args[0], ["--market-chat", "--sessions", "1.0"])
 
 
 if __name__ == "__main__":

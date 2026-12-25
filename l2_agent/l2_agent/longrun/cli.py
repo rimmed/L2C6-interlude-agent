@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import sys
 import time
 from pathlib import Path
 
@@ -39,9 +40,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="length of the sessions against the stamina of 2-10 h (short test runs)")
     r.add_argument("--no-parties", action="store_true")
     r.add_argument("--no-market", action="store_true")
-    r.add_argument("society", nargs="*", help="more arguments for the society (after --)")
     sub.add_parser("report").add_argument("folder", type=Path, nargs="?")
-    args = p.parse_args(argv)
+    own, society = split(sys.argv[1:] if argv is None else argv)
+    args = p.parse_args(own)
     if args.cmd == "report":
         folder = args.folder or max(RUNS_DIR.iterdir(), key=lambda f: f.name)
         print(write_report(folder))
@@ -55,11 +56,20 @@ def main(argv: list[str] | None = None) -> int:
     except KbUnavailable as exc:
         p.error(f"the knowledge service does not answer ({exc}): python -m l2_agent.kbservice serve")
     flags = [*([] if args.no_parties else ["--parties"]), *([] if args.no_market else ["--market-chat"]),
-             "--sessions", str(args.session_scale), *args.society]
+             "--sessions", str(args.session_scale), *society]
     folder = RUNS_DIR / time.strftime("%Y%m%d-%H%M%S")
     RunSupervisor(players, args.online, Launcher(flags), folder, rest_h=args.rest).run(args.hours)
     print(write_report(folder))
     return 0
+
+
+def split(argv: list[str]) -> tuple[list[str], list[str]]:
+    """
+    The run's arguments and the society's, which stand after ``--`` (argparse gives an optional list its share before
+    the options, so ``plan.json --online 100 -- --llm`` left the society's flags over).
+    """
+    at = argv.index("--") if "--" in argv else len(argv)
+    return argv[:at], argv[at + 1:]
 
 
 def write_report(folder: Path) -> str:
