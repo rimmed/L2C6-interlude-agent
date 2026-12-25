@@ -202,6 +202,8 @@ def parse_command(command: dict) -> Directive:
             raise CommandError("take_break: 0-120 minutes")
         if kind == "shop_open":
             _check_shop(args)
+        if kind == "offline_shop":
+            _check_shop({"kind": "sell", **args})
         if kind == "shop_browse" and args.get("kind", "sell") not in SHOP_KINDS:
             raise CommandError(f"shop_browse: kind is one of {SHOP_KINDS}")
         if kind == "deposit" and not all(isinstance(i, int) for i in args.get("item_ids", [])):

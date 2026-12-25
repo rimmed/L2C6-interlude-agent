@@ -86,7 +86,7 @@ PARTY_BUSINESS = {"hold", "party_play", "lead", "free", "go_to", "travel", "town
 #: ... and always, when the agents find their parties themselves: a party of its own making, or a wait that nobody ends
 PARTY_TIES = {"invite", "accept_invite", "decline_invite", "leave_party", "party_play", "lead", "hold"}
 #: with sessions of their own the agents go out by :class:`~.session_plan.SessionPlan` (the goodbye, the store)
-SESSION_BUSINESS = {"log_out"}
+SESSION_BUSINESS = {"log_out", "offline_shop"}
 #: a line of the party talk that came too soon after another is tried again after this, so many times
 AGAIN_S, TRIES = 1.5, 4
 

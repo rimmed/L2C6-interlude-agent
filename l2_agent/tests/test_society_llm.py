@@ -319,6 +319,7 @@ class PlannerTest(unittest.TestCase):
         kinds = tuple(k for k in PLAY_KINDS if k not in PARTY_TIES | SESSION_BUSINESS)
         rules = plan_rules(kinds)
         self.assertNotIn("\nlog_out {", rules)
+        self.assertNotIn("\noffline_shop {", rules)
         self.assertNotIn("\nhold {", rules)
         self.assertIn("\nlog_out {", plan_rules())
         link = self.society.links[0]
