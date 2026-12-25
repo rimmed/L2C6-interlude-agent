@@ -195,7 +195,10 @@ class MarketTalk:
                     return self.start(link, player, side, offer.item_id, offer.count, offer.price, now, town)
             return None
         talk.last = now
-        return talk.haggle.hear(text)
+        h, goods = talk.haggle, self._market(link).get("goods")
+        if h.sells and goods is not None and int((self._entry(link, "goods", h.item_id) or {}).get("count", 0)) < h.count:
+            return h.gone()  # sold to a merchant or to somebody else while they haggled
+        return h.hear(text)
 
     def meets(self, link, player: str) -> list[dict]:
         """The way to the town they agreed to meet in, before :meth:`agreed`'s deal; ``[]``: it is there."""

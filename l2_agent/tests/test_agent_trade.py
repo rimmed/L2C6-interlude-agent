@@ -6,6 +6,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_agent_trade``.
 """
 
 import random
+import re
 import tempfile
 import time
 import unittest
@@ -14,7 +15,8 @@ from types import SimpleNamespace
 
 from l2_agent.market.desk import MarketDesk
 from l2_agent.market.places import MARKETS, nearest_market, town_in
-from l2_agent.society.haggle import Haggle, numbers, parse_offer
+from l2_agent.society.haggle import END, Haggle, numbers, parse_offer
+from l2_agent.society.market_talk import MarketTalk
 from l2_agent.society.router import skeleton
 from tests.party_world import World
 
@@ -74,6 +76,18 @@ class MarketEveningTest(unittest.TestCase):
         self.assertEqual(self.evening(goods(count=60), wants(count=20), at="Windy Hill").deals, [])
         self.assertTrue(any(self.evening(goods(count=500), wants(count=300), seed, at="Windy Hill").deals
                             for seed in range(4)))
+
+    def test_goods_sold_meanwhile_are_not_promised(self):
+        """The seller's merchant took them while they haggled: it says so, no deal is opened."""
+        for own in (goods(count=3), None):
+            link = SimpleNamespace(name="Prodavets", talker=None,
+                                   status={"market": {"goods": [goods()], "wants": [], "town": "Dion"}, "adena": 0})
+            talk = MarketTalk(random.Random(2))
+            self.assertTrue(talk.start(link, "Kupets", "wtb", SKIN, 20, None, 100.0))
+            link.status["market"]["goods"] = [own] if own else []
+            self.assertIn("нема", talk.whisper(link, "Kupets", "ок", 110.0))
+            self.assertIsNone(talk.agreed(link, "Kupets"))
+        self.assertIsNotNone(re.search(END, skeleton("відбій, вже нема")))
 
     def test_the_talk_ends_with_own_talk_too(self):
         for seed in range(4):

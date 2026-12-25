@@ -190,6 +190,7 @@ LINES = {
     "give_up": ("ну як хочеш", "ок, тоді ні", "ну то шукай дешевше)", "ну ок, удачі"),
     "agreed": ("ок, {count} шт по {price}. підходь, кину трейд", "домовились, {count} шт по {price}, це {total}",
                "+, {count} шт по {price}. кидай трейд", "ок, {count} шт по {price}, трейдну"),
+    "gone": ("відбій, вже нема", "сорі, відбій, вже нема в мене"),
     "price_is": ("{count} шт по {price}", "є {count} шт, по {price}", "по {price}, маю {count} шт"),
 }
 
@@ -255,6 +256,11 @@ class Haggle:
             self.final = True
             return self._say("last")
         return self._say("counter_sell" if self.sells else "counter_buy")
+
+    def gone(self) -> str:
+        """The goods are not there any more: the seller says so."""
+        self.status = "failed"
+        return self._say("gone")
 
     def hear(self, text: str) -> str | None:
         """The player's line in the haggling; the agent's answer (``None``: nothing to say to it)."""

@@ -1001,12 +1001,18 @@ class Mind:
             notes.append(f"store {'sat' if m.market_sell(float(a.get('minutes', 20)), stop) else m.shop.refusal}")
         return bool(decisions), "; ".join(notes) + f"; adena {before} -> {s.adena}"
 
+    #: the adena at the last look (of the class: a mind reloaded in place has it as well)
+    _market_adena: int | None = None
+
     def _market_view(self, now: float) -> dict | None:
-        """What it would sell and buy at its own prices (the society's trade talk reads it), every 30 s."""
+        """What it would sell and buy at its own prices (the society's trade talk reads it), every 30 s; on a market
+        after every purchase and sale too: what the merchant took must not be haggled over any more."""
         c = self.character
         if c.market is None:
             return None
-        if now - self._market_at >= MARKET_VIEW_S:
+        adena = self.session.adena
+        if now - self._market_at >= MARKET_VIEW_S or c.market.on_market and adena != self._market_adena:
+            self._market_adena = adena
             shot = c.equipment._shot_item()
             lacks = c.hunt_check.from_players(party=bool(self.session.party))
             self._market_at, self._market_cache = now, {
