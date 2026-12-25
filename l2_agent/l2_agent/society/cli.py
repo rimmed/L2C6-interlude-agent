@@ -46,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--plan-every", type=float, default=900.0)
     r.add_argument("--own-talk", action="store_true", help="its agents talk with each other (a test of the model)")
     r.add_argument("--market-chat", action="store_true")
+    r.add_argument("--no-buff-hints", action="store_true", help="never name a buff the support has left out")
     sub.add_parser("pending").add_argument("agent")
     a = sub.add_parser("answer")
     a.add_argument("agent")
@@ -73,7 +74,8 @@ def main(argv: list[str] | None = None) -> int:
 
             planner = LLMPlanner(scheduler, llm_log, every_s=args.plan_every, tools=tools)
         Society(args.accounts, manual=args.manual, lfp=args.lfp, llm=scheduler if args.llm else None, llm_log=llm_log,
-                planner=planner, tools=tools, own_talk=args.own_talk, market_chat=args.market_chat).run()
+                planner=planner, tools=tools, own_talk=args.own_talk, market_chat=args.market_chat,
+                buff_hints=not args.no_buff_hints).run()
         return 0
     if args.cmd == "pending":
         path = SOCIAL_DIR / f"{args.agent}.pending.jsonl"

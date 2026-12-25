@@ -22,7 +22,7 @@ from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
 from ..knowledge import Point
-from ..roles import SOON_S, role_of
+from ..roles import role_of
 from ..social import Social
 from . import healer as _healer
 from . import party_play as _party_play
@@ -322,10 +322,10 @@ class Mind:
                         "left": None if duration < 0 else max(0, round(duration - (now - at)))})
         return out
 
-    def _misses(self, skills: set[int], now: float) -> bool:
-        """Whether one of the effects is still off the character, or ends soon."""
-        on = {b["id"] for b in self._buffs(now) if b["left"] is None or b["left"] > SOON_S}
-        return not skills <= on
+    def _misses(self, skills: dict[int, float], now: float) -> bool:
+        """Whether one of the effects is off the character, or has no more than its seconds left (not given again)."""
+        left = {b["id"]: 1e9 if b["left"] is None else b["left"] for b in self._buffs(now)}
+        return any(left.get(i, 0.0) <= most for i, most in skills.items())
 
     #: the invitation (its time) it is about to take, and when
     _answer_at = (0.0, 0.0)
@@ -420,7 +420,7 @@ class Mind:
             return
         if directive.kind == "say":
             a = directive.args
-            missing = {int(i) for i in a.get("missing") or []}
+            missing = {int(i): float(left) for i, left in (a.get("missing") or {}).items()}
             self.chatter.say(a["channel"], a["text"], a.get("to", ""), directive.id,
                              holds=(lambda: self._misses(missing, time.time())) if missing else None)
             self.book.finish(directive, True)

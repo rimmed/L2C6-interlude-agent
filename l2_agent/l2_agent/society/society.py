@@ -116,7 +116,8 @@ class Society:
 
     def __init__(self, accounts: list[str], manual: bool = False, lfp: bool = False, rng: random.Random | None = None,
                  root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None,
-                 llm=None, llm_log=None, planner=None, tools=None, own_talk: bool = False, market_chat: bool = False):
+                 llm=None, llm_log=None, planner=None, tools=None, own_talk: bool = False, market_chat: bool = False,
+                 buff_hints: bool = True):
         self.own_talk = own_talk  # its agents talk with each other as with players (a test of the model)
         self.rng = rng or random.Random()
         self.manual = manual
@@ -132,7 +133,7 @@ class Society:
         self.persona_dir = persona_dir or STATE_DIR / "persona"
         self.links = [Link(a, mind_dir(a, root), Cursor(mind_dir(a, root), "society")) for a in accounts]
         self.mapper = IntentMapper()
-        self.buffs = BuffReminder(self.rng)
+        self.buffs = BuffReminder(self.rng, hints=buff_hints)
         self.backends = {}  # agent -> the backend asked first (manual or llm), its answer polled
         self.decided: dict[tuple, float] = {}
         self.scheduled: list[Scheduled] = []
@@ -170,7 +171,7 @@ class Society:
         log.info("%s <- %s %s", link.name, command["kind"], json.dumps(command.get("args") or {}, ensure_ascii=False))
 
     def _say(self, link: Link, channel: str, text: str, to: str = "", now: float | None = None, why: str = "",
-             missing: list[int] | None = None) -> bool:
+             missing: dict[str, float] | None = None) -> bool:
         """``missing``: buffs the line is about; the mind drops it when they are on by the time it is typed."""
         now = time.time() if now is None else now
         if now - link.said_at.get(channel, 0.0) < CHANNEL_EVERY_S.get(channel, 2.0):

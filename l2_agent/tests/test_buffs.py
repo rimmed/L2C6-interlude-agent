@@ -85,9 +85,43 @@ class BuffReminderTest(unittest.TestCase):
         self.r.line("Bramwell", status({264: 100}), 0.0)
         self.assertIsNone(self.r.line("Bramwell", status({}), 200.0))
 
+    CHANTS = (1002, 1009, 1006, 1007, 1309, 1252, 1251, 1310, 1253, 1308)
+
+    def rebuffed(self, r, name="Bramwell", without=1, left=60, **more):
+        """Ten chants, then all but the last ``without`` given again at 1140; what is said of it and when."""
+        r.line(name, status(dict.fromkeys(self.CHANTS, 1200), name=name), 0.0)
+        for t in range(1140, 1230):
+            buffs = {i: 1200 - (t - 1140) for i in self.CHANTS[:-without]}
+            buffs.update({i: left - (t - 1140) for i in self.CHANTS[-without:] if left - (t - 1140) > 0})
+            text = r.line(name, status(buffs, name=name, **more), float(t))
+            if text:
+                r.typed(name, text)
+                self.asked = r.wanted(name)
+                yield t, text
+
+    def test_the_one_left_out_is_named_once(self):
+        r = BuffReminder(random.Random(1))
+        said = list(self.rebuffed(r))
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("Predator", said[0][1])
+        self.assertTrue(1145 <= said[0][0] <= 1156, said)
+        self.assertGreater(self.asked["1308"], 40, "with the old one still on: dropped when it is given again")
+        self.assertEqual(list(self.rebuffed(r, name="Borvik")), [], "one of the party has said it")
+
+    def test_two_left_out(self):
+        (_, text), = self.rebuffed(BuffReminder(random.Random(2)), without=2)
+        self.assertIn("Rage", text)
+        self.assertIn("Predator", text)
+
+    def test_no_hint(self):
+        self.assertEqual(list(self.rebuffed(BuffReminder(random.Random(1), hints=False))), [])
+        self.assertEqual(list(self.rebuffed(BuffReminder(random.Random(1)), play="fight")), [])
+        self.assertEqual([t for _, t in self.rebuffed(BuffReminder(random.Random(1)), without=3) if "Predator" in t], [])
+
     def test_what_the_last_round_went_without_is_not_asked_for(self):
         """2026-12-25 09:46: nine chants of ten were given again, "баф спав" was said of the tenth."""
         chants = [1002, 1009, 1006, 1007, 1309, 1252, 1251, 1310, 1253, 1308]
+        self.r.hints = False
         self.r.line("Bramwell", status(dict.fromkeys(chants, 1200)), 0.0)
         old = {**dict.fromkeys(chants[:-1], 1180), 1308: 35}
         self.assertIsNone(self.r.line("Bramwell", status(old), 1165.0))
@@ -124,7 +158,7 @@ class BuffReminderTest(unittest.TestCase):
         r.line("Bramwell", status({MIGHT: 900}), 0.0)
         r.line("Bramwell", status({}), 10.0)
         self.assertTrue(r.line("Bramwell", status({}), 15.0))
-        self.assertEqual(r.wanted("Bramwell"), [MIGHT])
+        self.assertEqual(r.wanted("Bramwell"), {str(MIGHT): 30})
         self.assertIsNone(r.line("Bramwell", status({MIGHT: 1200}), 18.0))
 
     def test_the_dead_are_not_asked(self):
@@ -155,11 +189,11 @@ class TypedTest(unittest.TestCase):
         mind.session = SimpleNamespace(char=SimpleNamespace(buffs=[{"skill_id": MIGHT, "duration": 120}]))
         self.assertEqual(mind._buffs(0.0)[0]["left"], 120)
         self.assertEqual(mind._buffs(110.0)[0]["left"], 10)
-        self.assertTrue(mind._misses({MIGHT}, 110.0))
+        self.assertTrue(mind._misses({MIGHT: 30}, 110.0))
         mind.session.char.buffs = [{"skill_id": MIGHT, "duration": 120}]  # given again
         self.assertEqual(mind._buffs(111.0)[0]["left"], 120)
-        self.assertFalse(mind._misses({MIGHT}, 111.0))
-        self.assertTrue(mind._misses({MIGHT, SHIELD}, 111.0))
+        self.assertFalse(mind._misses({MIGHT: 30}, 111.0))
+        self.assertTrue(mind._misses({MIGHT: 30, SHIELD: 30}, 111.0))
 
 
 if __name__ == "__main__":

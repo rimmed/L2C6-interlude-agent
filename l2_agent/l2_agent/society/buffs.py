@@ -8,7 +8,8 @@ given again. Not more than once in ``AGENT_EVERY_S`` per agent and kind, one age
 What the support did not give again in its last round, while most of the kind is on, is its choice and not asked for
 (2026-12-25: nine chants of ten were given again, "баф спав" was said of the tenth). "Fell" is said of a buff that is
 gone for ``GONE_S``, not of one that ends soon, and the mind keeps the line back when the buff is there again by the
-time it is typed.
+time it is typed. One or two left out of the usual set are named once by one of the party soon after the round
+("а Predator?"), as they may be forgotten; ``hints=False`` turns that off.
 
 The buffs come from the agent's ``status.json`` (``buffs``: skill id and seconds left, :meth:`Mind._buffs`).
 """
@@ -16,10 +17,14 @@ The buffs come from the agent's ``status.json`` (``buffs``: skill id and seconds
 from __future__ import annotations
 
 import random
+import re
 from dataclasses import dataclass, field
+
+from l2_client.tools.data import skill_data
 
 from ..mind.chat import latin
 from ..roles import DANCE, LEARNT, SONG, SOON_S
+from ..session import DATAPACK
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,11 @@ GIVER_EVERY_S = 60.0
 AGAIN_S = 300.0
 #: thanks only for a rebuff within this long of the reminder
 THANKS_WITHIN_S = 120.0
+#: a round of at least so many buffs, and at most so many left out of it, is worth a hint
+HINT_ROUND, HINT_MAX = 3, 2
+#: the hint comes this long after the last buff of the round (the support may be casting still), or not at all
+HINT_AFTER_S, HINT_UNTIL_S = (5.0, 15.0), 60.0
+HINTS = ("а {names}?", "ще {names} плз", "{names} ще треба", "ще б {names})")
 THANKS = ("дяк", "дякую", "дяк)", "о, дяк", "дякую)")
 
 
@@ -77,6 +87,9 @@ class _Track:
     given: dict[int, float] = field(default_factory=dict)  # buff -> when it was given last
     left: dict[int, tuple[float, float]] = field(default_factory=dict)  # buff -> (seconds left, seen at)
     missed_since: float | None = None
+    round_at: float = -1e9  # the last buff of the round looked at for a hint
+    hint_at: float | None = None
+    forgot: set[int] = field(default_factory=set)
 
     def see(self, buffs: dict[int, float | None], now: float) -> None:
         """Which of the buffs were given again since the last look, by the time they have left."""
@@ -95,11 +108,20 @@ class _Track:
         return {i for i in self.had - on if latest - self.given.get(i, -1e9) > ROUND_S}
 
 
+def short_name(skill: int) -> str:
+    """A buff as players call it: "Chant of Predator" - Predator."""
+    skill_data.load_skill_data(str(DATAPACK / "skills"))  # once a process
+    name = skill_data.get_skill_name(skill)
+    return re.sub(r"^(Chant|Song|Dance) of (the )?| (Chant|Song|Dance)$", "", name)
+
+
 class BuffReminder:
     """One per society: decides who of its agents reminds whom of which buffs, and the words."""
 
-    def __init__(self, rng: random.Random | None = None):
+    def __init__(self, rng: random.Random | None = None, hints: bool = True):
         self.rng = rng or random.Random()
+        self.hints = hints
+        self.hinted_at: dict[tuple[str, str], float] = {}  # (support, kind) -> the last hint of any agent
         self.tracks: dict[tuple[str, str], _Track] = {}
         self.giver_asked_at: dict[tuple[str, str], float] = {}
 
@@ -116,10 +138,13 @@ class BuffReminder:
             if agent == name and track.text and text in (track.text, latin(track.text)):
                 track.said = True
 
-    def wanted(self, name: str) -> list[int]:
-        """The buffs the agent's last reminder is about."""
+    def wanted(self, name: str) -> dict[str, float]:
+        """The buffs the agent's last reminder is about -> with more seconds left than this one was given again."""
         tracks = [t for (agent, _), t in self.tracks.items() if agent == name and t.asked_for]
-        return sorted(max(tracks, key=lambda t: t.asked_at).asked_for) if tracks else []
+        if not tracks:
+            return {}
+        track = max(tracks, key=lambda t: t.asked_at)
+        return {str(i): max(SOON_S, track.left.get(i, (0.0, 0.0))[0]) for i in sorted(track.asked_for)}
 
     def typed(self, name: str, text: str) -> None:
         """The words of the last reminder as they were sent to be typed (the persona's style is on them)."""
@@ -147,19 +172,21 @@ class BuffReminder:
     def _line(self, kind: Kind, name: str, status: dict, now: float) -> str | None:
         track = self.tracks.setdefault((name, kind.name), _Track())
         buffs = {int(b["id"]): b.get("left") for b in status.get("buffs") or [] if int(b.get("id", 0)) in kind.skills}
-        if track.asked_for and track.asked_for & {i for i, left in buffs.items() if left is None or left > SOON_S}:
+        track.see(buffs, now)
+        if any(i in buffs and track.given.get(i, -1e9) > track.asked_at for i in track.asked_for):
             fresh = track.said and now - track.asked_at <= THANKS_WITHIN_S  # no thanks for what was not asked
             track.asked_for = set()
-            track.see(buffs, now)
             if fresh:
                 return self.rng.choice(THANKS)
-        track.see(buffs, now)
         giver = self.giver_of(status, kind)
         if not giver:
             track.had = set(buffs)  # nobody to give them: the old ones are not asked for
             return None
         if any(m.get("name") == giver and m.get("hp") == 0 for m in status.get("party") or []):
             return None  # it lies dead
+        hint = self._hint(kind, giver, track, buffs, status, now) if self.hints else None
+        if hint:
+            return hint
         lasting = {i for i, left in buffs.items() if left is None or left > SOON_S}
         track.had -= track.left_out(lasting)
         wanted = track.had - lasting
@@ -172,6 +199,35 @@ class BuffReminder:
         every = AGAIN_S if track.asked_for else AGENT_EVERY_S  # not answered: asked again only after a while
         if now - track.asked_at < every or now - self.giver_asked_at.get((giver, kind.name), -1e9) < GIVER_EVERY_S:
             return None
-        track.asked_at, track.asked_for, track.said, track.text = now, wanted, False, ""
+        self._asks(track, wanted, now)
         self.giver_asked_at[(giver, kind.name)] = now
         return self.rng.choice(kind.ask + (kind.fell if wanted - set(buffs) else ())).format(short=giver[:3])
+
+    @staticmethod
+    def _asks(track: _Track, wanted: set[int], now: float) -> None:
+        track.asked_at, track.asked_for, track.said, track.text = now, set(wanted), False, ""
+
+    def _hint(self, kind: Kind, giver: str, track: _Track, buffs: dict[int, float | None], status: dict,
+              now: float) -> str | None:
+        """The names of the one or two buffs of the usual set the support's last round went without."""
+        latest = max((track.given.get(i, -1e9) for i in buffs), default=-1e9)
+        if latest > track.round_at:  # the round goes on
+            track.round_at, track.hint_at = latest, latest + self.rng.uniform(*HINT_AFTER_S)
+            given = {i for i in buffs if latest - track.given.get(i, -1e9) <= ROUND_S}
+            left_out = track.had - given
+            track.forgot = left_out if len(given) >= HINT_ROUND and len(left_out) <= HINT_MAX else set()
+        if track.hint_at is None or now < track.hint_at:
+            return None
+        if now - track.round_at > HINT_UNTIL_S or not track.forgot \
+                or self.hinted_at.get((giver, kind.name), -1e9) >= track.round_at - ROUND_S:
+            track.hint_at = None  # too late, nothing left out, or another of the party has said it
+            return None
+        if not self.in_a_pause(status):
+            return None
+        names = " і ".join(filter(None, map(short_name, sorted(track.forgot))))
+        track.hint_at = None
+        if not names:
+            return None
+        self._asks(track, track.forgot, now)
+        self.hinted_at[(giver, kind.name)] = self.giver_asked_at[(giver, kind.name)] = now
+        return self.rng.choice(HINTS).format(names=names)

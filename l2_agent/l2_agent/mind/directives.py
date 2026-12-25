@@ -22,6 +22,8 @@ from dataclasses import dataclass, field, replace
 MODES = ("hold", "party_play", "lead", "free")
 BIASES = ("prefer", "avoid")
 #: action -> its arguments: name -> (type, required)
+#: arguments the society's own code gives, not shown to a model
+INTERNAL = {("say", "missing")}
 ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "go_to": {"player": (str, False), "x": (int, False), "y": (int, False), "z": (int, False), "town": (bool, False)},
     "invite": {"player": (str, True), "distribution": (int, False)},
@@ -47,7 +49,7 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "resupply": {},
     "log_out": {},
     "say": {"channel": (str, True), "text": (str, True), "to": (str, False),
-            "missing": (list, False)},  # effects: the line is dropped when they are on by the time it is typed
+            "missing": (dict, False)},  # effect -> seconds: dropped if every one has more left by the time it is typed
     # the market (l2_agent.market): items of shop_open are [{item_id, count, price}]; without them a sell store puts
     # up what the loot decisions gave to the own store
     "shop_open": {"kind": (str, True), "items": (list, False), "title": (str, False), "minutes": ((int, float), False)},
