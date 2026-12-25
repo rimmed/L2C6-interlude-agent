@@ -48,6 +48,8 @@ log = logging.getLogger(__name__)
 MODE_STEP_S = 120.0
 #: the market block of the status (goods, wants at the agent's own prices) is computed this often
 MARKET_VIEW_S = 30.0
+#: a trade window untouched for so long is closed
+WINDOW_LEFT_S = 120.0
 #: ... and what the bag lacks for a hunt
 SUPPLIES_VIEW_S = 15.0
 #: a command name the mind may use for another
@@ -402,6 +404,7 @@ class Mind:
         s = self.session
         if s.trade is None:
             self._gift_ok_at = 0.0
+        self._left_window(now)
         request = s.trade_request
         if self._dealing:
             self._gift_from = 0
@@ -421,6 +424,24 @@ class Mind:
             if now >= self._gift_ok_at:
                 s.send(packets.build_trade_done(True))
                 s.trade.own_ok, self._gift_from = True, 0
+
+    #: the trade window as it was (its partner, both sides), since when
+    _window: tuple = (None, 0.0)
+
+    def _left_window(self, now: float) -> None:
+        """
+        A trade window nobody touches any more is closed. 2026-12-25 22:09: the model opened one right after a deal; it
+        stayed for 18 minutes, and the adena of the next deal went into it.
+        """
+        t = self.session.trade
+        looks = None if t is None or self._dealing else (
+            t.partner_id, t.own_ok, t.other_ok, *((i["object_id"], i["count"]) for i in (*t.own, *t.other)))
+        if looks != self._window[0]:
+            self._window = (looks, now)
+        elif looks is not None and now - self._window[1] > WINDOW_LEFT_S:
+            self._window = (looks, now)
+            self.session.send(packets.build_trade_done(False))
+            log.info("Closes the trade window nobody touched for %.0f s", WINDOW_LEFT_S)
 
     def _fast(self, d: Directive) -> tuple[bool, str]:
         """An action of one packet, done at once (no waiting: this runs inside the session's pump)."""

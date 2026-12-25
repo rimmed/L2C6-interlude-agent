@@ -119,6 +119,10 @@ class DirectDeal:
         s = self.session
         asked_at = 0.0
         while time.time() < deadline:
+            if s.trade is not None and s.trade.partner_id != oid:
+                self.social.finish_trade(False, 5.0)  # a window left open with somebody else: nothing goes in there
+                s.wait_until(lambda: s.trade is None, 2.0)
+                continue
             if s.trade is not None:
                 return True
             if self.social.trade_asked_by == oid:
@@ -133,7 +137,7 @@ class DirectDeal:
                 if self.social.open_trade(oid):
                     return True
             s.pump(0.5)
-        return s.trade is not None
+        return s.trade is not None and s.trade.partner_id == oid
 
     # -- putting in --------------------------------------------------------
 

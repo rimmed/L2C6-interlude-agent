@@ -420,6 +420,21 @@ class InviteTest(unittest.TestCase):
             m._gift(now + 9.2)
             self.assertEqual(sent[1:], [packets.build_trade_done(True)], "once")
 
+    def test_a_window_nobody_touches_is_closed(self):
+        from l2_agent.session import Trade
+        from l2_client import packets
+
+        m, s, sent, now = self.trader()
+        s.trade, s.trade_request = Trade(42), None
+        m._gift(now)
+        m._gift(now + 100)
+        s.trade.other.append({"object_id": 1, "item_id": 57, "count": 5})  # the partner still puts things in
+        for later in (110, 200):
+            m._gift(now + later)
+        self.assertNotIn(packets.build_trade_done(False), sent)
+        m._gift(now + 231)
+        self.assertEqual(sent.count(packets.build_trade_done(False)), 1)
+
     def test_whose_trade_is_not_taken(self):
         from l2_agent.session import Trade
 

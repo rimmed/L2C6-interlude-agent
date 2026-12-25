@@ -223,6 +223,13 @@ class DealTest(unittest.TestCase):
         self.assertEqual(result.status, "done")
         self.assertLess(time.time() - began, 3.0)
 
+    def test_nothing_goes_into_a_window_left_open_with_another(self):
+        s = FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}])
+        dd, _ = self.deal(s)
+        old = s.trade = SimpleNamespace(partner_id=8, own=[], other=[], own_ok=False, other_ok=False)
+        self.assertEqual(dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=5).status, "done")
+        self.assertEqual((old.own, dd.social.finished), ([], [False]))
+
     def test_sly_trick_caught_then_honest(self):
         s = FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}], look_s=0.2)
         dd, said = self.deal(s, honesty=0.0, seed=4)
