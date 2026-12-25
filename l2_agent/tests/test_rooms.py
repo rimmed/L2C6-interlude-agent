@@ -505,11 +505,45 @@ class RoomsTest(unittest.TestCase):
         k.survey = lambda now: {small.id: (0.0, fine), large.id: (40000.0, fine)}
         k._through = {}
         self.assertEqual((k._choose(now, False).kind, k._choose(now, False).room), ("go", large.id))
-        del s.party.members[3]
-        self.assertEqual(k._choose(now, False).kind, "wait", "two of us stay")
-        s.party.members[3] = {"name": "Other", "class_id": 34, "level": 49, "cur_hp": 1, "max_hp": 1, "pos": s.position}
         k.survey = lambda now: {small.id: (0.0, fine)}
         self.assertEqual(k._choose(now, False).kind, "wait", "nothing larger in reach")
+
+    def test_a_cleared_room_is_kept_until_they_are_back(self):
+        """2026-12-25: a party cleared eight monsters and ran to the full room beside it instead of waiting."""
+        s, now = self.three(33), time.time()
+        room = next(r for r in self.map.rooms.values() if r.count >= 6
+                    and any(n.count >= 6 and n.level <= r.level for n, _ in self.map.neighbours(r)[:2]))
+        for oid in (100, 101):
+            s.char.radar.entries.pop(oid)
+        s.position = (room.middle.x, room.middle.y, room.middle.z)
+        s.players[TANK] = s.players[3] = s.position[:2]
+        k = self.keeper(s)
+        k.tick(now)
+        k._hold(room, now)
+        k.killed[room.id] = {900 + i: now for i in range(room.count)}
+        k._empty[room.id] = now
+        fine = k.comfort.forecast(self.easy, k.team(k.mates()))
+        beside = self.map.neighbours(room)[0][0]
+        beside = beside if beside.count >= 6 else self.map.neighbours(room)[1][0]
+        k.survey = lambda now: {n: w for n, w in {room.id: (0.0, fine), beside.id: (600.0, fine)}.items() if k._bad.get(n, 0) <= now}
+        k._through = {}
+        for later in (1, 60, 130, 200):
+            order = k._choose(now + later, False)
+            self.assertEqual((order.kind, order.room), ("wait", room.id), later)
+        self.assertEqual(k._choose(now + 5, True).room, beside.id, "told to go on")
+        self.assertEqual(k._choose(now + room.respawn_s[1] + 70, False).room, beside.id, "nobody came back")
+
+    def test_a_party_leaves_a_fight_once(self):
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=34)
+        s.char.cur_hp = 700
+        self.mobs(s, self.easy)
+        k = self.keeper(s)
+        for m in (100, 101):
+            k.listen(attack(m, s.char.object_id), now)
+        k.tick(now)
+        k._left_fight = k.fight
+        self.assertIsNone(k.retreat(now + 1, True))
 
     def test_no_retreat_through_the_rest_of_the_room(self):
         """2026-12-25: the nearest corridor lay behind the monsters that slept; the party ran there and woke them."""
