@@ -1,10 +1,11 @@
 """
-Chooses the tactic: builds them, has them rated, takes the best of the safe ones. For now it only counts; saying the plan
-to the party and carrying it out come with the next stage.
+Chooses the tactic: builds them, has them rated, takes the best of the safe ones, and thinks again when the situation is
+another one or the fights go worse than it said. Carrying it out is the matter of :class:`..runner.TacticRunner`.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .builder import TacticBuilder
@@ -14,6 +15,9 @@ from .tactic import Step, Tactic
 
 #: a fight at the edge is worth this much of a comfortable one with the same income
 AT_THE_EDGE = 0.6
+#: a fight that ends this much lower than said went worse; after so many in a row the monsters hurt us so much more than
+#: thought, up to this much
+WORSE, IN_A_ROW, MORE, MOST = 0.15, 2, 1.2, 2.0
 
 
 @dataclass
@@ -47,10 +51,31 @@ class TacticDirector:
     def __init__(self, builder: TacticBuilder | None = None, forecast: TacticForecast | None = None):
         self.builder = builder or TacticBuilder()
         self.forecast = forecast or TacticForecast()
+        self._known: tuple[object, Choice] | None = None
+        self._worse = 0
 
-    def choose(self, s: Situation) -> Choice:
-        """The best safe tactic, or why there is none."""
+    def review(self, s: Situation, can: Callable[[Tactic], bool] | None = None) -> Choice:
+        """The tactic we have as long as nothing changed, else a new one."""
+        key = (s, self.forecast.hurt)
+        if self._known is None or self._known[0] != key:
+            self._known = key, self.choose(s, can)
+        return self._known[1]
+
+    def learn(self, low: float, lost: bool) -> None:
+        """A fight by our tactic is over: its least share of HP (as if begun whole)."""
+        said = self._known[1].rating if self._known is not None else None
+        if said is None:
+            return
+        self._worse = self._worse + 1 if lost or low < said.low - WORSE else 0
+        if self._worse >= IN_A_ROW:
+            self._worse = 0
+            self.forecast.hurt = min(self.forecast.hurt * MORE, MOST)
+
+    def choose(self, s: Situation, can: Callable[[Tactic], bool] | None = None) -> Choice:
+        """The best safe tactic, or why there is none. ``can``: whether we know how to carry one out."""
         built = self.builder.build(s)
+        if can is not None:
+            built.tactics = [t for t in built.tactics if can(t)]
         if not built.tactics:
             return Choice(refused=built.refused or "немає мобів", banned=built.banned)
         rated = []

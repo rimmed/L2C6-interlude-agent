@@ -25,6 +25,8 @@ def back_to_the_wall(s, draft):
 def out_of_sight(s, draft):
     wild, _ = s.pack.left(draft.amount.count, draft.amount.wild)
     hidden = any(p.seen < 0.5 for p in s.place.places())
+    if s.entered and s.party.survives(s.pack.take(max(s.pack.wild, draft.amount.count))):
+        return None
     if wild and hidden:
         return Ban(lambda p: p.seen >= 0.5)
 
@@ -33,3 +35,9 @@ def out_of_sight(s, draft):
 def go_in(s, draft):
     if not s.pack.wild:
         return Weigh(lambda p: p.kind == "inside", 0.1)
+
+
+@rule(Step.PLACE, "ми вже всередині")
+def we_are_in(s, draft):
+    if s.entered:
+        return Weigh(lambda p: p.kind == "inside", 0.3)

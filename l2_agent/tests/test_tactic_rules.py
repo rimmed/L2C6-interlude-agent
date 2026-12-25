@@ -140,6 +140,14 @@ class PlaceTest(RulesCase):
         self.assertFalse(self.bans(name, at(), Tactic(Amount(2)), INSIDE), "only calm ones are left")
         self.assertFalse(self.bans(name, at(place=RoomPlace.plain(None)), Tactic(Amount(1)), INSIDE), "nowhere else to go")
 
+    def test_those_that_come_back_are_met_inside(self):
+        weak = at(mobs=pack(2, 2, WEAK), entered=True)
+        self.assertGreater(self.weighs("ми вже всередині", weak, Tactic(Amount(1)), INSIDE), 0)
+        self.assertEqual(self.weighs("ми вже всередині", at(), Tactic(Amount(1)), INSIDE), 0)
+        self.assertFalse(self.bans("не на очах в агресивних", weak, Tactic(Amount(1)), INSIDE))
+        strong = at(mobs=pack(2, 2, replace(WILD, patk=1500)), entered=True)
+        self.assertTrue(self.bans("не на очах в агресивних", strong, Tactic(Amount(1)), INSIDE), "too many of them")
+
     def test_we_go_in_to_the_calm(self):
         name = "до тих, хто не нападає, заходимо"
         self.assertGreater(self.weighs(name, at(mobs=pack(0, 4)), Tactic(Amount(1)), INSIDE), 0)

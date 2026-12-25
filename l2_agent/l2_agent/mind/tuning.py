@@ -68,6 +68,9 @@ DEFAULTS: dict[str, float] = {
     "detour_max": 2.0,
     # lead: with the monster on it, back to the party when farther from it than this
     "pull_back": 450.0,
+    # 1: in a dungeon the one who leads builds a tactic (tactics/) and the party keeps to it: the aggressive monsters are
+    # lured out into the corridor; 0: the nearest monster is hit where it stands
+    "tactics": 0.0,
     # party loot of Bramwell's invitations: 0 finders keepers, 1 random, 2 random with spoil, 3/4 by turn
     "loot_distribution": 1.0,
     # the shop action buys shots up to this many, keeping this much adena

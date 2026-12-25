@@ -205,6 +205,7 @@ class Comfort:
     """What one character has learnt of its fights, and the forecasts from it."""
 
     def __init__(self, risk: float = 0.5):
+        self.risk = risk
         shift = (risk - 0.5) * 2 * RISK
         self.comfortable, self.hard = COMFORTABLE - shift, HARD - shift
         #: the team it was -> how its fights differed from the formula: (damage dealt, taken, healed a second)

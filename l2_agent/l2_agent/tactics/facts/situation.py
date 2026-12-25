@@ -22,5 +22,7 @@ class Situation:
     taken: bool = False
     #: soulshots and the like for so many seconds of fighting
     supplies_s: float = 3600.0
+    #: we stand among them already: those that come back are met here, not led out again
+    entered: bool = False
     #: how much the one who decides likes risk (persona)
     risk: float = 0.5

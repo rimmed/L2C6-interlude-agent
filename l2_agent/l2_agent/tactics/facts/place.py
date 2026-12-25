@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ...knowledge import Point
-from ...rooms.map import Room, RoomMap
+from ...rooms.map import Room, RoomMap, SafeSpot
 
 
 @dataclass(frozen=True)
@@ -60,8 +60,13 @@ class RoomPlace:
     @classmethod
     def read(cls, rooms: RoomMap, room: Room, start: Point) -> RoomPlace:
         """The room as the geodata has it: the passages no monster sees, a far corner."""
+        return cls.of(room, rooms.safe_spots(start))
+
+    @classmethod
+    def of(cls, room: Room, spots: list[SafeSpot]) -> RoomPlace:
+        """The room and the places of rest around it that are known already."""
         out = [Place("inside", 1.0, point=room.middle)]
-        for spot in rooms.safe_spots(start):
+        for spot in spots:
             hidden = spot.kind == "passage"
             out.append(Place("corridor" if hidden else "corner", cls.HIDDEN if hidden else 1.0, spot.way, not hidden, spot.point))
         return cls(tuple(out))
