@@ -15,7 +15,7 @@ from l2_client.tools.data import item_data
 from ..knowledge import Point
 from ..rooms.map import Room
 from ..rooms.table import mob as kind_of
-from .accord import AGAIN, PartyAccord
+from .accord import AGAIN, PartyAccord, heard
 from .director import Choice, TacticDirector
 from .facts.pack import PackProfile
 from .facts.party import PartyProfile, Seat
@@ -34,8 +34,9 @@ PLACES_S = 120.0
 NO_PLACE_S = 10.0
 #: the members are at the place within this distance; nobody is waited for longer than this
 GATHERED, WAITS_S = 400.0, 15.0
-#: from the word to the first step: they have to read it; the same line not again for so long
-READS_S, SAY_AGAIN_S = 3.0, 600.0
+#: from the word to the first step: they have to read it; a line that does not show in the chat is waited for so long; the
+#: same line not again for so long
+READS_S, TYPES_S, SAY_AGAIN_S = 3.0, 12.0, 600.0
 #: who leads is out of sight in the room for so long before the others go after it: the way there, the blow and the way back
 AWAY_S = 40.0
 #: a leader hit on the way back is helped at once below this share of HP, else at the place
@@ -84,6 +85,8 @@ class TacticRunner:
         self.accord = PartyAccord(session)
         self.choice: Choice | None = None
         self.note = ""
+        #: the monster to begin with where they stand, 0: the nearest
+        self.first = 0
         self._place: tuple[int, float, RoomPlace] | None = None
         self._room = 0
         self._fight = None
@@ -268,8 +271,9 @@ class TacticRunner:
     def lead(self, play, now: float, stop) -> bool:
         """
         Out of a fight, with a monster to begin with: whether the tactic takes this tick. ``False``: hit the nearest
-        one where it stands, as ever.
+        one where it stands, as ever, or :attr:`first`.
         """
+        self.first = 0
         room = self.rooms.room if self.rooms is not None else None
         if not play.tuning.get("tactics") or room is None or now < self._without or len(self.rooms.near(self.rooms.mates())) < 2:
             return False
@@ -296,9 +300,9 @@ class TacticRunner:
         if tactic is None:
             self._goes_in(play, now)
             return False
-        self._tell(play, tactic, now)
         if tactic.place.kind != "corridor" or tactic.place.point is None:
-            return False
+            self._tell(play, tactic, now)
+            return self._where_they_stand(play, tactic, room, now)
         return self._from_the_corridor(play, tactic, room, now, stop)
 
     def _crowded(self, now: float) -> float:
@@ -317,6 +321,18 @@ class TacticRunner:
         tactic, rating = self.choice.careful
         return tactic if rating.low > 0.0 or room.id == self.rooms.fixed else None
 
+    def _where_they_stand(self, play, tactic: Tactic, room: Room, now: float) -> bool:
+        """
+        In the room, too, one with others beside it comes after one that stands apart: the nearest of three calm ones
+        brought the other two at the first blow (2026-12-25).
+        """
+        mob, more = self._which(play, room, tactic, now, Point(*map(int, self.session.position)))
+        if mob and more and self._crowded(now) < APART_S:
+            self.note = "waits until one stands apart"
+            return True
+        self.first, self._crowd = mob, (0.0, 0.0)
+        return False
+
     def _from_the_corridor(self, play, tactic: Tactic, room: Room, now: float, stop) -> bool:
         s, spot = self.session, tactic.place.point
         mates = self.rooms.near(self.rooms.mates())
@@ -329,9 +345,11 @@ class TacticRunner:
         if hold.step(play, now, stop):
             self.note, self._waits_since = "goes to the corridor", 0.0
             return True
+        # the others take for the place where we stand when they read it
+        self._tell(play, tactic, now)
         self._waits_since = self._waits_since or now
         late = [m for m in mates[1:] if spot.distance(*m.at) > GATHERED]
-        if now - self._said_at < READS_S or late and now - self._waits_since < WAITS_S:
+        if not self._read(now) or late and now - self._waits_since < WAITS_S:
             self.note = "waits for the party in the corridor"
             return True
         mob, more = self._which(play, room, tactic, now)
@@ -363,9 +381,18 @@ class TacticRunner:
                          "room": room.id})
         return True
 
-    def _which(self, play, room: Room, tactic: Tactic, now: float) -> tuple[int, int]:
+    def _read(self, now: float) -> bool:
+        """Whether the others had time to read our last word: it is typed first, some seconds after it was thought of."""
+        if now - self._said_at >= TYPES_S:
+            return True
+        shown = next((line["time"] for line in reversed(list(getattr(self.session, "chat", ())))
+                      if line["own"] and line["channel"] == "party" and line["time"] >= self._said_at
+                      and heard(str(line["text"])) is not None), None)
+        return shown is not None and now - shown >= READS_S
+
+    def _which(self, play, room: Room, tactic: Tactic, now: float, spot: Point | None = None) -> tuple[int, int]:
         """
-        The monster to lure and how many come along beyond those we mean to take: the one with the fewest of these, an
+        The monster to begin with, led to the ``spot`` (else the place of the tactic), and how many come along beyond those we mean to take: the one with the fewest of these, an
         aggressive one before a calm one, the nearest.
         """
         living = self.living(room)
@@ -374,7 +401,7 @@ class TacticRunner:
             if play._skip.get(m, 0.0) > now or not self.rooms.may_pull(m, now) or not self.session.noticed(m, now):
                 continue
             kind = self._kind(m, e)
-            best.append((max(self._company(m, living, tactic.place.point) + 1 - tactic.amount.count, 0),
+            best.append((max(self._company(m, living, spot or tactic.place.point) + 1 - tactic.amount.count, 0),
                          not (kind is not None and kind.aggro), self.session.distance(e["x"], e["y"]), m))
         if not best:
             return 0, 0

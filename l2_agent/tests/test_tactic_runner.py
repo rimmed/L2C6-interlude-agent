@@ -23,7 +23,7 @@ from l2_agent.tactics.director import Choice, TacticDirector
 from l2_agent.tactics.facts.place import Place
 from l2_agent.tactics.forecast import Rating
 from l2_agent.tactics.maneuvers.lure import Lure
-from l2_agent.tactics.tactic import Amount, Tactic
+from l2_agent.tactics.tactic import Amount, Pull, Tactic
 from l2_agent.testing.tactic_table import places
 from l2_client import packets
 from tests.test_party_play import FakeFighter, FakeSession, attack
@@ -102,10 +102,19 @@ class RunnerCase(unittest.TestCase):
                          role="tank" if me == TANK else "dps", tuning={**DEFAULTS, "tactics": tactics})
         play.preparation = SimpleNamespace(tick=lambda *a, **k: "", ready=lambda now: True)
         play.said, play.walked = [], walked
-        play.say = lambda text, holds=None: play.said.append(text)
+
+        def say(text, holds=None):
+            """The server shows the line to everybody, who said it too."""
+            play.said.append(text)
+            s.chat.append({"time": play.tactics._said_at + self.types_s, "own": True, "channel": "party", "name": NAMES[me],
+                           "object_id": me, "text": text})
+
+        play.say = say
         return s, play, keeper
 
     sees = True
+    #: from the thought to the line in the chat
+    types_s = 0.0
 
     def look_round(self, s):
         """The aggressive monsters run at who comes near."""
@@ -189,6 +198,48 @@ class LeaderTest(RunnerCase):
     def test_the_aggressive_beside_the_way_come_too(self):
         s, play, k = self.make(wild=((1400, 0), (400, 420)), calm=())
         self.assertEqual(play.tactics._company(100, play.tactics.living(k.room), SPOT), 1)
+
+    def test_the_plan_is_said_at_the_place_and_read_before_it_goes(self):
+        """Trial of 2026-12-25: said on the run, the dancer took for the place where the tank was then, 590 away."""
+        self.types_s = 5.0
+        s, play, _ = self.make(at=(-1200, 0))
+        now = time.time()
+        play.tick(now)
+        self.assertEqual(play.said, [], "not on the way there")
+        for t in range(1, 8):
+            play.tick(now + t)
+            self.assertLess(s.distance(SPOT.x, SPOT.y), 200, t)
+        self.assertEqual((len(play.said), play.pull), (1, 0))
+        self.go(play, 6, start=now + 8)
+        self.assertEqual(play.pull, 100)
+
+    def test_in_the_room_too_the_one_that_stands_apart_comes_first(self):
+        """Trial of 2026-12-25: only calm ones left, the nearest of three was struck, all three came."""
+        s, play, k = self.make(at=(100, 0), wild=(), calm=((400, 0), (430, 0), (1400, 450)))
+        play.tactics.director.review = lambda s, can=None: Choice(
+            Tactic(Amount(1), Place("inside")), Rating(0.6, 0.2, 1.0, 30, 10, 1.0, True))
+        self.go(play, 3)
+        self.assertEqual(play.pull, 112)
+
+    def test_kin_that_stand_together_count_in_the_room_too(self):
+        s, play, k = self.make(wild=(), calm=((400, 0), (430, 0), (460, 0)))
+        now = time.time()
+        k.tick(now)
+        near = play.tactics.situation(play, k.room, now)
+        self.assertEqual(near.comes, 2)
+        inside = Tactic(Amount(1), Place("inside", 1.0), pull=Pull("strike"))
+        come = play.tactics.director.forecast._come_along
+        self.assertGreaterEqual(come(near, inside), 2.0)
+        self.assertLess(come(replace(near, comes=0), inside), 1.0)
+
+    def test_in_the_room_a_crowd_is_not_waited_for_forever(self):
+        s, play, k = self.make(at=(100, 0), wild=(), calm=((400, 0), (430, 0)))
+        play.tactics.director.review = lambda s, can=None: Choice(
+            Tactic(Amount(1), Place("inside")), Rating(0.6, 0.2, 1.0, 30, 10, 1.0, True))
+        now = self.go(play, 10)
+        self.assertEqual((play.pull, play.note), (0, "waits until one stands apart"))
+        self.go(play, 5, start=now)
+        self.assertEqual(play.pull, 110)
 
     def test_what_hits_us_is_fought_wherever_it_is(self):
         s, play, _ = self.make()

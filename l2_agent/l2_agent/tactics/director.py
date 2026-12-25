@@ -37,8 +37,11 @@ class Choice:
     def journal(self) -> list[str]:
         """The rules behind it, a line for each step."""
         if self.tactic is None:
-            least = f", найобережніше: {self.careful[1].line()}" if self.careful is not None else ""
-            return [f"не беремось: {self.refused}{least}"]
+            if self.careful is None:
+                return [f"не беремось: {self.refused}"]
+            t, rating = self.careful
+            return [f"не беремось: {self.refused}, найобережніше: {rating.line()}",
+                    "найобережніше: " + ", ".join([str(t.amount.count), *(x for x in (t.place and t.place.kind, t.pull and t.pull.how) if x)])]
         out = []
         for step in Step:
             names = [name for at, name in self.tactic.why if at == step]
