@@ -11,6 +11,8 @@ from l2_client.tools.data import skill_data
 RESURRECTION, AGGRESSION, SPOIL, DANCE, SONG = 1016, 28, 254, 271, 267
 
 #: skill -> class -> the level it is learnt at (Dance of the Warrior and Song of Warding: the first dance and song)
+#: a buff with less than this many seconds left is as good as gone
+SOON_S = 30
 LEARNT: dict[int, dict[int, int]] = {
     RESURRECTION: {15: 20, 16: 20, 17: 20, 97: 20, 98: 20, 29: 20, 30: 20, 105: 20, 42: 20, 43: 20, 112: 20},
     AGGRESSION: {4: 24, 5: 24, 6: 24, 90: 24, 91: 24, 19: 24, 20: 24, 21: 24, 99: 24, 100: 24,

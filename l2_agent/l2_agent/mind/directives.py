@@ -46,7 +46,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "shop": {},
     "resupply": {},
     "log_out": {},
-    "say": {"channel": (str, True), "text": (str, True), "to": (str, False)},
+    "say": {"channel": (str, True), "text": (str, True), "to": (str, False),
+            "missing": (list, False)},  # effects: the line is dropped when they are on by the time it is typed
     # the market (l2_agent.market): items of shop_open are [{item_id, count, price}]; without them a sell store puts
     # up what the loot decisions gave to the own store
     "shop_open": {"kind": (str, True), "items": (list, False), "title": (str, False), "minutes": ((int, float), False)},

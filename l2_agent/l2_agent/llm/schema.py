@@ -48,7 +48,12 @@ _EXTRA = {
 }
 
 
+#: arguments of the society's own code, no business of a model
+HIDDEN = {("say", "missing")}
+
+
 def _args(kind: str, spec: dict) -> dict:
+    spec = {name: v for name, v in spec.items() if (kind, name) not in HIDDEN}
     props = {name: {**_type(types), **_EXTRA.get((kind, name), {})} for name, (types, _) in spec.items()}
     required = [name for name, (_, req) in spec.items() if req]
     return {"type": "object", "properties": props, "required": required, "additionalProperties": False}

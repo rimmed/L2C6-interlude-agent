@@ -236,7 +236,7 @@ class SchemaTest(unittest.TestCase):
         for kind in (*D.MODES, *D.BIASES, *D.ACTIONS):
             spec = D.MODE_ARGS.get(kind) or (D.BIAS_ARGS if kind in D.BIASES else D.ACTIONS.get(kind, {}))
             args = schema.args_schema(kind)
-            self.assertEqual(set(args["properties"]), set(spec), kind)
+            self.assertEqual(set(args["properties"]), {n for n in spec if (kind, n) not in schema.HIDDEN}, kind)
             self.assertEqual(set(args["required"]), {n for n, (_, req) in spec.items() if req}, kind)
             self.assertFalse(args["additionalProperties"])
         self.assertEqual(set(schema.args_schema("tune")["properties"]), set(tuning.DEFAULTS))

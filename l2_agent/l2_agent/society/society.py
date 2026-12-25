@@ -169,12 +169,15 @@ class Society:
         append_line(link.folder / "commands.jsonl", command)
         log.info("%s <- %s %s", link.name, command["kind"], json.dumps(command.get("args") or {}, ensure_ascii=False))
 
-    def _say(self, link: Link, channel: str, text: str, to: str = "", now: float | None = None, why: str = "") -> bool:
+    def _say(self, link: Link, channel: str, text: str, to: str = "", now: float | None = None, why: str = "",
+             missing: list[int] | None = None) -> bool:
+        """``missing``: buffs the line is about; the mind drops it when they are on by the time it is typed."""
         now = time.time() if now is None else now
         if now - link.said_at.get(channel, 0.0) < CHANNEL_EVERY_S.get(channel, 2.0):
             return False
         link.said_at[channel] = now
-        args = {"channel": channel, "text": text, **({"to": to} if to else {})}
+        args = {"channel": channel, "text": text, **({"to": to} if to else {}),
+                **({"missing": missing} if missing else {})}
         self._send(link, {"kind": "say", "args": args, "why": why or "society"})
         if link.state is not None:
             link.state.conversations.add(to or "*" + channel, link.name, text, channel, now)
@@ -278,6 +281,8 @@ class Society:
         self._record({"agent": link.name, "speaker": inviter, "kind": "invitation", "answer": "yes" if ok else "no"})
 
     def _chat(self, link: Link, e: dict, now: float) -> None:
+        if e.get("own"):
+            self.buffs.said(link.name, str(e.get("text") or ""))
         if e.get("own") or (not self.own_talk and e.get("name") in {other.name for other in self.links}):
             return  # its own agents do not talk with each other (their lines are for the players)
         channel = str(e.get("channel") or "")
@@ -443,7 +448,10 @@ class Society:
         if not link.status.get("party") or link.status.get("time", 0) < now - 30.0:
             return  # no party, or a status from before a stop
         text = link.talker.finish(self.buffs.line(link.name, link.status, now))
-        if text and self._say(link, "party", text, now=now, why="buff reminder"):
+        missing = self.buffs.wanted(link.name)  # none: these are thanks
+        if text and missing:
+            self.buffs.typed(link.name, text)
+        if text and self._say(link, "party", text, now=now, why="buff reminder", missing=missing):
             self._record({"speaker": link.name, "channel": "party", "text": text, "kind": "buff_reminder",
                           "agent": link.name})
 

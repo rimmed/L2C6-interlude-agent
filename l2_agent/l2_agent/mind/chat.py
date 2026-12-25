@@ -38,6 +38,8 @@ class Line:
     due: float
     to: str = ""
     directive: str = ""
+    #: asked when it is due: whether it is still to be said
+    holds: Callable[[], bool] | None = None
 
 
 #: the letters the game client has no glyph for (it shows the rest of the Cyrillic), and what it writes instead
@@ -98,15 +100,16 @@ class Chatter:
         cps *= self.rng.uniform(0.8, 1.2)
         return self.rng.uniform(*THINK_S) + len(text) / max(cps, 1.0)
 
-    def say(self, channel: str, text: str, to: str = "", directive: str = "", now: float | None = None) -> Line:
-        """Queue a line; it goes out after the typing time, behind the lines before it."""
+    def say(self, channel: str, text: str, to: str = "", directive: str = "", now: float | None = None,
+            holds: Callable[[], bool] | None = None) -> Line:
+        """Queue a line; it goes out after the typing time, behind the lines before it, if it still ``holds``."""
         if channel not in CHANNEL_TYPES:
             raise ValueError(f"unknown channel {channel!r}")
         now = time.time() if now is None else now
         line = None
         for part in split_line(for_client(" ".join(text.split()), self.cyrillic)):  # the server drops a longer line without a word
             start = max(now, self.pending[-1].due if self.pending else now)
-            line = Line(channel, part, start + self.typing_s(part), to, directive)
+            line = Line(channel, part, start + self.typing_s(part), to, directive, holds)
             self.pending.append(line)
         return line
 
@@ -114,6 +117,9 @@ class Chatter:
         """Send the lines that are due and allowed by the rate."""
         now = time.time() if now is None else now
         while self.pending and self.pending[0].due <= now:
+            if self.pending[0].holds is not None and not self.pending[0].holds():
+                self.pending.popleft()  # not true any more
+                continue
             if len(self.sent) == RATE_LINES and now - self.sent[0] < RATE_WINDOW_S:
                 self.pending[0].due = self.sent[0] + RATE_WINDOW_S  # a person would wait as well
                 return

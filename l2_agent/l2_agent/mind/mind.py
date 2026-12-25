@@ -22,7 +22,7 @@ from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
 from ..knowledge import Point
-from ..roles import role_of
+from ..roles import SOON_S, role_of
 from ..social import Social
 from . import healer as _healer
 from . import party_play as _party_play
@@ -308,19 +308,24 @@ class Mind:
     def _buffs(self, now: float) -> list[dict]:
         """
         The effects on the character and the seconds left of each: AbnormalStatusUpdate says how long at the moment
-        it came, so the moment a duration is first seen (or changes: a rebuff) is kept.
+        it came, and every one brings a new list (a rebuff may bring the very same durations).
         """
-        seen = self.__dict__.setdefault("_buff_seen", {})
-        out, current = [], {}
-        for b in getattr(self.session.char, "buffs", []) or []:
-            sid, duration = int(b.get("skill_id", 0)), int(b.get("duration", -1))
-            at, was = seen.get(sid, (now, None))
-            if was != duration:
-                at = now
-            current[sid] = (at, duration)
-            out.append({"id": sid, "left": None if duration < 0 else max(0, round(duration - (now - at)))})
-        self.__dict__["_buff_seen"] = current
+        effects = getattr(self.session.char, "buffs", None) or []
+        packet, at = self.__dict__.get("_buffs_packet", (None, now))
+        if packet is not effects:
+            at = now
+            self.__dict__["_buffs_packet"] = (effects, now)
+        out = []
+        for b in effects:
+            duration = int(b.get("duration", -1))
+            out.append({"id": int(b.get("skill_id", 0)),
+                        "left": None if duration < 0 else max(0, round(duration - (now - at)))})
         return out
+
+    def _misses(self, skills: set[int], now: float) -> bool:
+        """Whether one of the effects is still off the character, or ends soon."""
+        on = {b["id"] for b in self._buffs(now) if b["left"] is None or b["left"] > SOON_S}
+        return not skills <= on
 
     #: the invitation (its time) it is about to take, and when
     _answer_at = (0.0, 0.0)
@@ -415,7 +420,9 @@ class Mind:
             return
         if directive.kind == "say":
             a = directive.args
-            self.chatter.say(a["channel"], a["text"], a.get("to", ""), directive.id)
+            missing = {int(i) for i in a.get("missing") or []}
+            self.chatter.say(a["channel"], a["text"], a.get("to", ""), directive.id,
+                             holds=(lambda: self._misses(missing, time.time())) if missing else None)
             self.book.finish(directive, True)
         elif directive.kind in FAST:
             ok, note = self._fast(directive)
