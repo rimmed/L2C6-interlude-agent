@@ -99,6 +99,7 @@ class Replay:
         self.society = Society(agents, rng=random.Random(seed), root=root / "mind", social_dir=root / "social",
                                persona_dir=root / "persona")
         self.asked: dict[tuple[str, str], tuple[float, int]] = {}
+        self.society.step(0.0)  # reads whose agents these are: a game may begin with a line of theirs
 
     def _status(self, name: str, at: float, here: list[str]) -> None:
         hp, mp, fight = self.bodies.of(name, at)
