@@ -1,0 +1,719 @@
+"""
+How one agent finds a party and plays in it (:class:`PartyFinder`), as a player does: it reads the ads of the others in
+the open chat, writes its own, agrees in whispers, goes to the others, answers "всі готові?", and says goodbye when it
+has had enough. It knows of the others only what they wrote and what the game shows it: no agent looks into another.
+
+    alone -> seeking -> (talk) -> gathering -> playing -> alone
+
+One player gathers (its party's leader then), the others ask to be taken or say yes. The leader names the place, asks
+whether all are ready, everybody looks its bag over (``prepare``, :mod:`l2_agent.huntcheck`) and goes there itself.
+
+:meth:`PartyFinder.step` gives what to say (:class:`Say`) and the mind's commands; the society sends them.
+"""
+
+from __future__ import annotations
+
+import itertools
+import random
+import time
+from dataclasses import dataclass, field
+
+from .ads import GATHERS, SEEKS, Ad, AdMemory, AdReader
+from .party_contract import ROLE_WORDS, PartyContract
+from .party_life import PartyLife
+from .party_talk import AGREE, ASK, FACTS, LACK_WORDS, OFFER, REFUSE, WHO, PartyTalk
+from .party_wish import LOOKS_FROM, SAYS_YES_FROM, PartyWish
+
+#: one LFP line per agent at most this often; a friend is called at most this often
+LFP_EVERY_S, CALL_EVERY_S = 300.0, 900.0
+#: ... and the ads of who gathers get rarer up to this
+AD_MOST_S = 1200.0
+#: who gathers without luck this long asks another who gathers; after ANYBODY_S it takes any role
+JOINS_S, ANYBODY_S = 240.0, 600.0
+ALONE, SEEKING, GATHERING, PLAYING = "alone", "seeking", "gathering", "playing"
+#: levels apart at most (the server cuts the experience from 10 on)
+SPREAD = 5
+#: members a leader looks for, itself included
+SIZES = (3, 4, 5)
+#: the wish is weighed this often; a search without luck is given up after so long
+WEIGH_S, SEEK_S = 60.0, 2400.0
+#: who waits for others to gather a party begins one itself after so long
+WAITS_S = (300.0, 900.0)
+#: an answer in a whisper is waited for so long, an invitation agreed on so long
+ANSWER_S, INVITE_S = 90.0, 120.0
+#: "+, кидаю інвайт" is typed first; the server gives an invited player 15 s
+TYPES_S, ANSWERS_S = 8.0, 20.0
+#: the same player is not asked again for so long
+AGAIN_S = 1200.0
+#: a party short of its size leaves after so long with three, after this with two
+GATHER_S, GATHER_LONG_S = 420.0, 900.0
+#: the members' "готовий" is waited for so long
+READY_S = 300.0
+#: a command (a journey, a shopping trip) not heard of for so long is given up
+COMMAND_S = 1500.0
+#: a mode is sent again when the status still shows another one after so long
+MODE_S = 45.0
+#: a member of a party whose leader says nothing (a player) follows it after so long
+SILENT_S = 120.0
+#: "банки закінчились" at most this often
+RESUPPLY_S = 1500.0
+#: a place that went badly is left alone for so long
+BAD_PLACE_S = 7200.0
+#: a status older than this tells nothing
+FRESH_S = 60.0
+
+_ids = itertools.count(1)
+
+
+@dataclass(frozen=True)
+class Say:
+    """A line for the chat; ``then``: commands sent with it."""
+
+    channel: str
+    text: str
+    to: str = ""
+    then: tuple = ()
+    #: party moves are typed after a moment, an ad has no hurry
+    kind: str = "party_talk"
+
+
+@dataclass
+class Talk:
+    """A whispering with one player: what was asked, until when an answer is waited for."""
+
+    player: str
+    asked: str  # ASK, OFFER or WHO
+    until: float
+    level: int | None = None
+    role: str = ""
+
+
+@dataclass
+class Trip:
+    """A command that takes a while: its id, what it is for."""
+
+    id: str
+    what: str
+    since: float
+    args: dict = field(default_factory=dict)
+
+
+class PartyFinder:
+    """The party side of one persona; without :meth:`step` it only judges invitations and words the ads."""
+
+    def __init__(self, persona, rng: random.Random | None = None):
+        self.persona = persona
+        self.rng = rng or random.Random()
+        self._lfp_at = 0.0
+        self._called: dict[str, float] = {}
+        self.state = ALONE
+        self.since = 0.0
+        self.reader, self.ads = AdReader(), AdMemory()
+        self.wish = PartyWish(persona, self.rng)
+        self.talk_words = PartyTalk(self.rng)
+        self.life = PartyLife(persona, self.rng)
+        self.contract = PartyContract()
+        self.talk: Talk | None = None
+        self.organizes = False
+        self.size = SIZES[1]
+        self.place = ""
+        self.place_level = 0
+        #: who said yes to our whisper: its invitation is taken until then
+        self.expected: tuple[str, float] = ("", 0.0)
+        #: whom we invited, until its answer
+        self.invited: tuple[str, float] = ("", 0.0)
+        #: who was promised a place, and when its invitation goes out: one at a time, as the server takes them
+        self.promised: dict[str, float] = {}
+        #: what is known of a player from its own words: name -> (level, role)
+        self.known: dict[str, tuple[int | None, str]] = {}
+        self.trip: Trip | None = None
+        self._status: dict = {}
+        self._role = "dps"
+        self._attitude = lambda name: 0.0
+        self._weigh_at = self._waits_until = self._mode_at = self._resupply_at = 0.0
+        self._out: list = []
+        self._ready: set[str] = set()
+        self._asked_ready = 0.0
+        self._told_shopping = False
+        self._went = False
+        self._asked: dict[str, float] = {}
+        self._bad: dict[str, float] = {}
+        self._tuned = False
+        self._seen: set[str] = set()
+        self._mode_sent: tuple = ()
+        #: when the next ad of its own party is due, and how many went out
+        self._ad_at, self._ads = 0.0, 0
+
+    def trait(self, name: str) -> float:
+        try:
+            return float(getattr(self.persona, name))
+        except (AttributeError, TypeError, ValueError):
+            return 0.5
+
+    def accept_chance(self, attitude: float, friend: bool) -> float:
+        """How likely the persona takes an invitation: a friend always, an enemy never, a stranger by its character."""
+        if friend:
+            return 1.0
+        if attitude <= -0.2:
+            return 0.0
+        return max(0.0, min(1.0, 0.1 + 0.4 * self.trait("teamplay") + 0.3 * self.trait("extraversion") + attitude))
+
+    def should_accept(self, attitude: float, friend: bool) -> bool:
+        return self.rng.random() < self.accept_chance(attitude, friend)
+
+    def lfp_line(self, status: dict, role: str, now: float | None = None) -> str | None:
+        """A line looking for a party, at most every :data:`LFP_EVERY_S`; ``None`` when in a party or too soon."""
+        now = time.time() if now is None else now
+        if status.get("party") or now - self._lfp_at < LFP_EVERY_S:
+            return None
+        self._lfp_at = now
+        level, area, word = status.get("level", "?"), status.get("area") or "", ROLE_WORDS.get(role, role)
+        return self.rng.choice((f"LFP {level} {word}", f"LFP {level} {word}, {area}", f"шукаю паті, {level} {word}",
+                                f"{word} {level} шукає паті в {area}"))
+
+    def seek_line(self, status: dict, missing: list[str], now: float | None = None) -> str | None:
+        """A leader's line looking for the roles its party misses ("шукаю хіла в Necropolis")."""
+        now = time.time() if now is None else now
+        if not missing or now - self._lfp_at < LFP_EVERY_S:
+            return None
+        self._lfp_at = now
+        words = " і ".join(ROLE_WORDS.get(r, r) + ("а" if r in ("healer", "tank") else "") for r in missing)
+        return f"шукаю {words}, {status.get('level', '?')}+, {status.get('area') or ''}".rstrip(", ")
+
+    def whom_to_call(self, online: set[str], friends: set[str], party: set[str], now: float | None = None) -> list[str]:
+        """Friends who came in sight and are not in the party, each at most every :data:`CALL_EVERY_S`."""
+        now = time.time() if now is None else now
+        out = []
+        for name in sorted((online & friends) - party):
+            if now - self._called.get(name, float("-inf")) >= CALL_EVERY_S:
+                self._called[name] = now
+                out.append(name)
+        return out
+
+    # -- what it is told ------------------------------------------------------------------------------------------------
+
+    @property
+    def busy(self) -> bool:
+        """In a party or agreeing on one: how it plays is its own business now, not the planner's."""
+        return self.state in (GATHERING, PLAYING) or self.talk is not None or bool(self.expected[0] or self.promised)
+
+    def expects(self, inviter: str, now: float) -> bool:
+        """Whether an invitation of ``inviter`` was agreed on."""
+        return bool(inviter) and self.expected[0] == inviter and now < self.expected[1]
+
+    def told(self, status: dict, role: str, attitude=None) -> None:
+        """What the game shows now; before the events of a turn."""
+        self._status, self._role = status, role
+        if attitude is not None:
+            self._attitude = attitude
+
+    def event(self, e: dict, now: float) -> bool:
+        """An event of the agent; ``True``: a chat line it has taken care of, nobody else answers it."""
+        kind = e.get("kind")
+        if kind == "chat":
+            return not e.get("own") and self._line(str(e.get("channel") or ""), str(e.get("name") or ""),
+                                                  str(e.get("text") or ""), now)
+        if kind == "died":
+            self.wish.died(now)
+            self.life.died(now)
+        elif kind == "invite_answer" and e.get("name") == self.invited[0]:
+            if not e.get("accepted"):
+                self.ads.forget(self.invited[0])
+            self.promised.pop(self.invited[0], None)
+            self.invited = ("", 0.0)
+        elif kind in ("directive_done", "directive_failed") and self.trip is not None and e.get("id") == self.trip.id:
+            self._arrived(kind == "directive_done", str(e.get("note") or ""), now)
+        elif kind == "agent_started":  # what it was doing before is not known to it any more
+            self.trip = None
+        return False
+
+    def _line(self, channel: str, name: str, text: str, now: float) -> bool:
+        if not name or name == self._status.get("name"):
+            return False
+        if channel in ("all", "shout", "trade"):
+            ad = self.reader.read(name, text, now)
+            if ad is None:
+                return False
+            self.ads.heard(ad)
+            self.known[name] = (ad.level, ad.role)
+            return True
+        if channel == "party":
+            return self._party_line(name, text, now)
+        return channel == "whisper" and self._whisper(name, text, now)
+
+    # -- the whispers -----------------------------------------------------------------------------------------------------
+
+    def _whisper(self, name: str, text: str, now: float) -> bool:
+        talk = self.talk if self.talk is not None and self.talk.player == name and now < self.talk.until else None
+        if talk is None and not self.talk_words.about_party(text) and not self._answers_ad(text):
+            return False
+        move = self.talk_words.read(text)
+        if move is None:
+            return False
+        level, role = self.known.get(name, (None, ""))
+        level, role = move.level or level, move.role or role
+        if move.kind in (ASK, FACTS):
+            self.known[name] = (level, role)
+        if talk is None:
+            if move.kind in (ASK, FACTS):
+                self._asked_by(name, level, role, now)
+            elif move.kind == OFFER:
+                self._offered(name, now)
+            else:
+                return False
+            return True
+        if move.kind == WHO:
+            self._whisper_to(name, "facts", now, level=self._level, role=self._role)
+            talk.until = now + ANSWER_S
+        elif move.kind == REFUSE:
+            self.talk = None
+            self.ads.forget(name)
+        elif talk.asked == WHO:
+            self.talk = None
+            self._asked_by(name, level, role, now)
+        elif talk.asked == OFFER and move.kind in (AGREE, ASK, FACTS):
+            self.talk = None
+            if self._count() >= self.size:  # others were quicker
+                self._whisper_to(name, "full", now)
+            else:
+                self._invite(name, now)
+        elif talk.asked == ASK and move.kind == ASK:  # both asked each other
+            self.talk = None
+            self._asked_by(name, level, role, now)
+        elif talk.asked == ASK and move.kind in (AGREE, OFFER):
+            self.talk = None
+            self.expected = (name, now + INVITE_S)
+        return True
+
+    def _answers_ad(self, text: str) -> bool:
+        """"25 хіл" as a whisper right after our own ad: it asks to be taken."""
+        move = self.talk_words.read(text) if self.organizes else None
+        return move is not None and move.kind in (FACTS, ASK)
+
+    def _asked_by(self, name: str, level: int | None, role: str, now: float) -> None:
+        """A player wants into our party."""
+        party = self._status.get("party") or []
+        if any(m.get("name") == name for m in party):
+            return
+        if party and self._status.get("party_leader") != "me":
+            self._whisper_to(name, "in_party", now)
+        elif self._attitude(name) <= -0.2:
+            self._whisper_to(name, "no", now)
+        elif name in self.promised:
+            return
+        elif self.organizes and self._count() >= self.size:
+            self._whisper_to(name, "full", now)
+        elif not party and not self.organizes and self._wish(now) < SAYS_YES_FROM:
+            self._whisper_to(name, "no", now)
+        elif level is None or not role:
+            self.talk = Talk(name, WHO, now + ANSWER_S)
+            self._whisper_to(name, "who", now)
+        elif abs(level - self._level) > SPREAD:
+            self._whisper_to(name, "not_fit", now)
+        else:
+            if not self.organizes:
+                self._begin_party(now)
+            self._invite(name, now)
+
+    def _offered(self, name: str, now: float) -> None:
+        """A player calls us into its party."""
+        if self._status.get("party"):
+            self._whisper_to(name, "in_party", now)
+        elif self.state == SEEKING and self._attitude(name) > -0.2 or self._wish(now) >= SAYS_YES_FROM \
+                and self.should_accept(self._attitude(name) + 0.3, False):
+            self.expected, self.talk = (name, now + INVITE_S), None
+            self._whisper_to(name, "agree", now)
+        else:
+            self._whisper_to(name, "no", now)
+
+    def _whisper_to(self, name: str, key: str, now: float, **words) -> None:
+        self._out.append(Say("whisper", self.talk_words.say(key, **words), name))
+
+    def _invite(self, name: str, now: float) -> None:
+        self.promised[name] = now + TYPES_S
+        self._whisper_to(name, "agree_invite", now)
+
+    def _send_invite(self, now: float) -> None:
+        """The next invitation of those promised, once the last one is answered."""
+        party = {m.get("name") for m in self._status.get("party") or []}
+        if party and self._status.get("party_leader") != "me":
+            self.promised.clear()
+        self.promised = {n: t for n, t in self.promised.items() if n not in party and now - t < INVITE_S}
+        name = next((n for n, t in self.promised.items() if t <= now), None)
+        if name is None or self.invited[0]:
+            return
+        self.invited = (name, now + ANSWERS_S)
+        self._out.append(self._command("invite", f"agreed with {name} on a party", player=name))
+
+    def _count(self) -> int:
+        """The party's size with those who have our word."""
+        party = {m.get("name") for m in self._status.get("party") or []}
+        return 1 + len(party | set(self.promised))
+
+    # -- the party's chat -------------------------------------------------------------------------------------------------
+
+    def _party_line(self, name: str, text: str, now: float) -> bool:
+        words = self.talk_words
+        if words.is_ready(text):
+            self._ready.add(name)
+            return self.state == GATHERING
+        if words.asks_ready(text) and self.state in (GATHERING, PLAYING):
+            self._prepare(now)
+            return True
+        place = words.goes_to(text)
+        leader = next((m for m in self._status.get("party") or [] if m.get("name") == name and m.get("leader")), None)
+        if place and leader is not None:
+            if place != self.place or self.state == GATHERING and not self._went:
+                self.place, self.place_level = place, int(leader.get("level") or 0)
+                self._travel(now)
+            return True
+        return False
+
+    # -- a turn -----------------------------------------------------------------------------------------------------------
+
+    def step(self, now: float) -> list:
+        """What it does now: :class:`Say` and commands."""
+        status = self._status
+        if status and now - float(status.get("time") or now) <= FRESH_S:
+            self._tune()
+            self._forget(now)
+            if status.get("party"):
+                self._in_party(now)
+            elif self.state in (GATHERING, PLAYING):
+                self._parted(now)
+            else:
+                self._without(now)
+            self._send_invite(now)
+        out, self._out = self._out, []
+        return out
+
+    @property
+    def _level(self) -> int:
+        return int(self._status.get("level") or 1)
+
+    def _wish(self, now: float) -> float:
+        return self.wish.value(self._status, self._role, now)
+
+    def _command(self, kind: str, why: str, ttl: float = 0.0, **args) -> dict:
+        return {"id": f"p{int(time.time())}-{next(_ids)}", "kind": kind, "args": args, "why": why,
+                **({"ttl": ttl} if ttl else {})}
+
+    def _tune(self) -> None:
+        if not self._tuned:  # it asks its friends itself, in words
+            self._tuned = True
+            self._out.append(self._command("tune", "parties are agreed on in the chat", auto_invite=0.0))
+
+    def _forget(self, now: float) -> None:
+        if self.talk is not None and now >= self.talk.until:
+            self._asked[self.talk.player] = now
+            self.talk = None
+        if now >= self.expected[1]:
+            self.expected = ("", 0.0)
+        if now >= self.invited[1]:
+            self.invited = ("", 0.0)
+        if self.trip is not None and now - self.trip.since > COMMAND_S:
+            self._arrived(False, "no word of it", now)
+        self._asked = {n: t for n, t in self._asked.items() if now - t < AGAIN_S}
+        self._bad = {p: t for p, t in self._bad.items() if now - t < BAD_PLACE_S}
+
+    # -- alone, and looking for others --------------------------------------------------------------------------------------
+
+    def _without(self, now: float) -> None:
+        self._mode("free", now)
+        if self.state == ALONE:
+            if now < self._weigh_at:
+                return
+            self._weigh_at = now + WEIGH_S * self.rng.uniform(0.7, 1.3)
+            wish = self._wish(now)
+            if wish >= SAYS_YES_FROM and self._fitting(now):  # not looking, but this ad is for it
+                self.state, self.since, self._waits_until = SEEKING, now, now + WAITS_S[1]
+            elif wish >= LOOKS_FROM:
+                self.state, self.since = SEEKING, now
+                self._waits_until = now + self.rng.uniform(*WAITS_S)
+                chance = 0.1 + 0.35 * self.trait("extraversion") + 0.25 * self.trait("teamplay") \
+                    + (0.15 if self._role == "tank" else 0.0)
+                if self.rng.random() < chance:
+                    self._begin_party(now)
+            return
+        if self.talk is not None or self.expected[0] or self.promised:
+            return
+        if now - self.since > SEEK_S:
+            self._give_up(now)
+        elif self.organizes:
+            if now - self.since > JOINS_S and self._ask_leader(now):
+                return  # two who gather for the same place: one of them gives way
+            self._recruit(now)
+        else:
+            self._ask_in(now)
+
+    def _give_up(self, now: float) -> None:
+        self.state, self.since, self.organizes, self.place = ALONE, now, False, ""
+        self._weigh_at = now + self.rng.uniform(600.0, 1800.0)
+
+    def _begin_party(self, now: float) -> None:
+        """It gathers a party itself: how many, and where to."""
+        self.organizes, self._ads = True, 0
+        self.size = self.rng.choices(SIZES, (0.4, 0.35, 0.25))[0]
+        self.place = self._choose_place(now)
+        self.place_level = self._level
+        if self.state == ALONE:
+            self.state, self.since = SEEKING, now
+
+    def _choose_place(self, now: float) -> str:
+        """A place for its level: rich and near, not where others gather already, not where it went badly."""
+        places = [p for p in self._status.get("places") or [] if p["place"] not in self._bad]
+        if not places:
+            return ""
+        taken = {ad.place for ad in self.ads.recent(GATHERS, now)}
+        weights = [p["count"] / (1.0 + p.get("distance", 0) / 30000.0) * (0.3 if p["place"] in taken else 1.0)
+                   for p in places]
+        return self.rng.choices(places, weights)[0]["place"]
+
+    def _roles_wanted(self, now: float) -> list[str]:
+        party = self._status.get("party") or []
+        if not party:
+            contract = PartyContract(roles={"me": self._role})
+        else:
+            contract = self.contract
+        wanted = contract.wants(self.size)
+        if wanted and now - self.since > ANYBODY_S and "dps" not in wanted:
+            wanted = [*wanted[:1], "dps", *wanted[1:]]  # no luck with these alone
+        return wanted
+
+    def _recruit(self, now: float) -> None:
+        """The leader: a player whose ad fits is asked, else its own ad."""
+        wanted = self._roles_wanted(now)
+        if not wanted:
+            return
+        able = [ad for ad in self.ads.recent(SEEKS, now)
+                if ad.author not in self._asked and self._attitude(ad.author) > -0.2
+                and (ad.level is None or abs(ad.level - self._level) <= SPREAD)
+                and (not ad.role or ad.role in wanted or ad.role == "spoiler" and "dps" in wanted)]
+        if able:
+            ad = max(able, key=lambda a: (a.role == wanted[0], self._attitude(a.author), a.at))
+            self._asked[ad.author] = now
+            self.talk = Talk(ad.author, OFFER, now + ANSWER_S, ad.level, ad.role)
+            self._whisper_to(ad.author, "offer", now, level=self._level, role=self._role,
+                             place=self.place or "поля")
+            return
+        text = self.gather_line(self._status, wanted, self.place, now)
+        if text:
+            self._out.append(Say("shout", text, kind="party_ad"))
+
+    def _ask_in(self, now: float) -> None:
+        """Who looks for a place: an ad that wants it is answered, else its own ad; and it does not wait for ever."""
+        if self._ask_leader(now):
+            return
+        if now >= self._waits_until:
+            self._begin_party(now)
+            return
+        text = self.lfp_line(self._status, self._role, now)
+        if text:
+            self._out.append(Say("shout", text, kind="party_ad"))
+
+    def _fitting(self, now: float) -> list[Ad]:
+        """The ads of others who gather a party and want one like it."""
+        return [ad for ad in self.ads.recent(GATHERS, now) if ad.author not in self._asked
+                and self._attitude(ad.author) > -0.2 and ad.fits(self._level, self._role, SPREAD)]
+
+    def _ask_leader(self, now: float) -> bool:
+        able = self._fitting(now)
+        if not able:
+            return False
+        ad = max(able, key=lambda a: (self._attitude(a.author), a.at))
+        self._asked[ad.author] = now
+        self.talk = Talk(ad.author, ASK, now + ANSWER_S)
+        self._whisper_to(ad.author, "ask", now, level=self._level, role=self._role)
+        return True
+
+    def gather_line(self, status: dict, wanted: list[str], place: str, now: float) -> str | None:
+        """The ad of one who gathers a party; the longer nobody answers, the rarer."""
+        if now < self._ad_at:
+            return None
+        self._ad_at = now + min(LFP_EVERY_S * (1.0 + 0.5 * self._ads), AD_MOST_S) * self.rng.uniform(0.9, 1.3)
+        self._ads += 1
+        level = int(status.get("level") or 1)
+        words = " і ".join(dict.fromkeys(ROLE_WORDS.get(r, r) for r in wanted[:2]))
+        span = f"{max(level - SPREAD, 1)}-{level + SPREAD}"
+        where = f" в {place}" if place else ""
+        return self.rng.choice((f"збираю паті{where} {span}, треба {words}", f"LFM {words} {span}{', ' + place if place else ''}",
+                                f"набираю в паті {span}, треба {words}{', йдемо' + where if place else ''}",
+                                f"паті{where}, потрібен {words}, {span}, пм"))
+
+    # -- in a party ------------------------------------------------------------------------------------------------------------
+
+    def _in_party(self, now: float) -> None:
+        status = self._status
+        if self.state not in (GATHERING, PLAYING):
+            self.state, self.since, self.talk, self.expected = GATHERING, now, None, ("", 0.0)
+            self._ready, self._asked_ready, self._went, self._told_shopping = set(), 0.0, False, False
+            self.life.begin(now)
+            self._seen = set()
+            if not self.organizes:
+                self.place = ""
+        me = str(status.get("name") or "me")
+        self.contract = PartyContract.from_status(me, self._role, status, _role_of)
+        leads = status.get("party_leader") == "me"
+        self.organizes = leads
+        if status.get("dead"):
+            return
+        bye = self.life.farewell(status, now) if self.state == PLAYING else None
+        if bye:
+            self._out.append(Say("party", self.talk_words.say(bye),
+                                 then=(self._command("leave_party", f"{bye}: had enough"),)))
+            self._leave(now)
+            return
+        if self.trip is not None:
+            if self.trip.what == "prepare" and now - self.trip.since > 12.0 and not self._told_shopping:
+                self._told_shopping = True
+                self._out.append(Say("party", self.talk_words.say("shopping")))
+            return
+        if self.state == GATHERING:
+            self._gather(now, leads)
+        else:
+            self._play(now, leads)
+
+    def _gather(self, now: float, leads: bool) -> None:
+        members = {m["name"] for m in self._status["party"] if m.get("name")}
+        if not leads:
+            self._mode("hold", now)
+            if now - self.since > SILENT_S and not self.place and not self._asked_ready \
+                    and any(m.get("leader") and m.get("distance") is not None for m in self._status["party"]):
+                self.state = PLAYING  # a leader of few words: go with it
+            return
+        self._mode("hold", now)
+        waited, size = now - self.since, len(members) + 1
+        full = size >= self.size or waited > GATHER_S and size >= 3 or waited > GATHER_LONG_S
+        if not full:
+            if self.talk is None and not self.promised:
+                self._recruit(now)
+            return
+        if not self._asked_ready:
+            self._asked_ready = now
+            self._out.append(Say("party", self.talk_words.say("ready_ask")))
+            self._prepare(now)
+            return
+        if members <= self._ready or now - self._asked_ready > READY_S:
+            self.place = self.place or self._choose_place(now)
+            self.place_level = self.place_level or self._level
+            if self.place:
+                self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
+                self._travel(now)
+            else:
+                self.state = PLAYING  # no place known: where they stand
+            self._seen = members
+
+    def _play(self, now: float, leads: bool) -> None:
+        status = self._status
+        members = {m["name"] for m in status["party"] if m.get("name")}
+        if leads:
+            if members - self._seen and self.place:
+                self._out.append(Say("party", self.talk_words.say("here", place=self.place)))
+            self._seen = members
+            if self.life.too_hard(now) and self._move(now):
+                return
+            if len(members) + 1 < self.size and self.talk is None and not self.promised:
+                self._recruit(now)
+        if self.life.lost(status, now) and self.place:
+            self.life.goes_back(now)
+            self._out.append(Say("party", self.talk_words.say("back_soon")))
+            self._prepare(now, "return")
+            return
+        supplies = status.get("supplies") or {}
+        out_of = next((lack["what"] for lack in supplies.get("lacks") or [] if lack.get("stops")), None)
+        if out_of and not supplies.get("in_town") and now - self._resupply_at > RESUPPLY_S \
+                and not any(m.get("attacks_me") for m in status.get("monsters") or []):
+            self._resupply_at = now
+            self._out.append(Say("party", self.talk_words.say("resupply", lack=LACK_WORDS.get(out_of, out_of))))
+            self._start("resupply", now, "out of supplies")
+            return
+        puller = self.contract.puller
+        healer = next((n for n, r in self.contract.roles.items() if r == "healer"), "")
+        if puller == status.get("name"):
+            self._mode("lead", now, **({"healer": healer} if healer else {}))
+        else:
+            self._mode("party_play", now, leader=puller, role=self._role, **({"healer": healer} if healer else {}))
+
+    def _move(self, now: float) -> bool:
+        """The leader takes the party to an easier place."""
+        self._bad[self.place] = now
+        place = self._choose_place(now)
+        self.life.moved()
+        if not place or place == self.place:
+            return False
+        self.place, self.place_level = place, self._level
+        self._out.append(Say("party", self.talk_words.say("move", place=place)))
+        self._travel(now)
+        return True
+
+    def _parted(self, now: float) -> None:
+        """No party any more: it fell apart or it left."""
+        if self.state == GATHERING and self.organizes and not self._went:
+            self.state = SEEKING  # the only member left again before they went: look on
+            return
+        self._leave(now)
+
+    def _leave(self, now: float) -> None:
+        self.state, self.since, self.organizes, self.place = ALONE, now, False, ""
+        self.trip, self.talk, self._went = None, None, False
+        self.promised.clear()
+        self.contract = PartyContract()
+        self.wish.parted(now)
+        self._weigh_at = now + WEIGH_S
+
+    # -- commands that take a while --------------------------------------------------------------------------------------------
+
+    def _start(self, kind: str, now: float, why: str, what: str = "", **args) -> None:
+        command = self._command(kind, why, ttl=900.0, **args)
+        self.trip = Trip(command["id"], what or kind, now, args)
+        self._out.append(command)
+
+    def _prepare(self, now: float, what: str = "prepare") -> None:
+        self._told_shopping = what != "prepare"
+        self._asked_ready = self._asked_ready or now
+        self._start("prepare", now, "looks the bag over before the hunt", what, trip=True)
+
+    def _travel(self, now: float) -> None:
+        self._went = True
+        self._start("travel", now, "to the party's place", place=self.place, level=self.place_level or self._level)
+
+    def _arrived(self, ok: bool, note: str, now: float) -> None:
+        """The end of a command that took a while."""
+        trip, self.trip = self.trip, None
+        if self.state not in (GATHERING, PLAYING):
+            return
+        if trip.what == "prepare":
+            short = [LACK_WORDS[w] for w in LACK_WORDS if f"{w} " in note] if not ok or "short" in note else []
+            key, words = ("ready_less", {"lack": short[0]}) if short else ("ready", {})
+            if self._status.get("party_leader") != "me":
+                self._out.append(Say("party", self.talk_words.say(key, **words)))
+        elif trip.what == "return":
+            self._travel(now)
+        elif trip.what == "travel":
+            if ok and self.state == GATHERING and self._status.get("party_leader") != "me":
+                self._out.append(Say("party", self.talk_words.say("arrived")))
+            if not ok:
+                self.life.goes_back(now)
+            self.state = PLAYING
+
+    def _mode(self, kind: str, now: float, **args) -> None:
+        """The mode of play, sent when the status shows another one."""
+        mode = next((d for d in self._status.get("directives") or [] if d.get("kind") in
+                     ("hold", "free", "lead", "party_play")), {"kind": "hold", "id": "default"})
+        same = mode.get("kind") == kind and (kind != "party_play" or (mode.get("args") or {}).get("leader") == args["leader"])
+        if same or now - self._mode_at < MODE_S and self._mode_sent == (kind, args.get("leader")):
+            return
+        if kind == "free" and mode.get("kind") == "hold" and mode.get("id") != "default" and self.state == ALONE \
+                and not str(mode.get("id")).startswith("p"):
+            return  # a player told it to wait
+        self._mode_at, self._mode_sent = now, (kind, args.get("leader"))
+        self._out.append(self._command(kind, "alone again" if kind == "free" else f"{self.state} with the party", **args))
+
+
+def _role_of(class_id: int) -> str:
+    from ..roles import role_of  # noqa: PLC0415 (reads the skill data)
+
+    return role_of(class_id)
+
+
+__all__ = ["ALONE", "GATHERING", "PLAYING", "SEEKING", "Ad", "PartyFinder", "Say"]

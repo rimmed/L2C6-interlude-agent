@@ -1,0 +1,275 @@
+"""
+The agents' search for a party (``l2_agent.society``: ``ads``, ``party_wish``, ``party_talk``, ``party_finder``,
+``party_life``, ``talk_guard``), and whole evenings of it in :mod:`tests.party_world`, without a server.
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_party_search``.
+"""
+
+import random
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from l2_agent.knowledge import find_place
+from l2_agent.society.ads import GATHERS, SEEKS, Ad, AdMemory, AdReader, FADES_S
+from l2_agent.society.party_contract import PartyContract
+from l2_agent.society.party_finder import GATHERING, PLAYING, PartyFinder, Say
+from l2_agent.society.party_talk import AGREE, ASK, FACTS, OFFER, REFUSE, WHO, WORDS, PartyTalk
+from l2_agent.society.party_wish import PartyWish
+from l2_agent.society.router import QUESTION, SMALLTALK
+from l2_agent.society.style import ukrainian
+from l2_agent.society.talk_guard import MOST, TalkGuard
+from tests.party_world import PLACES, World
+
+
+def persona(**traits):
+    base = dict.fromkeys(("teamplay", "social", "extraversion", "agreeableness", "openness"), 0.5)
+    return SimpleNamespace(**{**base, **traits})
+
+
+class AdTest(unittest.TestCase):
+    """Party ads as the agents and the players write them."""
+
+    def read(self, text):
+        return AdReader().read("Somebody", text, 100.0)
+
+    def test_who_seeks_a_party(self):
+        for text, role in (("LFP 24 танк", "tank"), ("шукаю паті, 24 дд", "dps"), ("хіл 24 шукає паті в Gludin", "healer"),
+                           ("візьміть у паті, 24 спойлер", "spoiler"), ("шукаю паті, 24 дд, можу в Windy Hill", "dps")):
+            ad = self.read(text)
+            self.assertEqual((ad.kind, ad.role, ad.level), (SEEKS, role, 24), text)
+
+    def test_who_gathers_one(self):
+        ad = self.read("збираю паті в Ruins of Agony 22-28, треба хіл і дд")
+        self.assertEqual((ad.kind, ad.low, ad.high, ad.wanted, ad.place),
+                         (GATHERS, 22, 28, {"healer", "dps"}, "Ruins of Agony"))
+        self.assertTrue(ad.fits(25, "healer", 5))
+        self.assertFalse(ad.fits(25, "tank", 5))
+        self.assertFalse(ad.fits(35, "healer", 5))
+        self.assertEqual(self.read("LF1M healer, 24").wanted, {"healer"})
+
+    def test_other_lines_are_no_ads(self):
+        for text in ("WTS шкури", "всім привіт", "треба соски", "де краще качатись на 24?"):
+            self.assertIsNone(self.read(text), text)
+
+    def test_its_own_ads_are_understood(self):
+        finder = PartyFinder(persona(), random.Random(1))
+        for i in range(40):
+            finder._ad_at = finder._lfp_at = -1e9
+            ad = self.read(finder.gather_line({"level": 25}, ["healer", "tank"], "Windy Hill", 1000.0))
+            self.assertEqual((ad.kind, ad.wanted, ad.low, ad.high, ad.place),
+                             (GATHERS, {"healer", "tank"}, 20, 30, "Windy Hill"))
+            ad = self.read(finder.lfp_line({"level": 25, "area": "Gludin"}, "healer", 1000.0))
+            self.assertEqual((ad.kind, ad.role, ad.level), (SEEKS, "healer", 25))
+
+    def test_ads_fade(self):
+        memory = AdMemory()
+        memory.heard(Ad("A", SEEKS, 0.0))
+        memory.heard(Ad("B", SEEKS, 500.0))
+        self.assertEqual([ad.author for ad in memory.recent(SEEKS, 600.0)], ["B", "A"])
+        self.assertEqual([ad.author for ad in memory.recent(SEEKS, FADES_S + 100.0)], ["B"])
+
+
+class TalkTest(unittest.TestCase):
+    """Whispers and party lines."""
+
+    def test_every_line_of_its_own_is_understood(self):
+        talk = PartyTalk()
+        means = {"ask": ASK, "offer": OFFER, "agree_invite": AGREE, "agree": AGREE, "who": WHO, "facts": FACTS, "full": REFUSE,
+                 "not_fit": REFUSE, "no": REFUSE, "in_party": REFUSE}
+        for key, lines in WORDS.items():
+            for line in lines:
+                text = line.format(level=25, role="хіл", place="Windy Hill", lack="банки")
+                self.assertTrue(ukrainian(text), text)
+                if key in means:
+                    self.assertEqual(getattr(talk.read(text), "kind", None), means[key], text)
+                if key in ("go", "here", "move"):
+                    self.assertEqual(talk.goes_to(text), "Windy Hill", text)
+                self.assertEqual(talk.asks_ready(text), key == "ready_ask", text)
+                self.assertEqual(talk.is_ready(text), key in ("ready", "ready_less"), text)
+
+    def test_facts_come_with_the_question(self):
+        move = PartyTalk().read("візьмеш у паті? 25 хіл")
+        self.assertEqual((move.role, move.level), ("healer", 25))
+
+    def test_a_place_with_a_slip_of_the_finger_is_found(self):
+        self.assertEqual(find_place("Runis of Agony", PLACES)["place"], "Ruins of Agony")
+        self.assertEqual(find_place("windy hill", PLACES)["place"], "Windy Hill")
+        self.assertIsNone(find_place("Cruma Tower", PLACES))
+        self.assertIsNone(find_place("", PLACES))
+
+
+class WishTest(unittest.TestCase):
+    """Who wants a party, and when."""
+
+    def test_character_role_and_deaths_count(self):
+        rng = random.Random(1)
+        wish, alone = PartyWish(persona(teamplay=0.9), rng), PartyWish(persona(teamplay=0.1), rng)
+        wish.whim = alone.whim = 0.0
+        status = {"level": 25}
+        self.assertGreater(wish.value(status, "dps", 0.0), alone.value(status, "dps", 0.0))
+        self.assertGreater(alone.value(status, "healer", 0.0), alone.value(status, "dps", 0.0))
+        before = alone.value(status, "dps", 10.0)
+        alone.died(5.0)
+        self.assertGreater(alone.value(status, "dps", 10.0), before)
+        self.assertEqual(wish.value({"level": 5}, "healer", 0.0), 0.0)
+        self.assertEqual(wish.value({"level": 25, "store": {"kind": "sell"}}, "healer", 0.0), 0.0)
+
+
+class GuardTest(unittest.TestCase):
+    """Agents let a talk with each other run out."""
+
+    def test_small_talk_ends(self):
+        guard, said = TalkGuard(random.Random(1)), 0
+        for i in range(50):
+            if guard.allows("A", "B", SMALLTALK if i else QUESTION, float(i)):
+                guard.answered("A", "B", float(i))
+                said += 1
+        self.assertEqual(said, 1)
+        for i in range(50):
+            if guard.allows("C", "D", QUESTION, float(i)):
+                guard.answered("C", "D", float(i))
+                said += 1
+        self.assertLessEqual(said, 1 + MOST)
+
+
+class FinderTest(unittest.TestCase):
+    """One agent by itself, told what it sees."""
+
+    def setUp(self):
+        self.finder = PartyFinder(persona(teamplay=0.9), random.Random(3))
+        self.status = {"name": "Me", "level": 25, "class_id": 4, "time": 0.0, "places": PLACES, "party": [],
+                       "directives": [{"id": "x", "kind": "free", "args": {}}]}
+        self.now = 1000.0
+
+    def turn(self, seconds=1.0, **status):
+        self.now += seconds
+        self.status.update(time=self.now, **status)
+        self.finder.told(self.status, "tank")
+        return self.finder.step(self.now)
+
+    def hear(self, name, channel, text):
+        return self.finder.event({"kind": "chat", "name": name, "channel": channel, "text": text}, self.now)
+
+    def says(self, out):
+        return [o for o in out if isinstance(o, Say)]
+
+    def kinds(self, out):
+        return [o["kind"] for o in out if not isinstance(o, Say)]
+
+    def test_a_player_that_asks_is_asked_who_it_is_and_invited(self):
+        self.turn()
+        self.assertTrue(self.hear("Player", "whisper", "візьмеш в паті?"))
+        line, = self.says(self.turn())
+        self.assertEqual(PartyTalk().read(line.text).kind, WHO)
+        self.assertTrue(self.hear("Player", "whisper", "24 хіл"))
+        out = self.turn()
+        self.assertEqual(PartyTalk().read(self.says(out)[0].text).kind, AGREE)
+        self.assertNotIn("invite", self.kinds(out), "typed first")
+        self.assertIn("invite", self.kinds(self.turn(10.0)))
+
+    def test_a_player_far_off_in_level_is_refused(self):
+        self.turn()
+        self.hear("Player", "whisper", "візьмеш в паті? 45 хіл")
+        out = self.turn()
+        self.assertEqual(PartyTalk().read(self.says(out)[0].text).kind, REFUSE)
+        self.assertNotIn("invite", self.kinds(self.turn(10.0)))
+
+    def test_one_invitation_at_a_time_and_no_more_than_the_party_holds(self):
+        self.turn()
+        self.finder._begin_party(self.now)
+        self.finder.size = 3
+        for name in ("A", "B", "C"):
+            self.hear(name, "whisper", "візьмеш у паті? 25 хіл")
+        moves = [PartyTalk().read(s.text).kind for s in self.says(self.turn())]
+        self.assertEqual(moves.count(AGREE), 2)
+        self.assertEqual(moves.count(REFUSE), 1)
+        self.assertEqual(self.kinds(self.turn(10.0)).count("invite"), 1)
+        self.assertEqual(self.kinds(self.turn()).count("invite"), 0)
+        self.finder.event({"kind": "invite_answer", "name": "A", "accepted": True}, self.now)
+        self.assertEqual(self.kinds(self.turn()).count("invite"), 1)
+
+    def test_other_whispers_are_left_to_the_others(self):
+        self.turn()
+        for text in ("привіт", "ні", "ок", "почім шкури?", "ти бот?"):
+            self.assertFalse(self.hear("Player", "whisper", text), text)
+
+    def test_ready_when_the_bag_was_looked_over_and_on_to_the_place(self):
+        party = [{"name": "Lead", "class_id": 15, "level": 26, "leader": True, "distance": 100}]
+        self.turn(party=party, party_leader="Lead")
+        self.assertEqual(self.finder.state, GATHERING)
+        self.assertTrue(self.hear("Lead", "party", "всі готові?"))
+        prepare = next(o for o in self.turn() if not isinstance(o, Say) and o["kind"] == "prepare")
+        self.finder.event({"kind": "directive_done", "id": prepare["id"], "note": "ready"}, self.now)
+        self.assertTrue(PartyTalk.is_ready(self.says(self.turn())[0].text))
+        self.assertTrue(self.hear("Lead", "party", "го, йдемо в Windy Hill"))
+        travel = next(o for o in self.turn() if not isinstance(o, Say) and o["kind"] == "travel")
+        self.assertEqual(travel["args"], {"place": "Windy Hill", "level": 26})
+        self.finder.event({"kind": "directive_done", "id": travel["id"], "note": "at Windy Hill"}, self.now)
+        self.assertEqual(self.finder.state, PLAYING)
+        self.assertIn("lead", self.kinds(self.turn()), "the tank goes first")
+
+    def test_what_is_short_is_said(self):
+        self.turn(party=[{"name": "Lead", "class_id": 15, "level": 26, "leader": True, "distance": 100}], party_leader="Lead")
+        self.hear("Lead", "party", "готові?")
+        prepare = next(o for o in self.turn() if not isinstance(o, Say) and o["kind"] == "prepare")
+        self.finder.event({"kind": "directive_failed", "id": prepare["id"], "note": "short of healing 2/11"}, self.now)
+        self.assertIn("банки", self.says(self.turn())[0].text)
+
+    def test_who_lost_the_party_goes_back_to_it(self):
+        party = [{"name": "Lead", "class_id": 15, "level": 26, "leader": True, "distance": None}]
+        self.turn(party=party, party_leader="Lead")
+        self.finder.state, self.finder.place = PLAYING, "Windy Hill"
+        kinds = []
+        for _ in range(12):
+            kinds += self.kinds(self.turn(10.0))
+        self.assertIn("prepare", kinds)
+        self.finder.event({"kind": "directive_done", "id": self.finder.trip.id, "note": "ready"}, self.now)
+        self.assertIn("travel", self.kinds(self.turn()))
+
+
+class EveningTest(unittest.TestCase):
+    """Agents that know of each other only by the chat."""
+
+    def evening(self, people, minutes, seed=1):
+        with tempfile.TemporaryDirectory() as d:
+            world = World(Path(d), people, seed)
+            world.run(1.0, 1.0)
+            for link in world.society.links:  # all of them team players
+                link.talker.persona.motives.update(teamplay=0.9, social=0.8)
+            world.run(minutes * 60.0)
+            return world
+
+    def test_three_find_each_other_and_go_hunting(self):
+        world = self.evening([("Tankor", 4, 25), ("Hilera", 15, 26), ("Magus", 11, 24)], 45)
+        self.assertTrue(any(len(party) == 3 for _, party in world.formed), world.said)
+        party = max((p for _, p in world.formed), key=len)
+        self.assertEqual(len(set(party)), 3)
+        self.assertTrue(any(PartyTalk.asks_ready(line[4]) for line in world.said))
+        self.assertGreaterEqual(sum(1 for s in world.said if s[2] == "party" and PartyTalk.is_ready(s[4])), 2)
+
+    def test_levels_far_apart_do_not_play_together(self):
+        world = self.evening([("Tankor", 4, 20), ("Hilera", 15, 34)], 40)
+        self.assertEqual(world.formed, [])
+
+    def test_no_party_grows_over_its_size(self):
+        people = [(f"Agent{c}", (4, 15, 11, 7)[i % 4], 25) for i, c in enumerate("abcdefghijklmn")]
+        world = self.evening(people, 20, seed=5)
+        self.assertLessEqual(max(len(p) for _, p in world.formed), 5)
+        self.assertGreaterEqual(len({n for _, p in world.formed for n in p}), 8)
+
+
+class ContractTest(unittest.TestCase):
+    """Who goes first and who is missing."""
+
+    def test_the_tank_goes_first(self):
+        c = PartyContract(leader="H", roles={"H": "healer", "T": "tank", "D": "dps"})
+        self.assertEqual(c.puller, "T")
+        self.assertEqual(c.wants(5), ["dps", "dps"])
+        self.assertEqual(PartyContract(leader="D", roles={"D": "dps"}).wants(4), ["healer", "tank", "dps"])
+        self.assertEqual(PartyContract(leader="D", roles={"D": "dps"}).puller, "D")
+
+
+if __name__ == "__main__":
+    unittest.main()

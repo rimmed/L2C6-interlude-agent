@@ -18,6 +18,7 @@ import logging
 import math
 import os
 from dataclasses import dataclass
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +73,19 @@ log = logging.getLogger(__name__)
 REF_RETRY_S = 30.0
 #: the language model's answer to a look-up while the service is down
 UNAVAILABLE = "The game reference is unavailable right now."
+
+
+def find_place(name: str, places: list[dict]) -> dict | None:
+    """The place of ``places`` meant by ``name`` as a player writes it: exact, or a part of it either way."""
+    def plain(text: str) -> str:
+        return " ".join(w for w in text.lower().replace("'", "").split() if w not in ("the", "of"))
+
+    want = plain(name)
+    if not want:
+        return None
+    return next((p for p in places if plain(p["place"]) == want), None) \
+        or next((p for p in places if want in plain(p["place"]) or plain(p["place"]) in want), None) \
+        or next((p for p in places if get_close_matches(want, [plain(p["place"])], 1, 0.8)), None)  # a typo
 
 
 class _InProcess:
@@ -221,6 +235,10 @@ class Knowledge:
         """The monster spawns to hunt at ``level`` in ``area``, best first (rows as :meth:`npcs_in`)."""
         return self._ask(list, "hunting_grounds", area=area, level=int(level), spread=spread, below=below,
                          above=above, passive_only=passive_only)
+
+    def hunting_places(self, level: int, limit: int = 12) -> list[dict]:
+        """The named places (``place``, ``x``, ``y``, ``z``, ``count``) for a party of ``level``, the richest first."""
+        return self._ask(list, "hunting_places", level=int(level), limit=int(limit))
 
     def spawns_of(self, npc_ids: list[int]) -> list[dict]:
         """The spawn rows (``npc_id``, ``cx``, ``cy``, ``cz``, ``count``) of these NPCs."""

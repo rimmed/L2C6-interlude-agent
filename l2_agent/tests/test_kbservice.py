@@ -40,6 +40,7 @@ CALLS = [
     ("npcs_in", {"area": AREA, "types": None}), ("npcs_in", {"area": AREA, "types": ["Merchant"]}),
     ("hunting_grounds", {"area": AREA, "level": 5, "spread": 2, "below": None, "above": None, "passive_only": False}),
     ("hunting_grounds", {"area": AREA, "level": 29, "spread": 2, "below": None, "above": None, "passive_only": True}),
+    ("hunting_places", {"level": 30, "limit": 5}), ("hunting_places", {"level": 60, "limit": 5}),
     ("spawns_of", {"npc_ids": [1, 3]}), ("spot_items", {"x": 1000.0, "y": 1000.0}),
     ("buylists_of", {"npc_id": 4}), ("buylist_rows", {"item_ids": [1463], "npc_ids": [4]}),
     ("buylist_rows", {"item_ids": None, "npc_ids": [5]}),

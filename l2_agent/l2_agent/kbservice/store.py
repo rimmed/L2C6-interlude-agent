@@ -130,6 +130,12 @@ class KbStore:
         df = self.t.hunting_grounds(area, level, spread, below, above, passive_only)
         return _records(df, (*SPAWN_COLUMNS, *NPC_COLUMNS))
 
+    def hunting_places(self, level: int, limit: int = 12) -> list[dict]:
+        """The named places for a party of ``level`` (:func:`l2_agent.kbservice.places.hunting_places`)."""
+        from .places import hunting_places  # noqa: PLC0415
+
+        return hunting_places(self.t, int(level), int(limit))
+
     def spawns_of(self, npc_ids: list[int]) -> list[dict]:
         """The spawn rows (centres and counts) of these NPCs."""
         s = self.t.spawns
@@ -226,7 +232,7 @@ class KbStore:
 #: the methods a client may call (``hello`` and ``stats`` are the server's own)
 METHODS = frozenset({
     "localref", "npc_name", "item_name", "item_price", "spawn_points", "nearest_spawn", "threats", "dangerous", "dangerous_at",
-    "npcs_in", "hunting_grounds", "spawns_of", "spot_items", "buylists_of", "buylist_rows", "sellers_of",
+    "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "buylists_of", "buylist_rows", "sellers_of",
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
     "signs_dungeons", "tool",
 })

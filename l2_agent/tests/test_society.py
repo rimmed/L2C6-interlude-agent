@@ -14,7 +14,8 @@ from pathlib import Path
 from l2_agent.mind.port import append_line
 from l2_agent.society.intents import IntentMapper, role_of
 from l2_agent.society.memory import SocialState
-from l2_agent.society.party_contract import PartyContract, PartyFinder
+from l2_agent.society.party_contract import PartyContract
+from l2_agent.society.party_finder import PartyFinder
 from l2_agent.society.router import intent_of, ALL, COMMAND, ME, NOBODY, PARTY, TELLING, ChatRouter, Intent, classify
 from l2_agent.society.society import Society
 from l2_agent.society.style import ChatStyle, ukrainian

@@ -22,7 +22,7 @@ from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
 from ..huntcheck import HUNT_MIN
-from ..knowledge import Point
+from ..knowledge import Point, find_place
 from ..roles import role_of
 from ..rooms.table import dungeon_at
 from ..social import Social
@@ -54,7 +54,7 @@ ALIASES = {"stop": "hold", "follow": "party_play"}
 FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
         "gesture", "choose_room")
 #: what a dead character cannot do: refused, not put off until it is raised
-LIVING = ("go_to", "sit", "stand", "rest", "attack", "trade_open", "use_item")
+LIVING = ("go_to", "travel", "prepare", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -65,7 +65,7 @@ TUNING_EVERY_S = 2.0
 #: a player's line the mind leaves this long without an answer gets the stand-in "сек, афк" (once)
 STAND_IN_S = 60.0
 #: actions that take the character elsewhere: the mode starts again from there
-MOVES = ("go_to", "town", "resupply")
+MOVES = ("go_to", "travel", "prepare", "town", "resupply")
 #: how near one comes who is called: beside the player, not across the room (a tank 145 away did not move)
 BESIDE = 70
 #: an invitation without an answer this long is over (the server's own wait is 15 s)
@@ -142,6 +142,7 @@ class Mind:
         self.logout = False
         self._market_at, self._market_cache = 0.0, None
         self._supplies_at, self._supplies_cache = 0.0, {}
+        self._places_of: tuple[int, list[dict]] = (0, [])  # the level the places were looked up for
         if character.market is not None and character.market.offline.returned:
             self.feed.emit("offline_back", **character.market.offline.returned)  # what the offline store did
         self.options: list = []
@@ -686,11 +687,15 @@ class Mind:
                 return False, note
             s.wait_until(lambda: s.distance(spot.x, spot.y) > 2000, 30.0)
             done = c.equipment.supply(1.0, gear=False)
+            c.equipment.stock(c.hunt_check.order(party=bool(s.party)))
             shots = self._stock_shots()
             back = c.traveller.reach(spot, arrive=300)
             return bool(back), f"shop {'ok' if done else 'partly'}, shots {shots}, back {'ok' if back else 'failed'}"
         if k == "prepare":
-            return self._prepare(bool(a.get("dungeon", False)), float(a.get("minutes", HUNT_MIN)))
+            return self._prepare(bool(a.get("dungeon", False)), float(a.get("minutes", HUNT_MIN)),
+                                 bool(a.get("trip", False)))
+        if k == "travel":
+            return self._travel(a["place"], a.get("level"))
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
             done = c.equipment.supply(1.0, gear=False, **c.supply_market())
@@ -712,17 +717,42 @@ class Mind:
             return self._signs(a)
         return False, f"unknown action {k}"
 
-    def _prepare(self, dungeon: bool, minutes: float) -> tuple[bool, str]:
-        """The bag looked over before the hunt; the note names what is still short."""
+    def _prepare(self, dungeon: bool, minutes: float, trip: bool) -> tuple[bool, str]:
+        """The bag looked over before the hunt (``trip``: in a town, if it lacks); the note names what is still short."""
         c = self.character
-        if not c.in_town:
-            return False, "not in a town"
         place = {"dungeon": dungeon, "party": bool(self.session.party), "minutes": minutes}
+        if not c.in_town:
+            if c.hunt_check.ready(**place):
+                return True, "ready"
+            if not trip:
+                return False, "not in a town"
+            teleports = self.session.world.teleports
+            ok, note = self._use(SCROLL_OF_ESCAPE)
+            if not ok or not self.session.wait_until(lambda: self.session.world.teleports > teleports, 30.0):
+                return False, note or "did not get to a town"
         c.hunt_check.prepare(time.time(), **place, **c.supply_market())
         self._supplies_at = 0.0  # the status shows it at once
         brief = c.hunt_check.brief(**place)
         short = ", ".join(f"{lack['what']} {lack['have']}/{lack['need']}" for lack in brief["lacks"])
         return brief["ready"], "ready" if not short else f"short of {short}"
+
+    def _travel(self, name: str, level: int | None) -> tuple[bool, str]:
+        """To the hunting place of that name, by gatekeeper and on foot."""
+        place = find_place(name, self.session.knowledge.hunting_places(level or self.session.char.level))
+        if place is None:
+            return False, f"no place {name!r} for this level"
+        spot = Point(place["x"], place["y"], place["z"])
+        ok = self.character.traveller.reach(spot, arrive=600)
+        return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
+
+    def _places(self) -> list[dict]:
+        """The hunting places of the character's level, for the status (looked up once a level)."""
+        level = self.session.char.level
+        if self._places_of[0] != level or not self._places_of[1]:
+            self._places_of = (level, self.session.knowledge.hunting_places(level))
+        x, y, _ = self.session.position
+        return [{"place": p["place"], "count": p["count"], "distance": round(math.hypot(p["x"] - x, p["y"] - y))}
+                for p in self._places_of[1]]
 
     def _supplies(self, now: float) -> dict:
         """What the bag lacks for the hunt, for the status (in a dungeon: by the dungeon's norm)."""
@@ -909,7 +939,7 @@ class Mind:
             "time": now, "account": c.account, "name": s.conn.character_name, "class_id": char.class_id,
             "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
-            "supplies": self._supplies(now),
+            "supplies": self._supplies(now), "places": self._places(),
             "position": [x, y, z], "area": c.traveller.here.name, "dead": s.world.dead, "sitting": s.world.sitting,
             "target": self._describe(s.world.target_id), "party": party,
             "companions": self.companions() if self.companions is not None else [],

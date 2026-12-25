@@ -4,6 +4,7 @@
 * ``run ACCOUNT [ACCOUNT ...] [--manual] [--lfp]`` - the social life of these agents until stopped (run it in tmux);
   ``--manual``: lines for an agent (questions, small talk) wait for an answer of a person or a Claude session first;
   ``--lfp``: an agent without a party says "LFP" in the shout now and then;
+  ``--parties``: its agents find parties by themselves (ads, whispers, "всі готові?") and play alone in between;
   ``--llm``: those lines go to the language model (:mod:`l2_agent.llm`, ``<STATE_DIR>/llm.json``; ``--llm-url``,
   ``--llm-model`` over it), its talk in ``dataset/llm/``; when it fails or is late the templates speak;
   ``--tools``: the model may look things up in the game's reference (:mod:`l2_agent.kb`) for questions in the chat
@@ -38,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("accounts", nargs="+")
     r.add_argument("--manual", action="store_true")
     r.add_argument("--lfp", action="store_true")
+    r.add_argument("--parties", action="store_true", help="its agents find parties and play in them")
     r.add_argument("--llm", action="store_true")
     r.add_argument("--llm-url", default="")
     r.add_argument("--llm-model", default="")
@@ -75,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
             planner = LLMPlanner(scheduler, llm_log, every_s=args.plan_every, tools=tools)
         Society(args.accounts, manual=args.manual, lfp=args.lfp, llm=scheduler if args.llm else None, llm_log=llm_log,
                 planner=planner, tools=tools, own_talk=args.own_talk, market_chat=args.market_chat,
-                buff_hints=not args.no_buff_hints).run()
+                buff_hints=not args.no_buff_hints, parties=args.parties).run()
         return 0
     if args.cmd == "pending":
         path = SOCIAL_DIR / f"{args.agent}.pending.jsonl"

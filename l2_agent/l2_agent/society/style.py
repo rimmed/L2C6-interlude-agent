@@ -60,7 +60,7 @@ class ChatStyle:
             text = text[:cut if cut > 10 else self.max_len].rstrip(",;: ")
         if text.endswith(".") and not text.endswith("..") and rng.random() > self.dot:
             text = text[:-1]
-        if text and rng.random() < self.lower:
+        if text and rng.random() < self.lower and not text[:2].isupper():  # "LFM", "WTS" stay
             text = text[0].lower() + text[1:]
         if rng.random() < self.typo:
             words = text.split(" ")
