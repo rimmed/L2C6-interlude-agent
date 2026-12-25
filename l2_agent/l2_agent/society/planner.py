@@ -46,6 +46,8 @@ REVIEW_ON = {"level_up", "party_left"}
 TOWN_STEPS = {"shop", "town", "resupply", "sell", "warehouse"}
 #: the review is skipped when an event asked the model this recently (it has just looked at the agent)
 QUIET_AFTER_EVENT_S = 600.0
+#: an agent whose status is older than this has logged out
+ABSENT_S = 60.0
 #: events not worth a line of the prompt
 QUIET = {"heartbeat", "ack"}
 #: the questions
@@ -123,6 +125,9 @@ class LLMPlanner:
         if not agent.name or not agent.status:
             return []
         mind = self._mind(agent, now)
+        if now - float(agent.status.get("time") or now) > ABSENT_S:  # out of the game: nothing to plan until it is back
+            mind.ticket = None
+            return []
         if mind.ticket is not None:
             return self._answer(agent, mind) if mind.ticket.done else []
         if mind.wanted is not None:

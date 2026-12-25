@@ -304,6 +304,18 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(self.logged()[-1]["meta"]["trigger"], "level_up")
         self.assertIn("Now because: level_up", self.fake.calls[-1]["messages"][-1]["content"])
 
+    def test_nothing_is_planned_for_who_logged_out(self):
+        """22:30 on 2026-12-25: 17 minutes after its logout the model had an agent shout that it was tired of waiting."""
+        self.fake.answer = lambda payload: (_plan(SIT), 0.0)
+        path, status = self.mind / "kn" / "status.json", {**STATUS, "time": self.start - 300.0}
+        path.write_text(json.dumps(status))
+        self.planner.minds["kn"].next_plan = self.start
+        self.run_for(self.start + 5, seconds=0.5)
+        self.assertEqual((self.fake.calls, self.commands()), ([], []))
+        path.write_text(json.dumps({**status, "time": self.start + 6}))
+        self.run_for(self.start + 6, until=lambda: self.commands())
+        self.assertEqual([c["kind"] for c in self.commands()], ["sit"])
+
     def test_the_plan_tick_and_nothing_to_change(self):
         self.fake.answer = lambda payload: (_plan(), 0.0)
         self.assertLessEqual(self.planner.minds["kn"].next_plan, self.start + 100)  # the first: spread in 20-100 s
