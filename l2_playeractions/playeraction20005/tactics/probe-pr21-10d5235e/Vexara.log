@@ -1,0 +1,43 @@
+21:25:06 I l2_agent.mind.party_play: Leads the party through the rooms
+21:25:36 I l2_agent.rooms.keeper: Keeps room 4 (level 46)
+21:26:12 I l2_agent.tactics.fight: Target Grave Priest: with the one in front (1 in the fight, 0.13)
+21:26:13 I l2_agent.tactics.preparation: Dances 274 (811 MP left)
+21:26:16 I l2_agent.tactics.preparation: Dances 272 (751 MP left)
+21:28:03 I l2_agent.tactics.fight: Target Grave Overlord: least loss (1 in the fight, 0.18)
+21:28:03 I l2_agent.approach: Walks round to 268466803: no clear line at Point(x=47696, y=176061, z=-4976), 668 from it
+21:28:04 I l2_agent.tactics.preparation: Dances 274 (811 MP left)
+21:28:07 I l2_agent.tactics.preparation: Dances 277 (691 MP left)
+21:28:10 I l2_agent.tactics.preparation: Dances 272 (577 MP left)
+21:29:26 I l2_agent.tactics.fight: Target Grave Priest: with the one in front (2 in the fight, 0.73)
+21:29:27 I l2_agent.tactics.fight: Target Grave Priest: with the one in front (1 in the fight, 0.14)
+21:29:44 I l2_agent.tactics.fight: Target Grave Priest: least loss (1 in the fight, 0.23)
+21:30:50 I l2_agent.tactics.fight: Target Grave Overlord: with the one in front (1 in the fight, 0.08)
+21:30:50 I l2_agent.tactics.preparation: Dances 274 (773 MP left)
+21:30:54 I l2_agent.tactics.preparation: Dances 272 (719 MP left)
+21:30:58 I l2_agent.tactics.preparation: Dances 277 (642 MP left)
+21:31:34 I l2_agent.tactics.fight: Target Grave Overlord: least loss (1 in the fight, 0.19)
+21:32:41 I l2_agent.tactics.preparation: Dances 274 (742 MP left)
+21:32:44 I l2_agent.tactics.preparation: Dances 272 (598 MP left)
+21:32:47 I l2_agent.tactics.fight: Target Grave Priest: with the one in front (1 in the fight, 0.14)
+21:33:36 I l2_agent.tactics.fight: Target Grave Priest: least loss (1 in the fight, 0.26)
+21:33:36 I l2_agent.approach: Walks round to 268466804: no clear line at Point(x=47640, y=176024, z=-4976), 744 from it
+21:35:24 I l2_agent.tactics.preparation: Dances 274 (811 MP left)
+21:35:27 I l2_agent.tactics.preparation: Dances 272 (751 MP left)
+21:35:29 I l2_agent.tactics.fight: Target Grave Overlord: least loss (1 in the fight, 0.19)
+21:35:31 I l2_agent.approach: Walks round to 268466814: no clear line at Point(x=48216, y=176824, z=-4976), 596 from it
+21:35:32 I l2_agent.tactics.preparation: Dances 277 (671 MP left)
+21:37:21 I l2_agent.tactics.fight: Target Grave Priest: with the one in front (1 in the fight, 0.02)
+21:37:26 I l2_agent.tactics.preparation: Dances 274 (750 MP left)
+21:37:28 I l2_agent.approach: Walks round to 268466817: stalled at Point(x=47707, y=176936, z=-4976), 510 from it
+21:37:56 I l2_agent.tactics.preparation: Dances 272 (698 MP left)
+21:38:14 I l2_agent.tactics.fight: Target Grave Priest: with the one in front (1 in the fight, 0.29)
+21:39:01 I l2_agent.tactics.fight: Target Grave Overlord: least loss (1 in the fight, 0.23)
+21:39:01 I l2_agent.tactics.preparation: Dances 277 (739 MP left)
+21:39:05 I l2_agent.approach: Walks round to 268466815: stalled at Point(x=47640, y=176920, z=-4976), 155 from it
+21:39:14 I l2_agent.approach: Walks round to 268466815: no clear line at Point(x=48195, y=177075, z=-4976), 453 from it
+21:39:45 I l2_agent.tactics.preparation: Dances 274 (710 MP left)
+21:39:49 I l2_agent.tactics.preparation: Dances 272 (597 MP left)
+21:40:00 I l2_agent.tactics.fight: Target Grave Overlord: least loss (1 in the fight, 0.22)
+21:40:18 I l2_agent.tactics.fight: Target Grave Priest: least loss (1 in the fight, 0.30)
+21:40:49 I l2_agent.tactics.fight: Target Lith Commander: with the one in front (1 in the fight, 0.28)
+21:41:07 I l2_agent.approach: Walks round to 268466819: no clear line at Point(x=48223, y=176835, z=-4976), 214 from it
