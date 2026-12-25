@@ -1,0 +1,65 @@
+18:51:16 I l2_agent.mind.mind: Mind: cancel {'id': 'c1798224651-db4694'} (the owner's party)
+18:51:16 I l2_agent.character: Options: mind/hold 1.00 | tilt 0.00 bored 0.00 tired 0.00
+18:51:16 I l2_agent.character: === ('mind', 'hold') (level 51, 1605866 adena, 0 potions, Gludio, at (48344, 176984, -4976))
+18:51:16 I l2_agent.mind.party_play: Leads the party through the rooms
+18:51:16 I l2_agent.navigation: Route to Point(x=46968, y=176968, z=-4976): 2 turn(s), 0.0s
+18:51:21 I l2_agent.rooms.keeper: Keeps room 7 (level 46)
+18:51:21 I l2_agent.tactics.runner: Tactic for room 7: не беремось: небезпечний навіть один моб
+18:51:21 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+18:51:21 I l2_agent.tactics.fight: Target Lith Commander: leads (1 in the fight, 0.09)
+18:51:21 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47629, y=176947, z=-4976), 133 from it
+18:51:22 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47656, y=177016, z=-4976), 66 from it
+18:51:22 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47633, y=177027, z=-4976), 53 from it
+18:51:22 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47633, y=177027, z=-4976), 53 from it
+18:51:22 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:22 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:22 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:22 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:23 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:24 I l2_agent.approach: Walks round to 268466818: no clear line at Point(x=47624, y=177032, z=-4976), 51 from it
+18:51:40 I l2_agent.tactics.fight: Aggression on Lith Commander (hit a party member)
+19:08:51 I l2_agent.navigation: Route to Point(x=46968, y=176968, z=-4976): 2 turn(s), 0.0s
+19:08:55 I l2_agent.rooms.keeper: Keeps room 7 (level 46)
+19:08:57 I l2_agent.tactics.runner: Tactic for room 7: не беремось: небезпечний навіть один моб
+19:08:57 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:08:57 I l2_agent.tactics.fight: Target Lith Commander: leads (1 in the fight, 0.10)
+19:09:19 I l2_agent.tactics.fight: Aggression on Grave Priest (hit a party member)
+19:09:20 I l2_agent.tactics.fight: Target Grave Priest: rescue (1 in the fight, 0.13)

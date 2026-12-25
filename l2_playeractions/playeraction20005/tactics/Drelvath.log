@@ -1,0 +1,121 @@
+18:50:47 I l2_agent.mind.party_play: Leads the party through the rooms
+18:51:16 I l2_agent.mind.party_play: Leads the party through the rooms
+18:51:21 I l2_agent.rooms.keeper: Keeps room 7 (level 46)
+18:51:21 I l2_agent.tactics.runner: Tactic for room 7: не беремось: небезпечний навіть один моб
+18:51:21 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+18:51:44 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+18:57:19 I l2_agent.rooms.keeper: Keeps room 13 (level 46)
+18:57:23 I l2_agent.mind.party_play: Pulls Lith Commander in room 13
+19:02:19 I l2_agent.rooms.keeper: Keeps room 1 (level 46)
+19:02:19 I l2_agent.tactics.runner: Tactic for room 1: amount: по одному
+19:02:22 I l2_agent.tactics.runner: Lures Grave Priest to the corridor
+19:05:52 I l2_agent.rooms.keeper: Keeps room 4 (level 46)
+19:05:52 I l2_agent.tactics.runner: Tactic for room 4: amount: по одному
+19:05:52 I l2_agent.mind.party_play: Pulls Gigant Commander in room 4
+19:06:54 I l2_agent.mind.party_play: Pulls Grave Priest in room 4
+19:07:30 I l2_agent.mind.party_play: Pulls Gigant Commander in room 4
+19:08:14 I l2_agent.mind.party_play: Leads the party through the rooms
+19:08:39 I l2_agent.mind.party_play: Leads the party through the rooms
+19:08:39 I l2_agent.rooms.keeper: Keeps room 4 (level 46)
+19:08:55 I l2_agent.rooms.keeper: Keeps room 7 (level 46)
+19:08:57 I l2_agent.tactics.runner: Tactic for room 7: не беремось: небезпечний навіть один моб
+19:08:57 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:09:40 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:09:40 I l2_agent.mind.party_play: Pulls Grave Priest in room 7
+19:10:06 I l2_agent.tactics.runner: Tactic for room 7: amount: скількох витримаємо
+19:10:06 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:10:41 I l2_agent.tactics.runner: Tactic for room 7: amount: скількох витримаємо
+19:10:41 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:11:03 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:11:03 I l2_agent.mind.party_play: Pulls Grave Overlord in room 7
+19:11:41 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:11:41 I l2_agent.mind.party_play: Pulls Grave Priest in room 7
+19:12:02 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:12:02 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:12:28 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:12:28 I l2_agent.mind.party_play: Pulls Grave Overlord in room 7
+19:13:21 I l2_agent.tactics.runner: Tactic for room 7: amount: скількох витримаємо
+19:13:21 I l2_agent.mind.party_play: Pulls Grave Priest in room 7
+19:13:40 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:13:40 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:14:08 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:14:08 I l2_agent.mind.party_play: Pulls Grave Overlord in room 7
+19:14:23 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:14:23 I l2_agent.mind.party_play: Pulls Grave Priest in room 7
+19:15:04 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:15:04 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:15:24 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:15:24 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:16:06 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:16:06 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:18:24 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:18:47 I l2_agent.tactics.runner: Tactic for room 7: amount: скількох витримаємо
+19:18:47 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:19:16 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:19:16 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:19:57 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:20:02 I l2_agent.tactics.runner: Lures Grave Overlord to the corridor
+19:20:34 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:20:34 I l2_agent.mind.party_play: Pulls Grave Priest in room 7
+19:20:51 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:20:51 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:21:34 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:21:34 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:21:59 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:21:59 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:22:30 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:22:30 I l2_agent.mind.party_play: Pulls Grave Overlord in room 7
+19:22:47 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:22:47 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:23:43 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:23:43 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:24:25 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:24:25 I l2_agent.mind.party_play: Pulls Grave Overlord in room 7
+19:24:56 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:24:56 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:25:47 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:25:47 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:26:29 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:26:29 I l2_agent.mind.party_play: Pulls Grave Overlord in room 7
+19:26:47 I l2_agent.tactics.runner: Tactic for room 7: amount: скількох витримаємо
+19:26:47 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:27:50 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:27:50 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:28:11 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:28:11 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:28:33 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:28:33 I l2_agent.mind.party_play: Pulls Grave Priest in room 7
+19:29:58 I l2_agent.rooms.keeper: Stays in room 7 with a member that did not come
+19:30:05 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:30:05 I l2_agent.mind.party_play: Pulls Grave Overlord in room 7
+19:30:18 I l2_agent.tactics.runner: Tactic for room 7: amount: скількох витримаємо
+19:30:18 I l2_agent.mind.party_play: Pulls Grave Priest in room 7
+19:30:36 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:30:36 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:31:49 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:31:49 I l2_agent.mind.party_play: Pulls Grave Priest in room 7
+19:32:14 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:32:14 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:32:43 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:32:43 I l2_agent.mind.party_play: Pulls Grave Priest in room 7
+19:33:01 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:33:01 I l2_agent.mind.party_play: Pulls Grave Overlord in room 7
+19:34:38 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:34:38 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:35:05 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:35:05 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:35:32 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:35:32 I l2_agent.mind.party_play: Pulls Grave Overlord in room 7
+19:36:05 I l2_agent.rooms.keeper: Stays in room 7 with a member that did not come
+19:36:40 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:36:40 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:37:55 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:37:55 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
+19:38:15 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:38:15 I l2_agent.mind.party_play: Pulls Grave Overlord in room 7
+19:38:57 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:38:57 I l2_agent.mind.party_play: Pulls Gigant Commander in room 7
+19:39:31 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:39:31 I l2_agent.mind.party_play: Pulls Grave Priest in room 7
+19:39:51 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+19:39:51 I l2_agent.mind.party_play: Pulls Lith Commander in room 7
