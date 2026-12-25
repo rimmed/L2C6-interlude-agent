@@ -28,6 +28,7 @@ SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER = 5789, 5790
 #: shots by the grade of the weapon ("": none); every grocer that has shots sells all grades
 SOULSHOTS = {"": 1835, "D": 1463, "C": 1464, "B": 1465, "A": 1466, "S": 1467}
 SPIRITSHOTS = {"": 2509, "D": 2510, "C": 2511, "B": 2512, "A": 2513, "S": 2514}
+BLESSED_SPIRITSHOTS = {"": 3947, "D": 3948, "C": 3949, "B": 3950, "A": 3951, "S": 3952}
 #: scrolls that take one level of the death penalty away: up to which level of the character, the scroll
 RECOVERY = ((19, 8594), (39, 8595), (51, 8596), (60, 8597), (75, 8598), (85, 8599))
 #: seconds between two of them (their reuse is 10), and how long the effect may take
@@ -35,7 +36,7 @@ RECOVERY_WAIT_S = 12.0
 
 #: items the character never sells
 KEEP = {57, BLUE_GEM, *RECOMMENDATIONS, LESSER_HEALING_POTION, SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER,
-        *SOULSHOTS.values(), *SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE, *(scroll for _, scroll in RECOVERY),
+        *SOULSHOTS.values(), *SPIRITSHOTS.values(), *BLESSED_SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE, *(scroll for _, scroll in RECOVERY),
         # the potions the fight drinks by itself: a merchant got Swift Attack and Alacrity potions for nothing
         *HEALING_POTION_IDS, *BUFF_POTIONS, 726, 728,
         # Scrolls of Resurrection (the plain, the event's, the Blessed one)
@@ -56,6 +57,10 @@ SAVE_FOR, SAVING_SHARE = 3.0, 0.1
 FIGHTER_WEAPONS = {"SWORD", "BLUNT"}
 #: who learnt it fights with a dagger when it has one
 DAGGER_MASTERY = 209
+#: who learnt a mastery fights with its weapon when it has one
+OWN_WEAPON = {DAGGER_MASTERY: "DAGGER", 210: "DUALFIST"}
+#: who learnt it buys a shield; one in the bag any fighter wears beside a one-handed weapon
+SHIELD_MASTERY = 153
 _SLOTS = {"rhand": "weapon", "lrhand": "weapon", "rear;lear": "ear", "rfinger;lfinger": "finger", "onepiece": "chest"}
 #: slots with a place for two pieces
 PAIRS = ("ear", "finger")
@@ -76,6 +81,16 @@ def shots_left(session, shot: int | None) -> int:
     """How many of ``shot`` are in the bag, with the beginner's, which a weapon without a grade takes as well."""
     beginner = {SOULSHOTS[""]: SOULSHOT_BEGINNER, SPIRITSHOTS[""]: SPIRITSHOT_BEGINNER}.get(shot)
     return sum(session.item_count(i) for i in (shot, beginner) if i is not None)
+
+
+def shots_in_bag(session) -> int:
+    """How many shots the weapon in hand can use, a mystic's blessed ones too; without a weapon: all of its kind."""
+    shot, mage = shot_of(session), is_mage(getattr(session.char, "class_id", 0))
+    if shot is None:
+        kinds = (*SPIRITSHOTS.values(), *BLESSED_SPIRITSHOTS.values()) if mage else SOULSHOTS.values()
+        return sum(session.item_count(i) for i in kinds)
+    blessed = next((BLESSED_SPIRITSHOTS[grade] for grade, i in SPIRITSHOTS.items() if i == shot), None)
+    return shots_left(session, shot) + (session.item_count(blessed) if blessed is not None else 0)
 
 
 class Equipment:
@@ -165,12 +180,20 @@ class Equipment:
         dances = any(sk.get("id") in buffsets.DANCES for sk in self.session.char.skills)  # none without dual swords
         if dances and item["type"] == "Weapon":
             return item["weapon_type"] == "DUAL" and item["for_npc"] is not True
-        if item["type"] == "Weapon" and any(sk.get("id") == DAGGER_MASTERY for sk in self.session.char.skills):
-            # a rogue put its dagger away for a Squire's Sword; without a dagger in the bag any weapon is better than none
-            daggers = [row for i in self.session.char.items if (row := self.session.knowledge.item(i["item_id"])) is not None
-                       and row["weapon_type"] == "DAGGER"]
-            if daggers:
-                return item["weapon_type"] == "DAGGER" and item["for_npc"] is not True
+        learnt, bag = {sk.get("id") for sk in self.session.char.skills}, self.session.char.items
+        if item["type"] == "Weapon":
+            # a rogue put its dagger away for a Squire's Sword, a monk its fists (and offered them for sale); without
+            # such a weapon in the bag any other is better than none
+            own = [kind for skill, kind in OWN_WEAPON.items() if skill in learnt]
+            if own and any((row := self.session.knowledge.item(i["item_id"])) is not None and row["weapon_type"] in own
+                           for i in bag):
+                return item["weapon_type"] in own and item["for_npc"] is not True
+        if item["bodypart"] == "lhand":  # it would take a weapon of two hands off
+            hands = [row["bodypart"] for i in bag if i.get("equipped")
+                     and (row := self.session.knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"]
+            if mage or dances or "lrhand" in hands or SHIELD_MASTERY not in learnt \
+                    and not any(i["item_id"] == item["item_id"] for i in bag):
+                return False
         return _fits(item, mage)
 
     def _worn(self, mage: bool) -> dict[str, float]:
@@ -414,4 +437,6 @@ def _strength(item, mage: bool) -> float:
     stats = item["stats"] if isinstance(item["stats"], dict) else {}
     if item["type"] == "Weapon":
         return float(stats.get("mAtk" if mage else "pAtk", 0.0) or 0.0)
+    if item["bodypart"] == "lhand" and item["price"] == item["price"]:
+        return float(item["price"] or 0.0) / 2000.0  # the knowledge has no shield defence: the dearer the better
     return float((stats.get("pDef", 0.0) or 0.0) + (stats.get("mDef", 0.0) or 0.0))

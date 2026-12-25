@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
-from ..equipment import shots_left
+from ..equipment import shots_in_bag, shots_left
 from ..huntcheck import HUNT_MIN
 from ..knowledge import Point, find_place
 from ..roles import role_of
@@ -939,6 +939,7 @@ class Mind:
         items = {"healing_potions": sum(s.item_count(i) for i in (1060, 1061, 1539)),
                  "soulshot_d": s.item_count(1463), "spiritshot_d": s.item_count(2510),
                  "blessed_spiritshot_d": s.item_count(3948), "mana_potions": s.item_count(728),
+                 "shots": shots_in_bag(s),  # what the weapon in hand can use, of any grade and kind
                  "scroll_of_escape": s.item_count(SCROLL_OF_ESCAPE),
                  # by id, for a request in the chat ("випий банку на хасту"): the society picks the one to drink
                  "potions": {str(i): n for i in POTIONS_SHOWN if (n := s.item_count(i))}}

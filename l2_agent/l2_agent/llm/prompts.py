@@ -187,8 +187,8 @@ def chat_system(status: dict, persona: dict | None = None, role: str = "", notes
     own = "\n".join(x for x in (
         f"You are {character_line(status)}{f', {role}' if role else ''}.",
         f"Personality: {persona_words(persona)}.", notes,
-        f"Right now: {status.get('area', '?')}, HP {_pct(status.get('hp'))}, MP {_pct(status.get('mp'))}, soulshots "
-        f"{items.get('soulshot_d', '?')}, adena {status.get('adena', '?')}, party: {party}. You are {_doing(status)}.") if x)
+        f"Right now: {status.get('area', '?')}, HP {_pct(status.get('hp'))}, MP {_pct(status.get('mp'))}, shots "
+        f"{items.get('shots', items.get('soulshot_d', '?'))}, adena {status.get('adena', '?')}, party: {party}. You are {_doing(status)}.") if x)
     return f"{CHAT_RULES}\n\nAbout you:\n{own}\n{LANGUAGE_END}"
 
 
