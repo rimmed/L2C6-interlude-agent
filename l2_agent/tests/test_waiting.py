@@ -41,6 +41,23 @@ class WaitingTest(unittest.TestCase):
         s.char.cur_hp = 300
         self.assertEqual(play.waiting.why(now), "hp")
 
+    def test_who_went_to_the_town_is_waited_for_until_it_is_back(self):
+        # "чекай тут" of a member that went for shots stopped the tank for good: nobody said «веди» afterwards
+        now = time.time()
+        s, play = lead()
+        s.players[HEALER] = (100, 0)
+        says(s, "СС закінчились, збігаю в місто і назад, чекай тут", now)
+        self.assertEqual(play.waiting.why(now), "stop", "it has not left yet")
+        s.players[HEALER] = (30000, 0)
+        self.assertEqual(play.waiting.why(now + 60), "stop")
+        s.players[HEALER] = (400, 0)
+        self.assertFalse(play.waiting.told_to_stop(), "it is back")
+        says(s, "стій", now + 1)
+        s.players[HEALER] = (30000, 0)
+        play.waiting.told_to_stop()
+        s.players[HEALER] = (400, 0)
+        self.assertTrue(play.waiting.told_to_stop(), "a plain «стій» waits for «веди»")
+
     def test_go_lifts_all_but_stop_and_little_hp(self):
         now = time.time()
         s, play = lead()

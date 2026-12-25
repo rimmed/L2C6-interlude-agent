@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
+from ..equipment import shots_left
 from ..huntcheck import HUNT_MIN
 from ..knowledge import Point, find_place
 from ..roles import role_of
@@ -321,7 +322,7 @@ class Mind:
         if c.market is not None and c.market.shop.kind is not None:
             return  # sits in its store: no hunt, no shots needed
         shot = c.equipment._shot_item()
-        if not shot or self.session.item_count(shot) >= SELF_SUPPLY_BELOW or self.session.adena < 10000:
+        if not shot or shots_left(self.session, shot) >= SELF_SUPPLY_BELOW or self.session.adena < 10000:
             return
         self._supplied_at = now
         if self.session.position[2] < NO_WAY_BACK_Z:

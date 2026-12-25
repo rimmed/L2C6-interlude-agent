@@ -16,6 +16,10 @@ from ..roles import role_of
 
 GO = re.compile(r"\b(веди|ведіть|го далі|пішли далі|йдем(о)? далі)\b")
 STOP = re.compile(r"\b(стій|стійте|стоп|чекай|зачекай|почекай|не веди|сідаємо|сідаєм|сядьмо|на реген)\b")
+#: "збігаю в місто, чекай тут": the wait is for that member, and ends by itself when it is back (gone farther than
+#: the first, near again within the second), out of the party or this long away
+AWAY = re.compile(r"\b(збігаю|збігаємо|в місто|в магазин)\b")
+GONE, BACK, AWAY_S = 3000.0, 1000.0, 600.0
 #: ... and these let it leave the room as well («веди далі» only means: go on leading)
 FURTHER = re.compile(r"\b(го|пішли|йдемо?) далі\b")
 #: «веди» holds this long, own HP below this share waits all the same
@@ -43,6 +47,8 @@ class Waiting:
         self.play = play
         self._heard_at = time.time() - 15.0  # the word that brought this play about counts too
         self.stopped = False
+        #: who went away and asked to be waited for (small letters), since when, and whether it has gone already
+        self._waits_for, self._away_since, self._gone = "", 0.0, False
         self._go_until = self._further_until = 0.0
         #: when somebody last said to go on
         self._told_go = 0.0
@@ -64,10 +70,25 @@ class Waiting:
                 continue  # a question, or a word to another member
             if STOP.search(text):
                 self.stopped, self._go_until, self._further_until = True, 0.0, 0.0
+                self._waits_for = (line.get("name") or "").lower() if AWAY.search(text) else ""
+                self._away_since, self._gone = line["time"], False
             elif GO.search(text):
                 self.stopped, self._go_until, self._told_go = False, line["time"] + OVERRIDE_S, line["time"]
                 self._further_until = self._go_until if FURTHER.search(text) else 0.0
                 self._said.clear()
+        if self.stopped and self._waits_for and self._is_back(time.time()):
+            self.stopped, self._waits_for = False, ""
+
+    def _is_back(self, now: float) -> bool:
+        """Whether the one who went to the town needs no more waiting."""
+        play = self.play
+        oid = next((o for o, m in play.members().items() if (m.get("name") or "").lower() == self._waits_for), None)
+        if oid is None or now - self._away_since > AWAY_S:
+            return True
+        spot = play.where(oid)
+        away = play.session.distance(spot[0], spot[1]) if spot is not None else GONE
+        self._gone = self._gone or away >= GONE
+        return self._gone and away <= BACK
 
     def override(self, now: float) -> bool:
         """«веди»: every wait is over, but not «стій» and not with the character's own HP below half."""

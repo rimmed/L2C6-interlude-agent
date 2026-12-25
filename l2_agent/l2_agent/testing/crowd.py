@@ -86,8 +86,21 @@ class Resident:
     z: int
 
 
-def plan(count: int, prefix: str = "ptlr", seed: int = 25, taken: set[str] | None = None) -> list[Resident]:
-    """``count`` characters, the classes in their shares; no name twice nor one of ``taken`` (in any case)."""
+def _place(spot, rng: random.Random, ground) -> tuple[int, int, int]:
+    """A spot of the market square at its own height (beside the square of Gludin the ground lies 80 lower)."""
+    for _ in range(50):
+        x, y = int(spot.x) + rng.randint(-150, 150), int(spot.y) + rng.randint(-150, 150)
+        z = ground(x, y, spot.z) if ground is not None else spot.z
+        if z is not None and abs(z - spot.z) <= 24:
+            return x, y, int(z)
+    return int(spot.x), int(spot.y), int(spot.z)
+
+
+def plan(count: int, prefix: str = "ptlr", seed: int = 25, taken: set[str] | None = None, ground=None) -> list[Resident]:
+    """
+    ``count`` characters, the classes in their shares; no name twice nor one of ``taken`` (in any case). ``ground``:
+    the height of the ground at x, y near z (``GeoMap.height_near``).
+    """
     rng = random.Random(seed)
     total = sum(k.share for k in KINDS.values())
     classes = [c for c, k in KINDS.items() for _ in range(int(k.share * count / total))]
@@ -105,8 +118,7 @@ def plan(count: int, prefix: str = "ptlr", seed: int = 25, taken: set[str] | Non
         used.add(name.lower())
         town = list(MARKETS)[i % len(MARKETS)]
         spot = MARKETS[town]
-        out.append(Resident(account, name, class_id, rng.randint(*LEVELS), town, int(spot.x) + rng.randint(-150, 150),
-                            int(spot.y) + rng.randint(-150, 150), int(spot.z)))
+        out.append(Resident(account, name, class_id, rng.randint(*LEVELS), town, *_place(spot, rng, ground)))
     return out
 
 
@@ -200,8 +212,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "plan":
         if args.file.exists():
             p.error(f"{args.file} is there already")
+        from ..geomap import GeoMap  # noqa: PLC0415
+
         taken = set(server.sql("SELECT char_name FROM characters").split())
-        args.file.write_text(json.dumps([asdict(r) for r in plan(args.count, taken=taken)], indent=1), encoding="utf-8")
+        people = plan(args.count, taken=taken, ground=GeoMap().height_near)
+        args.file.write_text(json.dumps([asdict(r) for r in people], indent=1), encoding="utf-8")
         return 0
     people = [Resident(**r) for r in json.loads(args.file.read_text(encoding="utf-8"))]
     people = people[:args.limit] if args.limit else people
