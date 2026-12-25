@@ -59,6 +59,8 @@ FIGHTER_WEAPONS = {"SWORD", "BLUNT"}
 DAGGER_MASTERY = 209
 #: who learnt a mastery fights with its weapon when it has one
 OWN_WEAPON = {DAGGER_MASTERY: "DAGGER", 210: "DUALFIST"}
+#: who learnt a light armor mastery and no heavy one takes heavy armor for none (its evasion and speed go)
+LIGHT_MASTERY, HEAVY_MASTERY = {227, 233}, {231, 232}
 #: who learnt it buys a shield; one in the bag any fighter wears beside a one-handed weapon
 SHIELD_MASTERY = 153
 _SLOTS = {"rhand": "weapon", "lrhand": "weapon", "rear;lear": "ear", "rfinger;lfinger": "finger", "onepiece": "chest"}
@@ -78,19 +80,23 @@ def shot_of(session) -> int | None:
 
 
 def shots_left(session, shot: int | None) -> int:
-    """How many of ``shot`` are in the bag, with the beginner's, which a weapon without a grade takes as well."""
+    """
+    How many of ``shot`` are in the bag, with what does as well: the beginner's in a weapon without a grade, the
+    blessed ones of the same grade for spiritshots.
+    """
+    grade = next((g for g, i in SPIRITSHOTS.items() if i == shot), None)
     beginner = {SOULSHOTS[""]: SOULSHOT_BEGINNER, SPIRITSHOTS[""]: SPIRITSHOT_BEGINNER}.get(shot)
-    return sum(session.item_count(i) for i in (shot, beginner) if i is not None)
+    return sum(session.item_count(i) for i in (shot, beginner, BLESSED_SPIRITSHOTS.get(grade)) if i is not None)
 
 
 def shots_in_bag(session) -> int:
-    """How many shots the weapon in hand can use, a mystic's blessed ones too; without a weapon: all of its kind."""
-    shot, mage = shot_of(session), is_mage(getattr(session.char, "class_id", 0))
-    if shot is None:
-        kinds = (*SPIRITSHOTS.values(), *BLESSED_SPIRITSHOTS.values()) if mage else SOULSHOTS.values()
-        return sum(session.item_count(i) for i in kinds)
-    blessed = next((BLESSED_SPIRITSHOTS[grade] for grade, i in SPIRITSHOTS.items() if i == shot), None)
-    return shots_left(session, shot) + (session.item_count(blessed) if blessed is not None else 0)
+    """How many shots the weapon in hand can use; without a weapon: all of its kind."""
+    shot = shot_of(session)
+    if shot is not None:
+        return shots_left(session, shot)
+    mage = is_mage(getattr(session.char, "class_id", 0))
+    kinds = (*SPIRITSHOTS.values(), *BLESSED_SPIRITSHOTS.values()) if mage else SOULSHOTS.values()
+    return sum(session.item_count(i) for i in kinds)
 
 
 class Equipment:
@@ -188,6 +194,8 @@ class Equipment:
             if own and any((row := self.session.knowledge.item(i["item_id"])) is not None and row["weapon_type"] in own
                            for i in bag):
                 return item["weapon_type"] in own and item["for_npc"] is not True
+        if item["armor_type"] == "HEAVY" and learnt & LIGHT_MASTERY and not learnt & HEAVY_MASTERY:
+            return False  # a rogue put a Bronze Breastplate on and its Puma Skin Shirt up for sale
         if item["bodypart"] == "lhand":  # it would take a weapon of two hands off
             hands = [row["bodypart"] for i in bag if i.get("equipped")
                      and (row := self.session.knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"]

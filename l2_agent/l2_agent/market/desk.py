@@ -18,6 +18,7 @@ from typing import Callable
 
 from l2_client.packets import STORE_MSG_MAX
 
+from ..equipment import shots_left
 from ..knowledge import Point
 from .browse import ShopBrowser
 from .deal import DealResult, DirectDeal
@@ -293,8 +294,9 @@ class MarketDesk:
         """
         s, p = self.session, self.prices
         wanted: dict[int, int] = dict(lacks or {})
-        if shot_item and s.item_count(shot_item) < shot_target / 2:
-            wanted[shot_item] = shot_target - s.item_count(shot_item)
+        shots = shots_left(s, shot_item) if shot_item else 0
+        if shot_item and shots < shot_target / 2:
+            wanted[shot_item] = shot_target - shots
         if economy >= TRADER_ECONOMY:
             for item_id in TRADE_MATERIALS:
                 wanted.setdefault(item_id, TRADER_WANTS)

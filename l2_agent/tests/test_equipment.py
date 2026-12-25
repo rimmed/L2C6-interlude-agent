@@ -7,7 +7,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_equipment``.
 import unittest
 from types import SimpleNamespace
 
-from l2_agent.equipment import KEEP, SHIELD_MASTERY, Equipment, _strength, shots_in_bag
+from l2_agent.equipment import KEEP, SHIELD_MASTERY, Equipment, _strength, shots_in_bag, shots_left
 
 WARRIOR, KNIGHT, MONK, WIZARD, CLERIC = 1, 4, 47, 11, 15
 SWORD, FISTS, STAFF, SHIELD, SQUIRES = 129, 262, 189, 2493, 2369
@@ -59,6 +59,14 @@ class WearTest(unittest.TestCase):
             e.wear_best()
             self.assertEqual(e.put_on, [(SHIELD, "lhand")] if puts else [], class_id)
 
+    def test_a_rogue_keeps_its_light_armor(self):
+        ITEMS[391] = {**_item("Armor", "chest", pDef=60.0), "armor_type": "LIGHT", "item_id": 391}
+        ITEMS[26] = {**_item("Armor", "chest", grade=None, pDef=90.0), "armor_type": "HEAVY", "item_id": 26}
+        for class_id, skills, puts in ((7, [209, 233], []), (WARRIOR, [231], [(26, "chest")]), (MONK, [210, 233], [])):
+            e = equipment(class_id, [26], worn=[391], skills=skills)
+            e.wear_best()
+            self.assertEqual(e.put_on, puts, class_id)
+
     def test_only_who_knows_shields_would_buy_one(self):
         self.assertTrue(equipment(KNIGHT, [], [SWORD], [SHIELD_MASTERY])._suits(ITEMS[SHIELD], False))
         self.assertFalse(equipment(WARRIOR, [], [SWORD])._suits(ITEMS[SHIELD], False))
@@ -74,6 +82,12 @@ class ShotsTest(unittest.TestCase):
     def test_the_beginners_and_no_weapon(self):
         self.assertEqual(shots_in_bag(equipment(WARRIOR, [], [SQUIRES], counts={5789: 300, 1835: 1}).session), 301)
         self.assertEqual(shots_in_bag(equipment(WIZARD, [], counts={3947: 2, 2510: 3, 1463: 9}).session), 5)
+
+    def test_a_mystic_with_blessed_ones_needs_no_others(self):
+        """It went to the shop and the market for 2451 plain ones, and left its party «СС закінчились»."""
+        session = equipment(CLERIC, [], [STAFF], counts={3948: 1997, 3949: 7}).session
+        self.assertEqual(shots_left(session, 2510), 1997)
+        self.assertEqual(shots_left(session, 1463), 0)
 
     def test_they_are_not_sold(self):
         self.assertTrue({3947, 3948, 3949, 3950, 3951, 3952} <= KEEP)

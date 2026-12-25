@@ -135,14 +135,10 @@ class HuntCheck:
     def _have(self, what: str) -> int:
         count = self.session.item_count
         if what == SHOTS:
-            return shots_left(self.session, self.equipment._shot_item()) \
-                + (self._blessed() if is_mage(self.session.char.class_id) else 0)
+            return shots_left(self.session, self.equipment._shot_item())
         items = {HEALING: (LESSER_HEALING, HEALING_POTION, GREATER_HEALING), ESCAPE: (SCROLL_OF_ESCAPE,),
                  RAISE: RAISE_SCROLLS, MANA: MANA_POTIONS}[what]
         return sum(count(i) for i in items)
-
-    def _blessed(self) -> int:
-        return sum(self.session.item_count(i) for i in (3947, 3948, 3949, 3950, 3951, 3952))
 
     def _item(self, what: str) -> int:
         """What to buy for it, 0: nothing (no weapon in hand, or no merchant sells it)."""
