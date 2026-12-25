@@ -108,6 +108,8 @@ class PartyFinder:
         self._called: dict[str, float] = {}
         self.state = ALONE
         self.since = 0.0
+        #: its session is over: it says goodbye and wants no other party
+        self.leaving = False
         self.reader, self.ads = AdReader(), AdMemory()
         self.wish = PartyWish(persona, self.rng)
         self.talk_words = PartyTalk(self.rng)
@@ -297,7 +299,7 @@ class PartyFinder:
             return
         if party and self._status.get("party_leader") != "me":
             self._whisper_to(name, "in_party", now)
-        elif self._attitude(name) <= -0.2:
+        elif self.leaving or self._attitude(name) <= -0.2:
             self._whisper_to(name, "no", now)
         elif name in self.promised:
             return
@@ -319,6 +321,8 @@ class PartyFinder:
         """A player calls us into its party."""
         if self._status.get("party"):
             self._whisper_to(name, "in_party", now)
+        elif self.leaving:
+            self._whisper_to(name, "no", now)
         elif self.state == SEEKING and self._attitude(name) > -0.2 or self._wish(now) >= SAYS_YES_FROM \
                 and self.should_accept(self._attitude(name) + 0.3, False):
             self.expected, self.talk = (name, now + INVITE_S), None
@@ -377,7 +381,10 @@ class PartyFinder:
         if status and now - float(status.get("time") or now) <= FRESH_S:
             self._tune()
             self._forget(now)
-            if status.get("party"):
+            if self.leaving and not status.get("party"):
+                self.talk, self.expected, self.organizes, self.state = None, ("", 0.0), False, ALONE
+                self.promised.clear()
+            elif status.get("party"):
                 self._in_party(now)
             elif self.state in (GATHERING, PLAYING):
                 self._parted(now)
@@ -557,7 +564,7 @@ class PartyFinder:
         self.organizes = leads
         if status.get("dead"):
             return
-        bye = self.life.farewell(status, now) if self.state == PLAYING else None
+        bye = "farewell" if self.leaving else self.life.farewell(status, now) if self.state == PLAYING else None
         if bye:
             self._out.append(Say("party", self.talk_words.say(bye),
                                  then=(self._command("leave_party", f"{bye}: had enough"),)))

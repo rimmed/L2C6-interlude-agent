@@ -27,6 +27,8 @@ class World:
         self.now, self.rng = start, random.Random(seed)
         self.mind = folder / "mind"
         self.people, self.read, self.jobs = {}, {}, []
+        #: who has logged out, and when
+        self.gone: dict[str, float] = {}
         self.parties: list[list[str]] = []  # the first is the leader
         self.said: list[tuple[float, str, str, str, str]] = []
         self.formed: list[tuple[float, list[str]]] = []
@@ -58,6 +60,8 @@ class World:
 
     def _statuses(self):
         for name, p in self.people.items():
+            if name in self.gone:
+                continue
             party = self.party_of(name) or []
             others = [{"name": n, "class_id": self.people[n]["class_id"], "level": self.people[n]["level"], "leader": n == party[0],
                        "distance": 200 if self.people[n]["at"] == p["at"] else None} for n in party if n != name]
@@ -90,7 +94,7 @@ class World:
         party = self.party_of(name) or []
         hearers = [to] if channel == "whisper" else party if channel == "party" else list(self.people)
         for h in hearers:
-            if h in self.people and h != name:
+            if h in self.people and h != name and h not in self.gone:
                 self.event(h, "chat", channel=channel, name=name, text=text, own=False)
 
     def _leave(self, name):
@@ -99,6 +103,8 @@ class World:
             return
         party.remove(name)
         self.event(name, "party_left")
+        for n in party if len(party) > 1 else []:
+            self.event(n, "party_changed", joined=[], left=[name])
         for n in party if len(party) == 1 else []:
             self.event(n, "party_left")
         if len(party) < 2:
@@ -106,6 +112,8 @@ class World:
 
     def command(self, name, c):
         p, kind, a = self.people[name], c["kind"], c.get("args") or {}
+        if name in self.gone:
+            return
         if kind in ("hold", "free", "lead", "party_play"):
             p["mode"] = {"id": c["id"], "kind": kind, "args": a}
         elif kind == "say":
@@ -125,10 +133,18 @@ class World:
                 if party is None:
                     party = [by]
                     self.parties.append(party)
+                for n in party:
+                    self.event(n, *(("party_changed",) if len(party) > 1 else ("party_joined",)),
+                               **({"joined": [name], "left": []} if len(party) > 1 else {"members": [name]}))
+                self.event(name, "party_joined", members=list(party))
                 party.append(name)
                 self.formed.append((self.now, list(party)))
         elif kind == "leave_party":
             self._leave(name)
+        elif kind == "log_out":
+            self._leave(name)
+            self.gone[name] = self.now
+            self.event(name, "agent_stopped")
         elif kind == "deal":
             self._deal(name, a)
         elif kind in LONG:

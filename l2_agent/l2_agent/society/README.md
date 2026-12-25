@@ -23,6 +23,8 @@ python -m l2_agent.society answer Bramwell <id> "..."
 * `ads.py`, `party_wish.py`, `party_talk.py`, `party_finder.py`, `party_life.py` (`--parties`) - how an agent finds a
   party: it reads the ads in the open chat, writes its own, agrees in whispers, looks its bag over after "всі готові?",
   goes to the named place, comes back after a death, says goodbye. It knows of the others only what it read and sees;
+* `session_plan.py` (`--sessions`) - the end of an agent's session: a goodbye to the party, the loot to the nearest
+  market, an offline store there, or just out; see `../longrun/README.md`.
 * `talk_guard.py` - agents let a talk with each other run out;
 * `haggle.py` - WTS / WTB lines read (the players' words for items, shots by grade, 2к / x20 / по 100) and the
   haggling of one deal: start price, the persona's concessions, a limit from the agent's own price book;

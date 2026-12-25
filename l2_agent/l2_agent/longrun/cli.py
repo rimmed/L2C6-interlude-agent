@@ -1,0 +1,68 @@
+"""
+A long run of many agents (from the run's folder, whose ``checkpoints/agent`` holds its state)::
+
+    python -m l2_agent.longrun run plan.json --online 100 --hours 10 [--limit 30] [--session-scale 1] -- --llm --plan
+    python -m l2_agent.longrun report [folder]
+
+``plan.json`` lists the agents (``account``, ``name``) as the load test's does; the characters must exist. More of
+them than ``--online`` lets who has gone to bed be followed by another. What stands after ``--`` goes to the society.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import time
+from pathlib import Path
+
+from ..config import STATE_DIR
+from ..kbservice.client import KbClient, KbUnavailable
+from .launcher import Launcher, Player
+from .report import RunReport
+from .supervisor import REST_H, RunSupervisor
+
+RUNS_DIR = STATE_DIR / "longrun"
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="python -m l2_agent.longrun", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("plan", type=Path)
+    r.add_argument("--online", type=int, required=True, help="agents in the game at once")
+    r.add_argument("--hours", type=float, required=True)
+    r.add_argument("--limit", type=int, default=0, help="only the first so many of the plan")
+    r.add_argument("--rest", type=float, default=REST_H, help="hours an agent rests after a session")
+    r.add_argument("--session-scale", type=float, default=1.0,
+                   help="length of the sessions against the stamina of 2-10 h (short test runs)")
+    r.add_argument("--no-parties", action="store_true")
+    r.add_argument("--no-market", action="store_true")
+    r.add_argument("society", nargs="*", help="more arguments for the society (after --)")
+    sub.add_parser("report").add_argument("folder", type=Path, nargs="?")
+    args = p.parse_args(argv)
+    if args.cmd == "report":
+        folder = args.folder or max(RUNS_DIR.iterdir(), key=lambda f: f.name)
+        print(write_report(folder))
+        return 0
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname).1s %(name)s: %(message)s",
+                        datefmt="%H:%M:%S")
+    players = Player.read(json.loads(args.plan.read_text(encoding="utf-8")))
+    players = players[:args.limit] if args.limit else players
+    try:
+        KbClient(name="longrun").call("stats")
+    except KbUnavailable as exc:
+        p.error(f"the knowledge service does not answer ({exc}): python -m l2_agent.kbservice serve")
+    flags = [*([] if args.no_parties else ["--parties"]), *([] if args.no_market else ["--market-chat"]),
+             "--sessions", str(args.session_scale), *args.society]
+    folder = RUNS_DIR / time.strftime("%Y%m%d-%H%M%S")
+    RunSupervisor(players, args.online, Launcher(flags), folder, rest_h=args.rest).run(args.hours)
+    print(write_report(folder))
+    return 0
+
+
+def write_report(folder: Path) -> str:
+    text = RunReport.read(folder).text()
+    (folder / "report.md").write_text(text, encoding="utf-8")
+    return text

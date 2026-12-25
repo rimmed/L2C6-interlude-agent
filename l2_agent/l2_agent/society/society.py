@@ -52,6 +52,7 @@ from .router import (
     Routed,
     classify,
 )
+from .session_plan import SessionPlan
 from .talk_guard import TalkGuard
 from .talker import ManualBackend, Talker
 
@@ -103,6 +104,7 @@ class Link:
     talker: Talker | None = None
     router: ChatRouter | None = None
     finder: PartyFinder | None = None
+    session: SessionPlan | None = None
     state: SocialState | None = None
     waiting: list[tuple[str, float, list[dict]]] = field(default_factory=list)  # (event, deadline, commands)
     #: commands for when nothing fights the agent and it stands near the one who asked: (who, deadline, commands)
@@ -150,7 +152,7 @@ class Society:
     def __init__(self, accounts: list[str], manual: bool = False, lfp: bool = False, rng: random.Random | None = None,
                  root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None,
                  llm=None, llm_log=None, planner=None, tools=None, own_talk: bool = False, market_chat: bool = False,
-                 buff_hints: bool = True, parties: bool = False):
+                 buff_hints: bool = True, parties: bool = False, sessions: float = 0.0):
         self.own_talk = own_talk  # its agents talk with each other as with players (a test of the model)
         self.rng = rng or random.Random()
         self.manual = manual
@@ -161,6 +163,8 @@ class Society:
         self.lfp = lfp
         #: the agents find parties and play in them by themselves (:mod:`.party_finder`)
         self.parties = parties
+        #: > 0: its agents end their sessions by themselves (:mod:`.session_plan`), this long against their stamina
+        self.sessions = sessions
         self.guard = TalkGuard(self.rng)
         #: the agents' own WTS / WTB in the trade chat (answers to the players' are always on)
         self.market_chat = market_chat
@@ -195,6 +199,8 @@ class Society:
             link.talker = Talker(persona, link.state, rng=self.rng, memory=self.phrases)
             link.finder = PartyFinder(persona, self.rng)
             link.router = ChatRouter(name)
+            if self.sessions:
+                link.session = SessionPlan(persona, self.rng, self.sessions)
             if self.llm is not None:
                 self.backends[name] = LLMTalkerBackend(name, self.llm, persona, log=self.llm_log, tools=self.tools)
             elif self.manual:
@@ -251,6 +257,8 @@ class Society:
                 link.cursor.read()
                 continue
             for event in link.cursor.read():
+                if link.session is not None:
+                    link.session.event(event, now)
                 if self.parties and link.finder.event(event, now):
                     self._party_line(link, event, now)
                 else:
@@ -259,6 +267,8 @@ class Society:
                     self.planner.on_event(link, event, now)
             if self.planner is not None:
                 self._planned(link, self.planner.step(link, now), now)
+            if link.session is not None:
+                self._session(link, now)
             self._lfp(link, now)
             if self.parties:
                 self._party(link, now)
@@ -334,6 +344,14 @@ class Society:
         self._send(link, {"kind": "accept_invite" if ok else "decline_invite", "args": {},
                           "why": f"invitation of {inviter} (attitude {attitude:+.2f})"})
         self._record({"agent": link.name, "speaker": inviter, "kind": "invitation", "answer": "yes" if ok else "no"})
+
+    def _session(self, link: Link, now: float) -> None:
+        """The end of the agent's session: its party hears a goodbye, then the market and out."""
+        if link.status.get("time", 0) < now - 30.0:
+            return  # not in the game
+        for command in link.session.step(link.status, now):
+            self._send(link, command)
+        link.finder.leaving = link.session.ending
 
     def _party(self, link: Link, now: float) -> None:
         """The agent's own search for a party and its part in one."""
@@ -525,6 +543,8 @@ class Society:
     def _planned(self, link: Link, commands: list[dict], now: float) -> None:
         """The model's commands: a line through the channel's limits, the rest as they are."""
         for command in commands:
+            if link.session is not None and link.session.ending and command["kind"] != "say":
+                continue
             if self.parties and (command["kind"] in PARTY_TIES
                                  or link.finder.busy and command["kind"] in PARTY_BUSINESS):
                 continue
@@ -603,7 +623,7 @@ class Society:
             k: e.get(k) for k in ("status", "trick", "caught", "note", "give", "take")}})
 
     def _market_shout(self, link: Link, now: float) -> None:
-        if not self.market_chat or link.status.get("party") or link.status.get("time", 0) < now - 30.0:
+        if not self.market_chat or link.status.get("party") or link.session is not None and link.session.ending or link.status.get("time", 0) < now - 30.0:
             return
         text = link.talker.finish(self.market.shout(link, now), cut=False)
         if text:  # the server lets the trade chat to level 20 on; under it the character says it around

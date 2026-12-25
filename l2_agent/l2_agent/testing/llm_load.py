@@ -81,7 +81,7 @@ def plan(parties: int, level: int = LEVEL, seed: int = 7, where: str = "catacomb
 
 
 def _free_names(members: list[Member]) -> list[Member]:
-    """Another name for a member whose name a character on the server has already (read only)."""
+    """Another name for a member whose name a character on the server or one before it has already (read only)."""
     from ..nicks import nick  # noqa: PLC0415
     from . import server  # noqa: PLC0415
 
@@ -92,6 +92,7 @@ def _free_names(members: list[Member]) -> list[Member]:
         while m.name in taken:
             tries += 1
             m.name = nick(f"{m.account}/{tries}")
+        taken.add(m.name)
     return members
 
 
