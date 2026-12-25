@@ -15,7 +15,7 @@ from l2_agent.knowledge import Point
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
 from l2_agent.rooms.comfort import Verdict
-from l2_agent.rooms.keeper import MOVE_ON, WITHDRAW, RoomKeeper
+from l2_agent.rooms.keeper import MOVE_ON, WITHDRAW, Order, RoomKeeper
 from l2_agent.rooms.map import Room, SafeSpot
 from l2_agent.rooms.table import Spawn
 from l2_agent.tactics.accord import heard, told
@@ -310,6 +310,38 @@ class LeaderTest(RunnerCase):
         s.players[DANCER] = (150, 0)
         self.assertIsNone(k._ahead(k.room, k.mates()))
         self.assertTrue(k.refuse(k.room, time.time()))
+
+    def test_after_a_flight_we_go_back_to_the_room_we_keep(self):
+        """2026-12-25, 20:02:44: fled, rested, then ten minutes "waits for the respawn" out of sight of the living."""
+        for kept in (1, 0):
+            for tactics in (1.0, 0.0):
+                s, play, k = self.make(at=(-2600, 0), tactics=tactics)
+                for o in s.players:
+                    s.players[o] = (-2600, 0)
+                k.kept, out = kept, dict(s.char.radar.entries)
+                s.char.cur_hp = 1000  # in the fight it fled from
+                s.char.radar.entries.clear()
+                now = time.time()
+                self.assertEqual(k.decide(now).kind, "rest")
+                s.char.cur_hp = s.char.max_hp
+                order = k.decide(now + 60)
+                self.assertEqual((order.kind, order.why, order.room), ("go", "back", 1), (kept, tactics))
+                s.position = (20, 0, -5000)
+                for o in s.players:
+                    s.players[o] = (-50, 0)
+                s.char.radar.entries.update(out)
+                self.assertEqual(k.decide(now + 80).kind, "hit")
+
+    def test_in_the_corridor_we_wait_for_those_that_come_back(self):
+        s, play, k = self.make()
+        k.kept, now = 1, time.time()
+        s.char.radar.entries.clear()
+        k.killed[1] = {m: now - 20 for m in range(100, 104)}
+        self.assertEqual(k.decide(now).kind, "wait")
+        self.assertEqual(k.decide(now + 100).kind, "wait")
+        self.assertEqual(k.decide(now + 200).why, "back", "they should be there by now: a look")
+        k.order = Order("stand")
+        self.assertEqual(k.decide(now + 230).kind, "wait", "not again at once")
 
     def test_in_the_room_a_player_chose_we_are_careful(self):
         s, play, k = self.make()

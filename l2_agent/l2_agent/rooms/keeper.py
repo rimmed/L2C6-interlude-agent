@@ -64,6 +64,8 @@ SEES = 450.0
 REFUSED_S, REFUSED_MOST_S = 120.0, 1200.0
 #: a member in a room farther from us than this and nearer to its monsters has gone in ahead
 AHEAD = 200.0
+#: back to our room to look for its monsters at most this often (seconds)
+RETURNS_S = 60.0
 #: another room must be this much better than staying
 BETTER = 1.3
 #: a room is compared by what a stay of this long gives; ours is given up when nothing is back this long after it should
@@ -175,6 +177,8 @@ class RoomKeeper:
         self._stood: dict[int, tuple[tuple[float, float], float]] = {}
         self.acting = False
         self._ready_since = self._fight_over = 0.0
+        #: when we last went back to our room to look whether its monsters are there
+        self._returned_at = 0.0
         #: the room a member asked to stay in, 0: ours to choose
         self.kept = 0
         #: room -> (until when the tactics refuse it, how many times in a row, how many of us there were)
@@ -853,6 +857,9 @@ class RoomKeeper:
             order = self._choose(now, further)
             self._chosen = (now, order)
         if order.kind == "wait":
+            if not further and self._to_return(self.map.rooms[order.room], now):
+                self._returned_at = now
+                return Order("go", "back", spot=self.map.rooms[order.room].middle, room=order.room)
             return Order("wait", order.why, spot=self.safe_spot(now), room=order.room)
         if order.kind == "go" and self.room is not None and self.room.id != order.room:
             others = len(self.near(mates)) > 1
@@ -863,6 +870,14 @@ class RoomKeeper:
             if others and not further and now - self._notice[1] < NOTICE_S:
                 return Order("stand", "goes on", room=order.room)
         return order
+
+    def _to_return(self, room: Room, now: float) -> bool:
+        """
+        Whether we wait for the monsters of a room outside of it although some live there as far as we know: out of sight
+        after a flight they never come (2026-12-25: ten minutes with full HP before a room full of them).
+        """
+        under_way = self.order.kind == "go" and self.order.why == "back"
+        return not self._inside(room.id) and not self.back_in(room, now) and (under_way or now - self._returned_at > RETURNS_S)
 
     def _choose(self, now: float, further: bool) -> Order:
         rooms = self.survey(now)
