@@ -33,6 +33,8 @@ class Mob:
     aggro: int
     #: its kind within this distance helps it
     help: int
+    #: what stands against spells
+    mdef: int = 0
 
 
 @dataclass(frozen=True)
