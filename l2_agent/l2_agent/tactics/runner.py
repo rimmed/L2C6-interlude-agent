@@ -36,6 +36,8 @@ GATHERED, WAITS_S = 400.0, 15.0
 READS_S, SAY_AGAIN_S = 3.0, 600.0
 #: who leads is out of sight in the room for so long before the others go after it: the way there, the blow and the way back
 AWAY_S = 40.0
+#: a leader hit on the way back is helped at once below this share of HP, else at the place
+HELPED_HP = 0.5
 #: the place counts for who is within this of it
 OURS = 1500.0
 #: after so many monsters that did not come we fight as before for a while
@@ -127,10 +129,19 @@ class TacticRunner:
         out = set()
         for m in mobs:
             e = play._entry(m)
-            hit_at = play.on_party.get(m, (0, 0.0))[1]
+            who, hit_at = play.on_party.get(m, (0, 0.0))
+            if self._brings(play, who):
+                hit_at = 0.0  # it is on its way to us: whoever runs to meet it wakes the others in the room
             if not frame.lets((e["x"], e["y"]) if e else None, hit_at, now):
                 out.add(m)
         return out
+
+    def _brings(self, play, who: int) -> bool:
+        """Whether the one hit is the leader on the way back with a monster, and strong enough to get here."""
+        if play.way == "lead" or not self._led_away or who != play.member_id(play.leader):
+            return False
+        lead = next((m for m in self.rooms.mates() if m.member.object_id == who), None)
+        return lead is not None and not lead.dead and lead.hp >= HELPED_HP
 
     # -- the one who leads ------------------------------------------------------------------------------------------
 

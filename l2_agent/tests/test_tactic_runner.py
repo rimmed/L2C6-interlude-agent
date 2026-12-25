@@ -322,6 +322,31 @@ class OthersTest(RunnerCase):
                 play.tick(now + t)
             self.assertEqual(play.way == "lead", leads, word)
 
+    def test_nobody_runs_to_the_tank_that_brings_one(self):
+        """Trial of 2026-12-25: the dancer ran in to hit what the tank was bringing, three more came, both died."""
+        for hp, at, fights in ((0.9, 300, False), (0.4, 300, True), (0.9, -500, True)):
+            s, play, _ = self.make(me=DANCER)
+            self.told(s)
+            now = time.time()
+            play.tick(now)
+            s.players[TANK] = (at, 0)
+            s.party.members[TANK]["cur_hp"] = int(hp * HP[TANK])
+            play._entry(100).update(x=at + 50)
+            play.listen(attack(100, TANK), now + 1)
+            play.tick(now + 1)
+            self.assertEqual(play.wanted(now + 1.1), {100} if fights else set(), (hp, at))
+            self.assertEqual(play.threats(now + 1.1), [])
+
+    def test_what_hits_the_others_is_fought_while_the_tank_is_away(self):
+        s, play, _ = self.make(me=DANCER)
+        self.told(s)
+        now = time.time()
+        play.tick(now)
+        s.players[TANK] = (500, 0)
+        play.listen(attack(101, CRYER), now + 1)
+        play.tick(now + 1)
+        self.assertEqual(play.wanted(now + 1.1), {101})
+
     def test_a_tank_in_the_room_for_a_monster_still_leads(self):
         s, play, _ = self.make(me=DANCER, wild=())
         self.told(s)
