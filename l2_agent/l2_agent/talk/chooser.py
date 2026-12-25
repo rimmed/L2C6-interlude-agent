@@ -10,7 +10,7 @@ import random
 from dataclasses import dataclass
 
 from .memory import SAME_S, PhraseMemory
-from .phrases import phrase_of
+from .phrases import AWAY, PHRASES, phrase_of
 from .situation import ChatSituation
 
 #: ways to answer
@@ -125,6 +125,11 @@ class ReplyChooser:
                                   or self.memory.last_of(self.name, at) < phrase.quiet_s):
             return None
         return self.memory.fresh(phrase.texts, at, self.rng) or self.memory.oldest(phrase.texts, at)
+
+    def is_away(self, at: float) -> bool:
+        """Whether the character has said lately that it is away: once is enough, to whomever."""
+        phrase = next(p for p in PHRASES if p.key == AWAY)
+        return self.memory.last(phrase.texts, at, self.name) < phrase.gap_s
 
     def still(self, text: str, at: float) -> bool:
         """The line is typed: whether another one has said it meanwhile."""

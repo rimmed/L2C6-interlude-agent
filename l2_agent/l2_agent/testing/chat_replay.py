@@ -24,7 +24,7 @@ from pathlib import Path
 
 from ..mind.port import append_line
 from ..mind.supplies import ASK
-from ..society.buffs import AGAIN_S, LONGER, LONGEST_S, THANKS, THANKS_CHANCE
+from ..society.buffs import AGAIN_S, LONGER, LONGEST_S, SHORT_EVERY_S, THANKS, THANKS_CHANCE
 from ..society.society import TARGET_TOLD, Society
 from ..talk.memory import plain
 from ..talk.phrases import phrase_of
@@ -149,7 +149,7 @@ class Replay:
             what = next((w for w, r in (("dances", r"танц|денс"), ("songs", r"пісн|заспів")) if re.search(r, text.lower())), "buff")
             last, n = self.asked.get((name, what), (-1e9, 0))
             low = any(at < t for _, t in self.society.buffs.quiet.values()) and what == "buff"
-            if low or at - last < min(AGAIN_S * LONGER ** max(n - 1, 0), LONGEST_S):
+            if low or at - last < min((AGAIN_S if what == "buff" else SHORT_EVERY_S) * LONGER ** max(n - 1, 0), LONGEST_S):
                 return None
             self.asked[(name, what)] = (at, n + 1)
             from ..society import buffs  # noqa: PLC0415
