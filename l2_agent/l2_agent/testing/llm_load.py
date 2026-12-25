@@ -10,6 +10,7 @@ the code and the models are links to this worktree and the shared checkpoints. S
     python -m l2_agent.testing.llm_load plan    --parties 10 [--where catacombs|open]  # who, class, where (plan.json)
     python -m l2_agent.testing.llm_load rundir                         # the folder, the personas (no server)
     python -m l2_agent.testing.llm_load prepare                        # the server: characters, level, gear, place
+    python -m l2_agent.testing.llm_load supplies                       # potions, shots, adena back up (offline)
     python -m l2_agent.testing.llm_load start   [--tools]              # tmux llmload: agents, society, monitor
     python -m l2_agent.testing.llm_load party                          # invitations and modes through the minds' ports
     python -m l2_agent.testing.llm_load stop
@@ -296,6 +297,38 @@ def skills(run: Path, only: set[str] | None = None) -> None:
         print(f"{m.account} {m.name} class {m.class_id}: {n} skills", flush=True)
 
 
+def supplies(run: Path, only: set[str] | None = None) -> None:
+    """Potions, shots and adena back up to :data:`SUPPLIES` for each character offline (writes to the server)."""
+    from ..session import Session, SessionConfig  # noqa: PLC0415
+    from . import server  # noqa: PLC0415
+    from .gm import MASTER, command  # noqa: PLC0415
+
+    model = str(SHARED_CHECKPOINTS / "agent" / "combat_policy.onnx")
+    for m in _members(run):
+        if only is not None and m.account not in only:
+            continue
+        if m.name not in server.sql(f"SELECT char_name FROM characters WHERE char_name='{m.name}' AND online=0"):
+            print(f"{m.account} {m.name}: not there or online, left alone", flush=True)
+            continue
+        have = {}
+        for line in server.sql(f"SELECT i.item_id, sum(i.count) FROM items i JOIN characters c ON c.charId = i.owner_id "
+                               f"WHERE c.char_name = '{m.name}' AND i.loc = 'INVENTORY' GROUP BY i.item_id").splitlines():
+            item_id, count = line.split()
+            have[int(item_id)] = int(count)
+        lack = {i: n - have.get(i, 0) for i, n in SUPPLIES.items() if have.get(i, 0) < n}
+        if lack:
+            assert server.set_access(m.name, MASTER), m.name
+            s = Session(SessionConfig(account=m.account, password=m.account + "pw", model=model))
+            s.connect()
+            s.idle(1.5)
+            for item_id, count in lack.items():
+                command(s, f"create_item {item_id} {count}", 1.2)
+            s.close()
+            time.sleep(4.0)
+            assert server.set_access(m.name, 0), m.name
+        print(f"{m.account} {m.name}: added {lack}", flush=True)
+
+
 def _tmux(*args: str) -> None:
     subprocess.run(["tmux", *args], check=True)
 
@@ -490,7 +523,7 @@ def _q(xs: list[float], p: float) -> float:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m l2_agent.testing.llm_load", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("plan", "rundir", "prepare", "skills", "start", "party", "stop", "monitor", "report", "move"))
+    p.add_argument("cmd", choices=("plan", "rundir", "prepare", "skills", "supplies", "start", "party", "stop", "monitor", "report", "move"))
     p.add_argument("--run-dir", type=Path, default=RUN_DIR)
     p.add_argument("--parties", type=int, default=3)
     p.add_argument("--where", choices=("catacombs", "open"), default="catacombs")
@@ -515,6 +548,8 @@ def main(argv: list[str] | None = None) -> int:
         prepare(run)
     elif args.cmd == "skills":
         skills(run, set(args.only.split(",")) if args.only else None)
+    elif args.cmd == "supplies":
+        supplies(run, set(args.only.split(",")) if args.only else None)
     elif args.cmd == "start":
         start(run, args.tools, args.plan_every, args.parties, args.first_party)
     elif args.cmd == "party":
