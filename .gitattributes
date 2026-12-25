@@ -1,5 +1,6 @@
 * linguist-vendored
 *.java linguist-detectable=false
+l2_playeractions/playeraction20003.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10001.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10002.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10003.log filter=lfs diff=lfs merge=lfs -text
@@ -7,6 +8,7 @@ l2_playeractions/playeraction10004.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10005.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10006.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10007.log filter=lfs diff=lfs merge=lfs -text
+l2_playeractions/playeraction20004.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10000.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10009.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10010.log filter=lfs diff=lfs merge=lfs -text
@@ -14,4 +16,5 @@ l2_playeractions/playeraction10011.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10012.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10013.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10014.log filter=lfs diff=lfs merge=lfs -text
-l2_playeractions/playeraction10016.log filter=lfs diff=lfs merge=lfs -text
+l2_playeractions/playeraction20001.log filter=lfs diff=lfs merge=lfs -text
+l2_playeractions/playeraction20002.log filter=lfs diff=lfs merge=lfs -text

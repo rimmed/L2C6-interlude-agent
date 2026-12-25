@@ -1,0 +1,38 @@
+{"kind": "party_play", "args": {"leader": "Gardric", "role": "dps", "healer": "Solmira"}, "why": "party of the prophet", "id": "c1798115784-5ca9ca"}
+{"kind": "party_play", "args": {"leader": "Drelvath", "role": "dps", "healer": "Solmira"}, "why": "party of the prophet", "id": "c1798116191-78adce"}
+{"id": "s1798118960-b097ef", "kind": "say", "args": {"channel": "party", "text": "баф злетів"}, "why": "buff reminder"}
+{"id": "s1798118981-8463d4", "kind": "say", "args": {"channel": "party", "text": "дякую)"}, "why": "buff reminder"}
+{"id": "s1798119093-8683a3", "kind": "say", "args": {"channel": "party", "text": "ребаф плз))"}, "why": "buff reminder"}
+{"id": "s1798119111-502733", "kind": "say", "args": {"channel": "party", "text": "дякую"}, "why": "buff reminder"}
+{"id": "s1798119250-12f43e", "kind": "say", "args": {"channel": "party", "text": "бафни, будь ласка"}, "why": "buff reminder"}
+{"id": "s1798119574-4ec704", "kind": "say", "args": {"channel": "party", "text": "sol, баф))"}, "why": "buff reminder"}
+{"id": "s1798119863-dab4b6", "kind": "hold", "args": {}, "why": "Solmira asked in the chat: wait"}
+{"id": "s1798119870-1f6cd1", "kind": "sit", "args": {}, "why": "Solmira asked in the chat: sit"}
+{"id": "s1798119872-7f8194", "kind": "say", "args": {"channel": "party", "text": "сів)"}, "why": "answer to Solmira"}
+{"id": "s1798119874-cc9d53", "kind": "say", "args": {"channel": "party", "text": "баф злтеів"}, "why": "buff reminder"}
+{"id": "s1798119885-5d574e", "kind": "sit", "args": {}, "why": "Solmira asked in the chat: sit"}
+{"id": "s1798119903-271141", "kind": "say", "args": {"channel": "party", "text": "це не до мене"}, "why": "answer to Solmira"}
+{"id": "s1798120175-250181", "kind": "say", "args": {"channel": "party", "text": "бафни, будь ласка"}, "why": "buff reminder"}
+{"id": "s1798120204-371a12", "kind": "say", "args": {"channel": "party", "text": "о, дяк)))"}, "why": "buff reminder"}
+{"id": "s1798120273-b747b7", "kind": "say", "args": {"channel": "party", "text": "ну))"}, "why": "answer to Solmira"}
+{"kind": "party_play", "args": {"leader": "Drelvath", "role": "dps", "healer": "Solmira"}, "why": "Solmira: веди", "id": "c1798120302-bf8c5e"}
+{"id": "s1798121023-1d8318", "kind": "party_play", "args": {"leader": "Solmira", "role": "dps"}, "why": "Solmira asked in the chat: follow"}
+{"id": "s1798121024-d7f38f", "kind": "say", "args": {"channel": "party", "text": "го)"}, "why": "answer to Solmira"}
+{"kind": "party_play", "args": {"leader": "Drelvath", "role": "dps", "healer": "Solmira"}, "why": "Solmira: бийте мобів", "id": "c1798121226-dc84e5"}
+{"id": "s1798121421-9468b4", "kind": "say", "args": {"channel": "party", "text": "ребаф плз :)"}, "why": "buff reminder"}
+{"id": "s1798121436-87403b", "kind": "say", "args": {"channel": "party", "text": "о, дяк"}, "why": "buff reminder"}
+{"id": "s1798121574-3b15e0", "kind": "say", "args": {"channel": "whisper", "text": "не дочекався, пиши як будеш поруч", "to": "Drelvath"}, "why": "answer to Drelvath"}
+{"id": "s1798121627-753a12", "kind": "say", "args": {"channel": "party", "text": "баф злетів)"}, "why": "buff reminder"}
+{"id": "s1798121749-658a8b", "kind": "go_to", "args": {"player": "Solmira"}, "why": "Solmira asked in the chat: come"}
+{"id": "s1798121752-47458c", "kind": "say", "args": {"channel": "party", "text": "біжу"}, "why": "answer to Solmira"}
+{"id": "s1798121796-b9942f", "kind": "sit", "args": {}, "why": "Solmira asked in the chat: sit"}
+{"id": "s1798121798-ab6914", "kind": "say", "args": {"channel": "party", "text": "ок"}, "why": "answer to Solmira"}
+{"id": "s1798121811-40c80f", "kind": "say", "args": {"channel": "party", "text": "так"}, "why": "answer to Solmira"}
+{"id": "s1798121928-64c60a", "kind": "say", "args": {"channel": "party", "text": "баф спав"}, "why": "buff reminder"}
+{"id": "s1798122190-ae757d", "kind": "say", "args": {"channel": "whisper", "text": "дякую, приємно мати справу xD", "to": "Drelvath"}, "why": "answer to Drelvath"}
+{"id": "s1798122222-008b94", "kind": "say", "args": {"channel": "whisper", "text": "дякую, приємно мати справу", "to": "Drelvath"}, "why": "answer to Drelvath"}
+{"id": "s1798122228-0959f9", "kind": "say", "args": {"channel": "party", "text": "баф злетів"}, "why": "buff reminder"}
+{"id": "s1798122539-12dcc6", "kind": "say", "args": {"channel": "party", "text": "ребаф плз"}, "why": "buff reminder"}
+{"id": "s1798122566-d2ab6c", "kind": "say", "args": {"channel": "party", "text": "дякую"}, "why": "buff reminder"}
+{"id": "s1798122700-12dc93", "kind": "say", "args": {"channel": "party", "text": "угу"}, "why": "answer to Solmira"}
+{"id": "s1798122704-caa5d3", "kind": "go_to", "args": {"player": "Solmira"}, "why": "Solmira asked in the chat: come"}

@@ -1,0 +1,49 @@
+{"time": 1798054999.5691652, "speaker": "Solmira", "channel": "all", "text": "паті?є", "kind": "question", "intent": null, "backend": "llm", "agent": "Gardric", "answer": "зайди в місто"}
+{"time": 1798055019.6089933, "speaker": "Vexara", "channel": "party", "text": "бафни плз", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798055122.3106976, "speaker": "Vexara", "channel": "party", "text": "дяк)))", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798055140.3526754, "speaker": "Vexara", "channel": "party", "text": "Sol, баф", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798055143.359824, "speaker": "Vexara", "channel": "party", "text": "о, дяк", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798055193.47022, "speaker": "Gardric", "channel": "party", "text": "танці спали", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798055219.5234747, "speaker": "Solmira", "channel": "party", "text": "може підемо глибше на сильніших мобів?", "kind": "question", "intent": null, "agents": ["Gardric", "Vexara"], "answer": null}
+{"time": 1798055280.1482832, "speaker": "Vexara", "channel": "party", "text": "бафни плз))", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798055452.5335174, "speaker": "Vexara", "channel": "party", "text": "бафни плз", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798055541.7169397, "speaker": "Gardric", "channel": "party", "text": "vex, ребаф таніцв", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798055562.763623, "speaker": "Gardric", "channel": "party", "text": "дякую", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798055671.5133874, "speaker": "Gardric", "channel": "party", "text": "танці спали", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798055722.6432648, "speaker": "Gardric", "channel": "party", "text": "дяк", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798055834.8804028, "speaker": "Gardric", "channel": "party", "text": "станцюй плз", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798055892.50383, "speaker": "Gardric", "channel": "party", "text": "дякую)", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798055986.199857, "speaker": "Gardric", "channel": "party", "text": "танці злетіли))", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798056013.256392, "speaker": "Gardric", "channel": "party", "text": "дякую)", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798056128.502464, "speaker": "Gardric", "channel": "party", "text": "дансер, танці плз))", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798056228.2100766, "speaker": "Gardric", "channel": "party", "text": "о, дяк", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798056318.9342234, "speaker": "Gardric", "channel": "party", "text": "танці злетіли)", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798056445.215963, "speaker": "Solmira", "channel": "party", "text": "Веди", "kind": "smalltalk", "intent": null, "backend": "llm", "agent": "Gardric", "answer": "так, веду вже, веди наступного"}
+{"time": 1798056456.2387652, "speaker": "Solmira", "channel": "party", "text": "Бийте мобів", "kind": "smalltalk", "intent": null, "backend": "llm", "agent": "Gardric", "answer": "так, веду, але сповільнюсь якщо мп мало"}
+{"time": 1798056627.6168065, "speaker": "Gardric", "channel": "party", "text": "танці зелтіли", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798056685.7454424, "speaker": "Solmira", "channel": "party", "text": "не чекай, бий мобів", "kind": "command", "intent": "assist", "backend": "rules", "plan": "ok", "agents": ["Gardric", "Vexara"], "commands": {"Gardric": [], "Vexara": []}, "agent": "Gardric", "answer": "+"}
+{"time": 1798056926.2833035, "speaker": "Vexara", "channel": "party", "text": "баф злетів", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798056941.8192635, "speaker": "Vexara", "channel": "party", "text": "дяк :)", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798057046.552059, "speaker": "Vexara", "channel": "party", "text": "баф спав", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798057353.2446938, "speaker": "Vexara", "channel": "party", "text": "бафни, будь ласка", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798057574.2262468, "speaker": "Gardric", "channel": "party", "text": "бафни, будь ласка", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798057619.3250742, "agent": "Gardric", "speaker": "Vexara", "kind": "deal_done", "status": "done", "trick": false, "caught": false, "note": "", "give": [{"item_id": 1464, "count": 2300}], "take": []}
+{"time": 1798057619.325903, "agent": "Vexara", "speaker": "Gardric", "kind": "deal_done", "status": "done", "trick": false, "caught": false, "note": "", "give": [], "take": [{"item_id": 1464, "count": 2300}]}
+{"time": 1798057620.8297138, "speaker": "Vexara", "kind": "deal_done", "status": "done", "agent": "Gardric", "answer": "дякую, приємно мати справу"}
+{"time": 1798057623.3370845, "speaker": "Gardric", "kind": "deal_done", "status": "done", "agent": "Vexara", "answer": "дяк)"}
+{"time": 1798057689.0119338, "speaker": "Vexara", "channel": "party", "text": "бафни, будь ласка", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798058176.55687, "speaker": "Gardric", "channel": "party", "text": "баф злетів", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798058185.5765824, "speaker": "Gardric", "channel": "party", "text": "дякую", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798058669.1657, "speaker": "Gardric", "channel": "party", "text": "баф спав", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798058672.673651, "agent": "Gardric", "speaker": "Vexara", "kind": "deal_done", "status": "done", "trick": false, "caught": false, "note": "", "give": [{"item_id": 1464, "count": 3200}], "take": []}
+{"time": 1798058672.674454, "agent": "Vexara", "speaker": "Gardric", "kind": "deal_done", "status": "done", "trick": false, "caught": false, "note": "", "give": [], "take": [{"item_id": 1464, "count": 3200}]}
+{"time": 1798058674.1825519, "speaker": "Gardric", "kind": "deal_done", "status": "done", "agent": "Vexara", "answer": "дяк)"}
+{"time": 1798058675.6862311, "speaker": "Vexara", "kind": "deal_done", "status": "done", "agent": "Gardric", "answer": "дякую, приємно мати справу"}
+{"time": 1798058756.8677585, "speaker": "Gardric", "channel": "party", "text": "дякую)", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798058848.0789876, "speaker": "Vexara", "channel": "party", "text": "баф спав)))", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798059189.8451712, "speaker": "Vexara", "channel": "party", "text": "баф злетів :)", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798059203.3800905, "speaker": "Solmira", "channel": "party", "text": "стоп", "kind": "command", "intent": "wait", "backend": "rules", "plan": "wait", "agents": ["Gardric", "Vexara"], "commands": {"Gardric": ["hold"], "Vexara": ["hold"]}, "agent": "Vexara", "answer": "ок, чекаю"}
+{"time": 1798059215.9086313, "speaker": "Solmira", "channel": "party", "text": "на сьогодні все", "kind": "smalltalk", "intent": null, "agents": ["Gardric", "Vexara"], "answer": null}
+{"time": 1798059232.4457788, "speaker": "Gardric", "channel": "party", "text": "Vex, ребаф танців", "kind": "buff_reminder", "agent": "Gardric"}
+{"time": 1798059246.4775524, "speaker": "Solmira", "channel": "party", "text": "до мене вийдіть", "kind": "smalltalk", "intent": null, "agents": ["Gardric", "Vexara"], "answer": null}
+{"time": 1798059249.9857166, "speaker": "Gardric", "channel": "party", "text": "баф злетів", "kind": "buff_reminder", "agent": "Gardric"}
