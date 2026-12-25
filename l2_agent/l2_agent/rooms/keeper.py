@@ -378,7 +378,7 @@ class RoomKeeper:
                 self._ready_since = now
             stood = now - max(since, self._ready_since, self._fight_over)
             tactics = getattr(self, "tactics", None)
-            waits = tactics.PATIENCE_S if tactics is not None and tactics.waits(mate.at) else \
+            waits = tactics.PATIENCE_S if tactics is not None and tactics.waits(mate.at, now) else \
                 STANDS_S if self._among(mate.at) else IDLES_S
             self.acting = stood > waits + NEXT_S * order.index(me)
             room = self.map.room_of(*mate.at)

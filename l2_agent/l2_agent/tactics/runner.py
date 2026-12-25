@@ -13,7 +13,6 @@ from collections import Counter
 from l2_client.tools.data import item_data
 
 from ..knowledge import Point
-from ..rooms.keeper import Order
 from ..rooms.map import Room
 from ..rooms.table import mob as kind_of
 from .accord import AGAIN, PartyAccord
@@ -112,10 +111,13 @@ class TacticRunner:
             self._led_away = self._led_away or now
         return Hold(plan.spot) if not self._led_away or now - self._led_away <= AWAY_S else None
 
-    def waits(self, at: tuple[float, float]) -> bool:
-        """Whether one who leads and stands there waits by the plan: it is not idle."""
+    def waits(self, at: tuple[float, float], now: float) -> bool:
+        """Whether one who leads and stands there is busy with the plan: waits at the place, or is in for a monster."""
         plan = self.accord.plan
-        return plan is not None and plan.outside and plan.spot is not None and plan.spot.distance(*at) <= GATHERED
+        if plan is None or not plan.outside or plan.spot is None:
+            return False
+        far = plan.spot.distance(*at)
+        return far <= GATHERED or far <= OURS and now - (self._led_away or now) <= AWAY_S
 
     def beyond(self, play, mobs: set[int], now: float) -> set[int]:
         """Those of the monsters that are not to be fought: they are not at our place yet."""
@@ -195,10 +197,7 @@ class TacticRunner:
     def _from_the_corridor(self, play, tactic: Tactic, room: Room, now: float, stop) -> bool:
         s, spot = self.session, tactic.place.point
         mates = self.rooms.near(self.rooms.mates())
-        if mates[0].hp < tactic.limits.begin_hp:
-            self.note = "rests before the next one"
-            self.rooms.act(Order("rest", "hp", spot=spot), play.nav, stop, now)
-            return True
+        # how much HP is enough the keeper has said already: two lines for it sat the tank down and up again
         if s.world.sitting:
             self.rooms.sit(False, now)
             self.note = "gets up"

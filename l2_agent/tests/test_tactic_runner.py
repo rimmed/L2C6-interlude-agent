@@ -162,7 +162,7 @@ class LeaderTest(RunnerCase):
 
     def test_a_weak_tank_rests_first(self):
         s, play, k = self.make()
-        s.char.cur_hp = 1900
+        s.char.cur_hp = 1200
         self.go(play, 4)
         self.assertEqual((play.pull, play.walked), (0, []))
 
@@ -231,6 +231,32 @@ class LeaderTest(RunnerCase):
         self.assertLessEqual(near[0], 150)
         self.assertLess(s.distance(SPOT.x, SPOT.y), 100)
 
+    def test_the_blow_is_ordered_until_it_answers(self):
+        """Trial of 2026-12-25: one order, no blow in the log of the server, three calm ones of three stayed."""
+        s, play, _ = self.make(wild=())
+        orders = []
+
+        def engage(mob):
+            orders.append(s.distance(play._entry(mob)["x"], play._entry(mob)["y"]))
+            if len(orders) == 3:
+                play._entry(mob).update(attacking_me_until=time.time() + 5)
+
+        play._engage = engage
+        lure = Lure(110, SPOT, False)
+        lure.step(play, time.time(), lambda: False)
+        self.assertEqual((lure.done, len(orders)), ("came", 3))
+        self.assertLessEqual(orders[-1], 60, "right up to it by then")
+
+    def test_who_says_when_to_rest(self):
+        """Trial of 2026-12-25: the keeper got the tank up, the tactic sat it down again."""
+        s, play, k = self.make()
+        s.char.cur_hp = int(0.87 * s.char.max_hp)
+        sat = []
+        k.sit = lambda down, now: sat.append(down)
+        self.go(play)
+        self.assertNotIn(True, sat)
+        self.assertEqual(play.pull, 100)
+
     def test_a_blow_on_another_breaks_the_way_off(self):
         s, play, _ = self.make()
         now = time.time()
@@ -295,6 +321,16 @@ class OthersTest(RunnerCase):
             for t in range(0, 60, 2):
                 play.tick(now + t)
             self.assertEqual(play.way == "lead", leads, word)
+
+    def test_a_tank_in_the_room_for_a_monster_still_leads(self):
+        s, play, _ = self.make(me=DANCER, wild=())
+        self.told(s)
+        now = time.time()
+        play.tick(now)
+        s.players[TANK] = (500, 0)
+        for t in range(1, 30):
+            play.tick(now + t)
+            self.assertEqual(play.way, "follow", t)
 
     def test_a_tank_that_never_goes_on_is_not_waited_for_forever(self):
         s, play, _ = self.make(me=DANCER)

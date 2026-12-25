@@ -18,6 +18,8 @@ SEES, NEARER = 450.0, 120.0
 LOOKS_S, BLOW_S = 3.0, 8.0
 #: one that attacks nobody by itself is walked up to within this, the blow is the last step
 STRIKES_FROM = 150.0
+#: an order to hit is given again after so long without an answer; after so many it steps right up to the monster
+ORDER_S, ORDERS, UP_TO = 1.0, 2, 60.0
 #: walking there and back takes so long at most
 THERE_S, BACK_S = 12.0, 14.0
 #: with less than this share of HP nobody goes in for another one
@@ -59,13 +61,30 @@ class Lure:
         if not seen() and self.wild:
             s.wait_until(lambda: seen() or off(), LOOKS_S)
         if not seen() and not off():
-            play._engage(self.mob)
-            s.wait_until(lambda: seen() or off(), BLOW_S)
+            self._strike(play, lambda: seen() or off())
         if off():
             return True
         self.done = "came" if seen() else "no"
         play.nav.move_to(self.spot, arrive=60, timeout=BACK_S, interrupt=off)
         return True
+
+    def _strike(self, play, over) -> None:
+        """
+        Hit it until it answers. One order was not enough in the trials of 2026-12-25: the server had no blow of it, the
+        walk there may have been under way still, or the monster walked on.
+        """
+        s = play.session
+        for orders in range(round(BLOW_S / ORDER_S)):
+            if over():
+                return
+            entry = play._entry(self.mob)
+            if entry is None:
+                return
+            if orders >= ORDERS and s.distance(entry["x"], entry["y"]) > UP_TO:
+                play.nav.move_to(Point(int(entry["x"]), int(entry["y"]), int(entry["z"])), arrive=UP_TO, timeout=2.0,
+                                 interrupt=over)
+            play._engage(self.mob)
+            s.wait_until(over, ORDER_S)
 
     def noticed(self, play) -> bool:
         """Whether it (or another one) is after us."""
