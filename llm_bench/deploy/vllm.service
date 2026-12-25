@@ -1,0 +1,29 @@
+[Unit]
+Description=vLLM OpenAI API (Qwen3.5-9B AWQ) for L2 agents
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=user
+Group=user
+WorkingDirectory=/home/user/vllm
+Environment=HOME=/home/user
+Environment=PATH=/home/user/vllm/.venv/bin:/usr/local/bin:/usr/bin:/bin
+Environment=VLLM_NO_USAGE_STATS=1
+ExecStart=/home/user/vllm/.venv/bin/vllm serve /home/user/vllm/models/awq \
+    --served-model-name qwen --host 0.0.0.0 --port 8000 \
+    --max-model-len 8192 --gpu-memory-utilization 0.90 \
+    --enable-prefix-caching --max-num-seqs 64 \
+    --limit-mm-per-prompt '{"image":0,"video":0}' \
+    --enable-auto-tool-choice --tool-call-parser qwen3_coder
+Restart=on-failure
+RestartSec=10
+# the first start compiles kernels (~13 min), later ones take 3-5 min
+TimeoutStartSec=1200
+TimeoutStopSec=60
+KillSignal=SIGINT
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
