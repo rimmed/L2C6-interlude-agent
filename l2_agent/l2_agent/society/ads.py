@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 
 from .router import skeleton
+from .style import unslip
 
 #: the author wants into a party / gathers one
 SEEKS, GATHERS = "seeks", "gathers"
@@ -25,6 +26,9 @@ ROLES: dict[str, str] = {
 GATHERING = (r"\b(lfm|lf\d+m?|zbira\w*|nabira\w*|dobira\w*)\b", r"\b(treba|potrib\w*|need|ne vistaca\w*)\b",
              r"\b(shuka\w*|ishu)\b(?!.*\bpati\b)", r"\bpati (v|na|u|do)\b.*\b(treba|potrib\w*|misc\w*)\b")
 SEEKING = (r"\b(lfp|lfg)\b", r"\b(shuka\w*|ishu|hocu|pidu) (v |u )?pati\b", r"\bvi[zs]m\w* (v |u )?pati\b")
+#: the words of an ad, for one typed with a slip of the finger ("шукюа паті")
+AD_WORDS = frozenset(("шукаю", "шукає", "збираю", "набираю", "добираю", "треба", "потрібен", "потрібна", "потрібні",
+                      "візьміть"))
 #: levels: "22-28", "24+", "24"
 RANGE, FROM, ONE = r"\b(\d{1,2})\s*-\s*(\d{1,2})\b", r"\b(\d{1,2})\s*\+", r"\b(\d{1,2})\b"
 #: a place is written as the game names it, in Latin letters: two words or a long one
@@ -67,6 +71,7 @@ class AdReader:
     """A chat line as an :class:`Ad`, ``None`` when it is none."""
 
     def read(self, author: str, text: str, now: float) -> Ad | None:
+        text = unslip(text, AD_WORDS)
         s = skeleton(text)
         kind = SEEKS if any(re.search(p, s) for p in SEEKING) else \
             GATHERS if any(re.search(p, s) for p in GATHERING) else None

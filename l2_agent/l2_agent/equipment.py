@@ -72,6 +72,12 @@ def shot_of(session) -> int | None:
     return (SPIRITSHOTS if is_mage(session.char.class_id) else SOULSHOTS).get(grade if isinstance(grade, str) else "")
 
 
+def shots_left(session, shot: int | None) -> int:
+    """How many of ``shot`` are in the bag, with the beginner's, which a weapon without a grade takes as well."""
+    beginner = {SOULSHOTS[""]: SOULSHOT_BEGINNER, SPIRITSHOTS[""]: SPIRITSHOT_BEGINNER}.get(shot)
+    return sum(session.item_count(i) for i in (shot, beginner) if i is not None)
+
+
 class Equipment:
     """Wears, buys and sells the character's things."""
 
@@ -279,7 +285,7 @@ class Equipment:
             potions = 0.4 + 0.5 * care + (0.1 if char.level >= POTIONS_LEVEL else 0.0)
         shot = self._shot_item()
         shots = 0.0
-        if shot and s.adena >= 5000 and s.item_count(shot) < 100:  # a fighter without shots hits much softer
+        if shot and s.adena >= 5000 and shots_left(s, shot) < 100:  # a fighter without shots hits much softer
             shots = 0.4 + 0.4 * care
         penalty = s.char.death_penalty_buff_level
         if penalty and s.adena - self.cfg.reserve >= self._recovery_price():
@@ -365,7 +371,7 @@ class Equipment:
         if penalty > 0:
             wanted[self._recovery()] = penalty
         shot = self._shot_item()
-        if shot and s.item_count(shot) + s.item_count(SOULSHOT_BEGINNER) + s.item_count(SPIRITSHOT_BEGINNER) < 100:
+        if shot and shots_left(s, shot) < 100:
             # at most a third of the spare adena: books, gear and the teleport need the rest
             price = max(int(k.item_price(shot) * 1.2), 1)  # with the tax
             count = min(cfg.shots_buy, max(s.adena - cfg.reserve - self.kept, 0) // 3 // price)

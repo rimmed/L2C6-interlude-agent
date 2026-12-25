@@ -89,6 +89,28 @@ class TalkTest(unittest.TestCase):
                 self.assertEqual(talk.asks_ready(text), key == "ready_ask", text)
                 self.assertEqual(talk.is_ready(text), key in ("ready", "ready_less"), text)
 
+    def test_a_slip_of_the_finger_changes_nothing(self):
+        def slips(text: str):
+            words = text.split(" ")
+            for i, w in enumerate(words):
+                if len(w) >= 5 and w.isalpha():  # as ChatStyle.render does it
+                    for j in range(1, len(w) - 2):
+                        yield " ".join([*words[:i], w[:j] + w[j + 1] + w[j] + w[j + 2:], *words[i + 1:]])
+
+        talk = PartyTalk()
+        for lines in WORDS.values():
+            for line in lines:
+                text = line.format(level=25, role="хіл", place="Fields", lack="банки")
+                meant = getattr(talk.read(text), "kind", None), talk.is_ready(text), talk.asks_ready(text)
+                for slip in slips(text):
+                    got = getattr(talk.read(slip), "kind", None), talk.is_ready(slip), talk.asks_ready(slip)
+                    self.assertEqual(got, meant, slip)
+                    if "Fields" in slip:
+                        self.assertEqual(talk.goes_to(slip), talk.goes_to(text), slip)
+        for text in ("шукаю паті, 25 хіл", "збираю паті 20-30, треба танк", "паті, потрібен хіл, 20-30, пм"):
+            for slip in slips(text):
+                self.assertEqual(AdReader().read("A", slip, 0.0), AdReader().read("A", text, 0.0), slip)
+
     def test_facts_come_with_the_question(self):
         move = PartyTalk().read("візьмеш у паті? 25 хіл")
         self.assertEqual((move.role, move.level), ("healer", 25))

@@ -9,6 +9,7 @@ import unittest
 from types import SimpleNamespace
 
 from l2_agent import escort, huntcheck
+from l2_agent.equipment import Equipment, shots_left
 from l2_agent.huntcheck import ESCAPE, HEALING, MANA, RAISE, SHOTS, HuntCheck
 
 SOE, RAISER, LESSER, POTION, SHOT = 736, 737, 1060, 1061, 1463
@@ -56,6 +57,29 @@ class Shop:
 
 def check(bag, care=0.5, **shop):
     return HuntCheck(bag, Shop(bag, **shop), care)
+
+
+class ShotsTest(unittest.TestCase):
+    """The beginner's shots fit only a weapon without a grade."""
+
+    BEGINNER, NO_GRADE = 5789, 1835
+
+    def equipment(self, shot):
+        bag = Bag()
+        bag.items = {self.BEGINNER: 3902, LESSER: 20}
+        bag.storage = {}
+        bag.char.death_penalty_buff_level = 0
+        e = Equipment(bag, None, None, SimpleNamespace(potions_min=5, reserve=300))
+        e._shot_item = lambda: shot
+        return e
+
+    def test_who_has_them_needs_no_shop(self):
+        # Rabo stood at the grocer for seven minutes: a shop was needed for shots, and nothing was bought there
+        self.assertEqual(self.equipment(self.NO_GRADE).need_of_shop(0.55), 0.0)
+
+    def test_a_weapon_with_a_grade_needs_its_own(self):
+        self.assertGreater(self.equipment(SHOT).need_of_shop(0.55), 0.5)
+        self.assertEqual(shots_left(self.equipment(SHOT).session, SHOT), 0)
 
 
 class NormTest(unittest.TestCase):
