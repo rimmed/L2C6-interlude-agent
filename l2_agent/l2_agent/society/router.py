@@ -18,6 +18,8 @@ from ..mind.chat import latin
 #: kinds of lines
 COMMAND, QUESTION, SMALLTALK, TRADE, PARTY_SEARCH, GREETING, FAREWELL, THANKS, YES, NO, INSULT = (
     "command", "question", "smalltalk", "trade", "party_search", "greeting", "farewell", "thanks", "yes", "no", "insult")
+#: somebody of the party tells how it is with it: nothing is asked, but it matters what we do next
+TELLING = "telling"
 #: whom a line is for
 ME, PARTY, ALL, NOBODY = "me", "party", "all", "none"
 
@@ -54,17 +56,36 @@ class Routed:
     own: bool = False
 
 
+#: "that is all for today": a goodbye before "all" and "today" can mean anything else
+DONE_FOR_TODAY = r"\b(na s\w*hodni (vs[eo]|dosit|hvatit)|vs[eo] na s\w*hodni|dosit na s\w*hodni|ide?u spati|pidu spati)\b"
+#: what a member tells of itself: name -> patterns on the skeleton (no question; the first that matches wins)
+TELLINGS: list[tuple[str, tuple[str, ...]]] = [
+    ("afk", (r"\bafk\b", r"\bvid(ii|i)?du na\b.*\b(hv\w*|sek\w*)", r"\bzaraz povernus\w*", r"\b(brb|minutu|hvilinku)$")),
+    ("low_mana", (r"\b(nema\w*|malo|ne ?dosta\w*|ne vistaca\w*|ne hvata\w*|zakincil\w*|bez|nul)\b.*\b(man[aiu]?|mp)\b",
+                  r"\b(man[aiu]|mp)\b.*\b(nema\w*|malo|zakinc\w*|nul\w*|vse|skincil\w*)\b", r"^om$")),
+    ("rests", (r"^(ia |a )?(sidau|siv|sila|vidpocivau|na rehen\w*|na manu)\b(?!.*\b(vedi|bi|bite)\b)",)),
+    ("back", (r"^(vse )?(ia |a )?(vse )?(povernuvs\w*|povernulas\w*|tut|v strou|bek|back|re)( vzhe| uze| vze)?$",)),
+    ("ready", (r"^(ia |a )?(vzhe |vze |uze |vse )?(hotov\w*|gotov\w*|redi|ready|rdi|full|fulka?|ful mp|polnii?)( vzhe| vze| vse)?$",
+               r"^(ia |a )vse$")),
+    ("gave", (r"\b(vidav|vidala|peredav|peredala)\b",)),
+    ("place", (r"^(os|ocia|tut|onde|cia)\b.*\bkimnat\w*$",)),
+]
+
 #: the requests: intent -> patterns on the skeleton (the first that matches wins, in this order)
 INTENTS: list[tuple[str, tuple[str, ...]]] = [
     ("leave", (r"\b(vi(h|i)od\w*|vii?di|livai)\b.* pati", r"\bleave\b")),
     ("invite", (r"\b(kin|dai|davai|pri?mi)\w* (v )?(inv|invait|pati)\w*", r"\binv(ite|ai?t)?\b", r"\bpri?mi v pati")),
     ("follow", (r"\b(i?di|idit|idem|hodi|hodit|go|davai|bizi)\w* za mn", r"^za mn(o|ou|oi)\b", r"\bfollow\b")),
-    ("come", (r"\b(hodi|i?di|pidi|bizi|davai|go)\w* (su?d|do mene)", r"^sud[ia]\b", r"\bcome( here)?\b")),
+    # "реген та баф", "ребаф": all of us together, sit, the buffs come
+    ("gather", (r"\b(rehen\w*|vidpocin\w*|sidai\w*|sidaem\w*)\b.*\b(re)?baf\w*$", r"\b(re)?baf\w*\b.*\brehen\w*",
+                r"\bdo mene\b.*\b(re)?baf\w*", r"\bdo mene\b.*\b(sidai\w*|sidaem\w*|rehen\w*)")),
+    ("come", (r"\b(hodi|i?di|pidi|bizi|davai|go)\w* (su?d|do mene)", r"^sud[ia]\b", r"\bcome( here)?\b",
+              r"^(vsi )?do mene\b", r"\b(pidhod|pidii?d|pidtah|vii?d|idit|idem)\w* (vsi )?do mene\b")),
     ("give_shots", (r"\b(dai|kin|podili|skin)\w*\b.*\b(shot\w*|soulshot\w*|s|sotiv|soti)\b", r"^s (pls|plz|please)\b")),
-    ("buff", (r"\b(bafni|bafai|bafi|buf|baf|bafani)\b",)),
+    ("buff", (r"\b(re)?(bafni|bafai|bafi|buf|baf|bafani|bafaite|bafnit)\b",)),
     ("heal", (r"\b(hil|hilni|hilai|heal|likui|polikui)\b",)),
     # "ходімо глибше?", "го далі", "пішли в наступну кімнату", "go deeper": on to the next room (a question too)
-    ("deeper", (r"\b(hodim\w*|idem\w*|pishli|ho|go|davai\w*|i?dit\w*|bizim\w*)\b.*\b(hlib\w*|dali|dalse|nastupn\w*"
+    ("deeper", (r"\b(hodim\w*|p?idem\w*|pishli|ho|go|davai\w*|i?dit\w*|bizim\w*)\b.*\b(hlib\w*|dali|dalse|nastupn\w*"
                 r"|deper|next)\b",)),
     # "до катакомб", "на спот": to the hunting place with the party, which is following the one who asks
     ("follow", (r"\b(bizit\w*|bizim\w*|bihom|bezit\w*|bizi|i?dit\w*|idem\w*|hodim\w*|go|davai\w*)\b.*\b(u|v|do|na) "
@@ -72,13 +93,15 @@ INTENTS: list[tuple[str, tuple[str, ...]]] = [
     # an order, not "телепорта немає" or "нащо вам у місто?"
     ("to_town", (r"\b(v|u|do) (misto|gorod|town)\b", r"\bsoe\b", r"\b(to town|portani\w*|portui\w*)\b")),
     ("pull", (r"\b(pul|pull|tagni|tahni|tani|beri|vedi|vedit)\b",
-              # "бийте мобів", "будемо у цій кімнаті", "качаємось тут": the party is where it is to fight
-              r"(?<!ne )\b(bi|bite|bemo)\b.* mob\w*", r"^bite\b", r"\bmozete (biti|pocinati)\b",
+              # "бийте мобів": the party is where it is to fight
+              r"(?<!ne )\b(bi|bii|bite|bemo)\b.* mob\w*", r"^bite\b", r"\bmozete (biti|pocinati)\b")),
+    # "будемо у цій кімнаті", "качаємось тут": where, and to fight there
+    ("stay", (
               r"(?<!ne )\b(budemo|kacaemo?s?|farmimo?|zalishaemos|zalishaemosa)\b.*\b(tut|cii?|kimnat\w*)\b",
               r"(?<!ne )\b(zaimaemo?|trimaemo?|staemo|stoimo|budemo)\b.* (cu|ci|cii) kimnat\w*", r"\b(cu|ci|cii) kimnat\w* (budemo|zaimaemo?|trimaemo?|staemo)\b",
               r"\btut (budemo|staemo|zalishaemos\w*)\b", r"\bstaemo tut\b")),
     ("assist", (r"\b(bi|bei|atakui\w*|asist|bemo)\b",)),
-    ("sit", (r"\b(sidai|sidaite|sadi|sit|rest|vidpocin\w*|sidaem)\b",)),
+    ("sit", (r"\b(sidai|sidaite|sadi|sit|rest|vidpocin\w*|sidaemo?|siadmo|sadmo)\b", r"^(vsi )?na rehen\b",)),
     ("stand", (r"\b(vstavai\w*|vstan\w*|vstaem\w*|stand)\b",)),
     ("wait", (r"^(stop|sti|stoi|stite|cekai|cekaite|pocekai\w*|zacekai\w*|zdi|wait|tormozi)\b", r"\b(cekai\w*|pocekai\w*|wait)\b",
               r"\bstop\b")),
@@ -101,11 +124,11 @@ NOT_AN_ORDER = r"\b(nasho|navisho|nawiso|comu|zacem|zachem|ne treba|ne nado|ne i
 KINDS: list[tuple[str, tuple[str, ...]]] = [
     (INSULT, (r"\b(durak|durni|idiot|nub|nob|loh|lox|debil|tupi[ia]?|suk[ai]|nahui|bidlo|kretin|dibil)\b", r"\bpishov\s+(ti\s+)?(na\s*)?(hui|xui|nahui|nah)\b")),
     (TRADE, (r"^(wts|wtb|wtt)\b", r"\b(prodam|prodau|kuplu|kupl|obmin)\w*")),
-    (PARTY_SEARCH, (r"\b(lfp|lfm|lf\d|lfg)\b", r"\b(shukau|shukaem|ishu|shuka) (pati|hil\w*|tank\w*|dd|spoil\w*)\b", r"\bv pati\?")),
+    (PARTY_SEARCH, (r"\b(lfp|lfm|lf\d|lfg)\b", r"\b(shukau|shukaem|ishu|shuka) (pati|hil\w*|tank\w*|dd|spoil\w*)\b", r"\bv pati\?", r"^pati ?\??( ?i?e)?\??$", r"\bi?e pati\b")),
     (GREETING, (r"^(privit|privet|pri|hi|helo|hai|hei|zdorov\w*|dobri (den|vecir|ranok)|ku|q|salut|vitau)\b",)),
     (FAREWELL, (r"^(b|bai|bye|buvai|bivai|poka|do zustr\w*|pa|gn|dobranic\w*|bvai|ciao)\b", r"\b(viho[dz]u|ide spati)\b")),
     (THANKS, (r"\b(daku|dakui|spasibi|spasibo|thx|thanks|tnx|sps|merci|dzenkui)\b",)),
-    (YES, (r"^(tak|ok|oki|okei|da|ag[ao]|\+|go|davai|ugu|zgoden|zgodna|iep|yes|es|ladno)[!. ]*$",)),
+    (YES, (r"^(ia |a )?(bacu|zrozumi\w*|ponav|panal|asno)[!. ]*$", r"^(tak|ok|oki|okei|da|ag[ao]|\+|go|davai|ugu|zgoden|zgodna|iep|yes|es|ladno)[!. ]*$",)),
     (NO, (r"^(ni|ne|no|nope|-|nea|ne treba)[!. ]*$",)),
 ]
 #: trade lines by their English marks, matched before the skeleton (which spells "wts" as "vc")
@@ -143,8 +166,8 @@ class ChatRouter:
             to = ME
         elif named:
             to = NOBODY  # a line for someone else
-        elif channel == "party":
-            to = PARTY
+        elif channel == "party" or channel == "all" and speaker in self.party:
+            to = PARTY  # a member that types in the open chat means us as well
         elif channel in ("all", "shout", "trade", "hero"):
             to = ALL
         else:
@@ -163,7 +186,7 @@ def intent_of(text: str) -> Intent | None:
         if any(re.search(p, s) for p in patterns):
             if name == "to_town" and re.search(NOT_AN_ORDER, s):
                 return None  # "а вам нащо у місто?": asks why, does not send
-            return Intent(name)
+            return Intent(name, {"buff": True} if name == "gather" and re.search(r"\b(re)?baf", s) else {})
     return None
 
 
@@ -187,6 +210,13 @@ def classify(text: str) -> tuple[str, Intent | None]:
     s = skeleton(text)
     if re.search(RAW_TRADE, text.lower()):
         return TRADE, None
+    if "?" not in text:
+        if re.search(DONE_FOR_TODAY, s):
+            return FAREWELL, None
+        told = next((name for name, patterns in TELLINGS if any(re.search(p, s) for p in patterns)), None)
+        asked = intent_of(text) if told is not None else None
+        if told is not None and (asked is None or asked.name in ("buff", "heal")):  # "мало мп, сідаємо" asks
+            return TELLING, Intent(told)
     for kind in (INSULT, TRADE, PARTY_SEARCH):
         if any(re.search(p, s) for p in dict(KINDS)[kind]):
             return kind, None

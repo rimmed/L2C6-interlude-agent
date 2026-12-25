@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Protocol
 
 from ..mind.port import append_line
+from ..talk.chooser import ASKS_BACK, ReplyChooser
+from ..talk.memory import PhraseMemory
 from .memory import SOCIAL_DIR, SocialState
 from .router import (
     ALL,
@@ -44,42 +46,59 @@ from .style import ChatStyle, ukrainian
 
 #: the bank: answer keys of requests (:mod:`.intents`) and kinds of lines -> lines ({count}, {area}, ... from the state)
 BANK: dict[str, tuple[str, ...]] = {
-    "follow": ("йду", "ок, за тобою", "го", "йду за тобою"),
-    "come": ("біжу", "йду", "вже йду", "ок, йду"),
-    "wait": ("ок, чекаю", "стою", "добре, чекаю", "чекаю"),
-    "sit": ("сідаю", "ок", "сів"),
-    "stand": ("встаю", "ок", "встав"),
-    "pull": ("тягну", "беру", "ок, пул"),
-    "already": ("та я й так тягну", "вже тягну"),
+    "follow": ("йду", "ок, за тобою", "го", "йду за тобою", "іду-іду", "за тобою", "погнали", "веди", "біжу за тобою"),
+    "come": ("біжу", "йду", "вже йду", "ок, йду", "зараз буду", "секунду, біжу", "іду", "підходжу", "уже біжу"),
+    "wait": ("ок, чекаю", "стою", "добре, чекаю", "чекаю", "ок, стою", "стоп так стоп", "завмер", "жодного кроку"),
+    "sit": ("сідаю", "сів", "ок, сідаю", "присів", "о, перекур", "сиджу"),
+    "sit_after": ("доб'ю і сяду", "ок, після цих", "зараз доб'ємо й сядем", "ага, тільки цих доб'ю", "добили і сідаю"),
+    "stand": ("встаю", "встав", "ок, встаю", "на ногах", "підйом"),
+    "pull": ("тягну", "ок, пул", "пулю", "погнали", "зараз приведу", "йду по мобів", "ок, починаю", "поїхали"),
+    "stay": ("ок, тут", "добре, лишаємось", "ок, тут і б'ємо", "ага, нормальне місце", "домовились"),
+    "gather": ("йду", "ок, сідаю біля тебе", "вже біжу", "ок, реген", "о, перекур", "йду, сідаю"),
+    "gather_buff": ("йду", "біжу на баф", "ок, давай баф", "підходжу", "йду, бафай", "о, баф, біжу"),
+    "already": ("та я й так тягну", "вже тягну", "так тягну ж", "вже"),
+    "again": ("бачу, секунду", "та чую)", "зараз-зараз", "вже роблю", "так-так", "секунду"),
+    "dead": ("я лежу)", "лежу, підніміть", "спершу підніми", "труп не ходить)", "рес плз, лежу", "мене б хто підняв"),
+    "low_mana": ("ок", "ок, поки без бафу", "нічого, тягнемо", "сиди на ману, ми самі", "ок, не спіши", "добре, набирай",
+                 "без бафу поб'ємо", "зрозумів, без бафу"),
+    "afk": ("ок", "давай", "ок, чекаємо", "добре, ми тут", "давай, не спіши", "ок, ми поки поб'ємо"),
+    "ready": ("го", "ок", "погнали", "поїхали", "ну го", "о, супер"),
+    "back": ("о, го", "нарешті)", "го далі", "ок", "о, живий"),
+    "gave": ("ок", "ага, дяк", "бачу", "ок, дяк", "прийнято"),
+    "place": ("бачу", "ок", "ага", "норм кімната", "о, норм", "ага, бачу"),
+    "rests": ("ок", "давай", "ок, сиди", "сиди, я пригляну"),
     "give_shots": ("кидаю трейд, {count} шотів", "зараз дам {count}", "тримай {count} шотів"),
-    "few_shots": ("в мене самого {count}, мало", "сорі, шотів обмаль"),
-    "to_town": ("ок, в місто", "скролюсь у місто"),
-    "invite": ("кидаю інвайт", "інвайт кинув", "зараз кину інвайт"),
-    "not_leader": ("я не лідер", "попроси лідера"),
-    "leave": ("ок, виходжу", "бб, виходжу"),
-    "not_my_role": ("це не до мене", "я так не вмію"),
-    "refuse_stranger": ("ми знайомі?", "сорі, ні", "ні"),
-    "refuse_angry": ("ні", "сам роби"),
-    "unknown": ("шо саме?", "не зрозумів, повтори", "в сенсі?"),
-    "deeper_finish": ("добиваємо цю й ідемо далі", "зараз цю дочистимо і го", "ок, після цієї кімнати"),
-    "deeper_go": ("го", "го, веди", "давай, я за тобою", "пішли"),
-    "drink": ("ок, п'ю {what}", "випив", "п'ю"),
-    "drink_which": ("яку? хасту, хілку, ману?", "на шо банку?"),
-    "no_potion": ("в мене нема банок на {what}", "{what} закінчились"),
-    "ok": ("ок", "добре", "+"),
-    GREETING: ("привіт", "прив", "хай", "здоров", "привіт)", "о, привіт"),
-    FAREWELL: ("бб", "давай, до зустрічі", "бувай", "па", "бб, до завтра"),
-    THANKS: ("нема за що", "нзч", "та нема за що", "звертайся"),
-    QUESTION: ("хз", "не знаю", "хм, не знаю", "в сенсі?", "шо саме?"),
-    SMALLTALK: ("ага", "ну", ")", "так", "ясно", "угу"),
-    INSULT: ("сам такий", "ок", "ну-ну"),
+    "few_shots": ("в мене самого {count}, мало", "сорі, шотів обмаль", "в самого {count} лишилось"),
+    "to_town": ("ок, в місто", "скролюсь у місто", "ок, сое", "го в місто"),
+    "invite": ("кидаю інвайт", "інвайт кинув", "зараз кину інвайт", "лови інвайт", "тримай паті"),
+    "not_leader": ("я не лідер", "попроси лідера", "корона не в мене"),
+    "leave": ("ок, виходжу", "бб, виходжу", "ок, пішов"),
+    "not_my_role": ("це не до мене", "я так не вмію", "я не бафер)", "не той клас"),
+    "refuse_stranger": ("ми знайомі?", "сорі, ні", "ні", "нє, дякую"),
+    "refuse_angry": ("ні", "сам роби", "ага, зараз", "обійдешся"),
+    "unknown": ASKS_BACK,
+    "deeper_finish": ("добиваємо цю й ідемо далі", "зараз цю дочистимо і го", "ок, після цієї кімнати", "доб'ємо тут і далі",
+                      "ага, тільки цих приберемо", "ще цих і го"),
+    "deeper_go": ("го", "го, веди", "давай, я за тобою", "пішли", "можна", "давай", "я за", "та го"),
+    "drink": ("ок, п'ю {what}", "випив", "п'ю", "ковтнув", "є, випив"),
+    "drink_which": ("яку? хасту, хілку, ману?", "на шо банку?", "яку саме банку?"),
+    "no_potion": ("в мене нема банок на {what}", "{what} закінчились", "нема {what}, порожньо"),
+    "ok": ("ок", "добре", "+", "ага", "окей", "прийняв", "гаразд", "зроблю"),
+    GREETING: ("привіт", "прив", "хай", "здоров", "о, привіт", "вітаю", "ку", "йо", "привіт, як воно?"),
+    FAREWELL: ("бб", "давай, до зустрічі", "бувай", "па", "бб, до завтра", "дяк за паті, бб", "давай, гарно побили",
+               "бб, було круто", "до завтра", "дякую за паті"),
+    THANKS: ("нема за що", "нзч", "та нема за що", "звертайся", "будь ласка", "та пусте", "на здоров'я"),
+    QUESTION: ("хз", "не знаю", "хм, не знаю", "без поняття", "а хто його зна", "не в курсі", "треба глянути"),
+    SMALLTALK: ("ага", "угу", "ясно", "зрозумів", "буває", "ну так", "та да"),
+    INSULT: ("сам такий", "ну-ну", "ага, розказуй", "охолонь", "і тобі привіт"),
 }
 #: questions the agent answers from its state: pattern on the skeleton -> lines
 QA: list[tuple[str, tuple[str, ...]]] = [
     (r"\b(bot|robot|ai|shi|nei?romer\w*|programa)\b", ("та ну)))", "шо?", "сам ти бот)")),
     (r"\b(lvl|lv|level|riven|rivn\w*|lvl\w*)\b", ("{level}", "{level} лвл", "{level}, а шо")),
     (r"\b(shot\w*|soulshot\w*)\b", ("шотів {shots}", "{shots} шотів")),
-    (r"\b(hp|mp|mana|hil\w*)\b", ("хп {hp}, мп {mp}", "{hp} хп")),
+    (r"\b(hotov\w*|gotov\w*|redi|ready)\b", ("готовий", "так", "+", "готовий, го", "давно)")),
+    (r"\b(hp|mp|mana|hil\w*)\b", ("хп {hp}, мп {mp}", "{hp} хп", "мп {mp}")),
     (r"\b(de|kudi|where)\b", ("тут, {area}", "в {area}", "біля тебе")),
     (r"\b(robimo|robim|plan|dali|what now)\b", ("качаємось далі", "фармимо тут", "ще трохи тут")),
     (r"\b(ak|iak|how)\b.*\b(spravi|ti|tam)\b", ("норм", "та норм, качаюсь", "нормально")),
@@ -94,10 +113,11 @@ class TalkerBackend(Protocol):
 
 
 class TemplateBackend:
-    """Lines from :data:`BANK` and :data:`QA`; ``rng`` picks among them."""
+    """Lines from :data:`BANK` and :data:`QA`; the ``chooser`` takes one not said lately, else ``rng`` picks."""
 
-    def __init__(self, rng: random.Random | None = None):
+    def __init__(self, rng: random.Random | None = None, chooser: ReplyChooser | None = None):
         self.rng = rng or random.Random()
+        self.chooser = chooser
 
     def answer(self, request: dict) -> str | None:
         state = _fill(request.get("state") or {})
@@ -108,10 +128,19 @@ class TemplateBackend:
         lines = lines or BANK.get(str(request.get("key") or request.get("kind")), ())
         if not lines:
             return None
-        try:
-            return self.rng.choice(lines).format(**state, **(request.get("args") or {}))
-        except (KeyError, IndexError):
+        words = {**state, **(request.get("args") or {})}
+        said = []
+        for line in lines:
+            try:
+                said.append(line.format(**words))
+            except (KeyError, IndexError):
+                continue
+        if not said:
             return None
+        if self.chooser is None:
+            return self.rng.choice(said)
+        return self.chooser.words(str(request.get("key") or request.get("kind")), tuple(said),
+                                  float(request.get("now") or time.time()))
 
 
 class ManualBackend:
@@ -176,11 +205,12 @@ class Talker:
     """The chat of one agent: whether to answer, the words, the style."""
 
     def __init__(self, persona, state: SocialState, backend: TalkerBackend | None = None,
-                 rng: random.Random | None = None):
+                 rng: random.Random | None = None, memory: PhraseMemory | None = None):
         self.persona = persona
         self.state = state
         self.rng = rng or random.Random()
-        self.backend = backend or TemplateBackend(self.rng)
+        self.chooser = ReplyChooser(state.agent, persona, memory, self.rng)
+        self.backend = backend or TemplateBackend(self.rng, self.chooser)
         self.style = ChatStyle.from_persona(persona)
 
     def trait(self, name: str) -> float:
@@ -198,15 +228,17 @@ class Talker:
         e = self.trait("extraversion")
         if routed.to == ME:
             return routed.kind != INSULT or self.rng.random() < 0.5
-        chance = {GREETING: 0.3 + 0.6 * e, FAREWELL: 0.3 + 0.6 * e, THANKS: 0.5, QUESTION: 0.7,
+        # who leaves the party is not let go without a word
+        chance = {GREETING: 0.3 + 0.6 * e, FAREWELL: 0.9 if routed.to == PARTY else 0.3 + 0.6 * e, THANKS: 0.5, QUESTION: 0.7,
                   SMALLTALK: 0.1 + 0.3 * e, INSULT: 0.2}.get(routed.kind, 0.0)
         if routed.to == ALL:
             chance *= 0.25
         return self.rng.random() < chance
 
-    def request(self, routed: Routed, status: dict, key: str = "", args: dict | None = None) -> dict:
+    def request(self, routed: Routed, status: dict, key: str = "", args: dict | None = None,
+                now: float | None = None) -> dict:
         """The request to a backend."""
-        return {"kind": routed.kind, "key": key, "args": args or {}, "text": routed.text, "speaker": routed.speaker,
+        return {"now": now, "kind": routed.kind, "key": key, "args": args or {}, "text": routed.text, "speaker": routed.speaker,
                 "channel": routed.channel, "agent": self.state.agent, "state": status,
                 "history": self.state.conversations.last(routed.speaker, 10)}
 

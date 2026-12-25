@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import random
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -23,8 +24,10 @@ from ..config import STATE_DIR
 from ..mind.cli import Cursor
 from ..mind.port import append_line, mind_dir
 from ..persona import Persona
+from ..talk.memory import PhraseMemory
+from ..talk.situation import ChatSituation
 from .buffs import BuffReminder
-from .intents import IntentMapper, Plan, role_of
+from .intents import IntentMapper, Plan, near, role_of
 from .llm_backend import LLMTalkerBackend
 from .market_talk import MarketTalk, deal_words
 from .memory import FRIEND_FROM, SOCIAL_DIR, SocialState
@@ -37,11 +40,14 @@ from .router import (
     ME,
     NOBODY,
     PARTY,
+    PARTY_SEARCH,
     QUESTION,
     SMALLTALK,
+    TELLING,
     THANKS,
     TRADE,
     ChatRouter,
+    Intent,
     Routed,
 )
 from .talker import ManualBackend, Talker
@@ -52,8 +58,16 @@ log = logging.getLogger(__name__)
 REACTION_S = (1.0, 4.0)
 #: a chat line heard by several agents is decided once: lines with the same speaker and text this close are one
 SAME_LINE_S = 5.0
+#: "беру lith shaman": nobody tells that before each monster
+TARGET_TOLD = re.compile(r"^\s*(беру|б'ю|бю|атакую|пулю|тягну)\s+[a-zа-яіїє]{3,}")
+#: an agent's line is noted when it is sent to be typed; the chat brings it again within this long
+OWN_LINE_S = 30.0
 #: how long a follow-up command waits for its event (a trade window)
 THEN_WAIT_S = 30.0
+#: ... and how long for the end of the fight ("після цих сідаємо")
+QUIET_WAIT_S = 60.0
+#: after "нема мани на баф" the buffs of that player are not asked for so long, unless some come before
+NO_MANA_S = 600.0
 #: kinds a person (``--manual``) or the language model (``--llm``) answers (requests are answered at once by rules)
 MANUAL_KINDS = {QUESTION, SMALLTALK, GREETING, FAREWELL, THANKS, INSULT, TRADE}
 #: the server's trade chat is for this level on (ChatTrade)
@@ -80,6 +94,8 @@ class Link:
     finder: PartyFinder | None = None
     state: SocialState | None = None
     waiting: list[tuple[str, float, list[dict]]] = field(default_factory=list)  # (event, deadline, commands)
+    #: commands for when nothing fights the agent and it stands near the one who asked: (who, deadline, commands)
+    quiet: list[tuple[str, float, list[dict]]] = field(default_factory=list)
     said_at: dict[str, float] = field(default_factory=dict)
     trade_partner: str = ""
     invites: list[tuple[str, float]] = field(default_factory=list)  # (inviter, when to decide)
@@ -95,6 +111,10 @@ class Link:
     @property
     def role(self) -> str:
         return role_of(int(self.status.get("class_id") or 0))
+
+    @property
+    def situation(self) -> ChatSituation:
+        return ChatSituation.of_status(self.status)
 
 
 @dataclass
@@ -133,7 +153,9 @@ class Society:
         self.persona_dir = persona_dir or STATE_DIR / "persona"
         self.links = [Link(a, mind_dir(a, root), Cursor(mind_dir(a, root), "society")) for a in accounts]
         self.mapper = IntentMapper()
-        self.buffs = BuffReminder(self.rng, hints=buff_hints)
+        #: what the agents and the players around them said lately: they hear the same chat
+        self.phrases = PhraseMemory()
+        self.buffs = BuffReminder(self.rng, hints=buff_hints, memory=self.phrases)
         self.backends = {}  # agent -> the backend asked first (manual or llm), its answer polled
         self.decided: dict[tuple, float] = {}
         self.scheduled: list[Scheduled] = []
@@ -154,7 +176,7 @@ class Society:
             link.name = name
             persona = Persona.load(self.persona_dir / f"{name}.json", name)
             link.state = SocialState(name, self.social_dir / f"{name}.json")
-            link.talker = Talker(persona, link.state, rng=self.rng)
+            link.talker = Talker(persona, link.state, rng=self.rng, memory=self.phrases)
             link.finder = PartyFinder(persona, self.rng)
             link.router = ChatRouter(name)
             if self.llm is not None:
@@ -180,6 +202,7 @@ class Society:
         args = {"channel": channel, "text": text, **({"to": to} if to else {}),
                 **({"missing": missing} if missing else {})}
         self._send(link, {"kind": "say", "args": args, "why": why or "society"})
+        self.phrases.heard(link.name, text, now, OWN_LINE_S)
         if link.state is not None:
             link.state.conversations.add(to or "*" + channel, link.name, text, channel, now)
         return True
@@ -223,6 +246,7 @@ class Society:
                 if link.status.get("invited_by") == inviter and not link.status.get("party"):
                     self._invited(link, inviter)
             link.waiting = [w for w in link.waiting if w[1] > now]
+            self._when_quiet(link, now)
         self._answers(now)
         for s in sorted([s for s in self.scheduled if s.due <= now], key=lambda s: s.due):
             self.scheduled.remove(s)
@@ -281,7 +305,23 @@ class Society:
                           "why": f"invitation of {inviter} (attitude {attitude:+.2f})"})
         self._record({"agent": link.name, "speaker": inviter, "kind": "invitation", "answer": "yes" if ok else "no"})
 
+    def _when_quiet(self, link: Link, now: float) -> None:
+        """What was put off until the fight is over: "сідаємо після цих"."""
+        left = []
+        for who, by, commands in link.quiet:
+            if now > by:
+                continue
+            if link.situation.fight or not near(who, link.status) and now < by - QUIET_WAIT_S + 15.0:
+                left.append((who, by, commands))
+                continue
+            for c in commands:
+                self._send(link, c)
+        link.quiet = left
+
     def _chat(self, link: Link, e: dict, now: float) -> None:
+        if e.get("name") and str(e.get("channel")) != "announce":
+            ours = e.get("own") or e["name"] in {other.name for other in self.links}
+            self.phrases.heard(str(e["name"]), str(e.get("text") or ""), now, OWN_LINE_S if ours else 1.0)
         if e.get("own"):
             self.buffs.said(link.name, str(e.get("text") or ""))
         if e.get("own") or (not self.own_talk and e.get("name") in {other.name for other in self.links}):
@@ -315,10 +355,23 @@ class Society:
         ours = e.get("name") in {other.name for other in self.links}
         if self._trade_talk(hearers, line, now):
             return
+        if routed0.kind == PARTY_SEARCH and "?" in routed0.text and channel in ("all", "whisper") and not ours:
+            able = [(o, r) for o, r in hearers if routed0.speaker in o.router.friends and routed0.speaker not in o.party
+                    and (not o.party or o.status.get("party_leader") == "me")]
+            if able:  # "паті є?" of a friend: one of us invites
+                who, routed = self.rng.choice(able)
+                routed.to, routed.kind, routed.intent = ME, COMMAND, Intent("invite")
+                self._request([(who, routed)], {**line, "kind": COMMAND, "intent": "invite"}, now)
+                return
         if routed0.kind == COMMAND and not ours:  # its own agents talk (--own-talk), they do not order each other
             self._request(hearers, line, now)
             return
-        wanting = [(o, r) for o, r in hearers if o.talker.wants_to_answer(r)]
+        if routed0.kind == TELLING:
+            if not ours:
+                self._told(hearers, line, now)
+            return
+        wanting = [(o, r) for o, r in hearers if o.talker.chooser.to_talk(
+            o.talker.wants_to_answer(r), o.situation, to_me=r.to == ME, question=r.kind == QUESTION).speaks]
         if not wanting:
             self._record({**line, "agents": [o.name for o, _ in hearers], "answer": None})
             return
@@ -326,7 +379,7 @@ class Society:
         who, routed = self.rng.choices(wanting, weights)[0]
         out_channel, to = ("whisper", routed.speaker) if channel == "whisper" else (
             ("party", "") if channel == "party" else ("all", ""))
-        request = who.talker.request(routed, who.status)
+        request = who.talker.request(routed, who.status, now=now)
         backend = self.backends.get(who.name)
         if backend is not None and routed.kind in MANUAL_KINDS and (routed.to == ME or self.llm is not None):
             if isinstance(backend, LLMTalkerBackend):
@@ -350,25 +403,69 @@ class Society:
                 self._send(link, c)
             if plan.then_on:
                 link.waiting.append((plan.then_on, now + THEN_WAIT_S, plan.then))
+            if plan.then_quiet:
+                link.quiet.append((routed.speaker, now + QUIET_WAIT_S, plan.then_quiet))
             acted.append((link, routed, plan))
         if not acted:
             return
         worded = [a for a in acted if a[2].answer]
-        if not worded:
-            return
+        # one speaks: who does something about it, and of these the one who said the least lately
         speaking = [a for a in worded if a[2].commands or a[1].to == ME] or worded
-        link, routed, plan = self.rng.choice(speaking)
+        self.rng.shuffle(speaking)
+        speaking.sort(key=lambda a: (  # where to go next is for the one who leads to answer
+            not (a[2].answer.startswith("deeper") and a[0].situation.leads), self.phrases.spoke(a[0].name, now, 60.0)))
+        record = {**line, "backend": "rules", "agents": [a[0].name for a in acted],
+                  "commands": {a[0].name: [c["kind"] for c in a[2].commands + a[2].then + a[2].then_quiet] for a in acted}}
+        if not speaking:
+            self._record({**record, "answer": None})
+            return
+        link, routed, plan = speaking[0]
+        reply = link.talker.chooser.to_request(plan.answer, link.situation, now, to_me=routed.to == ME, speaker=routed.speaker,
+                                               text=routed.text, acts=bool(plan.commands or plan.then_quiet))
+        record["how"] = reply.how
+        text = None
+        if reply.speaks:
+            text = link.talker.words(link.talker.request(routed, link.status, reply.key, plan.args, now))
+        if text is None:
+            self._record({**record, "plan": plan.answer, "answer": None})
+            return
         out = ("whisper", routed.speaker) if routed.channel == "whisper" else ("party", "")
-        text = link.talker.words(link.talker.request(routed, link.status, plan.answer, plan.args))
         self._schedule(link, out[0], text, out[1], now,
-                       {**line, "backend": "rules", "plan": plan.answer, "agents": [a[0].name for a in acted],
-                        "commands": {a[0].name: [c["kind"] for c in a[2].commands + a[2].then] for a in acted}})
+                       {**record, "plan": reply.key})
+
+    def _told(self, hearers: list[tuple[Link, Routed]], line: dict, now: float) -> None:
+        """A member tells how it is with it: what follows for us, and a word of one of us, or none."""
+        what, speaker = line["intent"], line["speaker"]
+        ours = [(o, r) for o, r in hearers if r.to in (ME, PARTY) and (speaker in o.party or r.to == ME)]
+        if not ours:
+            return
+        if what == "low_mana":
+            self.buffs.no_mana(speaker, now, NO_MANA_S)
+        elif what in ("ready", "back"):  # told to stand until now: on
+            for link, routed in ours:
+                if link.situation.held:
+                    plan = self.mapper.plan(Intent("pull"), speaker, link.status, True, link.state.relations.attitude(speaker))
+                    for c in plan.commands:
+                        self._send(link, c)
+        self.rng.shuffle(ours)
+        ours.sort(key=lambda a: self.phrases.spoke(a[0].name, now, 60.0))
+        link, routed = ours[0]
+        reply = link.talker.chooser.to_telling(what, link.situation, now, to_me=routed.to == ME)
+        text = link.talker.words(link.talker.request(routed, link.status, reply.key, now=now)) if reply.speaks else None
+        record = {**line, "backend": "rules", "agents": [o.name for o, _ in ours], "how": reply.how}
+        if text is None:
+            self._record({**record, "answer": None})
+            return
+        out = ("whisper", speaker) if routed.channel == "whisper" else ("party", "")
+        self._schedule(link, out[0], text, out[1], now, record)
 
     def _planned(self, link: Link, commands: list[dict], now: float) -> None:
         """The model's commands: a line through the channel's limits, the rest as they are."""
         for command in commands:
             if command["kind"] == "say":
                 a = command["args"]
+                if TARGET_TOLD.search(a["text"].lower()) or not link.talker.chooser.takes(a["text"], now):
+                    continue  # which monster it takes everybody sees; and nothing twice
                 self._say(link, a["channel"], a["text"], a.get("to", ""), now, why=f"llm: {command.get('why', '')}")
             else:
                 self._send(link, command)
@@ -384,8 +481,10 @@ class Society:
             del self.asked[rid]
             if text is None and hasattr(backend, "forget"):
                 backend.forget(rid)
+            if text and not link.talker.chooser.takes(text, now):  # it only proposes: that was said a moment ago
+                text, why = None, "said before"
             if text is None:  # nobody answered in time, or the model failed: the template speaks
-                text, line = link.talker.backend.answer(link.talker.request(routed, link.status)), {
+                text, line = link.talker.backend.answer(link.talker.request(routed, link.status, now=now)), {
                     **line, "backend": f"template ({line['backend']}: {why or 'late'})"}
             channel, to = line.pop("out")
             self._schedule(link, channel, link.talker.finish(text), to, now, line)

@@ -15,7 +15,7 @@ from l2_agent.mind.port import append_line
 from l2_agent.society.intents import IntentMapper, role_of
 from l2_agent.society.memory import SocialState
 from l2_agent.society.party_contract import PartyContract, PartyFinder
-from l2_agent.society.router import intent_of, ALL, COMMAND, ME, NOBODY, PARTY, ChatRouter, Intent, classify
+from l2_agent.society.router import intent_of, ALL, COMMAND, ME, NOBODY, PARTY, TELLING, ChatRouter, Intent, classify
 from l2_agent.society.society import Society
 from l2_agent.society.style import ChatStyle, ukrainian
 from l2_agent.society.talker import TemplateBackend
@@ -28,11 +28,13 @@ class RouterTest(unittest.TestCase):
         cases = {
             "follow": ["йди за мною", "idy za mnoju", "Bramwell, ходи за мною", "go za mnoj", "за мною",
                        "не стійте, бежіть у катакомби", "бігом у кати"],
-            "come": ["ходи сюди", "hody sjudy", "біжи до мене"],
-            "sit": ["сідай", "sidaj", "сідайте відпочинемо"],
+            "come": ["ходи сюди", "hody sjudy", "біжи до мене", "підходьте до мене", "до мене", "до мене вийдіть"],
+            "sit": ["сідай", "sidaj", "сідайте відпочинемо", "після цих мобів сідаємо на реген, мало мп"],
             "wait": ["стій", "stij", "чекай тут", "stop", "почекай"],
-            "pull": ["пул", "тягни", "pull", "beri", "веди", "бийте мобів", "будемо у цій кімнаті", "качаємось тут",
-                     "можете бити"],
+            "pull": ["пул", "тягни", "pull", "beri", "веди", "бийте мобів", "можете бити"],
+            "stay": ["будемо у цій кімнаті", "качаємось тут", "займаємо цю кімнату", "давай у цій кімнаті будемо"],
+            "gather": ["реген та баф", "до мене, сідайте", "до мене, баф"],
+            "deeper": ["го далі", "може підемо далі?"],
             "give_shots": ["дай шоти", "kin ss", "dai shoty pls", "ss pls"],
             "to_town": ["в місто", "SoE"],
             "buff": ["бафни", "buff pls"],
@@ -43,6 +45,18 @@ class RouterTest(unittest.TestCase):
             for line in lines:
                 kind, got = classify(line)
                 self.assertEqual((kind, got and got.name), (COMMAND, intent), line)
+
+    def test_tellings(self):
+        cases = {"low_mana": ["нема мани на баф", "у мене не достатньо мани на баф та хіл", "мало мп", "oom"],
+                 "ready": ["готовий", "gotov", "я все"], "rests": ["сідаю на ману"], "gave": ["я всі вже віддав"],
+                 "afk": ["я в коридор, 5 хвилин афк"], "place": ["ось кімната"], "back": ["я тут"]}
+        for name, lines in cases.items():
+            for line in lines:
+                kind, got = classify(line)
+                self.assertEqual((kind, got and got.name), (TELLING, name), line)
+        for line in ("мана є?", "я бачу", "готовий?", "я все на сьогодні", "на сьогодні все", "я все, веди далі"):
+            self.assertNotEqual(classify(line)[0], TELLING, line)
+        self.assertEqual(classify("на сьогодні все")[0], "farewell")
 
     def test_not_an_order(self):
         for line in ["а вам нащо у місто, я б добаг", "біжу, телепорта немає у локації поряд з катами"]:

@@ -23,6 +23,10 @@ SHOTS = (*SOULSHOTS, *SPIRITSHOTS)
 SAMPLE_S, WINDOW_S, RATE_MIN_S = 10.0, 900.0, 120.0
 #: asks this many minutes before the end, again only after so long
 ASK_MIN, ASK_AGAIN_S = 10.0, 300.0
+#: nobody gave any: each next request waits this much longer, and these are its words ({what}: read by :data:`ASK`)
+ASK_LONGER = 3.0
+ASK_WORDS = ("{what}, поділиться хтось?", "{what}, є в когось зайві?", "{what} лишилось, хто дасть трохи?",
+             "{what}, підкиньте хтось", "в мене {what}, у вас як?")
 #: a giver keeps enough for this many minutes and gives at least so many
 KEEP_MIN, GIVE_MIN = 15.0, 100
 #: several could give: each next one (by object id) speaks this much later; an offer or a request lasts so long
@@ -45,6 +49,7 @@ class Supplies:
         self._sampled_at = 0.0
         self._asked_at = -1e9
         self._asked_item = 0
+        self._asks = 0
         self._heard_at = time.time()
         #: the request to answer: (who, item, when to speak)
         self._wanted: tuple[str, int, float] | None = None
@@ -136,6 +141,10 @@ class Supplies:
             return
         item = self.used()
         left = self.minutes_left(item) if item else None
-        if left is not None and left < ASK_MIN and now - self._asked_at > ASK_AGAIN_S:
+        if left is not None and left >= 2 * ASK_MIN:
+            self._asks = 0
+        if left is not None and left < ASK_MIN and now - self._asked_at > ASK_AGAIN_S * ASK_LONGER ** max(self._asks - 1, 0):
             self._asked_at, self._asked_item = now, item
-            play.say(f"{NAMES[item]} на {int(left)} хв, поділиться хтось?")
+            what = f"{NAMES[item]} на {max(int(left), 1)} хв"
+            play.say(ASK_WORDS[self._asks % len(ASK_WORDS)].format(what=what))
+            self._asks += 1

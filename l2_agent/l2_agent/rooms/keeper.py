@@ -76,7 +76,7 @@ RUN = 120.0
 #: the executor's thresholds of a rest
 RESTS = ("rest_mp", "rest_mp_caster", "rest_hp", "rest_hp_dagger", "rest_until")
 
-WITHDRAW = re.compile(r"\b(виходимо|відходимо|відступаємо|тікаємо|тікай|назад у коридор|в коридор)\b")
+WITHDRAW = re.compile(r"^(?!я\b).*\b(виходимо|відходимо|відступаємо|тікаємо|тікай|назад у коридор|в коридор)\b")
 #: order -> what the party reads
 #: a word of the party to stay in the room where the one who says it stands, until a word to go on or to follow
 KEEP = re.compile(r"\b(ц(я|ю|ій|ієї) кімнат\w*|(будемо|стоїмо|стаємо|лишаємо?сь?|залишаємо?ся?|качаємо?ся?|фармимо?) тут"

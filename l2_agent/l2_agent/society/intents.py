@@ -12,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..roles import heals, role_of
+from ..talk.situation import ChatSituation
+from .buffs import KINDS
 from .router import Intent
 
 #: Soulshot D-grade, how many a gift is, and how many the character keeps for itself
@@ -27,6 +29,22 @@ ROOM_S = 1800
 REFUSE_BELOW = -0.4
 
 
+#: this close to the asker is beside it
+NEAR = 250
+
+
+def gives_buffs(player: str, status: dict) -> bool:
+    """Whether the player of the party gives buffs, songs or dances."""
+    givers = frozenset().union(*(k.givers for k in KINDS))
+    return any(m.get("name") == player and m.get("class_id") in givers for m in status.get("party") or [])
+
+
+def near(player: str, status: dict) -> bool:
+    """Whether the player of the party stands beside us."""
+    return any(m.get("name") == player and m.get("distance") is not None and m["distance"] <= NEAR
+               for m in status.get("party") or [])
+
+
 @dataclass
 class Plan:
     """What the character does about a request: port commands (in order) and the key of its answer."""
@@ -37,6 +55,8 @@ class Plan:
     #: commands sent only when the agent reports this event (a trade window opens before items go in)
     then_on: str = ""
     then: list[dict] = field(default_factory=list)
+    #: commands sent when nothing fights us any more and the asker is near
+    then_quiet: list[dict] = field(default_factory=list)
 
 
 class IntentMapper:
@@ -61,13 +81,22 @@ class IntentMapper:
             return Plan([cmd("party_play", leader=speaker, role=role)], "follow")
         if n == "come":
             return Plan([cmd("go_to", player=speaker)], "come")
+        if n == "gather" or n == "buff" and gives_buffs(speaker, status):
+            # "реген та баф", or the support's "баф": beside it, and down when nothing is on us
+            return Plan([] if near(speaker, status) else [cmd("go_to", player=speaker)],
+                        "gather_buff" if n == "buff" or intent.args.get("buff") else "gather",
+                        then_quiet=[cmd("sit")] if not status.get("sitting") else [])
         if n == "wait":
             return Plan([cmd("hold")], "wait")
         if n == "sit":
+            if ChatSituation.of_status(status).fight:
+                return Plan(answer="sit_after", then_quiet=[cmd("sit")])
             return Plan([cmd("sit")], "sit")
         if n == "stand":
             return Plan([cmd("stand")], "stand")
-        if n == "pull":
+        if n == "stay" and status.get("rooms"):
+            return Plan()  # the keeper of the rooms hears it and answers
+        if n in ("pull", "stay"):
             if role != "tank":
                 # behind the tank, which is not always who has the party's crown
                 tank = next((m["name"] for m in status.get("party") or []

@@ -26,6 +26,7 @@ from ..roles import role_of
 from ..social import Social
 from . import healer as _healer
 from . import party_play as _party_play
+from ..talk.chooser import ReplyChooser
 from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .events import EventFeed
@@ -123,6 +124,7 @@ class Mind:
         self.book = DirectiveBook()
         self.feed = EventFeed(s)
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
+        self.talk = ReplyChooser(s.conn.character_name or "", character.persona)
         self.social = Social(s)
         self.play: PartyPlay | None = None
         #: the windows beside the character (``Pilot.companions``), set when it has some; the run to its buffers
@@ -209,6 +211,21 @@ class Mind:
         self._mode_saved = (mode.id, now)
         write_json(self.port.dir / "mode.json", {"kind": mode.kind, "args": mode.args, "why": mode.why, "time": now})
 
+    def _tell(self, text: str, directive: str = "", holds=None, now: float | None = None) -> None:
+        """A plain line of the play for the party, in words not said lately, or left out (:mod:`..talk.phrases`)."""
+        now = time.time() if now is None else now
+        self.talk.listen(self.session.chat, now)
+        words = self.talk.line(text, now)
+        if words is None:
+            return
+
+        def still() -> bool:
+            self.talk.listen(self.session.chat, time.time())
+            return (holds is None or holds()) and self.talk.still(words, time.time())
+
+        self.talk.said(words, now)
+        self.chatter.say("party", words, directive=directive, holds=still, now=now)
+
     def _stand_in(self, now: float) -> None:
         """A player spoke to the character and the mind has not answered for a minute: say so, once, as a player would."""
         if now - self._mind_at < STAND_IN_S:
@@ -223,8 +240,10 @@ class Mind:
                 if answered and line["channel"] == "party" and not (name and name in str(line["text"]).lower()):
                     return
                 self._stood_in = now
-                self.chatter.say("whisper" if line["channel"] == "whisper" else "party", "сек, афк",
-                                 to=line["name"] if line["channel"] == "whisper" else "", directive="", now=now)
+                if line["channel"] == "whisper":
+                    self.chatter.say("whisper", "сек, афк", to=line["name"], directive="", now=now)
+                else:
+                    self._tell("сек, афк", now=now)
                 return
             answered = answered or line["channel"] == "party"
 
@@ -478,7 +497,7 @@ class Mind:
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning,
                                   auto=mode.id == "default")
             self._play_for = mode.id
-            self.play.say = lambda text, holds=None: self.chatter.say("party", text, directive=mode.id, holds=holds)
+            self.play.say = lambda text, holds=None: self._tell(text, mode.id, holds)
             self.play.supplies.deal = lambda player, give, take: self._take(
                 {"kind": "deal", "why": "shots within the party", "ttl": 60, "args": {
                     "player": player, "wait_s": 40, **{k: [{"item_id": i, "count": n} for i, n in items.items()]
