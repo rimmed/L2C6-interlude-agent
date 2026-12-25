@@ -44,6 +44,8 @@ class Waiting:
         self._heard_at = time.time() - 15.0  # the word that brought this play about counts too
         self.stopped = False
         self._go_until = self._further_until = 0.0
+        #: when somebody last said to go on
+        self._told_go = 0.0
         #: shots are about to change hands (:class:`supplies.Supplies`) until then
         self.trade_until = 0.0
         self._since = 0.0
@@ -63,7 +65,7 @@ class Waiting:
             if STOP.search(text):
                 self.stopped, self._go_until, self._further_until = True, 0.0, 0.0
             elif GO.search(text):
-                self.stopped, self._go_until = False, line["time"] + OVERRIDE_S
+                self.stopped, self._go_until, self._told_go = False, line["time"] + OVERRIDE_S, line["time"]
                 self._further_until = self._go_until if FURTHER.search(text) else 0.0
                 self._said.clear()
 
@@ -76,6 +78,11 @@ class Waiting:
         """«стій», until «веди»."""
         self._listen()
         return self.stopped
+
+    def told_to_go_after(self, at: float) -> bool:
+        """«веди» later than ``at``."""
+        self._listen()
+        return self._told_go > at
 
     def further(self, now: float) -> bool:
         """«го далі»: the next room too."""
@@ -138,7 +145,7 @@ class Waiting:
         self._since = self._since or now
         reason = self.why(now) or "nobody"
         play.note = REASONS[reason][0]
-        if play.say is None or not play.members() or now - self._since < SAY_AFTER_S \
+        if play.say is None or not play.party_here() or now - self._since < SAY_AFTER_S \
                 or now - self._said.get(reason, -1e9) < SAY_AGAIN_S:
             return
         self._said[reason] = now

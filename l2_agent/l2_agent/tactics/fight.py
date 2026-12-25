@@ -58,6 +58,9 @@ class PartyFight:
         self._aggro_at: dict[int, float] = {}
         self._engaged_for: Target | None = None
         self._told: tuple[int, str] = (0, "")
+        #: the monsters whose taking is in the journal already
+        self._taken: set[int] = set()
+        self.seen.shots = getattr(play.rooms, "shots", None)
 
     # -- what goes on -----------------------------------------------------------------------------------------------
 
@@ -222,6 +225,8 @@ class PartyFight:
         if not target or world.sitting or now < world.cast_until or now - self._aggression_at < 0.6:
             return
         foe = self.view.foes.get(target)
+        if world.target_id == target:
+            self.note_taken(target, now)  # the model had it already
         loose = foe is not None and foe.on not in (0, self.view.me, self.view.front)
         if world.target_id != target:
             if now - self._engaged_at >= AGAIN_S or self.choice.last is not self._engaged_for:
@@ -232,6 +237,22 @@ class PartyFight:
     def _engage(self, target: int, now: float) -> None:
         self._engaged_at, self._engaged_for = now, self.choice.last
         self.play._engage(target, strike=getattr(self.session.char, "class_id", 0) not in SPELL_CLASSES)
+
+    def note_taken(self, target: int, now: float) -> None:
+        """The journal: when the monster came into sight, when a player would have noticed it, when it was taken as the target."""
+        if target in self._taken:
+            return
+        s = self.session
+        self._taken = {m for m in self._taken if m in s.npcs and not s.npcs[m].dead} | {target}
+        sighted, noticed = (getattr(s, name, {}).get(target) for name in ("sighted", "_noticed"))
+        since = self.seen.since.get(target)
+        entry = self.play._entry(target)
+        s.journal.write({"kind": "taken", "status": "note", "target": target,
+                         "why": "pull" if target == self.play.pull else self.choice.last.why,
+                         "sighted_at": round(sighted, 2) if sighted else None, "noticed_at": round(noticed, 2) if noticed else None,
+                         "joined_at": round(since, 2) if since else None, "taken_at": round(now, 2),
+                         "pause_s": round(now - sighted, 2) if sighted else None,
+                         "far": round(s.distance(entry["x"], entry["y"])) if entry else None})
 
     def sleep(self, now: float) -> bool:
         """

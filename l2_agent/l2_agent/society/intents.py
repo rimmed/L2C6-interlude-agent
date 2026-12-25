@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..roles import heals, role_of
+from ..mind.directives import MODES
 from ..talk.situation import ChatSituation
 from .buffs import KINDS
 from .router import Intent
@@ -63,7 +64,16 @@ class IntentMapper:
     """Requests -> port commands for one character."""
 
     def plan(self, intent: Intent, speaker: str, status: dict, trusted: bool, attitude: float = 0.0) -> Plan:
-        """What to do about ``intent`` of ``speaker``; ``status`` is the agent's ``status.json``."""
+        """
+        What to do about ``intent`` of ``speaker``; ``status`` is the agent's ``status.json``. A dead one takes only a
+        new way to play, for when it is up again.
+        """
+        plan = self._plan(intent, speaker, status, trusted, attitude)
+        if status.get("dead") and trusted and not plan.answer.startswith("refuse"):
+            return Plan([c for c in plan.commands if c["kind"] in MODES], "dead" if plan.answer else "")
+        return plan
+
+    def _plan(self, intent: Intent, speaker: str, status: dict, trusted: bool, attitude: float) -> Plan:
         if not trusted:
             return Plan(answer="refuse_stranger")
         if attitude < REFUSE_BELOW:
@@ -80,13 +90,15 @@ class IntentMapper:
         if n == "follow":
             return Plan([cmd("party_play", leader=speaker, role=role)], "follow")
         if n == "come":
+            if ChatSituation.of_status(status).fight:  # first the monster that is on us
+                return Plan(answer="come_after", then_quiet=[cmd("go_to", player=speaker)])
             return Plan([cmd("go_to", player=speaker)], "come")
         if n == "gather" or n == "buff" and gives_buffs(speaker, status):
             # "реген та баф", or the support's "баф": beside it, and down when nothing is on us
-            down = [] if status.get("sitting") else [cmd("sit")]
+            down = [cmd("rest")]  # also who sits already: until all are whole, not until its own rest is over
             if near(speaker, status):  # there already: no word of coming
                 fight = ChatSituation.of_status(status).fight
-                return Plan(answer="ok" if not down else "sit_after" if fight else "sit", then_quiet=down)
+                return Plan(answer="ok" if status.get("sitting") else "sit_after" if fight else "sit", then_quiet=down)
             return Plan([cmd("go_to", player=speaker)],
                         "gather_buff" if n == "buff" or intent.args.get("buff") else "gather", then_quiet=down)
         if n == "wait":

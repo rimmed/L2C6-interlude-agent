@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from l2_agent import cubics
-from l2_agent.mind.party_play import AGGRESSION, AURA_OF_HATE
+from l2_agent.mind.party_play import AGGRESSION, AURA_OF_HATE, PartyPlay
 from l2_client import packets
 from tests.test_party_play import HEALER, ME, attack, make
 
@@ -158,6 +158,10 @@ class UpkeepTest(unittest.TestCase):
         cast, now = server(s, play, time.time(), 60)
         self.assertEqual([c[0] for c in cast], [PHANTOM])
         self.assertEqual(len([t for t in play.said if "нема кристалів D" in t]), 1, play.said)
+        again = PartyPlay(s, play.fighter, None, "lead", role="tank", tuning=dict(play.tuning))  # another word: a new play
+        again.say = lambda text, holds=None: play.said.append(text)
+        again.preparation.cubics.tick(now, True)
+        self.assertEqual(len([t for t in play.said if "нема кристалів D" in t]), 1, "not with each word of the party")
         s.crystals = 200
         self.assertEqual([c[0] for c in server(s, play, now, 30)[0]], [VAMPIRIC])
         self.assertGreater(play.preparation.cubics.minutes_left(1458), 180)

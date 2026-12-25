@@ -25,6 +25,8 @@ COMFORTABLE, HARD, RISK = 0.50, 0.25, 0.10
 JOINS_AGGRESSIVE, JOINS_KIND = 0.35, 0.15
 #: now and then so many more come than one is ready for
 BAD_LUCK = 2
+#: ... and in a hard room, where neither a healer nor a potion mends it, it must not be death when so many more come
+WORSE_LUCK = 1
 #: a blow of the formula and the misses, crits and sides that go with it; soulshots double it
 SWING, SHOTS, NO_SHOTS = 76.0, 2.0, 1.0
 #: a healer gives so much HP a second for each of its levels, as long as it has MP (an estimate)
@@ -65,11 +67,13 @@ class Member:
     patk: float = 0.0
     speed: float = 0.0
     pdef: float = 0.0
+    #: its blows carry soulshots; it takes part in the fights at all (a buffer stands by)
     shots: bool = True
+    strikes: bool = True
 
     def hurts(self, m: Mob) -> float:
         """Its damage a second to a monster."""
-        if self.role == "healer":
+        if self.role == "healer" or not self.strikes:
             return 0.0
         patk = self.patk or self.level * ATTACK_PER_LEVEL * (0.8 if self.role == "tank" else 1.0)
         return SWING * patk * (SHOTS if self.shots else NO_SHOTS) / max(m.pdef, 1) * (self.speed or SPEED) / 500.0
@@ -268,6 +272,10 @@ class Comfort:
                                    [kill_s * b / max(blow, 0.1) for b in unlucky[::-1]], heal)
                 if worst < 0:
                     verdict = Verdict.HARD
+            if verdict == Verdict.HARD and self.dry and not heal and together + WORSE_LUCK <= n:
+                unlucky = blows + [blow] * WORSE_LUCK
+                if _lowest(front.max_hp, front.max_hp, unlucky[::-1], [kill_s * b / max(blow, 0.1) for b in unlucky[::-1]], 0.0)[0] < 0:
+                    verdict = Verdict.DANGEROUS
         # it rests when a fight has taken it below the line, not after each
         rests = n / together * max(1.0 - low, 0.0) * REST_S
         clear_s = n * (kill_s + BETWEEN_S) + rests

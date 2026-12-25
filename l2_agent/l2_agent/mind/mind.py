@@ -47,8 +47,10 @@ MARKET_VIEW_S = 30.0
 #: a command name the mind may use for another
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
-FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture",
-        "choose_room")
+FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
+        "gesture", "choose_room")
+#: what a dead character cannot do: refused, not put off until it is raised
+LIVING = ("go_to", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -60,6 +62,8 @@ TUNING_EVERY_S = 2.0
 STAND_IN_S = 60.0
 #: actions that take the character elsewhere: the mode starts again from there
 MOVES = ("go_to", "town", "resupply")
+#: how near one comes who is called: beside the player, not across the room (a tank 145 away did not move)
+BESIDE = 70
 #: an invitation without an answer this long is over (the server's own wait is 15 s)
 INVITE_ANSWER_S = 20.0
 #: a friend in sight without a party is invited again at most this often
@@ -393,8 +397,9 @@ class Mind:
                 return False, "no trade open"
             s.send(packets.build_trade_done(k == "trade_confirm"))
             return True, ""
-        if k in ("sit", "stand"):
-            if s.world.sitting != (k == "sit"):
+        if k in ("sit", "stand", "rest"):
+            self.character.fighter.rooms.asked_rest = time.time() if k == "rest" else 0.0
+            if s.world.sitting != (k != "stand"):
                 s.send(packets.build_request_action_use(0))
             return True, ""
         if k == "gesture":
@@ -436,6 +441,10 @@ class Mind:
             directive = parse_command(command)
         except CommandError as exc:
             self.feed.emit("ack", command_id=cid, ok=False, error=str(exc))
+            return
+        if self.session.world.dead and directive.kind in LIVING:
+            self.book.finish(directive, False, "dead")
+            self.feed.emit("ack", command_id=directive.id, ok=False, error="dead")
             return
         if directive.kind == "say":
             a = directive.args
@@ -496,6 +505,8 @@ class Mind:
                                   role=role, healer=healer, anchor=anchor,
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning,
                                   auto=mode.id == "default", persona=c.persona)
+            if new_mode:
+                c.fighter.rooms.asked_rest = 0.0  # another word since
             self._play_for = mode.id
             self.play.say = lambda text, holds=None: self._tell(text, mode.id, holds)
             self.play.supplies.deal = lambda player, give, take: self._take(
@@ -558,7 +569,10 @@ class Mind:
     def _act(self, d: Directive) -> tuple[bool, str]:
         c, s, social, a = self.character, self.session, self.social, d.args
         k = d.kind
+        if s.world.dead and k in LIVING:
+            return False, "dead"
         if k in MOVES:
+            c.fighter.rooms.asked_rest = 0.0
             self.play = None  # the mode plays on from where the character is now (hold: its new spot)
         if k == "go_to":
             if a.get("town"):
@@ -568,13 +582,13 @@ class Mind:
                 spot = PartyPlay(s, c.fighter, c.fighter.nav).where(oid)
                 if spot is None:
                     return False, "player not in sight"
-                target = Point(int(spot[0]), int(spot[1]), int(spot[2]))
+                target, arrive = Point(int(spot[0]), int(spot[1]), int(spot[2])), BESIDE
             else:
-                target = Point(a["x"], a["y"], a.get("z", s.position[2]))
+                target, arrive = Point(a["x"], a["y"], a.get("z", s.position[2])), 150
             if s.distance(target.x, target.y) > 3000 or abs(target.z - s.position[2]) > 500:
                 ok = c.traveller.reach(target, arrive=300)  # by gatekeeper when it pays, as a player goes
             else:
-                ok = c.traveller.walk(target, arrive=150)
+                ok = c.traveller.walk(target, arrive=arrive)
             return bool(ok), f"at {s.position}"
         if k == "invite":
             return social.invite(a["player"], int(a.get("distribution", self.tuning["loot_distribution"]))), ""

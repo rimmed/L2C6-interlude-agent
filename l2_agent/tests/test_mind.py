@@ -163,6 +163,33 @@ class CliTest(unittest.TestCase):
             self.assertIsNotNone(line["after_obs_s"])
 
 
+
+class DeadTest(unittest.TestCase):
+    def test_the_dead_refuse_what_only_the_living_do(self):
+        """2026-12-25: "come here" to a dead tank was put off and done from the village."""
+        from types import SimpleNamespace
+
+        from l2_agent.mind.mind import Mind
+
+        mind, acks, sent = Mind.__new__(Mind), [], []
+        rooms = SimpleNamespace(asked_rest=0.0)
+        mind.session = SimpleNamespace(world=SimpleNamespace(dead=True, sitting=False), send=sent.append)
+        mind.character = SimpleNamespace(fighter=SimpleNamespace(rooms=rooms))
+        mind.book, mind._declined = DirectiveBook(), set()
+        mind.feed = SimpleNamespace(emit=lambda kind, **a: acks.append((kind, a.get("ok"))))
+        for command in ({"kind": "go_to", "args": {"player": "A"}, "why": "x"}, {"kind": "rest", "why": "x"}):
+            mind._take(command)
+        self.assertEqual((mind.book.actions, sent, acks), ([], [], [("ack", False)] * 2))
+        mind._take({"kind": "lead", "args": {}, "why": "x"})
+        self.assertEqual(mind.book.mode.kind, "lead", "for when it is up again")
+        mind.session.world.dead = False
+        mind._take({"kind": "rest", "why": "x"})
+        self.assertEqual((len(sent), rooms.asked_rest > 0), (1, True))
+        mind.session.world.sitting = True
+        mind._take({"kind": "stand", "why": "x"})
+        self.assertEqual((len(sent), rooms.asked_rest), (2, 0.0))
+
+
 if __name__ == "__main__":
     unittest.main()
 
