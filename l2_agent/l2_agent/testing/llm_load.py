@@ -214,7 +214,7 @@ def prepare(run: Path) -> None:
         s = Session(SessionConfig(**login))
         s.connect()
         s.idle(1.5)
-        _all_skills(s, command)
+        all_skills(s, command)
         for item_id, count in {**GEAR[m.class_id], **SUPPLIES}.items():
             command(s, f"create_item {item_id} {count}", 1.2)
         s.close()
@@ -247,14 +247,14 @@ def move(run: Path, where: str, parties: int, first: int = 0, only: set[str] | N
     (run / "plan.json").write_text(json.dumps([asdict(m) for m in plan], indent=1))
 
 
-def _all_skills(s, command) -> None:
-    """The GM gives itself every skill of its class and level (the command wants a target: itself)."""
+def all_skills(s, command) -> None:
+    """The GM gives itself every skill of its class and level, those from spellbooks too (it wants a target: itself)."""
     from l2_client import packets  # noqa: PLC0415
 
     x, y, z = s.position
     s.send(packets.build_action(s.char.object_id, int(x), int(y), int(z)))
     s.idle(1.0)
-    command(s, "give_all_skills", 2.0)
+    command(s, "give_all_skills_fs", 2.0)
 
 
 def skills(run: Path, only: set[str] | None = None) -> None:
@@ -274,7 +274,7 @@ def skills(run: Path, only: set[str] | None = None) -> None:
         s = Session(SessionConfig(account=m.account, password=m.account + "pw", model=model))
         s.connect()
         s.idle(1.5)
-        _all_skills(s, command)
+        all_skills(s, command)
         s.close()
         time.sleep(4.0)
         assert server.set_access(m.name, 0), m.name
