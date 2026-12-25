@@ -1,0 +1,12 @@
+{"time": 1798224760.059362, "speaker": "Drelvath", "channel": "party", "text": "vex, ребаф танців))", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798224942.0968518, "speaker": "Drelvath", "channel": "party", "text": "Vex, танцюєм?", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798225045.4022067, "speaker": "Drelvath", "channel": "party", "text": "оо, краса)))", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798225182.237191, "speaker": "Drelvath", "channel": "party", "text": "десни спали", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798225682.211332, "speaker": "Drelvath", "channel": "party", "text": "Vex, танці плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798225721.8516002, "speaker": "Vexara", "channel": "party", "text": "Rage і Predator ще треба", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798226263.2784002, "agent": "Drelvath", "speaker": "Vexara", "kind": "deal_done", "status": "no_partner", "trick": false, "caught": false, "note": "no trade window", "give": [], "take": [{"item_id": 1464, "count": 250}]}
+{"time": 1798226263.2792196, "agent": "Vexara", "speaker": "Drelvath", "kind": "deal_done", "status": "no_partner", "trick": false, "caught": false, "note": "no trade window", "give": [{"item_id": 1464, "count": 250}], "take": []}
+{"time": 1798226266.2879014, "speaker": "Vexara", "kind": "deal_done", "status": "no_partner", "agent": "Drelvath", "answer": "не дочекався, пиши як будеш поруч"}
+{"time": 1798226266.790641, "speaker": "Drelvath", "kind": "deal_done", "status": "no_partner", "agent": "Vexara", "answer": "ти де? не бачу тебе"}
+{"time": 1798226984.2183468, "speaker": "Drelvath", "channel": "party", "text": "днеси плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798227026.8326325, "speaker": "Drelvath", "channel": "party", "text": "о, дяк", "kind": "buff_reminder", "agent": "Drelvath"}
