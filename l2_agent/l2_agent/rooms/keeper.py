@@ -174,6 +174,7 @@ class RoomKeeper:
         self._spot: tuple[int, float, Point | None] = (-1, 0.0, None)
         self.withdrawal: _Retreat | None = None
         self._left_fight: Fight | None = None
+        self._fled_fight: Fight | None = None
         self._weighed_at = self._withdrew_at = self._drank_at = self._toggled_at = self._looked_at = 0.0
         self._heard_at = time.time()
         self.order = Order("stand")
@@ -855,10 +856,13 @@ class RoomKeeper:
         Every way out is compared by how low the HP gets: to finish here (with a potion), in the corridor, or to run.
         """
         mates = self.mates()
+        if self.rooted():
+            self.withdrawal = None  # it cannot go now, and would not hit back either while it tries
+            return None
         r = self.withdrawal
         if r is not None:
             return self._withdraw(r, now, mates, leading)
-        if self.fight is None or mates[0].dead or self.rooted():
+        if self.fight is None or mates[0].dead:
             return None
         front = next((m for m in mates if m.member.object_id == self.team(mates)[0].object_id), mates[0])
         left = self._left_by(mates, now)
@@ -884,7 +888,8 @@ class RoomKeeper:
         if here >= self.comfort.hard:
             return None
         # a party takes a fight to the corridor once: to and fro only spreads it over more rooms. It may still flee
-        again = now - self._withdrew_at < RETREAT_AGAIN_S or self._left_fight is self.fight and len(self.near(mates)) > 1
+        party = len(self.near(mates)) > 1
+        again = now - self._withdrew_at < RETREAT_AGAIN_S or self._left_fight is self.fight and party
         # none with living monsters all around
         spots = [] if again else self._ways_out(Point(*map(int, self.session.position)))
         run = max(float(getattr(self.session.char, "run_spd", 0) or 0), RUN)
@@ -896,8 +901,10 @@ class RoomKeeper:
                                     "way": round(spots[0].way) if spots else None, "hp": round(front.hp, 2), "more": more})
         if out > here + SAVES and out > 0:
             self.withdrawal = _Retreat(spots[0].point, now, mates[0].hp)
-        elif max(here, out) <= 0 and (flight := self._flight(mates, front, taken, run, gives)) is not None:
+        elif max(here, out) <= 0 and self.engaged(now) and not (len(mates) > 1 and self._fled_fight is self.fight) and (
+                flight := self._flight(mates, front, taken, run, gives)) is not None:
             self.withdrawal = _Retreat(flight, now, mates[0].hp, flees=True)
+            self._fled_fight = self.fight  # once: what followed to the end of the way follows back, too
             self.fight.lost = True
         else:
             return None

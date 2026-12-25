@@ -290,6 +290,31 @@ class RoomsTest(unittest.TestCase):
             self.assertGreater(fled, 0.5, f"walled {walled}")
             self.assertLess(fled, 0.9, "not at the first blow")
 
+    def test_no_flight_to_and_fro(self):
+        """2026-12-25: after a flight that did not shake them off the tank ran back at once, held by its Ultimate Defense
+        for half a minute without a blow."""
+        room = self.map.rooms[6]
+        s, now = self.session(room, class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=34)
+        k = self.keeper(s)
+        for first in (100, 102):
+            self.mobs(s, room, first)
+        orders = []
+        for t in range(40):
+            s.char.cur_hp = max(s.char.max_hp * 0.95 - 90 * min(t, 14), 1)
+            for m in range(100, 104):
+                k.listen(attack(m, s.char.object_id), now + t)
+            k.tick(now + t)
+            order = k.retreat(now + t, True)
+            orders.append(order.why if order is not None else "")
+            if order is not None:
+                if t == 12:
+                    s.char.buffs = [{"skill_id": 110, "duration": 30}]
+                    self.assertIsNone(k.retreat(now + t, True), "rooted it fights")
+                    s.char.buffs = []
+        self.assertIn("flees", orders[:13])
+        self.assertFalse(any(orders[13:]), "once is enough")
+
     def test_those_standing_near_may_join(self):
         room = max(self.map.rooms.values(), key=lambda r: r.count)
         s, now = self.session(room), time.time()
