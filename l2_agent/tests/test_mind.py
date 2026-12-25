@@ -381,6 +381,62 @@ class InviteTest(unittest.TestCase):
         m._friends()
         self.assertEqual(len(sent), 1, "too late: the server has dropped it")
 
+    def trader(self, members=(7,), friends=()):
+        """A mind asked for a trade by the player 7 a moment ago: (mind, session, sent, time)."""
+        import time as clock
+        from types import SimpleNamespace
+
+        from l2_agent.social import Social
+
+        m, sent = self.mind(SimpleNamespace(leader_id=1, members={oid: {} for oid in members}))
+        s, now = m.session, clock.time()
+        s.trade, s.trade_request, s.answers_in = None, (7, now), lambda: 3.0
+        m.social, m.friends = Social.__new__(Social), set(friends)
+        m.social.session = s
+        m.feed.name_of = lambda oid: "Urkesh"
+        return m, s, sent, now
+
+    def test_a_trade_of_the_party_is_taken(self):
+        """2026-12-25 18:59-19:01: a player held out potions four times and nobody answered (no mind was running)."""
+        from l2_agent.session import Trade
+        from l2_client import packets
+
+        for of in ({}, {"members": (), "friends": ("urkesh",)}):
+            m, s, sent, now = self.trader(**of)
+            m._gift(now)
+            self.assertFalse(sent, "not in the same tick")
+            m._gift(now + 3.1)
+            self.assertEqual((sent, s.trade_request), ([packets.build_answer_trade_request(True)], None))
+            s.trade = Trade(7, other=[{"object_id": 5, "item_id": 1539, "count": 50}])
+            m._gift(now + 5)
+            self.assertEqual(len(sent), 1, "they have not pressed OK")
+            s.trade.other_ok = True
+            m._gift(now + 6)
+            self.assertEqual(len(sent), 1)
+            m._gift(now + 9.1)
+            m._gift(now + 9.2)
+            self.assertEqual(sent[1:], [packets.build_trade_done(True)], "once")
+
+    def test_whose_trade_is_not_taken(self):
+        from l2_agent.session import Trade
+
+        m, s, sent, now = self.trader(members=())
+        m._gift(now)
+        m._gift(now + 4)
+        self.assertFalse(sent, "a stranger: the mind's word")
+        m, s, sent, now = self.trader()
+        m._dealing = True
+        m._gift(now)
+        m._gift(now + 4)
+        self.assertFalse(sent, "a deal looks into the window itself")
+        m, s, sent, now = self.trader()
+        m._gift(now)
+        m._gift(now + 4)
+        s.trade = Trade(7, own=[{"object_id": 9, "item_id": 57, "count": 1}], other_ok=True)
+        m._gift(now + 5)
+        m._gift(now + 9)
+        self.assertEqual(len(sent), 1, "something of ours is in it")
+
     def test_how_long_a_player_takes(self):
         import random
 
