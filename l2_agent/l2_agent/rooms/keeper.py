@@ -128,6 +128,18 @@ class _Retreat:
     said: bool = field(default=False)
 
 
+@dataclass
+class _Stay:
+    """A member that stays in a room when the others go."""
+
+    member: int
+    room: int
+    #: whether we have begun a fight there since
+    fought: bool = False
+    #: since when it is seen outside, 0: it is not
+    out_since: float = 0.0
+
+
 class RoomKeeper:
     """The rules of the rooms for one character."""
 
@@ -159,6 +171,8 @@ class RoomKeeper:
         self._ready_since = self._fight_over = 0.0
         #: the room a member asked to stay in, 0: ours to choose
         self.kept = 0
+        #: a member that did not come with us from a room with monsters: where it stays, so do we
+        self.stays: _Stay | None = None
         self.shots = ShotWatch(session)
         #: members that fell here -> (when first seen so, when last seen lying); who struck in this fight; member -> fights
         #: in a row it struck nothing in
@@ -213,7 +227,7 @@ class RoomKeeper:
     def _forget_place(self) -> None:
         self.room, self.withdrawal, self.fight, self.acting, self.resting = None, None, None, False, False
         self._chosen, self._notice, self._spot, self.choice, self._wish = (0.0, None), (0, 0.0), (-1, 0.0, None), {}, 0
-        self.kept = 0
+        self.kept, self.stays = 0, None
 
     def listen(self, body: bytes, now: float) -> None:
         """Session listener: who of us fights which monster."""
@@ -452,7 +466,7 @@ class RoomKeeper:
         """«Займаємо цю кімнату», «будемо тут»: the room of the one who says it is ours; «за мною», «йдемо далі»: free again."""
         text = str(line["text"]).lower()
         if MOVE_ON.search(text):
-            self.kept = 0
+            self.kept, self.stays = 0, None
             return
         if not KEEP.search(text) or NOT_KEEP.search(text):
             return
@@ -518,7 +532,7 @@ class RoomKeeper:
         for m in team:
             self._stood_by[m.object_id] = 0 if m.object_id in self._struck else self._stood_by.get(m.object_id, 0) + 1
         self.comfort.learn(fight, team)
-        if fight.lost and fight.room == self.kept:
+        if fight.lost and fight.room == self.fixed:
             # a player chose this room: not given up for a lost fight, but nothing new before all of us are whole
             self.comfort.forgive(fight.room)
             self.resting = True
@@ -592,7 +606,7 @@ class RoomKeeper:
     def forecast(self, room: Room, team: list[Member]) -> Forecast:
         """How we will do in a room; the one a player chose for us is at most a hard one."""
         f = self.comfort.forecast(room, team)
-        return replace(f, verdict=Verdict.HARD) if room.id == self.kept and f.verdict == Verdict.DANGEROUS else f
+        return replace(f, verdict=Verdict.HARD) if room.id == self.fixed and f.verdict == Verdict.DANGEROUS else f
 
     def survey(self, now: float) -> dict[int, tuple[float, Forecast]]:
         """The rooms we may go to: free, with a way through no dangerous one, not too strong for us."""
@@ -683,10 +697,13 @@ class RoomKeeper:
         if self.engaged(now):
             self.resting = False
             return self._set(Order("hit", "attacked"), now)
-        behind = self._behind(mates)
+        self._still_stays(mates, now, further)
+        # who stays in our room is not behind: we may rest in the corridor of it
+        behind = [m for m in self._behind(mates) if self.stays is None or m.member.object_id != self.stays.member]
         if behind:
             self._behind_since = self._behind_since or now
             if now - self._behind_since > BEHIND_S:
+                self._stay_with(behind[0], now)
                 return self._set(Order("go", "behind", spot=Point(*map(int, behind[0].at), s.position[2])), now)
             return self._set(Order("stand", "behind"), now)
         self._behind_since = 0.0
@@ -709,11 +726,50 @@ class RoomKeeper:
             if mob:
                 self._empty.pop(self.room.id, None)
                 self._chosen, self._notice = (0.0, None), (0, 0.0)
+                if self.stays is not None and self.stays.room == self.room.id:
+                    self.stays.fought = True
                 return self._set(Order("hit", "", mob=mob, room=self.room.id), now)
             if here is not None and here.id == self.room.id:
                 if now - self._empty.setdefault(self.room.id, now) < LOOKS_S:
                     return self._set(Order("stand", "looks round"), now)
         return self._set(self._elsewhere(now, mates, further), now)
+
+    @property
+    def fixed(self) -> int:
+        """The room that is not ours to change: a member asked for it, or stays in it. 0: none."""
+        return self.kept or (self.stays.room if self.stays is not None else 0)
+
+    def _stay_with(self, mate: Mate, now: float) -> None:
+        """
+        We go back for a member that did not come with us. It stands in a room: that one is ours then, or we would
+        leave again as soon as we are with it (2026-12-25: twice to and fro in 50 s, full of HP, a room of monsters
+        beside us and the player among them).
+        """
+        room = self.map.room_of(*mate.at)
+        if room is None or mate.dead or self.theirs(room, now):
+            return
+        self.stays = _Stay(mate.member.object_id, room.id)
+        self._bad.pop(room.id, None)
+        self._hold(room, now)
+        self._chosen, self._notice = (0.0, None), (0, 0.0)
+        log.info("Stays in room %d with a member that did not come", room.id)
+
+    def _still_stays(self, mates: list[Mate], now: float, further: bool) -> None:
+        """Ours to choose again: the member left the room or us, said to go on, or the room is cleared."""
+        stay = self.stays
+        if stay is None:
+            return
+        mate = next((m for m in self.near(mates)[1:] if m.member.object_id == stay.member), None)
+        at = self.map.room_of(*mate.at) if mate is not None else None
+        if at is not None and at.id == stay.room or self.resting:
+            stay.out_since = 0.0  # beside us in the corridor while we rest it has not left
+        elif not stay.out_since:
+            stay.out_since = now
+        # the monsters of it are dead: the leader may go on, once; one that does not follow is stayed with again
+        cleared = stay.fought and now - self._empty.get(stay.room, now) >= LOOKS_S
+        if further or cleared or mate is None or mate.dead or at is not None and at.id != stay.room \
+                or stay.out_since and now - stay.out_since > BEHIND_S or self.theirs(self.map.rooms[stay.room], now):
+            self.stays, self._chosen = None, (0.0, None)
 
     def _set(self, order: Order, now: float) -> Order:
         if (order.kind, order.why, order.room) != (self.order.kind, self.order.why, self.order.room):
@@ -768,14 +824,14 @@ class RoomKeeper:
     def _choose(self, now: float, further: bool) -> Order:
         rooms = self.survey(now)
         wish, self._wish = self._wish, 0
-        if wish in rooms:
+        if wish in rooms and self.stays is None:
             return Order("go", "wish", spot=self.map.rooms[wish].middle, room=wish)
         own = self.room.id if self.room is not None else 0
-        if self.kept and not further:
-            if own == self.kept:
+        if self.fixed and not further:
+            if own == self.fixed:
                 return Order("wait", "respawn", room=own)
-            if self.kept in rooms:
-                return Order("go", "asked", spot=self.map.rooms[self.kept].middle, room=self.kept)
+            if self.fixed in rooms:
+                return Order("go", "asked", spot=self.map.rooms[self.fixed].middle, room=self.fixed)
         worth = {n: self._worth(self.map.rooms[n], f, way, now) for n, (way, f) in rooms.items()}
         if len(self.near(self.mates())) >= PARTY and any(self.map.rooms[n].count >= PARTY_ROOM for n in rooms):
             # four monsters do for one or two; a party would sit until they are back

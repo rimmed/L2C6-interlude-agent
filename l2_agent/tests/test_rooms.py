@@ -844,6 +844,79 @@ class RoomsTest(unittest.TestCase):
         self.assertEqual((k.decide(now).kind, k.order.why), ("stand", "behind"))
         self.assertEqual(k.decide(now + 9).kind, "go")
 
+    def left_behind(self):
+        """The tank leaves a room too hard for us, a player stays among its monsters: (session, keeper, room, time)."""
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=52)
+        self.mobs(s, self.easy)
+        k = self.keeper(s)
+        real = k.comfort.forecast
+        k.comfort.forecast = lambda room, team: replace(
+            real(room, team), low=0.4, verdict=Verdict.DANGEROUS if room.id == self.easy.id else Verdict.HARD)
+        far = max((r.middle for r in self.map.rooms.values() if self.easy.middle.distance(r.middle.x, r.middle.y) < 2400),
+                  key=lambda at: self.easy.middle.distance(at.x, at.y))
+        s.position = (far.x, far.y, far.z)
+        self.assertGreater(s.distance(*s.players[TANK]), 900)
+        k.tick(now)
+        self.assertEqual((k.decide(now).kind, k.order.why), ("stand", "behind"))
+        order = k.decide(now + 9)
+        self.assertEqual((order.kind, order.why), ("go", "behind"))
+        s.position = (order.spot.x, order.spot.y, order.spot.z)
+        return s, k, now + 16
+
+    def test_a_player_who_stays_is_stayed_with(self):
+        """2026-12-25 18:53:34-18:54:23: out for another room, back for the player among the monsters, and out again."""
+        s, k, now = self.left_behind()
+        for t in range(0, 40, 4):
+            k.tick(now + t)
+            order = k.decide(now + t)
+            self.assertEqual((order.kind, order.room), ("hit", self.easy.id), "with the player, in its room")
+
+    def test_a_rest_beside_a_player_who_stays(self):
+        s, k, now = self.left_behind()
+        s.char.cur_hp = 900
+        order = k.decide(now)
+        self.assertEqual((order.kind, order.why), ("rest", "hp"))
+        s.position = (order.spot.x, order.spot.y, order.spot.z)
+        for t in (1, 12, 60):
+            self.assertEqual(k.decide(now + t).kind, "rest", "it is not called back from its rest")
+        s.char.cur_hp = s.char.max_hp
+        self.assertEqual(k.decide(now + 61).kind, "hit")
+
+    def test_the_room_of_a_player_is_free_again(self):
+        def leaves(s, k):
+            there = self.other_room(self.easy).middle
+            s.players[TANK] = (there.x, there.y)
+
+        def cleared(s, k):
+            k.decide(k.stays_now)
+            for m in list(s.char.radar.entries):
+                del s.char.radar.entries[m]
+
+        def told(s, k):
+            k._heard_at = 0.0
+            s.chat.append({"time": 1.0, "own": False, "channel": "party", "text": "йдемо далі", "object_id": TANK, "name": "x"})
+
+        for how in (leaves, cleared, told):
+            s, k, now = self.left_behind()
+            k.stays_now = now
+            self.assertEqual(k.fixed, self.easy.id)
+            how(s, k)
+            for t in range(1, 6):
+                k.tick(now + t)
+                k.decide(now + t)
+            self.assertNotEqual(k.fixed, self.easy.id, how.__name__)
+
+    def test_a_player_who_stays_does_not_hold_up_a_retreat(self):
+        s, k, now = self.left_behind()
+        s.char.cur_hp = 700
+        k.listen(attack(100, s.char.object_id), now)
+        k.tick(now)
+        s.chat.append({"time": time.time() + 1, "own": False, "channel": "party", "text": "відходимо", "object_id": TANK, "name": "x"})
+        k.tick(now + 1)
+        self.assertIsNotNone(k.withdrawal)
+        self.assertEqual(k.fixed, self.easy.id)
+
     def test_who_sat_down_stands_up_for_the_others(self):
         s, now = self.session(class_id=33, party=True), time.time()
         s.party.members[TANK].update(class_id=17, cur_hp=1500)

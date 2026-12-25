@@ -72,10 +72,14 @@ class Social:
 
     @recorded("trade_open", lambda self, object_id: {"with": object_id})
     def open_trade(self, object_id: int) -> bool:
-        """Ask the player next to the character for a trade and wait for the window."""
+        """
+        Ask the player next to the character for a trade and wait for the window; a request of theirs ends the wait:
+        both had asked at once, and each waited for the other's answer until both requests were gone (2026-12-25).
+        """
         s = self.session
         s.transact(packets.build_trade_request(object_id))
-        return s.wait_until(lambda: s.trade is not None, ANSWER_S)
+        s.wait_until(lambda: s.trade is not None or self.trade_asked_by == object_id, ANSWER_S)
+        return s.trade is not None
 
     @recorded("trade_answer", lambda self, accept: {"with": self.trade_asked_by, "accept": accept})
     def answer_trade(self, accept: bool) -> bool:

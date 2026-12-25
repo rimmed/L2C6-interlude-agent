@@ -178,6 +178,7 @@ class Mind:
                 if self.tuning.reload():
                     self.feed.emit("tuned", values=dict(self.tuning))
             self._friends()
+            self._gift(now)
             self._invite_answer(now)
             self._auto_invite(now)
             self._self_supply(now)
@@ -376,6 +377,40 @@ class Mind:
             s.party_invite = None
             self.feed.emit("auto_accepted", name=invite.get("name"))
             log.info("Took the invitation of %s", invite.get("name"))
+
+    #: the trade request (its time) it is about to take, and when; the partner of the trade it took; when it presses OK
+    _gift_at, _gift_from, _gift_ok_at = (0.0, 0.0), 0, 0.0
+    #: a deal agreed on runs: that one answers and looks into the window (:mod:`..market.deal`)
+    _dealing = False
+
+    def _gift(self, now: float) -> None:
+        """
+        A trade a player of the party opens is taken, and OK pressed after theirs, each after the moment a player needs:
+        with no mind that answers, nobody did (2026-12-25: four times a player held out potions in vain). Nothing of
+        ours goes in; who wants something for it agrees on a deal.
+        """
+        s = self.session
+        if s.trade is None:
+            self._gift_ok_at = 0.0
+        request = s.trade_request
+        if self._dealing:
+            self._gift_from = 0
+            return
+        if s.trade is None and request and self.social.trade_asked_by is not None:
+            name = (self.feed.name_of(request[0]) or "").lower()
+            if name and (s.party and request[0] in s.party.members or name in self.friends):
+                if self._gift_at[0] != request[1]:
+                    self._gift_at = (request[1], request[1] + s.answers_in())
+                if now >= self._gift_at[1]:
+                    s.send(packets.build_answer_trade_request(True))
+                    s.trade_request, self._gift_from = None, request[0]
+                    log.info("Takes the trade of %s", name)
+        elif s.trade is not None and s.trade.partner_id == self._gift_from and s.trade.other_ok \
+                and not s.trade.own_ok and not s.trade.own:
+            self._gift_ok_at = self._gift_ok_at or now + s.answers_in()
+            if now >= self._gift_ok_at:
+                s.send(packets.build_trade_done(True))
+                s.trade.own_ok, self._gift_from = True, 0
 
     def _fast(self, d: Directive) -> tuple[bool, str]:
         """An action of one packet, done at once (no waiting: this runs inside the session's pump)."""
@@ -732,7 +767,11 @@ class Mind:
             def spoke(since: float) -> bool:
                 return any(line["name"] == player and line["time"] >= since and not line["own"] for line in s.chat)
 
-            result = m.deal(self.social, player, give, take, say, spoke, float(a.get("wait_s", 120)))
+            self._dealing = True
+            try:
+                result = m.deal(self.social, player, give, take, say, spoke, float(a.get("wait_s", 120)))
+            finally:
+                self._dealing = False
             self.feed.emit("deal_done", player=player, give=a.get("give") or [], take=a.get("take") or [],
                            **result.line())
             return result.status == "done", result.status + (f" ({result.note})" if result.note else "")
