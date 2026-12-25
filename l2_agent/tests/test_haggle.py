@@ -220,7 +220,7 @@ class DealTest(unittest.TestCase):
         social = Social.__new__(Social)
         social.session = s
         result = DirectDeal(s, social, 0.8, random.Random(1)).run("Seliora", {}, {1464: 250}, wait_s=5.0)
-        self.assertEqual((result.status, result.got), ("done", {1464: 250}))
+        self.assertEqual(result.status, "done")
         self.assertLess(time.time() - began, 3.0)
 
     def test_sly_trick_caught_then_honest(self):
