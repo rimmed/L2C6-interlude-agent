@@ -467,6 +467,8 @@ class Character:
         out = []
         if any(time.time() - m.browser.looked.get(shop["object_id"], 0) > 600 for shop in m.browser.shops_near()):
             out.append(Option(("browse_shops",), 0.2 + 0.25 * p.economy + 0.15 * p.openness))
+        if m.bargains():
+            out.append(Option(("shop_buy",), 0.4 + 0.2 * p.economy))
         decisions = m.plan()
         if not decisions:
             return out
@@ -482,6 +484,9 @@ class Character:
             decisions = m.plan()
         if m.chosen("market_sell") and m.market_spot() is not None:
             out.append(Option(("market_sell",), clamp(0.3 + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5))))
+        trip = m.trip_gain() if m.minutes_left() >= OFFLINE_WHEN_MIN else 0.0
+        if trip > 0:  # no market here: worth the way to one
+            out.append(Option(("market_trip",), clamp(0.2 + 0.5 * squash(trip) + 0.2 * (p.economy - 0.5))))
         if m.chosen("sell_to_buyshop"):
             out.append(Option(("sell_to_buyshop",), clamp(0.35 + 0.5 * squash(m.gain("sell_to_buyshop")))))
         if m.chosen("keep"):
@@ -613,6 +618,12 @@ class Character:
     def _do_market_sell(self) -> bool:
         self.market.plan(write=True)
         return self.market.market_sell(stop=self._market_stop)
+
+    def _do_market_trip(self) -> bool:
+        return self.market.go_to()
+
+    def _do_shop_buy(self) -> bool:
+        return self.market.buy_bargains() > 0
 
     def _do_offline_shop(self) -> bool:
         """The end of the session: an offline store with the loot worth it, then out of the game."""

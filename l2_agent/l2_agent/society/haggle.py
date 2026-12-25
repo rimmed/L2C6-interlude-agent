@@ -177,19 +177,20 @@ def adena_text(price: int) -> str:
 
 #: the words of the haggling; {price} {name} {count} {total}
 LINES = {
-    "offer_sell": ("є {count} {name}, по {price}", "{name} є, {price} за шт", "маю {count}, по {price}",
-                   "є, {price} за штуку"),
-    "offer_buy": ("візьму {name} по {price}", "{price} за шт дам", "по {price} заберу", "давай по {price}?"),
-    "ask_price": ("почім {name}?", "скільки хочеш за {name}?", "почім?"),
+    "offer_sell": ("є {count} шт {name}, по {price}", "{name} є, {count} шт, по {price}",
+                   "маю {count} шт {name}, по {price}", "{name}, {count} шт, по {price} за штуку"),
+    "offer_buy": ("візьму {name}, {count} шт по {price}", "{name}: {count} шт по {price} дам",
+                  "{count} шт {name} по {price} заберу", "давай {count} шт {name} по {price}?"),
+    "ask_price": ("почім {name}? треба {count} шт", "скільки хочеш за {name}? візьму {count} шт"),
     "how_many": ("скільки треба?", "скільки тобі?"),
     "counter_sell": ("{price} і забирай", "ну {price}, не менше", "давай {price}", "{price} - норм ціна"),
     "counter_buy": ("{price} максимум", "ну {price} дам", "давай {price}", "{price}, більше не дам"),
     "last": ("останнє: {price}", "{price} і все", "ну {price}, останнє слово"),
     "refuse": ("ні, так не піде", "не смішно", "ні, за стільки ні"),
     "give_up": ("ну як хочеш", "ок, тоді ні", "ну то шукай дешевше)", "ну ок, удачі"),
-    "agreed": ("ок, по {price}. підходь, кину трейд", "домовились, {count} по {price} = {total}. підходь",
-               "+, {total} за все. я тут, кидай трейд", "ок, {price}. підійди, трейдну"),
-    "price_is": ("по {price}", "{price} за шт", "{price}"),
+    "agreed": ("ок, {count} шт по {price}. підходь, кину трейд", "домовились, {count} шт по {price}, це {total}",
+               "+, {count} шт по {price}. кидай трейд", "ок, {count} шт по {price}, трейдну"),
+    "price_is": ("{count} шт по {price}", "є {count} шт, по {price}", "по {price}, маю {count} шт"),
 }
 
 
@@ -235,6 +236,10 @@ class Haggle:
     def opening(self) -> str:
         return self._say("offer_sell" if self.sells else "offer_buy")
 
+    def asks(self) -> str:
+        """A buyer's first line: what it costs, and how many it wants."""
+        return self._say("ask_price")
+
     def _agree(self, price: int) -> str:
         self.price, self.status = int(price), "agreed"
         return self._say("agreed")
@@ -258,7 +263,7 @@ class Haggle:
         s = skeleton(text)
         count, price, _ = numbers(text, self.value or None)
         if count:
-            self.count = min(count, self.have) if self.sells else count
+            self.count = min(count, self.have)
         if price is not None:
             self.their = price
             if self._ok(price) or abs(self.price - price) <= self.close_gap * self.price and self._within(price):

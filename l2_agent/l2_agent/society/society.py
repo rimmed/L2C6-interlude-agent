@@ -50,6 +50,7 @@ from .router import (
     ChatRouter,
     Intent,
     Routed,
+    classify,
 )
 from .talk_guard import TalkGuard
 from .talker import ManualBackend, Talker
@@ -375,9 +376,13 @@ class Society:
             self.phrases.heard(str(e["name"]), str(e.get("text") or ""), now, OWN_LINE_S if ours else 1.0)
         if e.get("own"):
             self.buffs.said(link.name, str(e.get("text") or ""))
-        if e.get("own") or (not self.own_talk and e.get("name") in {other.name for other in self.links}):
-            return  # its own agents do not talk with each other (their lines are for the players)
-        channel = str(e.get("channel") or "")
+        channel, fellow = str(e.get("channel") or ""), e.get("name") in {other.name for other in self.links}
+        # agents trade with each other as with players; without own_talk they say nothing else to each other
+        trades = fellow and self.market_chat and not e.get("own") and (
+            self.market.concerns(link, str(e.get("name")), str(e.get("text") or ""), now) if channel == "whisper"
+            else channel in ("all", "shout", "trade") and classify(str(e.get("text") or ""))[0] == TRADE)
+        if e.get("own") or fellow and not self.own_talk and not trades:
+            return
         key = (str(e.get("name")), channel, str(e.get("text")), link.account if channel == "whisper" else "")
         if any(k == key and now - t < SAME_LINE_S for k, t in self.decided.items()):
             return
@@ -404,7 +409,7 @@ class Society:
         line = {"speaker": routed0.speaker, "channel": channel, "text": routed0.text, "kind": routed0.kind,
                 "intent": routed0.intent.name if routed0.intent else None}
         ours = e.get("name") in {other.name for other in self.links}
-        if self._trade_talk(hearers, line, now):
+        if self._trade_talk(hearers, line, now) or trades:
             return
         if routed0.kind == PARTY_SEARCH and "?" in routed0.text and channel in ("all", "whisper") and not ours:
             able = [(o, r) for o, r in hearers if routed0.speaker in o.router.friends and routed0.speaker not in o.party
@@ -562,9 +567,10 @@ class Society:
             return False
         outs = [(link, text) for link, text in outs if text]
         for link, text in outs:
+            way = self.market.meets(link, speaker)
             deal = self.market.agreed(link, speaker)
             self._schedule(link, "whisper", link.talker.finish(text, cut=False), speaker, now,
-                           {**line, "backend": "market", "agents": [link.name]}, [deal] if deal else None)
+                           {**line, "backend": "market", "agents": [link.name]}, [*way, deal] if deal else None, tries=TRIES)
             if deal is not None:
                 self._record({**line, "agent": link.name, "kind": "deal_agreed", "deal": deal["args"]})
         return bool(outs)

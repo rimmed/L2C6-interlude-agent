@@ -192,6 +192,11 @@ class HuntCheck:
             return False  # out on the ground the shop's own need looks after the bag
         return not any(lack.stops for lack in self.lacks(**place))
 
+    def from_players(self, **place) -> dict[int, int]:
+        """What it is short of and no merchant sells (item id -> count): to be had from other players only."""
+        return {MANA_POTIONS[0]: lack.full - lack.have for lack in self.lacks(dungeon=True, **place)
+                if lack.what == MANA}
+
     # -- the shopping -------------------------------------------------------------------------------------------------
 
     def order(self, **place) -> dict[int, int]:

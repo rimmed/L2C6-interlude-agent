@@ -36,6 +36,8 @@ class ShopBrowser:
         self.log = log_
         #: store owner -> when its list was looked at last
         self.looked: dict[int, float] = {}
+        #: owner of a sell store -> (when looked at, its items: ``item_id``, ``count``, ``price``)
+        self.offers: dict[int, tuple[float, list[dict]]] = {}
 
     def shops_near(self, kind: str | None = None, radius: float = 3000.0) -> list[dict]:
         """The stores in sight (``kind`` sell / buy / craft), nearest first."""
@@ -74,6 +76,9 @@ class ShopBrowser:
             return None
         got = s.store_list
         self.looked[object_id] = time.time()
+        if got["kind"] == "sell" and not got.get("package"):
+            self.offers[object_id] = (time.time(), [{k: i[k] for k in ("item_id", "count", "price")}
+                                                    for i in got["items"]])
         sighting = "ask" if got["kind"] == "sell" else "bid"
         for item in got["items"]:
             count = item["count"] if got["kind"] == "sell" else item.get("wanted", 0)

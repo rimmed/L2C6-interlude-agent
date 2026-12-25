@@ -1,0 +1,145 @@
+"""
+Agents that trade with each other over the chat only (``l2_agent.society.market_talk``): an ad, the haggling in
+whispers, the way to the town the ad named, one deal both sides understand alike. No server: :mod:`tests.party_world`.
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_agent_trade``.
+"""
+
+import random
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from l2_agent.market.desk import MarketDesk
+from l2_agent.market.places import MARKETS, nearest_market, town_in
+from l2_agent.society.haggle import Haggle, numbers, parse_offer
+from l2_agent.society.router import skeleton
+from tests.party_world import World
+
+SKIN = 1867
+
+
+def goods(ask=100, least=80, count=50):
+    return {"item_id": SKIN, "name": "Animal Skin", "count": count, "ask": ask, "least": least, "value": 95}
+
+
+def wants(bid=85, most=105, count=100):
+    return {"item_id": SKIN, "name": "Animal Skin", "count": count, "bid": bid, "most": most, "value": 95}
+
+
+class MarketEveningTest(unittest.TestCase):
+    """A seller's ad finds its buyer."""
+
+    def evening(self, seller, buyer, seed=1, at="town", minutes=20, adena=100_000, own_talk=False):
+        with tempfile.TemporaryDirectory() as d:
+            world = World(Path(d), [("Prodavets", 54, 25), ("Kupets", 1, 25), ("Inshyi", 7, 25)], seed, parties=False,
+                          market_chat=True, own_talk=own_talk)
+            world.market = {"Prodavets": {"goods": [seller]}, "Kupets": {"wants": [buyer]}}
+            world.adena["Kupets"] = adena
+            world.people["Kupets"]["at"] = at
+            world.run(1.0, 1.0)
+            world.society.market.shout_at = {"Prodavets": world.now, "Kupets": 1e12, "Inshyi": 1e12}
+            world.run(minutes * 60.0, 4.0)
+            return world
+
+    def test_they_agree_meet_and_mean_the_same(self):
+        done = 0
+        for seed in range(12):
+            world = self.evening(goods(), wants(), seed)
+            for _, _, deal in world.deals:
+                done += 1
+                adena = next(i["count"] for side in deal.values() for i in side if i["item_id"] == 57)
+                skins = next(i["count"] for side in deal.values() for i in side if i["item_id"] == SKIN)
+                self.assertTrue(80 <= adena / skins <= 105, deal)
+                self.assertLessEqual(skins, 50)
+            self.assertEqual(world.offered, {}, f"one side came alone: {world.said}")
+            self.assertEqual({s[1] for s in world.said} - {"Prodavets", "Kupets"}, set())
+        self.assertGreaterEqual(done, 9)
+
+    def test_no_deal_when_the_prices_do_not_meet(self):
+        for seed in range(6):
+            world = self.evening(goods(200, 180), wants(85, 105), seed)
+            self.assertEqual((world.deals, world.offered), ([], {}))
+
+    def test_a_poor_buyer_takes_what_it_can_pay(self):
+        for seed in range(6):
+            world = self.evening(goods(), wants(), seed, adena=2000)
+            for _, _, deal in world.deals:
+                self.assertLessEqual(next(i["count"] for side in deal.values() for i in side if i["item_id"] == 57), 2000)
+            self.assertEqual(world.offered, {})
+
+    def test_far_away_only_for_a_deal_worth_the_way(self):
+        self.assertEqual(self.evening(goods(count=60), wants(count=20), at="Windy Hill").deals, [])
+        self.assertTrue(any(self.evening(goods(count=500), wants(count=300), seed, at="Windy Hill").deals
+                            for seed in range(4)))
+
+    def test_the_talk_ends_with_own_talk_too(self):
+        for seed in range(4):
+            world = self.evening(goods(), wants(), seed, own_talk=True, minutes=30)
+            self.assertLess(len(world.said), 40, world.said)
+
+
+class HaggleBetweenTest(unittest.TestCase):
+    """Two hagglers of any character end, and agree on the same count and price."""
+
+    def test_same_words_same_deal(self):
+        agreed = 0
+        for seed in range(200):
+            rng = random.Random(seed)
+            traits = lambda: {k: rng.random() for k in ("agreeableness", "conscientiousness", "stability", "economy")}
+            sells = Haggle(True, SKIN, "шкури", 50, rng.randint(90, 130), 80, traits(), rng, 95, 50)
+            buys = Haggle(False, SKIN, "шкури", rng.randint(10, 80), rng.randint(60, 95), 105, traits(), rng, 95)
+            line, who = buys.asks(), sells
+            for _ in range(30):
+                line = who.hear(line)
+                if line is None:
+                    break
+                who = buys if who is sells else sells
+            else:
+                self.fail(f"seed {seed}: they never end")
+            self.assertEqual(sells.status == "agreed", buys.status == "agreed", seed)
+            if sells.status == "agreed":
+                agreed += 1
+                self.assertEqual((sells.count, sells.price), (buys.count, buys.price), seed)
+        self.assertGreater(agreed, 120)
+
+    def test_counts_and_prices_are_read_back(self):
+        self.assertEqual(numbers("ок, 50 шт по 90. підходь, кину трейд", 95)[:2], (50, 90))
+        self.assertEqual(numbers("домовились, 50 шт по 90, це 4.5к", 95)[:2], (50, 90))
+
+
+class PlacesTest(unittest.TestCase):
+    """The towns of the market."""
+
+    def test_nearest_and_named(self):
+        self.assertEqual(nearest_market(-81500, 150500)[0], "Gludin")
+        self.assertEqual(nearest_market(18000, 145000)[0], "Dion")
+        for town in MARKETS:
+            self.assertEqual(town_in(skeleton(f"WTS шкури, нитки, пм, {town}")), town)
+            self.assertEqual([o.item_id for o in parse_offer(f"WTS шкури, нитки, пм, {town}")], [SKIN, 1868])
+        self.assertEqual(town_in(skeleton("WTS шкури, пм")), "")
+
+
+class BargainTest(unittest.TestCase):
+    """What a character wants in the stores it has looked into."""
+
+    def desk(self, price, adena=10_000):
+        desk = MarketDesk.__new__(MarketDesk)
+        desk.session = SimpleNamespace(adena=adena)
+        desk.wanting = {SKIN: wants()}
+        desk.browser = SimpleNamespace(
+            offers={7: (time.time(), [{"item_id": SKIN, "count": 500, "price": price}, {"item_id": 1, "count": 1, "price": 1}])},
+            shops_near=lambda kind: [{"object_id": 7, "name": "Tetera"}])
+        return desk
+
+    def test_bought_at_its_price_and_not_with_all_its_adena(self):
+        self.assertEqual(self.desk(100).bargains(), [("Tetera", SKIN, 40, 100)])
+        self.assertEqual(self.desk(100, 1_000_000).bargains(), [("Tetera", SKIN, 100, 100)])
+        self.assertEqual(self.desk(120).bargains(), [])
+        self.assertEqual(self.desk(100, 10).bargains(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from l2_agent.knowledge import find_place
+from l2_agent.market.places import MARKETS
 from l2_agent.mind.port import append_line
 from l2_agent.society.society import Society
 
@@ -16,7 +17,7 @@ PLACES = [{"place": "Ruins of Agony", "count": 60, "distance": 20000}, {"place":
           {"place": "Evil Hunting Grounds", "count": 50, "distance": 30000}]
 #: tank, healer, spoiler and who hits
 CLASSES = (4, 15, 54, 1, 7, 11, 45)
-LONG = {"travel": 120.0, "prepare": 20.0, "resupply": 180.0}
+LONG = {"travel": 120.0, "prepare": 20.0, "resupply": 180.0, "to_market": 90.0}
 
 
 class World:
@@ -35,9 +36,14 @@ class World:
             (self.mind / name).mkdir(parents=True)
             (self.mind / name / "events.jsonl").write_text("")
             self.read[name] = 0
+        #: agent -> its market view (goods, wants), its adena; deals both sides of which came
+        self.market: dict[str, dict] = {}
+        self.adena: dict[str, int] = {}
+        self.offered: dict[str, dict] = {}
+        self.deals: list[tuple[str, str, dict]] = []
         self._statuses()
         self.society = Society(list(self.people), rng=random.Random(seed), root=self.mind, social_dir=folder / "social",
-                               persona_dir=folder / "persona", parties=True, **society)
+                               persona_dir=folder / "persona", **{"parties": True, **society})
 
     @staticmethod
     def place(name):
@@ -58,8 +64,26 @@ class World:
             status = {"time": self.now, "account": name, "name": name, "class_id": p["class_id"], "level": p["level"],
                       "area": "Gludin", "party": others, "party_leader": ("me" if party[0] == name else party[0]) if party else None,
                       "directives": [p["mode"]], "step": ["mind", p["mode"]["kind"]], "places": PLACES, "mood": p.get("mood", {}),
+                      "adena": self.adena.get(name, 100_000), "market": self._market(name),
                       "dead": p.get("dead", False), "invited_by": p.get("invited_by"), "supplies": {"in_town": p["at"] == "town", "ready": True, "lacks": []}}
             (self.mind / name / "status.json").write_text(json.dumps(status))
+
+    def _market(self, name):
+        at = self.people[name]["at"]
+        town = {"town": "Gludin"}.get(at, at if at in MARKETS else "")
+        return {"goods": [], "wants": [], "town": town, "on_market": at in MARKETS, **self.market.get(name, {})}
+
+    def _deal(self, name, a):
+        """A deal goes through when the other side came for the same."""
+        other = self.offered.get(a["player"])
+        if other and other["player"] == name and other["give"] == a["take"] and other["take"] == a["give"]:
+            del self.offered[a["player"]]
+            self.deals.append((name, a["player"], {"give": a["give"], "take": a["take"]}))
+            for n, p in ((name, a["player"]), (a["player"], name)):
+                mine = a if n == name else other
+                self.event(n, "deal_done", player=p, give=mine["give"], take=mine["take"], status="done")
+        else:
+            self.offered[name] = a
 
     def speak(self, name, channel, text, to=""):
         self.said.append((self.now, name, channel, to, text))
@@ -105,6 +129,8 @@ class World:
                 self.formed.append((self.now, list(party)))
         elif kind == "leave_party":
             self._leave(name)
+        elif kind == "deal":
+            self._deal(name, a)
         elif kind in LONG:
             self.jobs.append((self.now + LONG[kind], name, c))
 
@@ -115,7 +141,7 @@ class World:
             for job in [j for j in self.jobs if j[0] <= self.now]:
                 self.jobs.remove(job)
                 _, name, c = job
-                self.people[name]["at"] = self.place(c["args"].get("place")) or ("town" if c["kind"] == "prepare" else self.people[name]["at"])
+                self.people[name]["at"] = self.place(c["args"].get("place")) or c["args"].get("town") or ("town" if c["kind"] == "prepare" else self.people[name]["at"])
                 self.event(name, "directive_done", id=c["id"], what=c["kind"], note="ready")
             self._statuses()
             with mock.patch("time.time", lambda: self.now):

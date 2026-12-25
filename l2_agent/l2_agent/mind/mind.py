@@ -54,7 +54,7 @@ ALIASES = {"stop": "hold", "follow": "party_play"}
 FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
         "gesture", "choose_room")
 #: what a dead character cannot do: refused, not put off until it is raised
-LIVING = ("go_to", "travel", "prepare", "sit", "stand", "rest", "attack", "trade_open", "use_item")
+LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -65,7 +65,7 @@ TUNING_EVERY_S = 2.0
 #: a player's line the mind leaves this long without an answer gets the stand-in "сек, афк" (once)
 STAND_IN_S = 60.0
 #: actions that take the character elsewhere: the mode starts again from there
-MOVES = ("go_to", "travel", "prepare", "town", "resupply")
+MOVES = ("go_to", "travel", "prepare", "to_market", "town", "resupply")
 #: how near one comes who is called: beside the player, not across the room (a tank 145 away did not move)
 BESIDE = 70
 #: an invitation without an answer this long is over (the server's own wait is 15 s)
@@ -703,6 +703,11 @@ class Mind:
         if k == "log_out":
             self.logout = True
             return True, ""
+        if k == "to_market":
+            if c.market is None:
+                return False, "the market is off for this character"
+            ok = c.market.go_to(a.get("town", ""))
+            return ok, f"{'at' if ok else 'did not get to'} the market of {a.get('town') or c.market.town or 'a town'}"
         if k == "offline_shop":  # a store left in the game, and out: the end of the session
             if c.market is None:
                 return False, "the market is off for this character"
@@ -998,9 +1003,11 @@ class Mind:
             return None
         if now - self._market_at >= MARKET_VIEW_S:
             shot = c.equipment._shot_item()
+            lacks = c.hunt_check.from_players(party=bool(self.session.party))
             self._market_at, self._market_cache = now, {
+                "town": c.market.town, "on_market": c.market.on_market,
                 "goods": c.market.goods(),
-                "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy)}
+                "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy, lacks)}
         return self._market_cache
 
     def _store(self) -> dict | None:
