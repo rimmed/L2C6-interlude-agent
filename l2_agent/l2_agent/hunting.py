@@ -17,6 +17,7 @@ from .combat import Fighter, HuntResult, Tally, judge_hunt
 from .config import CharacterConfig
 from .journal import recorded
 from .knowledge import Area, Point
+from .regions import DION, GLUDIO
 from .rooms.keeper import FIGHTS_S
 from .session import Session
 from .travel import Traveller, hops_effort
@@ -45,6 +46,8 @@ TELEPORTED_FAR = 3000.0
 SPOIL, SPOILED, SPOIL_TRIES = 254, (612, 357), 8
 #: a hunting ground's level is wanted this far around the character's
 GROUND_BELOW, GROUND_ABOVE = 4, 2
+#: where the grounds are looked for when the area has none for the level, from this level on
+ELSEWHERE, ELSEWHERE_LEVEL = (DION, GLUDIO), 18
 #: classes without an attack spell until this level (the Orc Mystic's first is Life Drain at 7): they fight with
 #: the staff in a robe and died 400 times in an evening against 18 deaths of the Orc Fighters
 WEAK_UNTIL = {49: 7}
@@ -125,8 +128,12 @@ class Hunter:
         if keep and self.ground is not None and level - GROUND_BELOW <= self.ground["level"] <= level + GROUND_ABOVE \
                 and here.contains(self.ground["cx"], self.ground["cy"]):  # not the one on the island it has left
             return self.ground
-        grounds = s.knowledge.hunting_grounds(here, level, below=GROUND_BELOW,
-                                              above=0 if weak else GROUND_ABOVE, passive_only=weak)
+        grounds = []
+        for area in (here, *(ELSEWHERE if level >= ELSEWHERE_LEVEL else ())):  # around Giran nothing suits level 20
+            grounds = s.knowledge.hunting_grounds(area, level, below=GROUND_BELOW,
+                                                  above=0 if weak else GROUND_ABOVE, passive_only=weak)
+            if grounds:
+                break
         if not grounds:
             return None
         rows = grounds
