@@ -196,14 +196,32 @@ class TacticRunner:
             return False
         self.choice = self.director.review(s, can)
         self._note_choice(room)
-        tactic = self.choice.tactic
+        tactic = self.choice.tactic or self._careful(room)
         if tactic is None:
-            self._goes_in(play, now)
-            return False
+            return self._refuses(play, room, now)
         self._tell(play, tactic, now)
         if tactic.place.kind != "corridor" or tactic.place.point is None:
             return False
         return self._from_the_corridor(play, tactic, room, now, stop)
+
+    def _careful(self, room: Room) -> Tactic | None:
+        """
+        Nothing is safe here, by a forecast that errs. Where one monster leaves us standing, or a player keeps us in the
+        room, the most careful tactic is played, never the nearest monster without any.
+        """
+        if self.choice.careful is None:
+            return None
+        tactic, rating = self.choice.careful
+        return tactic if rating.low > 0.0 or room.id == self.rooms.fixed else None
+
+    def _refuses(self, play, room: Room, now: float) -> bool:
+        """Not this room: nothing is pulled in it, and the keeper looks for another one."""
+        self._goes_in(play, now)
+        if room.id == self.rooms.fixed:
+            return False
+        self.rooms.refuse(room, now)
+        self.note = f"does not begin here ({self.choice.refused})"
+        return True
 
     def _from_the_corridor(self, play, tactic: Tactic, room: Room, now: float, stop) -> bool:
         s, spot = self.session, tactic.place.point

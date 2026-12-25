@@ -13,12 +13,14 @@ from types import SimpleNamespace
 from l2_agent.knowledge import Point
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
+from l2_agent.rooms.comfort import Verdict
 from l2_agent.rooms.keeper import MOVE_ON, WITHDRAW, RoomKeeper
 from l2_agent.rooms.map import Room, SafeSpot
 from l2_agent.rooms.table import Spawn
 from l2_agent.tactics.accord import heard, told
-from l2_agent.tactics.director import TacticDirector
+from l2_agent.tactics.director import Choice, TacticDirector
 from l2_agent.tactics.facts.place import Place
+from l2_agent.tactics.forecast import Rating
 from l2_agent.tactics.maneuvers.lure import Lure
 from l2_agent.tactics.tactic import Amount, Tactic
 from l2_agent.testing.tactic_table import places
@@ -256,6 +258,36 @@ class LeaderTest(RunnerCase):
         self.go(play)
         self.assertNotIn(True, sat)
         self.assertEqual(play.pull, 100)
+
+    def refusing(self, play, low):
+        """Nothing is safe by the forecast; the most careful tactic leaves the tank so much HP."""
+        careful = Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT)), Rating(low, low - 0.5, 1.0, 30, 10, 1.0, False)
+        play.tactics.director.review = lambda s, can=None: Choice(refused="небезпечний навіть один моб", careful=careful)
+
+    def test_nothing_safe_is_no_leave_to_pull_anything(self):
+        """Game of 2026-12-25, 18:51:21: the tactic refused, the same second the tank pulled, four came."""
+        s, play, k = self.make()
+        self.refusing(play, 0.4)
+        self.go(play)
+        self.assertEqual(play.pull, 100)
+        self.assertLess(s.distance(SPOT.x, SPOT.y), 100, "one of them, to the corridor")
+
+    def test_a_hopeless_room_is_left(self):
+        s, play, k = self.make()
+        self.refusing(play, -0.2)
+        room = k.room
+        self.go(play, 3)
+        self.assertEqual((play.pull, play.said), (0, ["тут заважко, йдемо звідси"]))
+        self.assertIsNone(k.room)
+        self.assertEqual(k.forecast(room, k.team(k.mates())).verdict, Verdict.DANGEROUS)
+
+    def test_in_the_room_a_player_chose_we_are_careful(self):
+        s, play, k = self.make()
+        self.refusing(play, -0.2)
+        k.kept = k.room.id
+        self.go(play)
+        self.assertEqual(play.pull, 100)
+        self.assertLess(s.distance(SPOT.x, SPOT.y), 100)
 
     def test_a_blow_on_another_breaks_the_way_off(self):
         s, play, _ = self.make()

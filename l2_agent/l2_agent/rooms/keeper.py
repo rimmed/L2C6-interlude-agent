@@ -58,6 +58,8 @@ LOOKS_S = 2.0
 NOTICE_S = 10.0
 #: choosing a room again at most this often, and when one goes to it; a room without a way to it, one we were beaten in (seconds)
 CHOOSE_S, UNDER_WAY_S, NO_WAY_S, BEATEN_S = 5.0, 90.0, 300.0, 1200.0
+#: a room the tactics know no way to begin in is left alone for so long (seconds)
+REFUSED_S = 120.0
 #: another room must be this much better than staying
 BETTER = 1.3
 #: a room is compared by what a stay of this long gives; ours is given up when nothing is back this long after it should
@@ -171,6 +173,8 @@ class RoomKeeper:
         self._ready_since = self._fight_over = 0.0
         #: the room a member asked to stay in, 0: ours to choose
         self.kept = 0
+        #: room -> until when the tactics refuse it
+        self.refused: dict[int, float] = {}
         #: a member that did not come with us from a room with monsters: where it stays, so do we
         self.stays: _Stay | None = None
         self.shots = ShotWatch(session)
@@ -606,7 +610,14 @@ class RoomKeeper:
     def forecast(self, room: Room, team: list[Member]) -> Forecast:
         """How we will do in a room; the one a player chose for us is at most a hard one."""
         f = self.comfort.forecast(room, team)
+        if self.refused.get(room.id, 0.0) > time.time():
+            f = replace(f, verdict=Verdict.DANGEROUS)
         return replace(f, verdict=Verdict.HARD) if room.id == self.fixed and f.verdict == Verdict.DANGEROUS else f
+
+    def refuse(self, room: Room, now: float) -> None:
+        """The tactics know no way to begin in a room: it is too strong for us for a while."""
+        self.refused[room.id] = now + REFUSED_S
+        log.info("No tactic for room %d: looks for another one", room.id)
 
     def survey(self, now: float) -> dict[int, tuple[float, Forecast]]:
         """The rooms we may go to: free, with a way through no dangerous one, not too strong for us."""

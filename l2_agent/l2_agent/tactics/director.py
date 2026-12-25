@@ -31,11 +31,14 @@ class Choice:
     #: all the others, the best first
     others: list[tuple[float, Tactic, Rating]] = field(default_factory=list)
     banned: list[tuple[Step, object, str]] = field(default_factory=list)
+    #: nothing is safe, but this costs the least HP: for those who are among the monsters already
+    careful: tuple[Tactic, Rating] | None = None
 
     def journal(self) -> list[str]:
         """The rules behind it, a line for each step."""
         if self.tactic is None:
-            return [f"не беремось: {self.refused}"]
+            least = f", найобережніше: {self.careful[1].line()}" if self.careful is not None else ""
+            return [f"не беремось: {self.refused}{least}"]
         out = []
         for step in Step:
             names = [name for at, name in self.tactic.why if at == step]
@@ -86,5 +89,6 @@ class TacticDirector:
         rated.sort(key=lambda x: (not x[2].safe, -x[0]))
         _, tactic, rating = rated[0]
         if not rating.safe:
-            return Choice(refused="небезпечний навіть один моб", others=rated, banned=built.banned)
+            _, tactic, rating = max(rated, key=lambda x: (x[2].low + x[2].low_unlucky, x[0]))
+            return Choice(refused="небезпечний навіть один моб", others=rated, banned=built.banned, careful=(tactic, rating))
         return Choice(tactic, rating, "", rated[1:], built.banned)
