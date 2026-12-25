@@ -257,13 +257,17 @@ def move(run: Path, where: str, parties: int, first: int = 0, only: set[str] | N
 
 
 def _all_skills(s, command) -> None:
-    """The GM gives itself every skill of its class and level (the command wants a target: itself)."""
+    """
+    The GM gives itself every skill of its class and level (the command wants a target: itself). ``_fs``: plain
+    ``give_all_skills`` leaves out the skills learned from a spellbook, nearly all a mage's (the Clerics of
+    2026-12-20 had Wind Strike and Self Heal only: no heals, no buffs).
+    """
     from l2_client import packets  # noqa: PLC0415
 
     x, y, z = s.position
     s.send(packets.build_action(s.char.object_id, int(x), int(y), int(z)))
     s.idle(1.0)
-    command(s, "give_all_skills", 2.0)
+    command(s, "give_all_skills_fs", 2.0)
 
 
 def skills(run: Path, only: set[str] | None = None) -> None:

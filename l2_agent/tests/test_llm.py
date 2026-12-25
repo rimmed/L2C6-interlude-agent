@@ -259,6 +259,10 @@ class SchemaTest(unittest.TestCase):
         self.assertIn("party_play {leader: string, role?: tank|dps|support|healer|spoiler}", text)
         self.assertIn("say {channel: all|party|whisper|shout|trade, text: string, to?: string}", text)
         self.assertIn("pull_radius", text)
+        # the way to town and back is told apart from the way to town (parties stayed in towns, 2026-12-25)
+        text = schema.describe(["town", "resupply"])
+        self.assertIn("you stay there", text.splitlines()[0])
+        self.assertIn("back to this spot", text.splitlines()[1])
 
 
 class PromptsTest(unittest.TestCase):

@@ -80,8 +80,16 @@ def commands_schema(kinds: tuple[str, ...] | list[str] = PLAY_KINDS, max_items: 
                                         "items": {"oneOf": [command_schema(k) for k in kinds]}}}}
 
 
+#: what a command does where its name does not tell (2026-12-25: for potions and shots the model sent go_to town and
+#: town, and the parties stayed in the towns; resupply, the way back included, it never chose)
+MEANING = {"town": "scroll of escape to a town; you stay there",
+           "go_to": "town: true is a scroll of escape to a town, you stay there",
+           "resupply": "out of potions, shots or room: to a town, sell, buy, and back to this spot",
+           "shop": "in a town: sell the loot, buy potions, shots and scrolls"}
+
+
 def describe(kinds: tuple[str, ...] | list[str] = PLAY_KINDS) -> str:
-    """The commands as lines for a prompt: ``kind {arg: type, arg?: type}``."""
+    """The commands as lines for a prompt: ``kind {arg: type, arg?: type}`` and, for some, what it does."""
     lines = []
     for kind in kinds:
         if kind == "tune":
@@ -94,5 +102,5 @@ def describe(kinds: tuple[str, ...] | list[str] = PLAY_KINDS) -> str:
             t = "|".join(map(str, p["enum"])) if "enum" in p else (
                 p["type"] if isinstance(p["type"], str) else "|".join(p["type"]))
             parts.append(f"{name}{'' if name in req else '?'}: {t}")
-        lines.append(f"{kind} {{{', '.join(parts)}}}")
+        lines.append(f"{kind} {{{', '.join(parts)}}}" + (f" - {MEANING[kind]}" if kind in MEANING else ""))
     return "\n".join(lines)
