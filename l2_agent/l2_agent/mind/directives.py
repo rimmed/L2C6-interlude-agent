@@ -21,6 +21,8 @@ from dataclasses import dataclass, field, replace
 
 MODES = ("hold", "party_play", "lead", "free")
 BIASES = ("prefer", "avoid")
+#: what the status shows as the play while the character sits because a member asked for a rest
+ASKED_REST = "rests (asked)"
 #: action -> its arguments: name -> (type, required)
 #: arguments the society's own code gives, not shown to a model
 INTERNAL = {("say", "missing")}
@@ -39,6 +41,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     # in a catacomb or necropolis: the room to clear next, one of the status' ``rooms`` (others are refused)
     "choose_room": {"room": (int, True)},
     "sit": {},
+    # sit until the whole party has HP and MP again, or somebody says to go on
+    "rest": {},
     "stand": {},
     "gesture": {"name": (str, True)},
     "take_break": {"min": ((int, float), True)},

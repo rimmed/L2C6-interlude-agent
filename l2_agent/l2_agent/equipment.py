@@ -59,6 +59,17 @@ _SLOTS = {"rhand": "weapon", "lrhand": "weapon", "rear;lear": "ear", "rfinger;lf
 PAIRS = ("ear", "finger")
 
 
+def shot_of(session) -> int | None:
+    """The shot the weapon in hand takes (``None``: no weapon, or the bag is not known)."""
+    items, knowledge = getattr(session.char, "items", None) or [], getattr(session, "knowledge", None)
+    weapon = next((row for i in items if i.get("equipped") and knowledge is not None
+                   and (row := knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"), None)
+    if weapon is None:
+        return None
+    grade = weapon["crystal_type"]
+    return (SPIRITSHOTS if is_mage(session.char.class_id) else SOULSHOTS).get(grade if isinstance(grade, str) else "")
+
+
 class Equipment:
     """Wears, buys and sells the character's things."""
 
@@ -237,13 +248,7 @@ class Equipment:
     # ------------------------------------------------------------------
 
     def _shot_item(self) -> int | None:
-        s = self.session
-        weapon = next((row for i in s.char.items if i.get("equipped") and (row := s.knowledge.item(i["item_id"])) is not None
-                       and row["type"] == "Weapon"), None)
-        if weapon is None:
-            return None
-        grade = weapon["crystal_type"]
-        return (SPIRITSHOTS if is_mage(s.char.class_id) else SOULSHOTS).get(grade if isinstance(grade, str) else "")
+        return shot_of(self.session)
 
     def auto_shots(self) -> None:
         """Let the server load the shots of the weapon by itself."""

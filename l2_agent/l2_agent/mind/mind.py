@@ -26,6 +26,7 @@ from ..roles import role_of
 from ..social import Social
 from . import healer as _healer
 from . import party_play as _party_play
+from ..talk.chooser import ReplyChooser
 from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .events import EventFeed
@@ -46,8 +47,10 @@ MARKET_VIEW_S = 30.0
 #: a command name the mind may use for another
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
-FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture",
-        "choose_room")
+FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
+        "gesture", "choose_room")
+#: what a dead character cannot do: refused, not put off until it is raised
+LIVING = ("go_to", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -59,6 +62,8 @@ TUNING_EVERY_S = 2.0
 STAND_IN_S = 60.0
 #: actions that take the character elsewhere: the mode starts again from there
 MOVES = ("go_to", "town", "resupply")
+#: how near one comes who is called: beside the player, not across the room (a tank 145 away did not move)
+BESIDE = 70
 #: an invitation without an answer this long is over (the server's own wait is 15 s)
 INVITE_ANSWER_S = 20.0
 #: a friend in sight without a party is invited again at most this often
@@ -123,6 +128,7 @@ class Mind:
         self.book = DirectiveBook()
         self.feed = EventFeed(s)
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
+        self.talk = ReplyChooser(s.conn.character_name or "", character.persona)
         self.social = Social(s)
         self.play: PartyPlay | None = None
         #: the windows beside the character (``Pilot.companions``), set when it has some; the run to its buffers
@@ -209,6 +215,21 @@ class Mind:
         self._mode_saved = (mode.id, now)
         write_json(self.port.dir / "mode.json", {"kind": mode.kind, "args": mode.args, "why": mode.why, "time": now})
 
+    def _tell(self, text: str, directive: str = "", holds=None, now: float | None = None) -> None:
+        """A plain line of the play for the party, in words not said lately, or left out (:mod:`..talk.phrases`)."""
+        now = time.time() if now is None else now
+        self.talk.listen(self.session.chat, now)
+        words = self.talk.line(text, now)
+        if words is None:
+            return
+
+        def still() -> bool:
+            self.talk.listen(self.session.chat, time.time())
+            return (holds is None or holds()) and self.talk.still(words, time.time())
+
+        self.talk.said(words, now)
+        self.chatter.say("party", words, directive=directive, holds=still, now=now)
+
     def _stand_in(self, now: float) -> None:
         """A player spoke to the character and the mind has not answered for a minute: say so, once, as a player would."""
         if now - self._mind_at < STAND_IN_S:
@@ -223,8 +244,10 @@ class Mind:
                 if answered and line["channel"] == "party" and not (name and name in str(line["text"]).lower()):
                     return
                 self._stood_in = now
-                self.chatter.say("whisper" if line["channel"] == "whisper" else "party", "сек, афк",
-                                 to=line["name"] if line["channel"] == "whisper" else "", directive="", now=now)
+                if line["channel"] == "whisper":
+                    self.chatter.say("whisper", "сек, афк", to=line["name"], directive="", now=now)
+                else:
+                    self._tell("сек, афк", now=now)
                 return
             answered = answered or line["channel"] == "party"
 
@@ -374,8 +397,9 @@ class Mind:
                 return False, "no trade open"
             s.send(packets.build_trade_done(k == "trade_confirm"))
             return True, ""
-        if k in ("sit", "stand"):
-            if s.world.sitting != (k == "sit"):
+        if k in ("sit", "stand", "rest"):
+            self.character.fighter.rooms.asked_rest = time.time() if k == "rest" else 0.0
+            if s.world.sitting != (k != "stand"):
                 s.send(packets.build_request_action_use(0))
             return True, ""
         if k == "gesture":
@@ -417,6 +441,10 @@ class Mind:
             directive = parse_command(command)
         except CommandError as exc:
             self.feed.emit("ack", command_id=cid, ok=False, error=str(exc))
+            return
+        if self.session.world.dead and directive.kind in LIVING:
+            self.book.finish(directive, False, "dead")
+            self.feed.emit("ack", command_id=directive.id, ok=False, error="dead")
             return
         if directive.kind == "say":
             a = directive.args
@@ -476,9 +504,11 @@ class Mind:
             self.play = kind_of_play(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
                                   role=role, healer=healer, anchor=anchor,
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning,
-                                  auto=mode.id == "default")
+                                  auto=mode.id == "default", persona=c.persona)
+            if new_mode:
+                c.fighter.rooms.asked_rest = 0.0  # another word since
             self._play_for = mode.id
-            self.play.say = lambda text, holds=None: self.chatter.say("party", text, directive=mode.id, holds=holds)
+            self.play.say = lambda text, holds=None: self._tell(text, mode.id, holds)
             self.play.supplies.deal = lambda player, give, take: self._take(
                 {"kind": "deal", "why": "shots within the party", "ttl": 60, "args": {
                     "player": player, "wait_s": 40, **{k: [{"item_id": i, "count": n} for i, n in items.items()]
@@ -539,7 +569,10 @@ class Mind:
     def _act(self, d: Directive) -> tuple[bool, str]:
         c, s, social, a = self.character, self.session, self.social, d.args
         k = d.kind
+        if s.world.dead and k in LIVING:
+            return False, "dead"
         if k in MOVES:
+            c.fighter.rooms.asked_rest = 0.0
             self.play = None  # the mode plays on from where the character is now (hold: its new spot)
         if k == "go_to":
             if a.get("town"):
@@ -549,13 +582,13 @@ class Mind:
                 spot = PartyPlay(s, c.fighter, c.fighter.nav).where(oid)
                 if spot is None:
                     return False, "player not in sight"
-                target = Point(int(spot[0]), int(spot[1]), int(spot[2]))
+                target, arrive = Point(int(spot[0]), int(spot[1]), int(spot[2])), BESIDE
             else:
-                target = Point(a["x"], a["y"], a.get("z", s.position[2]))
+                target, arrive = Point(a["x"], a["y"], a.get("z", s.position[2])), 150
             if s.distance(target.x, target.y) > 3000 or abs(target.z - s.position[2]) > 500:
                 ok = c.traveller.reach(target, arrive=300)  # by gatekeeper when it pays, as a player goes
             else:
-                ok = c.traveller.walk(target, arrive=150)
+                ok = c.traveller.walk(target, arrive=arrive)
             return bool(ok), f"at {s.position}"
         if k == "invite":
             return social.invite(a["player"], int(a.get("distribution", self.tuning["loot_distribution"]))), ""

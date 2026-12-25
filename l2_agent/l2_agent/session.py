@@ -198,6 +198,8 @@ class Session:
         self.notices_in: Callable[[bool, bool], float] = lambda behind, fights: 0.0
         #: creature -> when the player has noticed it; those out of sight -> since when
         self._noticed: dict[int, float] = {}
+        #: creature -> when it came into sight (the journal tells how soon it was made a target)
+        self.sighted: dict[int, float] = {}
         self._unseen: dict[int, float] = {}
         self._hits_us: set[int] = set()
         self.raise_due = 0.0
@@ -360,6 +362,7 @@ class Session:
             (ax, ay, _), (bx, by, _), (mx, my, _) = self.motion.origin, self.motion.destination, self.position
             behind = (bx - ax) * (x - mx) + (by - ay) * (y - my) < 0
         self._noticed[oid] = now + self.notices_in(behind, False)
+        self.sighted[oid] = now
         self._hits_us.discard(oid)
 
     def _goes_out_of_sight(self, npc: Npc | None, now: float) -> None:
@@ -373,6 +376,7 @@ class Session:
             for oid in [o for o, at in self._unseen.items() if now - at > REMEMBERED_S]:
                 del self._unseen[oid]
                 self._noticed.pop(oid, None)
+                self.sighted.pop(oid, None)
 
     def noticed(self, oid: int, now: float, fights: bool = False) -> bool:
         """
@@ -454,6 +458,7 @@ class Session:
             if tp and tp["object_id"] == char.object_id:  # the character itself: a new place, new surroundings
                 self.npcs.clear()
                 self._noticed.clear()
+                self.sighted.clear()
                 self._unseen.clear()
                 self.players.clear()
             elif tp:  # another player (a respawn in the village, a gatekeeper): only it is gone from here
