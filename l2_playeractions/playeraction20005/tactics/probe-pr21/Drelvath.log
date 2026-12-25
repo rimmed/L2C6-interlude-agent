@@ -1,0 +1,20 @@
+20:31:11 I l2_agent.mind.party_play: Leads the party through the rooms
+20:31:25 I l2_agent.rooms.keeper: Keeps room 4 (level 46)
+20:35:35 I l2_agent.mind.party_play: Leads the party through the rooms
+20:35:57 I l2_agent.mind.party_play: Leads the party through the rooms
+20:36:04 I l2_agent.rooms.keeper: Keeps room 4 (level 46)
+20:36:08 I l2_agent.tactics.runner: Tactic for room 4: amount: по одному
+20:36:11 I l2_agent.tactics.runner: Lures Grave Overlord to the corridor
+20:37:16 I l2_agent.tactics.runner: Tactic for room 4: не беремось: небезпечний навіть один моб, найобережніше: HP 68% (0%), 1.1 at once, 30 s, 0.9 a minute, not safe
+20:37:31 I l2_agent.tactics.runner: Lures Lith Commander to the corridor
+20:38:17 I l2_agent.tactics.runner: Tactic for room 4: amount: по одному
+20:38:17 I l2_agent.mind.party_play: Pulls Gigant Commander in room 4
+20:38:47 I l2_agent.mind.party_play: Leads the party through the rooms
+20:39:14 I l2_agent.rooms.keeper: Keeps room 7 (level 46)
+20:39:15 I l2_agent.mind.party_play: Leads the party through the rooms
+20:39:15 I l2_agent.tactics.runner: Tactic for room 7: не беремось: небезпечний навіть один моб, найобережніше: HP 63% (0%), 1.4 at once, 33 s, 1.1 a minute, not safe
+20:39:18 I l2_agent.tactics.runner: Lures Grave Overlord to the corridor
+20:40:57 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+20:41:32 I l2_agent.tactics.runner: Lures Grave Overlord to the corridor
+20:45:08 I l2_agent.tactics.runner: Tactic for room 7: amount: по одному
+20:45:08 I l2_agent.tactics.runner: Lures Grave Overlord to the corridor
