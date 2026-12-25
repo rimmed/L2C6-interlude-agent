@@ -8,6 +8,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_tactic_runner``.
 import struct
 import time
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 
 from l2_agent.knowledge import Point
@@ -280,6 +281,35 @@ class LeaderTest(RunnerCase):
         self.assertEqual((play.pull, play.said), (0, ["тут заважко, йдемо звідси"]))
         self.assertIsNone(k.room)
         self.assertEqual(k.forecast(room, k.team(k.mates())).verdict, Verdict.DANGEROUS)
+
+    def test_a_refused_room_is_tried_again_later_and_later(self):
+        s, play, k = self.make()
+        room, now, pauses = k.room, time.time(), []
+        for _ in range(6):
+            self.assertTrue(k.refuse(room, now))
+            pauses.append(round(k.refused[room.id][0] - now))
+        self.assertEqual(pauses, [120, 240, 480, 960, 1200, 1200])
+        team = k.team(k.mates())
+        self.assertEqual(k.forecast(room, team).verdict, Verdict.DANGEROUS)
+        self.assertNotEqual(k.forecast(room, [*team, replace(team[0], object_id=99)]).verdict, Verdict.DANGEROUS, "more of us")
+        k.accept(room)
+        k.refuse(room, now)
+        self.assertEqual(round(k.refused[room.id][0] - now), 120)
+
+    def test_with_a_member_among_the_monsters_we_stay_at_once(self):
+        s, play, k = self.make()
+        self.refusing(play, -0.2)
+        s.players[CRYER] = (500, 0)
+        self.assertLess(s.distance(500, 0), 1200)
+        self.go(play, 12)
+        self.assertEqual((k.stays.member, k.fixed, k.refused), (CRYER, 1, {}))
+        self.assertNotIn("тут заважко, йдемо звідси", play.said)
+
+    def test_who_follows_at_our_heels_is_not_ahead(self):
+        s, play, k = self.make(at=(100, 0))
+        s.players[DANCER] = (150, 0)
+        self.assertIsNone(k._ahead(k.room, k.mates()))
+        self.assertTrue(k.refuse(k.room, time.time()))
 
     def test_in_the_room_a_player_chose_we_are_careful(self):
         s, play, k = self.make()

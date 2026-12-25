@@ -60,8 +60,10 @@ NOTICE_S = 10.0
 CHOOSE_S, UNDER_WAY_S, NO_WAY_S, BEATEN_S = 5.0, 90.0, 300.0, 1200.0
 #: the server lets no monster see farther, whatever its own number says (NPC.ini, MaxAggroRange)
 SEES = 450.0
-#: a room the tactics know no way to begin in is left alone for so long (seconds)
-REFUSED_S = 120.0
+#: a room the tactics know no way to begin in is left alone for so long, twice as long each time, up to this (seconds)
+REFUSED_S, REFUSED_MOST_S = 120.0, 1200.0
+#: a member in a room farther from us than this and nearer to its monsters has gone in ahead
+AHEAD = 200.0
 #: another room must be this much better than staying
 BETTER = 1.3
 #: a room is compared by what a stay of this long gives; ours is given up when nothing is back this long after it should
@@ -175,8 +177,8 @@ class RoomKeeper:
         self._ready_since = self._fight_over = 0.0
         #: the room a member asked to stay in, 0: ours to choose
         self.kept = 0
-        #: room -> until when the tactics refuse it
-        self.refused: dict[int, float] = {}
+        #: room -> (until when the tactics refuse it, how many times in a row, how many of us there were)
+        self.refused: dict[int, tuple[float, int, int]] = {}
         #: a member that did not come with us from a room with monsters: where it stays, so do we
         self.stays: _Stay | None = None
         self.shots = ShotWatch(session)
@@ -233,7 +235,7 @@ class RoomKeeper:
     def _forget_place(self) -> None:
         self.room, self.withdrawal, self.fight, self.acting, self.resting = None, None, None, False, False
         self._chosen, self._notice, self._spot, self.choice, self._wish = (0.0, None), (0, 0.0), (-1, 0.0, None), {}, 0
-        self.kept, self.stays = 0, None
+        self.kept, self.stays, self.refused = 0, None, {}
 
     def listen(self, body: bytes, now: float) -> None:
         """Session listener: who of us fights which monster."""
@@ -612,14 +614,42 @@ class RoomKeeper:
     def forecast(self, room: Room, team: list[Member]) -> Forecast:
         """How we will do in a room; the one a player chose for us is at most a hard one."""
         f = self.comfort.forecast(room, team)
-        if self.refused.get(room.id, 0.0) > time.time():
+        until, _, of_us = self.refused.get(room.id, (0.0, 0, 0))
+        if until > time.time() and len(team) <= of_us:
             f = replace(f, verdict=Verdict.DANGEROUS)
         return replace(f, verdict=Verdict.HARD) if room.id == self.fixed and f.verdict == Verdict.DANGEROUS else f
 
-    def refuse(self, room: Room, now: float) -> None:
-        """The tactics know no way to begin in a room: it is too strong for us for a while."""
-        self.refused[room.id] = now + REFUSED_S
-        log.info("No tactic for room %d: looks for another one", room.id)
+    def refuse(self, room: Room, now: float) -> bool:
+        """
+        The tactics know no way to begin in a room: it is too strong for us for a while, longer each time, or a party
+        that all rooms are refused to would walk to and fro. Not (``False``) with a member among its monsters already:
+        where it stays, so do we.
+        """
+        mates = self.mates()
+        ahead = self._ahead(room, mates)
+        if ahead is not None:
+            self._stay_with(ahead, now)
+            if self.fixed == room.id:
+                return False
+        times = self.refused.get(room.id, (0.0, 0, 0))[1] + 1
+        pause = min(REFUSED_S * 2 ** (times - 1), REFUSED_MOST_S)
+        self.refused[room.id] = now + pause, times, len(self.team(mates))
+        log.info("No tactic for room %d: looks for another one, back in %d s at the earliest", room.id, pause)
+        return True
+
+    def accept(self, room: Room) -> None:
+        """There is a safe tactic for the room again."""
+        self.refused.pop(room.id, None)
+
+    def _ahead(self, room: Room, mates: list[Mate]) -> Mate | None:
+        """Who of us stands among the monsters of a room, deeper in it than we."""
+        there = [(e["x"], e["y"]) for e in self.monsters().values() if self.map.room_of(e["x"], e["y"]) == room]
+        if not there:
+            return None
+        near = lambda at: min(math.dist(at, m) for m in there)
+        me = self.session.position[:2]
+        return next((m for m in self.near(mates)[1:] if not m.dead and self.map.room_of(*m.at) == room
+                     and math.dist(m.at, me) > AHEAD and near(m.at) < min(near(me), SEES)), None)
 
     def survey(self, now: float) -> dict[int, tuple[float, Forecast]]:
         """The rooms we may go to: free, with a way through no dangerous one, not too strong for us."""
