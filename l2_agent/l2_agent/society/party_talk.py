@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from .ads import level_in, place_in, roles_in
 from .party_contract import ROLE_WORDS
 from .router import skeleton
+from .style import unslip
 
 #: what a whisper means: asks to be taken, offers a place, agrees, refuses, asks who one is, says who it is
 ASK, OFFER, AGREE, REFUSE, WHO, FACTS = "ask", "offer", "agree", "refuse", "who", "facts"
@@ -59,6 +60,8 @@ WORDS: dict[str, tuple[str, ...]] = {
 }
 #: what the bag lacks, in the plural of the chat
 LACK_WORDS = {"shots": "соски", "healing": "банки", "mana": "мана банки", "escape": "сое", "raise": "реси"}
+#: the words of these lines, for one typed with a slip of the finger
+KNOWN = frozenset(w for lines in WORDS.values() for line in lines for w in re.findall(r"[^\W\d_]{5,}", line.lower()))
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,7 @@ class PartyTalk:
 
     def read(self, text: str) -> Move | None:
         """The meaning of a whisper, ``None`` when it is not about a party."""
+        text = unslip(text, KNOWN)
         s = skeleton(text)
         roles, place = roles_in(text), place_in(text)
         level = level_in(text)
@@ -93,22 +97,22 @@ class PartyTalk:
     @staticmethod
     def about_party(text: str) -> bool:
         """Whether a whisper opens a talk on a party (a bare "ні" or "ок" of anybody does not)."""
-        return bool(re.search(r"\b(pati|party|lfp|lfm|inv(ait|aite)?|do vas|z vami|vizmesh)\b", skeleton(text)))
+        return bool(re.search(r"\b(pati|party|lfp|lfm|inv(ait|aite)?|do vas|z vami|vizmesh)\b", skeleton(unslip(text, KNOWN))))
 
     @staticmethod
     def is_ready(text: str) -> bool:
-        s = skeleton(text)
+        s = skeleton(unslip(text, KNOWN))
         return "?" not in text and bool(re.search(r"\b(hotov\w*|gotov\w*|redi|ready|rdi)\b", s)) \
             and not re.search(r"\bne (hotov|gotov)|\b(budu|skoro|majze)\b", s)
 
     @staticmethod
     def asks_ready(text: str) -> bool:
-        return "?" in text and bool(re.search(r"\b(hotovi|gotovi|redi|ready)\b", skeleton(text)))
+        return "?" in text and bool(re.search(r"\b(hotovi|gotovi|redi|ready)\b", skeleton(unslip(text, KNOWN))))
 
     @staticmethod
     def goes_to(text: str) -> str:
         """The place a party line sends everybody to, ``""``: none."""
-        s = skeleton(text)
+        s = skeleton(unslip(text, KNOWN))
         if "?" in text and not re.search(r"\b(idemo|idem|hodimo)\b", s):
             return ""
         if not re.search(r"\b(idemo?|hodimo?|pohnali|rushaemo|zbir|mi (v|na|u)|bizimo?|ho|go|tut i?e misc\w*)\b", s):

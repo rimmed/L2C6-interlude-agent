@@ -18,7 +18,7 @@ import logging
 import math
 from dataclasses import dataclass
 
-from .equipment import BAG_SLOTS, ESCAPE_LEVEL, SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER, Equipment
+from .equipment import BAG_SLOTS, ESCAPE_LEVEL, Equipment, shots_left
 from .regions import is_mage
 from .roles import role_of
 from .trade import TAX
@@ -135,8 +135,7 @@ class HuntCheck:
     def _have(self, what: str) -> int:
         count = self.session.item_count
         if what == SHOTS:
-            shot = self.equipment._shot_item()
-            return sum(count(i) for i in {shot, SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER} - {None}) \
+            return shots_left(self.session, self.equipment._shot_item()) \
                 + (self._blessed() if is_mage(self.session.char.class_id) else 0)
         items = {HEALING: (LESSER_HEALING, HEALING_POTION, GREATER_HEALING), ESCAPE: (SCROLL_OF_ESCAPE,),
                  RAISE: RAISE_SCROLLS, MANA: MANA_POTIONS}[what]
