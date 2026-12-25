@@ -265,6 +265,31 @@ class RoomsTest(unittest.TestCase):
             if rooted:
                 self.assertFalse(orders, "Ultimate Defense holds it to its place")
 
+    def test_a_lost_fight_is_left_while_it_can_be(self):
+        """2026-12-25: a tank knew at 84 % that it was lost and waited for 50 %, too late to run; another time no way
+        led to the corridor between the monsters that slept, and it thought of nothing else."""
+        room = self.map.rooms[6]
+        for walled in (False, True):
+            s, now = self.session(room, class_id=33, party=True), time.time()
+            s.party.members[TANK].update(class_id=34)
+            k = self.keeper(s)
+            for first in (100, 102):
+                self.mobs(s, room, first)
+            if walled:
+                k._ways_out = lambda *a: []
+            fled = 0.0
+            for t in range(25):
+                s.char.cur_hp = s.char.max_hp * 0.95 - 90 * t
+                for m in range(100, 104):
+                    k.listen(attack(m, s.char.object_id), now + t)
+                k.tick(now + t)
+                order = k.retreat(now + t, True)
+                if order is not None and order.why == "flees":
+                    fled = s.char.cur_hp / s.char.max_hp
+                    break
+            self.assertGreater(fled, 0.5, f"walled {walled}")
+            self.assertLess(fled, 0.9, "not at the first blow")
+
     def test_those_standing_near_may_join(self):
         room = max(self.map.rooms.values(), key=lambda r: r.count)
         s, now = self.session(room), time.time()

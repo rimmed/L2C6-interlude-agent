@@ -71,6 +71,8 @@ SAVES, CHASED = 0.08, 0.6
 #: a flight goes at most this far at once, must leave this share of HP when others fight on; a runner turns round to fight
 #: from this share on
 FLIGHT, GETS_OUT, TURNS_AT = 3000.0, 0.15, 0.5
+#: ... begun so many seconds before it would be too late (the estimate is made once a second and a blow may be a crit)
+LAST_MOMENT_S = 3.0
 #: potions: item -> HP a second (skills 2037, 2032, 2031), for 15 s, one in ten
 POTIONS, POTION_EVERY_S = {1539: 50.0, 1061: 24.0, 1060: 8.0}, 12.0
 #: a monster this many levels below gives little
@@ -858,8 +860,6 @@ class RoomKeeper:
             return self._withdraw(r, now, mates, leading)
         if self.fight is None or mates[0].dead or self.rooted():
             return None
-        if self._left_fight is self.fight and len(self.near(mates)) > 1:
-            return None  # a party leaves a fight once: to and fro only spreads it over more rooms
         front = next((m for m in mates if m.member.object_id == self.team(mates)[0].object_id), mates[0])
         left = self._left_by(mates, now)
         if left is not None and leading:
@@ -881,21 +881,22 @@ class RoomKeeper:
         if gives and low < self.comfort.comfortable:
             self._drink(front.hp, now)
         here, _ = self.comfort.outlook(self.fight, team, more, extra=gives)
-        if here >= self.comfort.hard or now - self._withdrew_at < RETREAT_AGAIN_S:
+        if here >= self.comfort.hard:
             return None
-        spots = self._ways_out(Point(*map(int, self.session.position)))
-        if not spots:
-            return None
+        # a party takes a fight to the corridor once: to and fro only spreads it over more rooms. It may still flee
+        again = now - self._withdrew_at < RETREAT_AGAIN_S or self._left_fight is self.fight and len(self.near(mates)) > 1
+        # none with living monsters all around
+        spots = [] if again else self._ways_out(Point(*map(int, self.session.position)))
         run = max(float(getattr(self.session.char, "run_spd", 0) or 0), RUN)
         taken, _ = self.fight.lately()
         # who stands in the corridor already gains nothing by running
-        out = -1.0 if spots[0].way < 150 else self.comfort.outlook(
+        out = -1.0 if not spots or spots[0].way < 150 else self.comfort.outlook(
             self.fight, team, 0, taken * CHASED * spots[0].way / run, gives)[0]
         self.session.journal.write({"kind": "outlook", "status": "note", "here": round(here, 2), "corridor": round(out, 2),
-                                    "way": round(spots[0].way), "hp": round(front.hp, 2), "more": more})
+                                    "way": round(spots[0].way) if spots else None, "hp": round(front.hp, 2), "more": more})
         if out > here + SAVES and out > 0:
             self.withdrawal = _Retreat(spots[0].point, now, mates[0].hp)
-        elif max(here, out) <= 0 and front.hp < 0.5 and (flight := self._flight(mates, front, taken, run, gives)) is not None:
+        elif max(here, out) <= 0 and (flight := self._flight(mates, front, taken, run, gives)) is not None:
             self.withdrawal = _Retreat(flight, now, mates[0].hp, flees=True)
             self.fight.lost = True
         else:
@@ -916,15 +917,20 @@ class RoomKeeper:
 
     def _flight(self, mates: list[Mate], front: Mate, taken: float, run: float, gives: float) -> Point | None:
         """
-        Where to run when neither the room nor the corridor can be held: far along the passages, past no other room.
-        With others beside it only one that lives to see the end of it runs: they kill what it holds, and nobody takes
-        the monsters off a runner.
+        Where to run when neither the room nor the corridor can be held: far along the passages, past no other room;
+        ``None``: not now. With others beside it only one that lives to see the end of it runs: they kill what it holds,
+        and nobody takes the monsters off a runner. It fights on until half of its HP is gone, but no longer than the
+        way still can be survived (2026-12-25: a tank that knew at 84 % that it was lost waited for 50 %, too late to run).
         """
-        spot = self.map.flight(Point(*map(int, self.session.position)), FLIGHT)
-        if spot is None:
+        most = front.member.max_hp
+        costs = lambda way: (taken * CHASED - gives) * way / run
+        waits = lambda way: front.member.hp - costs(way) - taken * LAST_MOMENT_S > GETS_OUT * most
+        if front.hp >= 0.5 and waits(FLIGHT):
             return None
-        left = front.member.hp - (taken * CHASED - gives) * spot.way / run
-        return spot.point if len(self.near(mates)) < 2 or left > GETS_OUT * front.member.max_hp else None
+        spot = self.map.flight(Point(*map(int, self.session.position)), FLIGHT)
+        if spot is None or front.hp >= 0.5 and waits(spot.way):
+            return None
+        return spot.point if len(self.near(mates)) < 2 or front.member.hp - costs(spot.way) > GETS_OUT * most else None
 
     def _holds(self, mates: list[Mate], now: float) -> bool:
         """A runner looks back once a second: whether what is still behind can be fought now."""
