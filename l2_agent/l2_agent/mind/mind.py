@@ -29,6 +29,7 @@ from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .events import EventFeed
 from .hot import HotReload
+from .hunt_spot import HuntSpot, back_to_spot
 from .party_play import PartyPlay
 from .port import MindPort, write_json
 from .tuning import Tuning
@@ -121,6 +122,7 @@ class Mind:
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
         self.social = Social(s)
         self.play: PartyPlay | None = None
+        self.spot = HuntSpot(self.port.dir / "hunt_spot.json")  # where it last fought: the way back
         self.logout = False
         self.options: list = []
         self.tuning = Tuning(self.port.dir / "tuning.json")
@@ -433,6 +435,8 @@ class Mind:
         anchor = Point(int(a["x"]), int(a["y"]), int(a.get("z", s.position[2]))) if "x" in a else None
         way = {"hold": "hold", "party_play": "follow", "lead": "lead"}[kind]
         self.hot_reload()
+        if back_to_spot(self, kind, a, generation):
+            return True
         fresh = _reload_party_play()
         new_mode = getattr(self, "_play_for", None) != mode.id
         if fresh or self.play is None or self.play.way != way or new_mode:
@@ -446,6 +450,7 @@ class Mind:
             if new_mode and anchor is not None and s.distance(anchor.x, anchor.y) > 300:
                 c.traveller.walk(anchor, arrive=150, interrupt=lambda: self.book.interrupt(generation))
         why = self.play.run(stop=lambda: self.book.interrupt(generation) or self.hot.pending(), timeout=MODE_STEP_S)
+        self.spot.seen(s.position, self.play.note)
         return why != "dead"
 
     def hot_reload(self) -> list[str]:

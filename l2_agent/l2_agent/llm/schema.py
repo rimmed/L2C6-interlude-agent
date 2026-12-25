@@ -81,9 +81,11 @@ def commands_schema(kinds: tuple[str, ...] | list[str] = PLAY_KINDS, max_items: 
 
 
 #: what a command does where its name does not tell (2026-12-25: for potions and shots the model sent go_to town and
-#: town, and the parties stayed in the towns; resupply, the way back included, it never chose)
-MEANING = {"town": "scroll of escape to a town; you stay there",
-           "go_to": "town: true is a scroll of escape to a town, you stay there",
+#: town, and the parties stayed in the towns; resupply, the way back included, it never chose; the way back after a
+#: town is the mind's own now: hunt_spot.py)
+MEANING = {"town": "scroll of escape to a town; in lead/party_play you go back to the hunting spot by yourself, "
+                   "with tune return_to_spot 0 you stay",
+           "go_to": "town: true is a scroll of escape to a town (as town)",
            "resupply": "out of potions, shots or room: to a town, sell, buy, and back to this spot",
            "shop": "in a town: sell the loot, buy potions, shots and scrolls"}
 

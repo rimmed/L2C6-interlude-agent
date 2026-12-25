@@ -49,6 +49,8 @@ DEFAULTS: dict[str, float] = {
     # ... when it hit the member within this many seconds and is within guard_range of the character
     "guard_s": 3.0,
     "guard_range": 900.0,
+    # lead / party_play: back to the last spot of a fight after a death or a town (hunt_spot.py); 0: stays where it is
+    "return_to_spot": 1.0,
     # lead: a pull the character has not reached / hurt in this long is given up (for unreachable_s)
     "pull_timeout_s": 40.0,
     "unreachable_s": 120.0,
