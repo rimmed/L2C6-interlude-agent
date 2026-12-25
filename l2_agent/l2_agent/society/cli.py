@@ -108,5 +108,5 @@ def _llm(url: str, model: str):
     config.model = model or config.model
     scheduler = LLMScheduler(config)
     version = scheduler.client.version()
-    logging.getLogger(__name__).info("LLM %s at %s (ollama %s)", config.model, config.url, version or "unreachable")
+    logging.getLogger(__name__).info("LLM %s at %s (%s %s)", config.model, config.url, config.engine, version or "unreachable")
     return scheduler, LLMLog(model=config.model)
