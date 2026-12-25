@@ -51,7 +51,7 @@ The changes of the code after `b09e32fa` were not in this game.
 
 * **08:33-09:06:** two lost fights in rooms too strong for the party (up to eight monsters at once), agents running between
   rooms, the regroupings. **The even part is 09:12-10:05:26, room 7** (until 09:14:45 room 4): 132 kills in 53.4 min, no deaths
-* **The agents went to a respawned monster at once** (Drelvath: median 2.6 s from the respawn to the target, some under
-  1 s; the player 10.6 s): a human does not see it so soon
+* **The agents sometimes went to a respawned monster at once**: Drelvath took 8 of 96 as a target within 1 s of its
+  appearance, Vexara 2 of 96, the player 0 of 71 (only where the log is dense enough to date the appearance)
 * **Rests at high HP** (75-89 %) while monsters of the room were alive: 14 between 09:12 and 09:59, about 285 s
 * The AFK time and the idle time around it are not a choice of the player
