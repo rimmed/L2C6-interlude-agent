@@ -461,6 +461,19 @@ class LeaderTest(RunnerCase):
             play.tick(now + t)
         self.assertIn(1, k.refused)
 
+    def test_the_next_crowd_is_waited_out_anew(self):
+        s, play, k = self.make(wild=((700, 0), (750, 50), (800, 0), (760, -50)), calm=())
+        runner, now = play.tactics, time.time()
+        self.refusing(play, -0.2)
+        for t in range(0, 56, 2):
+            play.tick(now + t)
+        self.assertIn(1, k.refused)
+        self.assertEqual(runner._crowded(now + 300), 0.0, "the old wait does not count")
+        self.assertEqual(runner._crowded(now + 302), 2.0)
+        k.room, play.way, runner._room = None, "lead", 1
+        runner.tick(play, now + 303)
+        self.assertEqual(runner._crowded(now + 304), 0.0, "nor that of another room")
+
     def test_a_blow_on_another_breaks_the_way_off(self):
         s, play, _ = self.make()
         now = time.time()

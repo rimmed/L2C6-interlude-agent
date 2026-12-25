@@ -46,6 +46,8 @@ OURS = 1500.0
 APART_S = 12.0
 #: ... and when we could not bear all that come, for this long before the room is given up
 PARTS_S = 45.0
+#: such a wait not gone on with for so long is over: the next one begins anew
+CROWD_S = 15.0
 #: how far a struck monster calls its kin when its table does not say; the size of its body
 HELP, BODY = 300.0, 20.0
 #: one brought from the room is left alone until it is this near to one of us at the place, or for so long: struck earlier
@@ -90,7 +92,9 @@ class TacticRunner:
         #: plan (outside or not) -> when it was last told in full; the plan told last
         self._said: dict[bool, float] = {}
         self._told: str = ""
-        self._led_away = self._crowded_since = 0.0
+        self._led_away = 0.0
+        #: since when they stand together, and when that was last seen
+        self._crowd = 0.0, 0.0
         self._journal: tuple[int, str] = (0, "")
         #: monster -> since when it is left alone on its way to us
         self._on_way: dict[int, float] = {}
@@ -116,6 +120,7 @@ class TacticRunner:
         room = self.rooms.room.id if self.rooms.room is not None else 0
         if play.way == "lead" and room != self._room:
             self._room, self.choice, self._fails, self._without = room, None, 0, 0.0
+            self._crowd = 0.0, 0.0
             self.accord.forget()
         fight, self._fight = self._fight, self.rooms.fight
         if fight is not None and fight is not self._fight and self.choice is not None and self.choice.tactic is not None:
@@ -278,8 +283,7 @@ class TacticRunner:
         tactic, spot = self.choice.tactic or self._careful(room), self._corridor()
         if tactic is None and s.comes and spot is not None:
             # too many only because they stand together now: out of their sight until they part, before the room is given up
-            self._crowded_since = self._crowded_since or now
-            if now - self._crowded_since < PARTS_S:
+            if self._crowded(now) < PARTS_S:
                 self.note = "waits until they part"
                 Hold(spot).step(play, now, stop)
                 return True
@@ -296,6 +300,12 @@ class TacticRunner:
         if tactic.place.kind != "corridor" or tactic.place.point is None:
             return False
         return self._from_the_corridor(play, tactic, room, now, stop)
+
+    def _crowded(self, now: float) -> float:
+        """How long we wait for them to part; from the beginning after something else came between."""
+        since, last = self._crowd
+        self._crowd = since if since and now - last <= CROWD_S else now, now
+        return now - self._crowd[0]
 
     def _careful(self, room: Room) -> Tactic | None:
         """
@@ -329,11 +339,10 @@ class TacticRunner:
             return False
         if more:
             # they walk about: a moment later one may stand apart
-            self._crowded_since = self._crowded_since or now
-            if now - self._crowded_since < APART_S:
+            if self._crowded(now) < APART_S:
                 self.note = "waits until one stands apart"
                 return True
-        self._crowded_since = 0.0
+        self._crowd = 0.0, 0.0
         kind = self._kind(mob, play._entry(mob) or {})
         lure = Lure(mob, spot, bool(kind is not None and kind.aggro))
         self.note, self._waits_since = f"lures {getattr(kind, 'name', mob)}", 0.0
