@@ -58,6 +58,8 @@ LOOKS_S = 2.0
 NOTICE_S = 10.0
 #: choosing a room again at most this often, and when one goes to it; a room without a way to it, one we were beaten in (seconds)
 CHOOSE_S, UNDER_WAY_S, NO_WAY_S, BEATEN_S = 5.0, 90.0, 300.0, 1200.0
+#: the server lets no monster see farther, whatever its own number says (NPC.ini, MaxAggroRange)
+SEES = 450.0
 #: a room the tactics know no way to begin in is left alone for so long (seconds)
 REFUSED_S = 120.0
 #: another room must be this much better than staying
@@ -897,7 +899,7 @@ class RoomKeeper:
                 continue
             kind = kind_of(e.get("npc_id") or getattr(self.session.npcs.get(m), "npc_id", 0) or 0)
             if kind is not None and kind.aggro:
-                out.append((e["x"], e["y"], float(kind.aggro)))
+                out.append((e["x"], e["y"], min(float(kind.aggro), SEES)))
         return out
 
     # ------------------------------------------------------------------

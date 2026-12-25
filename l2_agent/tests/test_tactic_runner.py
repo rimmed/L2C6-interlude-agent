@@ -289,6 +289,31 @@ class LeaderTest(RunnerCase):
         self.assertEqual(play.pull, 100)
         self.assertLess(s.distance(SPOT.x, SPOT.y), 100)
 
+    def test_a_corridor_once_found_stays_known(self):
+        s, play, k = self.make()
+        runner, now, corridor = play.tactics, time.time(), k._ways_out
+        kinds = lambda: [p.kind for p in runner._place[2].places()]
+        runner._read_place(k.room, now)
+        self.assertIn("corridor", kinds())
+        k._ways_out = lambda start, strangers=(): []
+        k.map.safe_spots = lambda start, *a, **kw: []
+        runner._read_place(k.room, now + 200)
+        self.assertIn("corridor", kinds())
+        runner._place = None
+        runner._read_place(k.room, now + 201)
+        self.assertNotIn("corridor", kinds())
+        k._ways_out = corridor
+        k.map.safe_spots = Floor().safe_spots
+        runner._read_place(k.room, now + 215)
+        self.assertIn("corridor", kinds(), "looked for again soon")
+
+    def test_the_way_we_came_when_monsters_look_at_it(self):
+        s, play, k = self.make()
+        k._ways_out = lambda start, strangers=(): []
+        self.go(play)
+        self.assertEqual(play.pull, 100)
+        self.assertLess(s.distance(SPOT.x, SPOT.y), 100)
+
     def test_a_blow_on_another_breaks_the_way_off(self):
         s, play, _ = self.make()
         now = time.time()

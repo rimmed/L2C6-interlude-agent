@@ -5,6 +5,7 @@ strangers, the forecast and what the keeper decides, alone and in a party.
 Run from ``l2_agent/``: ``python -m unittest tests.test_rooms``.
 """
 
+import math
 import re
 import time
 import unittest
@@ -122,6 +123,24 @@ class RoomsTest(unittest.TestCase):
         self.assertTrue(spots)
         self.assertEqual(self.map.label(spots[0].point.x, spots[0].point.y), PASSAGE)
         self.assertTrue(self.map.safe(spots[0].point))
+
+    def test_the_corridor_of_a_room_from_its_door(self):
+        """
+        Game of 2026-12-25, 18:51:21: the tank stood just inside room 7 with its eight around, no corridor was found, so
+        the tactic refused; the monsters as the server's log has them.
+        """
+        s = self.session(class_id=33)
+        s.position = (47630, 176947, -4976)
+        room = self.map.room_of(*s.position[:2])
+        for i, (npc, far, bearing) in enumerate(((21174, 395, 252), (21195, 851, 259), (21243, 874, 262), (21243, 968, 282),
+                                                 (21195, 992, 292))):
+            a = math.radians(bearing)
+            s.mob(100 + i, round(48017 + far * math.sin(a)), round(176961 - far * math.cos(a)), z=-4976)
+            s.npcs[100 + i].npc_id = s.char.radar.entries[100 + i]["npc_id"] = npc
+        keeper = self.keeper(s)
+        keeper.map = self.map
+        self.assertIn("passage", [p.kind for p in keeper._ways_out(Point(*s.position))])
+        self.assertIsNotNone(room)
 
     def test_what_a_way_leads_through(self):
         routes = self.map.routes(self.easy.middle)

@@ -30,6 +30,8 @@ log = logging.getLogger(__name__)
 
 #: the places of a room are looked for again after so long
 PLACES_S = 120.0
+#: ... and after this long when no corridor was found
+NO_PLACE_S = 10.0
 #: the members are at the place within this distance; nobody is waited for longer than this
 GATHERED, WAITS_S = 400.0, 15.0
 #: from the word to the first step: they have to read it; the same line not again for so long
@@ -67,7 +69,7 @@ class TacticRunner:
         self._said: dict[bool, float] = {}
         self._told: str = ""
         self._led_away = 0.0
-        self._journal = ""
+        self._journal: tuple[int, str] = (0, "")
 
     @classmethod
     def of(cls, rooms, session) -> TacticRunner:
@@ -157,9 +159,7 @@ class TacticRunner:
         kinds = Counter(k for m, e in self.living(room).items() if (k := self._kind(m, e)) is not None)
         if not kinds:
             return None
-        if self._place is None or self._place[0] != room.id or now - self._place[1] > PLACES_S:
-            start = Point(*map(int, self.session.position))
-            self._place = room.id, now, RoomPlace.of(room, self.rooms._ways_out(start))
+        self._read_place(room, now)
         c, seats = self.session.char, []
         for m in self.rooms.near(self.rooms.mates()):
             who, own = m.member, m.member.object_id == c.object_id
@@ -172,6 +172,25 @@ class TacticRunner:
         pack = PackProfile(tuple(sorted(kinds.items(), key=lambda k: k[0].npc_id)), sum(room.respawn_s) / 2)
         return Situation(PartyProfile.of(seats), self._place[2], pack, entered=inside,
                          risk=self.rooms.comfort.risk)
+
+    def _read_place(self, room: Room, now: float) -> None:
+        """
+        The places to fight at. The corridor does not move: once found it stays known, wherever the character stands and
+        whatever stands in the way now. Without it every tactic is one among the whole room (game of 2026-12-25: a room
+        of eight refused from its door, where 47 % of HP and more were to be left in the corridor).
+        """
+        known = self._place if self._place is not None and self._place[0] == room.id else None
+        outside = lambda p: any(x.kind == "corridor" for x in p.places())
+        if known is not None and now - known[1] <= (PLACES_S if outside(known[2]) else NO_PLACE_S):
+            return
+        start = Point(*map(int, self.session.position))
+        place = RoomPlace.of(room, self.rooms._ways_out(start))
+        if not outside(place) and known is not None and outside(known[2]):
+            place = known[2]
+        elif not outside(place):
+            # none without passing a monster: we stand among them already, the way back out is the one we came
+            place = RoomPlace.of(room, self.rooms.map.safe_spots(start))
+        self._place = room.id, now, place
 
     def _weapon(self, who: int) -> str:
         """What one of us has in hand, as everybody sees it."""
@@ -303,8 +322,8 @@ class TacticRunner:
 
     def _note_choice(self, room: Room) -> None:
         text = "\n".join(self.choice.journal())
-        if text != self._journal:
-            self._journal = text
+        if (room.id, text) != self._journal:
+            self._journal = room.id, text
             self.session.journal.write({"kind": "tactic", "status": "note", "room": room.id, "why": self.choice.journal()})
             log.info("Tactic for room %d: %s", room.id, text)
 
