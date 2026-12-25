@@ -56,6 +56,7 @@ class FakeSession:
         self.player_targets: dict = {}
         self.players_sitting: set = set()
         self.sent: list[bytes] = []
+        self.unnoticed: set[int] = set()
         self.notes: list[dict] = []
         self.motion = None
         self.tracker = SimpleNamespace(enabled=True, tracks={})
@@ -65,6 +66,9 @@ class FakeSession:
 
     def item_count(self, item_id: int) -> int:
         return 0
+
+    def noticed(self, oid: int, now: float, fights: bool = False) -> bool:
+        return oid not in self.unnoticed
 
     def send(self, data: bytes) -> None:
         self.sent.append(data)
@@ -191,6 +195,16 @@ class LeadTest(unittest.TestCase):
         play.tick(time.time())
         self.assertEqual(play.pull, 11)
         self.assertGreater(play._skip.get(10, 0.0), time.time(), "the walled one is given up for a while")
+
+    def test_one_just_come_into_sight_is_not_pulled(self):
+        s, play = make(way="lead")
+        s.mob(11, 500, 0)
+        s.unnoticed = {11}
+        play.tick(time.time())
+        self.assertEqual(play.pull, 0)
+        s.unnoticed = set()
+        play.tick(time.time())
+        self.assertEqual(play.pull, 11)
 
     def test_rests_when_the_room_is_clear(self):
         s, play = make(way="lead")

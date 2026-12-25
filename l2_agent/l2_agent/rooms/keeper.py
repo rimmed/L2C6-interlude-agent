@@ -624,7 +624,7 @@ class RoomKeeper:
         s = self.session
         ways = []
         for m, e in self.monsters().items():
-            if m in skip or not self.may_pull(m, now):
+            if m in skip or not self.may_pull(m, now) or not s.noticed(m, now):
                 continue
             straight = s.distance(e["x"], e["y"])
             if straight > 2500 or self.map.room_of(e["x"], e["y"]) is None and straight > 700:

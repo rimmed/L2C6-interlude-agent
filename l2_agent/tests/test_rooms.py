@@ -171,6 +171,9 @@ class RoomsTest(unittest.TestCase):
         k = self.keeper(s)
         self.mobs(s, self.easy)
         self.assertTrue(k.tick(now))
+        s.unnoticed = {100}  # just come into sight: another one, though 100 is nearer
+        self.assertNotEqual(k.decide(now).mob, 100)
+        s.unnoticed = set()
         self.assertEqual((k.decide(now).kind, k.decide(now).mob), ("hit", 100))
         s.char.cur_hp = 700
         order = k.decide(now + 1)

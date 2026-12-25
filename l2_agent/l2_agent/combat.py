@@ -316,10 +316,16 @@ class Fighter:
         return (char.max_hp and char.cur_hp / char.max_hp < hp_min) or (char.max_mp and char.cur_mp / char.max_mp < mp_min)
 
     def _leave_others_mobs(self, now: float) -> None:
-        """Off the radar with the monsters other players fight; back on it with those left alone long enough."""
+        """
+        Off the radar with the monsters other players fight and those the player has not noticed yet; back on it with
+        those left alone long enough.
+        """
         world = self.session.world
         if self.cfg.others_mob_s <= 0:
             return
+        for oid, entry in list(world.char.radar.entries.items()):
+            if oid != world.target_id and entry.get("attacking_me_until", 0.0) <= now and not self.session.noticed(oid, now):
+                world.ignore_target(oid, 0.3, now)
         for entry in list(world.char.radar.entries.values()):
             if entry.get("by_other_until", 0.0) > now and entry["object_id"] != world.target_id \
                     and entry.get("attacking_me_until", 0.0) <= now:

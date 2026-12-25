@@ -71,6 +71,8 @@ STORE_DEALS_KEPT = 200
 
 #: ConfirmDlg "$s1 is making an attempt at resurrection. Do you want to continue with this resurrection?"
 RESURRECTION_ASKED = 1510
+#: a creature that comes back into sight sooner than this is not noticed anew
+REMEMBERED_S = 30.0
 
 
 @dataclass
@@ -192,6 +194,12 @@ class Session:
         self.confirm: dict | None = None
         #: how long the player takes to answer a dialog (the character sets its persona's); when a raise is answered
         self.answers_in: Callable[[], float] = lambda: 0.0
+        #: how long until the player turns to a creature that came into sight: is it behind, does it hit one of us
+        self.notices_in: Callable[[bool, bool], float] = lambda behind, fights: 0.0
+        #: creature -> when the player has noticed it; those out of sight -> since when
+        self._noticed: dict[int, float] = {}
+        self._unseen: dict[int, float] = {}
+        self._hits_us: set[int] = set()
         self.raise_due = 0.0
         self.party_answer: tuple[int, float] | None = None
         #: who asks for a trade (object id, time), the open trade and how the last one ended (1 done, 0 cancelled)
@@ -341,6 +349,43 @@ class Session:
         """How many other players are within ``radius`` of the spot (those the server shows the character)."""
         return sum(1 for px, py in self.players.values() if math.hypot(px - x, py - y) <= radius)
 
+    def _comes_into_sight(self, oid: int, x: float, y: float, now: float) -> None:
+        known = self.npcs.get(oid)
+        if known is not None and not known.dead:
+            return
+        if known is None and oid in self._noticed and now - self._unseen.pop(oid, 0.0) < REMEMBERED_S:
+            return  # round the corner and back
+        behind = False
+        if self.motion is not None:  # it looks where it went last
+            (ax, ay, _), (bx, by, _), (mx, my, _) = self.motion.origin, self.motion.destination, self.position
+            behind = (bx - ax) * (x - mx) + (by - ay) * (y - my) < 0
+        self._noticed[oid] = now + self.notices_in(behind, False)
+        self._hits_us.discard(oid)
+
+    def _goes_out_of_sight(self, npc: Npc | None, now: float) -> None:
+        if npc is None:
+            return
+        if npc.dead:
+            self._noticed.pop(npc.object_id, None)  # born again under the same id: a new one
+        else:
+            self._unseen[npc.object_id] = now
+        if len(self._unseen) > 500:
+            for oid in [o for o, at in self._unseen.items() if now - at > REMEMBERED_S]:
+                del self._unseen[oid]
+                self._noticed.pop(oid, None)
+
+    def noticed(self, oid: int, now: float, fights: bool = False) -> bool:
+        """
+        Whether the player behind the character has seen a creature and may turn to it. The packets tell of it before
+        any client has drawn it. ``fights``: it hits one of us, that is noticed sooner. For the choice of a target
+        only: what keeps the character alive counts every monster at once.
+        """
+        due = self._noticed.get(oid, 0.0)
+        if fights and due > now and oid not in self._hits_us:
+            self._hits_us.add(oid)
+            due = self._noticed[oid] = min(due, now + self.notices_in(False, True))
+        return due <= now
+
     def _take_raise(self, now: float) -> None:
         """Click on the dialog of a raise after a moment."""
         if not self.raise_due or now < self.raise_due:
@@ -365,6 +410,7 @@ class Session:
             npc = packets.parse_npc_info(body)
             if npc:
                 did = npc["display_id"]
+                self._comes_into_sight(npc["object_id"], npc["x"], npc["y"], now)
                 self.npcs[npc["object_id"]] = Npc(npc["object_id"], did - 1000000 if did > 1000000 else did, npc["x"],
                                                   npc["y"], npc["z"], npc["is_attackable"], bool(npc.get("is_alike_dead")), now)
         elif pid == G.CHAR_INFO and len(body) >= 21:
@@ -395,7 +441,7 @@ class Session:
         elif pid == G.DELETE_OBJECT:
             gone = packets.parse_delete_object(body)
             if gone:
-                self.npcs.pop(gone["object_id"], None)
+                self._goes_out_of_sight(self.npcs.pop(gone["object_id"], None), now)
                 self.players.pop(gone["object_id"], None)
                 self.players_sitting.discard(gone["object_id"])
                 self.shops.pop(gone["object_id"], None)
@@ -407,6 +453,8 @@ class Session:
             tp = packets.parse_teleport_to_location(body)
             if tp and tp["object_id"] == char.object_id:  # the character itself: a new place, new surroundings
                 self.npcs.clear()
+                self._noticed.clear()
+                self._unseen.clear()
                 self.players.clear()
             elif tp:  # another player (a respawn in the village, a gatekeeper): only it is gone from here
                 self.players.pop(tp["object_id"], None)

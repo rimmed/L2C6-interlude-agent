@@ -132,7 +132,9 @@ class Character:
         self.fighter = Fighter(s, nav)
         self.fighter.cfg.decision_interval = self.persona.reaction_s
         rng = random.Random()
-        s.answers_in = lambda: self.persona.answers_in(rng, busy=not s.world.dead and bool(self.fighter.attackers(time.time())))
+        busy = lambda: not s.world.dead and bool(self.fighter.attackers(time.time()))
+        s.answers_in = lambda: self.persona.answers_in(rng, busy=busy())
+        s.notices_in = lambda behind, fights: self.persona.notices_in(rng, not fights and (behind or busy()), fights)
         self.fighter.rooms.comfort = Comfort(self.persona.risk)
         self.traveller = Traveller(s, nav, self.talker, self.fighter)
         self.hunter = Hunter(s, self.traveller, self.fighter, self.cfg)

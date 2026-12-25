@@ -290,6 +290,8 @@ class PartyPlay:
             if track is not None and track.follows == me:
                 continue  # it has turned to the character already and is on its way
             npc = s.npcs.get(mob)
+            if not s.noticed(mob, now, fights=True):
+                continue
             entry = self._unhide(mob)
             if entry is None or (npc is not None and npc.dead):
                 continue
@@ -322,6 +324,8 @@ class PartyPlay:
             out.add(self._focus[0])
         dead = {oid for oid, npc in self.session.npcs.items() if npc.dead}
         failed = self.fighter.approach.failed  # no way to it a moment ago: rather after the leader
+        fights = lambda m: m in self.on_party or m in self.party_hits or radar.get(m, {}).get("attacking_me_until", 0.0) > now
+        out = {m for m in out if self.session.noticed(m, now, fights(m))}
         return {m for m in out if m not in dead and failed.get(m, 0.0) <= now and self._unhide(m) is not None}
 
     def restrict(self, wanted: set[int], now: float) -> None:
@@ -1089,8 +1093,8 @@ class PartyPlay:
             npc = s.npcs.get(oid)
             if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now:
                 continue
-            if self._skip.get(oid, 0.0) > now:
-                continue  # given up a moment ago
+            if self._skip.get(oid, 0.0) > now or not s.noticed(oid, now):
+                continue  # given up a moment ago, or just come into sight
             if abs(e.get("z", z) - z) > 250:
                 continue  # another floor: above ground, or a level down
             far = math.hypot(e["x"] - home.x, e["y"] - home.y)
