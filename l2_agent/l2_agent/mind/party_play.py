@@ -467,6 +467,8 @@ class PartyPlay:
             return
         me, rooms = self.session.char.object_id, self.rooms
         lead = me if self.asked == "lead" else self.member_id(self.asked_leader)
+        if rooms.kept and self.asked != "lead":
+            lead = None  # told which room to keep: there the tank leads, not the one who brought us
         if lead is None:
             lead = rooms.lead_id(rooms.mates())
         if self.role != "healer" and rooms.leads(now, lead):

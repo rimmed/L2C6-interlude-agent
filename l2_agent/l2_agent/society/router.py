@@ -74,7 +74,9 @@ INTENTS: list[tuple[str, tuple[str, ...]]] = [
     ("pull", (r"\b(pul|pull|tagni|tahni|tani|beri|vedi|vedit)\b",
               # "бийте мобів", "будемо у цій кімнаті", "качаємось тут": the party is where it is to fight
               r"(?<!ne )\b(bi|bite|bemo)\b.* mob\w*", r"^bite\b", r"\bmozete (biti|pocinati)\b",
-              r"(?<!ne )\b(budemo|kacaemo?s?|farmimo?|zalishaemos|zalishaemosa)\b.*\b(tut|cii?|kimnat\w*)\b")),
+              r"(?<!ne )\b(budemo|kacaemo?s?|farmimo?|zalishaemos|zalishaemosa)\b.*\b(tut|cii?|kimnat\w*)\b",
+              r"(?<!ne )\b(zaimaemo?|trimaemo?|staemo|stoimo|budemo)\b.* (cu|ci|cii) kimnat\w*", r"\b(cu|ci|cii) kimnat\w* (budemo|zaimaemo?|trimaemo?|staemo)\b",
+              r"\btut (budemo|staemo|zalishaemos\w*)\b", r"\bstaemo tut\b")),
     ("assist", (r"\b(bi|bei|atakui\w*|asist|bemo)\b",)),
     ("sit", (r"\b(sidai|sidaite|sadi|sit|rest|vidpocin\w*|sidaem)\b",)),
     ("stand", (r"\b(vstavai\w*|vstan\w*|vstaem\w*|stand)\b",)),

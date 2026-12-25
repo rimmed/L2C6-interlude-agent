@@ -432,6 +432,89 @@ class RoomsTest(unittest.TestCase):
             play.tick(now + t)
         self.assertEqual((play.way, play.pull), ("lead", 100))
 
+    def three(self, class_id):
+        """The tank (33), the dancer (34) and a player they follow, in a room with monsters; the first is us."""
+        s = self.session(class_id=class_id, party=True)
+        s.char.max_hp = s.char.cur_hp = 2600
+        s.party.members[TANK].update(class_id=52, name="Player")
+        other = 34 if class_id == 33 else 33
+        s.party.members[3] = {"name": "Other", "class_id": other, "level": 49, "cur_hp": 2600, "max_hp": 2600, "pos": s.position}
+        s.players[3] = s.position[:2]
+        self.mobs(s, self.easy)
+        return s
+
+    def test_only_one_begins_behind_a_player_who_stands(self):
+        """2026-12-25: after «за мною» the tank and the dancer both began, each its own way, and the party died of it."""
+        for class_id, sits, begins in ((33, False, True), (34, False, False), (34, True, False)):
+            s, now = self.three(class_id), time.time()
+            if sits:
+                s.players_sitting.add(3)
+            play, _ = self.play(s, way="follow", auto=False, role="tank" if class_id == 33 else "dps", leader="Player")
+            for t in range(28):
+                play.tick(now + t)
+            self.assertEqual(play.pull != 0, begins, (class_id, sits))
+
+    def test_the_second_begins_when_the_first_is_idle_too(self):
+        s, now = self.three(34), time.time()
+        k = self.keeper(s)
+        began = [t for t in range(60) if k.tick(now + t) and k.leads(now + t, TANK)]
+        self.assertTrue(began and began[0] > 30, began[:1])
+
+    def test_who_begins_does_so_a_while_after_the_fight_and_in_the_room_it_was_led_to(self):
+        s, now = self.three(33), time.time()
+        k = self.keeper(s)
+        k.tick(now)
+        k.room = self.other_room(self.easy)
+        k.listen(attack(100, TANK), now + 10)
+        began = 0
+        for t in range(1, 60):
+            k.tick(now + t)
+            if k.leads(now + t, TANK):
+                began = t
+                break
+        self.assertGreater(began, 10 + 8 + 5)
+        self.assertEqual(k.room.id, self.easy.id)
+
+    def test_a_word_to_keep_a_room(self):
+        for text, keeps in (("займаємо цю кімнату", True), ("давай у цій кімнаті будемо", True), ("будемо тут", True),
+                            ("не будемо тут", False), ("будемо у цій кімнаті?", False), ("тут весело", False)):
+            s, now = self.three(33), time.time()
+            other = self.other_room(self.easy)
+            s.players[TANK] = (other.middle.x, other.middle.y)
+            play, k = self.play(s, way="follow", auto=False, role="tank", leader="Player")
+            play.tick(now)
+            say = lambda words, at: s.chat.append({"time": at, "own": False, "channel": "party", "name": "Player",
+                                                   "text": words, "object_id": TANK})
+            say(text, now + 1)
+            play.tick(now + 1)
+            self.assertEqual(k.kept, other.id if keeps else 0, text)
+            if not keeps:
+                continue
+            self.assertEqual((k.room.id, play.way), (other.id, "lead"))
+            self.assertIn("ок, тримаємо цю кімнату", play.said)
+            k.killed[other.id] = {900 + i: now for i in range(other.count)}
+            self.assertEqual(k._choose(now + 2, False).room, other.id, "waits there for them to come back")
+            say("за мною", now + 3)
+            play.tick(now + 3)
+            self.assertEqual((k.kept, play.way), (0, "follow"))
+
+    def test_to_a_rest_not_through_living_monsters(self):
+        """2026-12-25: the tank went to rest by the far door of a room full of monsters and brought them all."""
+        checked = 0
+        for room in self.map.rooms.values():
+            here = room.middle
+            plain = self.map.safe_spots(here)
+            if not plain or plain[0].kind != "passage":
+                continue
+            to = plain[0].point
+            mob = ((here.x + to.x) / 2, (here.y + to.y) / 2, 300.0)
+            if here.distance(*mob[:2]) < 400:
+                continue
+            checked += 1
+            for spot in self.map.safe_spots(here, wild=[mob]):
+                self.assertGreater(spot.point.distance(*mob[:2]), 280)
+        self.assertGreater(checked, 0)
+
     def test_nobody_is_left_sitting_or_behind(self):
         s, now = self.session(class_id=33, party=True), time.time()
         s.party.members[TANK].update(class_id=17)

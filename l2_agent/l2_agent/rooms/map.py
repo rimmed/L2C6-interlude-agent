@@ -10,6 +10,7 @@ One map for a process, kept in the geodata's cache directory for the others (lab
 from __future__ import annotations
 
 import logging
+import math
 import subprocess
 import sys
 import threading
@@ -28,6 +29,8 @@ log = logging.getLogger(__name__)
 
 #: the label of the cells between the rooms, of the rest (walls)
 PASSAGE, WALL = 255, 0
+#: ... and of those a living monster looks at (only in a window)
+LIVE = 254
 #: a file of the cache with another number is written anew
 VERSION = 1
 #: a character looks this far on foot for another room or a place to rest (cells): first near, then far
@@ -251,11 +254,12 @@ class RoomMap:
                     return False
         return True
 
-    def safe_spots(self, start: Point, empty: set[int] = frozenset(), avoid: list[Point] = ()) -> list[SafeSpot]:
+    def safe_spots(self, start: Point, empty: set[int] = frozenset(), avoid: list[Point] = (),
+                   wild: list[tuple[float, float, float]] = ()) -> list[SafeSpot]:
         """
         The places to rest nearest on foot: in the passages (mostly the one before the room), else a far corner of the
         room itself. The way there leads through the room of ``start`` and passages only. ``avoid``: places where
-        strangers are.
+        strangers are. ``wild``: living monsters (x, y, sight) no way may come near to.
         """
         out: list[SafeSpot] = []
         own = self.room_of(start.x, start.y)
@@ -266,6 +270,8 @@ class RoomMap:
                 return out
             length, height, came = spread
             labels = self._window(start, reach)
+            for mx, my, sight in wild:
+                self._close(labels, start, reach, mx, my, sight)
             grid = np.zeros(length.shape, bool)
             grid[::STEP, ::STEP] = True
             xs, ys = np.nonzero(grid & (length >= 0) & np.isin(labels, list(open_)))
@@ -282,7 +288,22 @@ class RoomMap:
                     return out
             if out:
                 return out
-        return out or (self._corner(own, start, empty, avoid) if own is not None else [])
+        return out or (self._corner(own, start, empty, avoid) if own is not None and not wild else [])
+
+    @staticmethod
+    def _close(labels: np.ndarray, start: Point, reach: int, x: float, y: float, sight: float) -> None:
+        """Mark what a monster sees in a window as closed; who stands within that already may only go away from it."""
+        (cx, cy), (mx, my) = GeoMap.cell(start.x, start.y), GeoMap.cell(x, y)
+        r = min(sight, math.hypot(x - start.x, y - start.y) - 2 * CELL) / CELL
+        if r <= 0:
+            return
+        mx, my = mx - cx + reach, my - cy + reach
+        a, b = max(int(mx - r), 0), min(int(mx + r) + 1, labels.shape[0])
+        c, d = max(int(my - r), 0), min(int(my + r) + 1, labels.shape[1])
+        if a < b and c < d:
+            gx, gy = np.ogrid[a:b, c:d]
+            part = labels[a:b, c:d]
+            part[((gx - mx) ** 2 + (gy - my) ** 2 <= r * r) & (part != WALL)] = LIVE
 
     def flight(self, start: Point, most: float) -> SafeSpot | None:
         """
