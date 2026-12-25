@@ -655,7 +655,8 @@ class Character:
         if quest_id in PLANS:
             result = "done" if run_plan(self.quests, quest_id) else "stuck"
         else:
-            result = run_generic(self.quests, quest_id, pause=self._must_shop)
+            result = run_generic(self.quests, quest_id, pause=self._must_shop,
+                                 stop=lambda: self.mind is not None and self.mind.interrupt())
         log.info("Quest %d %s: %s", quest_id, (self.session.knowledge.quest(quest_id) or {}).get("name"), result)
         if result == "done":
             self.state.done_quests.append(quest_id)

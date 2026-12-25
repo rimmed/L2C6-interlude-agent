@@ -46,7 +46,8 @@ class ChatFilterTest(unittest.TestCase):
     def test_lines_turned_away(self):
         f = ChatFilter(name="Bramwell")
         for raw in ("", "привіт\nяк ти?", "привіт 😀😀", "привіт, [name]", "я ж бот, не знаю", "як мовна модель я не можу",
-                    "я лише штучний інтелект", "а" * 101, "privet kak dela", "привет, как дела", "це всё", "нєт, я людина", "та я ж жива людина)"):
+                    "я лише штучний інтелект", "а" * 101, "privet kak dela", "привет, как дела", "це всё", "нєт, я людина", "та я ж жива людина)",
+                    "24 дд, пм. Йдемо в Ruins of Agony? why: відповів на оголошення"):
             checked = f.check(raw)
             self.assertFalse(checked.ok, raw)
             self.assertTrue(checked.problem, raw)
@@ -325,6 +326,14 @@ class PlannerTest(unittest.TestCase):
         self.society._planned(link, [{"kind": k, "args": {}, "why": "x"} for k in ("log_out", "hold", "lead", "sit")],
                               self.start + 1)
         self.assertEqual([c["kind"] for c in self.commands()], ["sit"])
+
+    def test_its_lines_do_not_stop_the_party(self):
+        """2026-12-25 21:27: «mp мало, почекай» of a plan, and the leader stood until somebody would say «веди»."""
+        say = [{"kind": "say", "args": {"channel": "party", "text": text}, "why": "x"}
+               for text in ("mp мало, почекай", "шоти є, баф є", "почекай?")]
+        for i, command in enumerate(say):
+            self.society._planned(self.society.links[0], [command], self.start + 10 * (i + 1))
+        self.assertEqual([c["args"]["text"] for c in self.commands()], ["шоти є, баф є", "почекай?"])
 
     def test_a_failed_model_sends_nothing(self):
         self.fake.status = 500

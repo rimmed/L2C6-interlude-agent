@@ -330,6 +330,11 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(PartyContract(leader="D", roles={"D": "dps"}).wants(4), ["healer", "tank", "dps"])
         self.assertEqual(PartyContract(leader="D", roles={"D": "dps"}).puller, "D")
 
+    def test_not_the_healer_who_gathered_the_party(self):
+        """2026-12-25: two clerics who led were told to pull and waited for the healer, themselves, for good."""
+        self.assertEqual(PartyContract(leader="H", roles={"H": "healer", "W": "dps", "A": "dps"}).puller, "A")
+        self.assertEqual(PartyContract(leader="H", roles={"H": "healer", "S": "support"}).puller, "H")
+
 
 if __name__ == "__main__":
     unittest.main()

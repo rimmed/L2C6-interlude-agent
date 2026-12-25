@@ -40,6 +40,11 @@ REASONS = {
 }
 
 
+def stops(text: str) -> bool:
+    """Whether a line of the party chat makes its leader stand (a question does not)."""
+    return "?" not in text and STOP.search(text.lower()) is not None
+
+
 class Waiting:
     """The waits of one party play."""
 

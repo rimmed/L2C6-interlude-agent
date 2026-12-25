@@ -40,9 +40,13 @@ class PartyContract:
 
     @property
     def puller(self) -> str:
-        """Who goes first: the tank, else the leader."""
-        return next((n for n, r in self.roles.items() if r == "tank" and n == self.leader), None) \
-            or next((n for n, r in sorted(self.roles.items()) if r == "tank"), None) or self.leader
+        """Who goes first: the tank, else the leader, but not its healer while somebody else can."""
+        tanks = sorted(n for n, r in self.roles.items() if r == "tank")
+        if tanks:
+            return self.leader if self.leader in tanks else tanks[0]
+        if self.roles.get(self.leader) in ("healer", "support"):
+            return next((n for n, r in sorted(self.roles.items()) if r in ("dps", "spoiler")), self.leader)
+        return self.leader
 
     def wants(self, size: int) -> list[str]:
         """The roles to look for until the party has ``size``: a healer, a tank, then anybody who hits."""

@@ -648,7 +648,7 @@ class PartyFinder:
             self._start("resupply", now, "out of supplies")
             return
         puller = self.contract.puller
-        healer = next((n for n, r in self.contract.roles.items() if r == "healer"), "")
+        healer = next((n for n, r in self.contract.roles.items() if r == "healer" and n != status.get("name")), "")
         if puller == status.get("name"):
             self._mode("lead", now, **({"healer": healer} if healer else {}))
         else:

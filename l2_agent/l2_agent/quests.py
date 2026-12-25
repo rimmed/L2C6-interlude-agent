@@ -356,12 +356,14 @@ def item_targets(facts: QuestFacts, source: str, constants: dict[str, int]) -> d
     return targets
 
 
-def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=lambda: False) -> str:
+def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=lambda: False,
+                stop=lambda: False) -> str:
     """
     A quest without a plan: start it at its start NPC, then by turns talk to its NPCs (the start NPC last) and,
     when no talk moves it on (no new cond, no new item), hunt its monsters for the quest items its script counts.
     ``done`` when it left the quest list, ``refused`` when it did not start (level, race, class), ``paused`` when
-    ``pause()`` broke a hunt off (the character needs a shop; the quest goes on later), ``stuck`` else.
+    ``pause()`` broke a hunt off (the character needs a shop; the quest goes on later) or ``stop()`` the hunt or the
+    round of talks (its party waits), ``stuck`` else.
     """
     s = runner.session
     facts = runner.book.facts(quest_id)
@@ -394,6 +396,8 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
         remaining = [] if resumed and targets and any(s.item_count(i) < n for i, n in targets.items()) else list(talkers)
         resumed = False
         while remaining:  # after each talk the NPC its reply names comes next
+            if stop():
+                return "paused"
             npc_id = _named_first(remaining, said, s.knowledge, speaker)[0]
             remaining.remove(npc_id)
             dialog = runner.advance(npc_id, facts)
@@ -420,12 +424,12 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
             def until(need=need, cond=cond) -> bool:
                 return s.quests.get(quest_id, -1) != cond or bool(need) and all(
                     s.item_count(i) >= n for i, n in need.items())
-            result = runner.hunt_spread(facts, until=lambda: until() or pause(), timeout=1200, max_deaths=3)
+            result = runner.hunt_spread(facts, until=lambda: until() or pause() or stop(), timeout=1200, max_deaths=3)
             log.info("[%s] hunt for %s: %s", facts.name, {s.knowledge.item_name(i): n for i, n in need.items()} or "the cond",
                      result)
             if result.reason == "no way":
                 return "stuck"
-            if pause() and not until():
+            if (pause() or stop()) and not until():
                 return "paused"
     log.info("[%s] no progress after %d rounds", facts.name, stale)
     return "stuck"

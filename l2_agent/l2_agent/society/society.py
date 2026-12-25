@@ -24,6 +24,7 @@ from ..config import STATE_DIR
 from ..mind.cli import Cursor
 from ..mind.directives import ASKED_REST
 from ..mind.port import append_line, mind_dir
+from ..mind.waiting import stops
 from ..persona import Persona
 from ..talk.memory import PhraseMemory
 from ..talk.situation import ChatSituation
@@ -556,6 +557,8 @@ class Society:
                 a = command["args"]
                 if TARGET_TOLD.search(a["text"].lower()) or not link.talker.chooser.takes(a["text"], now):
                     continue  # which monster it takes everybody sees; and nothing twice
+                if a["channel"] == "party" and stops(a["text"]):
+                    continue  # the leader would stand until somebody says «веди», and the model never does
                 self._say(link, a["channel"], a["text"], a.get("to", ""), now, why=f"llm: {command.get('why', '')}")
             else:
                 self._send(link, command)
@@ -573,6 +576,8 @@ class Society:
                 backend.forget(rid)
             if text and not link.talker.chooser.takes(text, now):  # it only proposes: that was said a moment ago
                 text, why = None, "said before"
+            if text and self.llm is not None and line["out"][0] == "party" and stops(text):
+                text, why = None, "it stops the party"
             if text is None:  # nobody answered in time, or the model failed: the template speaks
                 text, line = link.talker.backend.answer(link.talker.request(routed, link.status, now=now)), {
                     **line, "backend": f"template ({line['backend']}: {why or 'late'})"}
