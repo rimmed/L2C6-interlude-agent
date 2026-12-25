@@ -93,6 +93,7 @@ class Agent:
             escort = Escort(character, self.pilot, self.rng)
             character.traveller.observer = escort
             character.equipment.scrolls_for_windows = escort.scrolls_wanted
+            character.hunt_check.escort = escort
             buff_run = BuffRun(character, self.pilot, self.rng, escort)
             character.hunter.between = buff_run.between
             if character.mind is not None:

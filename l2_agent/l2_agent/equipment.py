@@ -38,6 +38,8 @@ KEEP = {57, BLUE_GEM, *RECOMMENDATIONS, LESSER_HEALING_POTION, SOULSHOT_BEGINNER
         *SOULSHOTS.values(), *SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE, *(scroll for _, scroll in RECOVERY),
         # the potions the fight drinks by itself: a merchant got Swift Attack and Alacrity potions for nothing
         *HEALING_POTION_IDS, *BUFF_POTIONS, 726, 728,
+        # Scrolls of Resurrection (the plain, the event's, the Blessed one)
+        737, 9157, 3936,
         # the Seven Signs (signs.catalog): Ancient Adena, the Seal Stones, the certificate, the Record, Ancient and
         # Blank Scrolls
         5575, 6360, 6361, 6362, 6388, 5707, 5902, 5965}
@@ -318,6 +320,22 @@ class Equipment:
         """What the class's skills consume when learned (spellbooks): kept, not sold."""
         rows = [r["items"] for r in self.session.knowledge.skill_tree(self.session.char.class_id)]
         return {int(i["item_id"]) for items in rows if items is not None for i in items}
+
+    def stock(self, wanted: dict[int, int]) -> dict[int, int]:
+        """Buy ``wanted`` (item id -> count), each from the nearest merchant that has it; what was bought."""
+        at: dict[int, dict[int, int]] = {}
+        for item_id, count in wanted.items():
+            merchant = self.traveller.merchant(item_id)
+            if merchant is None:
+                log.warning("Nobody sells %s in %s", self.session.knowledge.item_name(item_id), self.traveller.here.name)
+                continue
+            at.setdefault(merchant, {})[item_id] = count
+        bought: dict[int, int] = {}
+        for merchant, order in at.items():
+            bought.update(self.trader.buy(merchant, order))
+        if bought:
+            self.auto_shots()
+        return bought
 
     def supply(self, care: float, gear: bool = True, hold: set[int] | None = None, stash: set[int] | None = None) -> bool:
         """

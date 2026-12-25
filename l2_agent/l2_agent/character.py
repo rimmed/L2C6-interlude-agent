@@ -24,6 +24,7 @@ from .dialog import Talker
 from .equipment import KEEP, LESSER_HEALING_POTION, MUST_SHOP, Equipment
 from .errands import Errands
 from .geomap import GeoMap
+from .huntcheck import HuntCheck
 from .hunting import Hunter
 from .market.desk import MarketDesk
 from .navigation import Navigator
@@ -31,6 +32,7 @@ from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
 from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .rooms.comfort import Comfort
+from .rooms.table import dungeon_at
 from .session import Session, SessionConfig
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
@@ -142,6 +144,7 @@ class Character:
         self.trader.no_warehouse = set(self.state.no_warehouse)
         self.trainer = SkillTrainer(s, self.traveller, self.talker)
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
+        self.hunt_check = HuntCheck(s, self.equipment, self.persona.conscientiousness)
         self.quests = QuestRunner(s, self.traveller, self.talker, self.hunter)
         self.errands = Errands(s, self.traveller, self.talker, self.trader, self.hunter, self.cfg, self.state)
         self.career = self._choose_career()
@@ -410,6 +413,8 @@ class Character:
                 score = (0.35 + 0.4 * p.conscientiousness) * self._near(guide, 0.35)
             out.append(Option(("buffs", level), max(score, 0.82) if career else score))
         shop = self.equipment.need_of_shop(p.conscientiousness)
+        if not self.hunt_check.ready(in_town=False) and not self.in_town:
+            shop = max(shop, MUST_SHOP + 0.15)  # out of something out there: home for more
         if shop > 0.15:
             low = career and s.item_count(LESSER_HEALING_POTION) < self.cfg.potions_min and s.adena >= 3000
             out.append(Option(("shop", level), max(shop, 0.86) if low else shop))
@@ -515,6 +520,10 @@ class Character:
 
     def _do_hunt(self) -> bool:
         s, p, mood = self.session, self.persona, self.mood
+        if self.in_town:
+            ready = self.hunt_check.prepare(time.time(), dungeon=self._to_dungeon(), **self.supply_market())
+            if not ready:
+                return False  # nobody leaves town without the least for the hunt
         level, deaths = s.char.level, self.fighter.deaths
         # short of adena it takes easy monsters: they cost fewer potions than they bring
         easy = SAVING_BELOW if self._saving() else 0.0
@@ -531,7 +540,17 @@ class Character:
         """The hunt cannot go on without a shop, and the last visit to one was no failure."""
         count, at = self.failures.get("shop", (0.0, 0.0))
         failed = count * 0.5 ** ((time.time() - at) / FORGIVE_S) > 0.5
-        return not failed and self.equipment.need_of_shop(self.persona.conscientiousness) > MUST_SHOP
+        return not failed and (self.equipment.need_of_shop(self.persona.conscientiousness) > MUST_SHOP
+                               or not self.hunt_check.ready(in_town=False) and not self.in_town)
+
+    @property
+    def in_town(self) -> bool:
+        return self.traveller.town.contains(*self.session.position[:2])
+
+    def _to_dungeon(self) -> bool:
+        """Whether the ground it keeps to lies in a dungeon (nothing is sold on the way there or back)."""
+        g = self.hunter.ground
+        return g is not None and g["cz"] == g["cz"] and dungeon_at(g["cx"], g["cy"], g["cz"]) is not None
 
     def _do_mind(self, mode: str) -> bool:
         return self.mind.run_mode(mode)
@@ -572,7 +591,9 @@ class Character:
         return self.errands.buffs()
 
     def _do_shop(self, _level: int) -> bool:
-        return self.equipment.supply(self.persona.conscientiousness, gear=not self._saving(), **self.supply_market())
+        done = self.equipment.supply(self.persona.conscientiousness, gear=not self._saving(), **self.supply_market())
+        self.equipment.stock(self.hunt_check.order(dungeon=self._to_dungeon()))
+        return done
 
     def supply_market(self) -> dict:
         """The market's say in a shop visit: what the merchant must not get and what goes to the warehouse."""

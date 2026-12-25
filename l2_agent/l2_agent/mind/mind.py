@@ -21,8 +21,10 @@ from typing import TYPE_CHECKING
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
+from ..huntcheck import HUNT_MIN
 from ..knowledge import Point
 from ..roles import role_of
+from ..rooms.table import dungeon_at
 from ..social import Social
 from . import healer as _healer
 from . import party_play as _party_play
@@ -44,6 +46,8 @@ log = logging.getLogger(__name__)
 MODE_STEP_S = 120.0
 #: the market block of the status (goods, wants at the agent's own prices) is computed this often
 MARKET_VIEW_S = 30.0
+#: ... and what the bag lacks for a hunt
+SUPPLIES_VIEW_S = 15.0
 #: a command name the mind may use for another
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
@@ -137,6 +141,7 @@ class Mind:
         self.buff_run = None
         self.logout = False
         self._market_at, self._market_cache = 0.0, None
+        self._supplies_at, self._supplies_cache = 0.0, {}
         if character.market is not None and character.market.offline.returned:
             self.feed.emit("offline_back", **character.market.offline.returned)  # what the offline store did
         self.options: list = []
@@ -684,6 +689,8 @@ class Mind:
             shots = self._stock_shots()
             back = c.traveller.reach(spot, arrive=300)
             return bool(back), f"shop {'ok' if done else 'partly'}, shots {shots}, back {'ok' if back else 'failed'}"
+        if k == "prepare":
+            return self._prepare(bool(a.get("dungeon", False)), float(a.get("minutes", HUNT_MIN)))
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
             done = c.equipment.supply(1.0, gear=False, **c.supply_market())
@@ -704,6 +711,30 @@ class Mind:
         if k == "signs":
             return self._signs(a)
         return False, f"unknown action {k}"
+
+    def _prepare(self, dungeon: bool, minutes: float) -> tuple[bool, str]:
+        """The bag looked over before the hunt; the note names what is still short."""
+        c = self.character
+        if not c.in_town:
+            return False, "not in a town"
+        place = {"dungeon": dungeon, "party": bool(self.session.party), "minutes": minutes}
+        c.hunt_check.prepare(time.time(), **place, **c.supply_market())
+        self._supplies_at = 0.0  # the status shows it at once
+        brief = c.hunt_check.brief(**place)
+        short = ", ".join(f"{lack['what']} {lack['have']}/{lack['need']}" for lack in brief["lacks"])
+        return brief["ready"], "ready" if not short else f"short of {short}"
+
+    def _supplies(self, now: float) -> dict:
+        """What the bag lacks for the hunt, for the status (in a dungeon: by the dungeon's norm)."""
+        if now - self._supplies_at >= SUPPLIES_VIEW_S:
+            c, town = self.character, self.character.in_town
+            supplies = getattr(self.play, "supplies", None)  # the shots a minute as the party's play counted them
+            used = supplies.used() if supplies is not None else None
+            if used:
+                c.hunt_check.rate = supplies.rate(used)
+            self._supplies_at, self._supplies_cache = now, {"in_town": town, **c.hunt_check.brief(
+                dungeon=dungeon_at(*self.session.position) is not None, party=bool(self.session.party), in_town=town)}
+        return self._supplies_cache
 
     def _signs(self, a: dict) -> tuple[bool, str]:
         """A step of the Seven Signs (:class:`signs.desk.SignsDesk`); ``join`` with the side and seal asked for."""
@@ -878,6 +909,7 @@ class Mind:
             "time": now, "account": c.account, "name": s.conn.character_name, "class_id": char.class_id,
             "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
+            "supplies": self._supplies(now),
             "position": [x, y, z], "area": c.traveller.here.name, "dead": s.world.dead, "sitting": s.world.sitting,
             "target": self._describe(s.world.target_id), "party": party,
             "companions": self.companions() if self.companions is not None else [],
