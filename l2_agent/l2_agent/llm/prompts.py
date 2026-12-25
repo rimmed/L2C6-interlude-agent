@@ -18,6 +18,7 @@ import time
 
 from ..mind import tuning
 from ..mind.cli import CLASS_NAMES, render, render_event
+from ..talk.situation import ChatSituation
 from .schema import PLAY_KINDS, SAY_MAX, describe
 
 #: trait -> (words when low, words when high); the middle says nothing
@@ -152,6 +153,12 @@ def _pct(pair) -> str:
         return "?"
 
 
+def _doing(status: dict) -> str:
+    now = ChatSituation.of_status(status)
+    return ("dead on the ground" if now.dead else "in a fight: a word or two at most" if now.fight
+            else "sitting, resting" if now.rest else "between two fights")
+
+
 def chat_system(status: dict, persona: dict | None = None, role: str = "", notes: str = "") -> str:
     persona = persona if persona is not None else status.get("persona") or {}
     party = ", ".join(m.get("name", "?") for m in status.get("party") or []) or "no party"
@@ -161,7 +168,7 @@ def chat_system(status: dict, persona: dict | None = None, role: str = "", notes
 You are a real person at the keyboard. Personality: {persona_words(persona)}.
 {notes}
 Right now: {status.get('area', '?')}, HP {_pct(status.get('hp'))}, MP {_pct(status.get('mp'))}, soulshots \
-{items.get('soulshot_d', '?')}, adena {status.get('adena', '?')}, party: {party}.
+{items.get('soulshot_d', '?')}, adena {status.get('adena', '?')}, party: {party}. You are {_doing(status)}.
 Players often write Ukrainian in Latin letters (translit) with typos; understand it, but answer in Cyrillic.
 {LANGUAGE}
 {EXAMPLES}

@@ -25,6 +25,7 @@ from l2_client.tools.data import skill_data
 from ..mind.chat import latin
 from ..roles import DANCE, LEARNT, SONG, SOON_S
 from ..session import DATAPACK
+from ..talk.memory import PhraseMemory
 
 
 @dataclass(frozen=True)
@@ -45,17 +46,21 @@ BUFFS = Kind("buff", frozenset({
     1002, 1006, 1007, 1009, 1251, 1252, 1253, 1260, 1261, 1282, 1284, 1308, 1309, 1310, 1362, 1363, 1390, 1391,
     1413}),
     frozenset({15, 16, 17, 29, 30, 42, 43, 49, 50, 51, 52, 97, 98, 105, 112, 115, 116}),
-    ("ребаф плз", "бафни, будь ласка", "{short}, баф", "{short}, ребаф)", "бафни плз"), ("баф злетів", "баф спав"))
+    ("ребаф плз", "бафни, будь ласка", "{short}, баф", "{short}, ребаф)", "бафни плз", "можна баф?", "{short}, є мана на баф?",
+     "онови баф, як зможеш", "ребафнемось?"),
+    ("баф злетів", "баф спав", "я без бафу", "баф все", "залишився без бафу"))
 #: songs of the sword singer / sword muse (Song of Earth ... Champion; not Silence)
 SONGS = Kind("songs", frozenset({264, 265, 266, 267, 268, 269, 270, 304, 305, 306, 308, 349, 363, 364}),
              frozenset(LEARNT[SONG]),
-             ("SS, заспівай", "{short}, пісні плз", "{short}, ребаф пісень", "заспівай, будь ласка"),
-             ("пісні злетіли", "пісні спали"))
+             ("SS, заспівай", "{short}, пісні плз", "{short}, ребаф пісень", "заспівай, будь ласка", "пісні б)",
+              "{short}, заспіваєш?"),
+             ("пісні злетіли", "пісні спали", "без пісень сумно"))
 #: dances of the blade dancer / spectral dancer (Warrior ... Protection; not Medusa)
 DANCES = Kind("dances", frozenset({271, 272, 273, 274, 275, 276, 277, 307, 309, 310, 311}),
               frozenset(LEARNT[DANCE]),
-              ("дансер, танці плз", "{short}, танці плз", "{short}, ребаф танців", "станцюй плз"),
-              ("танці злетіли", "танці спали"))
+              ("дансер, танці плз", "{short}, танці плз", "{short}, ребаф танців", "станцюй плз", "танці б)",
+               "{short}, танцюєм?", "{short}, даси денси?", "денси плз"),
+              ("танці злетіли", "танці спали", "денси спали"))
 KINDS = (BUFFS, SONGS, DANCES)
 #: a buff is missed when it has been so for this long (an effect given again may be off for a moment)
 GONE_S = 4.0
@@ -74,13 +79,20 @@ HINT_ROUND, HINT_MAX = 3, 2
 #: the hint comes this long after the last buff of the round (the support may be casting still), or not at all
 HINT_AFTER_S, HINT_UNTIL_S = (5.0, 15.0), 60.0
 HINTS = ("а {names}?", "ще {names} плз", "{names} ще треба", "ще б {names})")
-THANKS = ("дяк", "дякую", "дяк)", "о, дяк", "дякую)")
+THANKS = ("дяк", "дякую", "о, дяк", "супер, дяк", "дякс", "є, дякую", "оо, краса", "топ, дяк")
+#: thanks for one rebuff of so many: a player does not thank each time
+THANKS_CHANCE = 0.5
+#: a support with less MP than this has none for the round
+NO_MP = 15
+#: each next reminder of a kind waits this much longer, up to so long: once or twice is a reminder, more is nagging
+LONGER, LONGEST_S = 2.0, 1800.0
 
 
 @dataclass
 class _Track:
     had: set[int] = field(default_factory=set)  # buffs of the kind seen on the agent
     asked_at: float = -1e9
+    asked: int = 0  # reminders so far
     asked_for: set[int] = field(default_factory=set)
     text: str = ""  # the reminder
     said: bool = False  # it was typed and sent
@@ -118,12 +130,22 @@ def short_name(skill: int) -> str:
 class BuffReminder:
     """One per society: decides who of its agents reminds whom of which buffs, and the words."""
 
-    def __init__(self, rng: random.Random | None = None, hints: bool = True):
+    def __init__(self, rng: random.Random | None = None, hints: bool = True, memory: PhraseMemory | None = None):
         self.rng = rng or random.Random()
+        self.memory = memory if memory is not None else PhraseMemory()
+        #: support -> (when it said it has no MP, until when it is not asked)
+        self.quiet: dict[str, tuple[float, float]] = {}
         self.hints = hints
         self.hinted_at: dict[tuple[str, str], float] = {}  # (support, kind) -> the last hint of any agent
         self.tracks: dict[tuple[str, str], _Track] = {}
         self.giver_asked_at: dict[tuple[str, str], float] = {}
+
+    def no_mana(self, giver: str, now: float, seconds: float) -> None:
+        """The support has no MP for the buffs: nobody asks for a while."""
+        self.quiet[giver] = (now, now + seconds)
+
+    def _word(self, texts: tuple[str, ...], now: float) -> str:
+        return self.memory.fresh(texts, now, self.rng) or self.memory.oldest(texts, now)
 
     @staticmethod
     def giver_of(status: dict, kind: Kind = BUFFS) -> str:
@@ -176,14 +198,21 @@ class BuffReminder:
         if any(i in buffs and track.given.get(i, -1e9) > track.asked_at for i in track.asked_for):
             fresh = track.said and now - track.asked_at <= THANKS_WITHIN_S  # no thanks for what was not asked
             track.asked_for = set()
-            if fresh:
-                return self.rng.choice(THANKS)
+            if fresh and self.rng.random() < THANKS_CHANCE and self.memory.fresh(THANKS, now, self.rng):
+                return self.memory.fresh(THANKS, now, self.rng)
         giver = self.giver_of(status, kind)
         if not giver:
             track.had = set(buffs)  # nobody to give them: the old ones are not asked for
             return None
-        if any(m.get("name") == giver and m.get("hp") == 0 for m in status.get("party") or []):
+        support = next(m for m in status.get("party") or [] if m.get("name") == giver)
+        if support.get("hp") == 0:
             return None  # it lies dead
+        told, until = self.quiet.get(giver, (0.0, 0.0))
+        if until and any(t > told + 5.0 for t in track.given.values()):
+            self.quiet.pop(giver)  # it buffs again
+            until = 0.0
+        if now < until or isinstance(support.get("mp"), (int, float)) and support["mp"] < NO_MP:
+            return None  # it cannot, and knows
         hint = self._hint(kind, giver, track, buffs, status, now) if self.hints else None
         if hint:
             return hint
@@ -197,15 +226,18 @@ class BuffReminder:
         if now - track.missed_since < GONE_S or not self.in_a_pause(status):
             return None
         every = AGAIN_S if track.asked_for else AGENT_EVERY_S  # not answered: asked again only after a while
+        every = min(every * LONGER ** max(track.asked - 1, 0), LONGEST_S)
         if now - track.asked_at < every or now - self.giver_asked_at.get((giver, kind.name), -1e9) < GIVER_EVERY_S:
             return None
         self._asks(track, wanted, now)
         self.giver_asked_at[(giver, kind.name)] = now
-        return self.rng.choice(kind.ask + (kind.fell if wanted - set(buffs) else ())).format(short=giver[:3])
+        texts = kind.ask + (kind.fell if wanted - set(buffs) else ())
+        return self._word(tuple(t.format(short=giver[:3]) for t in texts), now)
 
     @staticmethod
     def _asks(track: _Track, wanted: set[int], now: float) -> None:
         track.asked_at, track.asked_for, track.said, track.text = now, set(wanted), False, ""
+        track.asked += 1
 
     def _hint(self, kind: Kind, giver: str, track: _Track, buffs: dict[int, float | None], status: dict,
               now: float) -> str | None:
@@ -230,4 +262,4 @@ class BuffReminder:
             return None
         self._asks(track, track.forgot, now)
         self.hinted_at[(giver, kind.name)] = self.giver_asked_at[(giver, kind.name)] = now
-        return self.rng.choice(HINTS).format(names=names)
+        return self._word(tuple(t.format(names=names) for t in HINTS), now)

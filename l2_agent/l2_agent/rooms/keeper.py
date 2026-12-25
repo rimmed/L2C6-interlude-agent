@@ -76,7 +76,7 @@ RUN = 120.0
 #: the executor's thresholds of a rest
 RESTS = ("rest_mp", "rest_mp_caster", "rest_hp", "rest_hp_dagger", "rest_until")
 
-WITHDRAW = re.compile(r"\b(виходимо|відходимо|відступаємо|тікаємо|тікай|назад у коридор|в коридор)\b")
+WITHDRAW = re.compile(r"^(?!я\b).*\b(виходимо|відходимо|відступаємо|тікаємо|тікай|назад у коридор|в коридор)\b")
 #: order -> what the party reads
 #: a word of the party to stay in the room where the one who says it stands, until a word to go on or to follow
 KEEP = re.compile(r"\b(ц(я|ю|ій|ієї) кімнат\w*|(будемо|стоїмо|стаємо|лишаємо?сь?|залишаємо?ся?|качаємо?ся?|фармимо?) тут"
@@ -396,6 +396,10 @@ class RoomKeeper:
         if room is None:
             return
         self.kept = room.id
+        # their word counts for more than a fight lost there: with it held against the room we would walk off again
+        self.comfort.forgive(room.id)
+        self._beaten.pop(room.id, None)
+        self._bad.pop(room.id, None)
         self._hold(room, now)
         self._chosen, self.acting = (0.0, None), False
         if self.lead_id(mates) == mates[0].member.object_id:

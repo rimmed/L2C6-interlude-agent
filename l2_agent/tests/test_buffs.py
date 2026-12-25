@@ -2,11 +2,13 @@
 
 import random
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 from l2_agent.mind.chat import Chatter
 from l2_agent.mind.mind import Mind
 from l2_agent.persona import Persona
+from l2_agent.society import buffs
 from l2_agent.society.buffs import AGAIN_S, AGENT_EVERY_S, BUFFS, DANCES, GONE_S, SONGS, THANKS, BuffReminder
 
 MIGHT, SHIELD = 1068, 1040
@@ -40,6 +42,7 @@ class BuffReminderTest(unittest.TestCase):
     def setUp(self):
         self.r = Reminder(random.Random(1))
 
+    @mock.patch.object(buffs, "THANKS_CHANCE", 1.0)
     def test_a_fallen_buff_is_asked_for_and_thanked(self):
         self.assertIsNone(self.r.line("Bramwell", status({MIGHT: 900, SHIELD: 900}), 0.0))
         self.assertTrue(asks(self.r.line("Bramwell", status({SHIELD: 600}), 300.0)))
