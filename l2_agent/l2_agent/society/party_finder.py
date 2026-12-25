@@ -55,8 +55,13 @@ COMMAND_S = 1500.0
 MODE_S = 45.0
 #: a member of a party whose leader says nothing (a player) follows it after so long
 SILENT_S = 120.0
+#: after its goodbye the status may show the party a little longer: one goodbye is enough
+GONE_S = 30.0
 #: "банки закінчились" at most this often
 RESUPPLY_S = 1500.0
+#: this far from the middle of the party's place its people are not there (they came to life in a town); nearer than
+#: this the leader has looked there
+AT_PLACE, IN_PLACE = 8000.0, 1200.0
 #: a place that went badly is left alone for so long
 BAD_PLACE_S = 7200.0
 #: a status older than this tells nothing
@@ -143,6 +148,8 @@ class PartyFinder:
         self._tuned = False
         self._seen: set[str] = set()
         self._mode_sent: tuple = ()
+        #: it said goodbye and sent ``leave_party``: until then the party still shown is the one it left
+        self._gone_until = 0.0
         #: when the next ad of its own party is due, and how many went out
         self._ad_at, self._ads = 0.0, 0
 
@@ -367,7 +374,8 @@ class PartyFinder:
         place = words.goes_to(text)
         leader = next((m for m in self._status.get("party") or [] if m.get("name") == name and m.get("leader")), None)
         if place and leader is not None:
-            if place != self.place or self.state == GATHERING and not self._went:
+            if place != self.place or self.state == GATHERING and not self._went \
+                    or self.state == PLAYING and self.trip is None and self._off_place() > AT_PLACE:
                 self.place, self.place_level = place, int(leader.get("level") or 0)
                 self._travel(now)
             return True
@@ -381,7 +389,11 @@ class PartyFinder:
         if status and now - float(status.get("time") or now) <= FRESH_S:
             self._tune()
             self._forget(now)
-            if self.leaving and not status.get("party"):
+            if not status.get("party"):
+                self._gone_until = 0.0
+            if now < self._gone_until:
+                pass  # on its way out of the party
+            elif self.leaving and not status.get("party"):
                 self.talk, self.expected, self.organizes, self.state = None, ("", 0.0), False, ALONE
                 self.promised.clear()
             elif status.get("party"):
@@ -569,6 +581,7 @@ class PartyFinder:
             self._out.append(Say("party", self.talk_words.say(bye),
                                  then=(self._command("leave_party", f"{bye}: had enough"),)))
             self._leave(now)
+            self._gone_until = now + GONE_S
             return
         if self.trip is not None:
             if self.trip.what == "prepare" and now - self.trip.since > 12.0 and not self._told_shopping:
@@ -617,7 +630,7 @@ class PartyFinder:
             if members - self._seen and self.place:
                 self._out.append(Say("party", self.talk_words.say("here", place=self.place)))
             self._seen = members
-            if self.life.too_hard(now) and self._move(now):
+            if self.life.too_hard(now) and self._move(now) or self._back_to_place(now):
                 return
             if len(members) + 1 < self.size and self.talk is None and not self.promised:
                 self._recruit(now)
@@ -640,6 +653,27 @@ class PartyFinder:
             self._mode("lead", now, **({"healer": healer} if healer else {}))
         else:
             self._mode("party_play", now, leader=puller, role=self._role, **({"healer": healer} if healer else {}))
+
+    def _off_place(self) -> float:
+        """How far the middle of the party's place is, 0: not known."""
+        return next((float(p.get("distance") or 0.0) for p in self._status.get("places") or []
+                     if p["place"] == self.place), 0.0)
+
+    def _back_to_place(self, now: float) -> bool:
+        """The leader stands in a town after a death, or where no monsters are: to the place, or on to another one."""
+        off, empty = self._off_place(), self.life.empty(self._status, now)
+        if off > AT_PLACE:
+            self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
+            self._prepare(now, "return")
+            return True
+        if not empty:
+            return False
+        self.life.empty_since = 0.0
+        if off <= IN_PLACE:
+            return self._move(now)
+        self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
+        self._travel(now)
+        return True
 
     def _move(self, now: float) -> bool:
         """The leader takes the party to an easier place."""

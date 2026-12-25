@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import random
+import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -65,6 +66,8 @@ SHOTS_UNSHOT_HITS, SHOTS_WINDOW_S, SHOTS_AGAIN_S = 3, 10.0, 30.0
 TUNING_EVERY_S = 2.0
 #: a player's line the mind leaves this long without an answer gets the stand-in "сек, афк" (once)
 STAND_IN_S = 60.0
+#: ... but not a whisper that ends a talk ("сорі, вже в паті", "+, кидаю інвайт")
+CLOSES = re.compile(r"(\+|(ок|окей|добре|давай|го|так|ні|нє|сорі|дяк|дякую|бб|сек)\b)(?!.*\?)")
 #: actions that take the character elsewhere: the mode starts again from there
 MOVES = ("go_to", "travel", "prepare", "to_market", "town", "resupply")
 #: how near one comes who is called: beside the player, not across the room (a tank 145 away did not move)
@@ -264,9 +267,9 @@ class Mind:
         A line that wants an answer: a whisper, or a party line with a question or the character's name in it
         ("беру X", "сідаю на ману" of the party's agents tell, they do not ask).
         """
-        if line["channel"] == "whisper":
-            return True
         text = str(line.get("text", "")).lower()
+        if line["channel"] == "whisper":
+            return not CLOSES.match(text)
         name = (self.session.conn.character_name or "").lower()
         return "?" in text or bool(name) and name in text
 

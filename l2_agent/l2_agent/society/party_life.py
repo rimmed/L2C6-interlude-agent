@@ -8,12 +8,16 @@ from __future__ import annotations
 import random
 from collections import deque
 
+from ..mind.waiting import REASONS
+
 #: a persona stays about this long in one party (seconds, median), a team player longer
 STAY_S = 5400.0
 #: this many own deaths within DEATHS_S and it leaves; this many and the leader looks for another place
 LEAVES_AFTER, MOVES_AFTER, DEATHS_S = 5, 3, 1800.0
 #: nobody of the party in sight for so long: it is lost
 LOST_S = 90.0
+#: the leader sees no monster for so long: on to where they are
+EMPTY_S = 60.0
 #: ways back within DEATHS_S before it gives up
 BACKS = 4
 #: as tired as this it goes to bed
@@ -30,11 +34,11 @@ class PartyLife:
         self.stays_s = STAY_S
         self.deaths: deque[float] = deque(maxlen=10)
         self.backs: deque[float] = deque(maxlen=10)
-        self.alone_since = 0.0
+        self.alone_since = self.empty_since = 0.0
 
     def begin(self, now: float) -> None:
         teamplay = float(getattr(self.persona, "teamplay", 0.5))
-        self.since, self.alone_since = now, 0.0
+        self.since, self.alone_since, self.empty_since = now, 0.0, 0.0
         self.stays_s = STAY_S * (0.5 + teamplay) * self.rng.lognormvariate(0.0, 0.35)
         self.deaths.clear()
         self.backs.clear()
@@ -69,6 +73,14 @@ class PartyLife:
             return False
         self.alone_since = self.alone_since or now
         return now - self.alone_since > LOST_S
+
+    def empty(self, status: dict, now: float) -> bool:
+        """The leader has had nothing to fight where it stands for a while."""
+        if status.get("play") != REASONS["nobody"][0]:
+            self.empty_since = 0.0
+            return False
+        self.empty_since = self.empty_since or now
+        return now - self.empty_since > EMPTY_S
 
     def goes_back(self, now: float) -> None:
         self.backs.append(now)

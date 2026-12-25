@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from l2_agent.knowledge import find_place
 from l2_agent.society.ads import GATHERS, SEEKS, Ad, AdMemory, AdReader, FADES_S
 from l2_agent.society.party_contract import PartyContract
-from l2_agent.society.party_finder import GATHERING, PLAYING, PartyFinder, Say
+from l2_agent.society.party_finder import ALONE, GATHERING, PLAYING, PartyFinder, Say
 from l2_agent.society.party_talk import AGREE, ASK, FACTS, OFFER, REFUSE, WHO, WORDS, PartyTalk
 from l2_agent.society.party_wish import PartyWish
 from l2_agent.society.router import QUESTION, SMALLTALK
@@ -231,6 +231,44 @@ class FinderTest(unittest.TestCase):
         self.finder.event({"kind": "directive_done", "id": travel["id"], "note": "at Windy Hill"}, self.now)
         self.assertEqual(self.finder.state, PLAYING)
         self.assertIn("lead", self.kinds(self.turn()), "the tank goes first")
+
+    def test_one_goodbye_while_the_status_still_shows_the_party(self):
+        # oldblade said it six times in ten seconds: the status is up to three seconds old, the logout takes longer
+        party = [{"name": "Lead", "class_id": 15, "level": 26, "leader": True, "distance": 100}]
+        self.turn(party=party, party_leader="Lead")
+        self.finder.state, self.finder.leaving = PLAYING, True
+        out = [o for _ in range(15) for o in self.turn()]
+        self.assertEqual(len(self.says(out)), 1)
+        self.assertEqual([c["kind"] for c in self.says(out)[0].then], ["leave_party"])
+        self.assertEqual(self.finder.state, ALONE)
+
+    def test_the_leader_takes_its_party_back_to_the_place(self):
+        near = [{**PLACES[0], "distance": 500}, {**PLACES[1], "distance": 20000}]
+        far = [{**PLACES[0], "distance": 40000}, {**PLACES[1], "distance": 20000}]
+        party = [{"name": "Heal", "class_id": 15, "level": 26, "distance": 100}]
+
+        def begin(places, play):
+            self.setUp()
+            self.turn(party=party, party_leader="me", places=near, play="fight")
+            self.finder.state, self.finder.place, self.finder.trip = PLAYING, PLACES[0]["place"], None
+            self.finder.size = 2
+            return [o for _ in range(80) for o in self.turn(places=places, play=play)]
+
+        out = begin(near, "fight")
+        self.assertFalse({"travel", "prepare"} & set(self.kinds(out)))
+        out = begin(far, "looks for a monster")  # it came to life in a town, the healer beside it
+        self.assertIn("prepare", self.kinds(out))
+        self.assertEqual(PartyTalk().goes_to(self.says(out)[0].text), PLACES[0]["place"])
+        out = begin(near, "looks for a monster")  # nothing left in the middle of the place: another one
+        travel = next(o for o in out if not isinstance(o, Say) and o["kind"] == "travel")
+        self.assertEqual(travel["args"]["place"], PLACES[1]["place"])
+
+    def test_a_member_in_a_town_follows_the_word_to_the_same_place(self):
+        party = [{"name": "Lead", "class_id": 15, "level": 26, "leader": True, "distance": 100}]
+        self.turn(party=party, party_leader="Lead", places=[{**PLACES[0], "distance": 40000}])
+        self.finder.state, self.finder.place = PLAYING, PLACES[0]["place"]
+        self.assertTrue(self.hear("Lead", "party", f"го, йдемо в {PLACES[0]['place']}"))
+        self.assertIn("travel", self.kinds(self.turn()))
 
     def test_what_is_short_is_said(self):
         self.turn(party=[{"name": "Lead", "class_id": 15, "level": 26, "leader": True, "distance": 100}], party_leader="Lead")

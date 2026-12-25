@@ -208,7 +208,10 @@ class PartyPlay:
             return oid
         members = self.members()
         healers = [o for o, m in members.items() if heals(m)]
-        return healers[0] if healers else (next(iter(members)) if len(members) == 1 else None)
+        if healers:
+            return healers[0]
+        # the only other one, when its class is not known: two rogues waited for each other's MP
+        return next((o for o, m in members.items() if len(members) == 1 and not m.get("class_id")), None)
 
     # ------------------------------------------------------------------
     # What the party fights

@@ -302,6 +302,9 @@ class StandInTest(unittest.TestCase):
         self.assertTrue(asks("party", "kudy idemo?"))
         self.assertTrue(asks("party", "bramwell, chekaj"))
         self.assertTrue(asks("whisper", "hi"))
+        self.assertFalse(asks("whisper", "сорі, вже знайшов паті"))
+        self.assertFalse(asks("whisper", "+, кидаю інвайт"))
+        self.assertTrue(asks("whisper", "так, а ти де?"))
 
 
 class SelfSupplyTest(unittest.TestCase):
