@@ -1,0 +1,316 @@
+{"id": 1, "time": 1798186226.18, "kind": "agent_started", "name": "Vexara"}
+{"id": 2, "time": 1798186226.18, "kind": "player_near", "name": "Drelvath", "object_id": 268482716, "base_class": 33, "distance": 296}
+{"id": 3, "time": 1798186228.03, "kind": "ack", "command_id": "c1798186228-52aa28", "ok": true, "what": "hold"}
+{"id": 4, "time": 1798186240.78, "kind": "party_invite", "name": "Drelvath", "distribution": 1}
+{"id": 5, "time": 1798186242.53, "kind": "ack", "command_id": "c1798186242-e38597", "ok": true, "what": "accept_invite"}
+{"id": "c1798186242-e38597", "time": 1798186242.53, "kind": "directive_done", "what": "accept_invite", "note": ""}
+{"id": 7, "time": 1798186242.83, "kind": "party_joined", "members": ["Drelvath"], "leader": "Drelvath"}
+{"id": 8, "time": 1798186266.23, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "станцюй плз", "own": false}
+{"id": 9, "time": 1798186316.55, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47016, 172760, -4976], "level": 50, "exp": 43072318, "adena": 1342502, "shots": 3597, "potions": 100, "kills": 0}
+{"id": 10, "time": 1798186406.81, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47016, 172760, -4976], "level": 50, "exp": 43072318, "adena": 1342502, "shots": 3597, "potions": 100, "kills": 0}
+{"id": 11, "time": 1798186497.28, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47016, 172760, -4976], "level": 50, "exp": 43072318, "adena": 1342502, "shots": 3597, "potions": 100, "kills": 0}
+{"id": 12, "time": 1798186566.38, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "vex, ребаф танців xD", "own": false}
+{"id": 13, "time": 1798186587.58, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47016, 172760, -4976], "level": 50, "exp": 43072318, "adena": 1342502, "shots": 3597, "potions": 100, "kills": 0}
+{"id": 14, "time": 1798186677.96, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47016, 172760, -4976], "level": 50, "exp": 43072318, "adena": 1342502, "shots": 3597, "potions": 100, "kills": 0}
+{"id": 15, "time": 1798186768.23, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47016, 172760, -4976], "level": 50, "exp": 43072318, "adena": 1342502, "shots": 3597, "potions": 100, "kills": 0}
+{"id": 16, "time": 1798186858.76, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47016, 172760, -4976], "level": 50, "exp": 43072318, "adena": 1342502, "shots": 3597, "potions": 100, "kills": 0}
+{"id": 17, "time": 1798186866.19, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "тацні злетіли", "own": false}
+{"id": 18, "time": 1798186890.5, "kind": "player_near", "name": "Urkesh", "object_id": 268484311, "base_class": 52, "distance": 328}
+{"id": 19, "time": 1798186897.24, "kind": "party_changed", "joined": ["Urkesh"], "left": []}
+{"id": "c1798186228-52aa28", "time": 1798186903.75, "kind": "directive_done", "what": "hold"}
+{"id": 21, "time": 1798186903.75, "kind": "ack", "command_id": "c1798186903-d1c1dc", "ok": true, "what": "cancel"}
+{"id": 22, "time": 1798186907.42, "kind": "chat", "channel": "all", "name": "Urkesh", "text": "стій", "own": false}
+{"id": 23, "time": 1798186913.87, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "стій", "own": false}
+{"id": 24, "time": 1798186913.99, "kind": "ack", "command_id": "s1798186913-234f4b", "ok": true, "what": "hold"}
+{"id": 25, "time": 1798186915.94, "kind": "ack", "command_id": "s1798186915-f64f5a", "ok": true, "what": "say"}
+{"id": 26, "time": 1798186919.05, "kind": "said", "channel": "party", "text": "ок, чекаю", "to": "", "directive": "s1798186915-f64f5a"}
+{"id": 27, "time": 1798186919.05, "kind": "chat", "channel": "party", "name": "Vexara", "text": "ок, чекаю", "own": true}
+{"id": 28, "time": 1798186949.18, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47448, 173896, -4976], "level": 50, "exp": 43072318, "adena": 1342502, "shots": 3597, "potions": 100, "kills": 0}
+{"id": 29, "time": 1798187039.71, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47448, 173896, -4976], "level": 50, "exp": 43072318, "adena": 1342502, "shots": 3597, "potions": 100, "kills": 0}
+{"id": 30, "time": 1798187130.16, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47448, 173896, -4976], "level": 50, "exp": 43072318, "adena": 1342502, "shots": 3597, "potions": 100, "kills": 0}
+{"id": 31, "time": 1798187166.47, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "танці злетліи", "own": false}
+{"id": 32, "time": 1798187220.3, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47448, 173896, -4976], "level": 50, "exp": 43072318, "adena": 1342502, "shots": 3597, "potions": 100, "kills": 0}
+{"id": 33, "time": 1798187228.35, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "веди", "own": false}
+{"id": "s1798186913-234f4b", "time": 1798187228.7, "kind": "directive_replaced", "what": "hold"}
+{"id": 35, "time": 1798187228.7, "kind": "ack", "command_id": "s1798187228-649f16", "ok": true, "what": "party_play"}
+{"id": "s1798187228-649f16", "time": 1798187229.09, "kind": "directive_done", "what": "party_play"}
+{"id": 37, "time": 1798187229.09, "kind": "ack", "command_id": "c1798187229-e280d2", "ok": true, "what": "cancel"}
+{"id": 38, "time": 1798187232.28, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "беру", "own": false}
+{"id": 39, "time": 1798187285.71, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "йдемо далі", "own": false}
+{"id": 40, "time": 1798187310.6, "kind": "heartbeat", "hp": 100, "mp": 74, "at": [46672, 175772, -4976], "level": 50, "exp": 43156486, "adena": 1350820, "shots": 3516, "potions": 100, "kills": 4}
+{"id": 41, "time": 1798187366.52, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "Vex, танці плз", "own": false}
+{"id": 42, "time": 1798187400.95, "kind": "heartbeat", "hp": 100, "mp": 56, "at": [47768, 176072, -4976], "level": 50, "exp": 43220371, "adena": 1350820, "shots": 3423, "potions": 100, "kills": 6}
+{"id": 43, "time": 1798187491.19, "kind": "heartbeat", "hp": 100, "mp": 47, "at": [46296, 176216, -4976], "level": 50, "exp": 43281504, "adena": 1353515, "shots": 3303, "potions": 100, "kills": 8}
+{"id": 44, "time": 1798187525.91, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "давай у цій кімнаті будемо", "own": false}
+{"id": 45, "time": 1798187556.86, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "за мною", "own": false}
+{"id": 46, "time": 1798187556.96, "kind": "ack", "command_id": "s1798187556-61f7d5", "ok": true, "what": "party_play"}
+{"id": 47, "time": 1798187561.45, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "йду", "own": false}
+{"id": 48, "time": 1798187566.94, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "займаємо цю кімнату", "own": false}
+{"id": 49, "time": 1798187573.37, "kind": "chat", "channel": "party", "name": "Drelvath", "text": ")", "own": false}
+{"id": 50, "time": 1798187581.28, "kind": "heartbeat", "hp": 100, "mp": 67, "at": [46606, 176946, -4976], "level": 50, "exp": 43365071, "adena": 1358783, "shots": 3192, "potions": 100, "kills": 12}
+{"id": "s1798187556-61f7d5", "time": 1798187594.45, "kind": "directive_done", "what": "party_play"}
+{"id": 52, "time": 1798187594.45, "kind": "ack", "command_id": "c1798187594-00cc66", "ok": true, "what": "cancel"}
+{"id": 53, "time": 1798187599.59, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "виходимо в коридор", "own": false}
+{"id": 54, "time": 1798187618.96, "kind": "member_low_hp", "name": "Drelvath", "hp": 39}
+{"id": 55, "time": 1798187637.17, "kind": "member_died", "name": "Drelvath"}
+{"id": 56, "time": 1798187658.65, "kind": "member_low_hp", "name": "Urkesh", "hp": 39}
+{"id": 57, "time": 1798187669.09, "kind": "member_died", "name": "Urkesh"}
+{"id": 58, "time": 1798187671.7, "kind": "heartbeat", "hp": 86, "mp": 37, "at": [47570, 176944, -4976], "level": 50, "exp": 43415625, "adena": 1358783, "shots": 3024, "potions": 99, "kills": 14}
+{"id": 59, "time": 1798187761.88, "kind": "heartbeat", "hp": 34, "mp": 37, "at": [47850, 178181, -4976], "level": 50, "exp": 43415625, "adena": 1358783, "shots": 2982, "potions": 94, "kills": 14}
+{"id": 60, "time": 1798187762.96, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "urk, баф", "own": false}
+{"id": 61, "time": 1798187791.43, "kind": "died", "at": [47601, 176930, -4976]}
+{"id": 62, "time": 1798187794.6, "kind": "revived", "at": [82324, 149431, -3459]}
+{"id": 63, "time": 1798187818.29, "kind": "ack", "command_id": "c1798187818-c13a64", "ok": true, "what": "log_out"}
+{"id": "c1798187818-c13a64", "time": 1798187818.29, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 65, "time": 1798187818.29, "kind": "agent_stopped"}
+{"id": 1, "time": 1798187836.84, "kind": "agent_started", "name": "Vexara"}
+{"id": 2, "time": 1798187836.84, "kind": "player_near", "name": "Drelvath", "object_id": 268482716, "base_class": 33, "distance": 796}
+{"id": 3, "time": 1798187841.18, "kind": "ack", "command_id": "c1798187841-3ee229", "ok": true, "what": "hold"}
+{"id": 4, "time": 1798187844.81, "kind": "party_invite", "name": "Drelvath", "distribution": 1}
+{"id": 5, "time": 1798187846.76, "kind": "ack", "command_id": "c1798187846-394365", "ok": true, "what": "accept_invite"}
+{"id": "c1798187846-394365", "time": 1798187846.76, "kind": "directive_done", "what": "accept_invite", "note": ""}
+{"id": 7, "time": 1798187846.86, "kind": "party_joined", "members": ["Drelvath"], "leader": "Drelvath"}
+{"id": 8, "time": 1798187927.28, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [46584, 173000, -4976], "level": 50, "exp": 43200790, "adena": 1358783, "shots": 2940, "potions": 92, "kills": 0}
+{"id": 9, "time": 1798188017.45, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [46584, 173000, -4976], "level": 50, "exp": 43200790, "adena": 1358783, "shots": 2940, "potions": 92, "kills": 0}
+{"id": 10, "time": 1798188065.71, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "vex, ребаф танців xD", "own": false}
+{"id": 11, "time": 1798188072.15, "kind": "ack", "command_id": "c1798188072-311635", "ok": true, "what": "log_out"}
+{"id": "c1798188072-311635", "time": 1798188072.15, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 13, "time": 1798188072.15, "kind": "agent_stopped"}
+{"id": 1, "time": 1798188090.69, "kind": "agent_started", "name": "Vexara"}
+{"id": 2, "time": 1798188090.69, "kind": "player_near", "name": "Drelvath", "object_id": 268482716, "base_class": 33, "distance": 796}
+{"id": 3, "time": 1798188095.03, "kind": "ack", "command_id": "c1798188095-6c348b", "ok": true, "what": "hold"}
+{"id": 4, "time": 1798188098.76, "kind": "party_invite", "name": "Drelvath", "distribution": 1}
+{"id": 5, "time": 1798188100.6, "kind": "ack", "command_id": "c1798188100-180751", "ok": true, "what": "accept_invite"}
+{"id": "c1798188100-180751", "time": 1798188100.6, "kind": "directive_done", "what": "accept_invite", "note": ""}
+{"id": 7, "time": 1798188100.85, "kind": "party_joined", "members": ["Drelvath"], "leader": "Drelvath"}
+{"id": 8, "time": 1798188169.18, "kind": "player_near", "name": "Urkesh", "object_id": 268484311, "base_class": 52, "distance": 784}
+{"id": 9, "time": 1798188181.15, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [46584, 173000, -4976], "level": 50, "exp": 43200790, "adena": 1358783, "shots": 2937, "potions": 92, "kills": 0}
+{"id": 10, "time": 1798188215.48, "kind": "party_changed", "joined": ["Urkesh"], "left": []}
+{"id": "c1798188095-6c348b", "time": 1798188223.16, "kind": "directive_done", "what": "hold"}
+{"id": 12, "time": 1798188223.16, "kind": "ack", "command_id": "c1798188223-fc1692", "ok": true, "what": "cancel"}
+{"id": 13, "time": 1798188271.55, "kind": "heartbeat", "hp": 100, "mp": 79, "at": [47260, 174880, -4976], "level": 50, "exp": 43200790, "adena": 1358783, "shots": 2904, "potions": 92, "kills": 0}
+{"id": 14, "time": 1798188311.51, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "йдемо далі", "own": false}
+{"id": 15, "time": 1798188361.76, "kind": "heartbeat", "hp": 100, "mp": 59, "at": [46612, 175631, -4976], "level": 50, "exp": 43303975, "adena": 1362181, "shots": 2775, "potions": 92, "kills": 4}
+{"id": 16, "time": 1798188393.2, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "vex, ребаф танців", "own": false}
+{"id": 17, "time": 1798188452.23, "kind": "heartbeat", "hp": 100, "mp": 67, "at": [47608, 176024, -4976], "level": 50, "exp": 43348843, "adena": 1362181, "shots": 2730, "potions": 92, "kills": 6}
+{"id": 18, "time": 1798188542.66, "kind": "heartbeat", "hp": 100, "mp": 59, "at": [46755, 176171, -4976], "level": 50, "exp": 43432410, "adena": 1366058, "shots": 2604, "potions": 92, "kills": 9}
+{"id": 19, "time": 1798188596.49, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "йдемо далі", "own": false}
+{"id": 20, "time": 1798188614.12, "kind": "said", "channel": "party", "text": "йдемо далі", "to": "", "directive": "default"}
+{"id": 21, "time": 1798188614.13, "kind": "chat", "channel": "party", "name": "Vexara", "text": "йдемо далі", "own": true}
+{"id": 22, "time": 1798188633.05, "kind": "heartbeat", "hp": 98, "mp": 66, "at": [46886, 176976, -4976], "level": 50, "exp": 43432410, "adena": 1366058, "shots": 2586, "potions": 92, "kills": 9}
+{"id": 23, "time": 1798188634.5, "kind": "said", "channel": "party", "text": "виходимо в коридор", "to": "", "directive": "default"}
+{"id": 24, "time": 1798188634.5, "kind": "chat", "channel": "party", "name": "Vexara", "text": "виходимо в коридор", "own": true}
+{"id": 25, "time": 1798188658.17, "kind": "member_low_hp", "name": "Drelvath", "hp": 38}
+{"id": 26, "time": 1798188723.44, "kind": "heartbeat", "hp": 100, "mp": 72, "at": [48081, 176849, -4976], "level": 50, "exp": 43538411, "adena": 1368385, "shots": 2400, "potions": 92, "kills": 12}
+{"id": 27, "time": 1798188757.37, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "танці спали", "own": false}
+{"id": 28, "time": 1798188759.75, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "йдемо далі", "own": false}
+{"id": 29, "time": 1798188813.7, "kind": "heartbeat", "hp": 100, "mp": 53, "at": [46613, 176035, -4976], "level": 50, "exp": 43625009, "adena": 1373983, "shots": 2247, "potions": 92, "kills": 16}
+{"id": 30, "time": 1798188893.43, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "виходимо в коридор", "own": false}
+{"id": 31, "time": 1798188903.73, "kind": "heartbeat", "hp": 100, "mp": 41, "at": [47857, 176884, -4976], "level": 50, "exp": 43733881, "adena": 1379453, "shots": 2097, "potions": 92, "kills": 19}
+{"id": 32, "time": 1798188986.95, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "виходимо в коридор", "own": false}
+{"id": 33, "time": 1798188994.1, "kind": "heartbeat", "hp": 100, "mp": 34, "at": [48777, 176598, -4976], "level": 50, "exp": 43830961, "adena": 1386538, "shots": 1944, "potions": 92, "kills": 23}
+{"id": 34, "time": 1798189002.49, "kind": "member_low_hp", "name": "Drelvath", "hp": 40}
+{"id": 35, "time": 1798189012.72, "kind": "member_died", "name": "Drelvath"}
+{"id": 36, "time": 1798189030.38, "kind": "member_low_hp", "name": "Urkesh", "hp": 31}
+{"id": 37, "time": 1798189037.16, "kind": "member_died", "name": "Urkesh"}
+{"id": 38, "time": 1798189053.28, "kind": "member_low_hp", "name": "Drelvath", "hp": 37}
+{"id": 39, "time": 1798189057.12, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "виходимо в коридор", "own": false}
+{"id": 40, "time": 1798189084.3, "kind": "heartbeat", "hp": 93, "mp": 40, "at": [48775, 176612, -4976], "level": 50, "exp": 43898832, "adena": 1386538, "shots": 1752, "potions": 91, "kills": 26}
+{"id": 41, "time": 1798189084.65, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "виходимо в коридор", "own": false}
+{"id": 42, "time": 1798189106.53, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "виходимо в коридор", "own": false}
+{"id": 43, "time": 1798189135.18, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "виходимо в коридор", "own": false}
+{"id": 44, "time": 1798189151.99, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "баф злетів)", "own": false}
+{"id": 45, "time": 1798189166.23, "kind": "member_low_hp", "name": "Drelvath", "hp": 39}
+{"id": 46, "time": 1798189168.35, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "виходимо в коридор", "own": false}
+{"id": 47, "time": 1798189174.65, "kind": "heartbeat", "hp": 100, "mp": 30, "at": [48213, 176209, -4976], "level": 50, "exp": 43924297, "adena": 1390276, "shots": 1668, "potions": 91, "kills": 27}
+{"id": 48, "time": 1798189197.77, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "виходимо в коридор", "own": false}
+{"id": 49, "time": 1798189230.03, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "дякую", "own": false}
+{"id": 50, "time": 1798189263.23, "kind": "said", "channel": "party", "text": "піднімаю свитком, секунду", "to": "", "directive": "default"}
+{"id": 51, "time": 1798189263.23, "kind": "chat", "channel": "party", "name": "Vexara", "text": "піднімаю свитком, секунду", "own": true}
+{"id": 52, "time": 1798189265.17, "kind": "heartbeat", "hp": 86, "mp": 33, "at": [49308, 176240, -4976], "level": 50, "exp": 44000052, "adena": 1396213, "shots": 1566, "potions": 91, "kills": 30}
+{"id": 53, "time": 1798189278.18, "kind": "member_low_hp", "name": "Drelvath", "hp": 38}
+{"id": 54, "time": 1798189286.94, "kind": "member_died", "name": "Drelvath"}
+{"id": 55, "time": 1798189355.66, "kind": "heartbeat", "hp": 72, "mp": 29, "at": [49235, 176292, -4976], "level": 50, "exp": 44082958, "adena": 1396213, "shots": 1359, "potions": 86, "kills": 32}
+{"id": 56, "time": 1798189373.55, "kind": "ack", "command_id": "c1798189373-c341db", "ok": true, "what": "hold"}
+{"id": 57, "time": 1798189401.75, "kind": "said", "channel": "party", "text": "піднімаю свитком, секунду", "to": "", "directive": "c1798189373-c341db"}
+{"id": 58, "time": 1798189401.75, "kind": "chat", "channel": "party", "name": "Vexara", "text": "піднімаю свитком, секунду", "own": true}
+{"id": 59, "time": 1798189414.7, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "vex, танці плз :)", "own": false}
+{"id": 60, "time": 1798189420.01, "kind": "said", "channel": "party", "text": "піднімаю свитком, секунду", "to": "", "directive": "c1798189373-c341db"}
+{"id": 61, "time": 1798189420.01, "kind": "chat", "channel": "party", "name": "Vexara", "text": "піднімаю свитком, секунду", "own": true}
+{"id": 62, "time": 1798189445.91, "kind": "heartbeat", "hp": 98, "mp": 36, "at": [49074, 176405, -4976], "level": 50, "exp": 44176462, "adena": 1396213, "shots": 1236, "potions": 85, "kills": 34}
+{"id": 63, "time": 1798189451.56, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "баф спав", "own": false}
+{"id": 64, "time": 1798189478.58, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "підходьте до мене", "own": false}
+{"id": 65, "time": 1798189480.23, "kind": "ack", "command_id": "s1798189480-618355", "ok": true, "what": "say"}
+{"id": 66, "time": 1798189482.3, "kind": "said", "channel": "party", "text": ")", "to": "", "directive": "s1798189480-618355"}
+{"id": 67, "time": 1798189482.3, "kind": "chat", "channel": "party", "name": "Vexara", "text": ")", "own": true}
+{"id": 68, "time": 1798189488.91, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "реген та баф", "own": false}
+{"id": 69, "time": 1798189495.81, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "це не до мене))", "own": false}
+{"id": 70, "time": 1798189509.33, "kind": "ack", "command_id": "s1798189509-dbd220", "ok": true, "what": "say"}
+{"id": 71, "time": 1798189512.9, "kind": "said", "channel": "party", "text": "баф спав xD", "to": "", "directive": "s1798189509-dbd220"}
+{"id": 72, "time": 1798189512.9, "kind": "chat", "channel": "party", "name": "Vexara", "text": "баф спав xD", "own": true}
+{"id": 73, "time": 1798189531.25, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "до мене", "own": false}
+{"id": 74, "time": 1798189536.1, "kind": "heartbeat", "hp": 97, "mp": 60, "at": [49045, 176394, -4976], "level": 50, "exp": 44203893, "adena": 1400895, "shots": 1185, "potions": 85, "kills": 35}
+{"id": 75, "time": 1798189541.5, "kind": "ack", "command_id": "c1798189541-dd1dcc", "ok": true, "what": "log_out"}
+{"id": "c1798189541-dd1dcc", "time": 1798189541.5, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 77, "time": 1798189541.5, "kind": "agent_stopped"}
+{"id": 1, "time": 1798189550.77, "kind": "agent_started", "name": "Vexara"}
+{"id": 2, "time": 1798189550.77, "kind": "player_near", "name": "Urkesh", "object_id": 268484311, "base_class": 52, "distance": 49}
+{"id": 3, "time": 1798189550.77, "kind": "player_near", "name": "Drelvath", "object_id": 268482716, "base_class": 33, "distance": 80}
+{"id": 4, "time": 1798189552.28, "kind": "ack", "command_id": "c1798189552-d5bd4a", "ok": true, "what": "hold"}
+{"id": 5, "time": 1798189553.48, "kind": "party_invite", "name": "Drelvath", "distribution": 1}
+{"id": 6, "time": 1798189555.28, "kind": "ack", "command_id": "c1798189555-9c3dd5", "ok": true, "what": "accept_invite"}
+{"id": "c1798189555-9c3dd5", "time": 1798189555.28, "kind": "directive_done", "what": "accept_invite", "note": ""}
+{"id": 8, "time": 1798189555.55, "kind": "party_joined", "members": ["Drelvath"], "leader": "Drelvath"}
+{"id": 9, "time": 1798189580.6, "kind": "party_changed", "joined": ["Urkesh"], "left": []}
+{"id": "c1798189552-d5bd4a", "time": 1798189585.43, "kind": "directive_done", "what": "hold"}
+{"id": 11, "time": 1798189585.43, "kind": "ack", "command_id": "c1798189585-357c5b", "ok": true, "what": "cancel"}
+{"id": 12, "time": 1798189592.8, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "стійте", "own": false}
+{"id": 13, "time": 1798189593.0, "kind": "ack", "command_id": "s1798189592-1f554b", "ok": true, "what": "hold"}
+{"id": 14, "time": 1798189596.5, "kind": "ack", "command_id": "s1798189596-382b0e", "ok": true, "what": "say"}
+{"id": 15, "time": 1798189598.33, "kind": "said", "channel": "party", "text": "стою", "to": "", "directive": "s1798189596-382b0e"}
+{"id": 16, "time": 1798189598.33, "kind": "chat", "channel": "party", "name": "Vexara", "text": "стою", "own": true}
+{"id": 17, "time": 1798189606.61, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "нема мани на баф", "own": false}
+{"id": 18, "time": 1798189609.5, "kind": "ack", "command_id": "s1798189609-5868c1", "ok": true, "what": "say"}
+{"id": 19, "time": 1798189612.92, "kind": "said", "channel": "party", "text": "я так не вмію", "to": "", "directive": "s1798189609-5868c1"}
+{"id": 20, "time": 1798189612.92, "kind": "chat", "channel": "party", "name": "Vexara", "text": "я так не вмію", "own": true}
+{"id": 21, "time": 1798189633.33, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "станцюй плз)", "own": false}
+{"id": 22, "time": 1798189640.9, "kind": "heartbeat", "hp": 100, "mp": 85, "at": [47598, 176058, -4976], "level": 50, "exp": 44223575, "adena": 1405004, "shots": 1149, "potions": 85, "kills": 0}
+{"id": 23, "time": 1798189731.01, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47598, 176058, -4976], "level": 50, "exp": 44223575, "adena": 1405004, "shots": 1149, "potions": 85, "kills": 0}
+{"id": 24, "time": 1798189821.55, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47598, 176058, -4976], "level": 50, "exp": 44223575, "adena": 1405004, "shots": 1149, "potions": 85, "kills": 0}
+{"id": 25, "time": 1798189912.05, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [47598, 176058, -4976], "level": 50, "exp": 44223575, "adena": 1405004, "shots": 1149, "potions": 85, "kills": 0}
+{"id": 26, "time": 1798189914.01, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "готовий", "own": false}
+{"id": 27, "time": 1798189918.7, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "веди", "own": false}
+{"id": "s1798189592-1f554b", "time": 1798189918.75, "kind": "directive_replaced", "what": "hold"}
+{"id": 29, "time": 1798189918.75, "kind": "ack", "command_id": "s1798189918-a3b96e", "ok": true, "what": "party_play"}
+{"id": 30, "time": 1798189919.06, "kind": "chat", "channel": "party", "name": "Drelvath", "text": ")", "own": false}
+{"id": "s1798189918-a3b96e", "time": 1798189921.81, "kind": "directive_done", "what": "party_play"}
+{"id": 32, "time": 1798189921.81, "kind": "ack", "command_id": "c1798189921-7cd9b4", "ok": true, "what": "cancel"}
+{"id": 33, "time": 1798189925.24, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "ок, пул", "own": false}
+{"id": 34, "time": 1798189992.85, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "відпочинемо в коридорі", "own": false}
+{"id": 35, "time": 1798190002.23, "kind": "heartbeat", "hp": 100, "mp": 77, "at": [46984, 175960, -4976], "level": 50, "exp": 44307142, "adena": 1407674, "shots": 1029, "potions": 85, "kills": 2}
+{"id": 36, "time": 1798190022.1, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "vex, ребаф танців xD", "own": false}
+{"id": 37, "time": 1798190038.51, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "може підемо далі?", "own": false}
+{"id": 38, "time": 1798190044.6, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "ще трохи тут", "own": false}
+{"id": 39, "time": 1798190063.85, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "йдемо далі", "own": false}
+{"id": 40, "time": 1798190092.23, "kind": "heartbeat", "hp": 100, "mp": 80, "at": [46616, 176370, -4976], "level": 50, "exp": 44307142, "adena": 1410160, "shots": 1029, "potions": 85, "kills": 2}
+{"id": 41, "time": 1798190104.45, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "виходимо в коридор", "own": false}
+{"id": 42, "time": 1798190182.42, "kind": "heartbeat", "hp": 100, "mp": 80, "at": [47472, 177256, -4976], "level": 50, "exp": 44384540, "adena": 1419512, "shots": 873, "potions": 85, "kills": 6}
+{"id": 43, "time": 1798190203.75, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "відпочинемо в коридорі", "own": false}
+{"id": 44, "time": 1798190207.34, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "vex, танці плз xD", "own": false}
+{"id": 45, "time": 1798190213.74, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "дякую)", "own": false}
+{"id": 46, "time": 1798190248.81, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "соски C на 9 хв, поділиться хтось?", "own": false}
+{"id": 47, "time": 1798190272.64, "kind": "heartbeat", "hp": 100, "mp": 48, "at": [47145, 177146, -4976], "level": 50, "exp": 44474276, "adena": 1419512, "shots": 768, "potions": 85, "kills": 10}
+{"id": 48, "time": 1798190311.08, "kind": "said", "channel": "party", "text": "сек, афк", "to": "", "directive": ""}
+{"id": 49, "time": 1798190311.08, "kind": "chat", "channel": "party", "name": "Vexara", "text": "сек, афк", "own": true}
+{"id": 50, "time": 1798190318.71, "kind": "said", "channel": "party", "text": "соски C на 9 хв, поділиться хтось?", "to": "", "directive": "default"}
+{"id": 51, "time": 1798190318.71, "kind": "chat", "channel": "party", "name": "Vexara", "text": "соски C на 9 хв, поділиться хтось?", "own": true}
+{"id": 52, "time": 1798190326.42, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "танці злетіли", "own": false}
+{"id": 53, "time": 1798190330.75, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "дяк)", "own": false}
+{"id": 54, "time": 1798190362.98, "kind": "heartbeat", "hp": 100, "mp": 30, "at": [47106, 176893, -4976], "level": 50, "exp": 44574108, "adena": 1429606, "shots": 630, "potions": 85, "kills": 15}
+{"id": 55, "time": 1798190443.31, "kind": "low_supplies", "what": "shots", "left": 498}
+{"id": 56, "time": 1798190448.21, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "vex, танці плз", "own": false}
+{"id": 57, "time": 1798190453.02, "kind": "heartbeat", "hp": 100, "mp": 36, "at": [47060, 176692, -4976], "level": 50, "exp": 44657675, "adena": 1436480, "shots": 486, "potions": 85, "kills": 19}
+{"id": 58, "time": 1798190543.18, "kind": "heartbeat", "hp": 100, "mp": 30, "at": [46867, 176722, -4976], "level": 50, "exp": 44721560, "adena": 1436480, "shots": 381, "potions": 85, "kills": 22}
+{"id": 59, "time": 1798190616.04, "kind": "said", "channel": "party", "text": "соски C на 3 хв, поділиться хтось?", "to": "", "directive": "default"}
+{"id": 60, "time": 1798190616.04, "kind": "chat", "channel": "party", "name": "Vexara", "text": "соски C на 3 хв, поділиться хтось?", "own": true}
+{"id": 61, "time": 1798190618.68, "kind": "trade_request", "player": "Drelvath", "object_id": 268482716}
+{"id": 62, "time": 1798190620.63, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "Vexara, тримай 150", "own": false}
+{"id": 63, "time": 1798190620.63, "kind": "ack", "command_id": "d1798190620-1", "ok": true, "what": "deal"}
+{"id": 64, "time": 1798190620.73, "kind": "trade_changed", "player": "Drelvath", "own": [], "other": [{"object_id": 268482756, "item_id": 1464, "count": 150}], "own_ok": false, "other_ok": false}
+{"id": 65, "time": 1798190621.86, "kind": "deal_done", "player": "Drelvath", "give": [], "take": [{"item_id": 1464, "count": 150}], "status": "done", "trick": false, "caught": false, "note": "", "got": {}}
+{"id": "d1798190620-1", "time": 1798190621.86, "kind": "directive_done", "what": "deal", "note": "done"}
+{"id": 67, "time": 1798190622.38, "kind": "trade_done", "done": true}
+{"id": 68, "time": 1798190623.83, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "стацнюй плз xD", "own": false}
+{"id": 69, "time": 1798190626.23, "kind": "ack", "command_id": "s1798190626-4a011f", "ok": true, "what": "say"}
+{"id": 70, "time": 1798190627.18, "kind": "chat", "channel": "whisper", "name": "Drelvath", "text": "дяк)", "own": false}
+{"id": 71, "time": 1798190629.93, "kind": "said", "channel": "whisper", "text": "+, дякую :)", "to": "Drelvath", "directive": "s1798190626-4a011f"}
+{"id": 72, "time": 1798190629.93, "kind": "chat", "channel": "whisper", "name": "->Drelvath", "text": "+, дякую :)", "own": true}
+{"id": 73, "time": 1798190633.33, "kind": "heartbeat", "hp": 100, "mp": 38, "at": [47430, 177108, -4976], "level": 50, "exp": 44805792, "adena": 1438851, "shots": 396, "potions": 85, "kills": 25}
+{"id": 74, "time": 1798190649.23, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "відпочинемо в коридорі", "own": false}
+{"id": 75, "time": 1798190723.36, "kind": "heartbeat", "hp": 100, "mp": 34, "at": [46824, 176664, -4976], "level": 50, "exp": 44885942, "adena": 1447615, "shots": 294, "potions": 85, "kills": 27}
+{"id": 76, "time": 1798190743.55, "kind": "low_supplies", "what": "shots", "left": 252}
+{"id": 77, "time": 1798190778.61, "kind": "trade_request", "player": "Urkesh", "object_id": 268484311}
+{"id": 78, "time": 1798190781.51, "kind": "ack", "command_id": "c1798190781-789f59", "ok": true, "what": "trade_answer"}
+{"id": "c1798190781-789f59", "time": 1798190781.51, "kind": "directive_done", "what": "trade_answer", "note": ""}
+{"id": 80, "time": 1798190781.74, "kind": "trade_changed", "player": "Urkesh", "own": [], "other": [], "own_ok": false, "other_ok": false}
+{"id": 81, "time": 1798190785.35, "kind": "trade_changed", "player": "Urkesh", "own": [], "other": [{"object_id": 268484345, "item_id": 1464, "count": 368}], "own_ok": false, "other_ok": false}
+{"id": 82, "time": 1798190786.45, "kind": "trade_changed", "player": "Urkesh", "own": [], "other": [{"object_id": 268484345, "item_id": 1464, "count": 368}], "own_ok": false, "other_ok": true}
+{"id": 83, "time": 1798190790.28, "kind": "ack", "command_id": "c1798190790-a9a592", "ok": true, "what": "trade_confirm"}
+{"id": "c1798190790-a9a592", "time": 1798190790.28, "kind": "directive_done", "what": "trade_confirm", "note": ""}
+{"id": 85, "time": 1798190790.59, "kind": "trade_done", "done": true}
+{"id": 86, "time": 1798190806.45, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "відпочинемо в коридорі", "own": false}
+{"id": 87, "time": 1798190813.4, "kind": "heartbeat", "hp": 100, "mp": 41, "at": [47800, 176920, -4976], "level": 50, "exp": 44991943, "adena": 1454390, "shots": 500, "potions": 85, "kills": 31}
+{"id": 88, "time": 1798190903.54, "kind": "heartbeat", "hp": 100, "mp": 40, "at": [47451, 177120, -4976], "level": 50, "exp": 45033394, "adena": 1454390, "shots": 422, "potions": 85, "kills": 33}
+{"id": 89, "time": 1798190916.63, "kind": "said", "channel": "party", "text": "соски C на 5 хв, поділиться хтось?", "to": "", "directive": "default"}
+{"id": 90, "time": 1798190916.63, "kind": "chat", "channel": "party", "name": "Vexara", "text": "соски C на 5 хв, поділиться хтось?", "own": true}
+{"id": 91, "time": 1798190941.56, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "соски C на 9 хв, поділиться хтось?", "own": false}
+{"id": 92, "time": 1798190959.78, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "я всі вже віддав", "own": false}
+{"id": 93, "time": 1798190965.23, "kind": "ack", "command_id": "s1798190965-08a36f", "ok": true, "what": "say"}
+{"id": 94, "time": 1798190968.02, "kind": "said", "channel": "party", "text": "ага", "to": "", "directive": "s1798190965-08a36f"}
+{"id": 95, "time": 1798190968.02, "kind": "chat", "channel": "party", "name": "Vexara", "text": "ага", "own": true}
+{"id": 96, "time": 1798190988.9, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "танці спали", "own": false}
+{"id": 97, "time": 1798190993.63, "kind": "heartbeat", "hp": 100, "mp": 47, "at": [46994, 176837, -4976], "level": 50, "exp": 45140060, "adena": 1454390, "shots": 245, "potions": 85, "kills": 38}
+{"id": 98, "time": 1798191000.64, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "дяк", "own": false}
+{"id": 99, "time": 1798191083.88, "kind": "heartbeat", "hp": 100, "mp": 56, "at": [47018, 176758, -4976], "level": 50, "exp": 45181511, "adena": 1457238, "shots": 2185, "potions": 85, "kills": 40}
+{"id": 100, "time": 1798191167.71, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "відпочинемо в коридорі", "own": false}
+{"id": 101, "time": 1798191172.87, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "vex, ребаф танців)))", "own": false}
+{"id": 102, "time": 1798191174.38, "kind": "heartbeat", "hp": 100, "mp": 47, "at": [47704, 176920, -4976], "level": 50, "exp": 45281343, "adena": 1465785, "shots": 2011, "potions": 85, "kills": 45}
+{"id": 103, "time": 1798191264.7, "kind": "heartbeat", "hp": 100, "mp": 56, "at": [47552, 176866, -4976], "level": 50, "exp": 45303777, "adena": 1465785, "shots": 1963, "potions": 85, "kills": 46}
+{"id": 104, "time": 1798191334.68, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "танці злетіли", "own": false}
+{"id": 105, "time": 1798191351.63, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "дякую", "own": false}
+{"id": 106, "time": 1798191355.05, "kind": "heartbeat", "hp": 100, "mp": 22, "at": [46607, 176908, -4976], "level": 50, "exp": 45384592, "adena": 1476822, "shots": 1843, "potions": 85, "kills": 50}
+{"id": 107, "time": 1798191390.33, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "я в коридор, 5 хвилин афк", "own": false}
+{"id": 108, "time": 1798191397.85, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "угу xD", "own": false}
+{"id": 109, "time": 1798191413.22, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "відпочинемо в коридорі", "own": false}
+{"id": 110, "time": 1798191445.1, "kind": "heartbeat", "hp": 100, "mp": 46, "at": [46360, 177016, -4976], "level": 50, "exp": 45448477, "adena": 1476822, "shots": 1747, "potions": 85, "kills": 53}
+{"id": 111, "time": 1798191519.06, "kind": "level_up", "level": 51}
+{"id": 112, "time": 1798191535.33, "kind": "heartbeat", "hp": 100, "mp": 76, "at": [46499, 176948, -4976], "level": 51, "exp": 45540316, "adena": 1482144, "shots": 1561, "potions": 85, "kills": 57}
+{"id": 113, "time": 1798191571.55, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "дансер, танці плз", "own": false}
+{"id": 114, "time": 1798191591.23, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "відпочинемо в коридорі", "own": false}
+{"id": 115, "time": 1798191611.72, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "дякую)", "own": false}
+{"id": 116, "time": 1798191625.7, "kind": "heartbeat", "hp": 100, "mp": 70, "at": [47209, 176892, -4976], "level": 51, "exp": 45602368, "adena": 1485473, "shots": 1456, "potions": 85, "kills": 60}
+{"id": 117, "time": 1798191716.15, "kind": "heartbeat", "hp": 100, "mp": 66, "at": [47225, 176955, -4976], "level": 51, "exp": 45711830, "adena": 1492308, "shots": 1270, "potions": 85, "kills": 65}
+{"id": 118, "time": 1798191724.99, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "відпочинемо в коридорі", "own": false}
+{"id": 119, "time": 1798191728.18, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "станцюй плз))", "own": false}
+{"id": 120, "time": 1798191741.99, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "дякую)", "own": false}
+{"id": 121, "time": 1798191806.16, "kind": "heartbeat", "hp": 100, "mp": 53, "at": [46637, 177085, -4976], "level": 51, "exp": 45773882, "adena": 1498453, "shots": 1180, "potions": 85, "kills": 68}
+{"id": 122, "time": 1798191877.38, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "танці спали", "own": false}
+{"id": 123, "time": 1798191896.48, "kind": "heartbeat", "hp": 100, "mp": 40, "at": [47174, 176832, -4976], "level": 51, "exp": 45840124, "adena": 1498453, "shots": 1060, "potions": 85, "kills": 71}
+{"id": 124, "time": 1798191986.64, "kind": "heartbeat", "hp": 100, "mp": 37, "at": [47640, 176924, -4976], "level": 51, "exp": 45922374, "adena": 1500561, "shots": 907, "potions": 85, "kills": 75}
+{"id": 125, "time": 1798192017.06, "kind": "said", "channel": "party", "text": "соски C на 9 хв, поділиться хтось?", "to": "", "directive": "default"}
+{"id": 126, "time": 1798192017.07, "kind": "chat", "channel": "party", "name": "Vexara", "text": "соски C на 9 хв, поділиться хтось?", "own": true}
+{"id": 127, "time": 1798192023.61, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "відпочинемо в коридорі", "own": false}
+{"id": 128, "time": 1798192027.17, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "баф спав", "own": false}
+{"id": 129, "time": 1798192076.75, "kind": "heartbeat", "hp": 95, "mp": 47, "at": [47760, 176980, -4976], "level": 51, "exp": 46011638, "adena": 1503386, "shots": 766, "potions": 85, "kills": 79}
+{"id": 130, "time": 1798192085.6, "kind": "ack", "command_id": "s1798192085-dc1b64", "ok": true, "what": "say"}
+{"id": 131, "time": 1798192090.49, "kind": "said", "channel": "party", "text": "баф злетів xD", "to": "", "directive": "s1798192085-dc1b64"}
+{"id": 132, "time": 1798192090.49, "kind": "chat", "channel": "party", "name": "Vexara", "text": "баф злетів xD", "own": true}
+{"id": 133, "time": 1798192112.63, "kind": "ack", "command_id": "s1798192112-710260", "ok": true, "what": "say"}
+{"id": 134, "time": 1798192114.53, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "дяк)", "own": false}
+{"id": 135, "time": 1798192115.09, "kind": "said", "channel": "party", "text": "о, дяк)", "to": "", "directive": "s1798192112-710260"}
+{"id": 136, "time": 1798192115.09, "kind": "chat", "channel": "party", "name": "Vexara", "text": "о, дяк)", "own": true}
+{"id": 137, "time": 1798192126.61, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "соски C на 9 хв, поділиться хтось?", "own": false}
+{"id": 138, "time": 1798192166.8, "kind": "heartbeat", "hp": 100, "mp": 40, "at": [46436, 177147, -4976], "level": 51, "exp": 46093888, "adena": 1511375, "shots": 634, "potions": 85, "kills": 81}
+{"id": 139, "time": 1798192182.75, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "vex, ребаф танців", "own": false}
+{"id": 140, "time": 1798192199.23, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "дяк)", "own": false}
+{"id": 141, "time": 1798192257.18, "kind": "heartbeat", "hp": 100, "mp": 50, "at": [47388, 176865, -4976], "level": 51, "exp": 46160130, "adena": 1515235, "shots": 505, "potions": 85, "kills": 84}
+{"id": 142, "time": 1798192259.3, "kind": "low_supplies", "what": "shots", "left": 499}
+{"id": 143, "time": 1798192292.75, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "виходимо в коридор", "own": false}
+{"id": 144, "time": 1798192309.78, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "станцюй плз", "own": false}
+{"id": 145, "time": 1798192316.22, "kind": "said", "channel": "party", "text": "соски C на 4 хв, поділиться хтось?", "to": "", "directive": "default"}
+{"id": 146, "time": 1798192316.22, "kind": "chat", "channel": "party", "name": "Vexara", "text": "соски C на 4 хв, поділиться хтось?", "own": true}
+{"id": 147, "time": 1798192347.61, "kind": "heartbeat", "hp": 100, "mp": 42, "at": [46792, 176552, -4976], "level": 51, "exp": 46265402, "adena": 1522893, "shots": 361, "potions": 85, "kills": 89}
+{"id": 148, "time": 1798192378.5, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "сек, афк", "own": false}
+{"id": 149, "time": 1798192437.81, "kind": "heartbeat", "hp": 97, "mp": 40, "at": [47150, 176902, -4976], "level": 51, "exp": 46351159, "adena": 1525033, "shots": 2253, "potions": 85, "kills": 92}
+{"id": 150, "time": 1798192528.13, "kind": "heartbeat", "hp": 100, "mp": 34, "at": [46843, 176857, -4976], "level": 51, "exp": 46480136, "adena": 1534296, "shots": 2061, "potions": 85, "kills": 96}
+{"id": 151, "time": 1798192602.3, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "відпочинемо в коридорі", "own": false}
+{"id": 152, "time": 1798192618.59, "kind": "heartbeat", "hp": 100, "mp": 59, "at": [46473, 176789, -4976], "level": 51, "exp": 46545695, "adena": 1536672, "shots": 1956, "potions": 85, "kills": 98}
+{"id": 153, "time": 1798192708.98, "kind": "heartbeat", "hp": 100, "mp": 52, "at": [47624, 176712, -4976], "level": 51, "exp": 46651650, "adena": 1546032, "shots": 1797, "potions": 85, "kills": 103}
+{"id": 154, "time": 1798192709.03, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "танці спали", "own": false}
+{"id": 155, "time": 1798192799.35, "kind": "heartbeat", "hp": 100, "mp": 50, "at": [47315, 176875, -4976], "level": 51, "exp": 46697694, "adena": 1546032, "shots": 1710, "potions": 85, "kills": 105}
+{"id": 156, "time": 1798192889.65, "kind": "heartbeat", "hp": 100, "mp": 42, "at": [48111, 176879, -4976], "level": 51, "exp": 46823164, "adena": 1558298, "shots": 1551, "potions": 85, "kills": 109}
+{"id": 157, "time": 1798192979.65, "kind": "heartbeat", "hp": 100, "mp": 37, "at": [47044, 176817, -4976], "level": 51, "exp": 46846186, "adena": 1558298, "shots": 1470, "potions": 85, "kills": 110}
+{"id": 158, "time": 1798193064.8, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "Vex, ребаф танців xD", "own": false}
+{"id": 159, "time": 1798193069.71, "kind": "heartbeat", "hp": 100, "mp": 45, "at": [46817, 176912, -4976], "level": 51, "exp": 46974308, "adena": 1565871, "shots": 1317, "potions": 85, "kills": 114}
+{"id": 160, "time": 1798193080.5, "kind": "chat", "channel": "party", "name": "Drelvath", "text": "дяк)", "own": false}
+{"id": 161, "time": 1798193121.42, "kind": "chat", "channel": "party", "name": "Urkesh", "text": "я все на сьогодні", "own": false}

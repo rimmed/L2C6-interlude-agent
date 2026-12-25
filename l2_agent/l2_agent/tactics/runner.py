@@ -1,0 +1,302 @@
+"""
+Carries a tactic out for one character. The one who leads in a dungeon looks at the room, has the director choose, tells
+the party and lures the monsters to the place; the others stay there and let them come. What is not led by a tactic (no
+safe one, the tuning ``tactics`` off, no room) goes on as before.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from collections import Counter
+
+from l2_client.tools.data import item_data
+
+from ..knowledge import Point
+from ..rooms.map import Room
+from ..rooms.table import mob as kind_of
+from .accord import AGAIN, PartyAccord
+from .director import Choice, TacticDirector
+from .facts.pack import PackProfile
+from .facts.party import PartyProfile, Seat
+from .facts.place import RoomPlace
+from .facts.situation import Situation
+from .maneuvers import can
+from .maneuvers.hold import Hold
+from .maneuvers.lure import Lure
+from .tactic import Tactic
+
+log = logging.getLogger(__name__)
+
+#: the places of a room are looked for again after so long
+PLACES_S = 120.0
+#: the members are at the place within this distance; nobody is waited for longer than this
+GATHERED, WAITS_S = 400.0, 15.0
+#: from the word to the first step: they have to read it; the same line not again for so long
+READS_S, SAY_AGAIN_S = 3.0, 600.0
+#: who leads is out of sight in the room for so long before the others go after it: the way there, the blow and the way back
+AWAY_S = 40.0
+#: a leader hit on the way back is helped at once below this share of HP, else at the place
+HELPED_HP = 0.5
+#: the place counts for who is within this of it
+OURS = 1500.0
+#: after so many monsters that did not come we fight as before for a while
+TRIES, WITHOUT_S = 3, 300.0
+#: the HP of the members is told in steps: a new situation only when it changes by this much
+STEP_HP = 100
+
+
+class TacticRunner:
+    """One for a character."""
+
+    #: a leader who waits at the place by the plan is given so long before another one begins
+    PATIENCE_S = 90.0
+
+    def __init__(self, rooms, session):
+        self.rooms, self.session = rooms, session
+        self.director = TacticDirector()
+        self.accord = PartyAccord(session)
+        self.choice: Choice | None = None
+        self.note = ""
+        self._place: tuple[int, float, RoomPlace] | None = None
+        self._room = 0
+        self._fight = None
+        self._fails, self._without = 0, 0.0
+        self._waits_since = self._said_at = 0.0
+        #: plan (outside or not) -> when it was last told in full; the plan told last
+        self._said: dict[bool, float] = {}
+        self._told: str = ""
+        self._led_away = 0.0
+        self._journal = ""
+
+    @classmethod
+    def of(cls, rooms, session) -> TacticRunner:
+        """The runner of a character: it lives with the keeper of the rooms, a play is made anew for every word."""
+        if rooms is None:
+            return cls(None, session)
+        if not isinstance(getattr(rooms, "tactics", None), cls):
+            rooms.tactics = cls(rooms, session)
+        return rooms.tactics
+
+    # -- what goes on -----------------------------------------------------------------------------------------------
+
+    def tick(self, play, now: float) -> None:
+        """Hear the plan, learn from a fight that is over, forget what belongs to another room."""
+        if not play.tuning.get("tactics"):
+            self.accord.forget()
+            self.choice = None
+            return
+        self.accord.listen(now, play.where)
+        room = self.rooms.room.id if self.rooms.room is not None else 0
+        if play.way == "lead" and room != self._room:
+            self._room, self.choice, self._fails, self._without = room, None, 0, 0.0
+            self.accord.forget()
+        fight, self._fight = self._fight, self.rooms.fight
+        if fight is not None and fight is not self._fight and self.choice is not None and self.choice.tactic is not None:
+            self.director.learn(fight.low + 1.0 - fight.start, fight.lost)
+
+    def frame(self, play, now: float) -> Hold | None:
+        """The place we hold now, ``None``: everybody fights where the monsters are."""
+        plan = self.accord.plan
+        if not play.in_rooms or not play.tuning.get("tactics") or plan is None or not plan.outside or plan.spot is None \
+                or self.session.distance(plan.spot.x, plan.spot.y) > OURS:
+            return None
+        if play.way == "lead":
+            return Hold(plan.spot)
+        # until who leads says to go in, whatever monsters are left; or it stays in there, or went elsewhere
+        lead = play.where(play.member_id(play.leader))
+        if lead is None:
+            return None
+        if math.dist(lead[:2], (plan.spot.x, plan.spot.y)) <= GATHERED:
+            self._led_away = 0.0
+        else:
+            self._led_away = self._led_away or now
+        return Hold(plan.spot) if not self._led_away or now - self._led_away <= AWAY_S else None
+
+    def waits(self, at: tuple[float, float], now: float) -> bool:
+        """Whether one who leads and stands there is busy with the plan: waits at the place, or is in for a monster."""
+        plan = self.accord.plan
+        if plan is None or not plan.outside or plan.spot is None:
+            return False
+        far = plan.spot.distance(*at)
+        return far <= GATHERED or far <= OURS and now - (self._led_away or now) <= AWAY_S
+
+    def beyond(self, play, mobs: set[int], now: float) -> set[int]:
+        """Those of the monsters that are not to be fought: they are not at our place yet."""
+        frame = self.frame(play, now) if self.rooms is not None else None
+        if frame is None:
+            return set()
+        out = set()
+        for m in mobs:
+            e = play._entry(m)
+            who, hit_at = play.on_party.get(m, (0, 0.0))
+            if self._brings(play, who):
+                hit_at = 0.0  # it is on its way to us: whoever runs to meet it wakes the others in the room
+            if not frame.lets((e["x"], e["y"]) if e else None, hit_at, now):
+                out.add(m)
+        return out
+
+    def _brings(self, play, who: int) -> bool:
+        """Whether the one hit is the leader on the way back with a monster, and strong enough to get here."""
+        if play.way == "lead" or not self._led_away or who != play.member_id(play.leader):
+            return False
+        lead = next((m for m in self.rooms.mates() if m.member.object_id == who), None)
+        return lead is not None and not lead.dead and lead.hp >= HELPED_HP
+
+    # -- the one who leads ------------------------------------------------------------------------------------------
+
+    def _kind(self, oid: int, entry: dict):
+        return kind_of(entry.get("npc_id") or getattr(self.session.npcs.get(oid), "npc_id", 0) or 0)
+
+    def living(self, room: Room) -> dict[int, dict]:
+        """The living monsters of a room we see."""
+        return {m: e for m, e in self.rooms.monsters().items() if self.rooms.map.room_of(e["x"], e["y"]) == room}
+
+    def situation(self, play, room: Room, now: float) -> Situation | None:
+        """The room, the monsters in it now and us; ``None`` when that cannot be told."""
+        kinds = Counter(k for m, e in self.living(room).items() if (k := self._kind(m, e)) is not None)
+        if not kinds:
+            return None
+        if self._place is None or self._place[0] != room.id or now - self._place[1] > PLACES_S:
+            start = Point(*map(int, self.session.position))
+            self._place = room.id, now, RoomPlace.of(room, self.rooms._ways_out(start))
+        c, seats = self.session.char, []
+        for m in self.rooms.near(self.rooms.mates()):
+            who, own = m.member, m.member.object_id == c.object_id
+            get = lambda name: float(getattr(c, name, 0) or 0) if own else 0.0
+            seats.append(Seat(m.class_id, who.level, who.object_id, self._weapon(who.object_id),
+                              round(who.max_hp / STEP_HP) * STEP_HP if who.max_hp > 1 else 0.0, 0.0,
+                              round(get("p_atk"), -1), round(get("p_atk_spd"), -1), round(get("p_def"), -1)))
+        here = self.rooms.map.room_of(*self.session.position[:2])
+        inside = self.accord.plan is not None and not self.accord.plan.outside and here == room
+        pack = PackProfile(tuple(sorted(kinds.items(), key=lambda k: k[0].npc_id)), sum(room.respawn_s) / 2)
+        return Situation(PartyProfile.of(seats), self._place[2], pack, entered=inside,
+                         risk=self.rooms.comfort.risk)
+
+    def _weapon(self, who: int) -> str:
+        """What one of us has in hand, as everybody sees it."""
+        s = self.session
+        if who == s.char.object_id:
+            doll = getattr(s.char, "paperdoll_display", None) or {}
+            item = doll.get("RHAND", 0) or doll.get("RHAND2", 0)
+        else:
+            item = s.player_info.get(who, {}).get("weapon") or 0
+        return item_data.get_weapon_type(item) if item else ""
+
+    def lead(self, play, now: float, stop) -> bool:
+        """
+        Out of a fight, with a monster to begin with: whether the tactic takes this tick. ``False``: hit the nearest
+        one where it stands, as ever.
+        """
+        room = self.rooms.room if self.rooms is not None else None
+        if not play.tuning.get("tactics") or room is None or now < self._without or len(self.rooms.near(self.rooms.mates())) < 2:
+            return False
+        s = self.situation(play, room, now)
+        if s is None:
+            return False
+        self.choice = self.director.review(s, can)
+        self._note_choice(room)
+        tactic = self.choice.tactic
+        if tactic is None:
+            self._goes_in(play, now)
+            return False
+        self._tell(play, tactic, now)
+        if tactic.place.kind != "corridor" or tactic.place.point is None:
+            return False
+        return self._from_the_corridor(play, tactic, room, now, stop)
+
+    def _from_the_corridor(self, play, tactic: Tactic, room: Room, now: float, stop) -> bool:
+        s, spot = self.session, tactic.place.point
+        mates = self.rooms.near(self.rooms.mates())
+        # how much HP is enough the keeper has said already: two lines for it sat the tank down and up again
+        if s.world.sitting:
+            self.rooms.sit(False, now)
+            self.note = "gets up"
+            return True
+        hold = Hold(spot)
+        if hold.step(play, now, stop):
+            self.note, self._waits_since = "goes to the corridor", 0.0
+            return True
+        self._waits_since = self._waits_since or now
+        late = [m for m in mates[1:] if spot.distance(*m.at) > GATHERED]
+        if now - self._said_at < READS_S or late and now - self._waits_since < WAITS_S:
+            self.note = "waits for the party in the corridor"
+            return True
+        mob = self._which(play, room, tactic, now)
+        if not mob:
+            return False
+        kind = self._kind(mob, play._entry(mob) or {})
+        lure = Lure(mob, spot, bool(kind is not None and kind.aggro))
+        self.note, self._waits_since = f"lures {getattr(kind, 'name', mob)}", 0.0
+        log.info("Lures %s to the corridor", getattr(kind, "name", mob))
+        if not lure.step(play, now, stop):
+            return False
+        if lure.done == "came":
+            self._fails = 0
+            play.pull, play._pull_at, play._pulled_back = mob, now, True
+        elif lure.done == "no":
+            self._fails += 1
+            play._give_up(mob, now, "does not follow")
+            if self._fails >= TRIES:
+                self._fails, self._without = 0, now + WITHOUT_S
+                self._goes_in(play, now)
+        s.journal.write({"kind": "lure", "status": "note", "target": mob, "came": lure.done, "room": room.id})
+        return True
+
+    def _which(self, play, room: Room, tactic: Tactic, now: float) -> int:
+        """
+        The monster to lure: an aggressive one first, one that brings no more with it than we mean to take, the nearest
+        of those.
+        """
+        living = self.living(room)
+        best = []
+        for m, e in living.items():
+            if play._skip.get(m, 0.0) > now or not self.rooms.may_pull(m, now) or not self.session.noticed(m, now):
+                continue
+            kind = self._kind(m, e)
+            helps = kind.help if kind is not None else 0
+            beside = sum(o is e or math.dist((e["x"], e["y"]), (o["x"], o["y"])) <= helps for o in living.values())
+            best.append((not (kind is not None and kind.aggro), max(beside - tactic.amount.count, 0),
+                         self.session.distance(e["x"], e["y"]), m))
+        return min(best)[-1] if best else 0
+
+    def _tell(self, play, tactic: Tactic, now: float) -> None:
+        line = self.accord.agree(tactic, now)
+        if line:
+            self._say(play, line, self.accord.outside(), now)
+
+    def _goes_in(self, play, now: float) -> None:
+        """No tactic any more: those who were told to wait outside have to know."""
+        if self.accord.outside():
+            self._say(play, AGAIN[False], False, now)
+        self.accord.forget()
+
+    def _say(self, play, line: str, outside: bool, now: float) -> None:
+        """The whole plan the first time, a word or two when it comes back; never the same twice in a row."""
+        if play.say is None or not play.members():
+            return
+        fresh = now - self._said.get(outside, -1e9) < SAY_AGAIN_S
+        if fresh and line == self._told:
+            return
+        self._told, self._said_at = line, now
+        if not fresh:
+            self._said[outside] = now
+        play.say(AGAIN[outside] if fresh else line, holds=lambda: self.accord.outside() == outside)
+
+    def _note_choice(self, room: Room) -> None:
+        text = "\n".join(self.choice.journal())
+        if text != self._journal:
+            self._journal = text
+            self.session.journal.write({"kind": "tactic", "status": "note", "room": room.id, "why": self.choice.journal()})
+            log.info("Tactic for room %d: %s", room.id, text)
+
+    # -- the others -------------------------------------------------------------------------------------------------
+
+    def follow(self, play, now: float, stop) -> bool:
+        """Whether a member stays at the place while the one who leads is in the room for the next monster."""
+        frame = self.frame(play, now) if self.rooms is not None and play.in_rooms else None
+        if frame is None or not self._led_away:
+            return False
+        frame.step(play, now, stop)
+        self.note = frame.note
+        return True

@@ -1,0 +1,231 @@
+{"id": 1, "time": 1798054861.88, "kind": "agent_started", "account": "ptybd01", "name": "Vexara"}
+{"id": 2, "time": 1798054861.88, "kind": "player_near", "name": "Gardric", "object_id": 268490263, "base_class": 5, "distance": 71}
+{"id": 3, "time": 1798054861.88, "kind": "player_near", "name": "Solmira", "object_id": 268490258, "base_class": 17, "distance": 69}
+{"id": 4, "time": 1798054875.96, "kind": "ack", "command_id": "c1798054875-27b12f", "ok": true, "what": "party_play"}
+{"id": 5, "time": 1798054951.95, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [46550, 173240, -4976], "level": 46, "exp": 29290013, "adena": 552134, "shots": 2937, "potions": 100, "kills": 0}
+{"id": 6, "time": 1798054995.92, "kind": "chat", "channel": "all", "name": "Solmira", "text": "паті?є", "own": false}
+{"id": 7, "time": 1798055004.37, "kind": "chat", "channel": "all", "name": "Gardric", "text": "зайди в місто", "own": false}
+{"id": 8, "time": 1798055018.25, "kind": "auto_accepted", "name": "Solmira"}
+{"id": 9, "time": 1798055018.65, "kind": "party_joined", "members": ["Solmira", "Gardric"], "leader": "Solmira"}
+{"id": 10, "time": 1798055019.61, "kind": "ack", "command_id": "s1798055019-bf288d", "ok": true, "what": "say"}
+{"id": 11, "time": 1798055023.03, "kind": "said", "channel": "party", "text": "бафни плз", "to": "", "directive": "s1798055019-bf288d"}
+{"id": 12, "time": 1798055023.03, "kind": "chat", "channel": "party", "name": "Vexara", "text": "бафни плз", "own": true}
+{"id": 13, "time": 1798055024.81, "kind": "chat", "channel": "party", "name": "Gardric", "text": "в тому кінці ще Gigant Confessor, тягну", "own": false}
+{"id": 14, "time": 1798055042.33, "kind": "heartbeat", "hp": 100, "mp": 83, "at": [47044, 172432, -4976], "level": 46, "exp": 29290013, "adena": 552134, "shots": 2934, "potions": 100, "kills": 0}
+{"id": 15, "time": 1798055099.24, "kind": "chat", "channel": "party", "name": "Gardric", "text": "в тому кінці ще Barrow Priest, тягну", "own": false}
+{"id": 16, "time": 1798055122.34, "kind": "ack", "command_id": "s1798055122-eeb205", "ok": true, "what": "say"}
+{"id": 17, "time": 1798055125.0, "kind": "said", "channel": "party", "text": "дяк)))", "to": "", "directive": "s1798055122-eeb205"}
+{"id": 18, "time": 1798055125.0, "kind": "chat", "channel": "party", "name": "Vexara", "text": "дяк)))", "own": true}
+{"id": 19, "time": 1798055132.77, "kind": "heartbeat", "hp": 91, "mp": 64, "at": [47518, 171800, -4976], "level": 46, "exp": 29368117, "adena": 557231, "shots": 2790, "potions": 100, "kills": 2}
+{"id": 20, "time": 1798055140.36, "kind": "ack", "command_id": "s1798055140-0abc60", "ok": true, "what": "say"}
+{"id": 21, "time": 1798055143.4, "kind": "ack", "command_id": "s1798055143-20e5e2", "ok": true, "what": "say"}
+{"id": 22, "time": 1798055143.91, "kind": "said", "channel": "party", "text": "Sol, баф", "to": "", "directive": "s1798055140-0abc60"}
+{"id": 23, "time": 1798055143.91, "kind": "chat", "channel": "party", "name": "Vexara", "text": "Sol, баф", "own": true}
+{"id": 24, "time": 1798055145.56, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Lith Shaman", "own": false}
+{"id": 25, "time": 1798055147.02, "kind": "said", "channel": "party", "text": "о, дяк", "to": "", "directive": "s1798055143-20e5e2"}
+{"id": 26, "time": 1798055147.02, "kind": "chat", "channel": "party", "name": "Vexara", "text": "о, дяк", "own": true}
+{"id": 27, "time": 1798055193.97, "kind": "chat", "channel": "party", "name": "Gardric", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 28, "time": 1798055197.11, "kind": "chat", "channel": "party", "name": "Gardric", "text": "танці спали", "own": false}
+{"id": 29, "time": 1798055213.13, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Gigant Confessor", "own": false}
+{"id": 30, "time": 1798055219.47, "kind": "chat", "channel": "party", "name": "Solmira", "text": "може підемо глибше на сильніших мобів?", "own": false}
+{"id": 31, "time": 1798055222.77, "kind": "heartbeat", "hp": 100, "mp": 60, "at": [48062, 171747, -4976], "level": 46, "exp": 29415613, "adena": 562810, "shots": 2730, "potions": 100, "kills": 3}
+{"id": 32, "time": 1798055280.19, "kind": "ack", "command_id": "s1798055280-f4ab1a", "ok": true, "what": "say"}
+{"id": 33, "time": 1798055281.52, "kind": "said", "channel": "party", "text": "сек, афк", "to": "", "directive": ""}
+{"id": 34, "time": 1798055281.52, "kind": "chat", "channel": "party", "name": "Vexara", "text": "сек, афк", "own": true}
+{"id": 35, "time": 1798055284.69, "kind": "said", "channel": "party", "text": "бафни плз))", "to": "", "directive": "s1798055280-f4ab1a"}
+{"id": 36, "time": 1798055284.69, "kind": "chat", "channel": "party", "name": "Vexara", "text": "бафни плз))", "own": true}
+{"id": 37, "time": 1798055286.07, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Barrow Overlord", "own": false}
+{"id": 38, "time": 1798055288.33, "kind": "chat", "channel": "party", "name": "Gardric", "text": "сек, афк", "own": false}
+{"id": 39, "time": 1798055313.35, "kind": "heartbeat", "hp": 99, "mp": 49, "at": [49105, 171700, -4976], "level": 46, "exp": 29525965, "adena": 570160, "shots": 2583, "potions": 100, "kills": 8}
+{"id": 40, "time": 1798055323.86, "kind": "chat", "channel": "party", "name": "Gardric", "text": "в тому кінці ще Gigant Confessor, тягну", "own": false}
+{"id": 41, "time": 1798055369.2, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Lith Shaman", "own": false}
+{"id": 42, "time": 1798055397.96, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Barrow Overlord", "own": false}
+{"id": 43, "time": 1798055403.49, "kind": "heartbeat", "hp": 99, "mp": 51, "at": [47084, 171529, -4976], "level": 46, "exp": 29590405, "adena": 571783, "shots": 2520, "potions": 100, "kills": 11}
+{"id": 44, "time": 1798055434.62, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Gigant Confessor", "own": false}
+{"id": 45, "time": 1798055452.56, "kind": "ack", "command_id": "s1798055452-733aeb", "ok": true, "what": "say"}
+{"id": 46, "time": 1798055455.84, "kind": "said", "channel": "party", "text": "бафни плз", "to": "", "directive": "s1798055452-733aeb"}
+{"id": 47, "time": 1798055455.84, "kind": "chat", "channel": "party", "name": "Vexara", "text": "бафни плз", "own": true}
+{"id": 48, "time": 1798055480.78, "kind": "chat", "channel": "party", "name": "Gardric", "text": "в тому кінці ще Barrow Overlord, тягну", "own": false}
+{"id": 49, "time": 1798055493.96, "kind": "heartbeat", "hp": 100, "mp": 53, "at": [48608, 171624, -4976], "level": 46, "exp": 29651565, "adena": 575770, "shots": 2448, "potions": 100, "kills": 15}
+{"id": 50, "time": 1798055523.3, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Gigant Confessor", "own": false}
+{"id": 51, "time": 1798055547.59, "kind": "chat", "channel": "party", "name": "Gardric", "text": "vex, ребаф таніцв", "own": false}
+{"id": 52, "time": 1798055557.21, "kind": "chat", "channel": "party", "name": "Gardric", "text": "в тому кінці ще Barrow Overlord, тягну", "own": false}
+{"id": 53, "time": 1798055565.34, "kind": "chat", "channel": "party", "name": "Gardric", "text": "дякую", "own": false}
+{"id": 54, "time": 1798055584.3, "kind": "heartbeat", "hp": 100, "mp": 37, "at": [47221, 171844, -4976], "level": 46, "exp": 29727973, "adena": 584241, "shots": 2358, "potions": 100, "kills": 19}
+{"id": 55, "time": 1798055592.1, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Lith Shaman", "own": false}
+{"id": 56, "time": 1798055619.74, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Barrow Overlord", "own": false}
+{"id": 57, "time": 1798055646.0, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Gigant Confessor", "own": false}
+{"id": 58, "time": 1798055674.52, "kind": "heartbeat", "hp": 100, "mp": 58, "at": [46854, 171484, -4976], "level": 46, "exp": 29839965, "adena": 591207, "shots": 2235, "potions": 100, "kills": 24}
+{"id": 59, "time": 1798055679.01, "kind": "chat", "channel": "party", "name": "Gardric", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 60, "time": 1798055683.0, "kind": "chat", "channel": "party", "name": "Gardric", "text": "танці спали", "own": false}
+{"id": 61, "time": 1798055722.78, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Gigant Confessor", "own": false}
+{"id": 62, "time": 1798055724.77, "kind": "chat", "channel": "party", "name": "Gardric", "text": "дяк", "own": false}
+{"id": 63, "time": 1798055746.41, "kind": "chat", "channel": "party", "name": "Gardric", "text": "кімната чиста, сідаю відновитись", "own": false}
+{"id": 64, "time": 1798055764.55, "kind": "heartbeat", "hp": 96, "mp": 65, "at": [47095, 171627, -4976], "level": 46, "exp": 29873853, "adena": 591207, "shots": 2196, "potions": 100, "kills": 25}
+{"id": 65, "time": 1798055838.61, "kind": "chat", "channel": "party", "name": "Gardric", "text": "станцюй плз", "own": false}
+{"id": 66, "time": 1798055855.06, "kind": "heartbeat", "hp": 100, "mp": 51, "at": [47068, 171605, -4976], "level": 46, "exp": 29935013, "adena": 593202, "shots": 2112, "potions": 100, "kills": 28}
+{"id": 67, "time": 1798055895.66, "kind": "chat", "channel": "party", "name": "Gardric", "text": "дякую)", "own": false}
+{"id": 68, "time": 1798055945.55, "kind": "heartbeat", "hp": 98, "mp": 61, "at": [46616, 175727, -4976], "level": 46, "exp": 29980869, "adena": 596012, "shots": 2016, "potions": 100, "kills": 29}
+{"id": 69, "time": 1798055989.77, "kind": "chat", "channel": "party", "name": "Gardric", "text": "танці злетіли))", "own": false}
+{"id": 70, "time": 1798056016.52, "kind": "chat", "channel": "party", "name": "Gardric", "text": "дякую)", "own": false}
+{"id": 71, "time": 1798056036.07, "kind": "heartbeat", "hp": 100, "mp": 52, "at": [46550, 176565, -4976], "level": 46, "exp": 30059573, "adena": 599517, "shots": 1887, "potions": 100, "kills": 32}
+{"id": 72, "time": 1798056126.16, "kind": "heartbeat", "hp": 100, "mp": 42, "at": [46562, 176744, -4976], "level": 46, "exp": 30140957, "adena": 599517, "shots": 1677, "potions": 100, "kills": 35}
+{"id": 73, "time": 1798056134.43, "kind": "chat", "channel": "party", "name": "Gardric", "text": "дансер, танці плз))", "own": false}
+{"id": 74, "time": 1798056216.63, "kind": "heartbeat", "hp": 100, "mp": 67, "at": [46827, 176969, -4976], "level": 46, "exp": 30219661, "adena": 603090, "shots": 1515, "potions": 100, "kills": 37}
+{"id": 75, "time": 1798056230.99, "kind": "chat", "channel": "party", "name": "Gardric", "text": "о, дяк", "own": false}
+{"id": 76, "time": 1798056306.64, "kind": "heartbeat", "hp": 100, "mp": 59, "at": [46845, 176950, -4976], "level": 46, "exp": 30322245, "adena": 609790, "shots": 1362, "potions": 100, "kills": 39}
+{"id": 77, "time": 1798056323.66, "kind": "chat", "channel": "party", "name": "Gardric", "text": "танці злетіли)", "own": false}
+{"id": 78, "time": 1798056397.02, "kind": "heartbeat", "hp": 98, "mp": 61, "at": [46562, 176934, -4976], "level": 46, "exp": 30322245, "adena": 609790, "shots": 1311, "potions": 100, "kills": 39}
+{"id": 79, "time": 1798056441.07, "kind": "chat", "channel": "party", "name": "Solmira", "text": "Веди", "own": false}
+{"id": 80, "time": 1798056453.08, "kind": "chat", "channel": "party", "name": "Solmira", "text": "Бийте мобів", "own": false}
+{"id": 81, "time": 1798056454.72, "kind": "chat", "channel": "party", "name": "Gardric", "text": "так, веду вже, веди наступного", "own": false}
+{"id": 82, "time": 1798056466.52, "kind": "chat", "channel": "party", "name": "Gardric", "text": "так, веду, але сповільнюсь якщо мп мало", "own": false}
+{"id": 83, "time": 1798056487.32, "kind": "heartbeat", "hp": 100, "mp": 86, "at": [46572, 176948, -4976], "level": 46, "exp": 30385109, "adena": 609790, "shots": 1224, "potions": 100, "kills": 41}
+{"id": 84, "time": 1798056530.04, "kind": "member_low_hp", "name": "Gardric", "hp": 36}
+{"id": 85, "time": 1798056562.02, "kind": "member_low_hp", "name": "Gardric", "hp": 39}
+{"id": 86, "time": 1798056569.35, "kind": "chat", "channel": "party", "name": "Gardric", "text": "хп мало, хіл плз", "own": false}
+{"id": 87, "time": 1798056577.75, "kind": "heartbeat", "hp": 100, "mp": 41, "at": [46812, 176862, -4976], "level": 46, "exp": 30422797, "adena": 617098, "shots": 1161, "potions": 100, "kills": 42}
+{"id": 88, "time": 1798056601.24, "kind": "member_low_hp", "name": "Gardric", "hp": 39}
+{"id": 89, "time": 1798056631.34, "kind": "chat", "channel": "party", "name": "Gardric", "text": "танці зелтіли", "own": false}
+{"id": 90, "time": 1798056637.57, "kind": "chat", "channel": "party", "name": "Gardric", "text": "чекаю на твою ману", "own": false}
+{"id": 91, "time": 1798056667.86, "kind": "heartbeat", "hp": 100, "mp": 66, "at": [46823, 176920, -4976], "level": 46, "exp": 30482333, "adena": 621768, "shots": 1050, "potions": 100, "kills": 44}
+{"id": 92, "time": 1798056681.34, "kind": "chat", "channel": "party", "name": "Solmira", "text": "не чекай, бий мобів", "own": false}
+{"id": 93, "time": 1798056686.75, "kind": "chat", "channel": "party", "name": "Gardric", "text": "+", "own": false}
+{"id": 94, "time": 1798056710.58, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Grave Priest", "own": false}
+{"id": 95, "time": 1798056736.68, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Lith Commander", "own": false}
+{"id": 96, "time": 1798056754.36, "kind": "member_low_hp", "name": "Gardric", "hp": 38}
+{"id": 97, "time": 1798056757.97, "kind": "heartbeat", "hp": 99, "mp": 51, "at": [47152, 177089, -4976], "level": 46, "exp": 30501501, "adena": 621768, "shots": 954, "potions": 100, "kills": 45}
+{"id": 98, "time": 1798056758.79, "kind": "chat", "channel": "party", "name": "Gardric", "text": "хіл!", "own": false}
+{"id": 99, "time": 1798056848.08, "kind": "heartbeat", "hp": 100, "mp": 46, "at": [47151, 177128, -4976], "level": 46, "exp": 30582885, "adena": 627239, "shots": 747, "potions": 100, "kills": 49}
+{"id": 100, "time": 1798056865.89, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Grave Priest", "own": false}
+{"id": 101, "time": 1798056878.76, "kind": "member_low_hp", "name": "Gardric", "hp": 38}
+{"id": 102, "time": 1798056882.94, "kind": "chat", "channel": "party", "name": "Gardric", "text": "хіл!", "own": false}
+{"id": 103, "time": 1798056926.31, "kind": "ack", "command_id": "s1798056926-fb7437", "ok": true, "what": "say"}
+{"id": 104, "time": 1798056928.81, "kind": "said", "channel": "party", "text": "баф злетів", "to": "", "directive": "s1798056926-fb7437"}
+{"id": 105, "time": 1798056928.81, "kind": "chat", "channel": "party", "name": "Vexara", "text": "баф злетів", "own": true}
+{"id": 106, "time": 1798056930.45, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Lith Commander", "own": false}
+{"id": 107, "time": 1798056938.44, "kind": "heartbeat", "hp": 100, "mp": 23, "at": [46616, 176648, -4976], "level": 46, "exp": 30686117, "adena": 632002, "shots": 588, "potions": 100, "kills": 53}
+{"id": 108, "time": 1798056941.86, "kind": "ack", "command_id": "s1798056941-d98a4c", "ok": true, "what": "say"}
+{"id": 109, "time": 1798056944.64, "kind": "said", "channel": "party", "text": "дяк :)", "to": "", "directive": "s1798056941-d98a4c"}
+{"id": 110, "time": 1798056944.64, "kind": "chat", "channel": "party", "name": "Vexara", "text": "дяк :)", "own": true}
+{"id": 111, "time": 1798056973.88, "kind": "low_supplies", "what": "shots", "left": 498}
+{"id": 112, "time": 1798056981.68, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Grave Overlord", "own": false}
+{"id": 113, "time": 1798057025.21, "kind": "level_up", "level": 47}
+{"id": 114, "time": 1798057028.82, "kind": "heartbeat", "hp": 100, "mp": 99, "at": [47090, 177045, -4976], "level": 47, "exp": 30766327, "adena": 632002, "shots": 393, "potions": 100, "kills": 55}
+{"id": 115, "time": 1798057046.6, "kind": "ack", "command_id": "s1798057046-478d44", "ok": true, "what": "say"}
+{"id": 116, "time": 1798057047.75, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Lith Commander", "own": false}
+{"id": 117, "time": 1798057049.08, "kind": "said", "channel": "party", "text": "баф спав", "to": "", "directive": "s1798057046-478d44"}
+{"id": 118, "time": 1798057049.08, "kind": "chat", "channel": "party", "name": "Vexara", "text": "баф спав", "own": true}
+{"id": 119, "time": 1798057075.26, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Gigant Commander", "own": false}
+{"id": 120, "time": 1798057119.24, "kind": "heartbeat", "hp": 100, "mp": 53, "at": [46547, 176303, -4976], "level": 47, "exp": 30848606, "adena": 636103, "shots": 240, "potions": 100, "kills": 59}
+{"id": 121, "time": 1798057123.4, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Gigant Commander", "own": false}
+{"id": 122, "time": 1798057151.4, "kind": "member_low_hp", "name": "Gardric", "hp": 40}
+{"id": 123, "time": 1798057194.12, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Grave Priest", "own": false}
+{"id": 124, "time": 1798057209.24, "kind": "heartbeat", "hp": 100, "mp": 47, "at": [46602, 176575, -4976], "level": 47, "exp": 30930638, "adena": 639981, "shots": 78, "potions": 100, "kills": 63}
+{"id": 125, "time": 1798057251.02, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Lith Commander", "own": false}
+{"id": 126, "time": 1798057274.13, "kind": "low_supplies", "what": "shots", "left": 0}
+{"id": 127, "time": 1798057299.7, "kind": "heartbeat", "hp": 100, "mp": 45, "at": [47003, 177185, -4976], "level": 47, "exp": 30990174, "adena": 639981, "shots": 0, "potions": 100, "kills": 65}
+{"id": 128, "time": 1798057322.34, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Gigant Commander", "own": false}
+{"id": 129, "time": 1798057353.27, "kind": "ack", "command_id": "s1798057353-67c4e7", "ok": true, "what": "say"}
+{"id": 130, "time": 1798057357.39, "kind": "said", "channel": "party", "text": "бафни, будь ласка", "to": "", "directive": "s1798057353-67c4e7"}
+{"id": 131, "time": 1798057357.39, "kind": "chat", "channel": "party", "name": "Vexara", "text": "бафни, будь ласка", "own": true}
+{"id": 132, "time": 1798057357.47, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Grave Overlord", "own": false}
+{"id": 133, "time": 1798057389.97, "kind": "heartbeat", "hp": 95, "mp": 51, "at": [47320, 176648, -4976], "level": 47, "exp": 31052390, "adena": 646834, "shots": 0, "potions": 100, "kills": 68}
+{"id": 134, "time": 1798057480.3, "kind": "heartbeat", "hp": 100, "mp": 60, "at": [47344, 176666, -4976], "level": 47, "exp": 31111926, "adena": 649059, "shots": 0, "potions": 100, "kills": 68}
+{"id": 135, "time": 1798057485.65, "kind": "chat", "channel": "party", "name": "Gardric", "text": "беру Lith Commander", "own": false}
+{"id": 136, "time": 1798057522.52, "kind": "ack", "command_id": "c1798057522-69e0ff", "ok": true, "what": "say"}
+{"id": 137, "time": 1798057535.1, "kind": "said", "channel": "party", "text": "сек, закінчились соски, візьму в Gardric після цього моба", "to": "", "directive": "c1798057522-69e0ff"}
+{"id": 138, "time": 1798057535.1, "kind": "chat", "channel": "party", "name": "Vexara", "text": "сек, закінчились соски, візьму в Gardric після цього моба", "own": true}
+{"id": 139, "time": 1798057570.39, "kind": "heartbeat", "hp": 100, "mp": 34, "at": [47035, 176957, -4976], "level": 47, "exp": 31174790, "adena": 652231, "shots": 0, "potions": 100, "kills": 69}
+{"id": 140, "time": 1798057574.56, "kind": "low_supplies", "what": "shots", "left": 0}
+{"id": 141, "time": 1798057574.77, "kind": "ack", "command_id": "c1798057574-25cd09", "ok": false, "error": "every command needs 'why'"}
+{"id": 142, "time": 1798057579.43, "kind": "chat", "channel": "party", "name": "Gardric", "text": "бафни, будь ласка", "own": false}
+{"id": 143, "time": 1798057595.34, "kind": "ack", "command_id": "c1798057595-126ca9", "ok": false, "error": "every command needs 'why'"}
+{"id": 144, "time": 1798057616.12, "kind": "ack", "command_id": "c1798057616-1dcc80", "ok": true, "what": "deal"}
+{"id": 145, "time": 1798057616.92, "kind": "trade_changed", "player": "Gardric", "own": [], "other": [], "own_ok": false, "other_ok": false}
+{"id": 146, "time": 1798057617.95, "kind": "trade_changed", "player": "Gardric", "own": [], "other": [{"object_id": 268490331, "item_id": 1464, "count": 2300}], "own_ok": false, "other_ok": false}
+{"id": 147, "time": 1798057618.88, "kind": "deal_done", "player": "Gardric", "give": [], "take": [{"item_id": 1464, "count": 2300}], "status": "done", "trick": false, "caught": false, "note": "", "got": {}}
+{"id": "c1798057616-1dcc80", "time": 1798057618.88, "kind": "directive_done", "what": "deal", "note": "done"}
+{"id": 149, "time": 1798057618.98, "kind": "trade_done", "done": true}
+{"id": 150, "time": 1798057623.37, "kind": "ack", "command_id": "s1798057623-7e0f73", "ok": true, "what": "say"}
+{"id": 151, "time": 1798057626.12, "kind": "said", "channel": "whisper", "text": "дяк)", "to": "Gardric", "directive": "s1798057623-7e0f73"}
+{"id": 152, "time": 1798057626.12, "kind": "chat", "channel": "whisper", "name": "->Gardric", "text": "дяк)", "own": true}
+{"id": 153, "time": 1798057627.61, "kind": "chat", "channel": "whisper", "name": "Gardric", "text": "дякую, приємно мати справу", "own": false}
+{"id": 154, "time": 1798057633.12, "kind": "shots_on", "item_id": 1464, "left": 2300}
+{"id": 155, "time": 1798057636.67, "kind": "ack", "command_id": "c1798057636-8f2a8d", "ok": true, "what": "auto_shots"}
+{"id": "c1798057636-8f2a8d", "time": 1798057636.67, "kind": "directive_done", "what": "auto_shots", "note": "shot 1464, 2291 in the bag"}
+{"id": 157, "time": 1798057660.67, "kind": "heartbeat", "hp": 93, "mp": 28, "at": [46992, 176972, -4976], "level": 47, "exp": 31196638, "adena": 652231, "shots": 2228, "potions": 100, "kills": 70}
+{"id": 158, "time": 1798057689.05, "kind": "ack", "command_id": "s1798057689-7f96a8", "ok": true, "what": "say"}
+{"id": 159, "time": 1798057693.11, "kind": "said", "channel": "party", "text": "бафни, будь ласка", "to": "", "directive": "s1798057689-7f96a8"}
+{"id": 160, "time": 1798057693.11, "kind": "chat", "channel": "party", "name": "Vexara", "text": "бафни, будь ласка", "own": true}
+{"id": 161, "time": 1798057709.87, "kind": "party_changed", "joined": [], "left": ["Gardric"]}
+{"id": 162, "time": 1798057712.93, "kind": "player_near", "name": "Gardric", "object_id": 268490263, "base_class": 5, "distance": 44}
+{"id": 163, "time": 1798057720.18, "kind": "party_changed", "joined": ["Gardric"], "left": []}
+{"id": 164, "time": 1798057751.09, "kind": "heartbeat", "hp": 81, "mp": 19, "at": [46628, 177172, -4976], "level": 47, "exp": 31256174, "adena": 657349, "shots": 2096, "potions": 100, "kills": 73}
+{"id": 165, "time": 1798057841.34, "kind": "heartbeat", "hp": 90, "mp": 42, "at": [47308, 176937, -4976], "level": 47, "exp": 31340238, "adena": 660683, "shots": 1880, "potions": 100, "kills": 76}
+{"id": 166, "time": 1798057931.35, "kind": "heartbeat", "hp": 100, "mp": 36, "at": [46706, 176678, -4976], "level": 47, "exp": 31440790, "adena": 664654, "shots": 1712, "potions": 100, "kills": 78}
+{"id": 167, "time": 1798058021.62, "kind": "heartbeat", "hp": 98, "mp": 26, "at": [47389, 177072, -4976], "level": 47, "exp": 31522174, "adena": 668162, "shots": 1547, "potions": 100, "kills": 81}
+{"id": 168, "time": 1798058077.99, "kind": "member_low_hp", "name": "Gardric", "hp": 39}
+{"id": 169, "time": 1798058111.9, "kind": "heartbeat", "hp": 100, "mp": 31, "at": [47041, 176821, -4976], "level": 47, "exp": 31602910, "adena": 668162, "shots": 1373, "potions": 100, "kills": 85}
+{"id": 170, "time": 1798058181.22, "kind": "chat", "channel": "party", "name": "Gardric", "text": "баф злетів", "own": false}
+{"id": 171, "time": 1798058188.41, "kind": "chat", "channel": "party", "name": "Gardric", "text": "дякую", "own": false}
+{"id": 172, "time": 1798058201.91, "kind": "heartbeat", "hp": 98, "mp": 25, "at": [46428, 177030, -4976], "level": 47, "exp": 31665774, "adena": 676149, "shots": 1184, "potions": 100, "kills": 87}
+{"id": 173, "time": 1798058292.39, "kind": "heartbeat", "hp": 91, "mp": 31, "at": [46839, 176841, -4976], "level": 47, "exp": 31765678, "adena": 680138, "shots": 1010, "potions": 100, "kills": 90}
+{"id": 174, "time": 1798058318.45, "kind": "member_low_hp", "name": "Gardric", "hp": 39}
+{"id": 175, "time": 1798058322.63, "kind": "chat", "channel": "party", "name": "Gardric", "text": "хіл!", "own": false}
+{"id": 176, "time": 1798058382.49, "kind": "heartbeat", "hp": 98, "mp": 37, "at": [46392, 175688, -4976], "level": 47, "exp": 31850390, "adena": 683076, "shots": 824, "potions": 100, "kills": 93}
+{"id": 177, "time": 1798058405.07, "kind": "member_low_hp", "name": "Gardric", "hp": 39}
+{"id": 178, "time": 1798058472.63, "kind": "heartbeat", "hp": 100, "mp": 30, "at": [46520, 176360, -4976], "level": 47, "exp": 31928446, "adena": 689050, "shots": 686, "potions": 100, "kills": 97}
+{"id": 179, "time": 1798058558.56, "kind": "low_supplies", "what": "shots", "left": 497}
+{"id": 180, "time": 1798058562.7, "kind": "heartbeat", "hp": 100, "mp": 20, "at": [46978, 176831, -4976], "level": 47, "exp": 31991310, "adena": 693110, "shots": 485, "potions": 100, "kills": 99}
+{"id": 181, "time": 1798058652.76, "kind": "heartbeat", "hp": 100, "mp": 26, "at": [47537, 176864, -4976], "level": 47, "exp": 32072694, "adena": 697350, "shots": 332, "potions": 100, "kills": 101}
+{"id": 182, "time": 1798058669.92, "kind": "ack", "command_id": "c1798058669-9ff4a0", "ok": true, "what": "deal"}
+{"id": 183, "time": 1798058670.27, "kind": "trade_changed", "player": "Gardric", "own": [], "other": [], "own_ok": false, "other_ok": false}
+{"id": 184, "time": 1798058671.44, "kind": "trade_changed", "player": "Gardric", "own": [], "other": [{"object_id": 268490331, "item_id": 1464, "count": 3200}], "own_ok": false, "other_ok": false}
+{"id": 185, "time": 1798058672.67, "kind": "deal_done", "player": "Gardric", "give": [], "take": [{"item_id": 1464, "count": 3200}], "status": "done", "trick": false, "caught": false, "note": "", "got": {}}
+{"id": "c1798058669-9ff4a0", "time": 1798058672.67, "kind": "directive_done", "what": "deal", "note": "done"}
+{"id": 187, "time": 1798058673.13, "kind": "trade_done", "done": true}
+{"id": 188, "time": 1798058673.18, "kind": "chat", "channel": "party", "name": "Gardric", "text": "баф спав", "own": false}
+{"id": 189, "time": 1798058674.2, "kind": "ack", "command_id": "s1798058674-3274a8", "ok": true, "what": "say"}
+{"id": 190, "time": 1798058675.87, "kind": "said", "channel": "whisper", "text": "дяк)", "to": "Gardric", "directive": "s1798058674-3274a8"}
+{"id": 191, "time": 1798058675.87, "kind": "chat", "channel": "whisper", "name": "->Gardric", "text": "дяк)", "own": true}
+{"id": 192, "time": 1798058682.2, "kind": "chat", "channel": "whisper", "name": "Gardric", "text": "дякую, приємно мати справу", "own": false}
+{"id": 193, "time": 1798058690.45, "kind": "ack", "command_id": "c1798058690-6ec48c", "ok": true, "what": "auto_shots"}
+{"id": "c1798058690-6ec48c", "time": 1798058690.45, "kind": "directive_done", "what": "auto_shots", "note": "shot 1464, 3490 in the bag"}
+{"id": 195, "time": 1798058743.2, "kind": "heartbeat", "hp": 95, "mp": 37, "at": [47195, 176916, -4976], "level": 47, "exp": 32116390, "adena": 697350, "shots": 3376, "potions": 100, "kills": 102}
+{"id": 196, "time": 1798058753.24, "kind": "said", "channel": "whisper", "text": "сек, афк", "to": "Gardric", "directive": ""}
+{"id": 197, "time": 1798058753.24, "kind": "chat", "channel": "whisper", "name": "->Gardric", "text": "сек, афк", "own": true}
+{"id": 198, "time": 1798058759.2, "kind": "chat", "channel": "party", "name": "Gardric", "text": "дякую)", "own": false}
+{"id": 199, "time": 1798058833.45, "kind": "heartbeat", "hp": 98, "mp": 31, "at": [46573, 176419, -4976], "level": 47, "exp": 32210934, "adena": 704767, "shots": 3205, "potions": 100, "kills": 106}
+{"id": 200, "time": 1798058848.1, "kind": "ack", "command_id": "s1798058848-421888", "ok": true, "what": "say"}
+{"id": 201, "time": 1798058851.35, "kind": "said", "channel": "party", "text": "баф спав)))", "to": "", "directive": "s1798058848-421888"}
+{"id": 202, "time": 1798058851.35, "kind": "chat", "channel": "party", "name": "Vexara", "text": "баф спав)))", "own": true}
+{"id": 203, "time": 1798058923.9, "kind": "heartbeat", "hp": 94, "mp": 20, "at": [46890, 176918, -4976], "level": 47, "exp": 32294998, "adena": 706892, "shots": 3031, "potions": 100, "kills": 110}
+{"id": 204, "time": 1798059014.05, "kind": "heartbeat", "hp": 100, "mp": 32, "at": [46815, 176876, -4976], "level": 47, "exp": 32392222, "adena": 716969, "shots": 2824, "potions": 100, "kills": 114}
+{"id": 205, "time": 1798059094.32, "kind": "member_low_hp", "name": "Gardric", "hp": 36}
+{"id": 206, "time": 1798059099.92, "kind": "chat", "channel": "party", "name": "Gardric", "text": "хп мало, хіл плз", "own": false}
+{"id": 207, "time": 1798059104.22, "kind": "heartbeat", "hp": 100, "mp": 36, "at": [47926, 178064, -4976], "level": 47, "exp": 32454438, "adena": 719453, "shots": 2704, "potions": 100, "kills": 117}
+{"id": 208, "time": 1798059134.35, "kind": "member_low_hp", "name": "Solmira", "hp": 39}
+{"id": 209, "time": 1798059145.23, "kind": "member_low_hp", "name": "Gardric", "hp": 38}
+{"id": 210, "time": 1798059148.4, "kind": "chat", "channel": "party", "name": "Gardric", "text": "хіл!", "own": false}
+{"id": 211, "time": 1798059189.89, "kind": "ack", "command_id": "s1798059189-0a0e78", "ok": true, "what": "say"}
+{"id": 212, "time": 1798059192.93, "kind": "chat", "channel": "all", "name": "Solmira", "text": "стоп", "own": false}
+{"id": 213, "time": 1798059193.75, "kind": "said", "channel": "party", "text": "баф злетів :)", "to": "", "directive": "s1798059189-0a0e78"}
+{"id": 214, "time": 1798059193.75, "kind": "chat", "channel": "party", "name": "Vexara", "text": "баф злетів :)", "own": true}
+{"id": 215, "time": 1798059194.34, "kind": "heartbeat", "hp": 100, "mp": 29, "at": [48222, 177235, -4976], "level": 47, "exp": 32532494, "adena": 725124, "shots": 2533, "potions": 100, "kills": 120}
+{"id": 216, "time": 1798059199.92, "kind": "chat", "channel": "party", "name": "Solmira", "text": "стоп", "own": false}
+{"id": "c1798054875-27b12f", "time": 1798059200.4, "kind": "directive_replaced", "what": "party_play"}
+{"id": 218, "time": 1798059200.4, "kind": "ack", "command_id": "s1798059200-713716", "ok": true, "what": "hold"}
+{"id": 219, "time": 1798059203.39, "kind": "ack", "command_id": "s1798059203-81e37c", "ok": true, "what": "say"}
+{"id": 220, "time": 1798059206.69, "kind": "said", "channel": "party", "text": "ок, чекаю", "to": "", "directive": "s1798059203-81e37c"}
+{"id": 221, "time": 1798059206.69, "kind": "chat", "channel": "party", "name": "Vexara", "text": "ок, чекаю", "own": true}
+{"id": 222, "time": 1798059215.57, "kind": "chat", "channel": "party", "name": "Solmira", "text": "на сьогодні все", "own": false}
+{"id": 223, "time": 1798059237.12, "kind": "chat", "channel": "party", "name": "Gardric", "text": "Vex, ребаф танців", "own": false}
+{"id": 224, "time": 1798059245.99, "kind": "chat", "channel": "party", "name": "Solmira", "text": "до мене вийдіть", "own": false}
+{"id": 225, "time": 1798059254.44, "kind": "chat", "channel": "party", "name": "Gardric", "text": "баф злетів", "own": false}
+{"id": 226, "time": 1798059258.74, "kind": "party_changed", "joined": [], "left": ["Solmira"]}
+{"id": 227, "time": 1798059284.39, "kind": "heartbeat", "hp": 91, "mp": 36, "at": [47640, 177016, -4976], "level": 47, "exp": 32572862, "adena": 728625, "shots": 2458, "potions": 100, "kills": 121}
+{"id": 228, "time": 1798059299.08, "kind": "party_left"}
+{"id": 229, "time": 1798059299.23, "kind": "ack", "command_id": "c1798059299-880510", "ok": true, "what": "log_out"}
+{"id": "c1798059299-880510", "time": 1798059299.23, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 231, "time": 1798059299.23, "kind": "agent_stopped"}

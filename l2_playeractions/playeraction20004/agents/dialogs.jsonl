@@ -1,0 +1,62 @@
+{"time": 1798186262.5098276, "speaker": "Drelvath", "channel": "party", "text": "станцюй плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798186562.6254663, "speaker": "Drelvath", "channel": "party", "text": "vex, ребаф танців xD", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798186862.8171182, "speaker": "Drelvath", "channel": "party", "text": "тацні злетіли", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798186915.9305415, "speaker": "Urkesh", "channel": "party", "text": "стій", "kind": "command", "intent": "wait", "backend": "rules", "plan": "wait", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["hold"], "Vexara": ["hold"]}, "agent": "Vexara", "answer": "ок, чекаю"}
+{"time": 1798187163.021172, "speaker": "Drelvath", "channel": "party", "text": "танці злетліи", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798187230.1590023, "speaker": "Urkesh", "channel": "party", "text": "веди", "kind": "command", "intent": "pull", "backend": "rules", "plan": "pull", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["lead"], "Vexara": ["party_play"]}, "agent": "Drelvath", "answer": "беру"}
+{"time": 1798187362.4791293, "speaker": "Drelvath", "channel": "party", "text": "Vex, танці плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798187526.3448615, "speaker": "Urkesh", "channel": "party", "text": "давай у цій кімнаті будемо", "kind": "smalltalk", "intent": null, "agents": ["Drelvath", "Vexara"], "answer": null}
+{"time": 1798187558.9839413, "speaker": "Urkesh", "channel": "party", "text": "за мною", "kind": "command", "intent": "follow", "backend": "rules", "plan": "follow", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["party_play"], "Vexara": ["party_play"]}, "agent": "Drelvath", "answer": "йду"}
+{"time": 1798187571.014268, "speaker": "Urkesh", "channel": "party", "text": "займаємо цю кімнату", "kind": "smalltalk", "intent": null, "backend": "template", "agent": "Drelvath", "answer": ")"}
+{"time": 1798187760.5609865, "speaker": "Drelvath", "channel": "party", "text": "urk, баф", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798187820.7315238, "speaker": "Vexara", "channel": "party", "text": "бафни плз", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798188061.3306963, "speaker": "Drelvath", "channel": "party", "text": "vex, ребаф танців xD", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798188388.1293347, "speaker": "Drelvath", "channel": "party", "text": "vex, ребаф танців", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798188754.9634402, "speaker": "Drelvath", "channel": "party", "text": "танці спали", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798189148.9056754, "speaker": "Drelvath", "channel": "party", "text": "баф злетів)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798189228.1120498, "speaker": "Drelvath", "channel": "party", "text": "дякую", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798189410.5094764, "speaker": "Drelvath", "channel": "party", "text": "vex, танці плз :)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798189449.1190789, "speaker": "Drelvath", "channel": "party", "text": "баф спав", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798189480.2162766, "speaker": "Urkesh", "channel": "party", "text": "підходьте до мене", "kind": "smalltalk", "intent": null, "backend": "template", "agent": "Vexara", "answer": ")"}
+{"time": 1798189491.2381804, "speaker": "Urkesh", "channel": "party", "text": "реген та баф", "kind": "command", "intent": "buff", "backend": "rules", "plan": "not_my_role", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": [], "Vexara": []}, "agent": "Drelvath", "answer": "це не до мене))"}
+{"time": 1798189509.311142, "speaker": "Vexara", "channel": "party", "text": "баф спав xD", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798189531.3537285, "speaker": "Urkesh", "channel": "party", "text": "до мене", "kind": "smalltalk", "intent": null, "agents": ["Drelvath", "Vexara"], "answer": null}
+{"time": 1798189596.4722824, "speaker": "Urkesh", "channel": "party", "text": "стійте", "kind": "command", "intent": "wait", "backend": "rules", "plan": "wait", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["hold"], "Vexara": ["hold"]}, "agent": "Vexara", "answer": "стою"}
+{"time": 1798189609.5000196, "speaker": "Urkesh", "channel": "party", "text": "нема мани на баф", "kind": "command", "intent": "buff", "backend": "rules", "plan": "not_my_role", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": [], "Vexara": []}, "agent": "Vexara", "answer": "я так не вмію"}
+{"time": 1798189629.5739274, "speaker": "Drelvath", "channel": "party", "text": "станцюй плз)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798189917.2091289, "speaker": "Urkesh", "channel": "party", "text": "готовий", "kind": "smalltalk", "intent": null, "backend": "template", "agent": "Drelvath", "answer": ")"}
+{"time": 1798189922.7236526, "speaker": "Urkesh", "channel": "party", "text": "веди", "kind": "command", "intent": "pull", "backend": "rules", "plan": "pull", "agents": ["Drelvath", "Vexara"], "commands": {"Drelvath": ["lead"], "Vexara": ["party_play"]}, "agent": "Drelvath", "answer": "ок, пул"}
+{"time": 1798190017.2812912, "speaker": "Drelvath", "channel": "party", "text": "vex, ребаф танців xD", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798190041.337728, "speaker": "Urkesh", "channel": "party", "text": "може підемо далі?", "kind": "question", "intent": null, "backend": "template", "agent": "Drelvath", "answer": "ще трохи тут"}
+{"time": 1798190202.206508, "speaker": "Drelvath", "channel": "party", "text": "vex, танці плз xD", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798190211.2288523, "speaker": "Drelvath", "channel": "party", "text": "дякую)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798190322.4900472, "speaker": "Drelvath", "channel": "party", "text": "танці злетіли", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798190329.0052366, "speaker": "Drelvath", "channel": "party", "text": "дяк)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798190444.3079169, "speaker": "Drelvath", "channel": "party", "text": "vex, танці плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798190619.6931467, "speaker": "Drelvath", "channel": "party", "text": "стацнюй плз xD", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798190622.1993537, "agent": "Drelvath", "speaker": "Vexara", "kind": "deal_done", "status": "done", "trick": false, "caught": false, "note": "", "give": [{"item_id": 1464, "count": 150}], "take": []}
+{"time": 1798190622.200024, "agent": "Vexara", "speaker": "Drelvath", "kind": "deal_done", "status": "done", "trick": false, "caught": false, "note": "", "give": [], "take": [{"item_id": 1464, "count": 150}]}
+{"time": 1798190625.2070935, "speaker": "Vexara", "kind": "deal_done", "status": "done", "agent": "Drelvath", "answer": "дяк)"}
+{"time": 1798190626.2129507, "speaker": "Drelvath", "kind": "deal_done", "status": "done", "agent": "Vexara", "answer": "+, дякую :)"}
+{"time": 1798190965.2187824, "speaker": "Urkesh", "channel": "party", "text": "я всі вже віддав", "kind": "smalltalk", "intent": null, "backend": "template", "agent": "Vexara", "answer": "ага"}
+{"time": 1798190986.272946, "speaker": "Drelvath", "channel": "party", "text": "танці спали", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798190998.3022385, "speaker": "Drelvath", "channel": "party", "text": "дяк", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798191164.214356, "speaker": "Drelvath", "channel": "party", "text": "vex, ребаф танців)))", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798191331.1185412, "speaker": "Drelvath", "channel": "party", "text": "танці злетіли", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798191349.2129164, "speaker": "Drelvath", "channel": "party", "text": "дякую", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798191395.8607976, "speaker": "Urkesh", "channel": "party", "text": "я в коридор, 5 хвилин афк", "kind": "smalltalk", "intent": null, "backend": "template", "agent": "Drelvath", "answer": "угу xD"}
+{"time": 1798191567.2990017, "speaker": "Drelvath", "channel": "party", "text": "дансер, танці плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798191609.3843853, "speaker": "Drelvath", "channel": "party", "text": "дякую)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798191721.6900258, "speaker": "Drelvath", "channel": "party", "text": "станцюй плз))", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798191739.7291808, "speaker": "Drelvath", "channel": "party", "text": "дякую)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798191873.0109417, "speaker": "Drelvath", "channel": "party", "text": "танці спали", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798192018.3789537, "speaker": "Drelvath", "channel": "party", "text": "баф спав", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798192085.5251966, "speaker": "Vexara", "channel": "party", "text": "баф злетів xD", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798192112.082369, "speaker": "Drelvath", "channel": "party", "text": "дяк)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798192112.584238, "speaker": "Vexara", "channel": "party", "text": "о, дяк)", "kind": "buff_reminder", "agent": "Vexara"}
+{"time": 1798192178.7300951, "speaker": "Drelvath", "channel": "party", "text": "vex, ребаф танців", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798192196.7677755, "speaker": "Drelvath", "channel": "party", "text": "дяк)", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798192306.003303, "speaker": "Drelvath", "channel": "party", "text": "станцюй плз", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798192704.8729193, "speaker": "Drelvath", "channel": "party", "text": "танці спали", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798193060.507541, "speaker": "Drelvath", "channel": "party", "text": "Vex, ребаф танців xD", "kind": "buff_reminder", "agent": "Drelvath"}
+{"time": 1798193078.5499074, "speaker": "Drelvath", "channel": "party", "text": "дяк)", "kind": "buff_reminder", "agent": "Drelvath"}

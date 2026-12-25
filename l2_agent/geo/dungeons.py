@@ -45,7 +45,8 @@ def _bonus(stat: str) -> dict[int, float]:
 
 def monsters(ids: set[int]) -> dict[int, dict]:
     """What the server makes of the templates."""
-    more, strength, health, speed = _multipliers(), _bonus("STR"), _bonus("CON"), _bonus("DEX")
+    more = _multipliers()
+    strength, health, speed, mind = _bonus("STR"), _bonus("CON"), _bonus("DEX"), _bonus("MEN")
     text = "".join(p.read_text() for p in sorted((DATA / "stats/npcs").glob("2*.xml")))
     out = {}
     for npc_id in sorted(ids):
@@ -62,6 +63,7 @@ def monsters(ids: set[int]) -> dict[int, dict]:
             "hp": round(float(_attrs(re.search(r"<vitals ([^>]*)/>", body)[1])["hp"]) * health[int(stats["con"])] * k[4408]),
             "patk": round(float(attack["physical"]) * strength[int(stats["str"])] * by_level * k[4410]),
             "pdef": round(float(re.search(r'<defence physical="([\d.]+)"', body)[1]) * by_level * k[4412]),
+            "mdef": round(float(re.search(r'<defence physical="[\d.]+" magical="([\d.]+)"', body)[1]) * mind[int(stats["men"])] * by_level),
             "speed": round(float(attack["attackSpeed"]) * speed[int(stats["dex"])]),
             "aggro": int(ai["aggroRange"]) if ai.get("isAggressive", "true") == "true" else 0,
             "help": int(ai.get("clanHelpRange", 0)),

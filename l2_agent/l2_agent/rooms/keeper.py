@@ -392,7 +392,10 @@ class RoomKeeper:
             if self.unfit(self.map.room_of(*mate.at), mates, now) or self._behind(mates):
                 self._ready_since = now
             stood = now - max(since, self._ready_since, self._fight_over)
-            self.acting = stood > (STANDS_S if self._among(mate.at) else IDLES_S) + NEXT_S * order.index(me)
+            tactics = getattr(self, "tactics", None)
+            waits = tactics.PATIENCE_S if tactics is not None and tactics.waits(mate.at, now) else \
+                STANDS_S if self._among(mate.at) else IDLES_S
+            self.acting = stood > waits + NEXT_S * order.index(me)
             room = self.map.room_of(*mate.at)
             if self.acting and room is not None and not self.theirs(room, now):
                 self._hold(room, now)  # where the one it follows has led us, not the room we had before
