@@ -21,7 +21,7 @@ class Still(Session):
 class NoticedTest(unittest.TestCase):
     def setUp(self):
         s = self.s = Still.__new__(Still)
-        s.npcs, s._noticed, s._unseen, s._hits_us = {}, {}, {}, set()
+        s.npcs, s._noticed, s._unseen, s._hits_us, s.sighted = {}, {}, {}, set(), {}
         self.asked = []
         s.notices_in = lambda behind, fights: self.asked.append((behind, fights)) or (0.5 if fights else 2.0)
 

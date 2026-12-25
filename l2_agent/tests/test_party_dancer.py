@@ -61,11 +61,16 @@ class DanceTest(unittest.TestCase):
         play.listen(attack(10, TANK), now)
         play.tick(now)
 
-    def test_dances_one_after_the_other_in_a_fight_only(self):
+    def test_dances_one_after_the_other_for_a_fight_only(self):
         s, play = make()
         now = time.time()
         play.tick(now)
-        self.assertEqual(danced(s), [], "no fight, no dance")
+        self.assertEqual(danced(s), [FIRE], "before the fight: a monster is there and the tank is ready")
+        s, play = make()
+        s.mobs_gone = s.npcs.pop(10)
+        play.tick(now)
+        self.assertEqual(danced(s), [], "nothing to fight, no dance")
+        s.npcs[10] = s.mobs_gone
         self.fight(s, play, now)
         self.assertEqual(danced(s), [FIRE])
         cast(s, play, now + 0.2, FIRE)
@@ -102,7 +107,8 @@ class DanceTest(unittest.TestCase):
         s, play = make()
         s.char.skills.append({"id": 273})
         s.party.members[TANK]["class_id"] = 12  # a sorcerer instead of the tank
-        play._dance(now, True)
+        play.listen(attack(10, TANK), now)
+        play.preparation.dance(now, True)
         self.assertEqual(danced(s), [])
         self.assertIn(packets.build_use_skill(273), s.sent)
 
@@ -137,7 +143,10 @@ class FocusTest(unittest.TestCase):
         self.assertEqual(play.threats(now), [])
         self.assertEqual(play.wanted(now), {11})
         play.listen(attack(10, PROPHET), now)
-        self.assertEqual(play.threats(now), [10], "a monster on the prophet is")
+        self.assertEqual(play.threats(now), [], "one on the prophet is the tank's to take")
+        s.party.members[TANK].update(cur_mp=0, max_mp=500)
+        play.listen(attack(10, PROPHET), now + 0.6)
+        self.assertEqual(play.threats(now + 0.6), [10], "it has no MP left for that: ours")
 
 
 class RaiseTest(unittest.TestCase):
