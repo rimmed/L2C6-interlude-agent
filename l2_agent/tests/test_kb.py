@@ -188,9 +188,10 @@ class ToolLoopTest(unittest.TestCase):
         self.assertNotIn("format", self.fake.calls[0])
 
     def test_rounds_are_limited_and_the_format_comes_last(self):
-        call = [{"function": {"name": "where_to_hunt", "arguments": {}}}]
         fmt = {"type": "object"}
-        self.fake.answer = lambda p: ('{"commands": []}', 0.0) if "format" in p else ("", 0.0, call)
+        level = iter(range(20, 40))
+        self.fake.answer = lambda p: ('{"commands": []}', 0.0) if "format" in p else \
+            ("", 0.0, [{"function": {"name": "where_to_hunt", "arguments": {"level": next(level)}}}])
         s = LLMScheduler(LLMConfig(url=self.fake.url, in_flight=1))
         self.addCleanup(s.close)
         t = s.submit("plan", [{"role": "user", "content": "plan"}], fmt=fmt, tools=[{"type": "function"}],
@@ -201,6 +202,37 @@ class ToolLoopTest(unittest.TestCase):
         self.assertEqual(self.fake.calls[-1]["format"], fmt)
         self.assertNotIn("tools", self.fake.calls[-1])
 
+
+    def test_a_repeated_call_gets_its_answer_and_then_the_last_round(self):
+        call = [{"function": {"name": "skill_info", "arguments": {"level": 32}}}]
+        fmt = {"type": "object"}
+        self.fake.answer = lambda p: ('{"commands": []}', 0.0) if "format" in p else ("", 0.0, call)
+        s = LLMScheduler(LLMConfig(url=self.fake.url, in_flight=1))
+        self.addCleanup(s.close)
+        t = s.submit("plan", [{"role": "user", "content": "plan"}], fmt=fmt, tools=[{"type": "function"}],
+                     runner=self.runner)
+        self.assertTrue(t.wait(5))
+        self.assertEqual(self.calls, [("skill_info", {"level": 32})])  # the runner once
+        self.assertEqual(len(self.fake.calls), 3)  # call, the repeat, the answer with the format
+        repeat = json.loads(t.messages[-1]["content"])
+        self.assertIn("already asked", repeat["note"])
+        self.assertEqual(repeat["result"], '{"place":"Gludin"}')
+        self.assertEqual(self.fake.calls[-1]["format"], fmt)
+        self.assertNotIn("tools", self.fake.calls[-1])
+
+    def test_a_command_called_as_a_tool_is_a_hint_not_an_error(self):
+        call = [{"function": {"name": "lead", "arguments": {"healer": "Seliora"}}}]
+        fmt = {"type": "object"}
+        self.fake.answer = lambda p: ('{"commands": []}', 0.0) if "format" in p else ("", 0.0, call)
+        s = LLMScheduler(LLMConfig(url=self.fake.url, in_flight=1))
+        self.addCleanup(s.close)
+        t = s.submit("plan", [{"role": "user", "content": "plan"}], fmt=fmt, tools=[{"type": "function"}],
+                     runner=self.runner)
+        self.assertTrue(t.wait(5))
+        self.assertEqual(self.calls, [])
+        self.assertIn("game command", json.loads(t.messages[-1]["content"])["note"])
+        self.assertEqual(len(self.fake.calls), 2)
+        self.assertEqual(self.fake.calls[-1]["format"], fmt)
 
     def test_an_answer_beside_the_tools_is_asked_again_with_the_format(self):
         fmt = {"type": "object"}
