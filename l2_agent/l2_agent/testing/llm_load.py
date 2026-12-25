@@ -130,16 +130,26 @@ def open_spots(n: int, level: int = LEVEL, names: list[str] | None = None) -> li
     places = [{"place": name} for name in names] if names else [
         p for p in kb.hunting(level, below=3, above=2, limit=40)
         if not any(a.lower() in p["place"].lower() for a in AVOID)][:n]
+    from ..geomap import GeoMap  # noqa: PLC0415
+
+    geo = GeoMap()
     spots = []
     for place in places:
-        # on the surface: a spawn named for its map square ("21_21"); the dungeons under a place (the Catacomb of
-        # Dion under the Fortress of Resistance, z -5371, monsters of 32-40) have no name
-        spot = kb.sql("SELECT s.x, s.y, s.z FROM spawn_at s JOIN npcs n ON n.id = s.npc_id WHERE s.place = ? "
-                      "AND n.type = 'Monster' AND n.level BETWEEN ? AND ? "
-                      "AND regexp_matches(coalesce(s.spawn_name, ''), '^[0-9]+_[0-9]+$') ORDER BY s.count DESC LIMIT 1",
-                      [place["place"], level - 3, level + 2]).iloc[0]
-        spots.append((float(spot.x), float(spot.y), float(spot.z)))
+        rows = kb.sql("SELECT s.x, s.y, s.z FROM spawn_at s JOIN npcs n ON n.id = s.npc_id WHERE s.place = ? "
+                      "AND n.type = 'Monster' AND n.level BETWEEN ? AND ? ORDER BY s.count DESC",
+                      [place["place"], level - 3, level + 2])
+        # on the surface: the spawn at the top layer of the ground (the Catacomb of Dion lies under the Fortress of
+        # Resistance, z -5371, monsters of 32-40; the spawns' names do not tell, those of Plains of Dion have none)
+        top = [r for r in rows.itertuples() if _on_top(geo, r.x, r.y, r.z)]
+        if top:
+            spots.append((float(top[0].x), float(top[0].y), float(top[0].z)))
     return spots
+
+
+def _on_top(geo, x: float, y: float, z: float) -> bool:
+    """Whether ``z`` is at the top layer of the ground at ``(x, y)`` (not in a dungeon under it)."""
+    roof = geo.height_near(x, y, z + 20000)
+    return roof is None or z >= roof - 300
 
 
 def _members(run: Path, parties: int | None = None, first: int = 0) -> list[Member]:
