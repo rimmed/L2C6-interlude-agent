@@ -18,8 +18,8 @@ from l2_agent.localmap import LocalMap
 from l2_agent.mind.healer import HealerPlay
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
-from l2_agent.rooms.comfort import Comfort, Fight, Member, Verdict
-from l2_agent.rooms.keeper import NOTICE_S, RoomKeeper
+from l2_agent.rooms.comfort import Comfort, Fight, Forecast, Member, Verdict
+from l2_agent.rooms.keeper import NOTICE_S, WORDS, RoomKeeper
 from l2_agent.rooms.map import PASSAGE, RoomMap
 from l2_agent.rooms.table import dungeon_at, dungeons, mob
 from l2_agent.rooms.watch import RoomWatch
@@ -315,6 +315,38 @@ class RoomsTest(unittest.TestCase):
         s.char.cur_hp = (enough + 0.01) * s.char.max_hp
         self.assertEqual(k.decide(now + 2).kind, "hit")
 
+    def test_no_rest_before_a_hard_fight_it_can_take(self):
+        """2026-12-25: at 85-89 % of HP the tank sat down with monsters in the room, the next fight took 26 %."""
+        s, now = self.session(), time.time()
+        k = self.keeper(s)
+        self.mobs(s, self.easy)
+        k.tick(now)
+        k.decide(now)
+        f = lambda low: lambda *_: Forecast(low, Verdict.HARD, 2.5, 14.0, 225.0, False)
+        k.comfort.forecast = f(0.74)
+        line = 1 - 0.74 + k.comfort.comfortable
+        self.assertTrue(0.6 < line < 0.86, line)
+        for hp, kind in ((line + 0.01, "hit"), (line - 0.03, "rest"), (line + 0.01, "rest"), (0.91, "hit")):
+            s.char.cur_hp = hp * s.char.max_hp
+            now += 1
+            self.assertEqual(k.decide(now).kind, kind, hp)
+        k.comfort.forecast = f(0.45)  # one that takes more than half: whole again before each
+        s.char.cur_hp = 0.88 * s.char.max_hp
+        self.assertEqual(k.decide(now + 1).kind, "rest")
+
+    def test_a_rest_is_said_once_and_only_when_it_lasts(self):
+        s, now = self.session(class_id=33, party=True), time.time()
+        play, k = self.play(s)
+        self.mobs(s, self.easy)
+        s.char.cur_hp = 0.3 * s.char.max_hp
+        for t in range(0, 40, 4):
+            play.tick(now + t)
+        self.assertEqual(play.said.count(WORDS["rest"]), 1)
+        holds = play.holds[play.said.index(WORDS["rest"])]
+        self.assertTrue(holds())
+        k.listen(attack(100, s.char.object_id), time.time())
+        self.assertFalse(holds(), "a monster is on us before it is typed")
+
     def test_the_healer_rests_with_the_leader(self):
         s, now = self.session(class_id=15, party=True), time.time()
         play, k = self.play(s, role="healer", kind=HealerPlay)
@@ -379,7 +411,8 @@ class RoomsTest(unittest.TestCase):
         play = kind(s, fighter, SimpleNamespace(geomap=self.geomap, move_to=lambda p, **kw: walked.append(p) or True),
                          way=way, auto=auto, role=role, leader=leader, tuning=dict(DEFAULTS))
         play.said, play.walked = [], walked
-        play.say = play.said.append
+        play.holds = []
+        play.say = lambda text, holds=None: (play.said.append(text), play.holds.append(holds))
         return play, k
 
     def test_without_a_word_the_tank_leads_and_the_dancer_follows(self):

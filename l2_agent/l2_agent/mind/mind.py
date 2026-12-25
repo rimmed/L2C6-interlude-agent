@@ -478,7 +478,7 @@ class Mind:
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning,
                                   auto=mode.id == "default")
             self._play_for = mode.id
-            self.play.say = lambda text: self.chatter.say("party", text, directive=mode.id)
+            self.play.say = lambda text, holds=None: self.chatter.say("party", text, directive=mode.id, holds=holds)
             self.play.supplies.deal = lambda player, give, take: self._take(
                 {"kind": "deal", "why": "shots within the party", "ttl": 60, "args": {
                     "player": player, "wait_s": 40, **{k: [{"item_id": i, "count": n} for i, n in items.items()]

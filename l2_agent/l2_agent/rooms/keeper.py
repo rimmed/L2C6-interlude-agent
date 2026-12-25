@@ -542,10 +542,16 @@ class RoomKeeper:
         front = next((m for m in here if m.member.object_id == team[0].object_id), mates[0])
         if any(m.sits and self._lacks(m) for m in here if m is not mates[0]):
             return "sits"
-        whole = RESTED_HP if self.resting or f is not None and f.verdict == Verdict.HARD else MATE_HP
-        if self.resting and f is not None and f.verdict == Verdict.COMFORTABLE:
-            # not until it is whole: until the next fight here ends well above the line
-            whole = min(RESTED_HP, max(1.0 - f.low + self.comfort.hard + RESTED_OVER, RESTED_LEAST))
+        whole = RESTED_HP if self.resting else MATE_HP
+        if f is not None and f.verdict != Verdict.DANGEROUS:
+            # not until it is whole: until the next fight here ends well above the line, a hard one above the line of a
+            # comfortable one (2026-12-25: a tank at 85-89 % sat down 12 times before a fight that takes 26 %)
+            hard = f.verdict == Verdict.HARD
+            enough = 1.0 - max(f.low, 0.0) + (self.comfort.comfortable if hard else self.comfort.hard)
+            if self.resting:
+                whole = min(RESTED_HP, max(enough + RESTED_OVER, RESTED_LEAST))
+            elif hard:
+                whole = min(RESTED_HP, max(enough, MATE_HP))
         if front.hp < whole or f is not None and front.hp - (1.0 - max(f.low, 0.0)) < self.comfort.hard:
             if front.hp < RESTED_HP:
                 return "hp"

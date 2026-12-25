@@ -96,7 +96,7 @@ RAISE_TURN_S, RAISE_LEFT_S = 3.0, 25.0
 #: a target this close and not hit for so long is struck
 STRIKE_REACH, STRIKE_AGAIN_S = 90.0, 1.7
 #: in a dungeon: this close to the leader (the ways turn), and to one that sits; the same word about the rooms again after this long
-FOLLOWS_BY, SITS_BY, SAY_ROOM_S = 400.0, 200.0, 120.0
+FOLLOWS_BY, SITS_BY, SAY_ROOM_S = 400.0, 200.0, 300.0
 #: the scroll out of a dungeon with no room for the character alone: read once, again only after this long
 SCROLL_OF_ESCAPE, ESCAPE_S = 736, 60.0
 ASK_HEAL_S, ASK_HEAL = 45.0, ("хіл!", "хп мало, хіл плз", "хілни мене")
@@ -156,7 +156,7 @@ class PartyPlay:
         self._budget = ""
         self._resting_said = False
         #: says a line in the party chat (set by the mind), e.g. when it sits down for MP
-        self.say: Callable[[str], None] | None = None
+        self.say: Callable[..., None] | None = None  # (text, holds=None): not said when it does not hold once typed
         self._sat_for_leader = False
         #: the dancer: dance -> when it was last seen to start, the one asked for and when, the last mana potion
         self._danced_at: dict[int, float] = {}
@@ -521,7 +521,8 @@ class PartyPlay:
         if order.kind in ("rest", "leave") and self.say is not None and self.members() and order.why != "sits" \
                 and now - self._said_room.get(order.kind, -1e9) > SAY_ROOM_S:
             self._said_room[order.kind] = now
-            self.say(WORDS[order.kind])
+            # often the next monster is there before the line is typed: then nobody rests
+            self.say(WORDS[order.kind], holds=lambda kind=order.kind: rooms.order.kind == kind and not rooms.engaged(time.time()))
         if order.kind == "leave" and self.auto and len(rooms.near(rooms.mates())) < 2 and now - self._escaped_at > ESCAPE_S \
                 and s.distance(order.spot.x, order.spot.y) < 500 and not self.fighter.attackers(now):
             if s.world.sitting:
