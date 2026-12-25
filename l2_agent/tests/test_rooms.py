@@ -8,6 +8,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_rooms``.
 import re
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -200,6 +201,8 @@ class RoomsTest(unittest.TestCase):
         self.assertTrue(k.wish(wish))
         self.assertEqual(k.decide(now + 4).room, wish)
         self.assertFalse(k.wish(9999))
+        k.choice = {}  # looked last when it was alone
+        self.assertTrue(k.wish(wish))
 
     def test_strangers_first_and_strangers_later(self):
         for first in (True, False):
@@ -261,6 +264,31 @@ class RoomsTest(unittest.TestCase):
             self.assertNotIn("flees", orders)
             if rooted:
                 self.assertFalse(orders, "Ultimate Defense holds it to its place")
+
+    def test_a_lost_fight_is_left_while_it_can_be(self):
+        """2026-12-25: a tank knew at 84 % that it was lost and waited for 50 %, too late to run; another time no way
+        led to the corridor between the monsters that slept, and it thought of nothing else."""
+        room = self.map.rooms[6]
+        for walled in (False, True):
+            s, now = self.session(room, class_id=33, party=True), time.time()
+            s.party.members[TANK].update(class_id=34)
+            k = self.keeper(s)
+            for first in (100, 102):
+                self.mobs(s, room, first)
+            if walled:
+                k._ways_out = lambda *a: []
+            fled = 0.0
+            for t in range(25):
+                s.char.cur_hp = s.char.max_hp * 0.95 - 90 * t
+                for m in range(100, 104):
+                    k.listen(attack(m, s.char.object_id), now + t)
+                k.tick(now + t)
+                order = k.retreat(now + t, True)
+                if order is not None and order.why == "flees":
+                    fled = s.char.cur_hp / s.char.max_hp
+                    break
+            self.assertGreater(fled, 0.5, f"walled {walled}")
+            self.assertLess(fled, 0.9, "not at the first blow")
 
     def test_those_standing_near_may_join(self):
         room = max(self.map.rooms.values(), key=lambda r: r.count)
@@ -714,11 +742,11 @@ class RoomsTest(unittest.TestCase):
         self.assertGreater(c.forecast(room, team(True)).low, c.forecast(room, team(False)).low + 0.1)
         self.assertAlmostEqual(c.forecast(room, team(False)).kill_s, 2 * c.forecast(room, team(True)).kill_s, delta=0.1)
         self.assertEqual(c.forecast(self.map.rooms[4], team(False)).verdict, Verdict.DANGEROUS)
+        # the numbers a tank read of itself in the game (2026-12-25), below what its level gives it
         crowd = self.map.rooms[6]
-        self.assertEqual(c.forecast(crowd, team(False)).verdict, Verdict.HARD)
-        c.dry = True
-        self.assertEqual(c.forecast(crowd, team(False)).verdict, Verdict.DANGEROUS, "one more of them is death")
-        self.assertEqual(c.forecast(crowd, team(True)).verdict, Verdict.HARD)
+        real = lambda shots: [replace(m, **(dict(patk=320.0, speed=432.0, pdef=620.0) if m.role == "tank" else {})) for m in team(shots)]
+        self.assertEqual(c.forecast(crowd, real(False)).verdict, Verdict.DANGEROUS)
+        self.assertEqual(c.forecast(crowd, real(True)).verdict, Verdict.HARD)
 
     def test_the_blows_tell_who_has_soulshots(self):
         s, now = self.session(party=True), time.time()

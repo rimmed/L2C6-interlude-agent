@@ -25,8 +25,6 @@ COMFORTABLE, HARD, RISK = 0.50, 0.25, 0.10
 JOINS_AGGRESSIVE, JOINS_KIND = 0.35, 0.15
 #: now and then so many more come than one is ready for
 BAD_LUCK = 2
-#: ... and in a hard room, where neither a healer nor a potion mends it, it must not be death when so many more come
-WORSE_LUCK = 1
 #: a blow of the formula and the misses, crits and sides that go with it; soulshots double it
 SWING, SHOTS, NO_SHOTS = 76.0, 2.0, 1.0
 #: a healer gives so much HP a second for each of its levels, as long as it has MP (an estimate)
@@ -273,10 +271,6 @@ class Comfort:
                                    [kill_s * b / max(blow, 0.1) for b in unlucky[::-1]], heal)
                 if worst < 0:
                     verdict = Verdict.HARD
-            if verdict == Verdict.HARD and self.dry and not heal and together + WORSE_LUCK <= n:
-                unlucky = blows + [blow] * WORSE_LUCK
-                if _lowest(front.max_hp, front.max_hp, unlucky[::-1], [kill_s * b / max(blow, 0.1) for b in unlucky[::-1]], 0.0)[0] < 0:
-                    verdict = Verdict.DANGEROUS
         # it rests when a fight has taken it below the line, not after each
         rests = n / together * max(1.0 - low, 0.0) * REST_S
         clear_s = n * (kill_s + BETWEEN_S) + rests
