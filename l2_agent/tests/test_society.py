@@ -287,6 +287,22 @@ class SocietyTest(unittest.TestCase):
         self.society.step(now + 10)
         self.assertFalse([c for c in self.commands("cl") if c["kind"] == "sit"])
 
+    def test_a_fellow_agents_invitation_is_answered_here(self):
+        """The mind leaves the agents beside it to the society; a player who is a friend is taken by the mind."""
+        for link in self.society.links:
+            link.state.relations.friends = lambda: {"Bramwell", "Seliora"}
+            link.state.relations.attitude = lambda name: 0.6
+        now = time.time()
+        path = self.mind / "cl" / "status.json"
+        alone = dict(json.loads(path.read_text()), party=[], party_leader="")
+        for n, inviter in ((3, "Bramwell"), (4, "Seliora")):
+            path.write_text(json.dumps(dict(alone, invited_by=inviter)))
+            append_line(self.mind / "cl" / "events.jsonl", {"id": n, "time": now, "kind": "party_invite",
+                                                            "name": inviter, "distribution": 1})
+            self.society.step(now + n)
+            self.society.step(now + n + 10)
+            self.assertEqual([c["kind"] for c in self.commands("cl")], ["accept_invite"])
+
     def test_shots_go_in_when_the_trade_window_opens(self):
         self.chat("Seliora", "party", "bram дай шоти")
         now = time.time()

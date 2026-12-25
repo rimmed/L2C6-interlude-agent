@@ -273,10 +273,10 @@ class Society:
     def _invited(self, link: Link, inviter: str) -> None:
         """An invitation: friends are taken by the agent itself; a stranger by the persona and the attitude."""
         attitude = link.state.relations.attitude(inviter)
-        if attitude >= FRIEND_FROM:
+        fellow = inviter in {other.name for other in self.links}  # the mind leaves the agents beside it to the society
+        if attitude >= FRIEND_FROM and not fellow:
             return
-        ours = self.own_talk and inviter in {other.name for other in self.links}
-        ok = ours or link.finder.should_accept(attitude, friend=False)
+        ok = fellow and self.own_talk or link.finder.should_accept(attitude, friend=attitude >= FRIEND_FROM)
         self._send(link, {"kind": "accept_invite" if ok else "decline_invite", "args": {},
                           "why": f"invitation of {inviter} (attitude {attitude:+.2f})"})
         self._record({"agent": link.name, "speaker": inviter, "kind": "invitation", "answer": "yes" if ok else "no"})
