@@ -621,6 +621,21 @@ class RoomsTest(unittest.TestCase):
             play.tick(now + 3)
             self.assertEqual((k.kept, play.way), (0, "follow"))
 
+    def test_a_kept_room_is_kept_though_a_fight_was_lost_there(self):
+        """2026-12-25: told to keep the room the tank had died in, it agreed and walked off to another one."""
+        s, now = self.three(33), time.time()
+        other = self.other_room(self.easy)
+        s.players[TANK] = (other.middle.x, other.middle.y)
+        play, k = self.play(s, way="follow", auto=False, role="tank", leader="Player")
+        play.tick(now)
+        k.comfort.lost[other.id], k._beaten[other.id] = 1, now
+        self.assertNotIn(other.id, k.survey(now))
+        s.chat.append({"time": now + 1, "own": False, "channel": "party", "name": "Player",
+                       "text": "займаємо цю кімнату", "object_id": TANK})
+        play.tick(now + 1)
+        self.assertIn(other.id, k.survey(now + 1))
+        self.assertEqual((k.kept, k._choose(now + 1, False).room), (other.id, other.id))
+
     def test_to_a_rest_not_through_living_monsters(self):
         """2026-12-25: the tank went to rest by the far door of a room full of monsters and brought them all."""
         checked = 0

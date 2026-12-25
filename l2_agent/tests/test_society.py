@@ -169,6 +169,26 @@ class IntentTest(unittest.TestCase):
         self.assertEqual(role_of(54), "spoiler")
 
 
+class PlaceTest(unittest.TestCase):
+    """2026-12-25, the live check of the chat: two answers for a room, and "підходжу" of one who sat beside."""
+
+    def plan(self, name, distance=30, args=None, **status):
+        st = {"class_id": 33, "party": [{"name": "Kira", "class_id": 51, "distance": distance}], **status}
+        return IntentMapper().plan(Intent(name, args or {}), "Kira", st, True)
+
+    def test_the_keeper_of_the_rooms_alone_answers(self):
+        plan = self.plan("stay", rooms={"room": 3})
+        self.assertEqual((plan.commands, plan.answer), ([], ""))
+
+    def test_who_is_there_does_not_say_it_comes(self):
+        plan = self.plan("gather", args={"buff": True}, sitting=True)
+        self.assertEqual((plan.commands, plan.answer, plan.then_quiet), ([], "ok", []))
+        plan = self.plan("gather", args={"buff": True})
+        self.assertEqual((plan.commands, plan.answer, [c["kind"] for c in plan.then_quiet]), ([], "sit", ["sit"]))
+        plan = self.plan("gather", distance=900, args={"buff": True})
+        self.assertEqual(([c["kind"] for c in plan.commands], plan.answer), (["go_to"], "gather_buff"))
+
+
 class WordsTest(unittest.TestCase):
     """Templates, state answers, style, no Russian."""
 

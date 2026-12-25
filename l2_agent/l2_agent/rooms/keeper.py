@@ -396,6 +396,10 @@ class RoomKeeper:
         if room is None:
             return
         self.kept = room.id
+        # their word counts for more than a fight lost there: with it held against the room we would walk off again
+        self.comfort.forgive(room.id)
+        self._beaten.pop(room.id, None)
+        self._bad.pop(room.id, None)
         self._hold(room, now)
         self._chosen, self.acting = (0.0, None), False
         if self.lead_id(mates) == mates[0].member.object_id:

@@ -83,9 +83,12 @@ class IntentMapper:
             return Plan([cmd("go_to", player=speaker)], "come")
         if n == "gather" or n == "buff" and gives_buffs(speaker, status):
             # "реген та баф", or the support's "баф": beside it, and down when nothing is on us
-            return Plan([] if near(speaker, status) else [cmd("go_to", player=speaker)],
-                        "gather_buff" if n == "buff" or intent.args.get("buff") else "gather",
-                        then_quiet=[cmd("sit")] if not status.get("sitting") else [])
+            down = [] if status.get("sitting") else [cmd("sit")]
+            if near(speaker, status):  # there already: no word of coming
+                fight = ChatSituation.of_status(status).fight
+                return Plan(answer="ok" if not down else "sit_after" if fight else "sit", then_quiet=down)
+            return Plan([cmd("go_to", player=speaker)],
+                        "gather_buff" if n == "buff" or intent.args.get("buff") else "gather", then_quiet=down)
         if n == "wait":
             return Plan([cmd("hold")], "wait")
         if n == "sit":
@@ -95,7 +98,7 @@ class IntentMapper:
         if n == "stand":
             return Plan([cmd("stand")], "stand")
         if n == "stay" and status.get("rooms"):
-            return Plan()  # the keeper of the rooms hears it and answers
+            return Plan(answer="")  # the keeper of the rooms hears it and answers
         if n in ("pull", "stay"):
             if role != "tank":
                 # behind the tank, which is not always who has the party's crown
