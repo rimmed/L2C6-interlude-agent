@@ -65,11 +65,13 @@ class Member:
     patk: float = 0.0
     speed: float = 0.0
     pdef: float = 0.0
+    #: its blows carry soulshots; it takes part in the fights at all (a buffer stands by)
     shots: bool = True
+    strikes: bool = True
 
     def hurts(self, m: Mob) -> float:
         """Its damage a second to a monster."""
-        if self.role == "healer":
+        if self.role == "healer" or not self.strikes:
             return 0.0
         patk = self.patk or self.level * ATTACK_PER_LEVEL * (0.8 if self.role == "tank" else 1.0)
         return SWING * patk * (SHOTS if self.shots else NO_SHOTS) / max(m.pdef, 1) * (self.speed or SPEED) / 500.0

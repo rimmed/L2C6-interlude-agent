@@ -22,6 +22,7 @@ from pathlib import Path
 
 from ..config import STATE_DIR
 from ..mind.cli import Cursor
+from ..mind.directives import ASKED_REST
 from ..mind.port import append_line, mind_dir
 from ..persona import Persona
 from ..talk.memory import PhraseMemory
@@ -308,6 +309,9 @@ class Society:
     def _when_quiet(self, link: Link, now: float) -> None:
         """What was put off until the fight is over: "сідаємо після цих"."""
         left = []
+        if link.situation.dead:
+            link.quiet = []
+            return
         for who, by, commands in link.quiet:
             if now > by:
                 continue
@@ -410,7 +414,8 @@ class Society:
             return
         worded = [a for a in acted if a[2].answer]
         # one speaks: who does something about it, and of these the one who said the least lately
-        speaking = [a for a in worded if a[2].commands or a[1].to == ME] or worded
+        speaking = [a for a in worded if (a[2].commands or a[1].to == ME) and not a[0].situation.dead] \
+            or [a for a in worded if not a[0].situation.dead] or worded
         self.rng.shuffle(speaking)
         speaking.sort(key=lambda a: (  # where to go next is for the one who leads to answer
             not (a[2].answer.startswith("deeper") and a[0].situation.leads), self.phrases.spoke(a[0].name, now, 60.0)))
@@ -443,6 +448,8 @@ class Society:
             self.buffs.no_mana(speaker, now, NO_MANA_S)
         elif what in ("ready", "back"):  # told to stand until now: on
             for link, routed in ours:
+                if link.status.get("play") == ASKED_REST:
+                    self._send(link, {"kind": "stand", "args": {}, "why": f"{speaker} is {what}"})
                 if link.situation.held:
                     plan = self.mapper.plan(Intent("pull"), speaker, link.status, True, link.state.relations.attitude(speaker))
                     for c in plan.commands:

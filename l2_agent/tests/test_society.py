@@ -182,11 +182,24 @@ class PlaceTest(unittest.TestCase):
 
     def test_who_is_there_does_not_say_it_comes(self):
         plan = self.plan("gather", args={"buff": True}, sitting=True)
-        self.assertEqual((plan.commands, plan.answer, plan.then_quiet), ([], "ok", []))
+        self.assertEqual((plan.commands, plan.answer, [c["kind"] for c in plan.then_quiet]), ([], "ok", ["rest"]))
         plan = self.plan("gather", args={"buff": True})
-        self.assertEqual((plan.commands, plan.answer, [c["kind"] for c in plan.then_quiet]), ([], "sit", ["sit"]))
+        self.assertEqual((plan.commands, plan.answer, [c["kind"] for c in plan.then_quiet]), ([], "sit", ["rest"]))
         plan = self.plan("gather", distance=900, args={"buff": True})
         self.assertEqual(([c["kind"] for c in plan.commands], plan.answer), (["go_to"], "gather_buff"))
+
+    def test_the_dead_are_not_sent_anywhere(self):
+        """2026-12-25: a tank that lay dead was told to come and to sit down, and did both in the village."""
+        for name in ("come", "gather", "sit", "stand", "drink"):
+            plan = self.plan(name, distance=900, dead=True, party_leader="me")
+            self.assertEqual((plan.commands, plan.then, plan.then_quiet, plan.answer), ([], [], [], "dead"), name)
+        plan = self.plan("pull", distance=900, dead=True)
+        self.assertEqual([c["kind"] for c in plan.commands], ["lead"], "how to play once it is up")
+
+    def test_who_is_called_in_a_fight_comes_after_it(self):
+        self.assertEqual([c["kind"] for c in self.plan("come", distance=145).commands], ["go_to"])
+        plan = self.plan("come", distance=145, play="fight")
+        self.assertEqual((plan.commands, plan.answer, [c["kind"] for c in plan.then_quiet]), ([], "come_after", ["go_to"]))
 
 
 class WordsTest(unittest.TestCase):

@@ -16,7 +16,7 @@ import logging
 import math
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
@@ -26,6 +26,7 @@ from ..roles import role_of, roots_caster
 from .comfort import JOINS_AGGRESSIVE, JOINS_KIND, Comfort, Fight, Forecast, Member, Verdict
 from .map import FAR, NEAR, Room, RoomMap
 from .table import mob as kind_of
+from .shots import ShotWatch
 from .watch import RoomWatch
 
 log = logging.getLogger(__name__)
@@ -34,6 +35,10 @@ log = logging.getLogger(__name__)
 FIGHTS_S, OVER_S = 8.0, 5.0
 #: a member farther than this went to a town; one farther than this is behind: nothing new is begun without it
 AWAY, TOGETHER = 4000.0, 900.0
+#: one that fell and went to a town is waited for so long; one that lies there holds up the next monster so long
+RETURNS_S, LIES_S = 300.0, 300.0
+#: a rest somebody asked for is over after this long at the latest; a member that struck nothing in so many fights stands by
+ASKED_REST_S, STANDS_BY = 480.0, 2
 #: ... and after so long the one who leads goes back for it
 BEHIND_S = 8.0
 #: a new monster with at least this share of HP of each; a rest once begun goes on until this one
@@ -66,6 +71,8 @@ SAVES, CHASED = 0.08, 0.6
 #: a flight goes at most this far at once, must leave this share of HP when others fight on; a runner turns round to fight
 #: from this share on
 FLIGHT, GETS_OUT, TURNS_AT = 3000.0, 0.15, 0.5
+#: ... begun so many seconds before it would be too late (the estimate is made once a second and a blow may be a crit)
+LAST_MOMENT_S = 3.0
 #: potions: item -> HP a second (skills 2037, 2032, 2031), for 15 s, one in ten
 POTIONS, POTION_EVERY_S = {1539: 50.0, 1061: 24.0, 1060: 8.0}, 12.0
 #: a monster this many levels below gives little
@@ -121,6 +128,18 @@ class _Retreat:
     said: bool = field(default=False)
 
 
+@dataclass
+class _Stay:
+    """A member that stays in a room when the others go."""
+
+    member: int
+    room: int
+    #: whether we have begun a fight there since
+    fought: bool = False
+    #: since when it is seen outside, 0: it is not
+    out_since: float = 0.0
+
+
 class RoomKeeper:
     """The rules of the rooms for one character."""
 
@@ -152,11 +171,24 @@ class RoomKeeper:
         self._ready_since = self._fight_over = 0.0
         #: the room a member asked to stay in, 0: ours to choose
         self.kept = 0
+        #: a member that did not come with us from a room with monsters: where it stays, so do we
+        self.stays: _Stay | None = None
+        self.shots = ShotWatch(session)
+        #: members that fell here -> (when first seen so, when last seen lying); who struck in this fight; member -> fights
+        #: in a row it struck nothing in
+        self._fell: dict[int, tuple[float, float]] = {}
+        self._struck: set[int] = set()
+        self._stood_by: dict[int, int] = {}
+        #: who the monsters are on in this fight, first of all
+        self._front = 0
+        #: a member asked for a rest at this time, 0: no
+        self.asked_rest = 0.0
         self._chosen: tuple[float, Order | None] = (0.0, None)
         self._notice: tuple[int, float] = (0, 0.0)
         self._spot: tuple[int, float, Point | None] = (-1, 0.0, None)
         self.withdrawal: _Retreat | None = None
         self._left_fight: Fight | None = None
+        self._fled_fight: Fight | None = None
         self._weighed_at = self._withdrew_at = self._drank_at = self._toggled_at = self._looked_at = 0.0
         self._heard_at = time.time()
         self.order = Order("stand")
@@ -195,13 +227,14 @@ class RoomKeeper:
     def _forget_place(self) -> None:
         self.room, self.withdrawal, self.fight, self.acting, self.resting = None, None, None, False, False
         self._chosen, self._notice, self._spot, self.choice, self._wish = (0.0, None), (0, 0.0), (-1, 0.0, None), {}, 0
-        self.kept = 0
+        self.kept, self.stays = 0, None
 
     def listen(self, body: bytes, now: float) -> None:
         """Session listener: who of us fights which monster."""
         if body[0] == G.ATTACK:
             attack = packets.parse_attack(body)
             if attack:
+                self.shots.blow(attack)
                 self._blow(attack["attacker_id"], [h[0] for h in attack["hits"]], now)
         elif body[0] == G.MAGIC_SKILL_USE:
             cast = packets.parse_magic_skill_use(body)
@@ -215,6 +248,7 @@ class RoomKeeper:
         for t in targets:
             if attacker in us and t in s.npcs:
                 self.hit[t] = now
+                self._struck.add(attacker)
             elif t in us and attacker in s.npcs:
                 self.on_us[attacker] = (t, now)
 
@@ -240,7 +274,8 @@ class RoomKeeper:
         c = s.char
         share = lambda a, b: a / b if b else 1.0
         me = Mate(Member(c.object_id, getattr(c, "level", 1), role_of(getattr(c, "class_id", 0)), c.cur_hp, max(c.max_hp, 1),
-                         getattr(c, "p_atk", 0), getattr(c, "p_atk_spd", 0), getattr(c, "p_def", 0)),
+                         getattr(c, "p_atk", 0), getattr(c, "p_atk_spd", 0), getattr(c, "p_def", 0),
+                         shots=self.shots.of(c.object_id)),
                   s.position[:2], share(c.cur_hp, c.max_hp), share(c.cur_mp, c.max_mp), s.world.sitting, s.world.dead,
                   getattr(c, "class_id", 0))
         out = [me]
@@ -250,7 +285,8 @@ class RoomKeeper:
             known = m.get("max_hp", 0) > 0
             role = role_of(m.get("class_id") or 0)
             out.append(Mate(Member(oid, m.get("level") or me.member.level, "dps" if role == "spoiler" else role,
-                                   m.get("cur_hp", 1), max(m.get("max_hp", 1), 1)),
+                                   m.get("cur_hp", 1), max(m.get("max_hp", 1), 1), shots=self.shots.of(oid),
+                                   strikes=self._stood_by.get(oid, 0) < STANDS_BY),
                             pos if len(pos) == 2 else None, share(m.get("cur_hp", 1), m.get("max_hp", 0)),
                             share(m.get("cur_mp", 1), m.get("max_mp", 0)), oid in s.players_sitting,
                             known and m.get("cur_hp", 1) <= 0, m.get("class_id") or 0))
@@ -272,6 +308,47 @@ class RoomKeeper:
             return leader
         return self._fighters(here)[0]
 
+    def who_leads(self, mates: list[Mate], now: float) -> int:
+        """:meth:`lead_id`, but one that fell stays who leads: nobody goes on over its body."""
+        lead = self.lead_id(mates)
+        roles = {m.member.object_id: m.member.role for m in mates}
+        if roles.get(lead) == "tank":
+            return lead
+        leader = getattr(getattr(self.session, "party", None), "leader_id", 0)
+        down = [o for o in self._fell if self.down(o, now) and (roles.get(o) == "tank" or o == leader)]
+        return min(down, key=lambda o: (roles[o] != "tank", o)) if down else lead
+
+    def down(self, member: int, now: float) -> bool:
+        """Whether a member lies dead near us, or fell here a while ago and is on its way back."""
+        seen = self._fell.get(member)
+        return seen is not None and now - seen[1] <= RETURNS_S
+
+    def _note_the_fallen(self, mates: list[Mate], now: float) -> None:
+        near = {m.member.object_id: m for m in mates[1:] if m.at is not None and self.session.distance(*m.at) <= AWAY}
+        for oid, m in near.items():
+            if m.dead:
+                self._fell[oid] = (self._fell.get(oid, (now, now))[0], now)
+            else:
+                self._fell.pop(oid, None)
+        ours = {m.member.object_id for m in mates}
+        self._fell = {o: t for o, t in self._fell.items() if o in ours and now - t[1] <= RETURNS_S}
+
+    def _lie(self, mates: list[Mate], now: float) -> bool:
+        """Whether one of us lies here and may still be raised: nothing new is begun."""
+        return any(m.dead and (seen := self._fell.get(m.member.object_id)) is not None and now - seen[0] <= LIES_S
+                   and m.at is not None and self.session.distance(*m.at) <= AWAY for m in mates[1:])
+
+    def next_in(self, mates: list[Mate]) -> bool:
+        """Whether the character is the one to decide while who leads is down (the way out of a fight)."""
+        return self._fighters(self.near(mates) or mates[:1])[0] == self.session.char.object_id
+
+    def fell(self, now: float) -> None:
+        """The character itself died: the fight is lost, whoever raises it and however soon."""
+        if self.fight is not None:
+            self.fight.lost = True
+            self._over(now, self.team(self.mates()))
+        self.asked_rest, self.withdrawal = 0.0, None
+
     @staticmethod
     def _fighters(mates: list[Mate]) -> list[int]:
         """The members by how fit they are to begin a fight."""
@@ -289,6 +366,9 @@ class RoomKeeper:
         lead = leader if leader is not None else self.lead_id(mates)
         if lead == me:
             return True
+        if self.down(lead, now):
+            self.acting = False
+            return False
         mate = next((m for m in mates if m.member.object_id == lead), None)
         if mate is None or mate.dead or mate.at is None or self.session.distance(*mate.at) > AWAY:
             order = self._fighters([m for m in self.near(mates) if m.member.object_id != lead])
@@ -357,6 +437,7 @@ class RoomKeeper:
             for room in list(self._beaten):
                 self.comfort.forgive(room)
             self._beaten.clear()
+        self._note_the_fallen(mates, now)
         self._listen(now, mates)
         self._record(now, mates)
         return True
@@ -382,7 +463,7 @@ class RoomKeeper:
         """«Займаємо цю кімнату», «будемо тут»: the room of the one who says it is ours; «за мною», «йдемо далі»: free again."""
         text = str(line["text"]).lower()
         if MOVE_ON.search(text):
-            self.kept = 0
+            self.kept, self.stays = 0, None
             return
         if not KEEP.search(text) or NOT_KEEP.search(text):
             return
@@ -424,6 +505,7 @@ class RoomKeeper:
             theirs = (self.map.room_of(*self._last_at(m)) for m in engaged)
             here = self.map.room_of(*s.position[:2]) or next((r for r in theirs if r is not None), None) or self.room
             self.fight = Fight(here.id if here is not None else 0, now)
+            self._front, self._struck = self.team(mates)[0].object_id, set()
         if self.fight is None:
             return
         team = self.team(mates)
@@ -436,15 +518,26 @@ class RoomKeeper:
                 left = e["cur_hp"] / e["max_hp"] if e and e.get("max_hp") else self.fight.mobs.get(m, (0, 1.0))[1]
                 states[m] = (getattr(npc, "npc_id", None) or (e or {}).get("npc_id") or 0, left)
             self.fight.note(now, front.member.hp, front.member.max_hp, states)
-        self.fight.lost |= front.dead or mates[0].dead
+        # the one in front may lie dead: another is in front then, and the fight is lost all the same
+        self.fight.lost |= mates[0].dead or any(m.dead for m in mates if m.member.object_id in (self._front, front.member.object_id))
         if now - self.fight.ended > OVER_S or mates[0].dead:
-            fight, self.fight, self._fight_over = self.fight, None, now
-            self.comfort.learn(fight, team)
-            if fight.lost:
-                self._beaten[fight.room] = now
-            s.journal.write({"kind": "room_fight", "status": "note", "room": fight.room, "seconds": round(fight.seconds, 1),
-                             "low": round(fight.low, 2), "start": round(fight.start, 2), "dead": len(fight.dead),
-                             "together": fight.together, "lost": fight.lost})
+            self._over(now, team)
+
+    def _over(self, now: float, team: list[Member]) -> None:
+        """The fight is over: what it taught."""
+        fight, self.fight, self._fight_over = self.fight, None, now
+        for m in team:
+            self._stood_by[m.object_id] = 0 if m.object_id in self._struck else self._stood_by.get(m.object_id, 0) + 1
+        self.comfort.learn(fight, team)
+        if fight.lost and fight.room == self.fixed:
+            # a player chose this room: not given up for a lost fight, but nothing new before all of us are whole
+            self.comfort.forgive(fight.room)
+            self.resting = True
+        elif fight.lost:
+            self._beaten[fight.room] = now
+        self.session.journal.write({"kind": "room_fight", "status": "note", "room": fight.room, "seconds": round(fight.seconds, 1),
+                                    "low": round(fight.low, 2), "start": round(fight.start, 2), "dead": len(fight.dead),
+                                    "together": fight.together, "lost": fight.lost, "shots": [m.shots for m in team]})
 
     def _last_at(self, mob: int) -> tuple[float, float]:
         npc, e = self.session.npcs.get(mob), self.session.char.radar.entries.get(mob)
@@ -507,13 +600,18 @@ class RoomKeeper:
         since = self._empty.get(room.id)
         return since is not None and now - since > room.respawn_s[1] + OVERDUE_S
 
+    def forecast(self, room: Room, team: list[Member]) -> Forecast:
+        """How we will do in a room; the one a player chose for us is at most a hard one."""
+        f = self.comfort.forecast(room, team)
+        return replace(f, verdict=Verdict.HARD) if room.id == self.fixed and f.verdict == Verdict.DANGEROUS else f
+
     def survey(self, now: float) -> dict[int, tuple[float, Forecast]]:
         """The rooms we may go to: free, with a way through no dangerous one, not too strong for us."""
         here, team = Point(*map(int, self.session.position)), self.team(self.mates())
         out: dict[int, tuple[float, Forecast]] = {}
         self._through = {}
         for reach in (NEAR, FAR):
-            forecasts = {n: self.comfort.forecast(r, team) for n, r in self.map.rooms.items()}
+            forecasts = {n: self.forecast(r, team) for n, r in self.map.rooms.items()}
             closed = {n for n, f in forecasts.items() if f.verdict == Verdict.DANGEROUS and (self.room is None or n != self.room.id)}
             for n, (way, through) in self.map.routes(here, reach).items():
                 f = forecasts[n]
@@ -529,7 +627,11 @@ class RoomKeeper:
 
     def wish(self, room: int) -> bool:
         """The planner would like a room next: only one of :attr:`choice`."""
-        if room not in self.choice or self.map is None or self.theirs(self.map.rooms[room], time.time()):
+        if self.map is None or room not in self.map.rooms:
+            return False
+        if room not in self.choice:
+            self.survey(time.time())  # the last look may be from before the party was together
+        if room not in self.choice or self.theirs(self.map.rooms[room], time.time()):
             return False
         self._wish, self._chosen = room, (0.0, None)
         return True
@@ -542,7 +644,9 @@ class RoomKeeper:
         """Why nothing new is begun: who sits, lacks HP, or MP where it matters; empty when we may."""
         here = self.near(mates)
         team = self.team(mates)
-        f = self.comfort.forecast(room, team) if room is not None else None
+        if self._lie(mates, now):
+            return "fallen"
+        f = self.forecast(room, team) if room is not None else None
         front = next((m for m in here if m.member.object_id == team[0].object_id), mates[0])
         if any(m.sits and self._lacks(m) for m in here if m is not mates[0]):
             return "sits"
@@ -565,7 +669,7 @@ class RoomKeeper:
                and (m.member.role == "healer" or self._casts(m.class_id))}
         if dry and f is not None:
             able = [m for m in team if m.object_id not in dry]
-            if not able or self.comfort.forecast(room, able).verdict == Verdict.DANGEROUS:
+            if not able or self.forecast(room, able).verdict == Verdict.DANGEROUS:
                 return "mp"
         return ""
 
@@ -590,18 +694,21 @@ class RoomKeeper:
         if self.engaged(now):
             self.resting = False
             return self._set(Order("hit", "attacked"), now)
-        behind = self._behind(mates)
+        self._still_stays(mates, now, further)
+        # who stays in our room is not behind: we may rest in the corridor of it
+        behind = [m for m in self._behind(mates) if self.stays is None or m.member.object_id != self.stays.member]
         if behind:
             self._behind_since = self._behind_since or now
             if now - self._behind_since > BEHIND_S:
+                self._stay_with(behind[0], now)
                 return self._set(Order("go", "behind", spot=Point(*map(int, behind[0].at), s.position[2])), now)
             return self._set(Order("stand", "behind"), now)
         self._behind_since = 0.0
         if self.room is not None and (self.theirs(self.room, now)
-                                      or self.comfort.forecast(self.room, self.team(mates)).verdict == Verdict.DANGEROUS):
+                                      or self.forecast(self.room, self.team(mates)).verdict == Verdict.DANGEROUS):
             self.room = None
         if self.room is None and here is not None and not self.theirs(here, now) \
-                and self.comfort.forecast(here, self.team(mates)).verdict != Verdict.DANGEROUS:
+                and self.forecast(here, self.team(mates)).verdict != Verdict.DANGEROUS:
             self._hold(here, now)
         why = self.unfit(self.room, mates, now)
         if why:
@@ -616,11 +723,50 @@ class RoomKeeper:
             if mob:
                 self._empty.pop(self.room.id, None)
                 self._chosen, self._notice = (0.0, None), (0, 0.0)
+                if self.stays is not None and self.stays.room == self.room.id:
+                    self.stays.fought = True
                 return self._set(Order("hit", "", mob=mob, room=self.room.id), now)
             if here is not None and here.id == self.room.id:
                 if now - self._empty.setdefault(self.room.id, now) < LOOKS_S:
                     return self._set(Order("stand", "looks round"), now)
         return self._set(self._elsewhere(now, mates, further), now)
+
+    @property
+    def fixed(self) -> int:
+        """The room that is not ours to change: a member asked for it, or stays in it. 0: none."""
+        return self.kept or (self.stays.room if self.stays is not None else 0)
+
+    def _stay_with(self, mate: Mate, now: float) -> None:
+        """
+        We go back for a member that did not come with us. It stands in a room: that one is ours then, or we would
+        leave again as soon as we are with it (2026-12-25: twice to and fro in 50 s, full of HP, a room of monsters
+        beside us and the player among them).
+        """
+        room = self.map.room_of(*mate.at)
+        if room is None or mate.dead or self.theirs(room, now):
+            return
+        self.stays = _Stay(mate.member.object_id, room.id)
+        self._bad.pop(room.id, None)
+        self._hold(room, now)
+        self._chosen, self._notice = (0.0, None), (0, 0.0)
+        log.info("Stays in room %d with a member that did not come", room.id)
+
+    def _still_stays(self, mates: list[Mate], now: float, further: bool) -> None:
+        """Ours to choose again: the member left the room or us, said to go on, or the room is cleared."""
+        stay = self.stays
+        if stay is None:
+            return
+        mate = next((m for m in self.near(mates)[1:] if m.member.object_id == stay.member), None)
+        at = self.map.room_of(*mate.at) if mate is not None else None
+        if at is not None and at.id == stay.room or self.resting:
+            stay.out_since = 0.0  # beside us in the corridor while we rest it has not left
+        elif not stay.out_since:
+            stay.out_since = now
+        # the monsters of it are dead: the leader may go on, once; one that does not follow is stayed with again
+        cleared = stay.fought and now - self._empty.get(stay.room, now) >= LOOKS_S
+        if further or cleared or mate is None or mate.dead or at is not None and at.id != stay.room \
+                or stay.out_since and now - stay.out_since > BEHIND_S or self.theirs(self.map.rooms[stay.room], now):
+            self.stays, self._chosen = None, (0.0, None)
 
     def _set(self, order: Order, now: float) -> Order:
         if (order.kind, order.why, order.room) != (self.order.kind, self.order.why, self.order.room):
@@ -675,14 +821,14 @@ class RoomKeeper:
     def _choose(self, now: float, further: bool) -> Order:
         rooms = self.survey(now)
         wish, self._wish = self._wish, 0
-        if wish in rooms:
+        if wish in rooms and self.stays is None:
             return Order("go", "wish", spot=self.map.rooms[wish].middle, room=wish)
         own = self.room.id if self.room is not None else 0
-        if self.kept and not further:
-            if own == self.kept:
+        if self.fixed and not further:
+            if own == self.fixed:
                 return Order("wait", "respawn", room=own)
-            if self.kept in rooms:
-                return Order("go", "asked", spot=self.map.rooms[self.kept].middle, room=self.kept)
+            if self.fixed in rooms:
+                return Order("go", "asked", spot=self.map.rooms[self.fixed].middle, room=self.fixed)
         worth = {n: self._worth(self.map.rooms[n], f, way, now) for n, (way, f) in rooms.items()}
         if len(self.near(self.mates())) >= PARTY and any(self.map.rooms[n].count >= PARTY_ROOM for n in rooms):
             # four monsters do for one or two; a party would sit until they are back
@@ -725,6 +871,10 @@ class RoomKeeper:
         """The places of rest one reaches from ``start`` without waking more monsters."""
         return self.map.safe_spots(start, avoid=strangers, wild=self._wild())
 
+    def wakes(self, at: tuple[float, float]) -> bool:
+        """Whether somebody who stands there has aggressive monsters on it at once."""
+        return any(math.dist(at, (x, y)) < sees + 100.0 for x, y, sees in self._wild())
+
     def _wild(self) -> list[tuple[float, float, float]]:
         """The living aggressive monsters in sight that do not fight us yet: (x, y, how far they see)."""
         out, engaged = [], self.engaged(time.time())
@@ -762,13 +912,14 @@ class RoomKeeper:
         Every way out is compared by how low the HP gets: to finish here (with a potion), in the corridor, or to run.
         """
         mates = self.mates()
+        if self.rooted():
+            self.withdrawal = None  # it cannot go now, and would not hit back either while it tries
+            return None
         r = self.withdrawal
         if r is not None:
             return self._withdraw(r, now, mates, leading)
-        if self.fight is None or mates[0].dead or self.rooted():
+        if self.fight is None or mates[0].dead:
             return None
-        if self._left_fight is self.fight and len(self.near(mates)) > 1:
-            return None  # a party leaves a fight once: to and fro only spreads it over more rooms
         front = next((m for m in mates if m.member.object_id == self.team(mates)[0].object_id), mates[0])
         left = self._left_by(mates, now)
         if left is not None and leading:
@@ -790,22 +941,26 @@ class RoomKeeper:
         if gives and low < self.comfort.comfortable:
             self._drink(front.hp, now)
         here, _ = self.comfort.outlook(self.fight, team, more, extra=gives)
-        if here >= self.comfort.hard or now - self._withdrew_at < RETREAT_AGAIN_S:
+        if here >= self.comfort.hard:
             return None
-        spots = self._ways_out(Point(*map(int, self.session.position)))
-        if not spots:
-            return None
+        # a party takes a fight to the corridor once: to and fro only spreads it over more rooms. It may still flee
+        party = len(self.near(mates)) > 1
+        again = now - self._withdrew_at < RETREAT_AGAIN_S or self._left_fight is self.fight and party
+        # none with living monsters all around
+        spots = [] if again else self._ways_out(Point(*map(int, self.session.position)))
         run = max(float(getattr(self.session.char, "run_spd", 0) or 0), RUN)
         taken, _ = self.fight.lately()
         # who stands in the corridor already gains nothing by running
-        out = -1.0 if spots[0].way < 150 else self.comfort.outlook(
+        out = -1.0 if not spots or spots[0].way < 150 else self.comfort.outlook(
             self.fight, team, 0, taken * CHASED * spots[0].way / run, gives)[0]
         self.session.journal.write({"kind": "outlook", "status": "note", "here": round(here, 2), "corridor": round(out, 2),
-                                    "way": round(spots[0].way), "hp": round(front.hp, 2), "more": more})
+                                    "way": round(spots[0].way) if spots else None, "hp": round(front.hp, 2), "more": more})
         if out > here + SAVES and out > 0:
             self.withdrawal = _Retreat(spots[0].point, now, mates[0].hp)
-        elif max(here, out) <= 0 and front.hp < 0.5 and (flight := self._flight(mates, front, taken, run, gives)) is not None:
+        elif max(here, out) <= 0 and self.engaged(now) and not (len(mates) > 1 and self._fled_fight is self.fight) and (
+                flight := self._flight(mates, front, taken, run, gives)) is not None:
             self.withdrawal = _Retreat(flight, now, mates[0].hp, flees=True)
+            self._fled_fight = self.fight  # once: what followed to the end of the way follows back, too
             self.fight.lost = True
         else:
             return None
@@ -825,15 +980,20 @@ class RoomKeeper:
 
     def _flight(self, mates: list[Mate], front: Mate, taken: float, run: float, gives: float) -> Point | None:
         """
-        Where to run when neither the room nor the corridor can be held: far along the passages, past no other room.
-        With others beside it only one that lives to see the end of it runs: they kill what it holds, and nobody takes
-        the monsters off a runner.
+        Where to run when neither the room nor the corridor can be held: far along the passages, past no other room;
+        ``None``: not now. With others beside it only one that lives to see the end of it runs: they kill what it holds,
+        and nobody takes the monsters off a runner. It fights on until half of its HP is gone, but no longer than the
+        way still can be survived (2026-12-25: a tank that knew at 84 % that it was lost waited for 50 %, too late to run).
         """
-        spot = self.map.flight(Point(*map(int, self.session.position)), FLIGHT)
-        if spot is None:
+        most = front.member.max_hp
+        costs = lambda way: (taken * CHASED - gives) * way / run
+        waits = lambda way: front.member.hp - costs(way) - taken * LAST_MOMENT_S > GETS_OUT * most
+        if front.hp >= 0.5 and waits(FLIGHT):
             return None
-        left = front.member.hp - (taken * CHASED - gives) * spot.way / run
-        return spot.point if len(self.near(mates)) < 2 or left > GETS_OUT * front.member.max_hp else None
+        spot = self.map.flight(Point(*map(int, self.session.position)), FLIGHT)
+        if spot is None or front.hp >= 0.5 and waits(spot.way):
+            return None
+        return spot.point if len(self.near(mates)) < 2 or front.member.hp - costs(spot.way) > GETS_OUT * most else None
 
     def _holds(self, mates: list[Mate], now: float) -> bool:
         """A runner looks back once a second: whether what is still behind can be fought now."""
@@ -958,6 +1118,19 @@ class RoomKeeper:
             for k, v in self._rests.items():
                 setattr(cfg, k, v)
             self._rests = None
+
+    def rests_as_asked(self, now: float) -> bool:
+        """
+        A member called for a rest: down until all of us here have HP and MP again, however little the next fight would
+        ask for. A word to go on ends it (``asked_rest`` = 0), and so does a while.
+        """
+        if not self.asked_rest:
+            return False
+        mates = self.near(self.mates())
+        if now - self.asked_rest > ASKED_REST_S or all(m.hp >= RESTED_HP and m.mp >= RESTED_MP for m in mates):
+            self.asked_rest = 0.0
+            return False
+        return True
 
     def sit(self, down: bool, now: float) -> None:
         """Sit down or stand up, asked again only after a while."""

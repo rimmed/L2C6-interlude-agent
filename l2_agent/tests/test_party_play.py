@@ -373,6 +373,20 @@ class LeadToHealerTest(unittest.TestCase):
         self.assertEqual(walks, [])
 
 
+class TakenTest(unittest.TestCase):
+    def test_the_journal_tells_how_long_a_monster_was_in_sight(self):
+        s = FakeSession()
+        s.sighted, s._noticed = {10: 100.0}, {10: 101.5}
+        s.mob(10, 300, 0)
+        play = PartyPlay(s, FakeFighter(s), None, "lead", tuning=dict(DEFAULTS))
+        play.fight.note_taken(10, 104.0)
+        play.fight.note_taken(10, 109.0)
+        taken = [n for n in s.notes if n["kind"] == "taken"]
+        self.assertEqual([(n["sighted_at"], n["noticed_at"], n["taken_at"], n["pause_s"], n["far"]) for n in taken],
+                         [(100.0, 101.5, 104.0, 4.0, 300)])
+        play._engage(10)
+        self.assertEqual(len([n for n in s.notes if n["kind"] == "taken"]), 1)
+
 if __name__ == "__main__":
     unittest.main()
 

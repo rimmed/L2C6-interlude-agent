@@ -199,7 +199,7 @@ class TellingTest(unittest.TestCase):
         self.write(play="")
         self.now += 5.0
         self.s.step(self.now)
-        self.assertEqual([c["kind"] for c in self.sent() if c["kind"] != "say"], ["go_to", "sit"])
+        self.assertEqual([c["kind"] for c in self.sent() if c["kind"] != "say"], ["go_to", "rest"])
 
     def test_come(self):
         for text in ("підходьте до мене", "до мене"):

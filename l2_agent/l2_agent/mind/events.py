@@ -106,11 +106,11 @@ class EventFeed:
         if s.trade_request and s.trade_request[1] > self._trade_request_at:
             self._trade_request_at = s.trade_request[1]
             oid = s.trade_request[0]
-            self.emit("trade_request", player=self._name(oid), object_id=oid)
+            self.emit("trade_request", player=self.name_of(oid), object_id=oid)
         trade = s.trade
         state = None if trade is None else (len(trade.own), len(trade.other), trade.own_ok, trade.other_ok)
         if state != self._trade_state and trade is not None:
-            self.emit("trade_changed", player=self._name(trade.partner_id), own=trade.own, other=trade.other,
+            self.emit("trade_changed", player=self.name_of(trade.partner_id), own=trade.own, other=trade.other,
                       own_ok=trade.own_ok, other_ok=trade.other_ok)
         self._trade_state = state
         if s.trade_result and s.trade_result[1] > self._trade_result_at:
@@ -126,7 +126,7 @@ class EventFeed:
                       potions=sum(s.item_count(i) for i in HEALING_POTIONS),
                       kills=getattr(world_events, "kills", 0))
 
-    def _name(self, object_id: int) -> str | None:
+    def name_of(self, object_id: int) -> str | None:
         s = self.session
         if s.party and object_id in s.party.members:
             return s.party.members[object_id].get("name")
@@ -149,7 +149,7 @@ class EventFeed:
         before = self._party
         if before is None and members is not None:
             self.emit("party_joined", members=[m.get("name") for m in members.values()],
-                      leader=self._name(s.party.leader_id) or ("me" if s.party.leader_id == s.char.object_id else None))
+                      leader=self.name_of(s.party.leader_id) or ("me" if s.party.leader_id == s.char.object_id else None))
         elif before is not None and members is None:
             self.emit("party_left")
         elif before is not None and members is not None and set(before) != set(members):

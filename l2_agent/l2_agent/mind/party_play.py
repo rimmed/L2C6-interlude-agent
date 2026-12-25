@@ -44,7 +44,7 @@ from ..combat import CombatConfig, Fighter
 from ..knowledge import Point
 from ..navigation import Navigator
 from ..roles import heals, role_of, roots_caster, tanks, taunts
-from ..rooms.keeper import MATE_HP, MIND_MP, RESTED_HP, WORDS
+from ..rooms.keeper import MATE_HP, MIND_MP, RESTED_HP, WORDS, Order
 from ..session import Session
 from ..tactics import choice as _choice
 from ..tactics import fight as _fight
@@ -54,6 +54,7 @@ from ..tactics import view as _view
 from . import cubics as _cubics
 from . import supplies as _supplies
 from . import waiting as _waiting
+from .directives import ASKED_REST
 from .tuning import DEFAULTS
 
 if "PartyPlay" in globals():  # a hot reload of this file takes its parts along
@@ -89,6 +90,8 @@ RAISE_RANGE, RAISE_EVERY_S, RAISE_CAST_S = 300.0, 40.0, 17.0
 #: several members may have a scroll: each next one (by object id) begins this much later, and not at all for this long
 #: while another stands with the dead one as its target
 RAISE_TURN_S, RAISE_LEFT_S = 3.0, 25.0
+#: a living healer is given this long to raise a member before others read a scroll
+HEALER_RAISES_S = 25.0
 #: a target this close and not hit for so long is struck
 STRIKE_REACH, STRIKE_AGAIN_S = 90.0, 1.7
 #: in a dungeon: this close to the leader (the ways turn), and to one that sits; the same word about the rooms again after this long
@@ -123,6 +126,8 @@ class PartyPlay:
         self.rooms = getattr(fighter, "rooms", None)
         self.in_rooms = False
         self._said_room: dict[str, float] = {}
+        #: who leads us lies dead or is on its way back: nobody goes on without it
+        self.bereft = False
         self._escaped_at = 0.0
         #: the room we were in when somebody said to go on
         self._further_from = 0
@@ -288,6 +293,8 @@ class PartyPlay:
                 if time.time() >= deadline:
                     return "timeout"
                 if s.world.dead:
+                    if self.rooms is not None and self.in_rooms:
+                        self.rooms.fell(time.time())
                     return "dead"
                 s.pump(0.05)
                 self.tick(time.time(), stop)
@@ -359,7 +366,11 @@ class PartyPlay:
                 fighter.tick(now)
             self.note = "fight" if fighting else "rest" if fighter.needs_rest() else "loot"
             return
-        if self.way == "follow":
+        if self._rests_as_asked(now):
+            return
+        if self.bereft:
+            self._by_the_fallen(now, stop)
+        elif self.way == "follow":
             self._follow(now, stop)
             self.waiting.tick(now, idle=False)
         elif self.way == "hold":
@@ -384,7 +395,7 @@ class PartyPlay:
                 self.way, self.leader, self.pull = self.asked, self.asked_leader, 0
             return False
         self._take_part(now)
-        order = rooms.retreat(now, self.way == "lead")
+        order = rooms.retreat(now, self.way == "lead" or self.bereft and rooms.next_in(rooms.mates()))
         self._say_rooms(now)
         if order is None:
             return False
@@ -395,6 +406,7 @@ class PartyPlay:
 
     def _take_part(self, now: float) -> None:
         """Lead or follow: as asked, without a word by who we are."""
+        self.bereft = False
         if self.waiting.told_to_stop() or self.asked == "hold" and not self.auto:
             self.way, self.pull = "hold", 0
             return
@@ -403,7 +415,11 @@ class PartyPlay:
         if rooms.kept and self.asked != "lead":
             lead = None  # told which room to keep: there the tank leads, not the one who brought us
         if lead is None:
-            lead = rooms.lead_id(rooms.mates())
+            lead = rooms.who_leads(rooms.mates(), now)
+        if lead != me and rooms.down(lead, now):
+            self.bereft, self.pull = True, 0
+            self.way, self.leader = "follow", self.members().get(lead, {}).get("name") or self.asked_leader
+            return
         if self.role != "healer" and rooms.leads(now, lead):
             if self.way != "lead":
                 log.info("Leads the party through the rooms")
@@ -414,6 +430,31 @@ class PartyPlay:
             self.way, self.leader = "follow", self.members().get(lead, {}).get("name") or self.asked_leader
         else:
             self.way = "hold"  # a healer alone
+
+    def _by_the_fallen(self, now: float, stop: Callable[[], bool]) -> None:
+        """
+        Who leads us lies dead and cannot be raised now, or went to a town: out of the way of the monsters near it, and
+        wait. The one who is asked to raise it goes from there (:meth:`_raise_fallen`).
+        """
+        rooms = self.rooms
+        self.note = f"waits for {self.leader} (fallen)"
+        rooms.act(Order("rest", "fallen", spot=rooms.safe_spot(now)), self.nav, stop, now)
+
+    def _rests_as_asked(self, now: float) -> bool:
+        """"Реген та баф" of a member: down until all are whole again or somebody says to go on."""
+        rooms = self.rooms
+        if rooms is None or not getattr(rooms, "asked_rest", 0.0):
+            return False
+        if self.waiting.told_to_go_after(rooms.asked_rest) or not rooms.rests_as_asked(now):
+            rooms.asked_rest = 0.0
+            return False
+        rooms.sit(True, now)
+        self.note = ASKED_REST
+        return True
+
+    def party_here(self) -> bool:
+        """Whether anybody of the party is where the character is, not in a town while it is out or the other way round."""
+        return any((p := self.where(o)) is not None and self.session.distance(p[0], p[1]) <= LEADER_AWAY for o in self.members())
 
     def _say_rooms(self, now: float) -> None:
         said, self.rooms.said = self.rooms.said, []
@@ -451,7 +492,7 @@ class PartyPlay:
         self.note = f"{order.kind}: {order.why}"
         if order.why == "sits":
             self.note = f"waits for {self._sitter()}"
-        if order.kind in ("rest", "leave") and self.say is not None and self.members() and order.why != "sits" \
+        if order.kind in ("rest", "leave") and self.say is not None and self.members() and order.why not in ("sits", "fallen") \
                 and now - self._said_room.get(order.kind, -1e9) > SAY_ROOM_S:
             self._said_room[order.kind] = now
             # often the next monster is there before the line is typed: then nobody rests
@@ -556,8 +597,8 @@ class PartyPlay:
         scroll = next((i for i in RAISE_SCROLLS if s.items_of(i)), None) if dead else None
         if scroll is None or self.fighter.attackers(now):
             return False
-        if any(heals(m) and o not in dead for o, m in members.items()):
-            return False  # the healer does it
+        healers = [o for o, m in members.items() if heals(m) and o not in dead and (at := self.where(o)) is not None
+                   and s.distance(at[0], at[1]) <= LEADER_AWAY]
         for oid in sorted(dead, key=lambda o: not heals(dead[o])):  # the healer first
             spot = self.where(oid)
             if spot is None or now - self._raised_at.get(oid, 0.0) < RAISE_EVERY_S:
@@ -566,6 +607,10 @@ class PartyPlay:
             if far > LEADER_AWAY:
                 continue
             lain = now - self._fallen_at[oid]
+            if healers and lain < HEALER_RAISES_S:
+                continue  # the healer does it
+            if self.in_rooms and self.rooms.wakes(spot[:2]):
+                continue  # beside it stand the monsters that killed it
             living = [o for o in members if o not in dead]
             if lain < RAISE_TURN_S * sum(o < s.char.object_id for o in living) \
                     or lain < RAISE_LEFT_S and any(s.player_targets.get(o, (0,))[0] == oid for o in living):
@@ -688,11 +733,13 @@ class PartyPlay:
                 cfg.rest_until = 0.0
         resting = s.world.sitting and not busy
         if resting and not self._resting_said and self.say is not None and self.way == "lead":
-            self.say("кімната чиста, сідаю відновитись")
+            if self.party_here():  # not from the town it was raised in
+                self.say("кімната чиста, сідаю відновитись")
             self._resting_said = True
         elif s.world.sitting and busy and not fighting and not self._resting_said and self.say is not None \
                 and self.way == "lead":
-            self.say("треба відпочити, хп мало")  # the emergency sit: the room is not clear
+            if self.party_here():
+                self.say("треба відпочити, хп мало")  # the emergency sit: the room is not clear
             self._resting_said = True
         elif busy and not s.world.sitting:
             self._resting_said = False
@@ -959,3 +1006,4 @@ class PartyPlay:
         if strike and self.fighter.approach.clear(mob):
             s.send(packets.build_attack_request(mob, x, y, z))
         self._engaged_at = time.time()
+        self.fight.note_taken(mob, self._engaged_at)

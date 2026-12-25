@@ -154,6 +154,8 @@ class FightView:
         #: monster -> who of us hit it -> when
         self.hit: dict[int, dict[int, float]] = {}
         self._sleeps: dict[int, float] = {}
+        #: who fights with soulshots (:class:`..rooms.shots.ShotWatch`), ``None``: not known, taken for granted
+        self.shots = None
         #: monster -> what the others took off it since its HP was last told (the server tells that of our target only)
         self._taken: dict[int, float] = {}
         self._told: dict[int, tuple[float, float]] = {}
@@ -271,7 +273,8 @@ class FightView:
         level = getattr(c, "level", 0) or 1
         share = lambda a, b: a / b if b else 1.0
         out = {c.object_id: Ally(Member(c.object_id, level, role(getattr(c, "class_id", 0)), max(c.cur_hp, 0), max(c.max_hp, 1),
-                                        getattr(c, "p_atk", 0) or 0, getattr(c, "p_atk_spd", 0) or 0, getattr(c, "p_def", 0) or 0),
+                                        getattr(c, "p_atk", 0) or 0, getattr(c, "p_atk_spd", 0) or 0, getattr(c, "p_def", 0) or 0,
+                                        self._shoots(c.object_id)),
                                  s.world.target_id, share(c.cur_mp, c.max_mp), taunts, drinks)}
         party = getattr(s, "party", None)
         for oid, m in (party.members if party is not None else {}).items():
@@ -283,10 +286,13 @@ class FightView:
             mp = share(m.get("cur_mp", 1), m.get("max_mp", 0))
             what = "healer" if heals(m) else role(m.get("class_id"))
             hp, most = (m.get("cur_hp", 1), m["max_hp"]) if known else (1000.0, 1000.0)
-            out[oid] = Ally(Member(oid, m.get("level") or level, what, hp, most),
+            out[oid] = Ally(Member(oid, m.get("level") or level, what, hp, most, shots=self._shoots(oid)),
                             chosen if now - at <= TARGET_S else self._hits(oid), mp,
                             1.0 if what == "tank" and mp > 0.05 else None, OTHERS_DRINK)
         return out
+
+    def _shoots(self, ally: int) -> bool:
+        return self.shots is None or self.shots.of(ally)
 
     def _hits(self, ally: int) -> int:
         """What another one hit last: its choice of a target was not seen."""

@@ -47,8 +47,10 @@ MARKET_VIEW_S = 30.0
 #: a command name the mind may use for another
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
-FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "gesture",
-        "choose_room")
+FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
+        "gesture", "choose_room")
+#: what a dead character cannot do: refused, not put off until it is raised
+LIVING = ("go_to", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -60,6 +62,8 @@ TUNING_EVERY_S = 2.0
 STAND_IN_S = 60.0
 #: actions that take the character elsewhere: the mode starts again from there
 MOVES = ("go_to", "town", "resupply")
+#: how near one comes who is called: beside the player, not across the room (a tank 145 away did not move)
+BESIDE = 70
 #: an invitation without an answer this long is over (the server's own wait is 15 s)
 INVITE_ANSWER_S = 20.0
 #: a friend in sight without a party is invited again at most this often
@@ -174,6 +178,7 @@ class Mind:
                 if self.tuning.reload():
                     self.feed.emit("tuned", values=dict(self.tuning))
             self._friends()
+            self._gift(now)
             self._invite_answer(now)
             self._auto_invite(now)
             self._self_supply(now)
@@ -373,6 +378,40 @@ class Mind:
             self.feed.emit("auto_accepted", name=invite.get("name"))
             log.info("Took the invitation of %s", invite.get("name"))
 
+    #: the trade request (its time) it is about to take, and when; the partner of the trade it took; when it presses OK
+    _gift_at, _gift_from, _gift_ok_at = (0.0, 0.0), 0, 0.0
+    #: a deal agreed on runs: that one answers and looks into the window (:mod:`..market.deal`)
+    _dealing = False
+
+    def _gift(self, now: float) -> None:
+        """
+        A trade a player of the party opens is taken, and OK pressed after theirs, each after the moment a player needs:
+        with no mind that answers, nobody did (2026-12-25: four times a player held out potions in vain). Nothing of
+        ours goes in; who wants something for it agrees on a deal.
+        """
+        s = self.session
+        if s.trade is None:
+            self._gift_ok_at = 0.0
+        request = s.trade_request
+        if self._dealing:
+            self._gift_from = 0
+            return
+        if s.trade is None and request and self.social.trade_asked_by is not None:
+            name = (self.feed.name_of(request[0]) or "").lower()
+            if name and (s.party and request[0] in s.party.members or name in self.friends):
+                if self._gift_at[0] != request[1]:
+                    self._gift_at = (request[1], request[1] + s.answers_in())
+                if now >= self._gift_at[1]:
+                    s.send(packets.build_answer_trade_request(True))
+                    s.trade_request, self._gift_from = None, request[0]
+                    log.info("Takes the trade of %s", name)
+        elif s.trade is not None and s.trade.partner_id == self._gift_from and s.trade.other_ok \
+                and not s.trade.own_ok and not s.trade.own:
+            self._gift_ok_at = self._gift_ok_at or now + s.answers_in()
+            if now >= self._gift_ok_at:
+                s.send(packets.build_trade_done(True))
+                s.trade.own_ok, self._gift_from = True, 0
+
     def _fast(self, d: Directive) -> tuple[bool, str]:
         """An action of one packet, done at once (no waiting: this runs inside the session's pump)."""
         s, a, k = self.session, d.args, d.kind
@@ -393,8 +432,9 @@ class Mind:
                 return False, "no trade open"
             s.send(packets.build_trade_done(k == "trade_confirm"))
             return True, ""
-        if k in ("sit", "stand"):
-            if s.world.sitting != (k == "sit"):
+        if k in ("sit", "stand", "rest"):
+            self.character.fighter.rooms.asked_rest = time.time() if k == "rest" else 0.0
+            if s.world.sitting != (k != "stand"):
                 s.send(packets.build_request_action_use(0))
             return True, ""
         if k == "gesture":
@@ -436,6 +476,10 @@ class Mind:
             directive = parse_command(command)
         except CommandError as exc:
             self.feed.emit("ack", command_id=cid, ok=False, error=str(exc))
+            return
+        if self.session.world.dead and directive.kind in LIVING:
+            self.book.finish(directive, False, "dead")
+            self.feed.emit("ack", command_id=directive.id, ok=False, error="dead")
             return
         if directive.kind == "say":
             a = directive.args
@@ -496,6 +540,8 @@ class Mind:
                                   role=role, healer=healer, anchor=anchor,
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning,
                                   auto=mode.id == "default", persona=c.persona)
+            if new_mode:
+                c.fighter.rooms.asked_rest = 0.0  # another word since
             self._play_for = mode.id
             self.play.say = lambda text, holds=None: self._tell(text, mode.id, holds)
             self.play.supplies.deal = lambda player, give, take: self._take(
@@ -558,7 +604,10 @@ class Mind:
     def _act(self, d: Directive) -> tuple[bool, str]:
         c, s, social, a = self.character, self.session, self.social, d.args
         k = d.kind
+        if s.world.dead and k in LIVING:
+            return False, "dead"
         if k in MOVES:
+            c.fighter.rooms.asked_rest = 0.0
             self.play = None  # the mode plays on from where the character is now (hold: its new spot)
         if k == "go_to":
             if a.get("town"):
@@ -568,13 +617,13 @@ class Mind:
                 spot = PartyPlay(s, c.fighter, c.fighter.nav).where(oid)
                 if spot is None:
                     return False, "player not in sight"
-                target = Point(int(spot[0]), int(spot[1]), int(spot[2]))
+                target, arrive = Point(int(spot[0]), int(spot[1]), int(spot[2])), BESIDE
             else:
-                target = Point(a["x"], a["y"], a.get("z", s.position[2]))
+                target, arrive = Point(a["x"], a["y"], a.get("z", s.position[2])), 150
             if s.distance(target.x, target.y) > 3000 or abs(target.z - s.position[2]) > 500:
                 ok = c.traveller.reach(target, arrive=300)  # by gatekeeper when it pays, as a player goes
             else:
-                ok = c.traveller.walk(target, arrive=150)
+                ok = c.traveller.walk(target, arrive=arrive)
             return bool(ok), f"at {s.position}"
         if k == "invite":
             return social.invite(a["player"], int(a.get("distribution", self.tuning["loot_distribution"]))), ""
@@ -718,7 +767,11 @@ class Mind:
             def spoke(since: float) -> bool:
                 return any(line["name"] == player and line["time"] >= since and not line["own"] for line in s.chat)
 
-            result = m.deal(self.social, player, give, take, say, spoke, float(a.get("wait_s", 120)))
+            self._dealing = True
+            try:
+                result = m.deal(self.social, player, give, take, say, spoke, float(a.get("wait_s", 120)))
+            finally:
+                self._dealing = False
             self.feed.emit("deal_done", player=player, give=a.get("give") or [], take=a.get("take") or [],
                            **result.line())
             return result.status == "done", result.status + (f" ({result.note})" if result.note else "")

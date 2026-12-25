@@ -8,6 +8,7 @@ What is out is read from UserInfo. A cubic of another player takes a place too a
 from __future__ import annotations
 
 import logging
+import time
 
 from l2_client import packets
 
@@ -27,6 +28,8 @@ START_S, SHOWS_S = 3.0, 1.0
 RETRY_S, RETRIES, RETRY_LONG_S = 1.0, 3, 60.0
 #: says once that the crystals last less than this many minutes
 LOW_MIN = 30.0
+#: that there are none left is told again after this long at the soonest
+TOLD_AGAIN_S = 1800.0
 NAMES = {CRYSTAL_D: "кристалів D", SPIRIT_ORE: "спіріт орів"}
 
 
@@ -41,7 +44,11 @@ class Cubics:
         self._failed = 0
         self._retry_at = self._hold_until = 0.0
         self._short_at = self._potion_at = 0.0
-        self._said: set[tuple[int, str]] = set()
+        #: (item, what) -> when it was told; kept with the session, a new play begins with every word of the party
+        session = play.session
+        if not hasattr(session, "told_short"):
+            session.told_short = {}
+        self._said: dict[tuple[int, str], float] = session.told_short
 
     def _levels(self) -> dict[int, int]:
         return {sk.get("id", sk.get("skill_id")): int(sk.get("level", 1)) for sk in self.play.session.char.skills}
@@ -125,11 +132,13 @@ class Cubics:
         s.journal.write({"kind": "cubic", "status": "note", "skill": skill, "item": item, "left": left})
         minutes = self.minutes_left(item)
         if minutes is not None and minutes >= LOW_MIN:
-            self._said = {k for k in self._said if k[0] != item}
+            for k in [k for k in self._said if k[0] == item]:
+                del self._said[k]
         elif minutes:
             self._tell(item, "low", f"{NAMES[item]} на кубіки лишилось хв на {minutes:.0f}")
 
     def _tell(self, item: int, what: str, text: str) -> None:
-        if self.play.say is not None and (item, what) not in self._said:
-            self._said.add((item, what))
+        now = time.time()
+        if self.play.say is not None and now - self._said.get((item, what), -1e9) >= TOLD_AGAIN_S:
+            self._said[item, what] = now
             self.play.say(text)

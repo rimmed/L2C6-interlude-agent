@@ -8,6 +8,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_rooms``.
 import re
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -200,6 +201,8 @@ class RoomsTest(unittest.TestCase):
         self.assertTrue(k.wish(wish))
         self.assertEqual(k.decide(now + 4).room, wish)
         self.assertFalse(k.wish(9999))
+        k.choice = {}  # looked last when it was alone
+        self.assertTrue(k.wish(wish))
 
     def test_strangers_first_and_strangers_later(self):
         for first in (True, False):
@@ -261,6 +264,56 @@ class RoomsTest(unittest.TestCase):
             self.assertNotIn("flees", orders)
             if rooted:
                 self.assertFalse(orders, "Ultimate Defense holds it to its place")
+
+    def test_a_lost_fight_is_left_while_it_can_be(self):
+        """2026-12-25: a tank knew at 84 % that it was lost and waited for 50 %, too late to run; another time no way
+        led to the corridor between the monsters that slept, and it thought of nothing else."""
+        room = self.map.rooms[6]
+        for walled in (False, True):
+            s, now = self.session(room, class_id=33, party=True), time.time()
+            s.party.members[TANK].update(class_id=34)
+            k = self.keeper(s)
+            for first in (100, 102):
+                self.mobs(s, room, first)
+            if walled:
+                k._ways_out = lambda *a: []
+            fled = 0.0
+            for t in range(25):
+                s.char.cur_hp = s.char.max_hp * 0.95 - 90 * t
+                for m in range(100, 104):
+                    k.listen(attack(m, s.char.object_id), now + t)
+                k.tick(now + t)
+                order = k.retreat(now + t, True)
+                if order is not None and order.why == "flees":
+                    fled = s.char.cur_hp / s.char.max_hp
+                    break
+            self.assertGreater(fled, 0.5, f"walled {walled}")
+            self.assertLess(fled, 0.9, "not at the first blow")
+
+    def test_no_flight_to_and_fro(self):
+        """2026-12-25: after a flight that did not shake them off the tank ran back at once, held by its Ultimate Defense
+        for half a minute without a blow."""
+        room = self.map.rooms[6]
+        s, now = self.session(room, class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=34)
+        k = self.keeper(s)
+        for first in (100, 102):
+            self.mobs(s, room, first)
+        orders = []
+        for t in range(40):
+            s.char.cur_hp = max(s.char.max_hp * 0.95 - 90 * min(t, 14), 1)
+            for m in range(100, 104):
+                k.listen(attack(m, s.char.object_id), now + t)
+            k.tick(now + t)
+            order = k.retreat(now + t, True)
+            orders.append(order.why if order is not None else "")
+            if order is not None:
+                if t == 12:
+                    s.char.buffs = [{"skill_id": 110, "duration": 30}]
+                    self.assertIsNone(k.retreat(now + t, True), "rooted it fights")
+                    s.char.buffs = []
+        self.assertIn("flees", orders[:13])
+        self.assertFalse(any(orders[13:]), "once is enough")
 
     def test_those_standing_near_may_join(self):
         room = max(self.map.rooms.values(), key=lambda r: r.count)
@@ -636,6 +689,127 @@ class RoomsTest(unittest.TestCase):
         self.assertIn(other.id, k.survey(now + 1))
         self.assertEqual((k.kept, k._choose(now + 1, False).room), (other.id, other.id))
 
+    # -- one of us is down -----------------------------------------------------------------------------------------
+
+    def fallen(self, asked="Tank"):
+        """The dancer alone beside the dead tank, monsters in the room."""
+        s, now = self.session(party=True), time.time()
+        self.mobs(s, self.easy)
+        play, k = self.play(s, way="follow" if asked else "hold", auto=not asked, role="dps", leader=asked)
+        play.tick(now)
+        s.party.members[TANK]["cur_hp"] = 0
+        return s, play, k, now
+
+    def test_nobody_goes_on_without_the_one_who_leads(self):
+        """2026-12-25: the dancer pulled the next monsters while the tank lay dead."""
+        for asked in ("Tank", ""):
+            s, play, k, now = self.fallen(asked)
+            for t in range(1, 90):
+                play.tick(now + t)
+                self.assertEqual((play.pull, play.way), (0, "follow"), (asked, t))
+            self.assertTrue(play.note.startswith("waits for Tank"), play.note)
+            s.party.members[TANK]["pos"] = (80000, 150000, -3000)  # in a town, on its way back
+            s.players.pop(TANK)
+            s.party.members[TANK]["cur_hp"] = 900
+            for t in range(90, 120):
+                play.tick(now + t)
+                self.assertEqual(play.pull, 0)
+            self.assertFalse(k.down(TANK, now + 120 + 400), "not for ever")
+
+    def test_a_scroll_not_among_the_monsters(self):
+        s, play, k, now = self.fallen()
+        s.items_of = lambda item: [{"object_id": 5, "count": 1}] if item == 737 else []
+        spot = s.party.members[TANK]["pos"]
+        k._wild = lambda: [(spot[0] + 100, spot[1], 300.0)]
+        play.tick(now + 1)
+        self.assertNotIn(packets.build_use_item(5), s.sent)
+        k._wild = lambda: []
+        play.tick(now + 30)
+        self.assertIn(packets.build_use_item(5), s.sent)
+
+    def test_a_death_loses_the_fight_for_everybody(self):
+        """2026-12-25: of six deaths of the tank three went into the books as fights won."""
+        s, now = self.session(party=True), time.time()
+        self.mobs(s, self.easy)
+        k = self.keeper(s)
+        k.tick(now)
+        k.listen(attack(100, TANK), now + 1)
+        k.tick(now + 1)
+        s.party.members[TANK]["cur_hp"] = 0
+        k.tick(now + 2)
+        self.assertTrue(k.fight.lost)
+        k.fight = Fight(self.easy.id, now)  # and the own one, however soon it is raised
+        k.comfort.lost.clear()
+        k.fell(now + 3)
+        self.assertEqual((k.fight, k.comfort.lost), (None, {self.easy.id: 1}))
+
+    def test_a_chosen_room_outlasts_a_lost_fight_but_not_before_a_rest(self):
+        s, now = self.session(party=True), time.time()
+        k = self.keeper(s)
+        k.tick(now)
+        k.kept = self.easy.id
+        k.fight = Fight(self.easy.id, now)
+        k.fell(now + 1)
+        self.assertTrue(k.resting)
+        self.assertIn(self.easy.id, k.survey(now + 2))
+        self.mobs(s, self.easy)
+        s.char.cur_hp = 0.6 * s.char.max_hp
+        self.assertEqual((k.decide(now + 2).kind, k.order.why), ("rest", "hp"))
+        s.char.cur_hp = s.char.max_hp
+        self.assertEqual((k.decide(now + 3).kind, k.order.room), ("hit", self.easy.id))
+
+    # -- soulshots --------------------------------------------------------------------------------------------------
+
+    def test_the_forecast_knows_whether_we_have_soulshots(self):
+        room = self.map.rooms[3]
+        team = lambda shots: [Member(1, 51, "tank", 2284, 2284, shots=shots), Member(2, 51, "dps", 2335, 2335, shots=shots)]
+        c = Comfort()
+        self.assertGreater(c.forecast(room, team(True)).low, c.forecast(room, team(False)).low + 0.1)
+        self.assertAlmostEqual(c.forecast(room, team(False)).kill_s, 2 * c.forecast(room, team(True)).kill_s, delta=0.1)
+        self.assertEqual(c.forecast(self.map.rooms[4], team(False)).verdict, Verdict.DANGEROUS)
+        # the numbers a tank read of itself in the game (2026-12-25), below what its level gives it
+        crowd = self.map.rooms[6]
+        real = lambda shots: [replace(m, **(dict(patk=320.0, speed=432.0, pdef=620.0) if m.role == "tank" else {})) for m in team(shots)]
+        self.assertEqual(c.forecast(crowd, real(False)).verdict, Verdict.DANGEROUS)
+        self.assertEqual(c.forecast(crowd, real(True)).verdict, Verdict.HARD)
+
+    def test_the_blows_tell_who_has_soulshots(self):
+        s, now = self.session(party=True), time.time()
+        k = self.keeper(s)
+        self.assertTrue(all(m.member.shots for m in k.mates()), "nothing is known")
+        k.shots._in_the_bag = lambda: False
+        self.assertFalse(any(m.member.shots for m in k.mates()), "none in the bag")
+        for i in range(3):
+            k.shots.blow({"attacker_id": TANK, "hits": [(100, 50, 0x10)]})
+            k.shots.blow({"attacker_id": s.char.object_id, "hits": [(100, 50, 0)]})
+        self.assertEqual([m.member.shots for m in k.mates()], [False, True])
+
+    def test_who_strikes_nothing_is_no_power(self):
+        s, now = self.session(party=True), time.time()
+        k = self.keeper(s)
+        k.tick(now)
+        for i in range(2):
+            k.fight, k._struck = Fight(self.easy.id, now), {s.char.object_id}
+            k._over(now, k.team(k.mates()))
+        self.assertEqual([m.member.strikes for m in k.mates()], [True, False])
+
+    def test_a_rest_somebody_asked_for(self):
+        s, now = self.session(party=True), time.time()
+        s.char.cur_hp = 0.8 * s.char.max_hp  # enough for the next fight, not whole
+        play, k = self.play(s, auto=True)
+        play.tick(now)
+        k.asked_rest = now
+        play.tick(now + 1)
+        self.assertEqual(play.note, "rests (asked)")
+        self.assertIn(packets.build_request_action_use(0), s.sent)
+        s.chat.append({"time": now + 2, "own": False, "channel": "party", "name": "Tank", "text": "веди", "object_id": TANK})
+        play.tick(now + 2)
+        self.assertNotEqual(play.note, "rests (asked)")
+        k.asked_rest = now + 3
+        s.char.cur_hp = s.char.max_hp
+        play.tick(now + 3)
+        self.assertEqual(k.asked_rest, 0.0, "whole")
+
     def test_to_a_rest_not_through_living_monsters(self):
         """2026-12-25: the tank went to rest by the far door of a room full of monsters and brought them all."""
         checked = 0
@@ -669,6 +843,79 @@ class RoomsTest(unittest.TestCase):
         s.players[TANK] = (s.position[0] + 1500, s.position[1])
         self.assertEqual((k.decide(now).kind, k.order.why), ("stand", "behind"))
         self.assertEqual(k.decide(now + 9).kind, "go")
+
+    def left_behind(self):
+        """The tank leaves a room too hard for us, a player stays among its monsters: (session, keeper, room, time)."""
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=52)
+        self.mobs(s, self.easy)
+        k = self.keeper(s)
+        real = k.comfort.forecast
+        k.comfort.forecast = lambda room, team: replace(
+            real(room, team), low=0.4, verdict=Verdict.DANGEROUS if room.id == self.easy.id else Verdict.HARD)
+        far = max((r.middle for r in self.map.rooms.values() if self.easy.middle.distance(r.middle.x, r.middle.y) < 2400),
+                  key=lambda at: self.easy.middle.distance(at.x, at.y))
+        s.position = (far.x, far.y, far.z)
+        self.assertGreater(s.distance(*s.players[TANK]), 900)
+        k.tick(now)
+        self.assertEqual((k.decide(now).kind, k.order.why), ("stand", "behind"))
+        order = k.decide(now + 9)
+        self.assertEqual((order.kind, order.why), ("go", "behind"))
+        s.position = (order.spot.x, order.spot.y, order.spot.z)
+        return s, k, now + 16
+
+    def test_a_player_who_stays_is_stayed_with(self):
+        """2026-12-25 18:53:34-18:54:23: out for another room, back for the player among the monsters, and out again."""
+        s, k, now = self.left_behind()
+        for t in range(0, 40, 4):
+            k.tick(now + t)
+            order = k.decide(now + t)
+            self.assertEqual((order.kind, order.room), ("hit", self.easy.id), "with the player, in its room")
+
+    def test_a_rest_beside_a_player_who_stays(self):
+        s, k, now = self.left_behind()
+        s.char.cur_hp = 900
+        order = k.decide(now)
+        self.assertEqual((order.kind, order.why), ("rest", "hp"))
+        s.position = (order.spot.x, order.spot.y, order.spot.z)
+        for t in (1, 12, 60):
+            self.assertEqual(k.decide(now + t).kind, "rest", "it is not called back from its rest")
+        s.char.cur_hp = s.char.max_hp
+        self.assertEqual(k.decide(now + 61).kind, "hit")
+
+    def test_the_room_of_a_player_is_free_again(self):
+        def leaves(s, k):
+            there = self.other_room(self.easy).middle
+            s.players[TANK] = (there.x, there.y)
+
+        def cleared(s, k):
+            k.decide(k.stays_now)
+            for m in list(s.char.radar.entries):
+                del s.char.radar.entries[m]
+
+        def told(s, k):
+            k._heard_at = 0.0
+            s.chat.append({"time": 1.0, "own": False, "channel": "party", "text": "йдемо далі", "object_id": TANK, "name": "x"})
+
+        for how in (leaves, cleared, told):
+            s, k, now = self.left_behind()
+            k.stays_now = now
+            self.assertEqual(k.fixed, self.easy.id)
+            how(s, k)
+            for t in range(1, 6):
+                k.tick(now + t)
+                k.decide(now + t)
+            self.assertNotEqual(k.fixed, self.easy.id, how.__name__)
+
+    def test_a_player_who_stays_does_not_hold_up_a_retreat(self):
+        s, k, now = self.left_behind()
+        s.char.cur_hp = 700
+        k.listen(attack(100, s.char.object_id), now)
+        k.tick(now)
+        s.chat.append({"time": time.time() + 1, "own": False, "channel": "party", "text": "відходимо", "object_id": TANK, "name": "x"})
+        k.tick(now + 1)
+        self.assertIsNotNone(k.withdrawal)
+        self.assertEqual(k.fixed, self.easy.id)
 
     def test_who_sat_down_stands_up_for_the_others(self):
         s, now = self.session(class_id=33, party=True), time.time()

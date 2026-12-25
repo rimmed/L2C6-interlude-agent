@@ -196,6 +196,33 @@ class DealTest(unittest.TestCase):
         self.assertTrue(any("не вистачає" in t for t in said))
         self.assertFalse(s.trade is not None and s.trade.own_ok)
 
+    def test_both_ask_at_once(self):
+        """2026-12-25 19:17: two agents asked each other for the trade, and neither looked at the other's request."""
+        from l2_agent.journal import Journal
+        from l2_agent.social import Social
+        from l2_client import packets
+
+        s = FakeSession([{"object_id": 99, "item_id": 1464, "count": 250}])
+        s.trade_request, s.answers_in, began = None, lambda: 0.2, time.time()
+        s.journal, s.world = Journal(), None
+
+        def transact(packet):
+            s.sent.append(packet)
+            if packet == packets.build_trade_request(7):
+                s.trade_request = (7, time.time())  # theirs crossed ours on the way
+            elif packet == packets.build_answer_trade_request(True):
+                s.opened, s.trade = None, SimpleNamespace(partner_id=7, own=[], other=[], own_ok=False, other_ok=False)
+            elif s.trade is not None:
+                s.trade.own_ok = True
+                s.pump()
+
+        s.transact = transact
+        social = Social.__new__(Social)
+        social.session = s
+        result = DirectDeal(s, social, 0.8, random.Random(1)).run("Seliora", {}, {1464: 250}, wait_s=5.0)
+        self.assertEqual(result.status, "done")
+        self.assertLess(time.time() - began, 3.0)
+
     def test_sly_trick_caught_then_honest(self):
         s = FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}], look_s=0.2)
         dd, said = self.deal(s, honesty=0.0, seed=4)
