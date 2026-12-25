@@ -23,7 +23,7 @@ from .facts.place import RoomPlace
 from .facts.situation import Situation
 from .maneuvers import can
 from .maneuvers.hold import Hold
-from .maneuvers.lure import Lure
+from .maneuvers.lure import NEARER, SEES, STRIKES_FROM, Lure
 from .tactic import Tactic
 
 log = logging.getLogger(__name__)
@@ -42,10 +42,21 @@ AWAY_S = 40.0
 HELPED_HP = 0.5
 #: the place counts for who is within this of it
 OURS = 1500.0
+#: nobody goes for a monster with others beside it for so long: one of them may walk off
+APART_S = 12.0
+#: ... and when we could not bear all that come, for this long before the room is given up
+PARTS_S = 45.0
+#: how far a struck monster calls its kin when its table does not say; the size of its body
+HELP, BODY = 300.0, 20.0
 #: after so many monsters that did not come we fight as before for a while
 TRIES, WITHOUT_S = 3, 300.0
 #: the HP of the members is told in steps: a new situation only when it changes by this much
 STEP_HP = 100
+
+
+def kind_help(kind) -> float:
+    """How far from a struck monster its kin comes to help."""
+    return (kind.help if kind is not None else HELP) + BODY
 
 
 class TacticRunner:
@@ -68,7 +79,7 @@ class TacticRunner:
         #: plan (outside or not) -> when it was last told in full; the plan told last
         self._said: dict[bool, float] = {}
         self._told: str = ""
-        self._led_away = 0.0
+        self._led_away = self._crowded_since = 0.0
         self._journal: tuple[int, str] = (0, "")
 
     @classmethod
@@ -170,8 +181,15 @@ class TacticRunner:
         here = self.rooms.map.room_of(*self.session.position[:2])
         inside = self.accord.plan is not None and not self.accord.plan.outside and here == room
         pack = PackProfile(tuple(sorted(kinds.items(), key=lambda k: k[0].npc_id)), sum(room.respawn_s) / 2)
-        return Situation(PartyProfile.of(seats), self._place[2], pack, entered=inside,
+        spot, living = self._corridor(), self.living(room)
+        comes = min((self._company(m, living, spot) for m in living), default=None) if spot is not None else None
+        return Situation(PartyProfile.of(seats), self._place[2], pack, entered=inside, comes=comes,
                          risk=self.rooms.comfort.risk)
+
+    def _corridor(self) -> Point | None:
+        """The place in the corridor of our room, if there is one."""
+        return next((p.point for p in self._place[2].places() if p.kind == "corridor" and p.point is not None), None) \
+            if self._place is not None else None
 
     def _read_place(self, room: Room, now: float) -> None:
         """
@@ -217,7 +235,14 @@ class TacticRunner:
         self._note_choice(room)
         if self.choice.tactic is not None:
             self.rooms.accept(room)
-        tactic = self.choice.tactic or self._careful(room)
+        tactic, spot = self.choice.tactic or self._careful(room), self._corridor()
+        if tactic is None and s.comes and spot is not None:
+            # too many only because they stand together now: out of their sight until they part, before the room is given up
+            self._crowded_since = self._crowded_since or now
+            if now - self._crowded_since < PARTS_S:
+                self.note = "waits until they part"
+                Hold(spot).step(play, now, stop)
+                return True
         if tactic is None:
             if room.id != self.rooms.fixed and self.rooms.refuse(room, now):
                 self._goes_in(play, now)
@@ -259,9 +284,16 @@ class TacticRunner:
         if now - self._said_at < READS_S or late and now - self._waits_since < WAITS_S:
             self.note = "waits for the party in the corridor"
             return True
-        mob = self._which(play, room, tactic, now)
+        mob, more = self._which(play, room, tactic, now)
         if not mob:
             return False
+        if more:
+            # they walk about: a moment later one may stand apart
+            self._crowded_since = self._crowded_since or now
+            if now - self._crowded_since < APART_S:
+                self.note = "waits until one stands apart"
+                return True
+        self._crowded_since = 0.0
         kind = self._kind(mob, play._entry(mob) or {})
         lure = Lure(mob, spot, bool(kind is not None and kind.aggro))
         self.note, self._waits_since = f"lures {getattr(kind, 'name', mob)}", 0.0
@@ -280,10 +312,10 @@ class TacticRunner:
         s.journal.write({"kind": "lure", "status": "note", "target": mob, "came": lure.done, "room": room.id})
         return True
 
-    def _which(self, play, room: Room, tactic: Tactic, now: float) -> int:
+    def _which(self, play, room: Room, tactic: Tactic, now: float) -> tuple[int, int]:
         """
-        The monster to lure: an aggressive one first, one that brings no more with it than we mean to take, the nearest
-        of those.
+        The monster to lure and how many come along beyond those we mean to take: the one with the fewest of these, an
+        aggressive one before a calm one, the nearest.
         """
         living = self.living(room)
         best = []
@@ -291,11 +323,32 @@ class TacticRunner:
             if play._skip.get(m, 0.0) > now or not self.rooms.may_pull(m, now) or not self.session.noticed(m, now):
                 continue
             kind = self._kind(m, e)
-            helps = kind.help if kind is not None else 0
-            beside = sum(o is e or math.dist((e["x"], e["y"]), (o["x"], o["y"])) <= helps for o in living.values())
-            best.append((not (kind is not None and kind.aggro), max(beside - tactic.amount.count, 0),
-                         self.session.distance(e["x"], e["y"]), m))
-        return min(best)[-1] if best else 0
+            best.append((max(self._company(m, living, tactic.place.point) + 1 - tactic.amount.count, 0),
+                         not (kind is not None and kind.aggro), self.session.distance(e["x"], e["y"]), m))
+        if not best:
+            return 0, 0
+        more, *_, mob = min(best)
+        return mob, more
+
+    def _company(self, mob: int, living: dict[int, dict], spot: Point) -> int:
+        """
+        How many come along when a monster is led to the spot. The server's rules: an aggressive one comes for who it sees
+        near, a monster calls its kin only once it was struck (``AttackableAI.onActionAggression``).
+        """
+        e, kind = living[mob], self._kind(mob, living[mob])
+        wild = kind is not None and bool(kind.aggro)
+        far = max(spot.distance(e["x"], e["y"]), 1.0)
+        step = min((SEES - NEARER if wild else STRIKES_FROM) / far, 1.0)
+        stands = e["x"] + (spot.x - e["x"]) * step, e["y"] + (spot.y - e["y"]) * step
+        out = 0
+        for m, o in living.items():
+            other = self._kind(m, o)
+            if m == mob or other is None:
+                continue
+            at = o["x"], o["y"]
+            sees = other.aggro and math.dist(at, stands) <= SEES
+            out += bool(sees or not wild and math.dist(at, (e["x"], e["y"])) <= kind_help(kind))
+        return out
 
     def _tell(self, play, tactic: Tactic, now: float) -> None:
         line = self.accord.agree(tactic, now)

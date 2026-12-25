@@ -376,6 +376,42 @@ class LeaderTest(RunnerCase):
         self.assertEqual(play.pull, 100)
         self.assertLess(s.distance(SPOT.x, SPOT.y), 100)
 
+    def test_the_one_that_stands_apart_is_led_out(self):
+        """Trial of 2026-12-25: the tank led one, three and four came."""
+        s, play, k = self.make(wild=((700, 0), (800, 60), (1100, -900)), calm=())
+        living, runner = play.tactics.living(k.room), play.tactics
+        self.assertEqual([runner._company(m, living, SPOT) for m in (100, 101, 102)], [1, 1, 0])
+        runner._place = None
+        tactic = Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT))
+        self.assertEqual(runner._which(play, k.room, tactic, time.time()), (102, 0))
+
+    def test_a_calm_one_calls_its_kin(self):
+        s, play, k = self.make(wild=(), calm=((900, 0), (1100, 200), (1300, -450)))
+        living = play.tactics.living(k.room)
+        self.assertEqual([play.tactics._company(m, living, SPOT) for m in (110, 111, 112)], [1, 1, 0])
+
+    def test_it_waits_a_moment_for_one_to_stand_apart(self):
+        s, play, k = self.make(wild=((700, 0), (750, 50), (800, 0), (760, -50)), calm=())
+        play.tactics.director.review = lambda s, can=None: Choice(
+            Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT)), Rating(0.6, 0.2, 1.0, 30, 10, 1.0, True))
+        now = time.time()
+        for t in range(12):
+            play.tick(now + t)
+        self.assertEqual((play.pull, play.note), (0, "waits until one stands apart"))
+        self.go(play, 10, start=now + 12)
+        self.assertGreater(play.pull, 0, "not forever")
+
+    def test_a_crowd_is_waited_out_before_the_room_is_given_up(self):
+        s, play, k = self.make(wild=((700, 0), (750, 50), (800, 0), (760, -50)), calm=())
+        self.refusing(play, -0.2)
+        now = time.time()
+        for t in range(0, 40, 2):
+            play.tick(now + t)
+        self.assertEqual((play.pull, play.note, k.refused), (0, "waits until they part", {}))
+        for t in range(40, 56, 2):
+            play.tick(now + t)
+        self.assertIn(1, k.refused)
+
     def test_a_blow_on_another_breaks_the_way_off(self):
         s, play, _ = self.make()
         now = time.time()

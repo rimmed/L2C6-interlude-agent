@@ -102,6 +102,9 @@ class TacticForecast:
         """How many of those left behind join."""
         wild, calm = s.pack.left(t.amount.count, t.amount.wild)
         there = JOINS_AGGRESSIVE * wild + JOINS_KIND * calm
+        if s.comes is not None and t.place.seen < 0.5 and t.pull.how in ("show", "strike"):
+            # those beside it come for sure, one less for each we meant to take anyway
+            return min(max(s.comes + 1 - t.amount.count, 0), wild + calm) + COMES_ALONG * (wild + calm)
         return t.place.seen * there + (1 - t.place.seen) * COMES_ALONG * (wild + calm)
 
     def course(self, s: Situation, t: Tactic, n: float, woken: int = 0) -> Course:
