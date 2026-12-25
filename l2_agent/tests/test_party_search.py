@@ -270,6 +270,24 @@ class FinderTest(unittest.TestCase):
         self.assertTrue(self.hear("Lead", "party", f"го, йдемо в {PLACES[0]['place']}"))
         self.assertIn("travel", self.kinds(self.turn()))
 
+    def test_a_member_that_went_shopping_alone_comes_back(self):
+        """Its leader stood at the place and waited for the healer, the healer in the town waited for the leader."""
+        away = [{**PLACES[0], "distance": 39000}]
+        party = [{"name": "Lead", "class_id": 4, "level": 26, "leader": True, "distance": 39392}]
+        self.turn(party=party, party_leader="Lead", places=away)
+        self.finder.state, self.finder.place = PLAYING, PLACES[0]["place"]
+        plays = {"id": "m", "kind": "party_play", "args": {"leader": "Lead"}}
+        for _ in range(6):  # still at the trader's
+            self.assertNotIn("travel", self.kinds(self.turn(10.0, directives=[plays, {"id": "s", "kind": "shop", "args": {}}])))
+        kinds = [k for _ in range(6) for k in self.kinds(self.turn(10.0, directives=[plays]))]
+        self.assertEqual(kinds.count("travel"), 1)
+
+    def test_a_member_near_its_leader_stays(self):
+        party = [{"name": "Lead", "class_id": 4, "level": 26, "leader": True, "distance": 300}]
+        self.turn(party=party, party_leader="Lead", places=[{**PLACES[0], "distance": 39000}])
+        self.finder.state, self.finder.place = PLAYING, PLACES[0]["place"]
+        self.assertNotIn("travel", [k for _ in range(9) for k in self.kinds(self.turn(10.0))])
+
     def test_what_is_short_is_said(self):
         self.turn(party=[{"name": "Lead", "class_id": 15, "level": 26, "leader": True, "distance": 100}], party_leader="Lead")
         self.hear("Lead", "party", "готові?")

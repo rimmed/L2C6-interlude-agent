@@ -18,6 +18,7 @@ import random
 import time
 from dataclasses import dataclass, field
 
+from ..mind.directives import BIASES, MODES
 from .ads import GATHERS, SEEKS, Ad, AdMemory, AdReader
 from .party_contract import ROLE_WORDS, PartyContract
 from .party_life import PartyLife
@@ -62,6 +63,8 @@ RESUPPLY_S = 1500.0
 #: this far from the middle of the party's place its people are not there (they came to life in a town); nearer than
 #: this the leader has looked there
 AT_PLACE, IN_PLACE = 8000.0, 1200.0
+#: a member that stands so long far from both the place and the leader, with nothing to do there, goes back to the place
+BEHIND_S = 30.0
 #: a place that went badly is left alone for so long
 BAD_PLACE_S = 7200.0
 #: a status older than this tells nothing
@@ -137,7 +140,7 @@ class PartyFinder:
         self._status: dict = {}
         self._role = "dps"
         self._attitude = lambda name: 0.0
-        self._weigh_at = self._waits_until = self._mode_at = self._resupply_at = 0.0
+        self._weigh_at = self._waits_until = self._mode_at = self._resupply_at = self._behind_since = 0.0
         self._out: list = []
         self._ready: set[str] = set()
         self._asked_ready = 0.0
@@ -639,6 +642,10 @@ class PartyFinder:
             self._out.append(Say("party", self.talk_words.say("back_soon")))
             self._prepare(now, "return")
             return
+        if not leads and self._left_behind(now):
+            self._behind_since = 0.0
+            self._travel(now)
+            return
         supplies = status.get("supplies") or {}
         out_of = next((lack["what"] for lack in supplies.get("lacks") or [] if lack.get("stops")), None)
         if out_of and not supplies.get("in_town") and now - self._resupply_at > RESUPPLY_S \
@@ -658,6 +665,17 @@ class PartyFinder:
         """How far the middle of the party's place is, 0: not known."""
         return next((float(p.get("distance") or 0.0) for p in self._status.get("places") or []
                      if p["place"] == self.place), 0.0)
+
+    def _left_behind(self, now: float) -> bool:
+        """A member went to a town on its own and is done there: the leader waits for it at the place."""
+        leader = next((m for m in self._status["party"] if m.get("leader")), {})
+        near = leader.get("distance") is None or leader["distance"] <= AT_PLACE  # None: PartyLife.lost
+        busy = any(d.get("kind") not in (*MODES, *BIASES) for d in self._status.get("directives") or [])
+        if near or busy or self._off_place() <= AT_PLACE:
+            self._behind_since = 0.0
+            return False
+        self._behind_since = self._behind_since or now
+        return now - self._behind_since > BEHIND_S
 
     def _back_to_place(self, now: float) -> bool:
         """The leader stands in a town after a death, or where no monsters are: to the place, or on to another one."""
