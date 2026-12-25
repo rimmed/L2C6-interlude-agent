@@ -47,4 +47,4 @@ Fixed after the game: `88699eb4` (two agents that ask each other for a trade at 
   with full HP and monsters around the player
 * **18:59:38-19:01:36:** the player offers potions and nobody answers
 * **19:17:02-19:17:43:** both agents stand for a deal of soulshots that does not open
-* **18:56-19:23, chat:** "сек, афк" of the agents to each other is an answer to an answer, not a talk
+* **19:18:56-19:23:07, whispers:** "сек, афк" of the agents to each other, five times, is an answer to an answer, not a talk
