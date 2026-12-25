@@ -186,6 +186,14 @@ class HandsTest(unittest.TestCase):
         play.tick(now + 2.5)
         self.assertEqual(s.world.target_id, play.fight.choice.last.object_id)
 
+    def test_a_pull_is_the_target_at_once(self):
+        s, play = make(way="lead")
+        s.mob(10, 40, 0)
+        now = time.time()
+        self.assertEqual(play.wanted(now), set())
+        play.pull, play._pull_at = 10, now
+        self.assertEqual(play.wanted(now + 0.05), {10})
+
     def test_the_reason_goes_to_the_journal(self):
         s, play = make(role="dps")
         s.mob(10, 40, 0)

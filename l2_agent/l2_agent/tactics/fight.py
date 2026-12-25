@@ -50,6 +50,8 @@ class PartyFight:
         self.view: View | None = None
         self._thought_at = 0.0
         self._dirty = True
+        #: the pull thought of last: a new one is a target at once, not at the next thought
+        self._pulled = 0
         self._heard_at = 0.0
         self._aggression_at = self._engaged_at = self._slept_at = 0.0
         #: monster -> when the character last cast hate on it
@@ -129,7 +131,8 @@ class PartyFight:
         held = self.choice.last.object_id
         npc = self.session.npcs.get(held)
         gone = held and (npc is None or npc.dead)
-        if not self._dirty and not gone and 0 <= now - self._thought_at < THINKS_S and self.view is not None:
+        pull, self._pulled = self._pulled, self.play.pull if self.play.way == "lead" else 0
+        if not self._dirty and not gone and pull == self._pulled and 0 <= now - self._thought_at < THINKS_S and self.view is not None:
             return self.choice.last
         self._thought_at, self._dirty = now, False
         self._listen_words(now)
