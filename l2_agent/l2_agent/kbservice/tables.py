@@ -134,10 +134,11 @@ class KbTables:
     @cached_property
     def _threats(self) -> np.ndarray:
         """The spawns of aggressive monsters: x, y, z, range they attack in, level."""
-        npcs = self.npcs[self.npcs["is_aggressive"] & self.npcs["type"].isin(("Monster", "RaidBoss"))]
+        npcs = self.npcs[self.npcs["is_aggressive"] & self.npcs["type"].isin(("Monster", "RaidBoss", "GrandBoss"))]
         rows = self.spawns[self.spawns["npc_id"].isin(npcs.index)]
         kind = npcs.loc[rows["npc_id"]]
-        return np.column_stack([rows["cx"], rows["cy"], rows["cz"], kind["aggro_range"], kind["level"]]).astype(float)
+        level = kind["level"].where(kind["type"] == "Monster", 999)  # a raid boss is a match for everybody
+        return np.column_stack([rows["cx"], rows["cy"], rows["cz"], kind["aggro_range"], level]).astype(float)
 
     def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0) -> list[tuple]:
         """(x, y, z, range) of the aggressive monsters of ``level`` or higher round the way from ``a`` to ``b``."""

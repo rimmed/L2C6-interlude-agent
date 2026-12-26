@@ -823,8 +823,8 @@ class CombatPolicy:
         weapon_type = self._equipment[0] if getattr(self, "_equipment", None) else "FIST"
 
         def reachable(oid: int, mob: dict) -> bool:
-            if npc_data.is_boss(mob.get("npc_id", 0)):
-                return False  # raid and grand bosses are never candidates
+            if npc_data.is_raid(mob.get("npc_id", 0)):
+                return False  # raid and grand bosses and their guards are never candidates
             # The current target always stays visible: radar positions are spawn positions, so a monster
             # that came down to fight would otherwise vanish mid-fight.
             if self.max_target_dz is None or char_z is None or oid == current_target_id:
