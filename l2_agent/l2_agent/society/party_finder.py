@@ -493,14 +493,20 @@ class PartyFinder:
         if self.state == ALONE:
             self.state, self.since = SEEKING, now
 
-    def _choose_place(self, now: float) -> str:
-        """A place for its level: rich and near, not where others gather already, not where it went badly."""
+    def _open_places(self, members: int) -> list[dict]:
+        """The places for so many: none where it went badly, no crowd too big, no more aggressive ones than they stand."""
         places = [p for p in self._status.get("places") or [] if p["place"] not in self._bad and not p.get("deadly")]
-        members = max(len(self._status.get("party") or []) + 1, self.size)
         places = [p for p in places if p.get("crowd", 0) <= CROWD_BASE + CROWD_EACH * members]
         # not where the aggressive ones stand too close for so many; with nothing better the least of them
         most = max(most_fierce(members), min((p.get("fierce", 0) for p in places), default=0))
-        places = [p for p in places if p.get("fierce", 0) <= most]
+        return [p for p in places if p.get("fierce", 0) <= most]
+
+    def _choose_place(self, now: float, going: int = 0) -> str:
+        """
+        A place for its level: rich and near, not where others gather already, not where it went badly. ``going``: how
+        many go there now; without it, how many it means to gather.
+        """
+        places = self._open_places(going or max(len(self._status.get("party") or []) + 1, self.size))
         if not places:
             return ""
         taken = {ad.place for ad in self.ads.recent(GATHERS, now)}
@@ -639,7 +645,9 @@ class PartyFinder:
             self._prepare(now)
             return
         if members <= self._ready or now - self._asked_ready > READY_S:
-            self.place = self.place or self._choose_place(now)
+            known = {p["place"] for p in self._status.get("places") or []}
+            if not self.place or self.place in known - {p["place"] for p in self._open_places(size)}:
+                self.place = self._choose_place(now, size) or self.place  # chosen for more than have come
             self.place_level = self.place_level or self._level
             if self.place:
                 self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
@@ -733,7 +741,7 @@ class PartyFinder:
     def _move(self, now: float, why: str = "move") -> bool:
         """The leader takes the party to another place: an easier one, or (``empty``) where there is something to fight."""
         self._bad[self.place] = now
-        place = self._choose_place(now)
+        place = self._choose_place(now, len(self._status.get("party") or []) + 1)
         self.life.moved()
         if not place or place == self.place:
             return False

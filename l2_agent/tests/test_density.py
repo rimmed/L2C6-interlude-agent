@@ -17,6 +17,7 @@ from l2_agent.kbservice.client import KbError
 from l2_agent.kbservice.tables import KbTables
 from l2_agent.knowledge import Knowledge, Point
 from l2_agent.quests import QuestRunner
+from l2_agent.society.party_finder import GATHERING
 from tests.test_deadly import finder
 from tests.test_kb import world
 from tests.test_party_play import make
@@ -67,6 +68,8 @@ class DensityTest(unittest.TestCase):
             spots = [(1000, 1000, -3000), (1000, 1000, -2000), (50000, 50000, -3000)]
             self.assertEqual(t.fierce_at(spots, 30), [3, 0, 0], "not on another floor, not the peaceful ones")
             self.assertEqual(t.fierce_at(spots, 35), [0, 0, 0], "those far under the level do not count")
+            self.assertEqual(t.fierce_along((-9000, 1000, -2500), (9000, 1000, -2500), 30), 3, "on the way, a hill between")
+            self.assertEqual(t.fierce_along((-9000, 9000, -2500), (9000, 9000, -2500), 30), 0)
 
     def test_an_old_service_does_not_stop_the_hunt(self):
         asked = []
@@ -164,6 +167,20 @@ class PartyTest(unittest.TestCase):
 
         self.assertEqual(chosen(1, 6), {"1"})
         self.assertEqual(chosen(5, 6), {"5"}, "with nothing better the least of them")
+
+    def test_the_place_is_weighed_for_those_who_go(self):
+        """2026-12-26: chosen for five, and two went there."""
+        for size, there in ((5, "Rich"), (2, "Calm")):
+            f = finder(party=[{"name": n, "distance": 100} for n in "ABCD"[:size - 1]], places=[
+                {"place": "Rich", "count": 900, "distance": 0, "crowd": 5, "fierce": 6},
+                {"place": "Calm", "count": 20, "distance": 0, "crowd": 5, "fierce": 1}])
+            f.size, f.organizes, f.place, f.state, f.since, f._asked_ready = 5, True, "Rich", GATHERING, 0.0, 1.0
+            f._gather(5000.0, True)
+            self.assertEqual(f.place, there)
+            f.place = "Elsewhere"  # agreed on by name, its monsters are not known
+            f._asked_ready = 1.0
+            f._gather(5000.0, True)
+            self.assertEqual(f.place, "Elsewhere")
 
 
 if __name__ == "__main__":
