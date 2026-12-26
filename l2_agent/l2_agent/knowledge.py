@@ -64,8 +64,9 @@ DANGER_RADIUS = 1200.0
 #: character's (:mod:`.density`)
 FIERCE_REACH, FIERCE_FLOOR, FIERCE_BELOW = 1500.0, 300.0, 4
 
-#: Talking Island with its village; the test region of the agent.
-TALKING_ISLAND = Area("Talking Island", -118000, -60000, 200000, 262000)
+#: Talking Island with its village, to the end of the map in the west (Almors stands at x -118618); the test region of
+#: the agent.
+TALKING_ISLAND = Area("Talking Island", -131072, -60000, 200000, 262000)
 
 
 

@@ -1,12 +1,14 @@
 """The traveller picks the spawn of an NPC it can get to, not the one nearest as the crow flies."""
 
+import time
 import unittest
 from types import SimpleNamespace
 
 from l2_agent.hunting import Hunter
+from l2_agent.journal import Journal
 from l2_agent.knowledge import Point
 from l2_agent.market.places import MARKETS
-from l2_agent.travel import PASSAGES, Hop, Traveller
+from l2_agent.travel import PASSAGES, Frozen, Hop, Traveller, realm
 
 HERE = Point(12504, 16367, -4584)  # the Dark Elf Village
 BEHIND_MOUNTAINS = Point(42924, -41424, -2188)  # 65 000 away: too far to walk, the gatekeepers ask 36 000
@@ -213,6 +215,22 @@ class JourneyTest(unittest.TestCase):
         self.assertTrue(t.escape())
         self.assertEqual(reads, [False, False])
 
+
+    def test_a_new_login_when_the_server_ignores_the_steps_too(self):
+        t = self.start(Point(0, 0, 0))
+        del t.walk
+        t.nav.move_to, t.nav.interrupted = lambda *a: False, False
+        t._shut_in, t.no_way = lambda: False, lambda: True
+        t.session.journal = Journal(None)
+        self.assertFalse(t.walk(self.GOAL))
+        t._no_scroll_until, t._ignored_at = time.time() + 300, Point(10, 0, 0)
+        with self.assertRaises(Frozen):
+            t.walk(self.GOAL)
+        t._ignored_at = Point(5000, 0, 0)  # it has walked since
+        self.assertFalse(t.walk(self.GOAL))
+
+    def test_the_whole_island(self):
+        self.assertEqual(realm(Point(-118618, 224000, 0)), "island")
 
     def test_a_scroll_the_server_ignores_twice_is_left_alone(self):
         t = self.start(Point(-100000, 0, 0))

@@ -49,6 +49,8 @@ ESCAPE_TRIES = 3
 #: no cast after so long: the server ignores the scroll (it takes an old cast for unfinished); after two such tries it
 #: is left alone for a while, and the character walks
 SILENT_S, MUTE_S = 5.0, 300.0
+#: a walk after them that got no farther than this: the character does not walk either
+FROZEN = 60.0
 #: a destination no way leads on from, or that the character died on the way from, is not taken for so long
 DEAD_END_S = 3600.0
 #: ... after a death nor for any other goal so near: the same monsters stand on the way
@@ -151,6 +153,10 @@ def _walk_effort(a: Point, b: Point, levels: bool = True) -> float:
     return a.distance(b.x, b.y) * DETOUR + (LEVEL_EFFORT if levels and other_level(a, b) else 0.0)
 
 
+class Frozen(Exception):
+    """The server ignores whatever the character does, walking too: only a new login helps, as it does a player."""
+
+
 class Traveller:
     """Walks and teleports the character, and knows what is around it."""
 
@@ -158,6 +164,8 @@ class Traveller:
     _harsh_at: tuple[int, frozenset[Point]] = (0, frozenset())
     #: the last scroll brought no cast; until when none is read
     _ignored, _no_scroll_until = False, 0.0
+    #: where the character stood when the server ignored its scrolls
+    _ignored_at: Point | None = None
 
     def __init__(self, session: Session, nav: Navigator, talker: Talker, fighter: Fighter):
         self.session = session
@@ -282,6 +290,9 @@ class Traveller:
                 return True
             if not (asked or s.world.dead or self.nav.interrupted):
                 self.interrupted = False
+                if time.time() < self._no_scroll_until and self._ignored_at is not None and self.observer is None \
+                        and self._ignored_at.distance(*s.position[:2]) < FROZEN:
+                    raise Frozen(f"neither scroll nor step at {s.position}")
                 if time.time() < deadline and self._shut_in():
                     self._get_out()
                 else:
@@ -395,12 +406,15 @@ class Traveller:
             return None
         if self.fighter.attackers() and not self.fighter.outclassed():
             self.fighter.defend()  # first the monster, then the talk
+        teleports = s.world.teleports
         for _ in range(attempts):
             # Within INTERACTION_DISTANCE the server opens the dialog at once; from farther it walks the character to
             # the NPC on its own path, and finds none to a merchant shut in behind his counter. So the agent walks
             # its own route next to the NPC first and only then clicks.
             if s.distance(npc.x, npc.y) > CLICK_DISTANCE:
                 self.walk(Point(npc.x, npc.y, npc.z), arrive=self.rng.uniform(60, CLICK_DISTANCE - 40), timeout=120)
+            if s.world.teleports != teleports:
+                return None  # it died on the last steps and is in a town now: another journey, not a walk from there
             dialog = self.talker.open(npc)
             if dialog is not None:
                 return dialog
@@ -671,7 +685,7 @@ class Traveller:
                 return True
             if self._ignored and ignored:
                 log.warning("The server ignores the Scroll of Escape: on foot for a while")
-                self._no_scroll_until = time.time() + MUTE_S
+                self._no_scroll_until, self._ignored_at = time.time() + MUTE_S, Point(*s.position)
                 return False
             ignored = self._ignored
             if s.world.dead or not self.fighter.attackers() and not ignored:

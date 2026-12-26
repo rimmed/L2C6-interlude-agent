@@ -151,7 +151,9 @@ class Character:
         s.answers_in = lambda: self.persona.answers_in(rng, busy=busy())
         s.notices_in = lambda behind, fights: self.persona.notices_in(rng, not fights and (behind or busy()), fights)
         self.fighter.rooms.comfort = Comfort(self.persona.risk)
+        known = getattr(self, "traveller", None)  # of the last login
         self.traveller = Traveller(s, nav, self.talker, self.fighter)
+        self.traveller._dead_ends.update(known._dead_ends if known is not None else {})
         self.hunter = Hunter(s, self.traveller, self.fighter, self.cfg)
         self.trader = Trader(s, self.traveller, self.talker)
         self.trader.no_warehouse = set(self.state.no_warehouse)

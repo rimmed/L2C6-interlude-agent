@@ -18,6 +18,7 @@ from .geomap import GeoMap
 from .knowledge import DATA_DIR
 from .persona import Mood, Persona
 from .session import SessionConfig
+from .travel import Frozen
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +31,8 @@ SWITCH_AFTER_S = 1200.0
 SWITCH_AT, SWITCH_CHANCE = 0.7, 0.5
 #: the server keeps a character for a while after it left in a fight
 LEAVE_S = 5.0
+#: ... and before the same character enters again
+AGAIN_S = 20.0
 
 
 class Agent:
@@ -57,7 +60,13 @@ class Agent:
         try:
             self._play(self.characters[0])
             while time.time() < end:
-                if not self.playing.play_round():
+                try:
+                    goes_on = self.playing.play_round()
+                except Frozen as e:
+                    log.warning("The server ignores the character (%s): a new login", e)
+                    self._log_in_again()
+                    continue
+                if not goes_on:
                     left = self._others()
                     if not left:
                         over = True
@@ -99,6 +108,12 @@ class Agent:
             if character.mind is not None:
                 character.mind.companions = self.pilot.companions
                 character.mind.buff_run = buff_run  # in a party play as well
+
+    def _log_in_again(self) -> None:
+        character = self.playing
+        character.log_out()
+        time.sleep(AGAIN_S)
+        character.log_in()
 
     def _others(self) -> list[Character]:
         return [c for c in self.characters if c is not self.playing and not c.done]
