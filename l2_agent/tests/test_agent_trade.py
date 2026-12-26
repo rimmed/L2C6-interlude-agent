@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from l2_agent.market.deal import OFF
 from l2_agent.market.desk import MarketDesk
 from l2_agent.market.places import MARKETS, nearest_market, town_in
 from l2_agent.society.haggle import END, Haggle, numbers, parse_offer
@@ -77,6 +78,22 @@ class MarketEveningTest(unittest.TestCase):
         self.assertTrue(any(self.evening(goods(count=500), wants(count=300), seed, at="Windy Hill").deals
                             for seed in range(4)))
 
+    def test_an_ad_from_the_field_names_a_town_or_is_not_written(self):
+        """2026-12-26: of 500 deals agreed on without a town 7 were done, the others never met."""
+        def ad(**status):
+            link = SimpleNamespace(name="Prodavets", talker=None, status={
+                "market": {"goods": [goods(ask=100, count=500)], "wants": [], "town": ""}, "position": [18000, 140000, -3000],
+                "party": [], **status})
+            talk = MarketTalk(random.Random(2))
+            talk.shout_at["Prodavets"] = 0.0
+            return talk.shout(link, 100.0), talk.advertised.get("Prodavets")
+
+        line, advertised = ad()
+        self.assertTrue(line.endswith("Dion"), line)
+        self.assertEqual(advertised[:2], ("wts", "Dion"))
+        self.assertEqual(ad(party=[{"name": "X"}]), (None, None))
+        self.assertEqual(ad(market={"goods": [goods(ask=100, count=10)], "town": ""}), (None, None))
+
     def test_goods_sold_meanwhile_are_not_promised(self):
         """The seller's merchant took them while they haggled: it says so, no deal is opened."""
         for own in (goods(count=3), None):
@@ -86,8 +103,28 @@ class MarketEveningTest(unittest.TestCase):
             self.assertTrue(talk.start(link, "Kupets", "wtb", SKIN, 20, None, 100.0))
             link.status["market"]["goods"] = [own] if own else []
             self.assertIn("нема", talk.whisper(link, "Kupets", "ок", 110.0))
-            self.assertIsNone(talk.agreed(link, "Kupets"))
+            self.assertIsNone(talk.agreed(link, "Kupets", 111.0))
         self.assertIsNotNone(re.search(END, skeleton("відбій, вже нема")))
+
+    def test_one_deal_at_a_time(self):
+        """A buyer agreed with several sellers at once: each deal waited ten minutes for it, the later ones ran out."""
+        link = SimpleNamespace(name="Prodavets", talker=None,
+                               status={"market": {"goods": [goods(count=100)], "wants": [], "town": "Dion"}, "adena": 0})
+        talk = MarketTalk(random.Random(2))
+        for player in ("Kupets", "Druhyi"):
+            self.assertTrue(talk.start(link, player, "wtb", SKIN, 20, None, 100.0))
+        talk.whisper(link, "Kupets", "ок", 110.0)
+        self.assertEqual(talk.agreed(link, "Kupets", 110.0)["kind"], "deal")
+        refusal = talk.whisper(link, "Druhyi", "ок", 115.0)
+        self.assertIsNotNone(OFF.search(refusal), "in words its side understands")
+        self.assertIsNone(talk.agreed(link, "Druhyi", 115.0))
+        self.assertEqual(talk.offers([link], "Tretii", "WTB шкури", 120.0), [])
+        self.assertTrue(talk.whisper(link, "Tretii", "куплю шкури", 120.0))
+        self.assertIsNone(talk.active("Prodavets", "Tretii", 120.0))
+        talk.done("Prodavets", "Kupets")
+        self.assertEqual(len(talk.offers([link], "Tretii", "WTB шкури", 130.0)), 1)
+        link.status["directives"] = [{"kind": "deal", "args": {"player": "X"}}]  # one the model has begun itself
+        self.assertEqual(talk.offers([link], "P4", "WTB шкури", 130.0), [])
 
     def test_the_talk_ends_with_own_talk_too(self):
         for seed in range(4):

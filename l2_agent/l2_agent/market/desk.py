@@ -312,11 +312,11 @@ class MarketDesk:
         return out
 
     def deal(self, social, player: str, give: dict[int, int], take: dict[int, int], say=None, spoke=None,
-             wait_s: float = 120.0) -> DealResult:
+             wait_s: float = 120.0, off=None) -> DealResult:
         """A deal agreed in the chat, window to window (:class:`DirectDeal`); its prices go to the price book."""
         dd = DirectDeal(self.session, social, self.prices.honesty, self.rng, say,
                         lambda x, y: self._walk_to(x, y, 80.0), self.session.knowledge.item_name, self.log)
-        result = dd.run(player, give, take, wait_s, spoke)
+        result = dd.run(player, give, take, wait_s, spoke, off)
         if result.status == "done":
             adena = take.get(57, 0) or give.get(57, 0)
             goods = {i: n for i, n in (give if 57 in take else take).items() if i != 57}

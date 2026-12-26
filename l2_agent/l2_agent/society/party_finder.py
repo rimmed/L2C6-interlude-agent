@@ -67,6 +67,13 @@ AT_PLACE, IN_PLACE = 8000.0, 1200.0
 BEHIND_S = 30.0
 #: a place that went badly is left alone for so long
 BAD_PLACE_S = 7200.0
+#: the leader calls its party back to the same place at most this often, and so often without having been there in
+#: between; then it looks for another one
+CALLS_S, CALLS = 180.0, 3
+#: a place with more monsters around its spot than CROWD_BASE + CROWD_EACH for each member is too much for the party.
+#: Set by one run (100 agents, 10 h): parties of 3-5 died 6 times an hour at the one place they went to with 11-15 of
+#: them together (a raid boss near by had a third of it), 0-1 times an hour at the others, most of them with 1-9
+CROWD_BASE, CROWD_EACH = 3.0, 1.5
 #: a status older than this tells nothing
 FRESH_S = 60.0
 
@@ -148,6 +155,8 @@ class PartyFinder:
         self._went = False
         self._asked: dict[str, float] = {}
         self._bad: dict[str, float] = {}
+        #: the leader's calls back to the place since it was last there: how many, when the last was
+        self._calls, self._called_at = 0, 0.0
         self._tuned = False
         self._seen: set[str] = set()
         self._mode_sent: tuple = ()
@@ -483,7 +492,9 @@ class PartyFinder:
 
     def _choose_place(self, now: float) -> str:
         """A place for its level: rich and near, not where others gather already, not where it went badly."""
-        places = [p for p in self._status.get("places") or [] if p["place"] not in self._bad]
+        places = [p for p in self._status.get("places") or [] if p["place"] not in self._bad and not p.get("deadly")]
+        members = max(len(self._status.get("party") or []) + 1, self.size)
+        places = [p for p in places if p.get("crowd", 0) <= CROWD_BASE + CROWD_EACH * members]
         if not places:
             return ""
         taken = {ad.place for ad in self.ads.recent(GATHERS, now)}
@@ -535,7 +546,8 @@ class PartyFinder:
 
     def _fitting(self, now: float) -> list[Ad]:
         """The ads of others who gather a party and want one like it."""
-        return [ad for ad in self.ads.recent(GATHERS, now) if ad.author not in self._asked
+        avoided = {*self._bad, *(p["place"] for p in self._status.get("places") or [] if p.get("deadly"))}
+        return [ad for ad in self.ads.recent(GATHERS, now) if ad.author not in self._asked and ad.place not in avoided
                 and self._attitude(ad.author) > -0.2 and ad.fits(self._level, self._role, SPREAD)]
 
     def _ask_leader(self, now: float) -> bool:
@@ -579,8 +591,11 @@ class PartyFinder:
         self.organizes = leads
         if status.get("dead"):
             return
+        self.life.sees(status.get("party") or [], now)
         bye = "farewell" if self.leaving else self.life.farewell(status, now) if self.state == PLAYING else None
         if bye:
+            if bye == "farewell_deaths" and self.place:
+                self._bad[self.place] = now
             self._out.append(Say("party", self.talk_words.say(bye),
                                  then=(self._command("leave_party", f"{bye}: had enough"),)))
             self._leave(now)
@@ -662,7 +677,13 @@ class PartyFinder:
             self._mode("party_play", now, leader=puller, role=self._role, **({"healer": healer} if healer else {}))
 
     def _off_place(self) -> float:
-        """How far the middle of the party's place is, 0: not known."""
+        """
+        How far the middle of the party's place is, 0: not known. The place it travelled to is meant (``went``): the one
+        of that name in ``places`` is for its present level and may lie 10 000 away from it.
+        """
+        went = self._status.get("went") or {}
+        if went.get("place") == self.place:
+            return float(went.get("distance") or 0.0)
         return next((float(p.get("distance") or 0.0) for p in self._status.get("places") or []
                      if p["place"] == self.place), 0.0)
 
@@ -680,7 +701,14 @@ class PartyFinder:
     def _back_to_place(self, now: float) -> bool:
         """The leader stands in a town after a death, or where no monsters are: to the place, or on to another one."""
         off, empty = self._off_place(), self.life.empty(self._status, now)
-        if off > AT_PLACE:
+        if off <= AT_PLACE:
+            self._calls = 0
+        else:
+            if self._calls and now - self._called_at < CALLS_S:
+                return False
+            if self._calls >= CALLS and self._move(now):
+                return True  # it does not get there
+            self._calls, self._called_at = self._calls + 1, now
             self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
             self._prepare(now, "return")
             return True
@@ -700,7 +728,7 @@ class PartyFinder:
         self.life.moved()
         if not place or place == self.place:
             return False
-        self.place, self.place_level = place, self._level
+        self.place, self.place_level, self._calls = place, self._level, 0
         self._out.append(Say("party", self.talk_words.say("move", place=place)))
         self._travel(now)
         return True
@@ -714,7 +742,7 @@ class PartyFinder:
 
     def _leave(self, now: float) -> None:
         self.state, self.since, self.organizes, self.place = ALONE, now, False, ""
-        self.trip, self.talk, self._went = None, None, False
+        self.trip, self.talk, self._went, self._calls = None, None, False, 0
         self.promised.clear()
         self.contract = PartyContract()
         self.wish.parted(now)

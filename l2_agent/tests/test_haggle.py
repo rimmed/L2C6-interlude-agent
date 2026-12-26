@@ -223,6 +223,22 @@ class DealTest(unittest.TestCase):
         self.assertEqual(result.status, "done")
         self.assertLess(time.time() - began, 3.0)
 
+    def test_a_partner_who_leaves_on_the_way_is_waited_for(self):
+        s = FakeSession([])
+        s.players[7] = (900.0, 0.0)
+        dd, _ = self.deal(s)
+        dd.walk = lambda x, y: s.players.clear()
+        result = dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=0.2)
+        self.assertEqual((result.status, result.note), ("no_partner", "not in sight"))
+
+    def test_a_deal_called_off_is_not_waited_for(self):
+        s = FakeSession({57: 2000})
+        s.players.clear()
+        t0 = time.time()
+        result = DirectDeal(s, FakeSocial(s), honesty=1.0).run("Seliora", {1868: 20}, {57: 2000}, wait_s=20.0, off=lambda: True)
+        self.assertEqual(result.status, "called_off")
+        self.assertLess(time.time() - t0, 2.0)
+
     def test_nothing_goes_into_a_window_left_open_with_another(self):
         s = FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}])
         dd, _ = self.deal(s)

@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import math
 import random
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Callable
@@ -33,13 +34,15 @@ TRICK_PATIENCE_S = (6.0, 12.0)
 TRADE_RANGE, ARRIVE = 150.0, 80.0
 #: a partner who pressed OK on a short side: the trade is cancelled after this long (nothing can be put in any more)
 FIX_S = 3.0
+#: the partner's word that a deal agreed on is off: it has agreed with somebody else, or the goods are gone
+OFF = re.compile(r"відбій|\bvidbi[jy]\b", re.IGNORECASE)
 
 
 @dataclass
 class DealResult:
     """
     How a deal ended: ``done``, ``cancelled``, ``short`` (the partner pressed OK with less, once), ``cheated`` (twice),
-    ``no_partner``.
+    ``no_partner``, ``called_off`` (the partner has agreed with somebody else).
     """
 
     status: str
@@ -100,16 +103,16 @@ class DirectDeal:
         x, y = self.session.players[oid][:2]
         return math.hypot(x - self.session.position[0], y - self.session.position[1])
 
-    def _meet(self, name: str, deadline: float) -> int | None:
-        """Wait for the player to be in sight, go next to them; their object id."""
+    def _meet(self, name: str, deadline: float, off: Callable[[], bool]) -> int | None:
+        """Wait for the player to be in sight, go next to them; their object id. ``off()``: nobody comes any more."""
         s = self.session
-        while time.time() < deadline:
+        while time.time() < deadline and not off():
             oid = self._partner(name)
             if oid is not None:
                 if self._distance(oid) > TRADE_RANGE and self.walk is not None:
                     x, y = s.players[oid][:2]
                     self.walk(x, y)
-                if self._distance(oid) <= TRADE_RANGE * 2:
+                if oid in s.players and self._distance(oid) <= TRADE_RANGE * 2:  # they may have left meanwhile
                     return oid
             s.pump(0.5)
         return None
@@ -169,10 +172,10 @@ class DirectDeal:
     # -- the deal ----------------------------------------------------------
 
     def run(self, player: str, give: dict[int, int], take: dict[int, int], wait_s: float = 120.0,
-            spoke: Callable[[float], bool] | None = None) -> DealResult:
+            spoke: Callable[[float], bool] | None = None, off: Callable[[], bool] | None = None) -> DealResult:
         """
         Give ``give`` (item id -> count; adena as item 57) for ``take`` with ``player``; ``spoke(since)``: whether the
-        partner said something to the character since then (it looks at the window).
+        partner said something to the character since then (it looks at the window); ``off()``: it has called the deal off.
         """
         s = self.session
         deadline = time.time() + wait_s
@@ -182,7 +185,10 @@ class DirectDeal:
             stack = self._stack(item_id)
             if stack is None or int(stack.get("count", 1)) < count:
                 return self._end(player, give, take, DealResult("cancelled", note=f"not enough of {item_id}"))
-        oid = self._meet(player, deadline)
+        off = off or (lambda: False)
+        oid = self._meet(player, deadline, off)
+        if oid is None and off():
+            return self._end(player, give, take, DealResult("called_off", note="agreed with somebody else"))
         if oid is None:
             return self._end(player, give, take, DealResult("no_partner", note="not in sight"))
         trick = self.rng.random() < self.trick_chance

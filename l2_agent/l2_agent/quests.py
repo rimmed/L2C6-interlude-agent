@@ -16,6 +16,7 @@ from functools import cached_property
 from l2_client import packets
 
 from .combat import HuntResult
+from .deadly import DEATHS
 from .dialog import Talker, html_text
 from .hunting import Hunter
 from .knowledge import Area, Point
@@ -226,13 +227,18 @@ class QuestRunner:
                 break
             r = self.hunter.hunt(home, until=until, monsters=set(facts.kill_npcs),
                                  timeout=min(spot_s, max(deadline - time.time(), 1.0)),
-                                 max_deaths=max(max_deaths - total.deaths, 1), spoil=set(spoil))
+                                 max_deaths=min(max(max_deaths - total.deaths, 1), DEATHS), spoil=set(spoil))
             total.kills += r.kills
             total.deaths += r.deaths
             total.picked += r.picked
             total.left += r.left
             total.refused += r.refused
             total.reason = r.reason
+            if r.reason == "deaths" and total.deaths < max_deaths:  # this spawn is too hard: one elsewhere, if any
+                spots = [sp for sp in spots if not self.hunter.avoids(sp[0].x, sp[0].y)]
+                home = None
+                if spots:
+                    continue
             if r.reason in ("done", "deaths"):
                 break
             if r.kills == 0:  # nothing here for a while: another spawn
@@ -252,7 +258,8 @@ class QuestRunner:
             if r["cx"] != r["cx"]:
                 continue
             p = Point(int(r["cx"]), int(r["cy"]), int(r["cz"]) if r["cz"] == r["cz"] else 0)
-            if p not in self._unreachable and (self.area is None or self.area.contains(p.x, p.y)):
+            if p not in self._unreachable and (self.area is None or self.area.contains(p.x, p.y)) \
+                    and not self.hunter.avoids(p.x, p.y):
                 found.append((p, int(r["count"] or 1)))
         out: dict[Point, int] = {}
         for (p, count), danger in zip(found, k.dangerous_at([p for p, _ in found], level)):

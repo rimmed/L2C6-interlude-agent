@@ -237,7 +237,8 @@ class Knowledge:
                          above=above, passive_only=passive_only)
 
     def hunting_places(self, level: int, limit: int = 12) -> list[dict]:
-        """The named places (``place``, ``x``, ``y``, ``z``, ``count``) for a party of ``level``, the richest first."""
+        """The named places (``place``, ``x``, ``y``, ``z``, ``count``, ``crowd``) for a party of ``level``, the
+        richest first."""
         return self._ask(list, "hunting_places", level=int(level), limit=int(limit))
 
     def spawns_of(self, npc_ids: list[int]) -> list[dict]:

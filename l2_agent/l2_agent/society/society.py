@@ -325,7 +325,11 @@ class Society:
         elif kind == "trade_changed":
             link.trade_partner = str(e.get("player") or link.trade_partner)
         elif kind == "deal_done":
+            self.market.done(link.name, str(e.get("player") or ""))
             self._deal_done(link, e, now)
+        elif kind == "agent_started" or kind in ("directive_failed", "directive_done", "directive_replaced") \
+                and e.get("what") == "deal":
+            self.market.done(link.name)  # the command ended before the deal began, too
         elif kind == "trade_done" and e.get("done") and link.trade_partner:
             link.state.relations.note(link.trade_partner, "trade")
         elif kind in ("party_joined", "party_changed"):
@@ -597,7 +601,7 @@ class Society:
         outs = [(link, text) for link, text in outs if text]
         for link, text in outs:
             way = self.market.meets(link, speaker)
-            deal = self.market.agreed(link, speaker)
+            deal = self.market.agreed(link, speaker, now)
             self._schedule(link, "whisper", link.talker.finish(text, cut=False), speaker, now,
                            {**line, "backend": "market", "agents": [link.name]}, [*way, deal] if deal else None, tries=TRIES)
             if deal is not None:

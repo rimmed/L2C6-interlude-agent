@@ -67,7 +67,8 @@ class World:
                        "distance": 200 if self.people[n]["at"] == p["at"] else None} for n in party if n != name]
             status = {"time": self.now, "account": name, "name": name, "class_id": p["class_id"], "level": p["level"],
                       "area": "Gludin", "party": others, "party_leader": ("me" if party[0] == name else party[0]) if party else None,
-                      "directives": [p["mode"]], "step": ["mind", p["mode"]["kind"]], "places": PLACES, "mood": p.get("mood", {}),
+                      "directives": [p["mode"]], "step": ["mind", p["mode"]["kind"]], "places": PLACES,
+                      "went": {"place": p["at"], "distance": 300} if p["at"] != "town" else None, "mood": p.get("mood", {}),
                       "adena": self.adena.get(name, 100_000), "market": self._market(name),
                       "dead": p.get("dead", False), "invited_by": p.get("invited_by"), "supplies": {"in_town": p["at"] == "town", "ready": True, "lacks": []}}
             (self.mind / name / "status.json").write_text(json.dumps(status))

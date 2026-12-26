@@ -18,12 +18,18 @@ PLACE_REACH = 12000.0
 LEAST = 12
 #: spawns on the surface are named for their map square ("21_21"); those of the dungeons under it are not
 SURFACE = r"^[0-9]+_[0-9]+$"
+#: a place's crowd: the monsters no more than CROWD_BELOW under the level this near to its spot, on its floor. They
+#: help each other and come along: the more there are, the bigger a party has to be
+CROWD_REACH, CROWD_FLOOR, CROWD_BELOW = 1500.0, 300.0, 4
 #: names of towns (a party meets there, it does not hunt there) and places that killed the test parties
 NOT_HUNTING = r"(?i)village|town|castle|harbor|arena|orc barracks|cruma|execution ground"
 
 
 def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
-    """``place``, ``x``, ``y``, ``z``, ``count`` (fitting monsters) of the places for ``level``, the richest first."""
+    """
+    ``place``, ``x``, ``y``, ``z``, ``count`` (fitting monsters), ``crowd`` (monsters around the spot) of the places for
+    ``level``, the richest first.
+    """
     t, s, npcs = tables.teleports, tables.spawns, tables.npcs
     named = t[t["name"].notna() & (t["type"] == "NORMAL")].groupby("name", as_index=False)[["x", "y"]].mean()
     if named.empty:
@@ -46,7 +52,16 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
             continue
         for row in group.sort_values("n", ascending=False).head(5).itertuples():
             if not tables.dangerous(float(row.cx), float(row.cy), level):
-                out.append({"place": str(name), "x": int(row.cx), "y": int(row.cy), "z": int(row.cz), "count": total})
+                out.append({"place": str(name), "x": int(row.cx), "y": int(row.cy), "z": int(row.cz), "count": total,
+                            "crowd": _crowd(tables, row.cx, row.cy, row.cz, level)})
                 break
     out.sort(key=lambda p: (-p["count"], p["place"]))
     return out[:limit]
+
+
+def _crowd(tables: KbTables, x: float, y: float, z: float, level: int) -> int:
+    """How many monsters of the level (or little under it, or above it) live around (x, y, z)."""
+    s, npcs = tables.spawns, tables.npcs
+    strong = npcs[(npcs["type"] == "Monster") & (npcs["level"] >= level - CROWD_BELOW)]
+    near = s[(np.hypot(s["cx"] - x, s["cy"] - y) <= CROWD_REACH) & ((s["cz"] - z).abs() < CROWD_FLOOR)]
+    return int(near[near["npc_id"].isin(set(strong["id"]))]["count"].fillna(1).sum())

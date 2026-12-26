@@ -25,6 +25,7 @@ from l2_client.packets import GameServerPacket as G
 from ..equipment import shots_in_bag, shots_left
 from ..huntcheck import HUNT_MIN
 from ..knowledge import Point, find_place
+from ..market.deal import OFF
 from ..roles import role_of
 from ..rooms.table import dungeon_at
 from ..social import Social
@@ -66,8 +67,13 @@ HIT_SOULSHOT = 0x10
 SHOTS_UNSHOT_HITS, SHOTS_WINDOW_S, SHOTS_AGAIN_S = 3, 10.0, 30.0
 #: tuning.json is looked at this often
 TUNING_EVERY_S = 2.0
-#: a player's line the mind leaves this long without an answer gets the stand-in "сек, афк" (once)
+#: a whisper the mind leaves this long without an answer, in a talk that has gone back and forth, gets a goodbye (once in
+#: a talk); any other unanswered line stays without a word, as most players leave it
 STAND_IN_S = 60.0
+#: so many own whispers to one player within TALK_S are a talk
+TALKED, TALK_S = 2, 900.0
+#: read by the others as an end (:data:`CLOSES`): nobody answers them
+GOODBYES = ("добре, мушу бігти, бувай", "ок, потім ще поговоримо", "давай, бувай", "ок, мені час, бб", "добре, ще спишемось")
 #: ... but not a whisper that ends a talk ("сорі, вже в паті", "+, кидаю інвайт")
 CLOSES = re.compile(r"(\+|(ок|окей|добре|давай|го|так|ні|нє|сорі|дяк|дякую|бб|сек)\b)(?!.*\?)")
 #: actions that take the character elsewhere: the mode starts again from there
@@ -130,6 +136,11 @@ class Mind:
     _shots_listening = False
     _unshot_hits: list[float] = []  # noqa: RUF012 (replaced per object before the first change)
     _shots_on_at = 0.0
+    #: the hunting place of the last journey: (name, x, y). Its middle is another one at another level
+    _went: tuple[str, float, float] | None = None
+    #: whom it whispered to: name -> when, the last few
+    _whispered: dict[str, list[float]] = {}  # noqa: RUF012 (replaced per object before the first change)
+    _closed_at: dict[str, float] = {}  # noqa: RUF012 (the same)
 
     def __init__(self, character: "Character"):
         self.character = character
@@ -244,36 +255,30 @@ class Mind:
         self.chatter.say("party", words, directive=directive, holds=still, now=now)
 
     def _stand_in(self, now: float) -> None:
-        """A player spoke to the character and the mind has not answered for a minute: say so, once, as a player would."""
+        """
+        A whisper the mind has not answered for a minute, for the talk has run out: a goodbye, once in a talk, or nothing.
+        A party's question left open and a stranger's first word are left so, too.
+        """
         if now - self._mind_at < STAND_IN_S:
             return
-        name = (self.session.conn.character_name or "").lower()
-        answered = False  # another party member spoke after the line: a question to all is answered
         for line in reversed(self.session.chat):
-            if line["own"]:
+            if line["own"] or now - line["time"] > TALK_S:
                 return  # the character has spoken since
-            if line["channel"] in ("party", "whisper") and now - line["time"] >= STAND_IN_S \
-                    and line["time"] > self._stood_in and self._asks(line):
-                if answered and line["channel"] == "party" and not (name and name in str(line["text"]).lower()):
-                    return
-                self._stood_in = now
-                if line["channel"] == "whisper":
-                    self.chatter.say("whisper", "сек, афк", to=line["name"], directive="", now=now)
-                else:
-                    self._tell("сек, афк", now=now)
-                return
-            answered = answered or line["channel"] == "party"
+            if line["channel"] != "whisper" or now - line["time"] < STAND_IN_S or line["time"] <= self._stood_in \
+                    or not self._asks(line):
+                continue
+            self._stood_in = now
+            name = str(line["name"]).lower()
+            talked = sum(1 for at in self._whispered.get(name, ()) if now - at < TALK_S)
+            if talked >= TALKED and now - self._closed_at.get(name, float("-inf")) >= TALK_S:
+                self._closed_at = {**self._closed_at, name: now}
+                self.chatter.say("whisper", random.choice(GOODBYES), to=line["name"], directive="", now=now)
+            return
 
-    def _asks(self, line: dict) -> bool:
-        """
-        A line that wants an answer: a whisper, or a party line with a question or the character's name in it
-        ("беру X", "сідаю на ману" of the party's agents tell, they do not ask).
-        """
-        text = str(line.get("text", "")).lower()
-        if line["channel"] == "whisper":
-            return not CLOSES.match(text)
-        name = (self.session.conn.character_name or "").lower()
-        return "?" in text or bool(name) and name in text
+    @staticmethod
+    def _asks(line: dict) -> bool:
+        """A whisper that does not end the talk itself."""
+        return not CLOSES.match(str(line.get("text", "")).lower())
 
     def _invite_answer(self, now: float) -> None:
         """The answer to the character's last invitation, as an event."""
@@ -535,6 +540,9 @@ class Mind:
 
     def _said(self, line: Line) -> None:
         self.feed.emit("said", channel=line.channel, text=line.text, to=line.to, directive=line.directive)
+        if line.channel == "whisper":
+            name = line.to.lower()
+            self._whispered = {**self._whispered, name: [*self._whispered.get(name, ()), time.time()][-5:]}
 
     # ------------------------------------------------------------------
     # The character's options and steps
@@ -742,7 +750,7 @@ class Mind:
             self.logout = True
             return True, f"offline {a.get('kind', 'sell')} store: {c.market.shop.listed}"
         if k.startswith("shop_") or k in ("deposit", "dispose_loot", "deal"):
-            return self._market(k, a)
+            return self._market(k, a, directive.created)
         if k == "signs":
             return self._signs(a)
         return False, f"unknown action {k}"
@@ -772,6 +780,7 @@ class Mind:
         if place is None:
             return False, f"no place {name!r} for this level"
         spot = Point(place["x"], place["y"], place["z"])
+        self._went = (place["place"], place["x"], place["y"])
         ok = self.character.traveller.reach(spot, arrive=600)
         return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
 
@@ -781,8 +790,17 @@ class Mind:
         if self._places_of[0] != level or not self._places_of[1]:
             self._places_of = (level, self.session.knowledge.hunting_places(level))
         x, y, _ = self.session.position
-        return [{"place": p["place"], "count": p["count"], "distance": round(math.hypot(p["x"] - x, p["y"] - y))}
-                for p in self._places_of[1]]
+        deadly, now = self.character.fighter.deadly, time.time()
+        return [{"place": p["place"], "count": p["count"], "crowd": p.get("crowd", 0),
+                 "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
+                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {})} for p in self._places_of[1]]
+
+    def _went_to(self) -> dict | None:
+        """The place of the last journey and how far its middle is, for the status."""
+        if self._went is None:
+            return None
+        (name, px, py), (x, y, _) = self._went, self.session.position
+        return {"place": name, "distance": round(math.hypot(px - x, py - y))}
 
     def _supplies(self, now: float) -> dict:
         """What the bag lacks for the hunt, for the status (in a dungeon: by the dungeon's norm)."""
@@ -815,7 +833,7 @@ class Mind:
             return False, f"no Seven Signs step {step}"
         return ok, d.cycle.describe() + ("" if ok else f"; {d.refusal or d.priest.refusal or d.dungeons.refusal}")
 
-    def _market(self, k: str, a: dict) -> tuple[bool, str]:
+    def _market(self, k: str, a: dict, created: float = 0.0) -> tuple[bool, str]:
         """The market's actions: the own store, someone's store, the warehouse."""
         m, s = self.character.market, self.session
         if m is None:
@@ -858,9 +876,15 @@ class Mind:
             def spoke(since: float) -> bool:
                 return any(line["name"] == player and line["time"] >= since and not line["own"] for line in s.chat)
 
+            agreed = created - 60.0  # the word may have come while its own was still typed
+
+            def off() -> bool:
+                return any(line["name"] == player and line["channel"] == "whisper" and not line["own"]
+                           and line["time"] >= agreed and OFF.search(str(line["text"])) for line in list(s.chat))
+
             self._dealing = True
             try:
-                result = m.deal(self.social, player, give, take, say, spoke, float(a.get("wait_s", 120)))
+                result = m.deal(self.social, player, give, take, say, spoke, float(a.get("wait_s", 120)), off)
             finally:
                 self._dealing = False
             self.feed.emit("deal_done", player=player, give=a.get("give") or [], take=a.get("take") or [],
@@ -971,6 +995,7 @@ class Mind:
             "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
             "supplies": self._supplies(now), "places": self._places(),
+            "went": self._went_to(),
             "position": [x, y, z], "area": c.traveller.here.name, "dead": s.world.dead, "sitting": s.world.sitting,
             "target": self._describe(s.world.target_id), "party": party,
             "companions": self.companions() if self.companions is not None else [],

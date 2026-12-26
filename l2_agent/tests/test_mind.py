@@ -290,17 +290,10 @@ class HotReloadTest(unittest.TestCase):
 
 
 class StandInTest(unittest.TestCase):
-    def test_only_questions_and_the_name_want_an_answer(self):
-        from types import SimpleNamespace
-
+    def test_a_whisper_that_ends_the_talk_wants_no_answer(self):
         from l2_agent.mind.mind import Mind
 
-        me = SimpleNamespace(session=SimpleNamespace(conn=SimpleNamespace(character_name="Bramwell")))
-        asks = lambda channel, text: Mind._asks(me, {"channel": channel, "text": text})  # noqa: E731
-        self.assertFalse(asks("party", "сідаю на ману"))
-        self.assertFalse(asks("party", "беру Lith Scout"))
-        self.assertTrue(asks("party", "kudy idemo?"))
-        self.assertTrue(asks("party", "bramwell, chekaj"))
+        asks = lambda channel, text: Mind._asks({"channel": channel, "text": text})  # noqa: E731
         self.assertTrue(asks("whisper", "hi"))
         self.assertFalse(asks("whisper", "сорі, вже знайшов паті"))
         self.assertFalse(asks("whisper", "+, кидаю інвайт"))

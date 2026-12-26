@@ -167,6 +167,13 @@ def _check_shop(args: dict) -> None:
         raise CommandError("shop_open: 0-240 minutes")
 
 
+def _check_deal(args: dict) -> None:
+    for side in ("give", "take"):
+        for item in args.get(side) or []:
+            if not isinstance(item, dict) or not all(isinstance(item.get(k), int) and item[k] > 0 for k in ("item_id", "count")):
+                raise CommandError(f"deal: {side} is [{{item_id, count}}] with numbers over 0")
+
+
 def parse_command(command: dict) -> Directive:
     """A command line of ``commands.jsonl`` as a directive; :class:`CommandError` when it is wrong."""
     if not isinstance(command, dict):
@@ -202,6 +209,8 @@ def parse_command(command: dict) -> Directive:
             raise CommandError("take_break: 0-120 minutes")
         if kind == "shop_open":
             _check_shop(args)
+        if kind == "deal":
+            _check_deal(args)
         if kind == "offline_shop":
             _check_shop({"kind": "sell", **args})
         if kind == "shop_browse" and args.get("kind", "sell") not in SHOP_KINDS:
