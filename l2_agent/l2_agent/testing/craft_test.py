@@ -36,6 +36,10 @@ from .gm import MASTER, command
 
 #: what shot -> (its recipe's item, its ore, the shot)
 SHOTS = {"soulshot": (1804, 1785, 1463), "spiritshot": (3032, 3031, 2510), "blessed": (3953, 3031, 3948)}
+#: what ``teach`` knows beside them: the recipe's item of a piece of jewelry or of a part of it
+RECIPES = {"braided_hemp": 2135, "cokes": 2136, "steel": 2137, "silver_mold": 2141, "cord": 1817,
+           "necklace_of_devotion": 2151, "enchanted_necklace": 2152, "tigers_eye_earring": 2153, "elven_earring": 2154,
+           "elven_ring": 2155}
 #: a cheap piece of D-grade armor to break: Bone Helmet, 56 crystals
 SPARE = 45
 CRYSTAL_D = 1458
@@ -82,7 +86,7 @@ def teach(account: str, shot: str, _runs: int, model: str) -> dict:
     One recipe for a crafter: made by a GM when it has none, learned by the character itself without the rights.
     The access level is back at 0, and seen to be, before it plays on.
     """
-    item_id = SHOTS[shot][0]
+    item_id = SHOTS[shot][0] if shot in SHOTS else RECIPES[shot]
     name = server.sql(f"SELECT char_name FROM characters WHERE account_name='{account}' ORDER BY createDate LIMIT 1").strip()
     if not name:
         raise RuntimeError(f"{account}: no character")
@@ -260,11 +264,13 @@ def main(argv: list[str] | None = None) -> int:
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("cmd", choices=("give", "teach", "town", "run", "work", "buy", "clean"))
     p.add_argument("accounts", nargs="+")
-    p.add_argument("--shot", choices=tuple(SHOTS), default="soulshot")
+    p.add_argument("--shot", choices=(*SHOTS, *RECIPES), default="soulshot", help="the rest but the shots: for teach")
     p.add_argument("--runs", type=int, default=20)
     p.add_argument("--minutes", type=int, default=15)
     p.add_argument("--model", default="checkpoints/agent/combat_policy.onnx")
     args = p.parse_args(argv)
+    if args.shot in RECIPES and args.cmd in ("give", "run"):
+        p.error(f"{args.cmd} knows only the shots")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     for account in args.accounts:
         step = {"give": give, "teach": teach, "town": town, "run": run, "work": work, "buy": buy,

@@ -65,7 +65,8 @@ class CraftPlanner:
     """The judgement of one crafter. ``own``: what it uses itself and how much of it it wants (item id -> count)."""
 
     def __init__(self, book: RecipeBook, sources: ItemSources, demand: DemandMemory,
-                 own: Callable[[], dict[int, int]] = dict, shots: frozenset[int] = frozenset()):
+                 own: Callable[[], dict[int, int]] = dict, shots: frozenset[int] = frozenset(),
+                 stowed: Callable[[int], int] = lambda _item_id: 0):
         self.book = book
         self.session = book.session
         self.sources = sources
@@ -73,6 +74,8 @@ class CraftPlanner:
         self.own = own
         #: what a crafter looks for recipes of
         self.shots = shots
+        #: how many of a thing lie in its warehouse
+        self.stowed = stowed
 
     # -- the bag ---------------------------------------------------------------------------------------------------------
 
@@ -94,7 +97,7 @@ class CraftPlanner:
             for item_id, count in (*whole.lacks.items(), *whole.parts.items()):
                 out[item_id] = max(out.get(item_id, 0), count)
         for crystal in GRADES.keys() & out.keys():  # and the gear that will be broken for them
-            need = out[crystal] // KEEP_SHELVES - self.session.item_count(crystal)
+            need = out[crystal] // KEEP_SHELVES - self.have(crystal)
             for item in self.scraps(crystal, need) if self.breaks(GRADES[crystal]) else ():
                 out[item["item_id"]] = out.get(item["item_id"], 0) + 1
         for recipe in self.to_learn():
@@ -147,8 +150,16 @@ class CraftPlanner:
         return None if part is None or sold is not None and sold <= self.cost(part) else part
 
     def bill(self, recipe: Recipe, runs: int) -> Bill:
-        """What ``runs`` take with what is in the bag."""
-        return Bill.of(recipe, runs, self._maker, self.session.item_count)
+        """What ``runs`` take with what the character has, in the bag or in the warehouse."""
+        return Bill.of(recipe, runs, self._maker, self.have)
+
+    def have(self, item_id: int) -> int:
+        return self.session.item_count(item_id) + self.stowed(item_id)
+
+    def to_fetch(self, order: Order) -> set[int]:
+        """What ``order`` takes out of the warehouse."""
+        taken = self.bill(order.recipe, order.runs).taken
+        return {i for i, n in taken.items() if n > self.session.item_count(i)}
 
     def is_gear(self, item_id: int) -> bool:
         row = self.session.knowledge.item(item_id)
@@ -262,7 +273,7 @@ class CraftPlanner:
     def ready(self, order: Order) -> Bill | None:
         """The work the goods in the bag are enough for now: the order, or a smaller one."""
         for runs in range(order.runs, 0, -1):
-            bill = self.bill(order.recipe, runs)
+            bill = Bill.of(order.recipe, runs, self._maker, self.session.item_count)
             if not bill.lacks:
                 return bill
         return None
@@ -313,12 +324,12 @@ class CraftPlanner:
         out: dict[int, tuple[int, int]] = {}
         for recipe in self.finals():
             for item_id, count in recipe.ingredients if not self.is_gear(recipe.product_id) else ():
-                lacks = count * STOCK_RUNS - self.session.item_count(item_id)
+                lacks = count * STOCK_RUNS - self.have(item_id)
                 if item_id in GRADES and lacks > 0:
                     most = self._most(recipe, item_id, count)
                     if most > max(self.sources.prices.npc_buys(item_id), out.get(item_id, (0, 0))[1]):
                         out[item_id] = (lacks, most)
-        for item_id, (lacks, most) in self._gear_goods().items():
+        for item_id, (lacks, most) in self.gear_goods().items():
             had = out.get(item_id, (0, 0))
             out[item_id] = (had[0] + lacks, max(had[1], most))
         for product in self.shots:
@@ -357,7 +368,7 @@ class CraftPlanner:
     def _worth(self, item_id: int) -> float:
         return self.sources.cost(item_id) if item_id in GRADES else self.sources.prices.value(item_id)
 
-    def _gear_goods(self) -> dict[int, tuple[int, int]]:
+    def gear_goods(self) -> dict[int, tuple[int, int]]:
         """What it lacks for the next piece of gear and no merchant here has: item id -> (count, the most it pays)."""
         found = self.next_gear()
         if found is None:

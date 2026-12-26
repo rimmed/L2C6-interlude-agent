@@ -82,6 +82,8 @@ CRAFT_LIKED = 0.5
 #: and hunting won nearly always: 230 agents opened 15 stores in 75 minutes (2026-12-26). Goods that found no buyer
 #: are not put up again (:class:`~.market.demand.DemandMemory`), so nobody sits there for nothing all day
 SELL_LIKED, TRIP_LIKED = 0.5, 0.4
+#: how much a crafter likes to sit in a buy store for the goods it lacks, and how long after one it does something else
+BUY_LIKED, BUY_AGAIN_S = 0.45, 1200.0
 #: without shots it takes monsters so many levels lower. Four characters of level 28-31 (2026-12-26) killed 7-46 %
 #: slower without shots on the same ground and died no more often; two levels lower brought them nothing
 UNSHOT_BELOW = 1.0
@@ -125,6 +127,8 @@ class Character:
         #: (when, at which level) it died on the test quest without getting on
         self._career_deaths: list[tuple[float, int]] = []
         self._shots_trip_at = -1e9
+        #: when a crafter last sat in a buy store
+        self._bought_at = -1e9
         #: the step under way and when the status file was written last: a long step (a hunt, a walk) rewrites it
         #: every minute, so the monitor sees where the character really is
         self._step: tuple = ()
@@ -514,6 +518,10 @@ class Character:
             if order is not None:  # its own shots before the hunt; for sale it is work like any other
                 out.append(Option(("craft",), 0.7 if order.own else clamp(
                     CRAFT_LIKED + 0.4 * squash(order.gain) + 0.25 * p.economy)))
+            if m.market_spot() is not None and time.time() - self._bought_at > BUY_AGAIN_S:
+                goods = m.buy_items()
+                if goods:  # what it lacks for its next piece of gear: it waits for the sellers in a store
+                    out.append(Option(("market_buy",), clamp(BUY_LIKED + 0.25 * p.economy)))
         decisions = m.plan()
         if not decisions:
             return out
@@ -664,6 +672,12 @@ class Character:
         self.market.plan(write=True)
         return self.market.market_sell(stop=self._market_stop)
 
+    def _do_market_buy(self) -> bool:
+        """A buy store for the goods of the next piece of gear."""
+        done = self.market.market_buy(self.market.buy_items(), stop=self._market_stop)
+        self._bought_at = time.time()
+        return done
+
     def _shots_of_players(self, shot: int, count: int) -> int:
         got = self.market.buy_shots(shot, count, stop=self._market_stop)
         if got:
@@ -694,6 +708,8 @@ class Character:
         if order is None:
             return False
         self.market.shop.close()  # the server lets nobody work who sits in a store
+        if self.market.stockroom.fetch(planner.to_fetch(order)):
+            order = planner.order() or order  # the warehouse showed what it really holds
         if order.buy:
             self.equipment.stock(order.buy)
         for item_id, lacks in planner.bill(order.recipe, order.runs).lacks.items():

@@ -18,7 +18,7 @@ from typing import Callable
 
 from l2_client.packets import STORE_MSG_MAX
 
-from ..craft import CraftPlanner, RecipeBook
+from ..craft import CraftPlanner, RecipeBook, Stockroom
 from ..craft.recipes import CREATE_ITEM
 from ..equipment import BLESSED_SPIRITSHOTS, SOULSHOTS, SPIRITSHOTS, shots_left
 from ..gear import GearRater, _slot, grade_of
@@ -81,6 +81,8 @@ class MarketDesk:
     wear: Callable[[], None] | None = None
     #: what it makes to sell (:meth:`take_up`); ``None``: it is no crafter
     craft: CraftPlanner | None = None
+    #: what it keeps in the warehouse for its work
+    stockroom: Stockroom | None = None
 
     def __init__(self, session, agent: str, traits: dict[str, float], motives: dict[str, float],
                  trader=None, traveller=None, keep: set[int] | frozenset = frozenset(), root: Path | None = None,
@@ -90,6 +92,7 @@ class MarketDesk:
         self.traveller = traveller
         self.rng = rng or random.Random()
         root = root or MARKET_DIR
+        self.agent, self.root = agent, root
         self.log = MarketLog(agent, root)
         k = session.knowledge
         self.relevance = Relevance(self._grade_of, self._is_material)
@@ -140,7 +143,8 @@ class MarketDesk:
     def take_up(self, book: RecipeBook, own: Callable[[], dict[int, int]]) -> CraftPlanner:
         """Let it craft: ``book`` holds its recipes, ``own`` what it uses itself (item id -> how much it wants)."""
         shots = frozenset(i for table in (SOULSHOTS, SPIRITSHOTS, BLESSED_SPIRITSHOTS) for g, i in table.items() if g)
-        self.craft = CraftPlanner(book, self.sources, self.demand, own, shots)
+        self.stockroom = Stockroom(self.trader, self.traveller, self.root / "stockroom" / f"{self.agent}.json")
+        self.craft = CraftPlanner(book, self.sources, self.demand, own, shots, self.stockroom.count)
         self.stock.products, self.stock.held_back = self.craft.products, self.craft.keeps
         return self.craft
 
@@ -427,7 +431,7 @@ class MarketDesk:
             elif economy >= TRADER_ECONOMY:  # bought to be sold again: with a margin
                 most = min(most, int(p.value(i) * TRADER_BUYS_TO))
             out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": n, "bid": min(p.bid(i), most),
-                        "most": most, "value": round(p.value(i))})
+                        "most": most, "value": round(p.value(i)), **({"craft": True} if i in crafts and self.stock.kind(i) != "recipe" else {})})
         for wish in wishes:
             i, most = wish["item_id"], wish["most"]
             if i not in wanted:
@@ -541,12 +545,34 @@ class MarketDesk:
                                marks=self.prices.shelf[item_id]["marks"])
         self.demand.save()
 
+    def buy_items(self) -> list[tuple[int, int, int]]:
+        """
+        (item id, count, price) for a crafter's buy store: the goods for its next piece of gear, what costs it most
+        first, as far as its purse for one purchase reaches.
+        """
+        if self.craft is None:
+            return []
+        purse, out = self.session.adena * SPENDS, []
+        goods = sorted(self.craft.gear_goods().items(), key=lambda g: -g[1][0] * g[1][1])
+        for item_id, (count, most) in goods[:self.shop.slots(False)]:
+            # nobody haggles with a store: it names more than its first word in a talk would be
+            price = max((min(self.prices.bid(item_id), most) + most) // 2, self.prices.npc_buys(item_id) + 1)
+            count = min(count, int(purse // price))
+            if count > 0:
+                out.append((item_id, count, price))
+                purse -= count * price
+        return out
+
     def market_buy(self, wanted: list[tuple[int, int, int]], minutes: float = 20.0,
                    stop: Callable[[], bool] | None = None, title: str | None = None) -> bool:
         """Open a buy store for (item id, count, price) on the market and sit in it."""
         if not self.open_buy(wanted, title):
             return False
-        self.shop.sit(minutes, stop)
+        prices = {i: price for i, _, price in wanted}
+        for deal in self.shop.sit(minutes, stop):
+            if deal["item_id"] in prices:
+                self.prices.see(deal["item_id"], prices[deal["item_id"]], "deal", "", int(deal.get("count", 1)))
+        self.prices.save()
         return True
 
     def _go_to_place(self) -> bool:

@@ -5,12 +5,17 @@ server.
 Run from ``l2_agent/``: ``python -m unittest tests.test_gear_craft``.
 """
 
+import random
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from l2_agent.craft import Bill, Recipe, Step, Workshop
+from l2_agent.character import Character
+from l2_agent.craft import Bill, Recipe, Step, Stockroom, Workshop
 from l2_agent.craft.workshop import Made
+from l2_agent.society.market_talk import MarketTalk
 from tests import test_crafter
 from tests.test_crafter import CRYSTAL, RECIPE, SOULSHOT, CrafterCase, World, _row
 
@@ -166,6 +171,101 @@ class GearWantsTest(GearCase):
         wants = {w["item_id"]: w for w in self.smith({}).wants()}
         self.assertEqual(set(wants), {*GOODS, RECIPE})
         self.assertLessEqual(wants[STEM]["bid"], wants[STEM]["most"])
+
+
+class BuyStoreTest(GearCase):
+    def test_what_the_store_buys(self):
+        desk = self.smith({})
+        items = desk.buy_items()
+        self.assertEqual(len(items), 4)  # the slots of the server for who is no dwarf
+        self.assertEqual(items[0][:2], (STEM, 100))
+        for item_id, _, price in items:
+            self.assertGreater(price, ITEMS[item_id]["price"] / 2)  # more than the merchant
+            self.assertLessEqual(price, desk.craft.gear_goods()[item_id][1])
+
+    def test_no_more_than_the_purse(self):
+        items = self.smith({}, adena=5000).buy_items()
+        self.assertLessEqual(sum(n * p for _, n, p in items), 2000)
+        self.assertEqual(self.crafter({}).buy_items(), [])  # shots only: crystals come from gear
+
+    def test_what_was_bought_is_a_price_it_knows(self):
+        desk = self.smith({})
+        desk.open_buy = lambda *_: True
+        desk.shop.sit = lambda *_: [{"item_id": STEM, "count": 60, "side": "bought"}]
+        self.assertTrue(desk.market_buy([(STEM, 100, 70)]))
+        self.assertAlmostEqual(desk.prices.market(STEM), 70, places=3)
+
+    def test_the_ad(self):
+        talk = MarketTalk(random.Random(1))
+        view = {"goods": [], "wants": self.smith({}).wants(), "town": "Gludin", "on_market": True}
+        link, ads = SimpleNamespace(name="Gnom", talker=None, status={"market": view, "adena": 500_000}), set()
+        for n in range(1, 60):
+            talk.shout_at["Gnom"] = 0.0
+            ads.add(talk.shout(link, float(n)) or "")
+        self.assertTrue([ad for ad in ads if "стебла" in ad and ad.endswith(", Gludin")])
+        self.assertFalse([ad for ad in ads if "Soulshot" in ad or "Grade" in ad])
+
+
+class StockroomTest(GearCase):
+    def test_remembers(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, trader = Path(d) / "a.json", SimpleNamespace()
+            room = Stockroom(trader, None, path)
+            self.assertIs(trader.stockroom, room)
+            room.moved(STEM, 100)
+            room.moved(STEM, -30)
+            room.moved(COAL, -5)
+            self.assertEqual(Stockroom(None, None, path).counts, {STEM: 70})
+            room.seen([{"item_id": COAL, "count": 3}])
+            self.assertEqual(Stockroom(None, None, path).counts, {COAL: 3})
+
+    def test_the_next_warehouse_when_one_has_none_for_players(self):
+        trader = SimpleNamespace(no_warehouse=set())
+        trader.withdraw = lambda npc, ids: trader.no_warehouse.add(npc) or [] if npc == 1 else sorted(ids)
+        traveller = SimpleNamespace(nearest_type=lambda _, exclude: 1 if 1 not in exclude else 2)
+        self.assertEqual(Stockroom(trader, traveller).fetch({STEM}), [STEM])
+
+    def test_goods_in_the_warehouse_count(self):
+        desk = self.smith({i: n for i, n in GOODS.items() if i != STEM})
+        self.assertIsNone(desk.craft.order())
+        desk.stockroom.moved(STEM, 100)
+        order = desk.craft.order()
+        self.assertEqual(desk.craft.to_fetch(order), {STEM})
+        self.assertIsNone(desk.craft.ready(order))  # it has to be fetched first
+        self.assertNotIn(STEM, desk.craft.wants())
+
+
+class DoCraftTest(GearCase):
+    def test_from_the_warehouse_to_the_necklace(self):
+        desk = self.smith({i: n for i, n in GOODS.items() if i != STEM})
+        desk.stockroom.moved(STEM, 100)
+        s, done = desk.session, []
+
+        def add(item_id, count):
+            s.char.items.append({"object_id": 900 + item_id, "item_id": item_id, "count": count, "equipped": 0})
+
+        def fetch(ids):
+            for i in ids:
+                add(i, desk.stockroom.count(i))
+                desk.stockroom.moved(i, -desk.stockroom.count(i))
+            return sorted(ids)
+
+        desk.stockroom.fetch = fetch
+        desk.shop.close = lambda: True
+        player = SimpleNamespace(
+            market=desk, session=s, _market_stop=lambda: False,
+            equipment=SimpleNamespace(stock=lambda buy: [add(i, n) for i, n in buy.items()]),
+            workshop=SimpleNamespace(work=lambda steps, _stop: done.extend(steps) or Made(1, 1, 1)))
+        self.assertTrue(Character._do_craft(player))
+        self.assertEqual([(step.recipe.product_id, step.runs) for step in done],
+                         [(HEMP, 20), (COKES, 5), (MOLD, 1), (DEVOTION, 1)])
+
+    def test_nothing_is_made_when_the_merchant_had_nothing(self):
+        desk = self.smith(GOODS)
+        desk.shop.close = lambda: True
+        player = SimpleNamespace(market=desk, session=desk.session, _market_stop=lambda: False,
+                                 equipment=SimpleNamespace(stock=lambda _buy: {}))
+        self.assertFalse(Character._do_craft(player))
 
 
 class WorkTest(unittest.TestCase):

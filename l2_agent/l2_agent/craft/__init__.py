@@ -8,6 +8,7 @@ the decision of :mod:`l2_agent.character` or the mind.
 from .bill import Bill, Step
 from .planner import CraftPlanner, Order
 from .recipes import Recipe, RecipeBook
+from .stockroom import Stockroom
 from .workshop import Workshop
 
-__all__ = ["Bill", "CraftPlanner", "Order", "Recipe", "RecipeBook", "Step", "Workshop"]
+__all__ = ["Bill", "CraftPlanner", "Order", "Recipe", "RecipeBook", "Step", "Stockroom", "Workshop"]
