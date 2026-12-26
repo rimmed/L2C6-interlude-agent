@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .character import Character
 from .config import STATE_DIR, CharacterConfig
-from .geomap import FAR_NODE_BITS, GeoMap
+from .geomap import GeoMap
 from .knowledge import DATA_DIR
 from .persona import Mood, Persona
 from .session import SessionConfig
@@ -45,8 +45,6 @@ class Agent:
         self.rng = random.Random(f"{name}/{time.time()}")
         if geomap is None:  # one map for the process: the pilot's windows search on it too (pilot.geo)
             geomap = pilot.geo if pilot is not None and pilot.geo is not None else (GeoMap() if GEODATA.exists() else None)
-        if geomap is not None and cfg is not None and cfg.second_class:
-            geomap.node_bits = FAR_NODE_BITS
         self.characters = [Character(login, self.persona, self.mood, geomap, cfg, agent=name) for login in logins]
         self.playing: Character | None = None
         self._since = 0.0

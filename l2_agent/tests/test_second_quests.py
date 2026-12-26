@@ -226,7 +226,7 @@ class Player_(SecondCareer):
 
 
 def career(game: Game, profession, folder: str, advisor=None) -> SecondCareer:
-    traveller = SimpleNamespace(visit=game.visit, scope=None, interrupted=False, fare=lambda spawn: 0,
+    traveller = SimpleNamespace(nav=SimpleNamespace(geomap=None), visit=game.visit, scope=None, interrupted=False, fare=lambda spawn: 0,
                                 nearest_anywhere=lambda npcs: npcs[0], merchant=lambda item: None)
 
     def reach(point, arrive=0, interrupt=None) -> bool:

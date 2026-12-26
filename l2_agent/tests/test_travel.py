@@ -133,7 +133,7 @@ class JourneyTest(unittest.TestCase):
     def test_not_among_monsters_far_above_its_level_when_there_is_another_way(self):
         t = self.start(self.GATE)
         self.assertEqual([h.destination for h in t.plan(self.GOAL)], ["Shore"])
-        t.session.knowledge = SimpleNamespace(dangerous_at=lambda points, level: [p == self.SHORE for p in points])
+        t.session.knowledge = SimpleNamespace(dangerous_at=lambda points, level, radius: [p == self.SHORE for p in points])
         self.assertEqual([h.destination for h in t.plan(self.GOAL)], ["Mines"])
 
     def test_into_the_ruins_only_by_their_gatekeeper(self):

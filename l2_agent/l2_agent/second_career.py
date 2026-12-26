@@ -16,6 +16,7 @@ from l2_client import packets
 from .craft.recipes import RecipeBook
 from .craft.workshop import CRYSTALS, Workshop
 from .dialog import html_text
+from .geomap import FAR_NODE_BITS, NODE_BITS
 from .hunting import Hunter
 from .journal import recorded
 from .knowledge import Point
@@ -211,7 +212,16 @@ class SecondCareer(Career):
         deaths = self.hunter.fighter.deaths
         advice = self._advice(facts, cond)
         self._got_there = True
-        self._do(advice.step if advice else step, facts, quest)
+        geomap = self.traveller.nav.geomap
+        self.hunter.must = True
+        if geomap is not None:  # the quests lead deep into mines and lairs, an ordinary hunt does not
+            geomap.node_bits = FAR_NODE_BITS
+        try:
+            self._do(advice.step if advice else step, facts, quest)
+        finally:
+            self.hunter.must = False
+            if geomap is not None:
+                geomap.node_bits = NODE_BITS
         runner.refresh()
         moved = self._mark(facts) != before
         if advice:

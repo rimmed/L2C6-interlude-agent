@@ -78,6 +78,13 @@ class DeadlyTest(unittest.TestCase):
             self.assertEqual({hunter._choose_ground(25.0, keep)["name"] for _ in range(10)}, {"Good"})
         self.assertEqual({hunter._monster_spot([1]).x for _ in range(10)}, {50000})
 
+    def test_back_to_the_only_place_when_a_quest_must_have_them(self):
+        hunter = self.hunter(None)
+        hunter.avoids = lambda x, y: True
+        self.assertIsNone(hunter._monster_spot([1]))
+        hunter.must = True
+        self.assertIsNotNone(hunter._monster_spot([1]))
+
     def test_a_quest_moves_on_to_another_spawn(self):
         """RedRider and linvo went back to the same quest monsters all night."""
         places = DeadlyPlaces()

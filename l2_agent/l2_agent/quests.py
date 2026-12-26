@@ -260,7 +260,8 @@ class QuestRunner:
     def _spawns(self, facts: QuestFacts, camps: bool = False, dangerous: bool = False) -> list[tuple[Point, int]]:
         """
         (spawn point, monsters there) of the quest's monsters in the area, alike points merged; ``camps``: also those
-        where more aggressive monsters live than the character can take; ``dangerous``: and much stronger ones.
+        where more aggressive monsters live than the character can take; ``dangerous``: and much stronger ones, or
+        where the character died.
         """
         k, level = self.session.knowledge, self.session.char.level
         # only monsters the character can take (up to ``levels`` above it), in no aggressive stronger company
@@ -271,7 +272,7 @@ class QuestRunner:
                 continue
             p = Point(int(r["cx"]), int(r["cy"]), int(r["cz"]) if r["cz"] == r["cz"] else 0)
             if p not in self._unreachable and (self.area is None or self.area.contains(p.x, p.y)) \
-                    and not self.hunter.avoids(p.x, p.y):
+                    and (dangerous or not self.hunter.avoids(p.x, p.y)):
                 found.append((p, int(r["count"] or 1)))
         out: dict[Point, int] = {}
         for (p, count), danger in zip(found, k.dangerous_at([p for p, _ in found], level)):

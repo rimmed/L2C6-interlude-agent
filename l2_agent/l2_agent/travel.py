@@ -52,6 +52,8 @@ DEAD_END_S = 3600.0
 DEADLY_ROUND = 12000.0
 #: a destination among monsters far above the character's level counts so many units more: Antharas' Lair at level 40
 HARSH_EFFORT = 40000.0
+#: ... so near: the dragons do not stand at the arrival, but on the way on from it
+HARSH_RADIUS = 4000.0
 #: the chat command /unstuck: an escape to the nearest town for nothing, whose cast takes five minutes
 UNSTUCK, UNSTUCK_CAST_S = 52, 310.0
 #: this near to a gatekeeper the scroll would lead nowhere
@@ -590,7 +592,7 @@ class Traveller:
         level = self.session.char.level
         if self._harsh_at[0] != level and self.session.knowledge is not None:
             arrivals = list({hop.arrival for _, _, hops in self._network() for hop in hops})
-            harsh = self.session.knowledge.dangerous_at(arrivals, level)
+            harsh = self.session.knowledge.dangerous_at(arrivals, level, HARSH_RADIUS)
             self._harsh_at = (level, frozenset(p for p, bad in zip(arrivals, harsh) if bad))
         return self._harsh_at[1]
 

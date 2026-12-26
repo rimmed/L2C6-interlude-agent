@@ -75,6 +75,8 @@ class Hunter:
         self.ground: dict | None = None
         #: spawns of quest monsters and hunting grounds without a way to them
         self._unreachable: set[Point] = set()
+        #: the monsters live nowhere else and are wanted: back to where the character died, then
+        self.must = False
         #: grounds the character did not jump to because its windows could not follow: when (kept off a while)
         self._held: dict[Point, float] = {}
         #: hunting grounds where or on the way to which the character died, and when: forgotten as the deaths are
@@ -220,8 +222,9 @@ class Hunter:
         """A spawn of ``monsters`` to go to: one of the near ones, else the one with company that is cheap to reach."""
         s, k = self.session, self.session.knowledge
         x, y, _ = s.position
-        spots = [p for m in monsters for p in k.spawn_points(m) if p not in self._unreachable
-                 and not self.avoids(p.x, p.y)]
+        spots = [p for m in monsters for p in k.spawn_points(m) if p not in self._unreachable]
+        safe = [p for p in spots if not self.avoids(p.x, p.y)]
+        spots = safe or (spots if self.must else [])
         spots = [p for p, danger in zip(spots, k.dangerous_at(spots, s.char.level)) if not danger] or spots
         packed = self.too_much([(p.x, p.y, p.z) for p in spots])
         spots = [p for p, much in zip(spots, packed) if not much] or spots
