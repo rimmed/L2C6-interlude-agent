@@ -18,6 +18,7 @@ from .config import CharacterConfig
 from .journal import recorded
 from .knowledge import Area, Point
 from .mind.servitor import ServitorKeeper
+from .regions import DION, GLUDIO
 from .rooms.keeper import FIGHTS_S
 from .session import Session
 from .travel import Traveller, hops_effort
@@ -46,6 +47,8 @@ TELEPORTED_FAR = 3000.0
 SPOIL, SPOILED, SPOIL_TRIES = 254, (612, 357), 8
 #: a hunting ground's level is wanted this far around the character's
 GROUND_BELOW, GROUND_ABOVE = 4, 2
+#: where the grounds are looked for when the area has none for the level, from this level on
+ELSEWHERE, ELSEWHERE_LEVEL = (DION, GLUDIO), 18
 #: classes without an attack spell until this level (the Orc Mystic's first is Life Drain at 7): they fight with
 #: the staff in a robe and died 400 times in an evening against 18 deaths of the Orc Fighters
 WEAK_UNTIL = {49: 7}
@@ -123,11 +126,19 @@ class Hunter:
         level = s.char.level
         weak = level < WEAK_UNTIL.get(s.char.class_id, 0)
         here = self.traveller.here
-        if keep and self.ground is not None and level - GROUND_BELOW <= self.ground["level"] <= level + GROUND_ABOVE \
+        if keep and self.ground is not None and not self.avoids(self.ground["cx"], self.ground["cy"]) \
+                and level - GROUND_BELOW <= self.ground["level"] <= level + GROUND_ABOVE \
                 and here.contains(self.ground["cx"], self.ground["cy"]):  # not the one on the island it has left
             return self.ground
-        grounds = s.knowledge.hunting_grounds(here, level, below=GROUND_BELOW,
-                                              above=0 if weak else GROUND_ABOVE, passive_only=weak)
+        grounds = []
+        for area in (here, *(ELSEWHERE if level >= ELSEWHERE_LEVEL else ())):  # around Giran nothing suits level 20
+            grounds = s.knowledge.hunting_grounds(area, level, below=GROUND_BELOW,
+                                                  above=0 if weak else GROUND_ABOVE, passive_only=weak)
+            grounds = [g for g in grounds if not self.avoids(g["cx"], g["cy"])]
+            packed = self.too_much([(g["cx"], g["cy"], g["cz"]) for g in grounds])
+            grounds = [g for g, much in zip(grounds, packed) if not much]
+            if grounds:
+                break
         if not grounds:
             return None
         rows = grounds
@@ -146,6 +157,19 @@ class Hunter:
         log.info("New hunting ground: %s (level %d, %d of them)", self.ground["name"], self.ground["level"],
                  self.ground["count"])
         return self.ground
+
+    def avoids(self, x: float, y: float) -> bool:
+        """Whether the character died too often at (x, y) lately (:class:`~.deadly.DeadlyPlaces`)."""
+        deadly = getattr(self.fighter, "deadly", None)
+        return deadly is not None and deadly.avoids(x, y, self.session.char.level, time.time())
+
+    def too_much(self, points: list[tuple[float, float, float]]) -> list[bool]:
+        """Whether too many aggressive monsters live around each of ``points`` for the character (:mod:`.density`)."""
+        density = getattr(self.fighter, "density", None)
+        if density is None or not points:
+            return [False] * len(points)
+        z = self.session.position[2]
+        return density.too_much([(px, py, pz if pz == pz else z) for px, py, pz in points])
 
     def _way(self, ground: dict) -> float:
         """The effort to get to ``ground``, in units walked: over the gatekeepers for a part of the purse, or on foot."""
@@ -173,8 +197,11 @@ class Hunter:
         """A spawn of ``monsters`` to go to: one of the near ones, else the one with company that is cheap to reach."""
         s, k = self.session, self.session.knowledge
         x, y, _ = s.position
-        spots = [p for m in monsters for p in k.spawn_points(m) if p not in self._unreachable]
+        spots = [p for m in monsters for p in k.spawn_points(m) if p not in self._unreachable
+                 and not self.avoids(p.x, p.y)]
         spots = [p for p, danger in zip(spots, k.dangerous_at(spots, s.char.level)) if not danger] or spots
+        packed = self.too_much([(p.x, p.y, p.z) for p in spots])
+        spots = [p for p, much in zip(spots, packed) if not much] or spots
         if not spots:
             return None
         here = [p for p in spots if p.distance(x, y) < 6000]

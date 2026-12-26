@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import random
+import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -21,13 +22,16 @@ from typing import TYPE_CHECKING
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
-from ..knowledge import Point
+from ..equipment import shots_in_bag, shots_left
+from ..huntcheck import HUNT_MIN
+from ..knowledge import Point, find_place
+from ..market.deal import OFF, OK_RANGE
 from ..roles import role_of
+from ..rooms.table import dungeon_at
 from ..social import Social
 from . import healer as _healer
 from . import party_play as _party_play
 from ..talk.chooser import ReplyChooser
-from ..talk.phrases import AWAY, phrase_of
 from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .events import EventFeed
@@ -45,13 +49,17 @@ log = logging.getLogger(__name__)
 MODE_STEP_S = 120.0
 #: the market block of the status (goods, wants at the agent's own prices) is computed this often
 MARKET_VIEW_S = 30.0
+#: a trade window untouched for so long is closed
+WINDOW_LEFT_S = 120.0
+#: ... and what the bag lacks for a hunt
+SUPPLIES_VIEW_S = 15.0
 #: a command name the mind may use for another
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
 FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
         "gesture", "choose_room")
 #: what a dead character cannot do: refused, not put off until it is raised
-LIVING = ("go_to", "sit", "stand", "rest", "attack", "trade_open", "use_item")
+LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -59,10 +67,17 @@ HIT_SOULSHOT = 0x10
 SHOTS_UNSHOT_HITS, SHOTS_WINDOW_S, SHOTS_AGAIN_S = 3, 10.0, 30.0
 #: tuning.json is looked at this often
 TUNING_EVERY_S = 2.0
-#: a player's line the mind leaves this long without an answer gets the stand-in "сек, афк" (once)
+#: a whisper the mind leaves this long without an answer, in a talk that has gone back and forth, gets a goodbye (once in
+#: a talk); any other unanswered line stays without a word, as most players leave it
 STAND_IN_S = 60.0
+#: so many own whispers to one player within TALK_S are a talk
+TALKED, TALK_S = 2, 900.0
+#: read by the others as an end (:data:`CLOSES`): nobody answers them
+GOODBYES = ("добре, мушу бігти, бувай", "ок, потім ще поговоримо", "давай, бувай", "ок, мені час, бб", "добре, ще спишемось")
+#: ... but not a whisper that ends a talk ("сорі, вже в паті", "+, кидаю інвайт")
+CLOSES = re.compile(r"(\+|(ок|окей|добре|давай|го|так|ні|нє|сорі|дяк|дякую|бб|сек)\b)(?!.*\?)")
 #: actions that take the character elsewhere: the mode starts again from there
-MOVES = ("go_to", "town", "resupply")
+MOVES = ("go_to", "travel", "prepare", "to_market", "town", "resupply")
 #: how near one comes who is called: beside the player, not across the room (a tank 145 away did not move)
 BESIDE = 70
 #: an invitation without an answer this long is over (the server's own wait is 15 s)
@@ -121,6 +136,11 @@ class Mind:
     _shots_listening = False
     _unshot_hits: list[float] = []  # noqa: RUF012 (replaced per object before the first change)
     _shots_on_at = 0.0
+    #: the hunting place of the last journey: (name, x, y). Its middle is another one at another level
+    _went: tuple[str, float, float] | None = None
+    #: whom it whispered to: name -> when, the last few
+    _whispered: dict[str, list[float]] = {}  # noqa: RUF012 (replaced per object before the first change)
+    _closed_at: dict[str, float] = {}  # noqa: RUF012 (the same)
 
     def __init__(self, character: "Character"):
         self.character = character
@@ -139,6 +159,8 @@ class Mind:
         self.buff_run = None
         self.logout = False
         self._market_at, self._market_cache = 0.0, None
+        self._supplies_at, self._supplies_cache = 0.0, {}
+        self._places_of: tuple[int, list[dict]] = (0, [])  # the level the places were looked up for
         if character.market is not None and character.market.offline.returned:
             self.feed.emit("offline_back", **character.market.offline.returned)  # what the offline store did
         self.options: list = []
@@ -234,40 +256,30 @@ class Mind:
         self.chatter.say("party", words, directive=directive, holds=still, now=now)
 
     def _stand_in(self, now: float) -> None:
-        """A player spoke to the character and the mind has not answered for a minute: say so, once, as a player would."""
+        """
+        A whisper the mind has not answered for a minute, for the talk has run out: a goodbye, once in a talk, or nothing.
+        A party's question left open and a stranger's first word are left so, too.
+        """
         if now - self._mind_at < STAND_IN_S or self.talk.is_away(now):
             return
-        name = (self.session.conn.character_name or "").lower()
-        answered = False  # another party member spoke after the line: a question to all is answered
         for line in reversed(self.session.chat):
-            if line["own"]:
+            if line["own"] or now - line["time"] > TALK_S:
                 return  # the character has spoken since
-            if line["channel"] in ("party", "whisper") and now - line["time"] >= STAND_IN_S \
-                    and line["time"] > self._stood_in and self._asks(line):
-                if answered and line["channel"] == "party" and not (name and name in str(line["text"]).lower()):
-                    return
-                self._stood_in = now
-                if line["channel"] == "whisper":
-                    self.chatter.say("whisper", "сек, афк", to=line["name"], directive="", now=now)
-                else:
-                    self._tell("сек, афк", now=now)
-                return
-            answered = answered or line["channel"] == "party"
+            if line["channel"] != "whisper" or now - line["time"] < STAND_IN_S or line["time"] <= self._stood_in \
+                    or not self._asks(line):
+                continue
+            self._stood_in = now
+            name = str(line["name"]).lower()
+            talked = sum(1 for at in self._whispered.get(name, ()) if now - at < TALK_S)
+            if talked >= TALKED and now - self._closed_at.get(name, float("-inf")) >= TALK_S:
+                self._closed_at = {**self._closed_at, name: now}
+                self.chatter.say("whisper", random.choice(GOODBYES), to=line["name"], directive="", now=now)
+            return
 
-    def _asks(self, line: dict) -> bool:
-        """
-        A line that wants an answer: a whisper, or a party line with a question or the character's name in it
-        ("беру X", "сідаю на ману" of the party's agents tell, they do not ask). "Сек, афк" wants none: two agents
-        told it each other in turn, five times in four minutes (2026-12-25 19:18).
-        """
-        told = phrase_of(str(line.get("text", "")))
-        if told is not None and told.key == AWAY:
-            return False
-        if line["channel"] == "whisper":
-            return True
-        text = str(line.get("text", "")).lower()
-        name = (self.session.conn.character_name or "").lower()
-        return "?" in text or bool(name) and name in text
+    @staticmethod
+    def _asks(line: dict) -> bool:
+        """A whisper that does not end the talk itself."""
+        return not CLOSES.match(str(line.get("text", "")).lower())
 
     def _invite_answer(self, now: float) -> None:
         """The answer to the character's last invitation, as an event."""
@@ -321,7 +333,7 @@ class Mind:
         if c.market is not None and c.market.shop.kind is not None:
             return  # sits in its store: no hunt, no shots needed
         shot = c.equipment._shot_item()
-        if not shot or self.session.item_count(shot) >= SELF_SUPPLY_BELOW or self.session.adena < 10000:
+        if not shot or shots_left(self.session, shot) >= SELF_SUPPLY_BELOW or self.session.adena < 10000:
             return
         self._supplied_at = now
         if self.session.position[2] < NO_WAY_BACK_Z:
@@ -393,30 +405,60 @@ class Mind:
         """
         A trade a player of the party opens is taken, and OK pressed after theirs, each after the moment a player needs:
         with no mind that answers, nobody did (2026-12-25: four times a player held out potions in vain). Nothing of
-        ours goes in; who wants something for it agrees on a deal.
+        ours goes in; who wants something for it agrees on a deal. OK is pressed beside the giver only: the server cancels a
+        trade when one of the two presses it farther than 150 away, and in a fight they walk on.
         """
         s = self.session
         if s.trade is None:
             self._gift_ok_at = 0.0
+        self._left_window(now)
         request = s.trade_request
         if self._dealing:
             self._gift_from = 0
             return
         if s.trade is None and request and self.social.trade_asked_by is not None:
-            name = (self.feed.name_of(request[0]) or "").lower()
-            if name and (s.party and request[0] in s.party.members or name in self.friends):
+            if self._ours(request[0]):
                 if self._gift_at[0] != request[1]:
                     self._gift_at = (request[1], request[1] + s.answers_in())
                 if now >= self._gift_at[1]:
                     s.send(packets.build_answer_trade_request(True))
                     s.trade_request, self._gift_from = None, request[0]
-                    log.info("Takes the trade of %s", name)
-        elif s.trade is not None and s.trade.partner_id == self._gift_from and s.trade.other_ok \
-                and not s.trade.own_ok and not s.trade.own:
+                    log.info("Takes the trade of %s", self.feed.name_of(request[0]))
+        elif s.trade is not None and s.trade.other_ok and not s.trade.own_ok and not s.trade.own and (
+                s.trade.partner_id == self._gift_from or s.trade.other and self._ours(s.trade.partner_id)):
+            # the second: the mind's own word took the trade (trade_answer), and nobody pressed OK
             self._gift_ok_at = self._gift_ok_at or now + s.answers_in()
-            if now >= self._gift_ok_at:
+            if now >= self._gift_ok_at and self._beside(s.trade.partner_id):
                 s.send(packets.build_trade_done(True))
                 s.trade.own_ok, self._gift_from = True, 0
+
+    def _ours(self, oid: int) -> bool:
+        """Whether the player is of the party or a friend."""
+        s = self.session
+        name = (self.feed.name_of(oid) or "").lower()
+        return bool(name) and bool(s.party and oid in s.party.members or name in self.friends)
+
+    def _beside(self, oid: int) -> bool:
+        at = getattr(self.session, "players", {}).get(oid)
+        return at is None or math.hypot(at[0] - self.session.position[0], at[1] - self.session.position[1]) <= OK_RANGE
+
+    #: the trade window as it was (its partner, both sides), since when
+    _window: tuple = (None, 0.0)
+
+    def _left_window(self, now: float) -> None:
+        """
+        A trade window nobody touches any more is closed. 2026-12-25 22:09: the model opened one right after a deal; it
+        stayed for 18 minutes, and the adena of the next deal went into it.
+        """
+        t = self.session.trade
+        looks = None if t is None or self._dealing else (
+            t.partner_id, t.own_ok, t.other_ok, *((i["object_id"], i["count"]) for i in (*t.own, *t.other)))
+        if looks != self._window[0]:
+            self._window = (looks, now)
+        elif looks is not None and now - self._window[1] > WINDOW_LEFT_S:
+            self._window = (looks, now)
+            self.session.send(packets.build_trade_done(False))
+            log.info("Closes the trade window nobody touched for %.0f s", WINDOW_LEFT_S)
 
     def _fast(self, d: Directive) -> tuple[bool, str]:
         """An action of one packet, done at once (no waiting: this runs inside the session's pump)."""
@@ -510,6 +552,9 @@ class Mind:
 
     def _said(self, line: Line) -> None:
         self.feed.emit("said", channel=line.channel, text=line.text, to=line.to, directive=line.directive)
+        if line.channel == "whisper":
+            name = line.to.lower()
+            self._whispered = {**self._whispered, name: [*self._whispered.get(name, ()), time.time()][-5:]}
 
     # ------------------------------------------------------------------
     # The character's options and steps
@@ -687,9 +732,15 @@ class Mind:
                 return False, note
             s.wait_until(lambda: s.distance(spot.x, spot.y) > 2000, 30.0)
             done = c.equipment.supply(1.0, gear=False)
+            c.equipment.stock(c.hunt_check.order(party=bool(s.party)))
             shots = self._stock_shots()
             back = c.traveller.reach(spot, arrive=300)
             return bool(back), f"shop {'ok' if done else 'partly'}, shots {shots}, back {'ok' if back else 'failed'}"
+        if k == "prepare":
+            return self._prepare(bool(a.get("dungeon", False)), float(a.get("minutes", HUNT_MIN)),
+                                 bool(a.get("trip", False)))
+        if k == "travel":
+            return self._travel(a["place"], a.get("level"))
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
             done = c.equipment.supply(1.0, gear=False, **c.supply_market())
@@ -697,6 +748,11 @@ class Mind:
         if k == "log_out":
             self.logout = True
             return True, ""
+        if k == "to_market":
+            if c.market is None:
+                return False, "the market is off for this character"
+            ok = c.market.go_to(a.get("town", ""))
+            return ok, f"{'at' if ok else 'did not get to'} the market of {a.get('town') or c.market.town or 'a town'}"
         if k == "offline_shop":  # a store left in the game, and out: the end of the session
             if c.market is None:
                 return False, "the market is off for this character"
@@ -706,10 +762,69 @@ class Mind:
             self.logout = True
             return True, f"offline {a.get('kind', 'sell')} store: {c.market.shop.listed}"
         if k.startswith("shop_") or k in ("deposit", "dispose_loot", "deal"):
-            return self._market(k, a)
+            return self._market(k, a, d.created)
         if k == "signs":
             return self._signs(a)
         return False, f"unknown action {k}"
+
+    def _prepare(self, dungeon: bool, minutes: float, trip: bool) -> tuple[bool, str]:
+        """The bag looked over before the hunt (``trip``: in a town, if it lacks); the note names what is still short."""
+        c = self.character
+        place = {"dungeon": dungeon, "party": bool(self.session.party), "minutes": minutes}
+        if not c.in_town:
+            if c.hunt_check.ready(**place):
+                return True, "ready"
+            if not trip:
+                return False, "not in a town"
+            teleports = self.session.world.teleports
+            ok, note = self._use(SCROLL_OF_ESCAPE)
+            if not ok or not self.session.wait_until(lambda: self.session.world.teleports > teleports, 30.0):
+                return False, note or "did not get to a town"
+        c.hunt_check.prepare(time.time(), **place, **c.supply_market())
+        self._supplies_at = 0.0  # the status shows it at once
+        brief = c.hunt_check.brief(**place)
+        short = ", ".join(f"{lack['what']} {lack['have']}/{lack['need']}" for lack in brief["lacks"])
+        return brief["ready"], "ready" if not short else f"short of {short}"
+
+    def _travel(self, name: str, level: int | None) -> tuple[bool, str]:
+        """To the hunting place of that name, by gatekeeper and on foot."""
+        place = find_place(name, self.session.knowledge.hunting_places(level or self.session.char.level))
+        if place is None:
+            return False, f"no place {name!r} for this level"
+        spot = Point(place["x"], place["y"], place["z"])
+        self._went = (place["place"], place["x"], place["y"])
+        ok = self.character.traveller.reach(spot, arrive=600)
+        return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
+
+    def _places(self) -> list[dict]:
+        """The hunting places of the character's level, for the status (looked up once a level)."""
+        level = self.session.char.level
+        if self._places_of[0] != level or not self._places_of[1]:
+            self._places_of = (level, self.session.knowledge.hunting_places(level))
+        x, y, _ = self.session.position
+        deadly, now = self.character.fighter.deadly, time.time()
+        return [{"place": p["place"], "count": p["count"], "crowd": p.get("crowd", 0), "fierce": p.get("fierce", 0),
+                 "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
+                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {})} for p in self._places_of[1]]
+
+    def _went_to(self) -> dict | None:
+        """The place of the last journey and how far its middle is, for the status."""
+        if self._went is None:
+            return None
+        (name, px, py), (x, y, _) = self._went, self.session.position
+        return {"place": name, "distance": round(math.hypot(px - x, py - y))}
+
+    def _supplies(self, now: float) -> dict:
+        """What the bag lacks for the hunt, for the status (in a dungeon: by the dungeon's norm)."""
+        if now - self._supplies_at >= SUPPLIES_VIEW_S:
+            c, town = self.character, self.character.in_town
+            supplies = getattr(self.play, "supplies", None)  # the shots a minute as the party's play counted them
+            used = supplies.used() if supplies is not None else None
+            if used:
+                c.hunt_check.rate = supplies.rate(used)
+            self._supplies_at, self._supplies_cache = now, {"in_town": town, **c.hunt_check.brief(
+                dungeon=dungeon_at(*self.session.position) is not None, party=bool(self.session.party), in_town=town)}
+        return self._supplies_cache
 
     def _signs(self, a: dict) -> tuple[bool, str]:
         """A step of the Seven Signs (:class:`signs.desk.SignsDesk`); ``join`` with the side and seal asked for."""
@@ -730,7 +845,7 @@ class Mind:
             return False, f"no Seven Signs step {step}"
         return ok, d.cycle.describe() + ("" if ok else f"; {d.refusal or d.priest.refusal or d.dungeons.refusal}")
 
-    def _market(self, k: str, a: dict) -> tuple[bool, str]:
+    def _market(self, k: str, a: dict, created: float = 0.0) -> tuple[bool, str]:
         """The market's actions: the own store, someone's store, the warehouse."""
         m, s = self.character.market, self.session
         if m is None:
@@ -773,9 +888,15 @@ class Mind:
             def spoke(since: float) -> bool:
                 return any(line["name"] == player and line["time"] >= since and not line["own"] for line in s.chat)
 
+            agreed = created - 60.0  # the word may have come while its own was still typed
+
+            def off() -> bool:
+                return any(line["name"] == player and line["channel"] == "whisper" and not line["own"]
+                           and line["time"] >= agreed and OFF.search(str(line["text"])) for line in list(s.chat))
+
             self._dealing = True
             try:
-                result = m.deal(self.social, player, give, take, say, spoke, float(a.get("wait_s", 120)))
+                result = m.deal(self.social, player, give, take, say, spoke, float(a.get("wait_s", 120)), off)
             finally:
                 self._dealing = False
             self.feed.emit("deal_done", player=player, give=a.get("give") or [], take=a.get("take") or [],
@@ -875,6 +996,7 @@ class Mind:
         items = {"healing_potions": sum(s.item_count(i) for i in (1060, 1061, 1539)),
                  "soulshot_d": s.item_count(1463), "spiritshot_d": s.item_count(2510),
                  "blessed_spiritshot_d": s.item_count(3948), "mana_potions": s.item_count(728),
+                 "shots": shots_in_bag(s),  # what the weapon in hand can use, of any grade and kind
                  "scroll_of_escape": s.item_count(SCROLL_OF_ESCAPE),
                  # by id, for a request in the chat ("випий банку на хасту"): the society picks the one to drink
                  "potions": {str(i): n for i in POTIONS_SHOWN if (n := s.item_count(i))}}
@@ -884,6 +1006,8 @@ class Mind:
             "time": now, "account": c.account, "name": s.conn.character_name, "class_id": char.class_id,
             "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
+            "supplies": self._supplies(now), "places": self._places(),
+            "went": self._went_to(),
             "position": [x, y, z], "area": c.traveller.here.name, "dead": s.world.dead, "sitting": s.world.sitting,
             "target": self._describe(s.world.target_id), "party": party,
             "companions": self.companions() if self.companions is not None else [],
@@ -935,16 +1059,24 @@ class Mind:
             notes.append(f"store {'sat' if m.market_sell(float(a.get('minutes', 20)), stop) else m.shop.refusal}")
         return bool(decisions), "; ".join(notes) + f"; adena {before} -> {s.adena}"
 
+    #: the adena at the last look (of the class: a mind reloaded in place has it as well)
+    _market_adena: int | None = None
+
     def _market_view(self, now: float) -> dict | None:
-        """What it would sell and buy at its own prices (the society's trade talk reads it), every 30 s."""
+        """What it would sell and buy at its own prices (the society's trade talk reads it), every 30 s; on a market
+        after every purchase and sale too: what the merchant took must not be haggled over any more."""
         c = self.character
         if c.market is None:
             return None
-        if now - self._market_at >= MARKET_VIEW_S:
+        adena = self.session.adena
+        if now - self._market_at >= MARKET_VIEW_S or c.market.on_market and adena != self._market_adena:
+            self._market_adena = adena
             shot = c.equipment._shot_item()
+            lacks = c.hunt_check.from_players(party=bool(self.session.party))
             self._market_at, self._market_cache = now, {
+                "town": c.market.town, "on_market": c.market.on_market,
                 "goods": c.market.goods(),
-                "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy)}
+                "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy, lacks)}
         return self._market_cache
 
     def _store(self) -> dict | None:

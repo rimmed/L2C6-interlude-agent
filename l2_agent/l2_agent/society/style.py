@@ -26,6 +26,21 @@ def ukrainian(text: str) -> bool:
     return not words & RUSSIAN_WORDS
 
 
+def unslip(text: str, words: frozenset[str]) -> str:
+    """
+    The line as its reader takes it: a word with two neighbouring letters swapped (the slip :class:`ChatStyle` makes)
+    is the one of ``words`` (small letters) it stands for: "готвоий" -> "готовий".
+    """
+    def right(m: re.Match) -> str:
+        w = m[0].lower()
+        if w in words:
+            return m[0]
+        swapped = (w[:i] + w[i + 1] + w[i] + w[i + 2:] for i in range(len(w) - 1))
+        return next((s for s in swapped if s in words), m[0])
+
+    return re.sub(r"[^\W\d_]{5,}", right, text)
+
+
 @dataclass
 class ChatStyle:
     """The typing habits of one persona; :meth:`render` applies them to a line."""
@@ -60,7 +75,7 @@ class ChatStyle:
             text = text[:cut if cut > 10 else self.max_len].rstrip(",;: ")
         if text.endswith(".") and not text.endswith("..") and rng.random() > self.dot:
             text = text[:-1]
-        if text and rng.random() < self.lower:
+        if text and rng.random() < self.lower and not text[:2].isupper():  # "LFM", "WTS" stay
             text = text[0].lower() + text[1:]
         if rng.random() < self.typo:
             words = text.split(" ")

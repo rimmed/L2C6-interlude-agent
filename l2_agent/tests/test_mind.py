@@ -290,25 +290,21 @@ class HotReloadTest(unittest.TestCase):
 
 
 class StandInTest(unittest.TestCase):
-    def test_only_questions_and_the_name_want_an_answer(self):
-        from types import SimpleNamespace
-
+    def test_a_whisper_that_ends_the_talk_wants_no_answer(self):
         from l2_agent.mind.mind import Mind
 
-        me = SimpleNamespace(session=SimpleNamespace(conn=SimpleNamespace(character_name="Bramwell")))
-        asks = lambda channel, text: Mind._asks(me, {"channel": channel, "text": text})  # noqa: E731
-        self.assertFalse(asks("party", "сідаю на ману"))
-        self.assertFalse(asks("party", "беру Lith Scout"))
-        self.assertTrue(asks("party", "kudy idemo?"))
-        self.assertTrue(asks("party", "bramwell, chekaj"))
+        asks = lambda channel, text: Mind._asks({"channel": channel, "text": text})  # noqa: E731
         self.assertTrue(asks("whisper", "hi"))
+        self.assertFalse(asks("whisper", "сорі, вже знайшов паті"))
+        self.assertFalse(asks("whisper", "+, кидаю інвайт"))
+        self.assertTrue(asks("whisper", "так, а ти де?"))
         self.assertFalse(asks("whisper", "сек, афк"), "who is away wants no answer")
 
     def test_two_that_are_away_do_not_answer_each_other(self):
         """2026-12-25 19:18-19:23: "сек, афк" of two agents to each other, five times."""
         from types import SimpleNamespace
 
-        from l2_agent.mind.mind import STAND_IN_S, Mind
+        from l2_agent.mind.mind import Mind
         from l2_agent.talk.chooser import ReplyChooser
 
         minds, whispers = {}, []
@@ -335,8 +331,7 @@ class StandInTest(unittest.TestCase):
                 m.talk.listen(m.session.chat, t)
                 m._stand_in(float(t))
             hear()
-        self.assertEqual([w[1:] for w in whispers[2:]], [("Vexara", "Drelvath", "сек, афк")])
-        self.assertAlmostEqual(whispers[2][0], 1002 + STAND_IN_S, delta=2)
+        self.assertEqual(whispers[2:], [], "a talk of two lines ends without a word")
 
     def test_what_was_said_before_a_new_login(self):
         """2026-12-25: "нема кристалів D, кубіка не буде" at each login of the tank."""
@@ -471,6 +466,36 @@ class InviteTest(unittest.TestCase):
             m._gift(now + 9.1)
             m._gift(now + 9.2)
             self.assertEqual(sent[1:], [packets.build_trade_done(True)], "once")
+
+    def test_ok_is_pressed_beside_the_giver(self):
+        """2026-12-26: both fought on, OK was pressed 160-600 apart, and the server cancelled the trade."""
+        from l2_agent.session import Trade
+
+        m, s, sent, now = self.trader()
+        s.position, s.players = (0, 0, 0), {7: (600, 0)}
+        s.trade_request = None  # the mind's own word took the trade (trade_answer)
+        s.trade = Trade(7, other=[{"object_id": 5, "item_id": 1463, "count": 100}], other_ok=True)
+        m._gift(now)
+        m._gift(now + 9)
+        self.assertFalse(sent)
+        s.players[7] = (60, 0)
+        m._gift(now + 10)
+        self.assertEqual(len(sent), 1)
+
+    def test_a_window_nobody_touches_is_closed(self):
+        from l2_agent.session import Trade
+        from l2_client import packets
+
+        m, s, sent, now = self.trader()
+        s.trade, s.trade_request = Trade(42), None
+        m._gift(now)
+        m._gift(now + 100)
+        s.trade.other.append({"object_id": 1, "item_id": 57, "count": 5})  # the partner still puts things in
+        for later in (110, 200):
+            m._gift(now + later)
+        self.assertNotIn(packets.build_trade_done(False), sent)
+        m._gift(now + 231)
+        self.assertEqual(sent.count(packets.build_trade_done(False)), 1)
 
     def test_whose_trade_is_not_taken(self):
         from l2_agent.session import Trade

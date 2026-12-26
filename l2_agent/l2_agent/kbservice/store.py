@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from ..knowledge import Area, Point
-from .fields import ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT, NPC_COLUMNS, SPAWN_COLUMNS  # noqa: F401
+from .fields import ITEM_COUNT, ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT, NPC_COLUMNS, SPAWN_COLUMNS  # noqa: F401
 from .tables import KbTables
 
 
@@ -55,7 +55,8 @@ class KbStore:
     def version(self) -> str:
         """Changes when a Parquet file changes: the clients drop their caches then."""
         h = hashlib.sha256()
-        for name in ("npcs", "items", "spawns", "buylists", "teleports", "skill_trees", "trainers", "zones", "quests"):
+        for name in ("npcs", "items", "spawns", "buylists", "teleports", "skill_trees", "trainers", "zones", "quests",
+                     "recipes"):
             p = self.t.data_dir / f"{self.t.prefix}{name}.parquet"
             if p.exists():
                 st = p.stat()
@@ -80,6 +81,7 @@ class KbStore:
         out_items["price"] = [math.nan if v is None else float(v) for v in column(items, "price")]
         for c in ITEM_FLAGS:
             out_items[c] = [bool(v) if isinstance(v, (bool, np.bool_)) else None for v in column(items, c)]
+        out_items[ITEM_COUNT] = [None if v is None or v != v else int(v) for v in column(items, ITEM_COUNT)]
         stats = [s if isinstance(s, dict) else None for s in column(items, "stats")]
         out_items["has_stats"] = [s is not None for s in stats]
         for c in ITEM_STATS:
@@ -121,6 +123,10 @@ class KbStore:
             return self.t.dangerous_at(points, level)
         return self.t.dangerous_at(points, level, radius)
 
+    def fierce_at(self, points: list, level: int) -> list[int]:
+        """How many aggressive monsters live around each (x, y, z) of ``points``."""
+        return self.t.fierce_at(points, int(level))
+
     def npcs_in(self, area: Area, types: list[str] | tuple[str, ...] | None = None) -> list[dict]:
         df = self.t.npcs_in(area, tuple(types) if types is not None else None)
         return _records(df, (*SPAWN_COLUMNS, *NPC_COLUMNS))
@@ -129,6 +135,12 @@ class KbStore:
                         above: int | None = None, passive_only: bool = False) -> list[dict]:
         df = self.t.hunting_grounds(area, level, spread, below, above, passive_only)
         return _records(df, (*SPAWN_COLUMNS, *NPC_COLUMNS))
+
+    def hunting_places(self, level: int, limit: int = 12) -> list[dict]:
+        """The named places for a party of ``level`` (:func:`l2_agent.kbservice.places.hunting_places`)."""
+        from .places import hunting_places  # noqa: PLC0415
+
+        return hunting_places(self.t, int(level), int(limit))
 
     def spawns_of(self, npc_ids: list[int]) -> list[dict]:
         """The spawn rows (centres and counts) of these NPCs."""
@@ -157,6 +169,15 @@ class KbStore:
 
     def sellers_of(self, item_id: int, area: Area | None = None) -> list[int]:
         return self.t.sellers_of(int(item_id), area)
+
+    def recipes(self, ids: list[int] | None = None, item_ids: list[int] | None = None,
+                products: list[int] | None = None) -> list[dict]:
+        """The recipes with one of the numbers, of the recipe items, making one of ``products`` (each: any)."""
+        r = self.t.recipes
+        for column, wanted in (("id", ids), ("item_id", item_ids), ("product_id", products)):
+            if wanted is not None:
+                r = r[r[column].isin([int(i) for i in wanted])]
+        return _records(r)
 
     # -- quests ----------------------------------------------------------------------------------------------------
 
@@ -226,9 +247,10 @@ class KbStore:
 #: the methods a client may call (``hello`` and ``stats`` are the server's own)
 METHODS = frozenset({
     "localref", "npc_name", "item_name", "item_price", "spawn_points", "nearest_spawn", "threats", "dangerous", "dangerous_at",
-    "npcs_in", "hunting_grounds", "spawns_of", "spot_items", "buylists_of", "buylist_rows", "sellers_of",
+    "fierce_at",
+    "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "buylists_of", "buylist_rows", "sellers_of",
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
-    "signs_dungeons", "tool",
+    "signs_dungeons", "tool", "recipes",
 })
 #: answers not kept in the server's cache (big ones are built once in the store anyway, or vary)
 UNCACHED = frozenset({"localref", "tool"})

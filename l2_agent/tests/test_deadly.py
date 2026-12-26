@@ -1,0 +1,257 @@
+"""
+What the run of 100 agents for ten hours (2026-12-25/26) showed: places that kill are left alone, a small party keeps out
+of the crowded ones, the leader does not call for ever, one deal at a time, talks end without «сек, афк».
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_deadly``.
+"""
+
+import random
+import time
+import unittest
+from types import SimpleNamespace
+
+import pandas as pd
+
+from l2_agent.combat import HuntResult
+from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, DeadlyPlaces
+from l2_agent.hunting import Hunter
+from l2_agent.kbservice.places import hunting_places
+from l2_agent.knowledge import Point
+from l2_agent.market.deal import DealResult
+from l2_agent.mind.directives import Directive
+from l2_agent.mind.mind import CLOSES, GOODBYES, STAND_IN_S, Mind
+from l2_agent.quests import QuestRunner
+from l2_agent.society.ads import GATHERS, Ad
+from l2_agent.society.party_finder import CALLS, PLAYING, PartyFinder, Say
+from l2_agent.society.party_life import PARTY_DEATHS, PartyLife
+from l2_agent.society.style import ukrainian
+
+
+def deadly(x, y, times=DEATHS, level=25, at=None):
+    out = DeadlyPlaces()
+    for _ in range(times):
+        out.died(x, y, level, time.time() if at is None else at)
+    return out
+
+
+class DeadlyTest(unittest.TestCase):
+    """The character's memory of its deaths."""
+
+    def test_three_deaths_near_by_and_not_for_ever(self):
+        self.assertFalse(deadly(0, 0, DEATHS - 1, at=0.0).avoids(0, 0, 25, 10.0))
+        places = deadly(0, 0, at=0.0)
+        self.assertTrue(places.avoids(1500, 0, 25, 10.0))
+        self.assertFalse(places.avoids(9000, 0, 25, 10.0))
+        self.assertFalse(places.avoids(0, 0, 25 + GROWN, 10.0), "it has grown")
+        self.assertFalse(places.avoids(0, 0, 25, DEATHS_S + 1.0))
+
+    def hunter(self, places):
+        grounds = [{"name": n, "level": 25, "count": 5, "cx": x, "cy": 0, "cz": 0} for n, x in (("Bad", 0), ("Good", 50000))]
+        s = SimpleNamespace(char=SimpleNamespace(level=25, class_id=1), position=(0, 0, 0), adena=0, knowledge=SimpleNamespace(
+            hunting_grounds=lambda *a, **k: grounds, spawn_points=lambda m: [Point(0, 0, 0), Point(50000, 0, 0)],
+            dangerous_at=lambda points, level: [False] * len(points)))
+        s.distance = lambda x, y: Point(0, 0, 0).distance(x, y)
+        t = SimpleNamespace(here=SimpleNamespace(contains=lambda x, y: True), plan=lambda *a, **k: [])
+        return Hunter(s, t, SimpleNamespace(deadly=places), None)
+
+    def test_hunting_alone_goes_elsewhere(self):
+        hunter = self.hunter(deadly(0, 0))
+        hunter.ground = {"name": "Bad", "level": 25, "cx": 0, "cy": 0}
+        for keep in (True, False):
+            self.assertEqual({hunter._choose_ground(25.0, keep)["name"] for _ in range(10)}, {"Good"})
+        self.assertEqual({hunter._monster_spot([1]).x for _ in range(10)}, {50000})
+
+    def test_a_quest_moves_on_to_another_spawn(self):
+        """RedRider and linvo went back to the same quest monsters all night."""
+        places = DeadlyPlaces()
+        hunter = self.hunter(places)
+        homes = []
+
+        def hunt(home, **k):
+            homes.append(home.x)
+            if home.x == 0:
+                for _ in range(min(k["max_deaths"], DEATHS)):
+                    places.died(0, 0, 25, time.time())
+                return HuntResult(deaths=DEATHS, reason="deaths")
+            return HuntResult(kills=3, reason="done")
+
+        hunter.hunt = hunt
+        runner = QuestRunner.__new__(QuestRunner)
+        runner.session, runner.hunter, runner.area, runner._unreachable = hunter.session, hunter, None, set()
+        runner.session.players_near = lambda *a: 0
+        runner.session.world = SimpleNamespace(dead=False)
+        runner.session.knowledge.npc = lambda m: {"level": 25}
+        runner.session.knowledge.spawns_of = lambda ids: [{"cx": x, "cy": 0, "cz": 0, "count": 3} for x in (0, 50000)]
+        runner.traveller = SimpleNamespace(reach=lambda *a, **k: True)
+        facts = SimpleNamespace(name="Q", kill_npcs=[1])
+        runner._draw_spot = lambda spots: min((p for p, _ in spots), key=lambda p: p.x)
+        done = []
+        result = runner.hunt_spread(facts, until=lambda: bool(done) or 50000 in homes, timeout=600.0)
+        self.assertEqual((homes, result.reason), ([0, 50000], "done"))
+        self.assertEqual([p.x for p, _ in runner._spawns(facts)], [50000])
+
+
+def finder(**status):
+    persona = SimpleNamespace(teamplay=0.9, social=0.5, extraversion=0.5, agreeableness=0.5, openness=0.5)
+    f = PartyFinder(persona, random.Random(3))
+    f.told({"name": "Me", "level": 28, "class_id": 4, "time": 0.0, "party": [], "places": [],
+            "directives": [{"id": "x", "kind": "lead", "args": {}}], **status}, "tank")
+    return f
+
+
+class PlaceTest(unittest.TestCase):
+    """Where a party goes."""
+
+    def test_the_crowd_is_what_lives_around_the_spot(self):
+        npcs = pd.DataFrame([{"id": i, "type": "Monster", "level": lv} for i, lv in ((1, 28), (2, 15), (3, 33))])
+        near = [(1, 0, 0), (1, 900, 0), (3, 0, 900), (2, 100, 0), (1, 100, 900), (1, 5000, 0)]
+        spawns = pd.DataFrame([{"npc_id": n, "cx": x, "cy": 0, "cz": z if n != 3 else 0, "count": 4, "spawn_name": "18_23"}
+                               for n, x, z in near])
+        tables = SimpleNamespace(npcs=npcs, spawns=spawns, dangerous=lambda *a: False, fierce_at=lambda p, lv: [0] * len(p), teleports=pd.DataFrame(
+            [{"name": "Temple", "type": "NORMAL", "x": 0, "y": 0}]))
+        place, = hunting_places(tables, 28)
+        self.assertEqual((place["count"], place["crowd"]), (16, 12), "not the weak, those a floor lower or far away")
+
+    def test_a_small_party_keeps_out_of_the_crowd(self):
+        places = [{"place": "Crowded", "count": 900, "distance": 0, "crowd": 15}, {"place": "Loose", "count": 20, "distance": 0, "crowd": 5}]
+        f = finder(places=places)
+        for size, party in ((3, []), (5, []), (3, [{"name": n} for n in "ABCDEFGH"])):
+            f.size = size
+            f._status["party"] = party
+            chosen = {f._choose_place(1000.0) for _ in range(30)}
+            self.assertEqual("Crowded" in chosen, len(party) == 8, (size, party))
+
+    def test_not_where_it_died(self):
+        places = [{"place": "Bad", "count": 900, "distance": 0, "deadly": True}, {"place": "Good", "count": 20, "distance": 0}]
+        f = finder(places=places)
+        self.assertEqual({f._choose_place(1000.0) for _ in range(30)}, {"Good"})
+        for place in ("Bad", "Good"):
+            f.ads.heard(Ad(place + "Lead", GATHERS, 990.0, low=23, high=33, wanted={"tank"}, place=place))
+        self.assertEqual([ad.author for ad in f._fitting(1000.0)], ["GoodLead"])
+
+    def test_who_leaves_for_its_deaths_does_not_come_back(self):
+        f = finder(party=[{"name": "Lead", "leader": True, "distance": 100}], party_leader="Lead", places=[{"place": "Bad", "count": 9}])
+        f._status["time"] = 1000.0
+        f.step(1000.0)
+        f.state, f.place = PLAYING, "Bad"
+        for i in range(5):
+            f.life.died(1000.0 + i)
+        f._status["time"] = 1010.0
+        f.step(1010.0)
+        self.assertEqual(f._choose_place(1011.0), "")
+
+    def test_the_members_deaths_count_for_the_leader(self):
+        life = PartyLife(SimpleNamespace(teamplay=0.5), random.Random(1))
+        life.begin(0.0)
+        for i in range(PARTY_DEATHS):
+            self.assertFalse(life.too_hard(i * 10.0))
+            life.sees([{"name": "A", "hp": 0}, {"name": "B", "hp": 50}], i * 10.0)
+            life.sees([{"name": "A", "hp": 0}, {"name": "B", "hp": 50}], i * 10.0 + 1)  # still lies there
+            life.sees([{"name": "A", "hp": 70}, {"name": "B", "hp": 50}], i * 10.0 + 5)
+        self.assertTrue(life.too_hard(60.0))
+
+
+class CallTest(unittest.TestCase):
+    """«погнали в ...»: Eltida said it 260 times in the night, standing where it had gone to."""
+
+    def play(self, seconds, **status):
+        f = finder(party=[{"name": "Heal", "class_id": 15, "level": 28, "distance": 100}], party_leader="me", **status)
+        f._status["time"] = 1000.0
+        f.step(1000.0)
+        f.state, f.place, f.size, f.trip, f._seen = PLAYING, "Fortress", 2, None, {"Heal"}
+        lines, now = [], 1000.0
+        for _ in range(seconds):
+            now += 1.0
+            f._status["time"] = now
+            for o in f.step(now):
+                if isinstance(o, Say):
+                    lines.append(o.text)
+                elif o["kind"] in ("prepare", "travel"):
+                    f.event({"kind": "directive_done", "id": o["id"], "note": ""}, now)
+        return f, lines
+
+    places = [{"place": "Fortress", "count": 50, "distance": 14000}, {"place": "Hill", "count": 50, "distance": 20000}]
+
+    def test_the_place_is_the_one_it_went_to(self):
+        _, lines = self.play(600, places=self.places, went={"place": "Fortress", "distance": 400})
+        self.assertEqual(lines, [])
+
+    def test_a_place_it_never_gets_to_is_given_up(self):
+        f, lines = self.play(3600, places=self.places[:1])
+        self.assertLessEqual(len(lines), 21)
+        f, lines = self.play(900, places=self.places)
+        self.assertEqual(sum("Fortress" in line for line in lines), CALLS)
+        self.assertEqual(f.place, "Hill")
+
+    def test_the_mind_shows_where_it_went(self):
+        m = Mind.__new__(Mind)
+        at = {25: 0, 27: 14000}
+        m.session = SimpleNamespace(char=SimpleNamespace(level=27), position=(0, 0, 0), knowledge=SimpleNamespace(
+            hunting_places=lambda level: [{"place": "Fortress", "x": at[level], "y": 0, "z": 0, "count": 50, "crowd": 4}]))
+        m.character = SimpleNamespace(traveller=SimpleNamespace(reach=lambda *a, **k: True),
+                                      fighter=SimpleNamespace(deadly=deadly(14000, 0, level=27)))
+        m._places_of = (0, [])
+        self.assertIsNone(m._went_to())
+        self.assertTrue(m._travel("Fortress", 25)[0])
+        self.assertEqual(m._went_to(), {"place": "Fortress", "distance": 0})
+        self.assertEqual(m._places(), [{"place": "Fortress", "count": 50, "crowd": 4, "fierce": 0, "distance": 14000, "deadly": True}])
+
+
+class DealCommandTest(unittest.TestCase):
+    """The deal command from the directive to the desk (2026-12-26: a wrong name in between, every deal of a run failed)."""
+
+    def test_the_partner_calls_it_off(self):
+        m = Mind.__new__(Mind)
+        chat, seen = [], []
+
+        def deal(social, player, give, take, say, spoke, wait_s, off):
+            seen.append(off())
+            chat.append({"time": time.time(), "channel": "whisper", "name": "Kupets", "text": "сорі, відбій, домовився з іншим", "own": False})
+            seen.append(off())
+            return DealResult("called_off")
+
+        m.character = SimpleNamespace(market=SimpleNamespace(deal=deal))
+        m.session = SimpleNamespace(chat=chat, world=SimpleNamespace(dead=False))
+        m.social, m.chatter, m.feed = None, None, SimpleNamespace(emit=lambda kind, **k: seen.append((kind, k["status"])))
+        d = Directive("d", "deal", {"player": "Kupets", "give": [{"item_id": 57, "count": 5}]})
+        self.assertEqual(m._act(d), (False, "called_off"))
+        self.assertEqual(seen, [False, True, ("deal_done", "called_off")])
+
+
+class SilenceTest(unittest.TestCase):
+    """A line the mind does not answer: 662 times «сек, афк» in one night."""
+
+    def mind(self, *lines, whispered=0):
+        m, now = Mind.__new__(Mind), 10000.0
+        said = []
+        m._mind_at, m._stood_in = 0.0, 0.0
+        m.talk = SimpleNamespace(is_away=lambda now: False)
+        m.session = SimpleNamespace(conn=SimpleNamespace(character_name="Me"), chat=[
+            {"time": now - 100.0, "channel": ch, "name": "Kavron", "text": text, "own": False} for ch, text in lines])
+        m.chatter = SimpleNamespace(say=lambda channel, text, **k: said.append((channel, text, k["to"])))
+        m._whispered = {"kavron": [now - 300.0] * whispered}
+        return m, said, now
+
+    def test_a_talk_that_has_run_out_ends_with_a_goodbye_once(self):
+        m, said, now = self.mind(("whisper", "а ти де качаєшся?"), whispered=2)
+        m._stand_in(now)
+        self.assertEqual([(s[0], s[2]) for s in said], [("whisper", "Kavron")])
+        self.assertIn(said[0][1], GOODBYES)
+        m.session.chat.append({"time": now + 10, "channel": "whisper", "name": "Kavron", "text": "то де?", "own": False})
+        m._stand_in(now + 10 + STAND_IN_S)
+        self.assertEqual(len(said), 1)
+
+    def test_everything_else_stays_without_a_word(self):
+        for line in (("whisper", "привіт, як справи?"), ("party", "Me, ти де?")):
+            m, said, now = self.mind(line)
+            m._stand_in(now)
+            self.assertEqual(said, [])
+
+    def test_nobody_answers_a_goodbye(self):
+        for text in GOODBYES:
+            self.assertTrue(CLOSES.match(text), text)
+            self.assertTrue(ukrainian(text), text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -275,7 +275,7 @@ class StockTest(unittest.TestCase):
     """What may go and what stays."""
 
     def test_batches(self):
-        policy = StockPolicy(Items().item, race=4, keep={1060})
+        policy = StockPolicy(Items().item, keep={1060}, craft_level=lambda: 2)
         bag = [{"item_id": 57, "object_id": 1, "count": 9000}, {"item_id": 1060, "object_id": 2, "count": 20},
                {"item_id": 1868, "object_id": 3, "count": 10}, {"item_id": 1804, "object_id": 4, "count": 1},
                {"item_id": 10, "object_id": 5, "count": 1, "equipped": True}, {"item_id": 1146, "object_id": 6, "count": 1},
@@ -283,7 +283,7 @@ class StockTest(unittest.TestCase):
         batches = {b.item_id: b for b in policy.batches(bag)}
         self.assertEqual(set(batches), {1868, 1804, 1146})
         self.assertEqual(batches[1868].kind, "material")
-        self.assertGreater(batches[1868].need, StockPolicy(Items().item, race=0).need(1868, "material"))
+        self.assertGreater(batches[1868].need, StockPolicy(Items().item, craft_level=lambda: 1).need(1868, "material"))
         self.assertEqual(batches[1146].kind, "gear")
 
     def test_wanted(self):
@@ -364,6 +364,13 @@ class CommandTest(unittest.TestCase):
                                                                                     "price": 80}]}, "why": "t"})
         self.assertEqual(ok.kind, "shop_open")
         parse_command({"kind": "shop_open", "args": {"kind": "sell"}, "why": "t"})
+        parse_command({"kind": "offline_shop", "args": {}, "why": "t"})
+        parse_command({"kind": "deal", "args": {"player": "X", "give": [{"item_id": 57, "count": 5}]}, "why": "t"})
+        for bad in (["57"], [57], [{"item_id": 57}]):
+            with self.assertRaises(CommandError):
+                parse_command({"kind": "deal", "args": {"player": "X", "give": bad}, "why": "t"})
+        with self.assertRaises(CommandError):  # as the model wrote it once
+            parse_command({"kind": "offline_shop", "args": {"kind": "ss", "items": [5001]}, "why": "t"})
         parse_command({"kind": "shop_sell_to", "args": {"buyer": "Kavron", "item_id": 1868}, "why": "t"})
         parse_command({"kind": "deposit", "args": {"item_ids": [1868]}, "why": "t"})
         for bad in ({"kind": "trade"}, {"kind": "buy"}, {"kind": "buy", "items": [{"item_id": 1, "count": 0, "price": 5}]},

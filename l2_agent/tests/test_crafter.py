@@ -1,0 +1,244 @@
+"""
+A crafter on the market: what it makes, what it buys for it, what it sells (:mod:`l2_agent.craft.planner`,
+:mod:`l2_agent.market.sources`), at the prices of the game. No server.
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_crafter``.
+"""
+
+import random
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from l2_agent.craft import RecipeBook
+from l2_agent.equipment import KEEP
+from l2_agent.market.desk import MarketDesk
+from l2_agent.market.places import MARKETS
+from l2_agent.society.market_talk import MarketTalk
+
+SHOT, ORE, CRYSTAL, RECIPE, BOOTS, SWORD, SKIN = 1463, 1785, 1458, 1804, 40, 129, 1867
+NAN = float("nan")
+
+
+def _row(item_id, name, kind="EtcItem", etc=None, price=NAN, grade=None, crystals=None, bodypart=None):
+    return {"item_id": item_id, "name": name, "type": kind, "etcitem_type": etc, "price": float(price),
+            "crystal_type": grade, "crystal_count": crystals, "bodypart": bodypart, "armor_type": None,
+            "weapon_type": None, "for_npc": None, "is_magic_weapon": None, "is_questitem": None, "is_tradable": None,
+            "stats": None}
+
+
+ITEMS = {r["item_id"]: r for r in (
+    _row(SHOT, "Soulshot: D-grade", price=10), _row(ORE, "Soul Ore", etc="MATERIAL", price=250),
+    _row(CRYSTAL, "Crystal: D-Grade", price=650), _row(RECIPE, "Recipe: Soulshot: D-Grade", etc="RECIPE", price=5000),
+    _row(BOOTS, "Leather Boots", "Armor", price=20900, grade="D", crystals=38, bodypart="feet"),
+    _row(SWORD, "Sword of Revolution", "Weapon", price=1_400_000, grade="D", crystals=2545, bodypart="rhand"),
+    _row(SKIN, "Animal Skin", etc="MATERIAL", price=150))}
+SOULSHOT = {"id": 20, "item_id": RECIPE, "name": "mk_soulshot_d", "level": 2, "dwarven": True, "success_rate": 100,
+            "product_id": SHOT, "product_count": 156, "mp": 40, "hp": 0,
+            "ingredients": [{"item_id": ORE, "count": 3}, {"item_id": CRYSTAL, "count": 1}]}
+
+
+class World:
+    """Gludin's merchant; ``shots``: whether it still sells them."""
+
+    def __init__(self, shots=True, gear=True):
+        self.sells = [ORE] + [SHOT] * shots + [BOOTS] * gear
+
+    def item(self, item_id):
+        return ITEMS.get(item_id)
+
+    def item_name(self, item_id):
+        return ITEMS[item_id]["name"]
+
+    def item_price(self, item_id):
+        return int(ITEMS[item_id]["price"]) if item_id in ITEMS else 0
+
+    def sellers_of(self, item_id, _area=None):
+        return [1] if item_id in self.sells else []
+
+    def npcs_in(self, _area, _types=None):
+        return [{"npc_id": 1}]
+
+    def buylist_rows(self, item_ids=None, npc_ids=None):
+        return [{"item_id": i, "price": None, "npc_ids": [1]} for i in self.sells]
+
+    def recipes(self, ids=None, item_ids=None, products=None):
+        return [SOULSHOT] if 20 in (ids or ()) or RECIPE in (item_ids or ()) or SHOT in (products or ()) else []
+
+
+class CrafterCase(unittest.TestCase):
+    def crafter(self, bag, known=True, level=2, crystallize=1, adena=500_000, own=0, world=None):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        spot = MARKETS["Gludin"]
+        items = [{"object_id": n, "item_id": i, "count": c, "equipped": 0} for n, (i, c) in enumerate(bag.items(), 1)]
+        s = SimpleNamespace(
+            knowledge=world or World(), adena=adena, position=(spot.x, spot.y, spot.z), shops={}, chat=[],
+            recipe_books={True: {20} if known else set()}, distance=lambda x, y: 0.0,
+            item_count=lambda i: sum(x["count"] for x in items if x["item_id"] == i),
+            char=SimpleNamespace(items=items, level=30, class_id=56, max_mp=300,
+                                 skills=[{"id": 172, "level": level}, {"id": 248, "level": crystallize}]))
+        s.items_of = lambda i: [x for x in items if x["item_id"] == i]
+        desk = MarketDesk(s, "Test", {"conscientiousness": 0.5, "stability": 0.5, "honesty": 1.0, "risk": 0.5},
+                          {"economy": 0.5}, keep=KEEP, root=Path(d.name))
+        desk.prices.memory = 1.0
+        desk.take_up(RecipeBook(s.knowledge, s), lambda: {SHOT: own} if own else {})
+        return desk
+
+
+class OrderTest(CrafterCase):
+    def test_from_the_merchants(self):
+        order = self.crafter({}).craft.order()
+        self.assertEqual((order.recipe.id, order.runs, order.own), (20, 14, False))
+        self.assertEqual(order.buy, {ORE: 42, BOOTS: 1})
+        self.assertAlmostEqual(order.cost, (900 + 660) / 156, places=1)
+        self.assertGreater(order.price, order.cost)
+        self.assertLess(order.price, 12)  # the merchant's
+
+    def test_the_materials_at_hand_first(self):
+        order = self.crafter({ORE: 60, CRYSTAL: 20}).craft.order()
+        self.assertEqual((order.runs, order.buy), (14, {}))
+
+    def test_its_own_supply_first(self):
+        order = self.crafter({SHOT: 100}, own=1000).craft.order()
+        self.assertEqual((order.own, order.runs), (True, 6))
+
+    def test_enough_on_the_shelf(self):
+        self.assertIsNone(self.crafter({SHOT: 20 * 156}).craft.order())
+
+    def test_as_much_as_it_can_pay(self):
+        self.assertLess(self.crafter({CRYSTAL: 20}, adena=10_000).craft.order().runs, 5)
+        self.assertIsNone(self.crafter({}, adena=1000).craft.order())
+
+    def test_no_crystals_no_work(self):
+        self.assertIsNone(self.crafter({}, world=World(gear=False)).craft.order())
+        self.assertIsNone(self.crafter({BOOTS: 1}, crystallize=0).craft.order())
+
+    def test_not_when_the_players_pay_less_than_it_costs(self):
+        desk = self.crafter({})
+        for who in "abc":
+            desk.prices.see(SHOT, 6, "deal", who)
+        self.assertIsNone(desk.craft.order())
+        self.assertGreaterEqual(desk.craft.price(SHOT), desk.craft.least(SHOT))  # what it has is not given away
+
+    def test_without_shots_at_the_merchants(self):
+        order = self.crafter({}, world=World(shots=False)).craft.order()
+        self.assertIsNotNone(order)
+        self.assertLess(order.price, 12)
+
+
+class CrystalsTest(CrafterCase):
+    def test_a_big_sword_is_sold_whole(self):
+        desk = self.crafter({SWORD: 1, BOOTS: 1})
+        self.assertEqual([i["item_id"] for i in desk.craft.scraps(CRYSTAL, 20)], [BOOTS])
+        self.assertEqual(desk.craft.scraps(CRYSTAL, 0), [])
+
+    def test_a_piece_bought_for_it_is_broken(self):
+        desk = self.crafter({SWORD: 1})
+        self.assertEqual(len(desk.craft.scraps(CRYSTAL, 1, frozenset({SWORD}))), 1)
+
+    def test_what_a_piece_in_a_store_is_worth(self):
+        craft = self.crafter({}).craft
+        self.assertGreater(craft.scrap_worth(BOOTS), 20900 * 0.5)  # more than the merchant gives
+        self.assertLess(craft.scrap_worth(BOOTS), 20900 * 1.2)
+        self.assertEqual(self.crafter({}, crystallize=0).craft.scrap_worth(BOOTS), 0)
+
+
+class MarketTest(CrafterCase):
+    def test_sells_what_it_makes_and_keeps_the_rest(self):
+        desk = self.crafter({SHOT: 1600, ORE: 60, CRYSTAL: 30, SKIN: 40}, own=1000)
+        goods = {g["item_id"]: g for g in desk.goods()}
+        self.assertEqual(set(goods), {SHOT, SKIN})
+        self.assertEqual(goods[SHOT]["count"], 600)
+        self.assertGreaterEqual(goods[SHOT]["least"], desk.craft.least(SHOT))
+        self.assertLessEqual({SHOT, ORE, CRYSTAL}, desk.held())  # nothing for the merchant
+        for d in desk.plan(offline=True):
+            if d.batch.item_id == SHOT:
+                self.assertIn(d.path, ("market_sell", "sell_to_buyshop"))
+
+    def test_another_place_when_one_is_out_of_reach(self):
+        desk, walked = self.crafter({}), []
+        desk.session.players_sitting, desk.session.players, desk.session.npcs = set(), {}, {}
+        desk._walk_to = lambda x, y, arrive=60.0: walked.append((x, y)) or len(walked) == 2
+        self.assertTrue(desk._go_to_place())
+        self.assertEqual(len(set(walked)), 2)
+
+    def test_the_gear_to_break_is_not_for_sale(self):
+        self.assertEqual({g["item_id"] for g in self.crafter({BOOTS: 1, SWORD: 1}).goods()}, {SWORD})
+        self.assertEqual({g["item_id"] for g in self.crafter({BOOTS: 1, CRYSTAL: 20}).goods()}, {BOOTS})
+
+    def test_it_asks_the_players_for_gear_to_break(self):
+        c = self.crafter({ORE: 60})
+        scrap = {w["item_id"]: w for w in c.wants() if w.get("scrap")}
+        self.assertEqual({i: w["scrap"] for i, w in scrap.items()}, {BOOTS: "D"})  # the big sword is not asked for
+        self.assertGreater(scrap[BOOTS]["most"], c.prices.npc_buys(BOOTS))
+        self.assertFalse([w for w in self.crafter({ORE: 60, CRYSTAL: 40}).wants() if w.get("scrap")])
+
+    def test_a_player_sells_its_gear_after_the_ad(self):
+        buyer, seller = self.crafter({ORE: 60}), self.crafter({BOOTS: 1}, known=False)
+        links = {}
+        for name, desk in (("Gnom", buyer), ("Boyets", seller)):
+            view = {"goods": desk.goods(), "wants": desk.wants(), "town": "Gludin", "on_market": True}
+            links[name] = SimpleNamespace(name=name, talker=None, status={"market": view, "adena": 500_000})
+        talk = MarketTalk(random.Random(3))
+        talk.shout_at["Gnom"] = 0.0
+        ad = ""
+        for n in range(1, 40):
+            talk.shout_at["Gnom"] = 0.0
+            ad = talk.shout(links["Gnom"], float(n)) or ""
+            if "речі" in ad:
+                break
+        self.assertIn("D-речі на кристали", ad)
+        [(link, line)] = talk.offers([links["Boyets"]], "Gnom", ad, 50.0)
+        self.assertEqual(link.name, "Boyets")
+        speaker, hearer = "Boyets", "Gnom"
+        deals = {}
+        for n in range(20):
+            line = talk.whisper(links[hearer], speaker, line, 51.0 + n)
+            for name, other in (("Gnom", "Boyets"), ("Boyets", "Gnom")):
+                deal = talk.agreed(links[name], other, 51.0 + n)
+                if deal is not None:
+                    deals[name] = deal["args"]
+            if not line:
+                break
+            speaker, hearer = hearer, speaker
+        self.assertEqual(deals["Gnom"]["take"], [{"item_id": BOOTS, "count": 1}])
+        self.assertEqual(deals["Gnom"]["give"], deals["Boyets"]["take"])
+        self.assertLessEqual(deals["Gnom"]["give"][0]["count"], buyer.craft.scrap_worth(BOOTS))
+
+    def test_the_store_says_which_shots_it_has(self):
+        c = self.crafter({SHOT: 2000})
+        for _ in range(30):
+            self.assertIn("SS D", c.title(["Soulshot: D-grade"], sell=True))
+            self.assertIn("Crystal D", c.title(["Crystal: D-Grade"], sell=False))
+            self.assertIn("SS NG", c.title(["Soulshot: No Grade"], sell=True))
+
+    def test_others_never_sell_their_shots(self):
+        desk = self.crafter({SHOT: 1600}, known=False)
+        self.assertEqual(desk.goods(), [])
+
+    def test_wants_crystals_or_the_recipe(self):
+        wants = {w["item_id"]: w for w in self.crafter({}).wants()}
+        self.assertEqual(set(wants), {CRYSTAL, BOOTS})
+        self.assertLessEqual(wants[CRYSTAL]["most"], 661)
+        self.assertEqual({w["item_id"] for w in self.crafter({}, known=False).wants()}, {RECIPE})
+        self.assertEqual(self.crafter({}, known=False, level=1).wants(), [])  # a Scavenger
+        self.assertEqual(self.crafter({RECIPE: 1}, known=False).wants(), [])
+
+    def test_a_recipe_to_learn_is_not_sold(self):
+        desk = self.crafter({RECIPE: 2}, known=False)
+        self.assertEqual([r.id for r in desk.craft.to_learn()], [20])
+        self.assertEqual([g["count"] for g in desk.goods()], [1])
+        self.assertEqual(self.crafter({RECIPE: 2}).craft.to_learn(), [])
+
+    def test_a_player_pays_what_the_crafter_asks(self):
+        crafter = self.crafter({SHOT: 3000})
+        ask = next(g["ask"] for g in crafter.goods() if g["item_id"] == SHOT)
+        buyer = self.crafter({}, known=False, level=0, crystallize=0)
+        most = next(w["most"] for w in buyer.wants(SHOT, 3000) if w["item_id"] == SHOT)
+        self.assertGreaterEqual(most, ask)
+
+
+if __name__ == "__main__":
+    unittest.main()

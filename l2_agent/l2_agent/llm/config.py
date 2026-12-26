@@ -3,7 +3,8 @@ Where the model is and how long each kind of request may take.
 
 The defaults are what the measurements of 2026-12-20 chose (``llm_bench`` on ``claude/llm-bench``): qwen3.5:9b on the
 VM with the GPU, without thinking, 8 requests in flight (the server has 8 slots of 8192 tokens). They are overridden
-by ``<STATE_DIR>/llm.json`` and then by ``L2_LLM_URL`` / ``L2_LLM_MODEL``.
+by ``<STATE_DIR>/llm.json`` and then by ``L2_LLM_ENGINE`` / ``L2_LLM_URL`` / ``L2_LLM_MODEL``. With the engine
+"vllm" the server, the model name and the concurrency are vLLM's (:data:`VLLM_DEFAULTS`) unless the file gives them.
 """
 
 from __future__ import annotations
@@ -20,10 +21,18 @@ CONFIG_PATH = STATE_DIR / "llm.json"
 ROLES = ("chat", "event", "plan")
 
 
+#: the settings of the vLLM server (llm_bench/results/vllm_vs_ollama.md): ``--served-model-name qwen`` on port 8000;
+#: it is best at 16-32 requests at once (the card full), so more go in flight than Ollama's 8 slots
+VLLM_DEFAULTS = {"url": "http://192.168.1.131:8000", "model": "qwen", "in_flight": 24, "chat_slots": 4}
+
+
 @dataclass
 class LLMConfig:
     """The model, the server and the limits of each kind of request."""
 
+    #: "ollama" (``/api/chat``) or "vllm" (the OpenAI API); measured 2026-12-25 on the same card: vLLM with the AWQ
+    #: model 1.9 plans/s and 10 chat lines/s against Ollama's 0.8 and 2.9 (llm_bench/results/vllm_vs_ollama.md)
+    engine: str = "ollama"
     url: str = "http://192.168.1.131:11434"
     model: str = "qwen3.5:9b"
     num_ctx: int = 8192
@@ -54,14 +63,22 @@ class LLMConfig:
         path = CONFIG_PATH if path is None else path
         env = os.environ if env is None else env
         cfg = cls()
+        given: set[str] = set()
         if path.exists():
             known = {f.name for f in fields(cls)}
             for key, value in json.loads(path.read_text(encoding="utf-8")).items():
                 if key not in known:
                     continue
+                given.add(key)
                 if isinstance(getattr(cfg, key), dict) and isinstance(value, dict):
                     value = {**getattr(cfg, key), **value}
                 setattr(cfg, key, value)
+        if env.get("L2_LLM_ENGINE"):
+            cfg.engine = env["L2_LLM_ENGINE"]
+        if cfg.engine == "vllm":  # its own server, model name and concurrency unless they are given
+            for key, value in VLLM_DEFAULTS.items():
+                if key not in given:
+                    setattr(cfg, key, value)
         if env.get("L2_LLM_URL"):
             cfg.url = env["L2_LLM_URL"]
         if env.get("L2_LLM_MODEL"):

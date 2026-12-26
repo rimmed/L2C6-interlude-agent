@@ -46,6 +46,8 @@ REVIEW_ON = {"level_up", "party_left"}
 TOWN_STEPS = {"shop", "town", "resupply", "sell", "warehouse"}
 #: the review is skipped when an event asked the model this recently (it has just looked at the agent)
 QUIET_AFTER_EVENT_S = 600.0
+#: an agent whose status is older than this has logged out
+ABSENT_S = 60.0
 #: events not worth a line of the prompt
 QUIET = {"heartbeat", "ack"}
 #: the questions
@@ -80,7 +82,8 @@ class LLMPlanner:
     """
 
     def __init__(self, scheduler: LLMScheduler, log_: LLMLog | None = None, every_s: float = 900.0,
-                 rng: random.Random | None = None, record: bool = True, dataset_root=None, tools=None):
+                 rng: random.Random | None = None, record: bool = True, dataset_root=None, tools=None,
+                 kinds: tuple[str, ...] = schema.PLAY_KINDS):
         self.scheduler = scheduler
         self.log = log_
         self.every_s = every_s
@@ -88,7 +91,9 @@ class LLMPlanner:
         self.record = record
         self.dataset_root = dataset_root
         self.minds: dict[str, _Mind] = {}
-        self.schema = schema.commands_schema(min_items=0)
+        #: the commands it may use (the society keeps some to itself)
+        self.kinds = kinds
+        self.schema = schema.commands_schema(kinds, min_items=0)
         #: the reference's tools (:class:`~l2_agent.llm.tools.Tools`), on the plan tick only (events must be quick)
         self.tools = tools
 
@@ -120,6 +125,9 @@ class LLMPlanner:
         if not agent.name or not agent.status:
             return []
         mind = self._mind(agent, now)
+        if now - float(agent.status.get("time") or now) > ABSENT_S:  # out of the game: nothing to plan until it is back
+            mind.ticket = None
+            return []
         if mind.ticket is not None:
             return self._answer(agent, mind) if mind.ticket.done else []
         if mind.wanted is not None:
@@ -140,7 +148,8 @@ class LLMPlanner:
     def _ask(self, agent, mind: _Mind, role: str, ask: str, meta: dict) -> None:
         persona = getattr(getattr(agent, "talker", None), "persona", None)
         persona = {**(getattr(persona, "traits", None) or {}), **(getattr(persona, "motives", None) or {})} or None
-        messages = prompts.plan_messages(agent.status, list(mind.events), ask, persona, agent.role)
+        messages = prompts.plan_messages(agent.status, list(mind.events), ask, persona, agent.role,
+                                         kinds=self.kinds)
         if mind.recorder is not None:
             mind.recorder.observation(f"llm {role}", agent.status, list(mind.events)[-20:])
         mind.tries, mind.retry_of = 1, None

@@ -64,8 +64,11 @@ def world(folder: Path) -> None:
               for lv, gl, sp in ((1, 20, 1000), (2, 24, 2000), (3, 40, 9000))]
     quests = [{"id": 7, "name": "Mithril for the Smith", "min_level": 25.0, "start_npcs": [4], "kill_npcs": [2],
                "repeatable": False}]
+    recipes = [{"id": 20, "item_id": 1804, "name": "mk_soulshot_d", "level": 2, "dwarven": True, "success_rate": 100,
+                "product_id": 1463, "product_count": 156, "mp": 40, "hp": 0,
+                "ingredients": [{"item_id": 1785, "count": 3}, {"item_id": 1458, "count": 1}]}]
     for name, rows in (("npcs", npcs), ("items", items), ("spawns", spawns), ("teleports", teleports),
-                       ("buylists", buylists), ("skill_trees", skills), ("quests", quests)):
+                       ("buylists", buylists), ("skill_trees", skills), ("quests", quests), ("recipes", recipes)):
         pd.DataFrame(rows).to_parquet(folder / f"t_{name}.parquet", index=False)
 
 
@@ -188,9 +191,10 @@ class ToolLoopTest(unittest.TestCase):
         self.assertNotIn("format", self.fake.calls[0])
 
     def test_rounds_are_limited_and_the_format_comes_last(self):
-        call = [{"function": {"name": "where_to_hunt", "arguments": {}}}]
         fmt = {"type": "object"}
-        self.fake.answer = lambda p: ('{"commands": []}', 0.0) if "format" in p else ("", 0.0, call)
+        level = iter(range(20, 40))
+        self.fake.answer = lambda p: ('{"commands": []}', 0.0) if "format" in p else \
+            ("", 0.0, [{"function": {"name": "where_to_hunt", "arguments": {"level": next(level)}}}])
         s = LLMScheduler(LLMConfig(url=self.fake.url, in_flight=1))
         self.addCleanup(s.close)
         t = s.submit("plan", [{"role": "user", "content": "plan"}], fmt=fmt, tools=[{"type": "function"}],
@@ -201,6 +205,37 @@ class ToolLoopTest(unittest.TestCase):
         self.assertEqual(self.fake.calls[-1]["format"], fmt)
         self.assertNotIn("tools", self.fake.calls[-1])
 
+
+    def test_a_repeated_call_gets_its_answer_and_then_the_last_round(self):
+        call = [{"function": {"name": "skill_info", "arguments": {"level": 32}}}]
+        fmt = {"type": "object"}
+        self.fake.answer = lambda p: ('{"commands": []}', 0.0) if "format" in p else ("", 0.0, call)
+        s = LLMScheduler(LLMConfig(url=self.fake.url, in_flight=1))
+        self.addCleanup(s.close)
+        t = s.submit("plan", [{"role": "user", "content": "plan"}], fmt=fmt, tools=[{"type": "function"}],
+                     runner=self.runner)
+        self.assertTrue(t.wait(5))
+        self.assertEqual(self.calls, [("skill_info", {"level": 32})])  # the runner once
+        self.assertEqual(len(self.fake.calls), 3)  # call, the repeat, the answer with the format
+        repeat = json.loads(t.messages[-1]["content"])
+        self.assertIn("already asked", repeat["note"])
+        self.assertEqual(repeat["result"], '{"place":"Gludin"}')
+        self.assertEqual(self.fake.calls[-1]["format"], fmt)
+        self.assertNotIn("tools", self.fake.calls[-1])
+
+    def test_a_command_called_as_a_tool_is_a_hint_not_an_error(self):
+        call = [{"function": {"name": "lead", "arguments": {"healer": "Seliora"}}}]
+        fmt = {"type": "object"}
+        self.fake.answer = lambda p: ('{"commands": []}', 0.0) if "format" in p else ("", 0.0, call)
+        s = LLMScheduler(LLMConfig(url=self.fake.url, in_flight=1))
+        self.addCleanup(s.close)
+        t = s.submit("plan", [{"role": "user", "content": "plan"}], fmt=fmt, tools=[{"type": "function"}],
+                     runner=self.runner)
+        self.assertTrue(t.wait(5))
+        self.assertEqual(self.calls, [])
+        self.assertIn("game command", json.loads(t.messages[-1]["content"])["note"])
+        self.assertEqual(len(self.fake.calls), 2)
+        self.assertEqual(self.fake.calls[-1]["format"], fmt)
 
     def test_an_answer_beside_the_tools_is_asked_again_with_the_format(self):
         fmt = {"type": "object"}

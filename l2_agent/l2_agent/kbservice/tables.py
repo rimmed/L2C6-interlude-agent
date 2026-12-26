@@ -8,6 +8,7 @@ them; an agent asks the service (:class:`l2_agent.knowledge.Knowledge`). A terri
 
 from __future__ import annotations
 
+import logging
 import math
 from functools import cached_property
 from pathlib import Path
@@ -15,7 +16,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ..knowledge import DANGER_LEVELS, DANGER_RADIUS, DATA_DIR, Area, Point
+from ..knowledge import DANGER_LEVELS, DANGER_RADIUS, DATA_DIR, FIERCE_BELOW, FIERCE_FLOOR, FIERCE_REACH, Area, Point
+
+log = logging.getLogger(__name__)
+
+#: the columns of the recipes: a data folder made before there was crafting has no such file
+RECIPES = ("id", "item_id", "name", "level", "dwarven", "success_rate", "product_id", "product_count", "mp", "hp",
+           "ingredients")
 
 
 class KbTables:
@@ -36,7 +43,8 @@ class KbTables:
 
     def preload(self) -> None:
         """Read every table now (before a fork, so the agents share them)."""
-        for name in ("npcs", "items", "spawns", "buylists", "teleports", "skill_trees", "trainers", "zones", "quests"):
+        for name in ("npcs", "items", "spawns", "buylists", "teleports", "skill_trees", "trainers", "zones", "quests",
+                     "recipes"):
             getattr(self, name)
 
     def _read(self, name: str) -> pd.DataFrame:
@@ -83,6 +91,15 @@ class KbTables:
     @cached_property
     def quests(self) -> pd.DataFrame:
         return self._read("quests").set_index("id", drop=False)
+
+    @cached_property
+    def recipes(self) -> pd.DataFrame:
+        try:
+            return self._read("recipes")
+        except FileNotFoundError:
+            log.warning("No %srecipes.parquet in %s: nobody can craft (l2_NN/tools/recipe_xml2parquet.py)",
+                        self.prefix, self.data_dir)
+            return pd.DataFrame(columns=list(RECIPES))
 
     # ------------------------------------------------------------------
     # Names
@@ -158,7 +175,7 @@ class KbTables:
         """Spawn centres of the aggressive monsters with their level."""
         mobs = self.spawns.merge(self.npcs[["type", "level", "is_aggressive"]], left_on="npc_id", right_index=True)
         mobs = mobs[(mobs["type"] == "Monster") & mobs["is_aggressive"].astype(bool) & mobs["cx"].notna()]
-        return mobs[["cx", "cy", "level"]].reset_index(drop=True)
+        return mobs[["cx", "cy", "cz", "level", "count"]].reset_index(drop=True)
 
     def dangerous(self, x: float, y: float, level: int, radius: float = DANGER_RADIUS) -> bool:
         """
@@ -177,6 +194,19 @@ class KbTables:
     def _aggressive_arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         a = self._aggressive
         return a["cx"].to_numpy(float), a["cy"].to_numpy(float), a["level"].to_numpy()
+
+    @cached_property
+    def _fierce_arrays(self) -> tuple[np.ndarray, np.ndarray]:
+        a = self._aggressive
+        return a["cz"].to_numpy(float), a["count"].fillna(1).to_numpy(int)
+
+    def fierce_at(self, points: list, level: int) -> list[int]:
+        """How many aggressive monsters live around each (x, y, z), without those far under ``level``."""
+        cx, cy, lv = self._aggressive_arrays
+        cz, count = self._fierce_arrays
+        strong = lv >= level - FIERCE_BELOW
+        return [int(count[strong & ((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < FIERCE_FLOOR)].sum())
+                for x, y, z in points]
 
     # ------------------------------------------------------------------
     # Trade and quests

@@ -16,6 +16,7 @@ from functools import cached_property
 from l2_client import packets
 
 from .combat import HuntResult
+from .deadly import DEATHS
 from .dialog import Talker, html_text
 from .hunting import Hunter
 from .knowledge import Area, Point
@@ -194,7 +195,8 @@ class QuestRunner:
         there and the way to it.
         """
         s = self.session
-        spots = self._spawns(facts)
+        # taken already (a class quest): with its monsters in camps only, to a camp
+        spots = self._spawns(facts) or self._spawns(facts, camps=True)
         total = HuntResult(reason="no spawn")
         if not spots:
             return total
@@ -226,13 +228,18 @@ class QuestRunner:
                 break
             r = self.hunter.hunt(home, until=until, monsters=set(facts.kill_npcs),
                                  timeout=min(spot_s, max(deadline - time.time(), 1.0)),
-                                 max_deaths=max(max_deaths - total.deaths, 1), spoil=set(spoil))
+                                 max_deaths=min(max(max_deaths - total.deaths, 1), DEATHS), spoil=set(spoil))
             total.kills += r.kills
             total.deaths += r.deaths
             total.picked += r.picked
             total.left += r.left
             total.refused += r.refused
             total.reason = r.reason
+            if r.reason == "deaths" and total.deaths < max_deaths:  # this spawn is too hard: one elsewhere, if any
+                spots = [sp for sp in spots if not self.hunter.avoids(sp[0].x, sp[0].y)]
+                home = None
+                if spots:
+                    continue
             if r.reason in ("done", "deaths"):
                 break
             if r.kills == 0:  # nothing here for a while: another spawn
@@ -242,8 +249,11 @@ class QuestRunner:
             total.reason = "done"
         return total
 
-    def _spawns(self, facts: QuestFacts) -> list[tuple[Point, int]]:
-        """(spawn point, monsters there) of the quest's monsters in the area, alike points merged."""
+    def _spawns(self, facts: QuestFacts, camps: bool = False) -> list[tuple[Point, int]]:
+        """
+        (spawn point, monsters there) of the quest's monsters in the area, alike points merged; ``camps``: also those
+        where more aggressive monsters live than the character can take.
+        """
         k, level = self.session.knowledge, self.session.char.level
         # only monsters the character can take (up to QUEST_LEVELS above it), in no aggressive stronger company
         fit = [m for m in facts.kill_npcs if (npc := k.npc(m)) is not None and int(npc["level"]) <= level + QUEST_LEVELS]
@@ -252,16 +262,20 @@ class QuestRunner:
             if r["cx"] != r["cx"]:
                 continue
             p = Point(int(r["cx"]), int(r["cy"]), int(r["cz"]) if r["cz"] == r["cz"] else 0)
-            if p not in self._unreachable and (self.area is None or self.area.contains(p.x, p.y)):
+            if p not in self._unreachable and (self.area is None or self.area.contains(p.x, p.y)) \
+                    and not self.hunter.avoids(p.x, p.y):
                 found.append((p, int(r["count"] or 1)))
         out: dict[Point, int] = {}
         for (p, count), danger in zip(found, k.dangerous_at([p for p, _ in found], level)):
             if not danger:
                 out[p] = out.get(p, 0) + count
-        return list(out.items())
+        if camps:
+            return list(out.items())
+        packed = self.hunter.too_much([(p.x, p.y, p.z) for p in out])
+        return [spot for spot, much in zip(out.items(), packed) if not much]
 
     def too_hard(self, quest_id: int) -> bool:
-        """The quest has monsters to hunt but none the character can take yet, where they live: later."""
+        """The quest has monsters to hunt but none the character can take yet, or alone, where they live: later."""
         facts = self.book.facts(quest_id)
         return bool(facts.kill_npcs) and not self._spawns(facts)
 
@@ -356,12 +370,14 @@ def item_targets(facts: QuestFacts, source: str, constants: dict[str, int]) -> d
     return targets
 
 
-def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=lambda: False) -> str:
+def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=lambda: False,
+                stop=lambda: False) -> str:
     """
     A quest without a plan: start it at its start NPC, then by turns talk to its NPCs (the start NPC last) and,
     when no talk moves it on (no new cond, no new item), hunt its monsters for the quest items its script counts.
     ``done`` when it left the quest list, ``refused`` when it did not start (level, race, class), ``paused`` when
-    ``pause()`` broke a hunt off (the character needs a shop; the quest goes on later), ``stuck`` else.
+    ``pause()`` broke a hunt off (the character needs a shop; the quest goes on later) or ``stop()`` the hunt or the
+    round of talks (its party waits), ``stuck`` else.
     """
     s = runner.session
     facts = runner.book.facts(quest_id)
@@ -394,6 +410,8 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
         remaining = [] if resumed and targets and any(s.item_count(i) < n for i, n in targets.items()) else list(talkers)
         resumed = False
         while remaining:  # after each talk the NPC its reply names comes next
+            if stop():
+                return "paused"
             npc_id = _named_first(remaining, said, s.knowledge, speaker)[0]
             remaining.remove(npc_id)
             dialog = runner.advance(npc_id, facts)
@@ -420,12 +438,12 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
             def until(need=need, cond=cond) -> bool:
                 return s.quests.get(quest_id, -1) != cond or bool(need) and all(
                     s.item_count(i) >= n for i, n in need.items())
-            result = runner.hunt_spread(facts, until=lambda: until() or pause(), timeout=1200, max_deaths=3)
+            result = runner.hunt_spread(facts, until=lambda: until() or pause() or stop(), timeout=1200, max_deaths=3)
             log.info("[%s] hunt for %s: %s", facts.name, {s.knowledge.item_name(i): n for i, n in need.items()} or "the cond",
                      result)
             if result.reason == "no way":
                 return "stuck"
-            if pause() and not until():
+            if (pause() or stop()) and not until():
                 return "paused"
     log.info("[%s] no progress after %d rounds", facts.name, stale)
     return "stuck"
