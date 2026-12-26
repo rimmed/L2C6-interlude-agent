@@ -18,6 +18,7 @@ from l2_client.tools.data import skill_data
 from ..roles import heals, role_of
 from ..rooms.comfort import Member
 from ..rooms.table import Mob, mob
+from ..servitors import owners
 
 #: a blow counts for so long: the monster is in the fight, and on the one it hit
 FIGHT_S, ON_S = 8.0, 6.0
@@ -187,8 +188,10 @@ class FightView:
         return {self.session.char.object_id, *(party.members if party is not None else ())}
 
     def blow(self, attacker: int, targets: list[int], now: float) -> None:
-        us = self.us()
-        for t in targets:
+        """A blow or a cast; what a servitor of us does and suffers counts as its owner's: so we defend it too."""
+        us, whose = self.us(), owners(self.session)
+        attacker = whose.get(attacker, attacker)
+        for t in dict.fromkeys(whose.get(t, t) for t in targets):
             if attacker in us and self._known(t):
                 self.hit.setdefault(t, {})[attacker] = now
                 self._sleeps.pop(t, None)

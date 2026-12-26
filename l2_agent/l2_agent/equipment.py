@@ -11,6 +11,7 @@ import math
 from l2_actor.executor import BUFF_POTIONS, HEALING_POTION_IDS
 from l2_client import packets
 
+from . import servitors
 from .config import CharacterConfig
 from .gear import PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of  # noqa: F401
 from .journal import recorded
@@ -49,6 +50,8 @@ ESCAPE_LEVEL = 10
 #: from this level on a fight without potions is a gamble
 POTIONS_LEVEL = 12
 BAG_SLOTS = 80
+#: Beast Soulshots of a summoner: bought when fewer are left, so many at once
+BEAST_SHOTS_MIN, BEAST_SHOTS_BUY = 300, 1000
 #: the need for a shop (0-1) above which a hunt is broken off for it
 MUST_SHOP = 0.6
 #: a better weapon up to this many times the purse is worth saving for; meanwhile a piece of armor may cost this share
@@ -256,6 +259,17 @@ class Equipment:
     def _shot_item(self) -> int | None:
         return shot_of(self.session)
 
+    def _buy_beast_shots(self) -> None:
+        """Soulshots for the servitor of who fights with one: for a tenth of the spare adena."""
+        s, item = self.session, servitors.BEAST_SOULSHOT
+        if s.char.class_id not in servitors.CLASSES or s.item_count(item) >= BEAST_SHOTS_MIN:
+            return
+        price = max(int(self.session.knowledge.item_price(item) * 1.2), 1)
+        count = min(BEAST_SHOTS_BUY, max(s.adena - self.cfg.reserve - self.kept, 0) // 10 // price)
+        merchant = self.traveller.merchant(item) if count >= 50 else None
+        if merchant is not None:
+            self.trader.buy(merchant, {item: count})
+
     def auto_shots(self) -> None:
         """Let the server load the shots of the weapon by itself."""
         s = self.session
@@ -323,7 +337,8 @@ class Equipment:
     def _skill_items(self) -> set[int]:
         """What the class's skills consume when learned (spellbooks): kept, not sold."""
         rows = [r["items"] for r in self.session.knowledge.skill_tree(self.session.char.class_id)]
-        return {int(i["item_id"]) for items in rows if items is not None for i in items}
+        books = {int(i["item_id"]) for items in rows if items is not None for i in items}
+        return books | servitors.SUPPLIES if self.session.char.class_id in servitors.CLASSES else books
 
     def stock(self, wanted: dict[int, int]) -> dict[int, int]:
         """Buy ``wanted`` (item id -> count), each from the nearest merchant that has it; what was bought."""
@@ -383,6 +398,7 @@ class Equipment:
             self.trader.buy(grocer, wanted)
         if s.char.death_penalty_buff_level and s.item_count(self._recovery()):
             self.recover()
+        self._buy_beast_shots()
         best = self.best_upgrade() if gear else None
         if best is not None and self.trader.buy(best["merchant"], {best["item"]: 1}, best["list"]).get(best["item"]):
             self.wear_best()

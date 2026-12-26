@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 from ...knowledge import Point
 
@@ -32,5 +33,6 @@ class Hold:
         if s.world.sitting:
             play.rooms.sit(False, now)
             return True
-        play.nav.move_to(self.spot, arrive=NEAR / 2, timeout=6.0, interrupt=lambda: stop() or play.hit_now())
+        # only what we are to fight stops the way: a blow on who is still far off ended it each time it began (20 orders a second)
+        play.nav.move_to(self.spot, arrive=NEAR / 2, timeout=6.0, interrupt=lambda: stop() or bool(play.wanted(time.time())))
         return True

@@ -39,6 +39,7 @@ from l2_client.tools.data import npc_data
 
 from .. import buffsets
 from .. import cubics as cubic_skills
+from .. import servitors as _servitors
 from ..approach import SPELL_CLASSES
 from ..combat import CombatConfig, Fighter
 from ..density import most_fierce
@@ -54,15 +55,17 @@ from ..tactics import preparation as _preparation
 from ..tactics import runner as _runner
 from ..tactics import view as _view
 from . import cubics as _cubics
+from . import servitor as _servitor
 from . import supplies as _supplies
 from . import waiting as _waiting
 from .directives import ASKED_REST
 from .tuning import DEFAULTS
 
 if "PartyPlay" in globals():  # a hot reload of this file takes its parts along
-    for _part in (_waiting, _supplies, _cubics, _view, _plan, _choice, _fight, _preparation, _runner):
+    for _part in (_waiting, _supplies, _cubics, _servitors, _servitor, _view, _plan, _choice, _fight, _preparation, _runner):
         importlib.reload(_part)
 Cubics, Supplies, Waiting = _cubics.Cubics, _supplies.Supplies, _waiting.Waiting
+ServitorKeeper = _servitor.ServitorKeeper
 PartyFight, Preparation = _fight.PartyFight, _preparation.Preparation
 AGGRESSION, AURA_OF_HATE, MANA_POTION = _fight.AGGRESSION, _fight.AURA_OF_HATE, _preparation.MANA_POTION
 
@@ -163,7 +166,7 @@ class PartyPlay:
         #: why a leader does not pull now; the shots of the character
         self.waiting = Waiting(self)
         self.supplies = Supplies(self)
-        self.preparation = Preparation(self, Cubics(self))
+        self.preparation = Preparation(self, Cubics(self), ServitorKeeper.of(session))
         #: whom to fight: the picture of the fight, the plan and the choice
         self.fight = PartyFight(self, persona)
         self._asked_heal_at = 0.0
@@ -497,11 +500,12 @@ class PartyPlay:
                 return
             if order.mob:
                 rooms.sit(False, now)
-                self.pull, self._pull_at, self._pulled_back = order.mob, now, False
-                name = (self._entry(order.mob) or {}).get("name")
+                mob = self.tactics.first or order.mob
+                self.pull, self._pull_at, self._pulled_back = mob, now, False
+                name = (self._entry(mob) or {}).get("name")
                 log.info("Pulls %s in room %d", name, order.room)
                 self.note = f"pulls {name}"
-                self._engage(order.mob)
+                self._engage(mob)
             return
         self.note = f"{order.kind}: {order.why}"
         if order.why == "sits":
@@ -806,7 +810,7 @@ class PartyPlay:
                        and (tier == "tank emergency" or not roots_caster(k))}
         # the dances and songs are kept by self.preparation: the model would cast them whenever it has the MP
         masked = frozenset(known - set(allowed)) | ((buffsets.DANCES | buffsets.SONGS) & known)
-        masked |= {k for k in known if cubic_skills.summons(k)}  # kept out by self.preparation
+        masked |= {k for k in known if cubic_skills.summons(k) or k in _servitors.OWN}  # kept out by self.preparation
         if self.role == "dps":
             # the monsters stay on the tank, and nobody rooted for half a minute follows them
             masked |= {k for k in known if taunts(k) or roots_caster(k)}

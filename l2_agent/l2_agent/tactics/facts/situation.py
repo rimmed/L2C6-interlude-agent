@@ -24,5 +24,7 @@ class Situation:
     supplies_s: float = 3600.0
     #: we stand among them already: those that come back are met here, not led out again
     entered: bool = False
+    #: so many come along with the monster that stands the best for being led out, by where they stand now; ``None``: not seen
+    comes: int | None = None
     #: how much the one who decides likes risk (persona)
     risk: float = 0.5
