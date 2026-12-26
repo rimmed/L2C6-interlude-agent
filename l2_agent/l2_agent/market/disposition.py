@@ -28,7 +28,10 @@ BUYSHOP_NEAR_MIN = 0.3
 BUY_BACK, LATER = 1.15, 0.5
 SIT_MIN = (10.0, 30.0)
 #: a minute in a store is worth this share of a minute of play: the player can be away from the keyboard meanwhile
-SITTING_COST = 0.4
+SITTING_COST = 0.3
+#: selling to players is a pleasure of its own: worth this share of the goods' value over the plain adena, as long as
+#: somebody may buy them; less for what it needs itself
+SELLING_LIKED = 0.08
 #: chance the goods of a store sell in the time it sits (an estimate until the market data tells): on a market spot
 #: with players walking by, elsewhere
 SELLS_ON_MARKET, SELLS_ELSEWHERE = 0.7, 0.35
@@ -161,7 +164,7 @@ class LootDisposition:
             sit = SIT_MIN[0] + (SIT_MIN[1] - SIT_MIN[0]) * self.patience
             adena["market_sell"] = ask * n * sells + npc * n * (1.0 - sells)  # what does not sell goes to the merchant
             minutes["market_sell"] = 0.0 if view.offline else sit * SITTING_COST
-            bonus["market_sell"] = ((self.economy - 0.5) * 0.4 + (self.patience - 0.5) * 0.3) * value
+            bonus["market_sell"] = (SELLING_LIKED * (1.0 - batch.need) + (self.economy - 0.5) * 0.4 + (self.patience - 0.5) * 0.3) * value
             price = ask
             if sells < NO_BUYER:  # it would stand there for nothing, even while the player is away
                 del adena["market_sell"], minutes["market_sell"], bonus["market_sell"]

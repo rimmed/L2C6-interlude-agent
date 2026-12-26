@@ -75,6 +75,13 @@ INERTIA = 0.06
 OFFLINE_WHEN_MIN, OFFLINE_FLOOR = 15.0, 0.4
 #: how many of its own shots a crafter keeps ready
 OWN_SHOTS = 1000
+#: how much who became a crafter likes to work for sale, whatever it brings: at 0.35 the one crafter of a run of 230
+#: agents (2026-12-26) left it for quests and hunting each time, and no store of the world had shots
+CRAFT_LIKED = 0.5
+#: ... and how much everybody likes to sit in a store of its own, and to go to a market for it. At 0.3 and 0.2 quests
+#: and hunting won nearly always: 230 agents opened 15 stores in 75 minutes (2026-12-26). Goods that found no buyer
+#: are not put up again (:class:`~.market.demand.DemandMemory`), so nobody sits there for nothing all day
+SELL_LIKED, TRIP_LIKED = 0.5, 0.4
 #: without shots it takes monsters so many levels lower. Four characters of level 28-31 (2026-12-26) killed 7-46 %
 #: slower without shots on the same ground and died no more often; two levels lower brought them nothing
 UNSHOT_BELOW = 1.0
@@ -505,7 +512,8 @@ class Character:
                 out.append(Option(("recipe",), 0.85))
             order = m.craft.order()
             if order is not None:  # its own shots before the hunt; for sale it is work like any other
-                out.append(Option(("craft",), 0.7 if order.own else clamp(0.35 + 0.4 * squash(order.gain) + 0.25 * p.economy)))
+                out.append(Option(("craft",), 0.7 if order.own else clamp(
+                    CRAFT_LIKED + 0.4 * squash(order.gain) + 0.25 * p.economy)))
         decisions = m.plan()
         if not decisions:
             return out
@@ -515,10 +523,11 @@ class Character:
                 out.append(Option(("offline_shop",), clamp(0.6 + 0.3 * p.economy)))
             decisions = m.plan()
         if m.chosen("market_sell") and m.market_spot() is not None:
-            out.append(Option(("market_sell",), clamp(0.3 + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5))))
+            out.append(Option(("market_sell",), clamp(
+                SELL_LIKED + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5))))
         trip = m.trip_gain() if m.minutes_left() >= OFFLINE_WHEN_MIN else 0.0
         if trip > 0:  # no market here: worth the way to one
-            out.append(Option(("market_trip",), clamp(0.2 + 0.5 * squash(trip) + 0.2 * (p.economy - 0.5))))
+            out.append(Option(("market_trip",), clamp(TRIP_LIKED + 0.5 * squash(trip) + 0.2 * (p.economy - 0.5))))
         if m.chosen("sell_to_buyshop"):
             out.append(Option(("sell_to_buyshop",), clamp(0.35 + 0.5 * squash(m.gain("sell_to_buyshop")))))
         if m.chosen("keep"):
