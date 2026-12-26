@@ -61,6 +61,8 @@ class Approach:
         self.map = LocalMap(session, nav.geomap) if nav.geomap is not None else None
         #: asked during a walk: something matters more (set by the party play)
         self.interrupt: Callable[[], bool] | None = None
+        #: a class that fights hand to hand by :data:`SPELL_CLASSES` casts now (a support alone, :mod:`.support`)
+        self.casts = False
         #: target -> until when it counts as out of reach
         self.failed: dict[int, float] = {}
         #: since when the character stands, where, before which target
@@ -71,14 +73,18 @@ class Approach:
     @property
     def melee(self) -> bool:
         weapon = (getattr(self.session.encoder, "_equipment", None) or ("",))[0]
-        return weapon != "BOW" and getattr(self.session.char, "class_id", 0) not in SPELL_CLASSES
+        return weapon != "BOW" and not self.spells
+
+    @property
+    def spells(self) -> bool:
+        return self.casts or getattr(self.session.char, "class_id", 0) in SPELL_CLASSES
 
     @property
     def reach(self) -> float:
         """How close an attack brings the character to its target."""
         if self.melee:
             return REACH
-        return CAST_RANGE if getattr(self.session.char, "class_id", 0) in SPELL_CLASSES else SHOT_RANGE
+        return CAST_RANGE if self.spells else SHOT_RANGE
 
     def spot(self, target: int) -> Point | None:
         spot = self.session.tracker.position(target, time.time())

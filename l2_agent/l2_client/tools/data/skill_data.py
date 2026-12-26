@@ -415,9 +415,9 @@ def target_race(skill_id: int) -> str | None:
 
 
 def burns_mana_only(skill_id: int) -> bool:
-    """The skill damages the target's MP, not its HP (Mana Burn): no use for killing a monster."""
+    """The skill damages the target's MP, not its HP (Mana Burn, Aura Sink): no use for killing a monster."""
     attrs = _ATTRS.get(skill_id)
-    return bool(attrs) and attrs.effects == {"MagicalDamageMp"}
+    return bool(attrs) and "MagicalDamageMp" in attrs.effects and attrs.effects <= {"MagicalDamageMp", "ManaDamOverTime"}
 
 
 def needs_summon(skill_id: int) -> bool:
