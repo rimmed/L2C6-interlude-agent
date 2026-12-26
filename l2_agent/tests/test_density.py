@@ -17,6 +17,7 @@ from l2_agent.kbservice.client import KbError
 from l2_agent.kbservice.tables import KbTables
 from l2_agent.knowledge import Knowledge, Point
 from l2_agent.quests import QuestRunner
+from l2_agent.society.party_finder import GATHERING
 from tests.test_deadly import finder
 from tests.test_kb import world
 from tests.test_party_play import make
@@ -67,6 +68,8 @@ class DensityTest(unittest.TestCase):
             spots = [(1000, 1000, -3000), (1000, 1000, -2000), (50000, 50000, -3000)]
             self.assertEqual(t.fierce_at(spots, 30), [3, 0, 0], "not on another floor, not the peaceful ones")
             self.assertEqual(t.fierce_at(spots, 35), [0, 0, 0], "those far under the level do not count")
+            self.assertEqual(t.fierce_along((-9000, 1000, -2500), (9000, 1000, -2500), 30), 3, "on the way, a hill between")
+            self.assertEqual(t.fierce_along((-9000, 9000, -2500), (9000, 9000, -2500), 30), 0)
 
     def test_an_old_service_does_not_stop_the_hunt(self):
         asked = []
@@ -111,6 +114,28 @@ class AloneTest(unittest.TestCase):
         self.assertEqual({hunter._choose_ground(30.0, False)["name"] for _ in range(20)}, {str(LOOSE)})
         self.assertEqual({hunter._monster_spot([1]).x for _ in range(20)}, {LOOSE})
         self.assertIsNone(self.hunter(loose=False)._choose_ground(30.0, False))
+
+    def test_a_support_alone_hunts_weak_monsters_that_leave_it_alone(self):
+        hunter = self.hunter()
+        asked, answers = [], {True: [], False: [{"name": "Weak", "level": 26, "count": 3, "cx": LOOSE, "cy": 0, "cz": 0}]}
+
+        def grounds(area, level, below, above, passive_only):
+            asked.append((below, above, passive_only))
+            return answers[passive_only]
+
+        hunter.session.knowledge.hunting_grounds, hunter.session.char.class_id = grounds, 50
+        self.assertEqual(hunter._choose_ground(29.0, True)["name"], "Weak", "aggressive ones only when there are no others")
+        self.assertEqual(set(asked[:4]), {(5, -3, True)}, "first in every area")
+        asked.clear()
+        self.assertEqual(hunter._choose_ground(29.0, True)["name"], "Weak")
+        self.assertEqual(asked, [], "it keeps to it")
+        hunter.ground["level"] = 30
+        hunter._choose_ground(29.0, True)
+        self.assertTrue(asked, "not to one of its own level")
+        hunter.session.party = SimpleNamespace(members={1: {}, 2: {}, 3: {}, 4: {}})
+        asked.clear()
+        hunter._choose_ground(29.0, False)
+        self.assertEqual(asked[0], (4, 2, False), "with a party as everybody")
 
     def test_a_big_party_hunts_in_it(self):
         hunter = self.hunter(members=5)
@@ -164,6 +189,20 @@ class PartyTest(unittest.TestCase):
 
         self.assertEqual(chosen(1, 6), {"1"})
         self.assertEqual(chosen(5, 6), {"5"}, "with nothing better the least of them")
+
+    def test_the_place_is_weighed_for_those_who_go(self):
+        """2026-12-26: chosen for five, and two went there."""
+        for size, there in ((5, "Rich"), (2, "Calm")):
+            f = finder(party=[{"name": n, "distance": 100} for n in "ABCD"[:size - 1]], places=[
+                {"place": "Rich", "count": 900, "distance": 0, "crowd": 5, "fierce": 6},
+                {"place": "Calm", "count": 20, "distance": 0, "crowd": 5, "fierce": 1}])
+            f.size, f.organizes, f.place, f.state, f.since, f._asked_ready = 5, True, "Rich", GATHERING, 0.0, 1.0
+            f._gather(5000.0, True)
+            self.assertEqual(f.place, there)
+            f.place = "Elsewhere"  # agreed on by name, its monsters are not known
+            f._asked_ready = 1.0
+            f._gather(5000.0, True)
+            self.assertEqual(f.place, "Elsewhere")
 
 
 if __name__ == "__main__":

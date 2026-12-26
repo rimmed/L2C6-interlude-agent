@@ -9,13 +9,14 @@ fighter) is answered without a command.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from ..roles import heals, role_of
 from ..mind.directives import MODES
 from ..talk.situation import ChatSituation
 from .buffs import KINDS
-from .router import Intent
+from .router import HAS_BUFF, Intent, Routed, skeleton
 
 #: Soulshot D-grade, how many a gift is, and how many the character keeps for itself
 SOULSHOT_D = 1463
@@ -32,12 +33,34 @@ REFUSE_BELOW = -0.4
 
 #: this close to the asker is beside it
 NEAR = 250
+#: how far from where it was told to lead a damage dealer looks for monsters in the field
+FIELD_RADIUS = 3000
 
 
 def gives_buffs(player: str, status: dict) -> bool:
     """Whether the player of the party gives buffs, songs or dances."""
     givers = frozenset().union(*(k.givers for k in KINDS))
     return any(m.get("name") == player and m.get("class_id") in givers for m in status.get("party") or [])
+
+
+def asks_which_buff(routed: Routed, status: dict) -> bool:
+    """Whether the line asks which buff is missing: from a support also "є баф?", which is a request of the others."""
+    if routed.intent is None or routed.intent.name not in ("which_buff", "buff"):
+        return False
+    return routed.intent.name == "which_buff" or gives_buffs(routed.speaker, status) \
+        and any(re.search(p, skeleton(routed.text)) for p in HAS_BUFF)
+
+
+def leads_without_tank(status: dict, speaker: str) -> bool:
+    """
+    Whether in the field we are the one of a party without a tank to lead when ``speaker`` asks for it: one of the
+    damage dealers. In a dungeon the keeper of the rooms says who leads.
+    """
+    if not status.get("party") or status.get("rooms"):
+        return False
+    others = [m["name"] for m in status["party"] if m.get("name") != speaker and m.get("class_id") is not None
+              and role_of(int(m["class_id"])) not in ("tank", "healer")]
+    return all((status.get("name") or "") <= name for name in others)
 
 
 def near(player: str, status: dict) -> bool:
@@ -122,6 +145,12 @@ class IntentMapper:
                     return Plan([cmd("party_play", leader=tank, role=role)], "")  # it followed the one who led the way
                 if mode == "hold" and leader not in (None, "", "me"):  # stopped by a "стій": back behind the leader
                     return Plan([cmd("party_play", leader=leader, role=role)], "")
+                if role != "healer" and not tank and leads_without_tank(status, speaker):
+                    # no tank to go behind: "іди за мною", and at the monsters "веди" (2026-12-26: the mage stood by the
+                    # healer for five minutes, "веди" was the tank's business)
+                    if mode == "lead":
+                        return Plan(answer="already")
+                    return Plan([cmd("lead", healer=healer or speaker, radius=FIELD_RADIUS)], "pull")
                 return Plan(answer="" if status.get("party") else "not_my_role")
             if mode == "lead":
                 return Plan(answer="already")

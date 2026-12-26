@@ -30,7 +30,7 @@ from .disposition import Decision, LootDisposition, MarketView
 from .gear_wish import GearWish, market_fare
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
-from .places import MARKETS, REACH, nearest_market
+from .places import MARKETS, REACH, TOWN_REACH, nearest_market
 from .prices import DEAR_FROM, PriceBook
 from .relevance import Context, Relevance
 from .shop import PrivateShop
@@ -131,6 +131,7 @@ class MarketDesk:
         self.gear = GearWish(self.session, rater, self.prices, self.town_shops,
                              self.disposition.patience, market_fare(self.traveller))
         self.wear = wear
+        self.stock.to_wear = rater.to_wear
         return self.gear
 
     def _craft_level(self) -> int:
@@ -293,6 +294,13 @@ class MarketDesk:
             return False
         return bool(self.traveller.walk(Point(int(x), int(y), self.session.position[2]), arrive=arrive))
 
+    def _go_meet(self, spot: Point, stop: Callable[[], bool]) -> bool:
+        """To the place of a deal, over the gatekeepers when it is far, until ``stop()``."""
+        if self.traveller is None:
+            return False
+        far = self.session.distance(spot.x, spot.y) > 2 * TOWN_REACH
+        return bool((self.traveller.reach if far else self.traveller.walk)(spot, arrive=150.0, interrupt=stop))
+
     def free_place(self) -> Point | None:
         """A spot near the market's centre with room for a store."""
         s, spot = self.session, self.market_spot()
@@ -435,12 +443,13 @@ class MarketDesk:
         return out
 
     def deal(self, social, player: str, give: dict[int, int], take: dict[int, int], say=None, spoke=None,
-             wait_s: float = 120.0, off=None) -> DealResult:
+             wait_s: float = 120.0, off=None, place=None, town: str = "", heard=None) -> DealResult:
         """A deal agreed in the chat, window to window (:class:`DirectDeal`); its prices go to the price book."""
         self.shop.close()  # the server lets nobody trade who sits in a store
         dd = DirectDeal(self.session, social, self.prices.honesty, self.rng, say,
-                        lambda x, y: self._walk_to(x, y, 80.0), self.session.knowledge.item_name, self.log)
-        result = dd.run(player, give, take, wait_s, spoke, off)
+                        lambda x, y: self._walk_to(x, y, 80.0), self.session.knowledge.item_name, self.log,
+                        lambda spot, stop: self._go_meet(spot, stop))
+        result = dd.run(player, give, take, wait_s, spoke, off, place, town, heard)
         if result.status == "done":
             adena = take.get(57, 0) or give.get(57, 0)
             goods = {i: n for i, n in (give if 57 in take else take).items() if i != 57}
@@ -657,7 +666,9 @@ class MarketDesk:
         grocer = self.traveller.merchant(1060) or self.traveller.nearest_type("Merchant")  # a grocer (potions)
         if grocer is None:
             return 0
-        earned = self.trader.sell(grocer, keep | self.held())
+        if self.wear is not None:
+            self.wear()  # the better pieces of the bag first, so they are not sold
+        earned = self.trader.sell(grocer, keep | self.held() | self.stock.to_wear())
         self.log.write("npc_sell", npc=grocer, adena=earned,
                        items=[d.batch.item_id for d in self.chosen("npc_sell")])
         return earned

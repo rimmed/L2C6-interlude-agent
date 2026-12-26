@@ -37,7 +37,8 @@ RECOVERY_WAIT_S = 12.0
 
 #: items the character never sells
 KEEP = {57, BLUE_GEM, *RECOMMENDATIONS, LESSER_HEALING_POTION, SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER,
-        *SOULSHOTS.values(), *SPIRITSHOTS.values(), *BLESSED_SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE, *(scroll for _, scroll in RECOVERY),
+        *SOULSHOTS.values(), *SPIRITSHOTS.values(), *BLESSED_SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE,
+        *(scroll for _, scroll in RECOVERY),
         # the potions the fight drinks by itself: a merchant got Swift Attack and Alacrity potions for nothing
         *HEALING_POTION_IDS, *BUFF_POTIONS, 726, 728,
         # Scrolls of Resurrection (the plain, the event's, the Blessed one)
@@ -61,24 +62,31 @@ GRADED_SHARE = 0.6
 
 
 def shot_of(session) -> int | None:
-    """The shot the weapon in hand takes (``None``: no weapon, or the bag is not known)."""
+    """
+    The shot the weapon in hand takes (``None``: no weapon, or the bag is not known). A mystic's is the blessed one while
+    it has some: a Spellsinger with 4000 of them in the bag cast without any.
+    """
     items, knowledge = getattr(session.char, "items", None) or [], getattr(session, "knowledge", None)
     weapon = next((row for i in items if i.get("equipped") and knowledge is not None
                    and (row := knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"), None)
     if weapon is None:
         return None
-    grade = weapon["crystal_type"]
-    return (SPIRITSHOTS if is_mage(session.char.class_id) else SOULSHOTS).get(grade if isinstance(grade, str) else "")
+    grade = weapon["crystal_type"] if isinstance(weapon["crystal_type"], str) else ""
+    if not is_mage(session.char.class_id):
+        return SOULSHOTS.get(grade)
+    blessed = BLESSED_SPIRITSHOTS.get(grade)
+    return blessed if any(i["item_id"] == blessed for i in items) else SPIRITSHOTS.get(grade)
 
 
 def shots_left(session, shot: int | None) -> int:
     """
     How many of ``shot`` are in the bag, with what does as well: the beginner's in a weapon without a grade, the
-    blessed ones of the same grade for spiritshots.
+    plain and the blessed ones of a grade for each other.
     """
-    grade = next((g for g, i in SPIRITSHOTS.items() if i == shot), None)
+    grade = next((g for kinds in (SPIRITSHOTS, BLESSED_SPIRITSHOTS) for g, i in kinds.items() if i == shot), None)
     beginner = {SOULSHOTS[""]: SOULSHOT_BEGINNER, SPIRITSHOTS[""]: SPIRITSHOT_BEGINNER}.get(shot)
-    return sum(session.item_count(i) for i in (shot, beginner, BLESSED_SPIRITSHOTS.get(grade)) if i is not None)
+    fit = {shot, beginner, SPIRITSHOTS.get(grade), BLESSED_SPIRITSHOTS.get(grade)} - {None}
+    return sum(session.item_count(i) for i in fit)
 
 
 def shots_in_bag(session) -> int:
@@ -122,16 +130,7 @@ class Equipment:
             return
         s, k = self.session, self.session.knowledge
         mage = is_mage(s.char.class_id)
-        worn = self._worn(mage)
-        best: dict[str, tuple[float, dict]] = {}
-        for item in s.char.items:
-            row = k.item(item["item_id"]) if not item.get("equipped") else None
-            if row is None or not self._suits(row, mage):
-                continue
-            slot, strength = _slot(row), _strength(row, mage)
-            if strength > worn.get(slot, 0.0) and strength > best.get(slot, (0.0, None))[0]:
-                best[slot] = (strength, item)
-        for slot, (_, item) in best.items():
+        for slot, item in self.gear.best_in_bag().items():
             if slot in PAIRS:  # the server would swap always the same one of the two: make room for it
                 worn_here = [i for i in s.char.items if i.get("equipped") and (row := k.item(i["item_id"])) is not None
                              and _slot(row) == slot]
@@ -380,7 +379,7 @@ class Equipment:
                 warehouse = self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse)
                 if warehouse is None or self.trader.deposit(warehouse, stash) or warehouse not in self.trader.no_warehouse:
                     break
-        self.trader.sell(grocer, KEEP | stash | (hold or set()) | self._skill_items())
+        self.trader.sell(grocer, KEEP | stash | (hold or set()) | self._skill_items() | self.gear.to_wear())
         wanted = {}
         if s.item_count(LESSER_HEALING_POTION) < cfg.potions_min:
             wanted[LESSER_HEALING_POTION] = cfg.potions_buy

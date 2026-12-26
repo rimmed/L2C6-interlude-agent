@@ -21,7 +21,7 @@ from l2_actor.executor import ActionExecutor, ExecutorConfig
 from l2_actor.world import WorldState
 from l2_client import packets
 from l2_client.connection import ConnectionFailed, GameConnection, login
-from l2_client.constants import BASE_MYSTIC_EXCLUDED_SKILLS, BASE_MYSTICS
+from l2_client.constants import BASE_MYSTIC_EXCLUDED_SKILLS, BASE_MYSTICS, NUKERS
 from l2_client.packets import GameServerPacket as G
 from l2_client.policy import CombatPolicy
 from l2_client.tools.data import item_data, npc_data, skill_data
@@ -34,6 +34,8 @@ log = logging.getLogger(__name__)
 
 #: logins into an account still in the game (an offline store the login kicks), and the wait between them
 LOGIN_TRIES, LOGIN_AGAIN_S = 4, 5.0
+#: below this share of HP the character sits down before it begins another fight; monsters on it are fought back anyway
+FIT_HP = 0.8
 #: after LeaveWorld the server closes the connection itself (in a second): wait for it at most this long
 LEAVE_WAIT_S = 4.0
 
@@ -249,9 +251,11 @@ class Session:
         npc_data.load_npc_names(str(DATAPACK / "npcs"))
         item_data.load_item_data(str(DATAPACK / "items"))
         skill_data.load_skill_data(str(DATAPACK / "skills"))
-        # The same rules for base mystics as in the RL fleet: nukes, no support spells, no staff melee.
+        # The same rules for base mystics as in the RL fleet: nukes, no support spells, no staff melee; the last one for
+        # the nukers of the later classes too.
         self.encoder = CombatPolicy(cfg.model, server_speed=cfg.server_speed, device=cfg.device, threads=cfg.threads,
-                                    class_excluded_skills=BASE_MYSTIC_EXCLUDED_SKILLS, caster_classes=BASE_MYSTICS,
+                                    class_excluded_skills=BASE_MYSTIC_EXCLUDED_SKILLS,
+                                    caster_classes=BASE_MYSTICS | NUKERS,
                                     share_session=True)  # the windows of one process: one model
         for attempt in range(LOGIN_TRIES):
             try:
@@ -270,7 +274,8 @@ class Session:
         self.journal.context = self._journal_context
         # No .heal: the agent plays by the rules and regenerates sitting.
         self.executor = ActionExecutor(self.send, self.world, self.encoder,
-                                       ExecutorConfig(rest_heal=False, caster_classes=BASE_MYSTICS))
+                                       ExecutorConfig(rest_heal=False, caster_classes=BASE_MYSTICS,
+                                                      rest_hp=FIT_HP, rest_hp_dagger=FIT_HP))
         if not self.wait_until(lambda: self.world.ready, ready_timeout):
             raise TimeoutError("no UserInfo / SkillList from the server")
         self.encoder.bind_character(self.world.char)

@@ -106,7 +106,8 @@ class TacticForecast:
         if s.comes is not None and t.pull.how in ("show", "strike"):
             # those beside it come for sure, one less for each we meant to take anyway
             sure = min(max(s.comes + 1 - t.amount.count, 0), wild + calm) + COMES_ALONG * (wild + calm)
-            return sure if t.place.seen < 0.5 else max(sure, usual)
+            # in the room the aggressive ones may see us; the calm ones come only for a blow beside them, and that is counted
+            return sure if t.place.seen < 0.5 else max(sure, t.place.seen * JOINS_AGGRESSIVE * wild)
         return usual
 
     def course(self, s: Situation, t: Tactic, n: float, woken: int = 0) -> Course:

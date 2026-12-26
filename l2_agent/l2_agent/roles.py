@@ -22,6 +22,10 @@ LEARNT: dict[int, dict[int, int]] = {
     SONG: {21: 40, 100: 40},
 }
 
+#: healers, buffers and the orc shamans, from the first class change on. The combat model was not trained on them: in a
+#: run of 100 agents for ten hours each of them died 14.1 times, each of the others 5.4 times
+SUPPORTS = frozenset((15, 16, 17, 29, 30, 42, 43, 50, 51, 52, 97, 98, 105, 112, 115, 116))
+
 
 def learns(class_id: int | None, skill: int, level: int | None = None) -> bool:
     """Whether a character of the class has the skill (at ``level``, when it is known)."""

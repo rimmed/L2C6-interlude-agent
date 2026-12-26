@@ -19,6 +19,7 @@ import numpy as np
 
 from l2_actor.executor import find_healing_potion
 from l2_client import packets
+from l2_client.tools.data import npc_data
 
 from .approach import Approach, Step
 from .deadly import DeadlyPlaces
@@ -28,7 +29,8 @@ from .knowledge import Point
 from .navigation import Navigator
 from .roles import RESURRECTION, heals
 from .rooms.keeper import RoomKeeper
-from .session import Session
+from .session import FIT_HP, Session
+from .support import SupportAlone
 
 log = logging.getLogger(__name__)
 
@@ -66,13 +68,15 @@ MOVE_EVERY_S = 4.0
 STRIKE_RANGE = 800.0
 #: a monster more than this many levels above the character is no match: on the way it runs past, it does not fight
 TOO_STRONG = 6
+#: nothing is begun this close to a raid boss or its guards; who is hit by them runs off so far at a time
+RAID_CLEAR, RAID_FLEE, RAID_FLEE_S = 800.0, 1500.0, 10.0
 #: the dwarves' Spoil, the system messages that a monster is spoiled, the casts at one monster at most
 SPOIL, SPOILED, SPOILS = 254, (612, 357), 2
 #: before that it rests this long at most; it walks on when there is no target for this long, and looks for the next
 #: monster to cast at only after a pause when the last one came to nothing
 STRIKE_REST_S, STRIKE_IDLE_S, STRIKE_AGAIN_S = 240.0, 6.0, 10.0
 #: share of HP below which the character rests before it goes on through a dangerous place
-CAREFUL_HP = 0.7
+CAREFUL_HP = FIT_HP
 
 #: farther items the agent walks to before it asks the server to pick them up
 PICKUP_WALK = 150.0
@@ -118,6 +122,19 @@ class Tally:
                           refused - self.refused)
 
 
+def raid_spots(session: Session) -> list[tuple[float, float]]:
+    """Where the living raid monsters in sight are, also those kept off the radar."""
+    world, npcs = session.world, session.npcs
+    return [(e["x"], e["y"]) for oid, e in [*world.char.radar.entries.items(), *world._ignored_entries.items()]
+            if npc_data.is_raid(e.get("npc_id") or 0) and not getattr(npcs.get(oid), "dead", False)]
+
+
+def by_raid(entry: dict, spots: list[tuple[float, float]]) -> bool:
+    """Whether a monster is of a raid or stands too near one of ``spots`` to be begun with."""
+    return npc_data.is_raid(entry.get("npc_id") or 0) \
+        or any(math.dist((entry["x"], entry["y"]), spot) < RAID_CLEAR for spot in spots)
+
+
 class Fighter:
     """The combat model's decision loop: a fight, the loot and the rest after it, defence and the respawn."""
 
@@ -133,6 +150,8 @@ class Fighter:
         self._pickup_distance = 0.0
         self._pickup_tries = 0
         self.approach = Approach(session, nav)
+        #: a healer, a buffer or an orc shaman on its own: spells before the staff, a second attacker to sleep
+        self.support = SupportAlone(session, self.approach)
         #: the rules of the rooms in the catacombs and necropolises, for the hunt alone and the party
         self.rooms = RoomKeeper(session, self.approach)
         #: the target and the least distance to it so far
@@ -192,7 +211,14 @@ class Fighter:
             self._on_dead(now)
             return False
         self._restart_sent = 0.0
+        if self.leave_raid(now):
+            return False
+        self.support.update()
         self._leave_others_mobs(now)
+        if spots := raid_spots(s):
+            for entry in list(world.char.radar.entries.values()):
+                if entry["object_id"] != world.target_id and entry.get("attacking_me_until", 0.0) <= now and by_raid(entry, spots):
+                    world.ignore_target(entry["object_id"], 5.0, now)
         if monsters is not None:
             for entry in list(world.char.radar.entries.values()):
                 # a monster that attacks the agent is fought back whatever it is
@@ -221,6 +247,10 @@ class Fighter:
     def decide(self, now: float) -> None:
         """Ask the model what to do and do it."""
         s, world, executor = self.session, self.session.world, self.session.executor
+        if self.support.sleeps(self.attackers(now), now):
+            self._last_decision = now
+            self.did.append((round(now % 1000, 1), "sleep"))
+            return
         obs = s.encoder.observe(world.char, world.target_id, world.xy, has_loot=any(i.get("mine") for i in world.pending_loot),
                                 has_potion=find_healing_potion(world.char) is not None, now=now)
         fighting = world.target_alive() or bool(self.attackers(now))
@@ -431,7 +461,29 @@ class Fighter:
 
     def outclassed(self) -> bool:
         """Something attacks that the character cannot beat: to run on is the better chance."""
-        return any((m.get("level") or 0) - self.session.char.level > TOO_STRONG for m in self.attackers())
+        return any((m.get("level") or 0) - self.session.char.level > TOO_STRONG or npc_data.is_raid(m.get("npc_id") or 0)
+                   for m in self.attackers())
+
+    def leave_raid(self, now: float, stop: Callable[[], bool] = lambda: False) -> bool:
+        """
+        A raid boss or its guards hit the character: it runs off from them, a leg at a time, and does not hit back
+        (2026-12-26: a mage of level 49 pulled a raid boss as the next monster and died to its archers, raised twice, in
+        eighty seconds). ``True`` when it ran.
+        """
+        s = self.session
+        hit_by = [m for m in self.attackers(now) if npc_data.is_raid(m.get("npc_id") or 0)]
+        if not hit_by or s.world.dead:
+            return False
+        x, y, z = s.position
+        away = math.atan2(y - sum(m["y"] for m in hit_by) / len(hit_by), x - sum(m["x"] for m in hit_by) / len(hit_by))
+        log.info("Hit by %s of a raid: runs off", ", ".join(sorted({str(m.get("name")) for m in hit_by})))
+        s.world.target_id = 0
+        for turn in (0.0, 0.8, -0.8, 1.6, -1.6):  # straight away first, then to either side if that leads nowhere
+            goal = Point(int(x + RAID_FLEE * math.cos(away + turn)), int(y + RAID_FLEE * math.sin(away + turn)), int(z))
+            self.nav.move_to(goal, arrive=150.0, timeout=RAID_FLEE_S, interrupt=stop)
+            if s.world.dead or stop() or s.distance(x, y) > RAID_FLEE / 3:
+                break
+        return True
 
     @recorded("revive", lambda self, *a: {})
     def revive(self, timeout: float = 60.0) -> bool:
@@ -465,7 +517,7 @@ class Fighter:
         for entry in s.world.char.radar.entries.values():
             npc_id, far = entry.get("npc_id"), math.hypot(entry["x"] - x, entry["y"] - y)
             npc = s.knowledge.npc(npc_id) if npc_id is not None else None
-            if far > STRIKE_RANGE or abs(entry["z"] - z) > 250 or npc is None:
+            if far > STRIKE_RANGE or abs(entry["z"] - z) > 250 or npc is None or npc_data.is_raid(npc_id):
                 continue
             if npc["is_aggressive"] and -5 <= entry["level"] - s.char.level <= TOO_STRONG \
                     and self.nav.geomap.straight(Point(x, y, z), Point(int(entry["x"]), int(entry["y"]), int(entry["z"])), False):

@@ -28,10 +28,12 @@ NOT_HUNTING = r"(?i)village|town|castle|harbor|arena|orc barracks|cruma|executio
 def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
     """
     ``place``, ``x``, ``y``, ``z``, ``count`` (fitting monsters), ``crowd`` (monsters around the spot),
-    ``fierce`` (the aggressive ones of them) of the places for ``level``, the richest first.
+    ``fierce`` (the aggressive ones of them, or those on the way from the gatekeeper's exit, if they are more) of the
+    places for ``level``, the richest first. 2026-12-26: a party of two went to a spot with one aggressive monster
+    around it and died five times among the eight on the way there, 9,000 long.
     """
     t, s, npcs = tables.teleports, tables.spawns, tables.npcs
-    named = t[t["name"].notna() & (t["type"] == "NORMAL")].groupby("name", as_index=False)[["x", "y"]].mean()
+    named = t[t["name"].notna() & (t["type"] == "NORMAL")].groupby("name", as_index=False)[["x", "y", "z"]].mean()
     if named.empty:
         return []
     fit = npcs[(npcs["type"] == "Monster") & npcs["level"].between(level - BELOW, level + ABOVE)]
@@ -46,15 +48,17 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
     s = s.assign(place=named["name"].to_numpy()[d.argmin(axis=1)], off=d.min(axis=1), n=s["count"].fillna(1).astype(int))
     s = s[(s["off"] <= PLACE_REACH) & ~s["place"].str.contains(NOT_HUNTING, regex=True)]
     out = []
+    exits = {r.name_: (r.x, r.y, r.z) for r in named.rename(columns={"name": "name_"}).itertuples()}
     for name, group in s.groupby("place"):
         total = int(group["n"].sum())
         if total < LEAST:
             continue
         for row in group.sort_values("n", ascending=False).head(5).itertuples():
             if not tables.dangerous(float(row.cx), float(row.cy), level):
+                spot = (float(row.cx), float(row.cy), float(row.cz))
                 out.append({"place": str(name), "x": int(row.cx), "y": int(row.cy), "z": int(row.cz), "count": total,
                             "crowd": _crowd(tables, row.cx, row.cy, row.cz, level),
-                            "fierce": tables.fierce_at([(row.cx, row.cy, row.cz)], level)[0]})
+                            "fierce": max(tables.fierce_at([spot], level)[0], tables.fierce_along(exits[name], spot, level))})
                 break
     out.sort(key=lambda p: (-p["count"], p["place"]))
     return out[:limit]

@@ -34,6 +34,7 @@ import time
 from typing import Callable
 
 from l2_client import packets
+from l2_client.constants import NUKERS
 from l2_client.packets import GameServerPacket as G
 from l2_client.tools.data import npc_data
 
@@ -41,7 +42,7 @@ from .. import buffsets
 from .. import cubics as cubic_skills
 from .. import servitors as _servitors
 from ..approach import SPELL_CLASSES
-from ..combat import CombatConfig, Fighter
+from ..combat import CombatConfig, Fighter, by_raid, raid_spots
 from ..density import most_fierce
 from ..knowledge import Point
 from ..navigation import Navigator
@@ -255,7 +256,7 @@ class PartyPlay:
 
     def focus(self, mob: int, seconds: float = 30.0) -> bool:
         """The mind names a monster to fight now: take it at once and keep it wanted for ``seconds``."""
-        if self._unhide(mob) is None:
+        if self._unhide(mob) is None or npc_data.is_raid(self._unhide(mob).get("npc_id") or 0):
             return False
         self._focus = (mob, time.time() + seconds)
         self._engage(mob)
@@ -310,6 +311,7 @@ class PartyPlay:
                 self.tick(time.time(), stop)
         finally:
             s.listeners.remove(self.listen)
+            fighter.approach.interrupt = None  # it asks this play: left behind, it ended every walk of the lone hunter
             fighter.cfg.others_mob_s = others
             fighter.keeps = 0
             fighter.cfg.potion_hp = CombatConfig.potion_hp
@@ -326,6 +328,9 @@ class PartyPlay:
         self._forget(now)
         if self._withdraws(now, stop):
             return
+        if fighter.leave_raid(now, stop):
+            self.pull, self.note = 0, "runs from a raid boss"
+            return
         guarding = self.fight.guard(now)
         fighter.approach.interrupt = lambda: stop() or not guarding and bool(self.threats(time.time()))
         fighter.cfg.potion_hp = self.tuning["potion_hp_healer"] if self._healer_near() else CombatConfig.potion_hp
@@ -339,6 +344,7 @@ class PartyPlay:
                 self._choose_pull(now)
             if self.pull and self._pull_back(now, stop):
                 return
+        self._drink(now)
         wanted = self.wanted(now)
         self.restrict(wanted, now)
         fighting = bool(wanted) or s.world.target_alive()
@@ -359,7 +365,10 @@ class PartyPlay:
             return
         if fighting:
             self.waiting.tick(now, idle=False)
-        if fighting or fighter.loot_near() or (not self.in_rooms and fighter.needs_rest() and not self._sat_for_leader):
+        # down for the others with its own HP and MP full: the rest of the fighter would get up, the asked one sit down
+        # again (2026-12-26: so every few seconds for over a minute, until the leader was told to lead)
+        own_rest = not self.in_rooms and not self._sat_for_leader and fighter.needs_rest() and not self._asked_to_rest(now)
+        if fighting or fighter.loot_near() or own_rest:
             self._sat_for_leader = False
             if self.in_rooms and s.world.sitting:
                 self.rooms.sit(False, now)
@@ -456,14 +465,20 @@ class PartyPlay:
 
     def _rests_as_asked(self, now: float) -> bool:
         """"Реген та баф" of a member: down until all are whole again or somebody says to go on."""
+        if not self._asked_to_rest(now):
+            return False
+        self.rooms.sit(True, now)
+        self.note = ASKED_REST
+        return True
+
+    def _asked_to_rest(self, now: float) -> bool:
+        """Whether a rest a member asked for still lasts; over, it is forgotten."""
         rooms = self.rooms
         if rooms is None or not getattr(rooms, "asked_rest", 0.0):
             return False
         if self.waiting.told_to_go_after(rooms.asked_rest) or not rooms.rests_as_asked(now):
             rooms.asked_rest = 0.0
             return False
-        rooms.sit(True, now)
-        self.note = ASKED_REST
         return True
 
     def party_here(self) -> bool:
@@ -533,6 +548,14 @@ class PartyPlay:
     def _in_fight(self, now: float) -> bool:
         """Whether a monster hits one of us or is hit."""
         return bool(self.fight.seen.engaged(now))
+
+    def _drink(self, now: float) -> None:
+        """The buff potions of the bag, before a fight and in it: a pull is chosen, or is about to come."""
+        executor = self.session.executor
+        if not self.fighter.cfg.buff_potions or self.session.world.sitting or executor.buff_potion(now) is None:
+            return
+        if self.pull or self._in_fight(now) or self.preparation.soon(now):
+            log.info("Drinks %s", executor.drink_buff_potions(now))
 
     def _calm(self, now: float) -> bool:
         """In a party, standing, with nobody of it in a fight and no pull under way: a moment for a long cast."""
@@ -780,7 +803,7 @@ class PartyPlay:
         if not hasattr(self, "_base_excluded"):
             self._base_excluded = encoder.excluded_skills
         limit = self.tuning["mp_free"] + (MP_HYSTERESIS if self._budget and self._budget != "free" else 0.0)
-        if share > limit:
+        if share > limit or getattr(char, "class_id", 0) in NUKERS:  # its MP is its weapon: nothing to save it for
             tier = "free"
         else:
             hp = [char.cur_hp / char.max_hp if char.max_hp else 1.0]
@@ -957,10 +980,10 @@ class PartyPlay:
         # the nearest first; with none within pull_radius the rest of the room (room_radius) too, as a tank goes to the
         # far end for the next one instead of sitting down - but never past the radius of the directive
         reach = self.radius if self._radius else max(self.radius, self.tuning["room_radius"])
-        candidates = []
+        candidates, raid = [], raid_spots(s)
         for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
             npc = s.npcs.get(oid)
-            if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now:
+            if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now or by_raid(e, raid):
                 continue
             if self._skip.get(oid, 0.0) > now or not s.noticed(oid, now):
                 continue  # given up a moment ago, or just come into sight

@@ -38,6 +38,9 @@ STEP_S = 2.5
 STALLED_S, STOOD_NEAR, STALLED_FAR = 1.8, 30.0, 90.0
 #: a target without a way to it is not tried again for so long
 FAILED_S = 5.0
+#: a step over within this long, the character still within so many units, led nowhere; after so many in a row there is
+#: no way
+AT_ONCE_S, AT_ONCE_NEAR, AT_ONCE = 0.3, 16.0, 3
 
 
 class Step(Enum):
@@ -58,22 +61,30 @@ class Approach:
         self.map = LocalMap(session, nav.geomap) if nav.geomap is not None else None
         #: asked during a walk: something matters more (set by the party play)
         self.interrupt: Callable[[], bool] | None = None
+        #: a class that fights hand to hand by :data:`SPELL_CLASSES` casts now (a support alone, :mod:`.support`)
+        self.casts = False
         #: target -> until when it counts as out of reach
         self.failed: dict[int, float] = {}
         #: since when the character stands, where, before which target
         self._stood: tuple[float, Point | None, int] = (0.0, None, 0)
+        #: steps in a row that led nowhere, to which target
+        self._nowhere: tuple[int, int] = (0, 0)
 
     @property
     def melee(self) -> bool:
         weapon = (getattr(self.session.encoder, "_equipment", None) or ("",))[0]
-        return weapon != "BOW" and getattr(self.session.char, "class_id", 0) not in SPELL_CLASSES
+        return weapon != "BOW" and not self.spells
+
+    @property
+    def spells(self) -> bool:
+        return self.casts or getattr(self.session.char, "class_id", 0) in SPELL_CLASSES
 
     @property
     def reach(self) -> float:
         """How close an attack brings the character to its target."""
         if self.melee:
             return REACH
-        return CAST_RANGE if getattr(self.session.char, "class_id", 0) in SPELL_CLASSES else SHOT_RANGE
+        return CAST_RANGE if self.spells else SHOT_RANGE
 
     def spot(self, target: int) -> Point | None:
         spot = self.session.tracker.position(target, time.time())
@@ -140,11 +151,29 @@ class Approach:
             # the server has the character a little ahead or behind: stalled once, go all the way
             return self.clear(target) if not stalled else s.distance(at.x, at.y) <= STRIKES
 
-        self.nav.move_to(spot, arrive=STRIKES if self.melee else CLOSE, timeout=STEP_S + 1.0, interrupt=over, route=route)
+        # the line is not clear from here, however near it is: closer in any case
+        arrive = min(STRIKES if self.melee else CLOSE, here.distance(spot.x, spot.y) / 2)
+        self.nav.move_to(spot, arrive=arrive, timeout=STEP_S + 1.0, interrupt=over, route=route)
+        if self._led_nowhere(target, here, now):
+            self.failed[target] = time.time() + FAILED_S
+            log.info("The way to %s leads nowhere from %s", target, here)
+            return Step.NO_WAY
         self._stood = (time.time(), None, 0)
         if self.melee and world.target_alive() and world.target_id == target and self.clear(target):
             s.send(packets.build_attack_request(target, *s.position))
         return Step.WALKED
+
+    def _led_nowhere(self, target: int, here: Point, since: float) -> bool:
+        """Whether the last steps to ``target`` were over at once, the character where it was."""
+        if time.time() - since > AT_ONCE_S or self.session.distance(here.x, here.y) > AT_ONCE_NEAR:
+            self._nowhere = (0, 0)
+            return False
+        whom, times = self._nowhere
+        self._nowhere = (target, times + 1 if whom == target else 1)
+        if self._nowhere[1] < AT_ONCE:
+            return False
+        self._nowhere = (0, 0)
+        return True
 
     def route(self, here: Point, spot: Point) -> list[Point] | None:
         """The way around to a place (:class:`LocalMap`, past its edge the path search), ``None``: none worth it."""

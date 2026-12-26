@@ -83,7 +83,7 @@ class HealerPlay(PartyPlay):
     def tick(self, now: float, stop: Callable[[], bool] = lambda: False) -> None:
         s, t = self.session, self.tuning
         self._forget(now)
-        if self._withdraws(now, stop):
+        if self._withdraws(now, stop) or self.fighter.leave_raid(now, stop):
             return
         if not self._shots_on:
             self._shots_on = True
@@ -91,6 +91,7 @@ class HealerPlay(PartyPlay):
                 if s.item_count(shot):
                     s.send(packets.build_auto_soulshot(shot, True))
                     break
+        self._drink(now)
         if now < self._busy_until or now < s.world.cast_until:
             return
         people = self.people()

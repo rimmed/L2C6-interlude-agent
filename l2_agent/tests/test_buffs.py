@@ -174,6 +174,68 @@ class BuffReminderTest(unittest.TestCase):
         self.assertTrue(asks(self.r.line("Bramwell", fallen(40), 200.0)))
 
 
+class EarlyTest(unittest.TestCase):
+    """2026-12-26: a mage asked four times in an hour, each time for one that was off, and got it in its fight."""
+
+    ELDER = (1035, 1040, 1078, 1087, 1204, 1257, 1259)
+
+    def setUp(self):
+        self.r = Reminder(random.Random(1))
+
+    def rounds(self, most=2400, step=5, every=5, busy=lambda t: False, rebuffs=True, name="Bramwell"):
+        """Seven buffs given one after the other; the elder gives all again half a minute after it is asked."""
+        given, told, said = {b: n * every for n, b in enumerate(self.ELDER)}, None, []
+        for t in range(0, most, step):
+            if told is not None and rebuffs and t >= told + 30:
+                given.update({b: t for b in self.ELDER})
+                told = None
+            on = {b: 1200 - (t - at) for b, at in given.items() if 0 <= t - at < 1200}
+            text = self.r.line(name, status(on, name=name, play="pulls Formor" if busy(t) else "holds its spot"), float(t))
+            if text and text not in THANKS:
+                said.append((t, text, len(on)))
+                told = t
+        return said
+
+    def test_one_line_for_all_before_the_first_is_off(self):
+        said = self.rounds()
+        self.assertEqual(len(said), 2, said)  # one for each twenty minutes
+        for _, text, on in said:
+            self.assertEqual(on, len(self.ELDER), "all on still")
+            self.assertIn(text, [a.format(short="Sel") for a in buffs.EARLY_ALL])
+
+    def test_round_after_round_it_asks_in_time(self):
+        self.assertEqual([on for _, _, on in self.rounds(most=9600)], [len(self.ELDER)] * 8)
+
+    def test_not_repeated_when_nobody_answers(self):
+        said = self.rounds(most=1300, rebuffs=False)
+        self.assertEqual(len(said), 1, said)
+
+    def test_a_few_are_named(self):
+        self.r.line("Bramwell", status({MIGHT: 1200, SHIELD: 1200}), 0.0)
+        text = self.r.line("Bramwell", status({MIGHT: 100, SHIELD: 130}), 1100.0)
+        self.assertIn("Shield, Might", text)
+        self.assertEqual(set(self.r.wanted("Bramwell")), {str(MIGHT), str(SHIELD)})
+
+    def test_not_while_it_or_the_party_fights(self):
+        self.r.line("Bramwell", status({MIGHT: 1200}), 0.0)
+        wounded = status({MIGHT: 100})
+        wounded["monsters"][0]["hp"] = 60  # another one's fight
+        for n, s in enumerate((wounded, status({MIGHT: 100}, play="pulls Formor"), status({MIGHT: 100}, attacked=True))):
+            self.assertIsNone(self.r.line("Bramwell", s, 1100.0 + n))
+        self.assertTrue(self.r.line("Bramwell", status({MIGHT: 90}), 1110.0))
+
+    def test_what_lasts_two_minutes_is_not_asked_for_early(self):
+        more = [{"name": "Lirael", "class_id": 21}]
+        self.r.line("Bramwell", status({268: 120}, more=more), 0.0)
+        self.assertIsNone(self.r.line("Bramwell", status({268: 100}, more=more), 20.0))
+
+    def test_the_one_the_support_left_out_is_its_choice(self):
+        self.r.hints = False
+        self.r.line("Bramwell", status(dict.fromkeys(self.ELDER, 1200)), 0.0)
+        again = {**dict.fromkeys(self.ELDER[1:], 1180), self.ELDER[0]: 100}
+        self.assertIsNone(self.r.line("Bramwell", status(again), 1100.0))
+
+
 class TypedTest(unittest.TestCase):
     """A line is dropped when the buff is on again by the time it is typed."""
 

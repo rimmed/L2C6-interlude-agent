@@ -51,6 +51,15 @@ class WearTest(unittest.TestCase):
         e.wear_best()
         self.assertEqual(e.put_on, [(SQUIRES, "weapon")])
 
+    def test_the_better_weapon_is_not_for_sale(self):
+        e = equipment(WARRIOR, [SWORD], worn=[SQUIRES])
+        self.assertEqual(e.gear.to_wear(), {SWORD})  # a quest wants the other in hand, or it was not put on
+        e._held = SQUIRES
+        e.wear_best()
+        self.assertEqual((e.put_on, e.gear.to_wear()), ([], {SWORD}))
+        self.assertEqual(equipment(WARRIOR, [SQUIRES], worn=[SWORD]).gear.to_wear(), set())
+        self.assertEqual(equipment(CLERIC, [SWORD], worn=[STAFF]).gear.to_wear(), set())  # not its weapon
+
     def test_a_shield_beside_a_one_handed_weapon(self):
         self.assertGreater(_strength(ITEMS[SHIELD], False), 0.0)
         for class_id, worn, skills, puts in ((KNIGHT, [SWORD], [SHIELD_MASTERY], True), (WARRIOR, [SWORD], [], True),
@@ -87,7 +96,13 @@ class ShotsTest(unittest.TestCase):
         """It went to the shop and the market for 2451 plain ones, and left its party «СС закінчились»."""
         session = equipment(CLERIC, [], [STAFF], counts={3948: 1997, 3949: 7}).session
         self.assertEqual(shots_left(session, 2510), 1997)
+        self.assertEqual(shots_left(session, 3948), 1997)
         self.assertEqual(shots_left(session, 1463), 0)
+
+    def test_the_last_blessed_ones_and_many_plain(self):
+        """The blessed ones go first, but few of them are no lack of shots while there are plain ones."""
+        session = equipment(CLERIC, [], [STAFF], counts={3948: 5, 2510: 1200}).session
+        self.assertEqual(shots_left(session, 3948), 1205)
 
     def test_they_are_not_sold(self):
         self.assertTrue({3947, 3948, 3949, 3950, 3951, 3952} <= KEEP)

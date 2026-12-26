@@ -30,7 +30,7 @@ from ..talk.memory import PhraseMemory
 from ..talk.phrases import ASKS_ON
 from ..talk.situation import ChatSituation
 from .buffs import BuffReminder
-from .intents import IntentMapper, Plan, near, role_of
+from .intents import IntentMapper, Plan, asks_which_buff, near, role_of
 from .llm_backend import LLMTalkerBackend
 from .market_talk import MarketTalk, deal_words
 from .memory import FRIEND_FROM, SOCIAL_DIR, SocialState
@@ -448,6 +448,8 @@ class Society:
                 routed.to, routed.kind, routed.intent = ME, COMMAND, Intent("invite")
                 self._request([(who, routed)], {**line, "kind": COMMAND, "intent": "invite"}, now)
                 return
+        if not ours and asks_which_buff(routed0, hearers[0][0].status) and self._names_buffs(hearers, line, now):
+            return
         if routed0.kind == COMMAND and not ours:  # its own agents talk (--own-talk), they do not order each other
             self._request(hearers, line, now)
             return
@@ -551,6 +553,21 @@ class Society:
         out = ("whisper", speaker) if routed.channel == "whisper" else ("party", "")
         self._schedule(link, out[0], text, out[1], now, record)
 
+    def _names_buffs(self, hearers: list[tuple[Link, Routed]], line: dict, now: float) -> bool:
+        """"Який баф спав?" of a member: one of us that misses any names them; nobody sits down or comes for it."""
+        speaker = line["speaker"]
+        asked = [(o, r) for o, r in hearers if r.to in (ME, PARTY) and speaker in o.party and not o.situation.dead]
+        self.rng.shuffle(asked)
+        asked.sort(key=lambda a: -self.buffs.asked_at(a[0].name))  # first the one whose reminder it was
+        for link, routed in asked:
+            text = self.buffs.names(link.name, link.status, speaker, now)
+            text = text and link.talker.finish(text, cut=False)
+            if text:
+                out = ("whisper", speaker) if routed.channel == "whisper" else ("party", "")
+                self._schedule(link, out[0], text, out[1], now, {**line, "backend": "rules", "agents": [link.name]})
+                return True
+        return False
+
     def _planned(self, link: Link, commands: list[dict], now: float) -> None:
         """The model's commands: a line through the channel's limits, the rest as they are."""
         for command in commands:
@@ -607,10 +624,10 @@ class Society:
         heard = any(text == "" for _, text in outs)
         outs = [(link, text) for link, text in outs if text]
         for link, text in outs:
-            way = self.market.meets(link, speaker)
+            text = self.market.names_place(link, speaker, text)
             deal = self.market.agreed(link, speaker, now)
             self._schedule(link, "whisper", link.talker.finish(text, cut=False), speaker, now,
-                           {**line, "backend": "market", "agents": [link.name]}, [*way, deal] if deal else None, tries=TRIES)
+                           {**line, "backend": "market", "agents": [link.name]}, [deal] if deal else None, tries=TRIES)
             if deal is not None:
                 self._record({**line, "agent": link.name, "kind": "deal_agreed", "deal": deal["args"]})
         return bool(outs) or heard

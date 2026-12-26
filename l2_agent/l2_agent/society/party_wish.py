@@ -5,12 +5,16 @@ from __future__ import annotations
 import random
 from collections import deque
 
+from ..roles import SUPPORTS
+
 #: from this level on there is something to do together
 LEVEL_FROM = 15
 #: from this much on it looks for a party; from this much on it says yes when asked
 LOOKS_FROM, SAYS_YES_FROM = 0.5, 0.35
 #: who is hardly able to play alone wants it more
 ROLE_WISH = {"healer": 0.25, "tank": 0.1, "spoiler": 0.05}
+#: a support looks for a party before it hunts alone, whatever its character
+SUPPORT_WISH = LOOKS_FROM + 0.05
 #: a death alone counts for so long
 DEATH_S = 3600.0
 #: after a party of its own it plays alone at least this long
@@ -51,6 +55,8 @@ class PartyWish:
         died = sum(1 for t in self.deaths if now - t < DEATH_S)
         wish = 0.15 + 0.35 * self._trait("teamplay") + 0.2 * self._trait("social") + ROLE_WISH.get(role, 0.0) \
             + min(0.1 * died, 0.3) + 0.25 * float(mood.get("boredom") or 0.0) + self.whim
+        if status.get("class_id") in SUPPORTS:
+            wish = max(wish, SUPPORT_WISH)
         if now < self.rests_until:
             wish -= 0.4
         if float(mood.get("fatigue") or 0.0) > 0.85:

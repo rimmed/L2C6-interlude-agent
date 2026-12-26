@@ -7,3 +7,8 @@
 BASE_MYSTICS = frozenset((10, 25, 38))
 _BASE_MYSTIC_SUPPORT = frozenset((1011, 1012, 1027, 1068, 1164, 1168, 1206))
 BASE_MYSTIC_EXCLUDED_SKILLS = dict.fromkeys(BASE_MYSTICS, _BASE_MYSTIC_SUPPORT)
+
+#: The mystics with attack spells from the first class change on (Wizard, Sorcerer, Necromancer, Warlock and their
+#: Elven and Dark Elven like, the third classes): no staff while they can cast (60 damage a blow against 650 of a spell)
+#: and no saving of MP. The healers are not among them: in a party they heal (``mind.healer``) and do not attack.
+NUKERS = frozenset((11, 12, 13, 14, 26, 27, 28, 39, 40, 41, 94, 95, 96, 103, 104, 110, 111))

@@ -1,6 +1,6 @@
 """
 A deal agreed in the chat, done window to window: who, what each side gives, how much adena. :class:`DirectDeal` goes
-to the player, opens the trade (or takes the player's request), puts its side in and presses OK only after it has
+to the landmark of the town the seller has named, to the player there, opens the trade (or takes the player's request), puts its side in and presses OK only after it has
 looked into the partner's side: the items and the adena agreed, not less.
 
 A sly persona (low Honesty-Humility) now and then puts in less than agreed and waits: when the partner presses OK
@@ -21,6 +21,8 @@ from typing import Callable
 
 from l2_client import packets
 
+from .places import REACH, TOWN_REACH, Landmark, beside, landmark_for
+
 log = logging.getLogger(__name__)
 
 ADENA = 57
@@ -40,6 +42,22 @@ GONE_S, ASKS = 45.0, 5
 WINDOW_S = 30.0
 #: a partner who pressed OK on a short side: the trade is cancelled after this long (nothing can be put in any more)
 FIX_S = 3.0
+#: with a place to meet the partner is waited for so long there, and the way there and the waiting end after so long
+MEET_S, MEET_MOST_S = 600.0, 1200.0
+#: a buyer waits so long for the seller to name the place before it goes to the town's
+UNNAMED_S = 25.0
+#: nobody there so long after it came: it writes where it stands and asks, again after a while, a few times
+ALONE_S, ALONE_AGAIN_S, ALONE_ASKS = 20.0, 90.0, 3
+#: a way that failed (a fight, a death) is begun anew so often
+WAY_TRIES = 4
+#: a seller goes to where the partner says it stands only after so long in the place it has named itself
+SELLER_MOVES_S = 90.0
+#: what it writes then ({place}: "біля складу, Randolf"), and what it says of a place not worth the way
+ALONE = ("я {place}, а ти де?", "стою {place}, не бачу тебе. ти де?", "я вже {place}, де ти?")
+ALONE_NOWHERE = ("ти де? не бачу тебе", "де ти стоїш?")
+TOO_FAR = ("ой, це далеко, відбій", "сорі, відбій, туди не поїду")
+#: for less it does not go to another town
+TRIP_WORTH = 5000
 #: the partner's word that a deal agreed on is off: it has agreed with somebody else, or the goods are gone
 OFF = re.compile(r"відбій|\bvidbi[jy]\b", re.IGNORECASE)
 
@@ -80,13 +98,16 @@ class DirectDeal:
 
     def __init__(self, session, social, honesty: float = 0.5, rng: random.Random | None = None,
                  say: Callable[[str, str], None] | None = None, walk: Callable[[float, float], bool] | None = None,
-                 item_name: Callable[[int], str] | None = None, log_=None):
+                 item_name: Callable[[int], str] | None = None, log_=None,
+                 go: Callable[[object, Callable[[], bool]], bool] | None = None):
         self.session = session
         self.social = social
         self.honesty = honesty
         self.rng = rng or random.Random()
         self.say = say or (lambda _to, _text: None)
         self.walk = walk
+        #: to a place in this town or another, until the second argument says stop
+        self.go = go
         self.item_name = item_name or str
         self.log = log_
         #: player -> how often they pressed OK on a short side (a second time is a cheat)
@@ -111,10 +132,32 @@ class DirectDeal:
         x, y = self.session.players[oid][:2]
         return math.hypot(x - self.session.position[0], y - self.session.position[1])
 
-    def _meet(self, name: str, deadline: float, off: Callable[[], bool]) -> int | None:
-        """Wait for the player to be in sight, go next to them; their object id. ``off()``: nobody comes any more."""
-        s = self.session
-        while time.time() < deadline and not off():
+    def _place(self, named: Landmark | None, heard: Landmark | None, town: str, sells: bool, there: float) -> Landmark | None:
+        """
+        Where to go: the seller's place holds, so that two never change places; it is ``there`` seconds in its own. A
+        buyer who has heard of none goes to the town's, at once from away, else when none is named.
+        """
+        if sells:
+            return heard if heard is not None and (named is None or there > SELLER_MOVES_S) else named
+        if heard is not None or named is not None or not town:
+            return heard or named
+        spot = landmark_for(town, *self.session.position[:2])
+        return spot if spot is not None and (there > UNNAMED_S or self._way(spot) > TOWN_REACH * 2) else None
+
+    def _way(self, place: Landmark) -> float:
+        return math.hypot(place.spot.x - self.session.position[0], place.spot.y - self.session.position[1])
+
+    def _meet(self, name: str, wait_s: float, off: Callable[[], bool], place: Landmark | None = None, town: str = "",
+              heard: Callable[[], Landmark | None] | None = None, sells: bool = False, worth: int = 0) -> int | None:
+        """
+        Go to the place, wait for the player to be in sight, go next to them; their object id. ``off()``: nobody comes
+        any more. 2026-12-26: two agreed to meet "in Dion" and waited 4,000 apart for a quarter of an hour.
+        """
+        s, heard = self.session, heard or (lambda: None)
+        started = since = time.time()
+        deadline, last = started + wait_s, started + max(wait_s, MEET_MOST_S)
+        at, asks, asked_at, tries = None, 0, 0.0, 0
+        while time.time() < min(deadline, last) and not off():
             oid = self._partner(name)
             if oid is not None:
                 if self._distance(oid) > TRADE_RANGE and self.walk is not None:
@@ -122,6 +165,29 @@ class DirectDeal:
                     self.walk(x, y)
                 if oid in s.players and self._distance(oid) <= TRADE_RANGE * 2:  # they may have left meanwhile
                     return oid
+                s.pump(0.5)
+                continue
+            now = time.time()
+            to = self._place(place, heard(), town, sells, now - since) if self.go is not None else None
+            if to is not None and to is not at:
+                if self._way(to) > REACH and worth < TRIP_WORTH and to is not place:
+                    self.say(name, self.rng.choice(TOO_FAR))
+                    self._why = "too far"
+                    return None
+                arrived = self.go(to.spot, lambda: off() or self._partner(name) is not None
+                                  or not sells and heard() not in (None, to))
+                tries += 1
+                if arrived or tries >= WAY_TRIES:  # there, or no way: it waits where it got to
+                    at, since, tries = to, time.time(), 0
+                    place = to if sells else place
+                    deadline = max(deadline, since + MEET_S)
+                else:
+                    s.pump(0.5)
+                continue
+            if (to is not None or town) and asks < ALONE_ASKS and now - since > ALONE_S and now - asked_at > ALONE_AGAIN_S:
+                asks, asked_at = asks + 1, now
+                mark = beside(*s.position[:2])
+                self.say(name, self.rng.choice(ALONE).format(place=mark.beside) if mark else self.rng.choice(ALONE_NOWHERE))
             s.pump(0.5)
         return None
 
@@ -203,13 +269,14 @@ class DirectDeal:
     # -- the deal ----------------------------------------------------------
 
     def run(self, player: str, give: dict[int, int], take: dict[int, int], wait_s: float = 120.0,
-            spoke: Callable[[float], bool] | None = None, off: Callable[[], bool] | None = None) -> DealResult:
+            spoke: Callable[[float], bool] | None = None, off: Callable[[], bool] | None = None,
+            place: Landmark | None = None, town: str = "", heard: Callable[[], Landmark | None] | None = None) -> DealResult:
         """
         Give ``give`` (item id -> count; adena as item 57) for ``take`` with ``player``; ``spoke(since)``: whether the
         partner said something to the character since then (it looks at the window); ``off()``: it has called the deal off.
+        ``place``: where they meet, in ``town``; ``heard()``: the place the partner has named last.
         """
         s = self.session
-        deadline = time.time() + wait_s
         give = {int(k): int(v) for k, v in give.items() if int(v) > 0}
         take = {int(k): int(v) for k, v in take.items() if int(v) > 0}
         for item_id, count in give.items():
@@ -217,11 +284,13 @@ class DirectDeal:
             if stack is None or int(stack.get("count", 1)) < count:
                 return self._end(player, give, take, DealResult("cancelled", note=f"not enough of {item_id}"))
         off = off or (lambda: False)
-        oid = self._meet(player, deadline, off)
+        self._why = ""
+        oid = self._meet(player, wait_s, off, place, town, heard, ADENA in take, give.get(ADENA, 0) or take.get(ADENA, 0))
         if oid is None and off():
             return self._end(player, give, take, DealResult("called_off", note="agreed with somebody else"))
         if oid is None:
-            return self._end(player, give, take, DealResult("no_partner", note="not in sight"))
+            return self._end(player, give, take, DealResult("no_partner", note=self._why or "not in sight"))
+        deadline = time.time() + wait_s
         trick = self.rng.random() < self.trick_chance
         result = self._once(oid, player, self._held_back(give) if trick else give, give, take, deadline, trick, spoke)
         if result.status == "short":  # a slip, perhaps: once more

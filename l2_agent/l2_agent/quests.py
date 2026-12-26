@@ -239,6 +239,9 @@ class QuestRunner:
                 spots = [sp for sp in spots if not self.hunter.avoids(sp[0].x, sp[0].y)]
                 home = None
                 if spots:
+                    if s.world.dead:  # to the town first: the way to the next one begins there
+                        self.hunter.fighter.revive()
+                        self.hunter.fighter.recover()
                     continue
             if r.reason in ("done", "deaths"):
                 break

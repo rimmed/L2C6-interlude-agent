@@ -62,7 +62,8 @@ class FakeSession:
         self.tracker = SimpleNamespace(enabled=True, tracks={})
         self.journal = SimpleNamespace(write=self.notes.append)
         self.encoder = SimpleNamespace(_cooldown_until={}, excluded_skills=frozenset(), _known_skills={AGGRESSION})
-        self.executor = SimpleNamespace(cfg=SimpleNamespace(rest_mp=0.0, rest_hp=0.0, rest_until=0.0))
+        self.executor = SimpleNamespace(cfg=SimpleNamespace(rest_mp=0.0, rest_hp=0.0, rest_until=0.0),
+                                        buff_potion=lambda now: None)
 
     def item_count(self, item_id: int) -> int:
         return 0
@@ -107,7 +108,7 @@ class FakeApproach:
 class FakeFighter:
     def __init__(self, session=None, blocked=()):
         self.approach = FakeApproach(session, blocked)
-        self.cfg = SimpleNamespace(others_mob_s=10.0)
+        self.cfg = SimpleNamespace(others_mob_s=10.0, buff_potions=True)
         self.ticks = 0
 
     def attackers(self, now=None):
@@ -118,6 +119,9 @@ class FakeFighter:
 
     def loot_near(self):
         return []
+
+    def leave_raid(self, now, stop=None):
+        return False
 
     def tick(self, now):
         self.ticks += 1
@@ -139,6 +143,47 @@ def make(way="follow", role="tank", blocked=()):
     play = PartyPlay(s, FakeFighter(s, blocked), SimpleNamespace(geomap=FakeGeo(), move_to=lambda *a, **k: True),
                      way=way, leader="Healer", role=role, healer="Healer", tuning=dict(DEFAULTS))
     return s, play
+
+
+class AskedRestTest(unittest.TestCase):
+    """Outside a dungeon: down for the others with its own HP and MP full."""
+
+    def setUp(self):
+        self.s, self.play = make(way="lead", role="dps")
+        self.s.world.sitting, self.whole = True, False
+        self.play.fighter.needs_rest = lambda: self.s.world.sitting  # as the real one: who sits is looked after
+        self.play.rooms = SimpleNamespace(
+            asked_rest=time.time(), said=[], kept=None, tick=lambda now: False, own_rest=lambda on: None,
+            rests_as_asked=lambda now: not self.whole, sit=self.sit)
+
+    def sit(self, down, now=None):
+        if down != self.s.world.sitting:
+            self.s.world.sitting = down
+            self.s.sent.append(STAND)
+
+    def test_it_stays_down_until_all_are_whole(self):
+        """2026-12-26: the mage got up (whole itself) and sat down (the healer was not) for over a minute."""
+        now = self.play.rooms.asked_rest
+        for i in range(1, 20):
+            self.play.tick(now + i)
+            self.assertEqual(self.play.note, "rests (asked)")
+        self.assertEqual((self.play.fighter.ticks, self.s.sent), (0, []), "neither up nor down again")
+        self.whole = True
+        self.play.tick(now + 20)
+        self.assertEqual((self.play.fighter.ticks, self.play.rooms.asked_rest), (1, 0.0), "its own rest gets it up")
+
+    def test_go_on_ends_it(self):
+        now = self.play.rooms.asked_rest
+        self.play.waiting.told_to_go_after = lambda since: True
+        self.play.tick(now + 1)
+        self.assertEqual((self.play.fighter.ticks, self.play.rooms.asked_rest), (1, 0.0))
+
+    def test_a_fight_comes_before_it(self):
+        self.s.mob(10, 300, 0)
+        now = self.play.rooms.asked_rest
+        self.play.listen(attack(10, HEALER), now + 1)
+        self.play.tick(now + 1)
+        self.assertEqual((self.play.note, self.play.fighter.ticks), ("fight", 1))
 
 
 class GuardTest(unittest.TestCase):
@@ -267,6 +312,11 @@ class TankRoleTest(unittest.TestCase):
         self.assertEqual(self._offered(s, play), {92, 82, 110}, "about to die")
         s.char.cur_hp, s.char.cur_mp = 1000, 80
         self.assertEqual(self._offered(s, play), set(), "the rest of the MP is for the guard's hate")
+
+    def test_a_nuker_casts_down_to_the_last_of_its_mp(self):
+        s, play = self._tank(mp=100)
+        s.char.class_id = 27
+        self.assertEqual(self._offered(s, play), self.KNOWN)
 
     def test_others_and_the_lone_keep_their_skills(self):
         s, play = self._tank()
@@ -433,3 +483,19 @@ class SpoilerTest(unittest.TestCase):
         del s.npcs[7]  # the corpse is gone
         self.assertFalse(play._spoiler(now + 7.0))
         self.assertEqual(play._spoils, {})
+
+
+class AfterwardsTest(unittest.TestCase):
+    def test_the_play_leaves_no_question_of_its_own_behind(self):
+        """Its ``stop`` holds for ever once the mode is another one: it ended every walk of the lone hunter at once."""
+        s, play = make()
+        s.listeners, s.encoder = [], SimpleNamespace(excluded_skills=frozenset())
+        s.executor = SimpleNamespace(cfg=SimpleNamespace(rest_mp=0.3, rest_hp=0.5, rest_until=0.9))
+        asked = []
+
+        def tick(now, stop):
+            play.fighter.approach.interrupt = stop
+            asked.append(play.fighter.approach.interrupt)
+        play.tick, s.pump = tick, lambda _s: None
+        self.assertEqual(play.run(lambda: bool(asked), 5.0), "stopped")
+        self.assertIsNone(play.fighter.approach.interrupt)
