@@ -65,6 +65,26 @@ class GearRater:
         gain = self.gain(item, worn) if self.suits(item) else 0.0
         return better(item, gain, worn) if gain > 0 else 0.0
 
+    def best_in_bag(self) -> dict[str, dict]:
+        """The strongest piece of the bag for each slot where it beats the worn one: slot -> the inventory entry."""
+        k, mage, worn = self.session.knowledge, self.mage, self.worn()
+        best: dict[str, tuple[float, dict]] = {}
+        for item in self.session.char.items:
+            row = k.item(item["item_id"]) if not item.get("equipped") else None
+            if row is None or not self.suits(row):
+                continue
+            slot, strength = _slot(row), _strength(row, mage)
+            if strength > worn.get(slot, 0.0) and strength > best.get(slot, (0.0, None))[0]:
+                best[slot] = (strength, item)
+        return {slot: item for slot, (_, item) in best.items()}
+
+    def to_wear(self) -> set[int]:
+        """
+        The items of :meth:`best_in_bag`: not for sale. They are still in the bag when a quest wants another weapon in
+        hand, or when the server did not let them be put on.
+        """
+        return {item["item_id"] for item in self.best_in_bag().values()}
+
     def _one_piece_worn(self) -> bool:
         k = self.session.knowledge
         return any((row := k.item(i["item_id"])) is not None and row["bodypart"] == "onepiece"
