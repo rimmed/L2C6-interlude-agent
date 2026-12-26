@@ -210,6 +210,9 @@ class Hunter:
                 return Area("quest hunt", spot.x - 7000, spot.x + 7000, spot.y - 7000, spot.y + 7000)
             if self.traveller.interrupted or self.session.world.dead:
                 return None
+            if not any(p != spot and p not in self._unreachable for m in monsters
+                       for p in self.session.knowledge.spawn_points(m)):
+                return None  # there is no other: the next try may start from a better place
             self._unreachable.add(spot)  # the middle of a territory may lie in a rock: another one then
         return None
 

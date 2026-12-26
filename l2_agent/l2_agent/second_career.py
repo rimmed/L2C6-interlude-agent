@@ -24,7 +24,7 @@ from .quest_advisor import QuestAdvisor
 from .quests import QuestRunner
 from .second_quests import MARK_QUESTS, Ambush, Craft, Duel, LastBlow, MarkQuest, Meet, Step, Tour
 from .session import Session
-from .travel import Traveller
+from .travel import IN_TOWN, SCROLL_OF_ESCAPE, Traveller
 from .trial_report import TrialReport
 
 log = logging.getLogger(__name__)
@@ -34,6 +34,8 @@ QUEST_LEVEL, CHANGE_LEVEL = 39, 40
 MONSTER_LEVELS = 6
 #: a hunt before the character looks at what else there is to do; the fight with monsters that came for a talk
 HUNT_S, AMBUSH_S = 1200.0, 180.0
+#: Scrolls of Escape: bought in a town when fewer than the first, so many, with at least so much adena
+SCROLLS_MIN, SCROLLS_BUY, SCROLLS_ADENA = 4, 10, 20000
 #: steps without any progress before the model is asked, and before the quest is set aside for a while; deaths without
 #: progress and time without it that end the patience as well
 ASK_AFTER, GIVE_UP_AFTER, DEATHS, PATIENCE_S, ASIDE_S = 2, 7, 8, 5400.0, 3600.0
@@ -200,6 +202,7 @@ class SecondCareer(Career):
         step, cond, before = self._step_of(quest), s.quests.get(quest_id), self._mark(facts)
         log.info("[%s] cond %s: %s", facts.name, cond, step)
         self.report.stage(quest_id, facts.name, cond, self._words(step))
+        self._buy_scrolls()
         deaths = self.hunter.fighter.deaths
         advice = self._advice(facts, cond)
         self._got_there = True
@@ -220,6 +223,16 @@ class SecondCareer(Career):
         else:
             self._no_progress(facts, cond, advice.step if advice else step, died)
         return moved
+
+    def _buy_scrolls(self) -> None:
+        """Scrolls of Escape while in a town: the quests lead far from every gatekeeper."""
+        s = self.session
+        if s.item_count(SCROLL_OF_ESCAPE) >= SCROLLS_MIN or s.adena < SCROLLS_ADENA:
+            return
+        merchant = self.traveller.merchant(SCROLL_OF_ESCAPE)
+        spawn = s.knowledge.nearest_spawn(merchant, *s.position[:2]) if merchant is not None else None
+        if spawn is not None and s.distance(spawn.x, spawn.y) < IN_TOWN:
+            self.equipment.trader.buy(merchant, {SCROLL_OF_ESCAPE: SCROLLS_BUY})
 
     def _reset(self) -> None:
         self._stuck, self._died, self._since, self._tried = 0, 0, time.time(), []

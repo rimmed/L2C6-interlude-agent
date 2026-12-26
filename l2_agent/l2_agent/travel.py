@@ -48,6 +48,8 @@ ESCAPE_FROM, ESCAPE_CAST_S = 14000.0, 26.0
 ESCAPE_TRIES = 3
 #: a destination no way leads on from, or that the character died on the way from, is not taken for so long
 DEAD_END_S = 3600.0
+#: ... after a death nor for any other goal so near: the same monsters stand on the way
+DEADLY_ROUND = 12000.0
 #: the chat command /unstuck: an escape to the nearest town for nothing, whose cast takes five minutes
 UNSTUCK, UNSTUCK_CAST_S = 52, 310.0
 #: this near to a gatekeeper the scroll would lead nowhere
@@ -134,7 +136,7 @@ class Traveller:
         #: the last journey was not made because the windows could not follow a jump
         self.held_back = False
         #: (where a gatekeeper sends, the goal) it turned out not to be walkable between
-        self._dead_ends: dict[tuple[Point, Point], float] = {}
+        self._dead_ends: dict[tuple[Point, Point], tuple[float, float]] = {}
 
     # ------------------------------------------------------------------
     # Where the character is, what is near
@@ -540,6 +542,8 @@ class Traveller:
         count, found, found_effort = 0, None, _walk_effort(start, goal) if on_foot else float("inf")
         if found_effort < float("inf"):
             found = ()
+        # out in the wilds: to the nearest one, however far
+        walkable = max(GATEKEEPER_RANGE, min((_walk_effort(start, p) for _, p, _ in self._network()), default=0.0))
         while queue:
             effort, _, at, paid, hops = heapq.heappop(queue)
             if effort >= found_effort:
@@ -548,10 +552,11 @@ class Traveller:
                 found, found_effort = hops, effort + _walk_effort(at, goal)
             for _, stands, offers in self._network():
                 walk = _walk_effort(at, stands)
-                if walk > GATEKEEPER_RANGE:
+                if walk == float("inf") or walk > (GATEKEEPER_RANGE if hops else walkable):
                     continue
                 for hop in offers:
-                    if self._dead_ends.get((hop.arrival, goal), 0.0) > now:
+                    if any(arrival == hop.arrival and until > now and goal.distance(p.x, p.y) <= around
+                           for (arrival, p), (until, around) in self._dead_ends.items()):
                         continue
                     hop = replace(hop, fee=0) if free else hop
                     total = effort + walk + TELEPORT_EFFORT + hop.fee * ADENA_EFFORT
@@ -653,7 +658,7 @@ class Traveller:
                 if self.walk(goal, arrive=arrive, timeout=1800, interrupt=interrupt):
                     return True
                 if jumped and self.fighter.deaths > deaths:
-                    self._dead_end(arrival, goal, "died on the way")
+                    self._dead_end(arrival, goal, "died on the way", DEADLY_ROUND)
                 if s.world.dead or interrupt is not None and interrupt():
                     return False
                 if self.fighter.deaths > deaths and s.world.teleports != teleports:
@@ -686,9 +691,9 @@ class Traveller:
         geomap = self.nav.geomap
         return geomap is None or arrival.distance(goal.x, goal.y) < JOURNEY or geomap.find_path(arrival, goal) is not None
 
-    def _dead_end(self, arrival: Point, goal: Point, why: str) -> None:
+    def _dead_end(self, arrival: Point, goal: Point, why: str, around: float = 0.0) -> None:
         log.info("Not from %s to %s again soon: %s", arrival, goal, why)
-        self._dead_ends[arrival, goal] = time.time() + DEAD_END_S
+        self._dead_ends[arrival, goal] = (time.time() + DEAD_END_S, around)
 
 
 def gatekeeper_network(tables) -> list[tuple[int, Point, list[Hop]]]:

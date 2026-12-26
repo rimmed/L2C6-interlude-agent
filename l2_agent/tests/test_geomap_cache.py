@@ -43,6 +43,18 @@ class NoWayCacheTest(unittest.TestCase):
         g.find_path(a, Point(3080 + 16 * geomap.QUICK_NO_WAY_CELLS, 1030, 0))
         self.assertEqual(g.calls, 2)
 
+    def test_after_a_fight_on_a_long_way_only_the_way_back_to_it_is_searched(self):
+        a, b, c = Point(0, 0, 0), Point(20000, 0, 0), Point(20000, 20000, 0)
+        g = bare(None)
+        g._long_way = (g.cell(c.x, c.y), [a, b, c])
+        searched = []
+        g._search = lambda start, goal, *x: searched.append(goal) or [start, goal]
+        beside = Point(9000, 300, 0)
+        self.assertEqual(g.find_path(beside, c), [beside, b, c])
+        g.find_path(Point(9000, 9000, 0), c)  # far off it
+        g.find_path(beside, b)  # another goal
+        self.assertEqual(searched, [b, c, b])
+
     def test_a_found_way_is_not_cached(self):
         g = bare([Point(1, 1, 0)])
         for _ in range(3):

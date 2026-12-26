@@ -111,9 +111,15 @@ class JourneyTest(unittest.TestCase):
             return False
 
         t.walk = die
+        beside = Point(self.GOAL.x, 6000, 0)  # another monster of the same kind
         self.assertFalse(t.reach(self.GOAL))
-        self.assertTrue(t.reach(self.GOAL))
+        self.assertTrue(t.reach(beside))
         self.assertEqual(t.jumps, ["Shore", "Mines"])
+
+    def test_the_nearest_gatekeeper_however_far_in_the_wilds(self):
+        t = self.start(Point(0, 60000, 0))  # 40000 from it as the crow flies
+        t.jumps = t.plan(self.GOAL, on_foot=False)
+        self.assertTrue(t.jumps)
 
     def test_the_scroll_is_read_again_after_a_blow(self):
         t = self.start(self.GATE)

@@ -38,6 +38,8 @@ PLACES[30556] = (0, 0, 0)  # Toma walks from town to town, put there by a script
 class Game:
     """The fake session, with the scripts of the quests behind it."""
 
+    adena = 0
+
     def __init__(self, profession, seed: int, level: int = 40, bag: dict | None = None):
         self.player = Player(profession.base, level, STOCK if bag is None else bag)
         self.world_ = World(self.player, random.Random(seed))
@@ -222,7 +224,7 @@ class Player_(SecondCareer):
 
 def career(game: Game, profession, folder: str, advisor=None) -> SecondCareer:
     traveller = SimpleNamespace(visit=game.visit, scope=None, interrupted=False, fare=lambda spawn: 0,
-                                nearest_anywhere=lambda npcs: npcs[0])
+                                nearest_anywhere=lambda npcs: npcs[0], merchant=lambda item: None)
 
     def reach(point, arrive=0, interrupt=None) -> bool:
         game.player.place = (point.x, point.y, point.z)
