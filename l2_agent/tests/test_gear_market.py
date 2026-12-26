@@ -373,10 +373,10 @@ class BrowseTest(MarketCase):
 class SellingLikedTest(unittest.TestCase):
     """Goods worth a store win against a middling quest (0.55) and the hunt, whatever they bring."""
 
-    def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9):
+    def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0):
         desk = SimpleNamespace(
             wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
-            craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order), plan=lambda **_: [1],
+            craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order, wares=lambda: wares), plan=lambda **_: [1],
             minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
             chosen=lambda way: [1] if way == "market_sell" else [], gain=lambda _way: gain,
             trip_gain=lambda: 0.0 if on_market else gain, buy_items=lambda: list(lacks))
@@ -397,6 +397,11 @@ class SellingLikedTest(unittest.TestCase):
 
     def test_work_for_sale(self):
         self.assertGreater(self.options(order=SimpleNamespace(own=False, gain=500.0))["craft"], 0.6)
+
+    def test_a_crafter_with_a_full_shelf(self):
+        few, full = (self.options(gain=100.0, wares=w)["market_sell"] for w in (0.0, 1.0))
+        self.assertLess(few, 0.6)
+        self.assertGreater(full, 0.7)  # over the quests and the work for sale of 2026-12-26
 
     def test_a_crafter_waits_for_what_it_lacks(self):
         lacks = [(1864, 100, 70)]

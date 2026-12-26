@@ -165,6 +165,12 @@ class CraftPlanner:
         row = self.session.knowledge.item(item_id)
         return row is not None and row["type"] in ("Weapon", "Armor")
 
+    def wares(self) -> float:
+        """How full the shelf of its best stocked work is, over its own use: 0 to 1."""
+        own = self.own()
+        return max((min(max(self.session.item_count(r.product_id) - own.get(r.product_id, 0), 0)
+                        / (self.shelf(r) * r.product_count), 1.0) for r in self.finals()), default=0.0)
+
     def shelf(self, recipe: Recipe) -> int:
         """The runs of a full shelf."""
         return GEAR_STOCK if self.is_gear(recipe.product_id) else STOCK_RUNS

@@ -82,6 +82,9 @@ CRAFT_LIKED = 0.5
 #: and hunting won nearly always: 230 agents opened 15 stores in 75 minutes (2026-12-26). Goods that found no buyer
 #: are not put up again (:class:`~.market.demand.DemandMemory`), so nobody sits there for nothing all day
 SELL_LIKED, TRIP_LIKED = 0.5, 0.4
+#: ... and how much more a crafter with a full shelf: it made the goods to sell them. Three of six crafters made
+#: 2600-3000 soulshots each on 2026-12-26 and opened no store in 3.5 hours: at 0.51 it lost to a quest of 0.64
+WARES_LIKED = 0.25
 #: how much a crafter likes to sit in a buy store for the goods it lacks, and how long after one it does something else
 BUY_LIKED, BUY_AGAIN_S = 0.45, 1200.0
 #: without shots it takes monsters so many levels lower. Four characters of level 28-31 (2026-12-26) killed 7-46 %
@@ -532,7 +535,8 @@ class Character:
             decisions = m.plan()
         if m.chosen("market_sell") and m.market_spot() is not None:
             out.append(Option(("market_sell",), clamp(
-                SELL_LIKED + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5))))
+                SELL_LIKED + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5)
+                + (WARES_LIKED * m.craft.wares() if m.craft is not None else 0.0))))
         trip = m.trip_gain() if m.minutes_left() >= OFFLINE_WHEN_MIN else 0.0
         if trip > 0:  # no market here: worth the way to one
             out.append(Option(("market_trip",), clamp(TRIP_LIKED + 0.5 * squash(trip) + 0.2 * (p.economy - 0.5))))

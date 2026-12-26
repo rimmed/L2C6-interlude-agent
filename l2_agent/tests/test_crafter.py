@@ -107,6 +107,12 @@ class OrderTest(CrafterCase):
     def test_enough_on_the_shelf(self):
         self.assertIsNone(self.crafter({SHOT: 20 * 156}).craft.order())
 
+    def test_how_full_the_shelf_is(self):
+        self.assertEqual(self.crafter({}).craft.wares(), 0.0)
+        self.assertEqual(self.crafter({SHOT: 100}, own=100).craft.wares(), 0.0)
+        self.assertAlmostEqual(self.crafter({SHOT: 1660}, own=100).craft.wares(), 0.5)
+        self.assertEqual(self.crafter({SHOT: 9000}).craft.wares(), 1.0)
+
     def test_as_much_as_it_can_pay(self):
         self.assertLess(self.crafter({CRYSTAL: 20}, adena=10_000).craft.order().runs, 5)
         self.assertIsNone(self.crafter({}, adena=1000).craft.order())
