@@ -35,6 +35,10 @@ LIVE = 254
 VERSION = 1
 #: a character looks this far on foot for another room or a place to rest (cells): first near, then far
 NEAR, FAR = 190, 440
+#: the server lets no monster see farther, whatever its own number says (NPC.ini, MaxAggroRange)
+SEES = 450.0
+#: a flight in a corridor the character has not walked yet counts as so much longer; from so near a walked place is known
+UNKNOWN, KNOWN = 800.0, 200.0
 #: a monster strolls this far from where it was born
 DRIFT = 300
 #: a place to rest is this much farther from the aggressive monsters than they see, this far from where others stand
@@ -105,6 +109,8 @@ class RoomMap:
         self.rooms = self._rooms()
         self._around: dict[int, list[tuple[Room, float]]] = {}
         self._stands: dict[int, np.ndarray] = {}
+        #: cell -> the rooms whose aggressive monsters may see who passes there
+        self._seen: dict[tuple[int, int], frozenset[int]] = {}
 
     @classmethod
     def at(cls, geomap: GeoMap | None, x: float, y: float, z: float) -> "RoomMap | None":
@@ -305,10 +311,26 @@ class RoomMap:
             part = labels[a:b, c:d]
             part[((gx - mx) ** 2 + (gy - my) ** 2 <= r * r) & (part != WALL)] = LIVE
 
-    def flight(self, start: Point, most: float) -> SafeSpot | None:
+    def looked_at(self, cx: int, cy: int, z: int) -> frozenset[int]:
+        """The rooms whose aggressive monsters may see who passes a cell (they stand where they are born or near it)."""
+        if (cx, cy) not in self._seen:
+            here, rooms = Point(*GeoMap.centre(cx, cy), z), set()
+            for room in self.rooms.values():
+                stand = self._stand(room)
+                far = np.hypot(stand[:, 0] - here.x, stand[:, 1] - here.y)
+                if any(self.geomap.straight(here, Point(int(x), int(y), z), strict=False)
+                       for x, y, _ in stand[far < np.minimum(stand[:, 2], SEES)]):
+                    rooms.add(room.id)
+            self._seen[cx, cy] = frozenset(rooms)
+        return self._seen[cx, cy]
+
+    def flight(self, start: Point, most: float, least: float = 0.0, ours: frozenset[int] = frozenset(),
+               walked: list[tuple[float, float]] = (), wild: list[tuple[float, float, float]] = ()) -> SafeSpot | None:
         """
-        Where to run with monsters behind: the place farthest off, up to ``most``, that no monster looks at, and the way
-        there through the passages only. Every other room on the way would send its own after the runner.
+        Where to run with monsters behind: the nearest place from ``least`` to ``most`` on foot that no monster looks at,
+        rather in a corridor that was ``walked`` already. The way there leads through the passages only and out of the
+        sight of the other rooms: each would send its own after the runner. ``ours``: the rooms whose monsters are after
+        us anyway; ``wild``: living monsters outside of these (x, y, sight). ``None``: no such way.
         """
         spread = self.geomap.spread(start, FAR)
         if spread is None:
@@ -316,13 +338,33 @@ class RoomMap:
         length, height, came = spread
         own, labels = self.room_of(start.x, start.y), self._window(start, FAR)
         open_ = {PASSAGE, *([own.id] if own else [])}
+        ours = frozenset(ours) | open_
         grid = np.zeros(length.shape, bool)
         grid[::STEP, ::STEP] = True
-        xs, ys = np.nonzero(grid & (length >= 0) & (length * CELL <= most) & (labels == PASSAGE))
+        xs, ys = np.nonzero(grid & (length >= 0) & (length * CELL >= least) & (length * CELL <= most) & (labels == PASSAGE))
         cx, cy = GeoMap.cell(start.x, start.y)
-        for i in np.argsort(-length[xs, ys], kind="stable"):
+        cost = length[xs, ys] * float(CELL)
+        if len(walked):
+            wx, wy = (xs + cx - FAR) * CELL + CELL // 2, (ys + cy - FAR) * CELL + CELL // 2
+            cost = cost + UNKNOWN * (np.min([np.hypot(wx - x, wy - y) for x, y in walked], axis=0) > KNOWN)
+
+        def clean(x: int, y: int) -> bool:
+            """Whether nobody but ours sees the way to a cell; looked at where it crosses every eighth line."""
+            while came[x, y]:
+                if (x % 8 == 0 or y % 8 == 0) and length[x, y] * CELL > 200:
+                    if self.looked_at(x + cx - FAR, y + cy - FAR, int(height[x, y])) - ours:
+                        return False
+                    at = Point(*GeoMap.centre(x + cx - FAR, y + cy - FAR), int(height[x, y]))
+                    if any(at.distance(mx, my) < sight and self.geomap.straight(at, Point(int(mx), int(my), at.z), strict=False)
+                           for mx, my, sight in wild):
+                        return False
+                dx, dy = STEPS[came[x, y]]
+                x, y = x - dx, y - dy
+            return True
+
+        for i in np.argsort(cost, kind="stable"):
             x, y = int(xs[i]), int(ys[i])
-            if not self._through(x, y, came, labels, open_):
+            if not self._through(x, y, came, labels, open_) or not clean(x, y):
                 continue
             spot = Point(*GeoMap.centre(x + cx - FAR, y + cy - FAR), int(height[x, y]))
             if self.safe(spot):

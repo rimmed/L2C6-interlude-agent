@@ -26,6 +26,7 @@ from ..mind.directives import ASKED_REST
 from ..mind.port import append_line, mind_dir
 from ..persona import Persona
 from ..talk.memory import PhraseMemory
+from ..talk.phrases import ASKS_ON
 from ..talk.situation import ChatSituation
 from .buffs import BuffReminder
 from .intents import IntentMapper, Plan, near, role_of
@@ -357,6 +358,9 @@ class Society:
         line = {"speaker": routed0.speaker, "channel": channel, "text": routed0.text, "kind": routed0.kind,
                 "intent": routed0.intent.name if routed0.intent else None}
         ours = e.get("name") in {other.name for other in self.links}
+        if channel == "party" and ASKS_ON.search(routed0.text.lower()) \
+                and any((o.status.get("rooms") or {}).get("answers") for o, _ in hearers):
+            return  # "йдемо?": the play of the one who leads says why we stand
         if self._trade_talk(hearers, line, now):
             return
         if routed0.kind == PARTY_SEARCH and "?" in routed0.text and channel in ("all", "whisper") and not ours:
