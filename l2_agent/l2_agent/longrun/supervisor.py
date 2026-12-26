@@ -21,6 +21,7 @@ from pathlib import Path
 
 from ..mind.port import append_line, mind_dir
 from .launcher import Launcher, Player
+from .ramp import Ramp
 
 log = logging.getLogger(__name__)
 
@@ -61,13 +62,16 @@ class RunSupervisor:
 
     def __init__(self, players: list[Player], online: int, launcher: Launcher, folder: Path,
                  rng: random.Random | None = None, mind_root: Path | None = None, rest_h: float = REST_H,
-                 now: float | None = None):
+                 now: float | None = None, ramp: Ramp | None = None):
         self.launcher = launcher
-        self.online = min(online, len(players))
+        self.most = min(online, len(players))
+        self.ramp = ramp
         self.rng = rng or random.Random()
         self.mind_root = mind_root
         self.rest_h = rest_h
         self.path = folder / "run.jsonl"
+        #: a number in this file is how many may play, whatever the ramp says (by hand, while the run goes on)
+        self.by_hand = folder / "online.txt"
         folder.mkdir(parents=True, exist_ok=True)
         self.seats = [Seat(p) for p in players]
         self.rng.shuffle(self.seats)
@@ -75,12 +79,20 @@ class RunSupervisor:
         self._society_after = 0.0
         self._next_start = self._next_sample = 0.0
         self._short = ""
-        self.note("run", now, online=self.online, pool=len(players), players=[[p.account, p.name] for p in players])
+        self.note("run", now, online=self.most, pool=len(players), players=[[p.account, p.name] for p in players])
 
     def note(self, kind: str, now: float | None = None, **fields) -> None:
         append_line(self.path, {"time": round(time.time() if now is None else now, 1), "kind": kind, **fields})
         if kind != "sample":
             log.info("%s %s", kind, json.dumps({k: v for k, v in fields.items() if k != "players"}, ensure_ascii=False))
+
+    @property
+    def online(self) -> int:
+        """How many may be in the game now."""
+        try:
+            return min(int(self.by_hand.read_text()), self.most)
+        except (OSError, ValueError):
+            return min(self.ramp.target, self.most) if self.ramp is not None else self.most
 
     @property
     def playing(self) -> list[Seat]:
@@ -101,13 +113,12 @@ class RunSupervisor:
                 self._next_start = now + STAGGER_S
                 self._start(seat, now)
 
-    def run(self, hours: float, every_s: float = 1.0) -> None:
-        """Until the hours are over, Ctrl-C or SIGTERM; then everybody logs out."""
+    def run(self, until: float, every_s: float = 1.0) -> None:
+        """Until the time ``until``, Ctrl-C or SIGTERM; then everybody logs out."""
         def stop(_signum, _frame):
             raise KeyboardInterrupt
 
         signal.signal(signal.SIGTERM, stop)
-        until = time.time() + hours * 3600.0
         try:
             while time.time() < until:
                 self.step(time.time())
@@ -185,7 +196,11 @@ class RunSupervisor:
             self._short = short
             self.note("short", now, of=short or "nothing")
         self.note("sample", now, online=len(self.playing), rss_mb=m.rss_mb, available_mb=m.available_mb,
-                  disk_mb=m.disk_mb, load1=round(m.load1, 2))
+                  disk_mb=m.disk_mb, load1=round(m.load1, 2), cpu_idle=round(m.cpu_idle, 3), target=self.online)
+        if self.ramp is not None and m.total_mb:
+            judged = self.ramp.look(now, len(self.playing), m.available_mb, m.total_mb, m.cpu_idle)
+            if judged:
+                self.note("ramp", now, **judged)
 
     # ------------------------------------------------------------------
 

@@ -27,6 +27,20 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(people, crowd.plan(100, taken={"NightHawk", "nighthawk"}))
 
 
+    def test_below_twenty_they_have_not_chosen_a_class(self):
+        people = crowd.plan(200, levels=(15, 32), first=101)
+        self.assertEqual((people[0].account, people[-1].account), ("ptlr101", "ptlr300"))
+        self.assertEqual({p.level for p in people}, set(range(15, 33)))
+        starting = {c for f, m, _, _ in crowd.RACE_CLASSES.values() for c in (f, m) if c is not None}
+        for p in people:
+            self.assertEqual(p.class_id in starting, p.level < 20)
+            gear = crowd.items(p)
+            self.assertEqual(bool({1835, 3947} & set(gear)), p.level < 20)  # shots of the weapon's grade
+            self.assertFalse(None in gear)
+            self.assertEqual(crowd.Resident(**crowd.asdict(p)), p)
+        self.assertEqual(len({p.class_id for p in people if p.level < 20}), len(starting))
+
+
 class CreateTest(unittest.TestCase):
 
     def setUp(self):
