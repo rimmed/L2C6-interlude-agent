@@ -91,6 +91,8 @@ OUT_OF_AREA = 45000.0
 
 #: so many fights of a walk within so many units: it runs on for a while, as long as its share of HP is above
 STUCK_FIGHTING, RUN_S, RUN_HP = (4, 900.0), 25.0, 0.4
+#: ... and one fight on the way that lasts so long (s): in the Ant Nest the next one comes before the last is dead
+LONG_FIGHT_S = 45.0
 
 #: NPCs that move between places every half an hour (``ai/areas/DwarvenVillage/Toma``)
 ROAMERS = {30556: ((151680, -174891, -1782), (154153, -220105, -3402), (178834, -184336, -355))}
@@ -382,8 +384,11 @@ class Traveller:
         if not s.world.dead:
             spot = Point(*s.position)
             if fighter.attackers():
-                fighter.defend()
+                began = time.time()
+                fighter.defend(LONG_FIGHT_S)
                 self._fights.append(spot)
+                if time.time() - began >= LONG_FIGHT_S and fighter.attackers():
+                    self._fights.extend([spot] * STUCK_FIGHTING[0])  # they do not come to an end
             elif fighter.strike_first():
                 self._fights.append(spot)
         if s.world.dead:

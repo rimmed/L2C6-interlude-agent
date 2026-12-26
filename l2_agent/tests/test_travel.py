@@ -2,7 +2,9 @@
 
 import time
 import unittest
+from collections import deque
 from types import SimpleNamespace
+from unittest import mock
 
 from l2_agent.hunting import Hunter
 from l2_agent.journal import Journal
@@ -228,6 +230,23 @@ class JourneyTest(unittest.TestCase):
             t.walk(self.GOAL)
         t._ignored_at = Point(5000, 0, 0)  # it has walked since
         self.assertFalse(t.walk(self.GOAL))
+
+    def test_runs_on_out_of_a_fight_without_an_end(self):
+        t = self.start(Point(0, 0, 0))
+        s, clock = t.session, [1000.0]
+        s.char = SimpleNamespace(level=41, class_id=1, cur_hp=90, max_hp=100)
+        t._fights, t._run_until = deque(maxlen=8), 0.0
+
+        def defend(timeout):
+            clock[0] += timeout
+
+        t.fighter = SimpleNamespace(deaths=0, attackers=lambda: [1], outclassed=lambda: False, defend=defend)
+        with mock.patch("l2_agent.travel.time.time", lambda: clock[0]):
+            self.assertTrue(t._disturbed())
+            t._deal_with_it()
+            self.assertFalse(t._disturbed())  # runs on
+            s.char.cur_hp = 30
+            self.assertTrue(t._disturbed())  # no longer: too little HP
 
     def test_the_whole_island(self):
         self.assertEqual(realm(Point(-118618, 224000, 0)), "island")

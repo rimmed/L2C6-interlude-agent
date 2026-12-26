@@ -12,8 +12,9 @@ import time
 from typing import Callable
 
 from l2_client import packets
+from l2_client.tools.data import npc_data
 
-from .combat import Fighter, HuntResult, Tally, judge_hunt
+from .combat import RAID_CLEAR, Fighter, HuntResult, Tally, judge_hunt
 from .config import CharacterConfig
 from .deadly import DEATHS_S
 from .journal import recorded
@@ -66,6 +67,9 @@ RIM_FEW = 6
 
 class Hunter:
     """Picks the hunting ground and hunts there."""
+
+    #: where the raid bosses live, once asked for
+    _raids: list[Point] = []
 
     def __init__(self, session: Session, traveller: Traveller, fighter: Fighter, cfg: CharacterConfig):
         self.session = session
@@ -208,6 +212,13 @@ class Hunter:
         limit = max(sorted(around.values())[(len(around) - 1) // 3], RIM_FEW)
         return [p for p in points if around[p] <= limit]
 
+    def clear_of_raids(self, points: list[Point]) -> list[Point]:
+        """Those of ``points`` with no raid boss near, where the fighter begins no fight; all of them when there are no others."""
+        if not self._raids:
+            self._raids = [p for boss in npc_data.boss_ids() for p in self.session.knowledge.spawn_points(boss)]
+        clear = [p for p in points if not any(p.distance(r.x, r.y) < RAID_CLEAR for r in self._raids)]
+        return clear or points
+
     def _way(self, ground: dict) -> float:
         """The effort to get to ``ground``, in units walked: over the gatekeepers for a part of the purse, or on foot."""
         x, y, z = self.session.position
@@ -239,7 +250,7 @@ class Hunter:
         x, y, _ = s.position
         spots = [p for m in monsters for p in k.spawn_points(m) if p not in self._unreachable]
         safe = [p for p in spots if not self.avoids(p.x, p.y)]
-        spots = safe or (spots if self.must else [])
+        spots = self.clear_of_raids(safe or (spots if self.must else []))
         spots = [p for p, danger in zip(spots, k.dangerous_at(spots, s.char.level)) if not danger] or spots
         packed = self.too_much([(p.x, p.y, p.z) for p in spots])
         spots = [p for p, much in zip(spots, packed) if not much] or spots

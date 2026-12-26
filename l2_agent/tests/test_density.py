@@ -119,6 +119,13 @@ class AloneTest(unittest.TestCase):
         around[:] = [6, 1, 5, 12, 0, 40]
         self.assertEqual([p.x for p in hunter.least_packed(points)], [0, 1, 2, 4], "few enough")
 
+    def test_away_from_a_raid_boss(self):
+        hunter = self.hunter()
+        hunter._raids = [Point(LOOSE + 700, 0, 0)]
+        here, far = Point(LOOSE, 0, 0), Point(LOOSE + 5000, 0, 0)
+        self.assertEqual(hunter.clear_of_raids([here, far]), [far])
+        self.assertEqual(hunter.clear_of_raids([here]), [here])
+
     def test_hunts_out_of_the_camp(self):
         hunter = self.hunter()
         self.assertEqual({hunter._choose_ground(30.0, False)["name"] for _ in range(20)}, {str(LOOSE)})

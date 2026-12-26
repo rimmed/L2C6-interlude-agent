@@ -278,6 +278,8 @@ class QuestRunner:
         for (p, count), danger in zip(found, k.dangerous_at([p for p, _ in found], level)):
             if dangerous or not danger:
                 out[p] = out.get(p, 0) + count
+        clear = set(self.hunter.clear_of_raids(list(out)))
+        out = {p: n for p, n in out.items() if p in clear}
         if not camps:
             packed = self.hunter.too_much([(p.x, p.y, p.z) for p in out])
             out = {p: n for (p, n), much in zip(out.items(), packed) if not much}
