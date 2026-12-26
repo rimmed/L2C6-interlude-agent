@@ -23,6 +23,8 @@ from l2_client.packets import GameServerPacket as G
 
 from ..knowledge import Point
 from ..roles import role_of, roots_caster
+from ..servitors import owners
+from ..talk.phrases import ASKS_ON, BEGIN, WAITS
 from .comfort import JOINS_AGGRESSIVE, JOINS_KIND, Comfort, Fight, Forecast, Member, Verdict
 from .map import FAR, NEAR, SEES, Room, RoomMap
 from .table import mob as kind_of
@@ -47,11 +49,17 @@ MATE_HP, RESTED_HP = 0.5, 0.9
 RESTED_OVER, RESTED_LEAST = 0.15, 0.7
 #: who lives on its MP is ready with this share of it, and rested with this one
 MIND_MP, RESTED_MP = 0.25, 0.7
-#: a leader that has stood this long among monsters leaves the beginning to us, each next member this much later; it
-#: leads again when it walks farther from us than this
-STANDS_S, NEXT_S, LEFT = 6.0, 3.0, 700.0
-#: ... and one that stands where there are none for this long
-IDLES_S = 30.0
+#: one that leads and stands this long among monsters, or where there are none, is asked whether we go on; it leads again
+#: when it walks farther from us than this
+STANDS_S, IDLES_S, LEFT = 6.0, 30.0, 700.0
+#: no answer and no step for this long: who asked begins; the next in line asks when the one before it does not for so long
+ANSWER_S, NEXT_S = 30.0, 30.0
+#: a question that was not said (the chat is slow) is asked again after so long; one answer to several questions this close
+ASK_AGAIN_S, ANSWERED_S = 20.0, 10.0
+#: "we wait" of who leads holds for so long, each next time in the same place twice as long, up to this
+WAIT_SAID_S, WAIT_SAID_MOST_S = 120.0, 1200.0
+#: monsters of a room are seen from this far of its middle
+IN_SIGHT = 1500.0
 #: an empty room is looked at for so long before it is called empty
 LOOKS_S = 2.0
 #: from the word that we go on until we go: time to object (seconds)
@@ -107,7 +115,8 @@ KEEP = re.compile(r"\b(ц(я|ю|ій|ієї) кімнат\w*|(будемо|ст�
                   r"|тут (будемо|стоїмо|стаємо|лишаємо?сь?|залишаємо?ся?|качаємо?ся?|фармимо?))\b")
 NOT_KEEP = re.compile(r"\?|\bне\b")
 MOVE_ON = re.compile(r"\b(за мною|(го|пішли|йдемо?|ходімо?) далі|наступн\w+ кімнат\w*|інш\w+ кімнат\w*)\b")
-WORDS = {"keep": "ок, тримаємо цю кімнату", "retreat": "виходимо в коридор", "go": "йдемо далі", "rest": "відпочинемо в коридорі", "leave": "тут заважко, йдемо звідси"}
+WORDS = {"keep": "ок, тримаємо цю кімнату", "retreat": "виходимо в коридор", "go": "йдемо далі", "rest": "відпочинемо в коридорі", "leave": "тут заважко, йдемо звідси",
+         "ask": "йдемо?", "wait": "чекаємо поки", "begin": "так, починайте"}
 
 
 @dataclass(frozen=True)
@@ -189,6 +198,16 @@ class RoomKeeper:
         #: member -> (where it stands, since when)
         self._stood: dict[int, tuple[tuple[float, float], float]] = {}
         self.acting = False
+        #: whom we follow and when that was last so; when it said something, may be begun for, and waits until, how many times
+        self._follows: tuple[int, float] = (0, 0.0)
+        self._lead_spoke = self._lets = self._waits_until = 0.0
+        self._waits_said = 0
+        #: the last question whether we go on (when, whose); when ours was put, when we answered one, when we began
+        self._asked: tuple[float, int] = (0.0, 0)
+        self._asking = self._answered = self._began = 0.0
+        #: a room seen without living monsters, since when; the room nearest to a place in the passages
+        self._bare: tuple[int, float] = (0, 0.0)
+        self._by: tuple[tuple[float, float], Room | None] | None = None
         self._ready_since = self._fight_over = 0.0
         #: when we last went back to our room to look whether its monsters are there
         self._returned_at = 0.0
@@ -277,8 +296,9 @@ class RoomKeeper:
     def _blow(self, attacker: int, targets: list[int], now: float) -> None:
         s = self.session
         party = getattr(s, "party", None)
-        us = {s.char.object_id, *(party.members if party is not None else ())}
-        for t in targets:
+        us, whose = {s.char.object_id, *(party.members if party is not None else ())}, owners(s)
+        attacker = whose.get(attacker, attacker)  # what a servitor does and suffers counts as its owner's
+        for t in dict.fromkeys(whose.get(t, t) for t in targets):
             if attacker in us and t in s.npcs:
                 self.hit[t] = now
                 self._struck.add(attacker)
@@ -331,7 +351,7 @@ class RoomKeeper:
         return [m for m in mates if not m.dead and m.at is not None and s.distance(*m.at) <= AWAY]
 
     def lead_id(self, mates: list[Mate]) -> int:
-        """Who leads: the tank, without one the party's leader, without that the strongest fighter."""
+        """Who leads: the tank, without one the party's leader, without that the first by role and level."""
         here = self.near(mates) or mates[:1]
         tanks = sorted(m.member.object_id for m in here if m.member.role == "tank")
         if tanks:
@@ -339,7 +359,12 @@ class RoomKeeper:
         leader = getattr(getattr(self.session, "party", None), "leader_id", 0)
         if any(m.member.object_id == leader for m in here):
             return leader
-        return self._fighters(here)[0]
+        return min(here, key=self._rank).member.object_id
+
+    @staticmethod
+    def _rank(m: Mate) -> tuple[int, int, int]:
+        """Who leads before whom: not by HP, which the buffs change, so it is the same one every time and for each of us."""
+        return {"tank": 0, "dps": 1, "spoiler": 1, "healer": 2}[m.member.role], -m.member.level, m.member.object_id
 
     def who_leads(self, mates: list[Mate], now: float) -> int:
         """:meth:`lead_id`, but one that fell stays who leads: nobody goes on over its body."""
@@ -388,11 +413,19 @@ class RoomKeeper:
         rank = {"tank": 0, "dps": 1, "spoiler": 1, "healer": 2}
         return [m.member.object_id for m in sorted(mates, key=lambda m: (rank[m.member.role], -m.member.max_hp, m.member.object_id))]
 
+    def _abler(self, mates: list[Mate], lead: int) -> list[Mate]:
+        """Those who begin before us behind ``lead``: who leads by what we are, then by :meth:`_rank`."""
+        first = self.lead_id(mates)
+        key = lambda m: (m.member.role == "healer", m.member.object_id != first, self._rank(m))
+        return [m for m in self.near(mates) if m.member.object_id != lead and key(m) < key(mates[0])]
+
     def leads(self, now: float, leader: int | None = None) -> bool:
         """
-        Whether the character decides for the party now: it is the one who leads, or ``leader`` (by a word or by
-        :meth:`lead_id`) has stood for a while and it is the next one to begin. Only one begins: the others wait as long
-        as an abler one is there, on its feet and not idle itself.
+        Whether the character decides for the party now: it is the one who leads, or it asked ``leader`` (by a word or by
+        :meth:`lead_id`), which stands for no reason to be seen, whether we go on, and got neither an answer nor a step.
+
+        Nobody knows who of us is a player: all are treated alike. 2026-12-26: the tank was told to stand at the door, after
+        30 s the dancer went in and brought four.
         """
         mates = self.mates()
         me = self.session.char.object_id
@@ -402,37 +435,99 @@ class RoomKeeper:
         if self.down(lead, now):
             self.acting = False
             return False
-        mate = next((m for m in mates if m.member.object_id == lead), None)
-        if mate is None or mate.dead or mate.at is None or self.session.distance(*mate.at) > AWAY:
-            order = self._fighters([m for m in self.near(mates) if m.member.object_id != lead])
-            return bool(order) and order[0] == me
-        order = self._fighters([m for m in self.near(mates) if m.member.object_id != lead])
-        abler = [m for m in mates if me in order and m.member.object_id in order[:order.index(me)]]
-        idle = lambda m: not m.sits and now - max(self._stood.get(m.member.object_id, (m.at, now))[1], self._fight_over) > IDLES_S
-        if not all(idle(m) for m in abler):
-            self.acting = False
-            return False
-        where, since = self._stood.get(lead, (mate.at, now))
+        find = lambda who: next((m for m in self.near(mates) if m.member.object_id == who), None)
+        mate = find(lead)
+        if mate is None:  # gone: who leads by what we are
+            lead = self.lead_id(mates)
+            if lead == me:
+                self.acting = False
+                return True
+            mate = find(lead)
+        self._follows = (lead, now)
+        _, since = self._stood.get(lead, (mate.at, now))
         if self.acting:
-            # it is somewhere else, or fights without us: after it; and at once when who should lead goes on itself
-            goes = lead == self.lead_id(mates) and (mate.sits or now - since < 1.0)
+            # it is somewhere else, or fights without us: after it; and at once when who should lead goes on or says a word
+            goes = lead == self.lead_id(mates) and (mate.sits or now - since < 1.0) or self._lead_spoke > self._began and not self.fight
             self.acting = not goes and self.session.distance(*mate.at) <= LEFT and (
                 self.fight is not None or not any(who == lead and now - at < 2.0 for who, at in self.on_us.values()))
             return self.acting
-        if me in order and not mate.sits and mates[0].member.role != "healer" and not self.fight \
-                and self.session.distance(*mate.at) <= LEFT and now - since > 1.0:
-            # a leader that waits for someone has a reason to stand, and a moment to go on when that is over
-            if self.unfit(self.map.room_of(*mate.at), mates, now) or self._behind(mates):
-                self._ready_since = now
-            stood = now - max(since, self._ready_since, self._fight_over)
-            tactics = getattr(self, "tactics", None)
-            waits = tactics.PATIENCE_S if tactics is not None and tactics.waits(mate.at, now) else \
-                STANDS_S if self._among(mate.at) else IDLES_S
-            self.acting = stood > waits + NEXT_S * order.index(me)
-            room = self.map.room_of(*mate.at)
-            if self.acting and room is not None and not self.theirs(room, now):
-                self._hold(room, now)  # where the one it follows has led us, not the room we had before
+        if since > self._lead_spoke:
+            self._waits_said = 0  # it went on since
+        if mates[0].member.role != "healer" and not self.fight and self.session.distance(*mate.at) <= LEFT:
+            self.acting = self._begins_for(mate, since, mates, now)
         return self.acting
+
+    def _begins_for(self, mate: Mate, since: float, mates: list[Mate], now: float) -> bool:
+        """The one who leads stands: ask when it lasts and nothing shows why, begin when nothing comes of it."""
+        if self._reason(mate, mates, now):
+            self._ready_since = now
+        still = max(since, self._ready_since, self._fight_over, self._lead_spoke)
+        tactics = getattr(self, "tactics", None)
+        waits = tactics.PATIENCE_S if tactics is not None and tactics.waits(mate.at, now) else \
+            STANDS_S if self._among(mate.at) else IDLES_S
+        at, who = self._asked
+        if at > still and who == mates[0].member.object_id:
+            if now - at <= ANSWER_S and self._lets <= at:
+                return False
+            room = self._room_by(mate.at)
+            if room is not None and not self.theirs(room, now):
+                self._hold(room, now)  # the monsters beside us, not the room we had before
+            self._began = now
+            return True
+        if at > still:
+            asker = next((m for m in self.near(mates) if m.member.object_id == who), None)
+            if asker is not None and now - max(at, self._stood.get(who, (asker.at, now))[1]) <= ANSWER_S + NEXT_S:
+                return False  # it is its turn
+        if now - still > waits + NEXT_S * len(self._abler(mates, mate.member.object_id)) and now - self._asking > ASK_AGAIN_S:
+            self._asking = now
+            self.said.append(WORDS["ask"])
+        return False
+
+    def _reason(self, mate: Mate, mates: list[Mate], now: float) -> bool:
+        """Whether anybody can see why the one who leads stands: a rest, little HP or MP, an empty room, its word."""
+        room = self._room_by(mate.at)
+        if mate.sits or now < self._waits_until or self._behind(mates) or self.unfit(room, mates, now):
+            return True
+        if any(m.mp < MIND_MP and (m.member.role == "healer" or self._casts(m.class_id)) for m in self.near(mates)):
+            return True
+        if room is None or self.session.distance(room.middle.x, room.middle.y) > IN_SIGHT or self._among((room.middle.x, room.middle.y)):
+            self._bare = (0, 0.0)
+            return False
+        if self._bare[0] != room.id:
+            self._bare = (room.id, now)
+        # they should be back by then; a fight since: some were
+        return now - max(self._bare[1], self._fight_over) <= room.respawn_s[1] + OVERDUE_S
+
+    def _room_by(self, at: tuple[float, float]) -> Room | None:
+        """The room of a place, in the passages the nearest one."""
+        if self._by is None or math.dist(self._by[0], at) > 60:
+            room = self.map.room_of(*at)
+            if room is None:
+                ways = self.map.ways(Point(*map(int, at), int(self.session.position[2])))
+                room = self.map.rooms[min(ways, key=ways.__getitem__)] if ways else None
+            self._by = (at, room)
+        return self._by[1]
+
+    def answers(self, now: float) -> bool:
+        """Whether the character is the one to say why we stand: it leads by what we are and follows nobody else."""
+        return self.map is not None and self.lead_id(self.mates()) == self.session.char.object_id and now - self._follows[1] > 5.0
+
+    def _told_to_wait(self, line: dict, now: float, mates: list[Mate]) -> None:
+        """A question whether we go on, and what the one who leads says to it."""
+        text, who = str(line["text"]).lower(), mates[0].member.object_id if line["own"] else line.get("object_id")
+        if ASKS_ON.search(text):
+            self._asked = (line["time"], who)
+            if not line["own"] and self.answers(now) and not mates[0].dead and now - self._answered > ANSWERED_S:
+                self._answered = now
+                self.said.append(WORDS["begin" if mates[0].member.role == "healer" else "wait"])
+        elif not line["own"] and who == self._follows[0]:
+            if BEGIN.search(text) and "?" not in text:
+                self._lets = line["time"]
+                return
+            self._lead_spoke = line["time"]
+            if WAITS.search(text) and "?" not in text:
+                self._waits_until = line["time"] + min(WAIT_SAID_S * 2 ** self._waits_said, WAIT_SAID_MOST_S)
+                self._waits_said += 1
 
     def _among(self, at: tuple[float, float]) -> bool:
         """Whether a place is a room with living monsters."""
@@ -489,6 +584,8 @@ class RoomKeeper:
             if line["time"] <= self._heard_at:
                 continue
             self._heard_at = line["time"]
+            if line["channel"] == "party":
+                self._told_to_wait(line, now, mates)
             if not line["own"] and line["channel"] == "party":
                 self._told_a_room(line, now, mates)
             if line["own"] or line["channel"] != "party" or not self.fight or not WITHDRAW.search(str(line["text"]).lower()):
@@ -875,7 +972,9 @@ class RoomKeeper:
         return best[1]
 
     def _elsewhere(self, now: float, mates: list[Mate], further: bool) -> Order:
-        """Nothing to hit in our room: wait for it, or go to a better one."""
+        """Nothing to hit in our room: wait for it, or go to a better one; where to is not ours to say behind another one."""
+        if self.acting and not further:
+            return Order("wait", "respawn", room=self.room.id) if self.room is not None else Order("stand", "behind the leader")
         at, order = self._chosen
         if order is not None and order.kind == "go":
             # under way it does not think it over again, unless somebody was faster
@@ -1302,5 +1401,6 @@ class RoomKeeper:
             return None
         return {"dungeon": self.map.dungeon.name, "room": self.room.id if self.room else None,
                 "doing": f"{self.order.kind} {self.order.why}".strip(),
+                "answers": self.answers(time.time()),
                 "rooms": [{"room": n, "level": round(self.map.rooms[n].level), "way": round(way), "forecast": f.line()}
                           for n, (way, f) in sorted(self.choice.items(), key=lambda c: c[1][0])[:8]]}
