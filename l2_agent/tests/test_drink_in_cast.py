@@ -31,7 +31,7 @@ class Encoder:
         self._frames.append(now)
         self.valid = {"moved": True, "used_skill": True, "attacked": False, "selected_target": False, "picked_up": has_loot,
                       "used_item": has_potion}
-        return SimpleNamespace(valid=self.valid)
+        return SimpleNamespace(valid=self.valid, usable_slots=(), panel=())
 
     def act(self, obs, sample, rng):
         self.rows += 1

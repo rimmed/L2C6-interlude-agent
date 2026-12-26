@@ -19,7 +19,7 @@ import numpy as np
 
 from l2_actor.executor import find_healing_potion
 from l2_client import packets
-from l2_client.tools.data import npc_data
+from l2_client.tools.data import npc_data, skill_data
 
 from .approach import Approach, Step
 from .deadly import DeadlyPlaces
@@ -33,6 +33,11 @@ from .session import FIT_HP, Session
 from .support import SupportAlone
 
 log = logging.getLogger(__name__)
+
+#: skills that do nothing but give HP, or MP, back; cures
+HP_EFFECTS = frozenset({"Heal", "HealOverTime", "HealPercent"})
+MP_EFFECTS = frozenset({"ManaHeal", "ManaHealByLevel", "ManaHealOverTime", "ManaHealPercent"})
+CURES = frozenset({"DispelBySlot"})
 
 
 @dataclass
@@ -51,6 +56,9 @@ class CombatConfig:
     buff_potions: bool = True
     #: no healing potion above this share of HP: the model drank three of four in full health
     potion_hp: float = 0.7
+    #: no heal above this share of HP (of MP for a recharge) of whom it would heal: a summoner spent all its MP on a
+    #: servitor in full health, 26 heals of 28 (2026-12-26)
+    heal_hp: float = 0.75
     #: items on the ground within this distance are picked up between fights (the model loots only now and then)
     pickup_range: float = 900.0
     #: a monster another player fights is left to it for this long (not the character's target, not one attacking
@@ -290,7 +298,42 @@ class Fighter:
             obs.valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
         if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1):
             obs.valid["used_item"] = False
+        useful = tuple(i for i in obs.usable_slots if not self._vain_heal(obs.panel[i]))
+        if len(useful) < len(obs.usable_slots):
+            obs = replace(obs, usable_slots=useful, valid={**obs.valid, "used_skill": obs.valid["used_skill"] and bool(useful)})
         return obs
+
+    def _vain_heal(self, skill_id: int) -> bool:
+        """
+        A heal or recharge nobody it reaches needs. One for a single target goes to the selected one: with a monster selected
+        the server refuses it, and a cure too.
+        """
+        attrs = skill_data.skill_attrs(skill_id)
+        if attrs is None or not attrs.effects or not attrs.effects <= HP_EFFECTS | MP_EFFECTS | CURES:
+            return False
+        s, world = self.session, self.session.world
+        party = getattr(getattr(s, "party", None), "members", None) or {}
+        pet = getattr(s.char, "pet", None) or {}
+        me = {k: getattr(s.char, k, 0) for k in ("cur_hp", "max_hp", "cur_mp", "max_mp")}
+        if skill_data.needs_summon(skill_id):
+            whom = [pet]
+        elif attrs.target_type == "SELF":
+            whom = [me]
+        elif skill_data.targets_self(skill_id):  # the party, the clan
+            whom = [me, *party.values()]
+        elif world.target_id in party:
+            whom = [party[world.target_id]]
+        elif world.target_id == getattr(s.char, "object_id", None):
+            whom = [me]
+        elif pet and world.target_id == pet.get("object_id"):
+            whom = [pet]
+        else:
+            return True
+        if attrs.effects <= CURES:
+            return False
+        kinds = [k for k, effects in (("hp", HP_EFFECTS), ("mp", MP_EFFECTS)) if attrs.effects & effects]
+        # numbers that did not come yet stand for a need
+        return all(m.get(f"max_{k}") and m.get(f"cur_{k}", 0) > self.cfg.heal_hp * m[f"max_{k}"] for m in whom for k in kinds)
 
     def drink_in_cast(self, now: float) -> bool:
         """
