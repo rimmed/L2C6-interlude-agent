@@ -117,6 +117,9 @@ CRUMA = Area("Cruma Tower", 0, 32767, 98304, 131071)
 #: the floors of the tower, all of them under the marsh around it: lower than ...
 CRUMA_FLOORS = (-10500, -7800, -5500)
 
+#: the realms under the open sky
+ABOVE = ("", "island")
+
 
 def realm(p: Point) -> str:
     """The part of the world ``p`` is in, as far as one walks: the mainland is ``""``."""
@@ -699,7 +702,9 @@ class Traveller:
             x, y, _ = s.position
             in_town = any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._towns())
             # not from where a gatekeeper has just sent it: the long walk from there was the plan
-            if (walk > ESCAPE_FROM or hops is None) and not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) \
+            # out of a tower or ruins nobody fights his way back to the entrance
+            out = realm(Point(*s.position)) not in ABOVE and realm(goal) in ABOVE
+            if (walk > ESCAPE_FROM or hops is None or out) and not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) \
                     and self.escape():
                 continue
             if hops is None and not in_town and not jumped and may_jump and not s.item_count(SCROLL_OF_ESCAPE) \

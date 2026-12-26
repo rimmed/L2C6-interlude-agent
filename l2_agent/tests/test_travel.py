@@ -168,6 +168,14 @@ class JourneyTest(unittest.TestCase):
         t._dead_end(PASSAGES[2][2][0].arrival, porta, "no way")
         self.assertIsNone(t.plan(porta))
 
+    def test_out_of_the_tower_by_the_scroll(self):
+        t = self.start(Point(11598, 120256, -12085))
+        read = []
+        back = t.escape
+        t.escape = lambda: read.append(1) or back()
+        self.assertTrue(t.reach(self.GOAL))
+        self.assertEqual(read, [1])
+
     def test_the_scroll_is_read_again_after_a_blow(self):
         t = self.start(self.GATE)
         del t.escape
