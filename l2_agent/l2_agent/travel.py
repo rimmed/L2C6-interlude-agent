@@ -188,6 +188,10 @@ class Traveller:
                 return self.nearest(sellers)
         return None
 
+    def sold_here(self, item_id: int) -> bool:
+        """Whether any merchant of the area has ``item_id``."""
+        return bool(self.session.knowledge.sellers_of(item_id, self.here))
+
     def nearest_anywhere(self, npc_ids) -> int | None:
         """The NPC of ``npc_ids`` that takes the least effort to reach, wherever it stands."""
         s = self.session

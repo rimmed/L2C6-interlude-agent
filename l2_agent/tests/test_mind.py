@@ -355,7 +355,7 @@ class StandInTest(unittest.TestCase):
 
 
 class SelfSupplyTest(unittest.TestCase):
-    def _mind(self, z):
+    def _mind(self, z, sold=True):
         from types import SimpleNamespace
 
         from l2_agent.mind.mind import Mind
@@ -366,7 +366,8 @@ class SelfSupplyTest(unittest.TestCase):
             book=SimpleNamespace(actions=[], mode=SimpleNamespace(kind="party_play"), add=added.append),
             session=SimpleNamespace(world=SimpleNamespace(dead=False), position=(0, 0, z), adena=50000, party=True,
                                     item_count=lambda item: 3),
-            character=SimpleNamespace(market=None, equipment=SimpleNamespace(_shot_item=lambda: 1463)),
+            character=SimpleNamespace(market=None, equipment=SimpleNamespace(
+                _shot_item=lambda: 1463, has_merchant=lambda _: sold)),
             chatter=SimpleNamespace(say=lambda channel, text, now=None: said.append(text)),
             feed=SimpleNamespace(emit=lambda kind, **data: emitted.append((kind, data))))
         Mind._self_supply(me, 10000.0)
@@ -376,6 +377,11 @@ class SelfSupplyTest(unittest.TestCase):
         said, added, _ = self._mind(-3000)
         self.assertEqual([d.kind for d in added], ["resupply"])
         self.assertIn("збігаю в місто", said[0])
+
+    def test_no_way_to_town_for_what_nobody_sells(self):
+        said, added, emitted = self._mind(-3000, sold=False)
+        self.assertEqual((said, added), ([], []))
+        self.assertIn("no merchant", emitted[0][1]["note"])
 
     def test_stays_in_a_catacomb(self):
         said, added, emitted = self._mind(-7904)  # the Catacomb of the Heretic: no way back past the Ziggurat

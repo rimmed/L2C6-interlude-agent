@@ -163,6 +163,7 @@ def work(account: str, _shot: str, minutes: int, model: str) -> dict:
         out["goods"] = [g for g in m.goods() if m.craft is not None and g["item_id"] in m.craft.products()]
         items = [(g["item_id"], g["count"], g["ask"]) for g in out["goods"]]
         out["sat"] = bool(items) and m.market_sell(minutes, items=items)
+        s.idle(1.0)  # the adena of the last deal comes a moment after it
         out.update(adena_after=s.adena, sold=[d for d in s.store_deals if d["side"] == "sold"])
         return out
     finally:

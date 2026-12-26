@@ -214,6 +214,16 @@ class MarketTest(CrafterCase):
             self.assertIn("Crystal D", c.title(["Crystal: D-Grade"], sell=False))
             self.assertIn("SS NG", c.title(["Soulshot: No Grade"], sell=True))
 
+    def test_shots_come_from_the_cheapest_store_first(self):
+        c, bought = self.crafter({}, known=False, world=World(shots=False)), []
+        c.go_to = lambda *_: True
+        c.browse = lambda *_, **__: 0
+        c.bargains = lambda: [("A", SHOT, 300, 10), ("B", SWORD, 1, 5), ("C", SHOT, 5000, 11)]
+        c.buy_from = lambda seller, item, count, price: bought.append((seller, item, count, price)) or count
+        self.assertEqual(c.buy_shots(SHOT, 1000), 1000)
+        self.assertEqual(bought, [("A", SHOT, 300, 10), ("C", SHOT, 700, 11)])
+        self.assertNotIn(SHOT, c.wanting)
+
     def test_others_never_sell_their_shots(self):
         desk = self.crafter({SHOT: 1600}, known=False)
         self.assertEqual(desk.goods(), [])
