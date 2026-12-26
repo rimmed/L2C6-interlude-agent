@@ -194,6 +194,34 @@ class ApproachTest(unittest.TestCase):
         self.assertEqual(walks, [(200, 200)])
         self.assertEqual(s.sent, [])
 
+    def test_steps_that_lead_nowhere_end_in_no_way(self):
+        """A walk ended before its first step was tried again a hundred times a second, up to 24 s before one target."""
+        s, approach, _ = make(ROUND)
+        approach.nav.move_to = lambda *a, **kw: None
+        now = time.time()
+        steps = [approach.step(MOB, time.time()) for _ in range(3)]
+        self.assertEqual(steps, [Step.WALKED, Step.WALKED, Step.NO_WAY])
+        self.assertGreater(approach.failed[MOB], now)
+        self.assertIs(approach.step(MOB, time.time()), Step.WALKED, "counted anew")
+
+    def test_a_walk_that_gets_on_is_never_one(self):
+        s, approach, _ = make([Point(3000, 0, 0)], mob_at=(3000, 0))
+        way = iter(range(100, 2000, 100))
+
+        def move_to(*_, **__):
+            s.position = (next(way), 0, 0)
+        approach.nav.move_to = move_to
+        self.assertEqual({approach.step(MOB + n % 2, time.time()) for n in range(10)}, {Step.WALKED})
+
+    def test_nearer_still_when_it_is_near_without_a_line(self):
+        for mob_at, class_id, arrive in (((100, 0), 12, 50.0), ((50, 0), 4, 25.0), ((500, 0), 4, 60.0), ((500, 0), 12, CLOSE)):
+            s, approach, _ = make([Point(*mob_at, 0)], mob_at=mob_at, class_id=class_id)
+            approach.map.seen = lambda a, b: False
+            asked = []
+            approach.nav.move_to = lambda *a, **kw: asked.append(kw["arrive"])
+            approach.step(MOB, time.time())
+            self.assertEqual(asked, [arrive])
+
 
 if __name__ == "__main__":
     unittest.main()
