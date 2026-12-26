@@ -26,6 +26,8 @@ from .report import RunReport
 from .supervisor import REST_H, RunSupervisor
 
 RUNS_DIR = STATE_DIR / "longrun"
+#: with --count-from: a run that never grows so far ends this many hours later than --hours
+GROW_H = 3.0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--keep-memory", type=float, default=0.25, help="share of the memory a step must leave free")
     r.add_argument("--keep-cpu", type=float, default=0.30, help="share of the processor a step must leave free")
     r.add_argument("--spare-mb", type=int, default=0, help="memory to leave for others who come later")
+    r.add_argument("--count-from", type=int, default=0, help="the hours begin when so many are in the game")
     r.add_argument("--folder", type=Path, default=None,
                    help="the run's folder; one that is there already is taken up again until its time is over")
     r.add_argument("--no-parties", action="store_true")
@@ -68,7 +71,10 @@ def main(argv: list[str] | None = None) -> int:
              "--sessions", str(args.session_scale), *society]
     folder = args.folder or RUNS_DIR / time.strftime("%Y%m%d-%H%M%S")
     launcher, begun = Launcher(flags), begin_of(folder)
-    until = (begun or time.time()) + args.hours * 3600.0
+    until, count_from = (begun or time.time()) + args.hours * 3600.0, 0
+    if args.count_from:
+        counted = counting(folder) if begun else 0.0
+        until, count_from = (counted, 0) if counted else (until + GROW_H * 3600.0, args.count_from)
     ramp = Ramp([*(n for n in map(int, args.ramp.split(",")) if n < args.online), args.online],
                 args.ramp_minutes * 60.0, args.keep_memory, args.keep_cpu, args.spare_mb) if args.ramp else None
     if begun:
@@ -76,7 +82,8 @@ def main(argv: list[str] | None = None) -> int:
             ramp.at = max((i for i, n in enumerate(ramp.steps) if n <= reached(folder)), default=0)
         logging.info("Taken up again; left from before and stopped: %s", launcher.stop_left(players))
     if time.time() < until:
-        RunSupervisor(players, args.online, launcher, folder, rest_h=args.rest, ramp=ramp).run(until)
+        RunSupervisor(players, args.online, launcher, folder, rest_h=args.rest, ramp=ramp).run(
+            until, count_from=count_from, hours=args.hours)
     print(write_report(folder))
     return 0
 
@@ -97,6 +104,12 @@ def begin_of(folder: Path) -> float:
             return float(json.loads(f.readline())["time"])
     except (OSError, ValueError, KeyError):
         return 0.0
+
+
+def counting(folder: Path) -> float:
+    """When the hours of the run of this folder are over, 0: they have not begun."""
+    with open(folder / "run.jsonl", encoding="utf-8") as f:
+        return next((float(json.loads(line)["until"]) for line in f if '"counting"' in line), 0.0)
 
 
 def reached(folder: Path) -> int:

@@ -189,6 +189,29 @@ class SupervisorTest(unittest.TestCase):
         self.steps(20)
         self.assertEqual(len(self.names), 4)
 
+    def test_the_hours_count_from_a_number_in_the_game(self):
+        clock = [self.now]
+
+        def tick(seconds):
+            clock[0] += max(seconds, 1.0)
+
+        with mock.patch("l2_agent.longrun.supervisor.time") as t, mock.patch.object(self.run_, "finish"), \
+                mock.patch.object(self.run_, "_status_at", lambda seat: clock[0]):
+            t.time.side_effect, t.sleep.side_effect = lambda: clock[0], tick
+            self.run_.run(self.now + 1e5, count_from=3, hours=1.0)
+        line, = self.lines("counting")
+        self.assertEqual(line["online"], 3)
+        self.assertAlmostEqual(clock[0], line["until"], delta=3.0)
+        self.assertEqual(cli.counting(self.folder), line["until"])
+
+    def test_without_memory_somebody_goes_to_bed(self):
+        self.steps(60)
+        self.fake.left = Machine(3000, 50_000, 1.0, 900)
+        self.steps(60)
+        line = self.lines("shed")[0]
+        commands = (self.folder / "mind" / line["account"] / "commands.jsonl").read_text()
+        self.assertEqual(parse_command(json.loads(commands.splitlines()[0])).kind, "log_out")
+
     def test_a_run_is_taken_up_again(self):
         self.steps(120)
         self.assertEqual(cli.begin_of(self.folder), self.lines("run")[0]["time"])

@@ -5,6 +5,7 @@ no-grade gear::
 
     python -m l2_agent.testing.crowd plan   crowd.json --count 100       # who, which class, where (reads the names)
     python -m l2_agent.testing.crowd plan   more.json --count 150 --first 101 --levels 15-32       # more of them
+    python -m l2_agent.testing.crowd names  crowd.json                   # new names for those taken since (reads)
     python -m l2_agent.testing.crowd create crowd.json [--limit 2] [--shard 0/4]    # the server
     python -m l2_agent.testing.crowd check  crowd.json                   # what the server's database holds (reads)
 
@@ -149,9 +150,45 @@ def items(r: Resident) -> dict[int, int]:
     return {**gear, **SUPPLIES, **(MANA if kind.mage else {})}
 
 
-def _row(name: str) -> list[str]:
-    """Level, class, access level and online of a character; empty when there is none."""
-    return server.sql(f"SELECT level, classid, accesslevel, online FROM characters WHERE char_name='{name}'").split()
+class NotOurs(RuntimeError):
+    """The name belongs to a character of another account: nothing of it is touched."""
+
+
+def _row(r: Resident) -> list[str]:
+    """
+    Level, class, access level and online of the character; empty when there is none. A character of this name (the
+    database does not tell cases apart) on another account is an error: 2026-12-26 "MadSmith" of a plan was written over
+    the "madsmith" somebody had made in the meantime.
+    """
+    account, *row = server.sql("SELECT account_name, level, classid, accesslevel, online FROM characters "
+                               f"WHERE char_name='{r.name}'").split() or [r.account]
+    if account.lower() != r.account.lower():
+        raise NotOurs(f"{r.name} belongs to the account {account}")
+    return row
+
+
+def _ours(r: Resident) -> str:
+    """The condition of every write: the name alone is not enough."""
+    return f"char_name='{r.name}' AND account_name='{r.account}'"
+
+
+def rename(people: list[Resident]) -> list[tuple[str, str]]:
+    """Another name for everybody whose name a character of another account has; (old, new) of them."""
+    owner = {}
+    for line in server.sql("SELECT char_name, account_name FROM characters").splitlines():
+        name, account = line.split()
+        owner[name.lower()] = account.lower()
+    used, out = set(owner) | {r.name.lower() for r in people}, []
+    for r in people:
+        if owner.get(r.name.lower(), r.account.lower()) == r.account.lower():
+            continue
+        old, tries = r.name, 0
+        while r.name.lower() in used:
+            tries += 1
+            r.name = nick(f"{r.account}/{tries}")
+        used.add(r.name.lower())
+        out.append((old, r.name))
+    return out
 
 
 def create(r: Resident, model: str) -> str:
@@ -161,7 +198,7 @@ def create(r: Resident, model: str) -> str:
 
     kind = r.kind
     fighter, mystic, _, _ = RACE_CLASSES[kind.race]
-    row = _row(r.name)
+    row = _row(r)
     if row and row[0] == str(r.level) and row[1] == str(r.class_id) and row[2] == "0":
         return "there already"
     login = dict(account=r.account, password=r.account + "pw", model=model)
@@ -172,10 +209,12 @@ def create(r: Resident, model: str) -> str:
         s.connect()
         s.close()
         time.sleep(4.0)
+        if not _row(r):
+            raise RuntimeError("not made")
     try:
         server.sql(f"UPDATE characters SET level={r.level}, exp={EXP[r.level]}, sp=0, classid={r.class_id}, "
-                   f"base_class={r.class_id} WHERE char_name='{r.name}' AND online=0")
-        if not server.set_access(r.name, MASTER):
+                   f"base_class={r.class_id} WHERE {_ours(r)} AND online=0")
+        if not server.set_access(r.name, MASTER, account=r.account):
             raise RuntimeError("online or unknown")
         s = Session(SessionConfig(**login))
         s.connect()
@@ -190,12 +229,12 @@ def create(r: Resident, model: str) -> str:
             s.close()
             time.sleep(4.0)
     except BaseException:  # nobody stays a GM; its level tells the next run that it is not finished
-        server.sql(f"UPDATE characters SET accesslevel=0, level=1 WHERE char_name='{r.name}'")
+        server.sql(f"UPDATE characters SET accesslevel=0, level=1 WHERE {_ours(r)}")
         raise
     if short:
-        server.sql(f"UPDATE characters SET accesslevel=0, level=1 WHERE char_name='{r.name}'")
+        server.sql(f"UPDATE characters SET accesslevel=0, level=1 WHERE {_ours(r)}")
         raise RuntimeError(f"items not there: {short}")
-    if not server.set_position(r.name, r.x, r.y, r.z, access_level=0):
+    if not server.set_position(r.name, r.x, r.y, r.z, access_level=0, account=r.account):
         raise RuntimeError("still online, access level not taken back")
     return f"class {r.class_id} level {r.level} in {r.town}"
 
@@ -223,7 +262,7 @@ def check(people: list[Resident]) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m l2_agent.testing.crowd", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("plan", "create", "check"))
+    p.add_argument("cmd", choices=("plan", "names", "create", "check"))
     p.add_argument("file", type=Path)
     p.add_argument("--count", type=int, default=100)
     p.add_argument("--first", type=int, default=1, help="plan: the number of the first account")
@@ -243,6 +282,12 @@ def main(argv: list[str] | None = None) -> int:
         args.file.write_text(json.dumps([asdict(r) for r in people], indent=1), encoding="utf-8")
         return 0
     people = [Resident(**r) for r in json.loads(args.file.read_text(encoding="utf-8"))]
+    if args.cmd == "names":  # names taken since the plan was made
+        for old, new in (changed := rename(people)):
+            print(f"{old} -> {new}")
+        if changed:
+            args.file.write_text(json.dumps([asdict(r) for r in people], indent=1), encoding="utf-8")
+        return 0
     people = people[:args.limit] if args.limit else people
     if args.cmd == "check":
         wrong = check(people)
