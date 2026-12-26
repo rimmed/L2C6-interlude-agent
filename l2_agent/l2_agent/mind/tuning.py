@@ -56,6 +56,9 @@ DEFAULTS: dict[str, float] = {
     "ask_heal_hp": 0.35,
     # with a healer of the party near no healing potion above this share of HP: the heals are the healer's part
     "potion_hp_healer": 0.4,
+    # under blows it drinks the best healing potion below this share of HP without asking the model, also in the middle of
+    # a cast, and above it when it would be dead before the next one (0: never)
+    "drink_hp": 0.5,
     # guard: a monster on another party member is taken by Aggression (at most this often per monster) or attacked
     "aggression_every_s": 4,
     # ... when it hit the member within this many seconds and is within guard_range of the character

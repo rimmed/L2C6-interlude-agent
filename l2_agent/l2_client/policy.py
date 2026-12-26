@@ -435,6 +435,10 @@ class CombatPolicy:
         """Mark a combat action - damage dealt/taken, an attack or a skill (drives ``in_combat``)."""
         self._last_combat_at = time.time() if now is None else now
 
+    def note_potion(self, now: float) -> None:
+        """A healing potion was drunk without a decision of the model: its reuse starts."""
+        self._potion_used_at = now
+
     def note_skill_used(self, skill_id: int, now: float | None = None) -> None:
         """
         Estimate the cooldown of a skill that was just cast.

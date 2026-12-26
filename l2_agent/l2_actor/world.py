@@ -96,6 +96,10 @@ class WorldState:
         self.cast_until = 0.0
         #: real time of the last damage we dealt (stuck-target detection)
         self.last_hit_at = 0.0
+        #: real time of the last damage the character took
+        self.hurt_at = 0.0
+        #: the healing potion at work (ShortBuffStatusUpdate): the skill of its effect, real time until which it lasts
+        self.healing: tuple[int, float] = (0, 0.0)
         #: object id -> real time until which the monster is ignored (unreachable)
         self.ignored: dict[int, float] = {}
         self._ignored_entries: dict[int, dict] = {}
@@ -282,6 +286,10 @@ class WorldState:
         elif pid == GameServerPacket.ABNORMAL_STATUS_UPDATE:
             char.apply_abnormal_status_update(packets.parse_abnormal_status_update(body))
 
+        elif pid == GameServerPacket.SHORT_BUFF_STATUS_UPDATE:
+            effect = packets.parse_short_buff_status_update(body)
+            self.healing = (effect["skill_id"], now + effect["duration"] / self.server_speed)
+
         elif pid == GameServerPacket.PET_INFO:
             return self._on_pet_info(packets.parse_pet_info(body))
 
@@ -329,6 +337,7 @@ class WorldState:
             return ["kill"]
         if oid == char.object_id:
             self.dead = True
+            self.healing = (0, 0.0)
             self.sitting = False
             self.dead_since = now
             self.target_id = 0
@@ -412,6 +421,7 @@ class WorldState:
         elif msg["msg_id"] in (SystemMessageId.DAMAGE_TAKEN, SystemMessageId.DAMAGE_TAKEN_2) and len(params) > 1 \
                 and isinstance(params[1], int):
             self.events.damage_taken += params[1]
+            self.hurt_at = now
         else:
             return
         self.encoder.note_combat(now)

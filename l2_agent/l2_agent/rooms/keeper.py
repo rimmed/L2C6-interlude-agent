@@ -1169,7 +1169,8 @@ class RoomKeeper:
     def _drink(self, hp: float, now: float) -> None:
         """A healing potion when the last one is over."""
         item, _ = self.potion()
-        if item and hp < 0.75 and now - self._drank_at > POTION_EVERY_S:
+        if item and hp < 0.75 and now - self._drank_at > POTION_EVERY_S \
+                and getattr(self.session.world, "healing", (0, 0.0))[1] <= now:
             self._drank_at = now
             self.session.send(packets.build_use_item(self.session.items_of(item)[0]["object_id"]))
 

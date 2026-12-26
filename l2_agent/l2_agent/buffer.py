@@ -414,7 +414,8 @@ class BufferPlay:
         self._set(DEFEND)
         self._sit_at = None
         char = s.char
-        if char.max_hp and char.cur_hp / char.max_hp < POTION_AT and now - self._potion_at >= POTION_EVERY_S:
+        if char.max_hp and char.cur_hp / char.max_hp < POTION_AT and now - self._potion_at >= POTION_EVERY_S \
+                and getattr(s.world, "healing", (0, 0.0))[1] <= now:
             for item_id in POTIONS:
                 items = s.items_of(item_id)
                 if items:

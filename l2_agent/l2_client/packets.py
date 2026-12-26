@@ -120,6 +120,7 @@ class GameServerPacket(IntEnum):
     NET_PING = 0xD3  # only ever the answer to the client's RequestNetPing
     CONFIRM_DLG = 0xED
     ETC_STATUS_UPDATE = 0xF3
+    SHORT_BUFF_STATUS_UPDATE = 0xF4
     GAME_GUARD_QUERY = 0xF9
     TRADE_START = 0x1E
     TRADE_OWN_ADD = 0x20
@@ -1354,6 +1355,12 @@ def parse_abnormal_status_update(body: bytes) -> dict:
             "duration": duration,
         })
     return {"buffs": buffs}
+
+
+def parse_short_buff_status_update(body: bytes) -> dict:
+    """Parse ShortBuffStatusUpdate (0xF4) -- the healing potion at work, all zero when it is over."""
+    skill_id, skill_level, duration = struct.unpack_from("<iii", body, 1)
+    return {"skill_id": skill_id, "skill_level": skill_level, "duration": duration}
 
 
 def parse_npc_html_message(body: bytes) -> dict:

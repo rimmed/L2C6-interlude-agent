@@ -202,6 +202,7 @@ class Mind:
                 self._tuning_at = now
                 if self.tuning.reload():
                     self.feed.emit("tuned", values=dict(self.tuning))
+            self.session.executor.cfg.drink_hp = self.tuning.get("drink_hp", 0.5)
             self._friends()
             self._gift(now)
             self._invite_answer(now)

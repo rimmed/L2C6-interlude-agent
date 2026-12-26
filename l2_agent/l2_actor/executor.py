@@ -18,11 +18,12 @@ from __future__ import annotations
 import logging
 import random
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from l2_client import packets
-from l2_client.policy import CombatPolicy, Decision
+from l2_client.policy import HEALING_POTION_REUSE_S, CombatPolicy, Decision
 from l2_client.tools.data import item_data, skill_data, summon_data
 
 from .world import WorldState
@@ -34,6 +35,11 @@ MAGE_CLASS_IDS = frozenset((10, 11, 12, 13, 14, 15, 16, 17, 25, 26, 27, 28, 29, 
                             49, 50, 51, 52, 94, 95, 96, 97, 98, 103, 104, 105, 110, 111, 112, 115, 116))
 #: Greater, normal and Lesser Healing Potion, best first.
 HEALING_POTION_IDS = (1539, 1061, 1060)
+#: ... and the skills of their effects (50, 24 and 8 HP a second for 15 s; the stronger takes the place of the weaker).
+HEALING_POTION_SKILLS = (2037, 2032, 2031)
+#: How fast HP falls is measured over the last seconds (game time); a potion is asked for again after this long when its
+#: effect did not come (a stunned or sleeping character cannot drink).
+HP_FALL_S, HEALING_RETRY_S = 4.0, 2.0
 
 
 #: Rogue, Treasure Hunter, Elven Scout, Plains Walker, Assassin, Abyss Walker, Adventurer, Wind Rider, Ghost Hunter.
@@ -82,6 +88,10 @@ class ExecutorConfig:
     #: scripted like the buff potions, a hint for the model, which hardly ever picks it (the Elven Scout cast
     #: Elemental Heal once in 60 000 fights of rl_bc_v11q); 0 = off
     self_heal_hp: float = 0.4
+    #: ``drink_under_blows``: a healing potion below this share of HP while the character is hit and would be dead within
+    #: ``drink_death_s`` (game time) at the speed its HP falls; below half of the share whatever the speed; 0 = off
+    drink_hp: float = 0.5
+    drink_death_s: float = 30.0
 
 
 #: Shop buff potions (RLBuffPotions on the server) -> the skill of their effect; Greater ones first.
@@ -148,6 +158,11 @@ class ActionExecutor:
         self._self_heal_at = 0.0
         self._rest_tick = 0.0
         self._heal_at = 0.0
+        #: (when, HP) at every change of the last seconds, the one before them too
+        self._hp_was: deque[tuple[float, float]] = deque()
+        #: healing potion -> when it can be drunk again; the one asked for last and when
+        self._potion_ready: dict[int, float] = {}
+        self._healing_asked: tuple[int, float] = (0, -1e9)
 
     # ------------------------------------------------------------------
     # Gating
@@ -247,6 +262,52 @@ class ActionExecutor:
         self._send(packets.build_use_item(potion["object_id"]))
         self._potion_tried[kind] = now
         return item_data.get_item_name(potion["item_id"]) or str(potion["item_id"])
+
+    def hp_falls(self, now: float) -> float:
+        """HP lost per second of real time over the last seconds, what healed the character taken off; below 0: it rises."""
+        hp, was, window = float(self.world.char.cur_hp), self._hp_was, HP_FALL_S / self.world.server_speed
+        if not was or was[-1][1] != hp:
+            was.append((now, hp))
+        while len(was) > 1 and was[1][0] <= now - window:
+            was.popleft()
+        # the first blow is not the speed of the whole fight: half the window at least
+        return (was[0][1] - hp) / min(max(now - was[0][0], window / 2), window)
+
+    def drink_under_blows(self, now: float) -> str | None:
+        """
+        Drink the strongest healing potion there is while the character is hit: below ``drink_hp`` of its HP, or as soon
+        as it would be dead before a second one can be drunk. The server takes a potion in the middle of a cast and does
+        not break the cast, so this does not wait for a decision (2026-12-26: a warlock of level 48 lost 1300 HP in 14 s to
+        three monsters, in casts of 2-5 s, and died with 95 potions in the bag). None while HP does not fall (a healer keeps
+        up) and none while one as strong is at work. Returns the potion's name or ``None``.
+        """
+        world, char, cfg, speed = self.world, self.world.char, self.cfg, self.world.server_speed
+        falls = self.hp_falls(now) if char.max_hp > 0 else 0.0
+        if cfg.drink_hp <= 0 or world.dead or falls <= 0 or char.cur_hp <= 0 or now - world.hurt_at > HP_FALL_S / speed:
+            return None
+        share, left = char.cur_hp / char.max_hp, char.cur_hp / falls * speed
+        if not (left < HEALING_POTION_REUSE_S or share < cfg.drink_hp / 2 or share < cfg.drink_hp and left < cfg.drink_death_s):
+            return None
+        effect, until = world.healing
+        asked, at = self._healing_asked
+        if until > now and asked and effect == HEALING_POTION_SKILLS[HEALING_POTION_IDS.index(asked)]:
+            self._potion_ready[asked] = at + HEALING_POTION_REUSE_S / speed  # it was drunk
+            self._healing_asked = (0, at)
+        if now - at < HEALING_RETRY_S / speed:
+            return None
+        for item_id, skill in zip(HEALING_POTION_IDS, HEALING_POTION_SKILLS):
+            if until > now and skill <= effect:
+                return None
+            potion = next((i for i in char.items if i["item_id"] == item_id and i["count"] > 0), None)
+            if potion is None or now < self._potion_ready.get(item_id, 0.0):
+                continue
+            self._send(packets.build_use_item(potion["object_id"]))
+            self._healing_asked = (item_id, now)
+            self.encoder.note_potion(now)
+            name = item_data.get_item_name(item_id) or str(item_id)
+            log.info("Drinks %s at %.0f%% HP, dead in %.0fs", name, 100 * share, left)
+            return name
+        return None
 
     def self_heal(self, now: float) -> str | None:
         """

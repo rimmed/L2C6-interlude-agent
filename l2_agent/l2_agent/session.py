@@ -341,6 +341,7 @@ class Session:
             for listener in self.listeners:
                 listener(body, now)
         self._take_raise(time.time())
+        self.executor.drink_under_blows(time.time())
         self.tracker.sync(time.time())
         for ticker in self.tickers:
             ticker(time.time())
