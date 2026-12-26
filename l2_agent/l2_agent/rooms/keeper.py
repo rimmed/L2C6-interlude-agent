@@ -75,6 +75,8 @@ STAY_S, OVERDUE_S = 1200.0, 60.0
 RETREAT_S, RETREAT_AGAIN_S, COVER_S = 25.0, 40.0, 3.0
 #: two monsters on a member this far from all the others: it runs to them, again only after so long
 CUT_OFF, CUT_OFF_AGAIN_S = 500.0, 10.0
+#: nobody withdraws with more HP than this
+RUNS_FROM = 0.85
 #: a retreat must save at least this share of HP; the monsters behind a runner hit it this much of the time (estimate)
 SAVES, CHASED = 0.08, 0.6
 #: a flight goes at most this far at once, must leave this share of HP when others fight on; a runner turns round to fight
@@ -1021,7 +1023,7 @@ class RoomKeeper:
             self._withdrew_at = now
             self.withdrawal = _Retreat(Point(*map(int, party), self.session.position[2]), now, mates[0].hp, said=True)
             return self._withdraw(self.withdrawal, now, mates, leading)
-        if not leading or front.hp > 0.85 or not self.fight.alive or now - self._weighed_at < 1.0:
+        if not leading or front.hp > RUNS_FROM or not self.fight.alive or now - self._weighed_at < 1.0:
             return None
         self._weighed_at = now
         team = self.team(mates)
@@ -1129,7 +1131,8 @@ class RoomKeeper:
             self._lead_was = (now, far)
         if now - self._lead_said < RETREAT_S * 3 and far > WITH_IT * 1.5:
             return mate if now - self._stood.get(lead, (mate.at, now))[1] < 1.5 else None
-        return mate if far > CUT_OFF and 1.0 <= now - at < 3.0 and far - was > 100 else None
+        # nearly whole it does not run, it leads a monster to its place in the corridor
+        return mate if mate.hp <= RUNS_FROM and far > CUT_OFF and 1.0 <= now - at < 3.0 and far - was > 100 else None
 
     def _strays(self, r: _Retreat, mates: list[Mate]) -> bool:
         """On a flight: whether one of the others is too far behind (who stays in a room on its own will does not count)."""

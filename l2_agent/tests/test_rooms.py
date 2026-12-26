@@ -523,6 +523,7 @@ class RoomsTest(unittest.TestCase):
         for said in (True, False):
             s, k, now = self.at_the_door(tank=False)
             s.char.cur_hp = s.char.max_hp
+            s.party.members[TANK]["cur_hp"] = 1900
             self.beaten(s, k, now, 0, on=TANK)
             if said:
                 s.chat.append({"time": time.time() + 1, "own": False, "channel": "party", "text": WORDS["retreat"], "object_id": TANK,
@@ -541,8 +542,14 @@ class RoomsTest(unittest.TestCase):
             self.assertIsNone(self.beaten(s, k, now, 11, on=TANK))
 
     def test_who_lures_is_not_run_after(self):
-        """The one who leads comes back with a monster behind, or goes to the next one after the fight."""
+        """The one who leads comes back with a monster behind, or goes to the next one after the fight, or past us to its
+        place in the corridor (2026-12-26 00:37: the dancer left hers)."""
         s, k, now = self.at_the_door(tank=False)
+        for t in range(9):
+            s.players[TANK] = (48168, 177048 + 125 * t)
+            self.assertIsNone(self.beaten(s, k, now, t, on=TANK))
+        s, k, now = self.at_the_door(tank=False)
+        s.party.members[TANK]["cur_hp"] = 1900
         for t in range(6):
             s.players[TANK] = (48168, 177048 + 900 - 125 * t)
             self.assertIsNone(self.beaten(s, k, now, t, on=TANK))
