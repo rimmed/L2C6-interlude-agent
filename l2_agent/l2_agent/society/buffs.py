@@ -81,6 +81,13 @@ HINT_ROUND, HINT_MAX = 3, 2
 #: the hint comes this long after the last buff of the round (the support may be casting still), or not at all
 HINT_AFTER_S, HINT_UNTIL_S = (5.0, 15.0), 60.0
 HINTS = ("а {names}?", "ще {names} плз", "{names} ще треба", "ще б {names})")
+#: the answer to "який баф спав?"
+NAMED = ("нема {names}", "треба {names}", "{names} нема", "{names} треба")
+#: ... when it is on still, but not for long; when none is missing
+NAMED_SOON = ("{names} скоро спаде", "{names} закінчується", "{names} майже все")
+NAMED_NONE = ("поки все є", "все є", "є все")
+#: more names than this nobody types
+NAMED_MAX = 4
 THANKS = ("дяк", "дякую", "о, дяк", "супер, дяк", "дякс", "є, дякую", "оо, краса", "топ, дяк")
 #: thanks for one rebuff of so many: a player does not thank each time
 THANKS_CHANCE = 0.5
@@ -169,6 +176,30 @@ class BuffReminder:
             return {}
         track = max(tracks, key=lambda t: t.asked_at)
         return {str(i): max(SOON_S, track.left.get(i, (0.0, 0.0))[0]) for i in sorted(track.asked_for)}
+
+    def asked_at(self, name: str) -> float:
+        """When the agent reminded of its buffs last."""
+        return max((t.asked_at for (agent, _), t in self.tracks.items() if agent == name), default=-1e9)
+
+    def names(self, name: str, status: dict, speaker: str, now: float) -> str | None:
+        """What the agent answers a member that asks which buff is missing: of the kinds the member gives, or of all."""
+        cls = next((int(m.get("class_id") or 0) for m in status.get("party") or [] if m.get("name") == speaker), 0)
+        left = {int(b["id"]): b.get("left") for b in status.get("buffs") or [] if b.get("id")}
+        lasting = {i for i, seconds in left.items() if seconds is None or seconds > SOON_S}
+        usual: set[int] = set()
+        for kind in [k for k in KINDS if cls in k.givers] or KINDS:
+            track = self.tracks.get((name, kind.name))
+            if track is not None:
+                usual |= track.had | track.asked_for
+        if not usual:
+            return None  # none of them was ever on it: the usual answer to a question
+        wanted = usual - lasting
+        gone = wanted - set(left)
+        names = list(filter(None, map(short_name, sorted(gone or wanted))))[:NAMED_MAX]
+        if wanted and not names:
+            return None
+        texts = NAMED if gone else NAMED_SOON if wanted else NAMED_NONE
+        return self._word(tuple(t.format(names=", ".join(names)) for t in texts), now)
 
     def typed(self, name: str, text: str) -> None:
         """The words of the last reminder as they were sent to be typed (the persona's style is on them)."""
