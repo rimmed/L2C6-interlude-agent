@@ -29,8 +29,9 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
     """
     ``place``, ``x``, ``y``, ``z``, ``count`` (fitting monsters), ``crowd`` (monsters around the spot),
     ``fierce`` (the aggressive ones of them, or those on the way from the gatekeeper's exit, if they are more) of the
-    places for ``level``, the richest first; ``way``: those on the way alone, where each goes by itself. 2026-12-26: a party of two went to a spot with one aggressive monster
-    around it and died five times among the eight on the way there, 9,000 long.
+    places for ``level``, the richest first; ``way``: those on the way alone, where each goes by itself. 2026-12-26: a
+    party of two went to a spot with one aggressive monster around it and died five times among the eight on the way
+    there, 9,000 long.
     """
     t, s, npcs = tables.teleports, tables.spawns, tables.npcs
     named = t[t["name"].notna() & (t["type"] == "NORMAL")].groupby("name", as_index=False)[["x", "y", "z"]].mean()
