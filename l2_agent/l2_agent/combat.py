@@ -28,7 +28,7 @@ from .knowledge import Point
 from .navigation import Navigator
 from .roles import RESURRECTION, heals
 from .rooms.keeper import RoomKeeper
-from .session import Session
+from .session import FIT_HP, Session
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ SPOIL, SPOILED, SPOILS = 254, (612, 357), 2
 #: monster to cast at only after a pause when the last one came to nothing
 STRIKE_REST_S, STRIKE_IDLE_S, STRIKE_AGAIN_S = 240.0, 6.0, 10.0
 #: share of HP below which the character rests before it goes on through a dangerous place
-CAREFUL_HP = 0.7
+CAREFUL_HP = FIT_HP
 
 #: farther items the agent walks to before it asks the server to pick them up
 PICKUP_WALK = 150.0

@@ -20,6 +20,7 @@ from .journal import recorded
 from .knowledge import Area, Point
 from .mind.servitor import ServitorKeeper
 from .regions import DION, GIRAN, GLUDIO
+from .roles import SUPPORTS
 from .rooms.keeper import FIGHTS_S
 from .session import Session
 from .travel import Traveller, hops_effort
@@ -48,6 +49,8 @@ TELEPORTED_FAR = 3000.0
 SPOIL, SPOILED, SPOIL_TRIES = 254, (612, 357), 8
 #: a hunting ground's level is wanted this far around the character's
 GROUND_BELOW, GROUND_ABOVE = 4, 2
+#: a support alone hunts monsters so many levels under its own, those that attack nobody first
+SUPPORT_BELOW = (5, 3)
 #: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level on
 ELSEWHERE, ELSEWHERE_LEVEL = (DION, GLUDIO, GIRAN), 18
 #: classes without an attack spell until this level (the Orc Mystic's first is Life Drain at 7): they fight with
@@ -129,15 +132,19 @@ class Hunter:
         s = self.session
         level = s.char.level
         weak = level < WEAK_UNTIL.get(s.char.class_id, 0)
+        below, above, ways = GROUND_BELOW, 0 if weak else GROUND_ABOVE, (weak,)
+        if s.char.class_id in SUPPORTS and self.alone:
+            below, above, ways = SUPPORT_BELOW[0], -SUPPORT_BELOW[1], (True, False)
+            wanted = min(wanted, level - sum(SUPPORT_BELOW) / 2)
         here = self.traveller.here
         if keep and self.ground is not None and not self.avoids(self.ground["cx"], self.ground["cy"]) \
-                and level - GROUND_BELOW <= self.ground["level"] <= level + GROUND_ABOVE \
+                and level - below <= self.ground["level"] <= level + (above if above < 0 else GROUND_ABOVE) \
                 and here.contains(self.ground["cx"], self.ground["cy"]):  # not the one on the island it has left
             return self.ground
         grounds = []
-        for area in (here, *(ELSEWHERE if level >= ELSEWHERE_LEVEL else ())):  # around Giran nothing suits level 20
-            grounds = s.knowledge.hunting_grounds(area, level, below=GROUND_BELOW,
-                                                  above=0 if weak else GROUND_ABOVE, passive_only=weak)
+        areas = (here, *(ELSEWHERE if level >= ELSEWHERE_LEVEL else ()))  # around Giran nothing suits level 20
+        for passive, area in ((passive, area) for passive in ways for area in areas):
+            grounds = s.knowledge.hunting_grounds(area, level, below=below, above=above, passive_only=passive)
             grounds = [g for g in grounds if not self.avoids(g["cx"], g["cy"]) and not self._killed_it(g)]
             packed = self.too_much([(g["cx"], g["cy"], g["cz"]) for g in grounds])
             grounds = [g for g, much in zip(grounds, packed) if not much]

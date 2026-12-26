@@ -16,7 +16,7 @@ from l2_agent.society.ads import GATHERS, SEEKS, Ad, AdMemory, AdReader, FADES_S
 from l2_agent.society.party_contract import PartyContract
 from l2_agent.society.party_finder import ALONE, GATHERING, PLAYING, PartyFinder, Say
 from l2_agent.society.party_talk import AGREE, ASK, FACTS, OFFER, REFUSE, WHO, WORDS, PartyTalk
-from l2_agent.society.party_wish import PartyWish
+from l2_agent.society.party_wish import LOOKS_FROM, PartyWish
 from l2_agent.society.router import QUESTION, SMALLTALK
 from l2_agent.society.style import ukrainian
 from l2_agent.society.talk_guard import MOST, TalkGuard
@@ -145,6 +145,12 @@ class WishTest(unittest.TestCase):
         alone.died(5.0)
         self.assertGreater(alone.value(status, "dps", 10.0), before)
         self.assertEqual(wish.value({"level": 5}, "healer", 0.0), 0.0)
+        for class_id, looks in ((50, True), (3, False)):  # a shaman looks for a party first, a loner of a warrior does not
+            alone = PartyWish(persona(teamplay=0.0, social=0.0), rng)
+            alone.whim = 0.0
+            self.assertEqual(alone.value({"level": 25, "class_id": class_id}, "dps", 0.0) >= LOOKS_FROM, looks)
+        alone.rests_until = 100.0
+        self.assertLess(alone.value({"level": 25, "class_id": 50}, "dps", 0.0), LOOKS_FROM, "not right after a party")
         self.assertEqual(wish.value({"level": 25, "store": {"kind": "sell"}}, "healer", 0.0), 0.0)
 
 
