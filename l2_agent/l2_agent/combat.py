@@ -28,7 +28,8 @@ from .knowledge import Point
 from .navigation import Navigator
 from .roles import RESURRECTION, heals
 from .rooms.keeper import RoomKeeper
-from .session import Session
+from .session import FIT_HP, Session
+from .support import SupportAlone
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ SPOIL, SPOILED, SPOILS = 254, (612, 357), 2
 #: monster to cast at only after a pause when the last one came to nothing
 STRIKE_REST_S, STRIKE_IDLE_S, STRIKE_AGAIN_S = 240.0, 6.0, 10.0
 #: share of HP below which the character rests before it goes on through a dangerous place
-CAREFUL_HP = 0.7
+CAREFUL_HP = FIT_HP
 
 #: farther items the agent walks to before it asks the server to pick them up
 PICKUP_WALK = 150.0
@@ -133,6 +134,8 @@ class Fighter:
         self._pickup_distance = 0.0
         self._pickup_tries = 0
         self.approach = Approach(session, nav)
+        #: a healer, a buffer or an orc shaman on its own: spells before the staff, a second attacker to sleep
+        self.support = SupportAlone(session, self.approach)
         #: the rules of the rooms in the catacombs and necropolises, for the hunt alone and the party
         self.rooms = RoomKeeper(session, self.approach)
         #: the target and the least distance to it so far
@@ -192,6 +195,7 @@ class Fighter:
             self._on_dead(now)
             return False
         self._restart_sent = 0.0
+        self.support.update()
         self._leave_others_mobs(now)
         if monsters is not None:
             for entry in list(world.char.radar.entries.values()):
@@ -221,6 +225,10 @@ class Fighter:
     def decide(self, now: float) -> None:
         """Ask the model what to do and do it."""
         s, world, executor = self.session, self.session.world, self.session.executor
+        if self.support.sleeps(self.attackers(now), now):
+            self._last_decision = now
+            self.did.append((round(now % 1000, 1), "sleep"))
+            return
         obs = s.encoder.observe(world.char, world.target_id, world.xy, has_loot=any(i.get("mine") for i in world.pending_loot),
                                 has_potion=find_healing_potion(world.char) is not None, now=now)
         fighting = world.target_alive() or bool(self.attackers(now))

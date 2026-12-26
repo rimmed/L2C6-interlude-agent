@@ -34,6 +34,8 @@ log = logging.getLogger(__name__)
 
 #: logins into an account still in the game (an offline store the login kicks), and the wait between them
 LOGIN_TRIES, LOGIN_AGAIN_S = 4, 5.0
+#: below this share of HP the character sits down before it begins another fight; monsters on it are fought back anyway
+FIT_HP = 0.8
 #: after LeaveWorld the server closes the connection itself (in a second): wait for it at most this long
 LEAVE_WAIT_S = 4.0
 
@@ -270,7 +272,8 @@ class Session:
         self.journal.context = self._journal_context
         # No .heal: the agent plays by the rules and regenerates sitting.
         self.executor = ActionExecutor(self.send, self.world, self.encoder,
-                                       ExecutorConfig(rest_heal=False, caster_classes=BASE_MYSTICS))
+                                       ExecutorConfig(rest_heal=False, caster_classes=BASE_MYSTICS,
+                                                      rest_hp=FIT_HP, rest_hp_dagger=FIT_HP))
         if not self.wait_until(lambda: self.world.ready, ready_timeout):
             raise TimeoutError("no UserInfo / SkillList from the server")
         self.encoder.bind_character(self.world.char)

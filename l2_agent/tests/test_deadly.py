@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from l2_agent.combat import HuntResult
-from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, DeadlyPlaces
+from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, LAST_S, DeadlyPlaces
 from l2_agent.hunting import Hunter
 from l2_agent.kbservice.places import hunting_places
 from l2_agent.knowledge import Point
@@ -37,13 +37,30 @@ def deadly(x, y, times=DEATHS, level=25, at=None):
 class DeadlyTest(unittest.TestCase):
     """The character's memory of its deaths."""
 
-    def test_three_deaths_near_by_and_not_for_ever(self):
+    def test_two_deaths_near_by_and_not_for_ever(self):
         self.assertFalse(deadly(0, 0, DEATHS - 1, at=0.0).avoids(0, 0, 25, 10.0))
         places = deadly(0, 0, at=0.0)
         self.assertTrue(places.avoids(1500, 0, 25, 10.0))
         self.assertFalse(places.avoids(9000, 0, 25, 10.0))
         self.assertFalse(places.avoids(0, 0, 25 + GROWN, 10.0), "it has grown")
         self.assertFalse(places.avoids(0, 0, 25, DEATHS_S + 1.0))
+
+    def test_alone_not_back_to_the_last_death(self):
+        places = deadly(0, 0, 1, at=0.0)
+        self.assertTrue(places.avoids(1500, 0, 25, 60.0, alone=True))
+        self.assertFalse(places.avoids(1500, 0, 25, 60.0), "a party may")
+        self.assertFalse(places.avoids(1500, 0, 25, LAST_S + 1.0, alone=True), "later it may try again")
+
+    def test_all_around_has_killed_it(self):
+        """2026-12-26: with every ground near by deadly, the shaman drew one of them by lot."""
+        hunter = self.hunter(DeadlyPlaces())
+        near, far = ({"name": n, "level": 25, "count": 5, "cx": x, "cy": 0, "cz": 0} for n, x in (("Near", 4000), ("Far", 90000)))
+        here = hunter.traveller.here
+        hunter.session.knowledge.hunting_grounds = lambda area, *a, **k: [near] if area is here else [far]
+        hunter._deadly[Point(0, 0, 0)] = time.time()
+        self.assertEqual({hunter._choose_ground(25.0, False)["name"] for _ in range(10)}, {"Far"})
+        hunter._deadly[Point(0, 0, 0)] = time.time() - DEATHS_S
+        self.assertEqual(hunter._choose_ground(25.0, False)["name"], "Near")
 
     def hunter(self, places):
         grounds = [{"name": n, "level": 25, "count": 5, "cx": x, "cy": 0, "cz": 0} for n, x in (("Bad", 0), ("Good", 50000))]
@@ -86,8 +103,11 @@ class DeadlyTest(unittest.TestCase):
         facts = SimpleNamespace(name="Q", kill_npcs=[1])
         runner._draw_spot = lambda spots: min((p for p, _ in spots), key=lambda p: p.x)
         done = []
+        runner.session.world.dead, back = True, []
+        hunter.fighter.revive, hunter.fighter.recover = lambda: back.append(1), lambda: None
         result = runner.hunt_spread(facts, until=lambda: bool(done) or 50000 in homes, timeout=600.0)
         self.assertEqual((homes, result.reason), ([0, 50000], "done"))
+        self.assertEqual(back, [1], "from the town, not from the ground it lies on")
         self.assertEqual([p.x for p, _ in runner._spawns(facts)], [50000])
 
 

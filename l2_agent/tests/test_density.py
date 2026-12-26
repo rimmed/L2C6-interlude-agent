@@ -115,6 +115,28 @@ class AloneTest(unittest.TestCase):
         self.assertEqual({hunter._monster_spot([1]).x for _ in range(20)}, {LOOSE})
         self.assertIsNone(self.hunter(loose=False)._choose_ground(30.0, False))
 
+    def test_a_support_alone_hunts_weak_monsters_that_leave_it_alone(self):
+        hunter = self.hunter()
+        asked, answers = [], {True: [], False: [{"name": "Weak", "level": 26, "count": 3, "cx": LOOSE, "cy": 0, "cz": 0}]}
+
+        def grounds(area, level, below, above, passive_only):
+            asked.append((below, above, passive_only))
+            return answers[passive_only]
+
+        hunter.session.knowledge.hunting_grounds, hunter.session.char.class_id = grounds, 50
+        self.assertEqual(hunter._choose_ground(29.0, True)["name"], "Weak", "aggressive ones only when there are no others")
+        self.assertEqual(set(asked[:4]), {(5, -3, True)}, "first in every area")
+        asked.clear()
+        self.assertEqual(hunter._choose_ground(29.0, True)["name"], "Weak")
+        self.assertEqual(asked, [], "it keeps to it")
+        hunter.ground["level"] = 30
+        hunter._choose_ground(29.0, True)
+        self.assertTrue(asked, "not to one of its own level")
+        hunter.session.party = SimpleNamespace(members={1: {}, 2: {}, 3: {}, 4: {}})
+        asked.clear()
+        hunter._choose_ground(29.0, False)
+        self.assertEqual(asked[0], (4, 2, False), "with a party as everybody")
+
     def test_a_big_party_hunts_in_it(self):
         hunter = self.hunter(members=5)
         self.assertIn(str(CAMP), {hunter._choose_ground(30.0, False)["name"] for _ in range(40)})
