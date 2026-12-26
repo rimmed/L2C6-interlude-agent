@@ -193,6 +193,15 @@ class Hunter:
         z = self.session.position[2]
         return density.too_much([(px, py, pz if pz == pz else z) for px, py, pz in points])
 
+    def least_packed(self, points: list[Point]) -> list[Point]:
+        """The third of ``points`` with the fewest aggressive monsters around: the rim of an ant hill, not its middle."""
+        density = getattr(self.fighter, "density", None)
+        if density is None or len(points) < 3:
+            return points
+        counts = density.fierce([(p.x, p.y, p.z) for p in points])
+        limit = sorted(counts)[(len(points) - 1) // 3]
+        return [p for p, n in zip(points, counts) if n <= limit]
+
     def _way(self, ground: dict) -> float:
         """The effort to get to ``ground``, in units walked: over the gatekeepers for a part of the purse, or on foot."""
         x, y, z = self.session.position
@@ -227,7 +236,7 @@ class Hunter:
         spots = safe or (spots if self.must else [])
         spots = [p for p, danger in zip(spots, k.dangerous_at(spots, s.char.level)) if not danger] or spots
         packed = self.too_much([(p.x, p.y, p.z) for p in spots])
-        spots = [p for p, much in zip(spots, packed) if not much] or spots
+        spots = [p for p, much in zip(spots, packed) if not much] or self.least_packed(spots)
         if not spots:
             return None
         here = [p for p in spots if p.distance(x, y) < 6000]

@@ -109,6 +109,12 @@ class AloneTest(unittest.TestCase):
         q.book = SimpleNamespace(facts=lambda _id: SimpleNamespace(name="Q", kill_npcs=[1]))
         return q
 
+    def test_the_rim_of_an_ant_hill(self):
+        hunter = self.hunter()
+        points = [Point(x, 0, 0) for x in range(6)]
+        hunter.fighter.density = SimpleNamespace(fierce=lambda ps: [9, 5, 30, 12, 5, 40])
+        self.assertEqual([p.x for p in hunter.least_packed(points)], [1, 4])
+
     def test_hunts_out_of_the_camp(self):
         hunter = self.hunter()
         self.assertEqual({hunter._choose_ground(30.0, False)["name"] for _ in range(20)}, {str(LOOSE)})

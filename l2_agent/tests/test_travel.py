@@ -144,6 +144,20 @@ class JourneyTest(unittest.TestCase):
         self.assertEqual([h.npc_id for h in t.plan(island, start=nahir)], [30429])
         self.assertEqual(t.fee(30427, "Teleport into the ruins"), 0)
 
+    def test_through_the_floors_of_cruma_tower(self):
+        marsh, porta, third = Point(20000, 110000, -3400), Point(11598, 120256, -12085), Point(17000, 112000, -6600)
+        t = self.start(marsh)
+        t._network = lambda: PASSAGES
+        self.assertEqual([h.npc_id for h in t.plan(porta)], [30483])
+        self.assertEqual([h.npc_id for h in t.plan(third)], [30483, 30487, 30486])
+        self.assertEqual([h.npc_id for h in t.plan(marsh, start=third)], [31843, 30485, 30484])
+
+    def test_a_destination_the_map_knows_a_way_from_is_kept_after_a_lost_walk(self):
+        t = self.start(self.GATE)
+        t.nav.geomap = SimpleNamespace(find_path=lambda a, b: [b])
+        self.assertFalse(t.reach(self.GOAL))
+        self.assertFalse(t._dead_ends)
+
     def test_the_scroll_is_read_again_after_a_blow(self):
         t = self.start(self.GATE)
         del t.escape

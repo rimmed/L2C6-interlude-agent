@@ -101,10 +101,31 @@ class Hop:
     listing: str | None = None
 
 
-#: the ruins under Talking Island lie elsewhere on the map: only their two gatekeepers lead in and out, for nothing
+#: gatekeepers that lead for nothing into places no way on foot leads to, and between their floors: the ruins under
+#: Talking Island and Cruma Tower (``ai/areas/CrumaTower``: up to level 55)
+PASSAGES = [(npc_id, stands, [Hop(npc_id, words, 0, arrival)]) for npc_id, stands, words, arrival in (
+    (30427, Point(-113490, 235526, -3640), "Teleport into the ruins", Point(48586, 248459, -6160)),
+    (30429, Point(49328, 248416, -5952), "Teleport out of the ruins", Point(-112899, 234942, -3688)),
+    (30483, Point(17296, 114176, -3440), "Teleport into the Tower", Point(17728, 113968, -11671)),
+    (30484, Point(17725, 113906, -11671), "Return to the ground", Point(17253, 114232, -3440)),
+    (30487, Point(17728, 107703, -11849), "Teleport to the 2nd floor", Point(17776, 108288, -9056)),
+    (30485, Point(17725, 108220, -9057), "Return to the first floor", Point(17781, 113999, -11672)),
+    (30486, Point(17722, 119749, -9068), "Go to the 3rd floor", Point(17719, 115590, -6584)),
+    (31843, Point(17719, 115430, -6582), "Go back to the 2nd floor", Point(17731, 119465, -9067)))]
 RUINS = Area("the ruins of Talking Island", 40000, 50000, 240000, 252000)
-PASSAGES = [(30427, Point(-113490, 235526, -3640), [Hop(30427, "Teleport into the ruins", 0, Point(48586, 248459, -6160))]),
-            (30429, Point(49328, 248416, -5952), [Hop(30429, "Teleport out of the ruins", 0, Point(-112899, 234942, -3688))])]
+CRUMA = Area("Cruma Tower", 0, 32767, 98304, 131071)
+#: the floors of the tower, all of them under the marsh around it: lower than ...
+CRUMA_FLOORS = (-10500, -7800, -5500)
+
+
+def realm(p: Point) -> str:
+    """The part of the world ``p`` is in, as far as one walks: the mainland is ``""``."""
+    if TALKING_ISLAND.contains(p.x, p.y):
+        return "island"
+    if RUINS.contains(p.x, p.y):
+        return "ruins"
+    floor = next((n for n, top in enumerate(CRUMA_FLOORS, 1) if p.z < top), 0) if CRUMA.contains(p.x, p.y) else 0
+    return f"tower {floor}" if floor else ""
 
 
 def hops_effort(hops: list[Hop]) -> float:
@@ -117,8 +138,7 @@ def _walk_effort(a: Point, b: Point, levels: bool = True) -> float:
     How far the walk from ``a`` to ``b`` is, infinite across the sea around Talking Island or half the world;
     ``levels``: with :data:`LEVEL_EFFORT` more when ``b`` is on another floor.
     """
-    if any(area.contains(a.x, a.y) != area.contains(b.x, b.y) for area in (TALKING_ISLAND, RUINS)) \
-            or a.distance(b.x, b.y) > LONGEST_WALK:
+    if realm(a) != realm(b) or a.distance(b.x, b.y) > LONGEST_WALK:
         return float("inf")
     return a.distance(b.x, b.y) * DETOUR + (LEVEL_EFFORT if levels and other_level(a, b) else 0.0)
 
@@ -700,6 +720,8 @@ class Traveller:
                 if s.world.teleports == teleports:
                     if self.interrupted or s.distance(goal.x, goal.y) < GATEKEEPER_FROM:
                         return False
+                    if jumped and arrival is not None and self._leads_on(arrival, goal, near=0.0) and self.nav.geomap is not None:
+                        return False  # there is a way, it was lost: on from here the next time
                     if jumped and arrival is not None:  # another destination of the gatekeepers then
                         self._dead_end(arrival, goal, "no way")
                         on_foot, jumped, arrival = False, False, None
@@ -719,10 +741,10 @@ class Traveller:
             arrival = hops[0].arrival
         return False
 
-    def _leads_on(self, arrival: Point, goal: Point) -> bool:
+    def _leads_on(self, arrival: Point, goal: Point, near: float = JOURNEY) -> bool:
         """Whether the map knows a way on foot from a gatekeeper's destination: looked up before the jump is paid for."""
         geomap = self.nav.geomap
-        return geomap is None or arrival.distance(goal.x, goal.y) < JOURNEY or geomap.find_path(arrival, goal) is not None
+        return geomap is None or arrival.distance(goal.x, goal.y) < near or geomap.find_path(arrival, goal) is not None
 
     def _dead_end(self, arrival: Point, goal: Point, why: str, around: float = 0.0) -> None:
         log.info("Not from %s to %s again soon: %s", arrival, goal, why)

@@ -279,7 +279,8 @@ class QuestRunner:
             if dangerous or not danger:
                 out[p] = out.get(p, 0) + count
         if camps:
-            return list(out.items())
+            rim = set(self.hunter.least_packed(list(out)))
+            return [spot for spot in out.items() if spot[0] in rim]
         packed = self.hunter.too_much([(p.x, p.y, p.z) for p in out])
         return [spot for spot, much in zip(out.items(), packed) if not much]
 
