@@ -17,6 +17,7 @@ from .combat import Fighter, HuntResult, Tally, judge_hunt
 from .config import CharacterConfig
 from .journal import recorded
 from .knowledge import Area, Point
+from .mind.servitor import ServitorKeeper
 from .regions import DION, GLUDIO
 from .rooms.keeper import FIGHTS_S
 from .session import Session
@@ -262,6 +263,8 @@ class Hunter:
                     and not world.target_alive() and not fighter.loot_near():
                 self.between(now)  # out of a fight: the buffers (l2_agent.buffrun)
                 now = time.time()
+            if not world.dead and self._calls_servitor(now):
+                continue
             rooms = fighter.rooms
             in_rooms = not world.dead and rooms.tick(now)
             rooms.own_rest(in_rooms)
@@ -273,6 +276,13 @@ class Hunter:
                 fighter.decide(now)
             if timeout > 60 and not in_rooms:
                 self._look_around(home, monsters, until, deadline)
+
+    def _calls_servitor(self, now: float) -> bool:
+        """Out of a fight a summoner sees to its servitor (a necromancer before the loot: the corpse is gone soon)."""
+        s, fighter = self.session, self.fighter
+        keeper = ServitorKeeper.of(s)
+        keeper.say = None
+        return keeper.tick(now, calm=not fighter.attackers(now) and not s.world.target_alive())
 
     def _by_rooms(self, rooms, now: float, until: Callable[[], bool], monsters: set[int] | None) -> bool:
         """In a dungeon: what the keeper of the rooms says; ``False``: a fight or the loot, the model's part."""

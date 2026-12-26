@@ -164,6 +164,8 @@ class Session:
         self.world: WorldState | None = None
         self.executor: ActionExecutor | None = None
         self.npcs: dict[int, Npc] = {}
+        #: the servitors and pets among them -> the name of the owner (the title the server gives them)
+        self.servitors: dict[int, str] = {}
         #: the other players in sight: object id -> (x, y), where they stand or walk to (CharInfo, moves)
         self.players: dict[int, tuple[int, int]] = {}
         #: who they are (CharInfo): object id -> {name, race, female, base_class}; kept after they leave the sight
@@ -419,6 +421,8 @@ class Session:
                 self._comes_into_sight(npc["object_id"], npc["x"], npc["y"], now)
                 self.npcs[npc["object_id"]] = Npc(npc["object_id"], did - 1000000 if did > 1000000 else did, npc["x"],
                                                   npc["y"], npc["z"], npc["is_attackable"], bool(npc.get("is_alike_dead")), now)
+                if npc_data.is_summon(self.npcs[npc["object_id"]].npc_id) and npc["title"]:
+                    self.servitors[npc["object_id"]] = npc["title"]
         elif pid == G.CHAR_INFO and len(body) >= 21:
             x, y, _z, _vehicle, oid = struct.unpack_from("<iiiii", body, 1)
             if oid != char.object_id:
@@ -448,6 +452,7 @@ class Session:
             gone = packets.parse_delete_object(body)
             if gone:
                 self._goes_out_of_sight(self.npcs.pop(gone["object_id"], None), now)
+                self.servitors.pop(gone["object_id"], None)
                 self.players.pop(gone["object_id"], None)
                 self.players_sitting.discard(gone["object_id"])
                 self.shops.pop(gone["object_id"], None)
@@ -459,6 +464,7 @@ class Session:
             tp = packets.parse_teleport_to_location(body)
             if tp and tp["object_id"] == char.object_id:  # the character itself: a new place, new surroundings
                 self.npcs.clear()
+                self.servitors.clear()
                 self._noticed.clear()
                 self.sighted.clear()
                 self._unseen.clear()

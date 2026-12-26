@@ -150,6 +150,7 @@ class Mind:
         self.feed = EventFeed(s)
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
         self.talk = ReplyChooser(s.conn.character_name or "", character.persona)
+        self.talk.listen(self.port.past_chat(), time.time())  # what it said before a new login is not said again
         self.social = Social(s)
         self.play: PartyPlay | None = None
         #: the windows beside the character (``Pilot.companions``), set when it has some; the run to its buffers
@@ -259,7 +260,7 @@ class Mind:
         A whisper the mind has not answered for a minute, for the talk has run out: a goodbye, once in a talk, or nothing.
         A party's question left open and a stranger's first word are left so, too.
         """
-        if now - self._mind_at < STAND_IN_S:
+        if now - self._mind_at < STAND_IN_S or self.talk.is_away(now):
             return
         for line in reversed(self.session.chat):
             if line["own"] or now - line["time"] > TALK_S:
