@@ -7,13 +7,14 @@ level 40. What the character needs for one quest is tried again and again; a que
 from __future__ import annotations
 
 import logging
+import math
 import time
 from dataclasses import dataclass, replace
 
 from l2_client import packets
 
 from .craft.recipes import RecipeBook
-from .craft.workshop import Workshop
+from .craft.workshop import CRYSTALS, Workshop
 from .dialog import html_text
 from .hunting import Hunter
 from .journal import recorded
@@ -29,6 +30,7 @@ from .trial_report import TrialReport
 
 log = logging.getLogger(__name__)
 
+GRADES = {crystal: grade for grade, (_, crystal) in CRYSTALS.items()}
 QUEST_LEVEL, CHANGE_LEVEL = 39, 40
 #: the quests' monsters are up to this many levels above a character of 39
 MONSTER_LEVELS = 6
@@ -397,7 +399,43 @@ class SecondCareer(Career):
         if recipe is None or not self._go_to(quest.start_npc) or not self.book.learn(recipe):
             log.warning("Cannot make %s", s.knowledge.item_name(step.product))
             return
-        self.workshop.craft(recipe, step.count - s.item_count(step.product))
+        runs = step.count - s.item_count(step.product)
+        for item_id, count in recipe.ingredients:
+            if item_id in GRADES and s.item_count(item_id) < count * runs:
+                self._crystals(item_id, count * runs)
+        self.workshop.craft(recipe, runs)
+
+    def _crystals(self, crystal: int, count: int) -> None:
+        """At least ``count`` crystals in the bag: out of spare gear of the grade, else of the cheapest a merchant has."""
+        s, k = self.session, self.session.knowledge
+
+        def inside(item_id: int) -> int:
+            row = k.item(item_id)
+            return int(row.get("crystal_count") or 0) if row is not None and row["type"] in ("Weapon", "Armor") \
+                and row["crystal_type"] == GRADES[crystal] else 0
+
+        def break_up() -> None:
+            keep = self.equipment.wanted
+            for item in sorted(s.char.items, key=lambda i: inside(i["item_id"])):
+                if s.item_count(crystal) >= count:
+                    return
+                if inside(item["item_id"]) and item["item_id"] not in keep and not item.get("equipped") \
+                        and not item.get("enchant"):
+                    self.workshop.crystallize(item)
+
+        break_up()
+        lacks = count - s.item_count(crystal)
+        if lacks <= 0:
+            return
+        merchants = [int(n["npc_id"]) for n in k.npcs_in(self.traveller.town, ("Merchant",))]
+        offers = {int(r["item_id"]): int(r["price"]) for r in k.buylist_rows(npc_ids=merchants)}
+        costs = {i: math.ceil(lacks / n) * price for i, price in offers.items() if (n := inside(i))}
+        if not costs or min(costs.values()) > s.adena // 2:
+            log.warning("No %s to be had here", k.item_name(crystal))
+            return
+        piece = min(costs, key=costs.get)
+        self.equipment.stock({piece: math.ceil(lacks / inside(piece))})
+        break_up()
 
     def _duel(self, step: Duel, facts, over) -> None:
         s = self.session

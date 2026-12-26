@@ -184,16 +184,18 @@ class Bench:
         self.game, self.known = game, set()
 
     def by_item(self, scroll: int):
-        return scroll
+        body = re.search(rf'recipeId="{scroll}".*?</item>', self.TABLE, re.S).group()
+        needs = re.findall(r'<ingredient id="(\d+)" count="(\d+)"', body)
+        return SimpleNamespace(scroll=scroll, body=body, ingredients=tuple((int(i), int(n)) for i, n in needs))
 
-    def learn(self, scroll: int) -> bool:
+    def learn(self, recipe) -> bool:
+        scroll = recipe.scroll
         if scroll not in self.known and self.game.player.bag.pop(scroll, 0):
             self.known.add(scroll)
         return scroll in self.known
 
-    def craft(self, scroll: int, runs: int) -> None:
-        body = re.search(rf'recipeId="{scroll}".*?</item>', self.TABLE, re.S).group()
-        needs = [(int(i), int(n)) for i, n in re.findall(r'<ingredient id="(\d+)" count="(\d+)"', body)]
+    def craft(self, recipe, runs: int) -> None:
+        body, needs = recipe.body, recipe.ingredients
         product, count = re.search(r'<production id="(\d+)" count="(\d+)"', body).groups()
         bag = self.game.player.bag
         for _ in range(runs):
@@ -349,6 +351,34 @@ class Patience(unittest.TestCase):
         for _ in range(second_career.ASK_AFTER + 2):
             it.advance()
         self.assertFalse(asked)
+
+    def test_crystals_out_of_spare_gear_then_out_of_the_cheapest_of_the_shop(self):
+        _, it = self.start()
+        bag = [{"item_id": 1, "object_id": 1}, {"item_id": 1, "object_id": 2, "equipped": True}, {"item_id": 9, "object_id": 3}]
+        have = {1458: 7}
+        gear = {1: 20, 2: 30, 3: 40}  # crystals inside
+        k = SimpleNamespace(
+            item=lambda i: {"type": "Armor", "crystal_type": "D", "crystal_count": gear[i]} if i in gear else None,
+            npcs_in=lambda *a: [{"npc_id": 5}], buylist_rows=lambda npc_ids: [{"item_id": 2, "price": 100},
+                                                                             {"item_id": 3, "price": 150}])
+        it.session = SimpleNamespace(knowledge=k, adena=10000, char=SimpleNamespace(items=bag),
+                                     item_count=lambda i: have.get(i, 0))
+        it.traveller = SimpleNamespace(town=None)
+
+        def crystallize(item) -> None:
+            bag.remove(item)
+            have[1458] += gear[item["item_id"]]
+
+        def stock(order) -> None:
+            bought.append(order)
+            bag.extend({"item_id": i, "object_id": 100 + n} for i, count in order.items() for n in range(count))
+
+        bought = []
+        it.workshop = SimpleNamespace(crystallize=crystallize)
+        it.equipment = SimpleNamespace(wanted={9}, stock=stock)
+        it._crystals(1458, 70)
+        self.assertEqual(bought, [{2: 2}])  # 43 are missing
+        self.assertGreaterEqual(have[1458], 70)
 
     def test_no_change_below_level_40(self):
         profession = SECOND_PROFESSIONS[2]
