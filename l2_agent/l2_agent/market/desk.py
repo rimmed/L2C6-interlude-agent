@@ -129,6 +129,7 @@ class MarketDesk:
         self.gear = GearWish(self.session, rater, self.prices, self.town_shops,
                              self.disposition.patience, market_fare(self.traveller))
         self.wear = wear
+        self.stock.to_wear = rater.to_wear
         return self.gear
 
     def _craft_level(self) -> int:
@@ -639,7 +640,9 @@ class MarketDesk:
         grocer = self.traveller.merchant(1060) or self.traveller.nearest_type("Merchant")  # a grocer (potions)
         if grocer is None:
             return 0
-        earned = self.trader.sell(grocer, keep | self.held())
+        if self.wear is not None:
+            self.wear()  # the better pieces of the bag first, so they are not sold
+        earned = self.trader.sell(grocer, keep | self.held() | self.stock.to_wear())
         self.log.write("npc_sell", npc=grocer, adena=earned,
                        items=[d.batch.item_id for d in self.chosen("npc_sell")])
         return earned

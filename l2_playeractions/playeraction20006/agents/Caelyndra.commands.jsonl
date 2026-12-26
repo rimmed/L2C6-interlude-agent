@@ -1,0 +1,31 @@
+{"kind": "hold", "args": {"x": 85310, "y": 23000, "z": -3512}, "why": "until the friend is here", "id": "c1798287912-e74db5"}
+{"kind": "hold", "args": {"x": 85310, "y": 23000, "z": -3512}, "why": "until the friend is here", "id": "c1798287918-634491"}
+{"kind": "invite", "args": {"player": "Lysandriel"}, "why": "the owner's party", "id": "c1798289438-88698f"}
+{"kind": "invite", "args": {"player": "Lysandriel"}, "why": "the owner's party", "id": "c1798289484-103cc3"}
+{"kind": "use_item", "args": {"item_id": 1374}, "why": "the owner's word: potions", "id": "c1798289644-f46f68"}
+{"kind": "use_item", "args": {"item_id": 6036}, "why": "the owner's word: potions", "id": "c1798289646-a01c2c"}
+{"id": "s1798289781-7295bd", "kind": "say", "args": {"channel": "party", "text": "угу"}, "why": "answer to Lysandriel"}
+{"kind": "lead", "args": {"healer": "Lysandriel", "x": 87800, "y": 25000, "z": -3592, "radius": 3000}, "why": "the owner's party", "id": "c1798289795-9f8e40"}
+{"id": "s1798290341-66aab6", "kind": "say", "args": {"channel": "party", "text": "бафни плз", "missing": {"1204": 30}}, "why": "buff reminder"}
+{"id": "s1798290990-3540b7", "kind": "say", "args": {"channel": "party", "text": "залишився без бафу xD", "missing": {"1204": 30}}, "why": "buff reminder"}
+{"id": "s1798291011-1ab5dc", "kind": "rest", "args": {}, "why": "Lysandriel asked in the chat: buff"}
+{"id": "s1798291015-282ee7", "kind": "say", "args": {"channel": "party", "text": "сів"}, "why": "answer to Lysandriel"}
+{"kind": "lead", "args": {"healer": "Lysandriel", "radius": 3000}, "why": "ends the asked rest that sat down and stood up", "id": "c1798291119-d14599"}
+{"id": "s1798291244-92c81d", "kind": "say", "args": {"channel": "party", "text": "lys, є мана на баф?", "missing": {"1204": 30}}, "why": "buff reminder"}
+{"id": "s1798291263-9eff89", "kind": "go_to", "args": {"player": "Lysandriel"}, "why": "Lysandriel asked in the chat: buff"}
+{"id": "s1798291268-27473d", "kind": "say", "args": {"channel": "party", "text": "йду, бафай"}, "why": "answer to Lysandriel"}
+{"id": "s1798291278-a615e6", "kind": "rest", "args": {}, "why": "Lysandriel asked in the chat: buff"}
+{"id": "s1798291293-21ba31", "kind": "say", "args": {"channel": "party", "text": "є, дякую)))"}, "why": "buff reminder"}
+{"id": "s1798291724-c0661c", "kind": "say", "args": {"channel": "party", "text": "баф спав))", "missing": {"1204": 30}}, "why": "buff reminder"}
+{"id": "u1798291732", "kind": "lead", "args": {"healer": "Lysandriel", "radius": 3000}, "why": "unloop: 3 changes in 30 s"}
+{"id": "s1798291793-182b5e", "kind": "party_play", "args": {"leader": "Lysandriel", "role": "dps"}, "why": "Lysandriel asked in the chat: follow"}
+{"id": "s1798291795-1bf302", "kind": "say", "args": {"channel": "party", "text": "погнали)"}, "why": "answer to Lysandriel"}
+{"id": "s1798291820-62edea", "kind": "say", "args": {"channel": "party", "text": "+"}, "why": "answer to Lysandriel"}
+{"id":"u1798292208","kind":"lead","args":{"healer":"Lysandriel","radius":3000},"why":"she only followed Lysandriel: lead again"}
+{"id": "s1798292929-d8796d", "kind": "say", "args": {"channel": "party", "text": "онови баф, як зможеш", "missing": {"1204": 30}}, "why": "buff reminder"}
+{"id": "s1798293233-b6d36e", "kind": "party_play", "args": {"leader": "Lysandriel", "role": "dps"}, "why": "Lysandriel asked in the chat: follow"}
+{"id": "s1798293238-79dec7", "kind": "say", "args": {"channel": "party", "text": "лежу, підніміть))"}, "why": "answer to Lysandriel"}
+{"id": "u1798293238", "kind": "lead", "args": {"healer": "Lysandriel", "radius": 3000}, "why": "unloop: she said \u0432\u0435\u0434\u0438 \u044f \u043f\u0440\u0438\u0454\u0434\u043d\u0430\u044e\u0441\u044c \u044f\u043a \u0442\u0440\u043e\u0445\u0438 \u041c\u041f \u0432\u0456\u0434\u043d\u043e\u0432\u0438\u0442\u044c\u0441\u044f"}
+{"id":"u1798293259","kind":"lead","args":{"healer":"Lysandriel","x":88573,"y":25082,"z":-3584,"radius":2500},"why":"away from the raid boss"}
+{"id":"u1798293523","kind":"hold","args":{"x":85310,"y":23000,"z":-3512},"why":"the game is over: to a safe place"}
+{"kind": "log_out", "args": {}, "why": "the game is over", "id": "c1798293894-fc8bc4"}

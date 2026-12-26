@@ -1,0 +1,226 @@
+{"id": 1, "time": 1798286872.92, "kind": "agent_started", "account": "ptyss01", "name": "Caelyndra"}
+{"id": 2, "time": 1798286872.92, "kind": "low_supplies", "what": "shots", "left": 0}
+{"id": 3, "time": 1798286877.16, "kind": "ack", "command_id": "c1798286877-72f6d9", "ok": true, "what": "hold"}
+{"id": "c1798286877-72f6d9", "time": 1798286911.46, "kind": "directive_replaced", "what": "hold"}
+{"id": 5, "time": 1798286911.46, "kind": "ack", "command_id": "c1798286911-737563", "ok": true, "what": "lead"}
+{"id": 6, "time": 1798286963.21, "kind": "heartbeat", "hp": 84, "mp": 94, "at": [88648, 25352, -3552], "level": 48, "exp": 33695967, "adena": 502195, "shots": 4000, "potions": 100, "kills": 1}
+{"id": 7, "time": 1798287020.05, "kind": "died", "at": [89331, 25500, -3600]}
+{"id": 8, "time": 1798287022.66, "kind": "revived", "at": [82311, 55465, -1515]}
+{"id": 9, "time": 1798287053.66, "kind": "heartbeat", "hp": 76, "mp": 87, "at": [82311, 55465, -1515], "level": 47, "exp": 33615130, "adena": 510770, "shots": 4000, "potions": 99, "kills": 4}
+{"id": "c1798286911-737563", "time": 1798287102.06, "kind": "directive_replaced", "what": "lead"}
+{"id": 11, "time": 1798287102.06, "kind": "ack", "command_id": "c1798287102-0bed9a", "ok": true, "what": "hold"}
+{"id": 12, "time": 1798287143.71, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [82311, 55465, -1515], "level": 47, "exp": 33615130, "adena": 510770, "shots": 4000, "potions": 99, "kills": 4}
+{"id": 13, "time": 1798287173.34, "kind": "low_supplies", "what": "shots", "left": 0}
+{"id": 14, "time": 1798287194.02, "kind": "ack", "command_id": "c1798287194-97c9ee", "ok": true, "what": "log_out"}
+{"id": 15, "time": 1798287194.02, "kind": "reloaded", "modules": ["events"]}
+{"id": "c1798287194-97c9ee", "time": 1798287194.02, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 17, "time": 1798287194.02, "kind": "agent_stopped"}
+{"id": 1, "time": 1798287212.6, "kind": "agent_started", "account": "ptyss01", "name": "Caelyndra"}
+{"id": 2, "time": 1798287216.71, "kind": "ack", "command_id": "c1798287216-7caeeb", "ok": true, "what": "hold"}
+{"id": "c1798287216-7caeeb", "time": 1798287224.96, "kind": "directive_replaced", "what": "hold"}
+{"id": 4, "time": 1798287224.96, "kind": "ack", "command_id": "c1798287224-8aaa42", "ok": true, "what": "lead"}
+{"id": 5, "time": 1798287302.61, "kind": "heartbeat", "hp": 100, "mp": 97, "at": [87813, 24889, -3592], "level": 47, "exp": 33663250, "adena": 517550, "shots": 3973, "potions": 99, "kills": 3}
+{"id": 6, "time": 1798287308.82, "kind": "level_up", "level": 48}
+{"id": 7, "time": 1798287387.7, "kind": "shots_on", "item_id": 3949, "left": 3922}
+{"id": 8, "time": 1798287392.86, "kind": "heartbeat", "hp": 85, "mp": 82, "at": [88101, 25024, -3592], "level": 48, "exp": 33786330, "adena": 533995, "shots": 3922, "potions": 99, "kills": 11}
+{"id": 9, "time": 1798287417.72, "kind": "shots_on", "item_id": 3949, "left": 3919}
+{"id": 10, "time": 1798287452.12, "kind": "ack", "command_id": "c1798287452-95e882", "ok": true, "what": "tune", "values": {"mp_free": 0.0, "emergency_hp": 0.4, "tank_role_only": 1.0, "tank_mp_reserve": 0.5, "sit_below": 0.8, "rest_until": 0.95, "emergency_rest_hp": 0.3, "room_radius": 1800.0, "pull_radius": 1100.0, "pull_hp": 0.5, "healer_near": 1200.0, "healer_mp": 0.3, "tank_keep": 300.0, "tank_stop": 180.0, "dps_keep": 600.0, "dps_stop": 400.0, "support_keep": 700.0, "support_stop": 450.0, "healer_keep": 400.0, "healer_stop": 250.0, "heal_below": 0.6, "battle_heal_below": 0.4, "group_heal_below": 0.7, "healer_sit_mp": 0.3, "dances": 1.0, "dancer_mp_potion": 0.35, "ask_heal_hp": 0.35, "potion_hp_healer": 0.4, "aggression_every_s": 4, "guard_s": 3.0, "guard_range": 900.0, "pull_timeout_s": 40.0, "unreachable_s": 120.0, "detour_max": 2.0, "pull_back": 450.0, "tactics": 1.0, "loot_distribution": 1.0, "ss_buy_target": 3000, "adena_reserve": 30000, "auto_invite": 0.0, "self_supply_s": 0.0, "tracking": 1.0, "chat_cyrillic": 1.0}}
+{"id": 11, "time": 1798287483.22, "kind": "heartbeat", "hp": 100, "mp": 93, "at": [86039, 25335, -3592], "level": 48, "exp": 33881175, "adena": 540250, "shots": 3892, "potions": 99, "kills": 17}
+{"id": "c1798287224-8aaa42", "time": 1798287561.12, "kind": "directive_replaced", "what": "lead"}
+{"id": 13, "time": 1798287561.12, "kind": "ack", "command_id": "c1798287561-9b0b8d", "ok": true, "what": "lead"}
+{"id": 14, "time": 1798287573.36, "kind": "heartbeat", "hp": 100, "mp": 97, "at": [87020, 24621, -3592], "level": 48, "exp": 33897175, "adena": 540250, "shots": 3886, "potions": 99, "kills": 18}
+{"id": 15, "time": 1798287663.37, "kind": "heartbeat", "hp": 100, "mp": 73, "at": [89750, 24745, -3624], "level": 48, "exp": 34040200, "adena": 561860, "shots": 3832, "potions": 99, "kills": 27}
+{"id": 16, "time": 1798287753.56, "kind": "heartbeat", "hp": 100, "mp": 70, "at": [87812, 25745, -3569], "level": 48, "exp": 34224670, "adena": 585850, "shots": 3757, "potions": 99, "kills": 39}
+{"id": 17, "time": 1798287764.43, "kind": "reloaded", "modules": ["events"]}
+{"id": 18, "time": 1798287764.66, "kind": "low_supplies", "what": "shots", "left": 0}
+{"id": 19, "time": 1798287844.06, "kind": "heartbeat", "hp": 87, "mp": 46, "at": [88632, 25304, -3552], "level": 48, "exp": 34381025, "adena": 612860, "shots": 3700, "potions": 99, "kills": 49}
+{"id": "c1798287561-9b0b8d", "time": 1798287857.96, "kind": "directive_replaced", "what": "lead"}
+{"id": 21, "time": 1798287857.96, "kind": "ack", "command_id": "c1798287857-b5c147", "ok": true, "what": "hold"}
+{"id": 22, "time": 1798287871.59, "kind": "reloaded", "modules": ["events"]}
+{"id": 23, "time": 1798287895.61, "kind": "ack", "command_id": "c1798287895-b5fe3f", "ok": true, "what": "log_out"}
+{"id": "c1798287895-b5fe3f", "time": 1798287895.61, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 25, "time": 1798287895.61, "kind": "agent_stopped"}
+{"id": 1, "time": 1798287914.29, "kind": "agent_started", "account": "ptyss01", "name": "Caelyndra"}
+{"id": 2, "time": 1798287918.44, "kind": "ack", "command_id": "c1798287918-634491", "ok": true, "what": "hold"}
+{"id": 3, "time": 1798287928.44, "kind": "tuned", "values": {"mp_free": 0.8, "emergency_hp": 0.4, "tank_role_only": 1.0, "tank_mp_reserve": 0.5, "sit_below": 0.8, "rest_until": 0.95, "emergency_rest_hp": 0.3, "room_radius": 1800.0, "pull_radius": 1100.0, "pull_hp": 0.5, "healer_near": 1200.0, "healer_mp": 0.3, "tank_keep": 300.0, "tank_stop": 180.0, "dps_keep": 600.0, "dps_stop": 400.0, "support_keep": 700.0, "support_stop": 450.0, "healer_keep": 400.0, "healer_stop": 250.0, "heal_below": 0.6, "battle_heal_below": 0.4, "group_heal_below": 0.7, "healer_sit_mp": 0.3, "dances": 1.0, "dancer_mp_potion": 0.35, "ask_heal_hp": 0.35, "potion_hp_healer": 0.4, "aggression_every_s": 4, "guard_s": 3.0, "guard_range": 900.0, "pull_timeout_s": 40.0, "unreachable_s": 120.0, "detour_max": 2.0, "pull_back": 450.0, "tactics": 1.0, "loot_distribution": 1.0, "ss_buy_target": 3000, "adena_reserve": 30000, "auto_invite": 0.0, "self_supply_s": 0.0, "tracking": 1.0, "chat_cyrillic": 1.0}}
+{"id": 4, "time": 1798288004.66, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 5, "time": 1798288095.16, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 6, "time": 1798288185.56, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 7, "time": 1798288275.6, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 8, "time": 1798288365.96, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 9, "time": 1798288456.01, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 10, "time": 1798288546.08, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 11, "time": 1798288636.31, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 12, "time": 1798288726.46, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 13, "time": 1798288816.81, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 14, "time": 1798288906.82, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 15, "time": 1798288996.89, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 16, "time": 1798289086.96, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 17, "time": 1798289177.41, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 18, "time": 1798289267.66, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 19, "time": 1798289357.76, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 20, "time": 1798289395.68, "kind": "player_near", "name": "Lysandriel", "object_id": 268486825, "base_class": 30, "distance": 70}
+{"id": 21, "time": 1798289438.74, "kind": "ack", "command_id": "c1798289438-88698f", "ok": true, "what": "invite"}
+{"id": "c1798289438-88698f", "time": 1798289438.74, "kind": "directive_done", "what": "invite", "note": "asked"}
+{"id": 23, "time": 1798289447.91, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 24, "time": 1798289448.99, "kind": "invite_answer", "name": "Lysandriel", "accepted": false, "directive": "c1798289438-88698f"}
+{"id": 25, "time": 1798289484.03, "kind": "ack", "command_id": "c1798289484-103cc3", "ok": true, "what": "invite"}
+{"id": "c1798289484-103cc3", "time": 1798289484.03, "kind": "directive_done", "what": "invite", "note": "asked"}
+{"id": 27, "time": 1798289485.95, "kind": "invite_answer", "name": "Lysandriel", "accepted": true, "directive": "c1798289484-103cc3"}
+{"id": 28, "time": 1798289486.36, "kind": "party_joined", "members": ["Lysandriel"], "leader": "me"}
+{"id": 29, "time": 1798289537.96, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 30, "time": 1798289628.28, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 31, "time": 1798289644.96, "kind": "ack", "command_id": "c1798289644-f46f68", "ok": true, "what": "use_item"}
+{"id": "c1798289644-f46f68", "time": 1798289646.06, "kind": "directive_done", "what": "use_item", "note": ""}
+{"id": 33, "time": 1798289646.71, "kind": "ack", "command_id": "c1798289646-a01c2c", "ok": true, "what": "use_item"}
+{"id": "c1798289646-a01c2c", "time": 1798289647.81, "kind": "directive_done", "what": "use_item", "note": ""}
+{"id": 35, "time": 1798289718.41, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85310, 23000, -3512], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 36, "time": 1798289779.69, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "готово можна йти палювати", "own": false}
+{"id": 37, "time": 1798289781.26, "kind": "ack", "command_id": "s1798289781-7295bd", "ok": true, "what": "say"}
+{"id": 38, "time": 1798289783.53, "kind": "said", "channel": "party", "text": "угу", "to": "", "directive": "s1798289781-7295bd"}
+{"id": 39, "time": 1798289783.53, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "угу", "own": true}
+{"id": 40, "time": 1798289792.39, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "веди", "own": false}
+{"id": "c1798287918-634491", "time": 1798289795.55, "kind": "directive_replaced", "what": "hold"}
+{"id": 42, "time": 1798289795.55, "kind": "ack", "command_id": "c1798289795-9f8e40", "ok": true, "what": "lead"}
+{"id": 43, "time": 1798289808.93, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [86349, 24670, -3592], "level": 48, "exp": 34395750, "adena": 614955, "shots": 3691, "potions": 99, "kills": 0}
+{"id": 44, "time": 1798289899.42, "kind": "heartbeat", "hp": 89, "mp": 87, "at": [88566, 24160, -3544], "level": 48, "exp": 34481078, "adena": 621532, "shots": 3616, "potions": 99, "kills": 9}
+{"id": 45, "time": 1798289989.96, "kind": "heartbeat", "hp": 100, "mp": 93, "at": [87840, 25168, -3592], "level": 48, "exp": 34566406, "adena": 632802, "shots": 3559, "potions": 99, "kills": 18}
+{"id": 46, "time": 1798290080.17, "kind": "heartbeat", "hp": 100, "mp": 98, "at": [89826, 24865, -3624], "level": 48, "exp": 34634835, "adena": 636578, "shots": 3514, "potions": 99, "kills": 26}
+{"id": 47, "time": 1798290170.38, "kind": "heartbeat", "hp": 100, "mp": 92, "at": [87720, 25512, -3568], "level": 48, "exp": 34737727, "adena": 650404, "shots": 3454, "potions": 99, "kills": 37}
+{"id": 48, "time": 1798290260.86, "kind": "heartbeat", "hp": 100, "mp": 97, "at": [88694, 25151, -3568], "level": 48, "exp": 34831855, "adena": 661130, "shots": 3382, "potions": 99, "kills": 48}
+{"id": 49, "time": 1798290341.86, "kind": "ack", "command_id": "s1798290341-66aab6", "ok": true, "what": "say"}
+{"id": 50, "time": 1798290345.31, "kind": "said", "channel": "party", "text": "бафни плз", "to": "", "directive": "s1798290341-66aab6"}
+{"id": 51, "time": 1798290345.31, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "бафни плз", "own": true}
+{"id": 52, "time": 1798290351.36, "kind": "heartbeat", "hp": 100, "mp": 89, "at": [89027, 24942, -3576], "level": 48, "exp": 34917216, "adena": 669952, "shots": 3328, "potions": 99, "kills": 57}
+{"id": 53, "time": 1798290441.43, "kind": "heartbeat", "hp": 100, "mp": 93, "at": [89056, 24657, -3584], "level": 48, "exp": 34995146, "adena": 679153, "shots": 3277, "potions": 99, "kills": 66}
+{"id": 54, "time": 1798290531.74, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [88670, 25479, -3544], "level": 48, "exp": 35070907, "adena": 683507, "shots": 3226, "potions": 99, "kills": 75}
+{"id": 55, "time": 1798290622.25, "kind": "heartbeat", "hp": 100, "mp": 90, "at": [87367, 25178, -3592], "level": 48, "exp": 35168002, "adena": 695509, "shots": 3163, "potions": 99, "kills": 85}
+{"id": 56, "time": 1798290712.35, "kind": "heartbeat", "hp": 100, "mp": 95, "at": [89019, 24888, -3577], "level": 48, "exp": 35236398, "adena": 706236, "shots": 3115, "potions": 99, "kills": 93}
+{"id": 57, "time": 1798290802.61, "kind": "heartbeat", "hp": 100, "mp": 81, "at": [86454, 24945, -3592], "level": 48, "exp": 35332550, "adena": 719836, "shots": 3052, "potions": 99, "kills": 104}
+{"id": 58, "time": 1798290892.67, "kind": "heartbeat", "hp": 100, "mp": 83, "at": [88763, 25241, -3561], "level": 48, "exp": 35420636, "adena": 731651, "shots": 2989, "potions": 99, "kills": 113}
+{"id": 59, "time": 1798290983.16, "kind": "heartbeat", "hp": 99, "mp": 92, "at": [88448, 25286, -3560], "level": 48, "exp": 35497832, "adena": 737521, "shots": 2935, "potions": 99, "kills": 122}
+{"id": 60, "time": 1798290990.11, "kind": "ack", "command_id": "s1798290990-3540b7", "ok": true, "what": "say"}
+{"id": 61, "time": 1798290995.47, "kind": "said", "channel": "party", "text": "залишився без бафу xD", "to": "", "directive": "s1798290990-3540b7"}
+{"id": 62, "time": 1798290995.47, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "залишився без бафу xD", "own": true}
+{"id": 63, "time": 1798291011.12, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "який баф спав?", "own": false}
+{"id": 64, "time": 1798291011.64, "kind": "ack", "command_id": "s1798291011-1ab5dc", "ok": true, "what": "rest"}
+{"id": "s1798291011-1ab5dc", "time": 1798291011.64, "kind": "directive_done", "what": "rest", "note": ""}
+{"id": 66, "time": 1798291015.64, "kind": "ack", "command_id": "s1798291015-282ee7", "ok": true, "what": "say"}
+{"id": 67, "time": 1798291017.17, "kind": "said", "channel": "party", "text": "дайте хп підняти", "to": "", "directive": "c1798289795-9f8e40"}
+{"id": 68, "time": 1798291017.17, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "дайте хп підняти", "own": true}
+{"id": 69, "time": 1798291018.6, "kind": "said", "channel": "party", "text": "сів", "to": "", "directive": "s1798291015-282ee7"}
+{"id": 70, "time": 1798291018.6, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "сів", "own": true}
+{"id": 71, "time": 1798291073.35, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [87770, 25184, -3592], "level": 48, "exp": 35514731, "adena": 742042, "shots": 2923, "potions": 99, "kills": 124}
+{"id": "c1798289795-9f8e40", "time": 1798291119.66, "kind": "directive_replaced", "what": "lead"}
+{"id": 73, "time": 1798291119.66, "kind": "ack", "command_id": "c1798291119-d14599", "ok": true, "what": "lead"}
+{"id": 74, "time": 1798291134.41, "kind": "said", "channel": "party", "text": "сиди на ману, я чекаю", "to": "", "directive": "c1798291119-d14599"}
+{"id": 75, "time": 1798291134.41, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "сиди на ману, я чекаю", "own": true}
+{"id": 76, "time": 1798291163.56, "kind": "heartbeat", "hp": 100, "mp": 94, "at": [88536, 25006, -3584], "level": 48, "exp": 35532364, "adena": 743600, "shots": 2908, "potions": 99, "kills": 126}
+{"id": 77, "time": 1798291244.5, "kind": "ack", "command_id": "s1798291244-92c81d", "ok": true, "what": "say"}
+{"id": 78, "time": 1798291249.96, "kind": "said", "channel": "party", "text": "lys, є мана на баф?", "to": "", "directive": "s1798291244-92c81d"}
+{"id": 79, "time": 1798291249.96, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "lys, є мана на баф?", "own": true}
+{"id": 80, "time": 1798291253.91, "kind": "heartbeat", "hp": 100, "mp": 98, "at": [88761, 25136, -3568], "level": 48, "exp": 35611838, "adena": 750170, "shots": 2860, "potions": 99, "kills": 132}
+{"id": 81, "time": 1798291263.05, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "у тебе є баф", "own": false}
+{"id": 82, "time": 1798291263.53, "kind": "ack", "command_id": "s1798291263-9eff89", "ok": true, "what": "go_to"}
+{"id": 83, "time": 1798291268.06, "kind": "ack", "command_id": "s1798291268-27473d", "ok": true, "what": "say"}
+{"id": 84, "time": 1798291270.63, "kind": "said", "channel": "party", "text": "йду, бафай", "to": "", "directive": "s1798291268-27473d"}
+{"id": 85, "time": 1798291270.63, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "йду, бафай", "own": true}
+{"id": 86, "time": 1798291278.58, "kind": "ack", "command_id": "s1798291278-a615e6", "ok": true, "what": "rest"}
+{"id": "s1798291278-a615e6", "time": 1798291278.58, "kind": "directive_done", "what": "rest", "note": ""}
+{"id": 88, "time": 1798291293.1, "kind": "ack", "command_id": "s1798291293-21ba31", "ok": true, "what": "say"}
+{"id": 89, "time": 1798291296.9, "kind": "said", "channel": "party", "text": "є, дякую)))", "to": "", "directive": "s1798291293-21ba31"}
+{"id": 90, "time": 1798291296.9, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "є, дякую)))", "own": true}
+{"id": "s1798291263-9eff89", "time": 1798291310.36, "kind": "directive_done", "what": "go_to", "note": "at (88944, 25007, -3576)"}
+{"id": 92, "time": 1798291344.16, "kind": "heartbeat", "hp": 96, "mp": 94, "at": [89199, 25070, -3568], "level": 48, "exp": 35671368, "adena": 758153, "shots": 2812, "potions": 99, "kills": 138}
+{"id": 93, "time": 1798291434.3, "kind": "heartbeat", "hp": 100, "mp": 74, "at": [87340, 25686, -3560], "level": 48, "exp": 35748233, "adena": 769546, "shots": 2743, "potions": 99, "kills": 145}
+{"id": 94, "time": 1798291469.81, "kind": "said", "channel": "party", "text": "мене добряче побили, сяду", "to": "", "directive": "c1798291119-d14599"}
+{"id": 95, "time": 1798291469.81, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "мене добряче побили, сяду", "own": true}
+{"id": 96, "time": 1798291524.76, "kind": "heartbeat", "hp": 100, "mp": 94, "at": [88573, 25082, -3584], "level": 48, "exp": 35773264, "adena": 771316, "shots": 2722, "potions": 99, "kills": 148}
+{"id": 97, "time": 1798291614.86, "kind": "heartbeat", "hp": 100, "mp": 83, "at": [91240, 24600, -3536], "level": 48, "exp": 35868827, "adena": 781867, "shots": 2644, "potions": 99, "kills": 158}
+{"id": 98, "time": 1798291627.54, "kind": "shots_on", "item_id": 3949, "left": 2644}
+{"id": 99, "time": 1798291657.59, "kind": "shots_on", "item_id": 3949, "left": 2644}
+{"id": 100, "time": 1798291705.34, "kind": "heartbeat", "hp": 87, "mp": 78, "at": [91815, 22953, -3534], "level": 48, "exp": 35912192, "adena": 784777, "shots": 2611, "potions": 99, "kills": 163}
+{"id": 101, "time": 1798291724.77, "kind": "ack", "command_id": "s1798291724-c0661c", "ok": true, "what": "say"}
+{"id": 102, "time": 1798291727.32, "kind": "said", "channel": "party", "text": "баф спав))", "to": "", "directive": "s1798291724-c0661c"}
+{"id": 103, "time": 1798291727.32, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "баф спав))", "own": true}
+{"id": "c1798291119-d14599", "time": 1798291732.22, "kind": "directive_replaced", "what": "lead"}
+{"id": 105, "time": 1798291732.22, "kind": "ack", "command_id": "u1798291732", "ok": true, "what": "lead"}
+{"id": 106, "time": 1798291774.51, "kind": "said", "channel": "party", "text": "мобів нема", "to": "", "directive": "u1798291732"}
+{"id": 107, "time": 1798291774.51, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "мобів нема", "own": true}
+{"id": 108, "time": 1798291793.79, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "іди за мною. приведу до мобів", "own": false}
+{"id": "u1798291732", "time": 1798291793.84, "kind": "directive_replaced", "what": "lead"}
+{"id": 110, "time": 1798291793.84, "kind": "ack", "command_id": "s1798291793-182b5e", "ok": true, "what": "party_play"}
+{"id": 111, "time": 1798291795.66, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [94750, 22202, -2944], "level": 48, "exp": 35945852, "adena": 789414, "shots": 2593, "potions": 99, "kills": 166}
+{"id": 112, "time": 1798291795.86, "kind": "ack", "command_id": "s1798291795-1bf302", "ok": true, "what": "say"}
+{"id": 113, "time": 1798291799.75, "kind": "said", "channel": "party", "text": "погнали)", "to": "", "directive": "s1798291795-1bf302"}
+{"id": 114, "time": 1798291799.75, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "погнали)", "own": true}
+{"id": 115, "time": 1798291817.61, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "бий", "own": false}
+{"id": 116, "time": 1798291820.92, "kind": "ack", "command_id": "s1798291820-62edea", "ok": true, "what": "say"}
+{"id": 117, "time": 1798291822.76, "kind": "said", "channel": "party", "text": "+", "to": "", "directive": "s1798291820-62edea"}
+{"id": 118, "time": 1798291822.76, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "+", "own": true}
+{"id": 119, "time": 1798291885.85, "kind": "heartbeat", "hp": 100, "mp": 95, "at": [92082, 21391, -3624], "level": 48, "exp": 35997316, "adena": 795967, "shots": 2560, "potions": 99, "kills": 172}
+{"id": 120, "time": 1798291887.88, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "веди", "own": false}
+{"id": 121, "time": 1798291976.26, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [92082, 21391, -3624], "level": 48, "exp": 35997316, "adena": 795967, "shots": 2560, "potions": 99, "kills": 172}
+{"id": 122, "time": 1798292026.58, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "веди", "own": false}
+{"id": 123, "time": 1798292066.71, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [92082, 21391, -3624], "level": 48, "exp": 35997316, "adena": 795967, "shots": 2560, "potions": 99, "kills": 172}
+{"id": 124, "time": 1798292156.91, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [92082, 21391, -3624], "level": 48, "exp": 35997316, "adena": 795967, "shots": 2560, "potions": 99, "kills": 172}
+{"id": "s1798291793-182b5e", "time": 1798292208.38, "kind": "directive_replaced", "what": "party_play"}
+{"id": 126, "time": 1798292208.38, "kind": "ack", "command_id": "u1798292208", "ok": true, "what": "lead"}
+{"id": 127, "time": 1798292247.33, "kind": "heartbeat", "hp": 96, "mp": 92, "at": [92187, 21110, -3616], "level": 48, "exp": 36040714, "adena": 801976, "shots": 2524, "potions": 99, "kills": 177}
+{"id": 128, "time": 1798292337.67, "kind": "heartbeat", "hp": 100, "mp": 93, "at": [92615, 20744, -3584], "level": 48, "exp": 36134809, "adena": 816094, "shots": 2449, "potions": 99, "kills": 188}
+{"id": 129, "time": 1798292428.09, "kind": "heartbeat", "hp": 100, "mp": 76, "at": [92007, 22166, -3616], "level": 48, "exp": 36253234, "adena": 824334, "shots": 2371, "potions": 99, "kills": 202}
+{"id": 130, "time": 1798292518.09, "kind": "heartbeat", "hp": 92, "mp": 89, "at": [89096, 25166, -3576], "level": 48, "exp": 36332487, "adena": 834682, "shots": 2314, "potions": 99, "kills": 211}
+{"id": 131, "time": 1798292608.16, "kind": "heartbeat", "hp": 100, "mp": 90, "at": [87764, 25177, -3592], "level": 48, "exp": 36442813, "adena": 848710, "shots": 2239, "potions": 99, "kills": 223}
+{"id": 132, "time": 1798292698.16, "kind": "heartbeat", "hp": 100, "mp": 93, "at": [87328, 25674, -3560], "level": 48, "exp": 36545007, "adena": 861739, "shots": 2167, "potions": 99, "kills": 235}
+{"id": 133, "time": 1798292788.68, "kind": "heartbeat", "hp": 100, "mp": 89, "at": [88364, 24989, -3584], "level": 48, "exp": 36665568, "adena": 877590, "shots": 2083, "potions": 99, "kills": 248}
+{"id": 134, "time": 1798292879.03, "kind": "heartbeat", "hp": 100, "mp": 91, "at": [89368, 25015, -3608], "level": 48, "exp": 36742731, "adena": 889257, "shots": 2026, "potions": 99, "kills": 256}
+{"id": 135, "time": 1798292929.19, "kind": "ack", "command_id": "s1798292929-d8796d", "ok": true, "what": "say"}
+{"id": 136, "time": 1798292934.99, "kind": "said", "channel": "party", "text": "онови баф, як зможеш", "to": "", "directive": "s1798292929-d8796d"}
+{"id": 137, "time": 1798292934.99, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "онови баф, як зможеш", "own": true}
+{"id": 138, "time": 1798292942.38, "kind": "level_up", "level": 49}
+{"id": 139, "time": 1798292961.06, "kind": "said", "channel": "party", "text": "сиди на ману, я чекаю", "to": "", "directive": "u1798292208"}
+{"id": 140, "time": 1798292961.06, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "сиди на ману, я чекаю", "own": true}
+{"id": 141, "time": 1798292969.18, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [90249, 24898, -3624], "level": 49, "exp": 36811061, "adena": 897099, "shots": 1975, "potions": 99, "kills": 264}
+{"id": 142, "time": 1798292989.94, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "веди я приєднаюсь як трохи МП відновиться", "own": false}
+{"id": 143, "time": 1798293059.38, "kind": "heartbeat", "hp": 100, "mp": 87, "at": [92967, 21452, -3425], "level": 49, "exp": 36886158, "adena": 909141, "shots": 1939, "potions": 99, "kills": 269}
+{"id": 144, "time": 1798293149.86, "kind": "heartbeat", "hp": 100, "mp": 88, "at": [92737, 20808, -3576], "level": 49, "exp": 36980195, "adena": 918876, "shots": 1885, "potions": 99, "kills": 278}
+{"id": 145, "time": 1798293176.19, "kind": "died", "at": [93007, 20136, -3587]}
+{"id": 146, "time": 1798293177.06, "kind": "said", "channel": "party", "text": "хп мало", "to": "", "directive": "u1798292208"}
+{"id": 147, "time": 1798293177.06, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "хп мало", "own": true}
+{"id": 148, "time": 1798293190.66, "kind": "revived", "at": [93007, 20136, -3587]}
+{"id": 149, "time": 1798293198.56, "kind": "died", "at": [93125, 20050, -3582]}
+{"id": 150, "time": 1798293232.93, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "за мною", "own": false}
+{"id": "u1798292208", "time": 1798293233.33, "kind": "directive_replaced", "what": "lead"}
+{"id": 152, "time": 1798293233.33, "kind": "ack", "command_id": "s1798293233-b6d36e", "ok": true, "what": "party_play"}
+{"id": 153, "time": 1798293234.21, "kind": "level_up", "level": 49}
+{"id": 154, "time": 1798293234.21, "kind": "revived", "at": [93125, 20050, -3582]}
+{"id": 155, "time": 1798293238.36, "kind": "ack", "command_id": "s1798293238-79dec7", "ok": true, "what": "say"}
+{"id": "s1798293233-b6d36e", "time": 1798293238.56, "kind": "directive_replaced", "what": "party_play"}
+{"id": 157, "time": 1798293238.56, "kind": "ack", "command_id": "u1798293238", "ok": true, "what": "lead"}
+{"id": 158, "time": 1798293240.11, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [93012, 20337, -3582], "level": 49, "exp": 36860348, "adena": 920988, "shots": 1864, "potions": 99, "kills": 280}
+{"id": 159, "time": 1798293243.77, "kind": "said", "channel": "party", "text": "лежу, підніміть))", "to": "", "directive": "s1798293238-79dec7"}
+{"id": 160, "time": 1798293243.77, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "лежу, підніміть))", "own": true}
+{"id": 161, "time": 1798293256.66, "kind": "died", "at": [93065, 20391, -3584]}
+{"id": 162, "time": 1798293257.61, "kind": "said", "channel": "party", "text": "хіл!", "to": "", "directive": "u1798293238"}
+{"id": 163, "time": 1798293257.61, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "хіл!", "own": true}
+{"id": "u1798293238", "time": 1798293259.45, "kind": "directive_replaced", "what": "lead"}
+{"id": 165, "time": 1798293259.45, "kind": "ack", "command_id": "u1798293259", "ok": true, "what": "lead"}
+{"id": 166, "time": 1798293280.66, "kind": "revived", "at": [93065, 20391, -3584]}
+{"id": 167, "time": 1798293330.61, "kind": "heartbeat", "hp": 73, "mp": 98, "at": [89467, 24134, -3600], "level": 48, "exp": 36800050, "adena": 922036, "shots": 1846, "potions": 99, "kills": 281}
+{"id": 168, "time": 1798293343.29, "kind": "said", "channel": "party", "text": "чекаю на твою ману", "to": "", "directive": "u1798293259"}
+{"id": 169, "time": 1798293343.29, "kind": "chat", "channel": "party", "name": "Caelyndra", "text": "чекаю на твою ману", "own": true}
+{"id": 170, "time": 1798293352.73, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "веди", "own": false}
+{"id": 171, "time": 1798293357.79, "kind": "level_up", "level": 49}
+{"id": 172, "time": 1798293420.66, "kind": "heartbeat", "hp": 99, "mp": 92, "at": [88006, 25029, -3592], "level": 49, "exp": 36843378, "adena": 929559, "shots": 1810, "potions": 99, "kills": 286}
+{"id": 173, "time": 1798293510.81, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [87799, 24940, -3592], "level": 49, "exp": 36913149, "adena": 939186, "shots": 1762, "potions": 99, "kills": 293}
+{"id": "u1798293259", "time": 1798293524.01, "kind": "directive_replaced", "what": "lead"}
+{"id": 175, "time": 1798293524.01, "kind": "ack", "command_id": "u1798293523", "ok": true, "what": "hold"}
+{"id": 176, "time": 1798293525.46, "kind": "party_left"}
+{"id": 177, "time": 1798293525.46, "kind": "player_near", "name": "Lysandriel", "object_id": 268486825, "base_class": 30, "distance": 566}
+{"id": 178, "time": 1798293601.27, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85304, 23000, -3512], "level": 49, "exp": 36913149, "adena": 939186, "shots": 1762, "potions": 99, "kills": 293}
+{"id": 179, "time": 1798293691.51, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85304, 23000, -3512], "level": 49, "exp": 36913149, "adena": 939186, "shots": 1762, "potions": 99, "kills": 293}
+{"id": 180, "time": 1798293781.71, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85304, 23000, -3512], "level": 49, "exp": 36913149, "adena": 939186, "shots": 1762, "potions": 99, "kills": 293}
+{"id": 181, "time": 1798293871.77, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85304, 23000, -3512], "level": 49, "exp": 36913149, "adena": 939186, "shots": 1762, "potions": 99, "kills": 293}
+{"id": 182, "time": 1798293894.86, "kind": "ack", "command_id": "c1798293894-fc8bc4", "ok": true, "what": "log_out"}
+{"id": "c1798293894-fc8bc4", "time": 1798293894.86, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 184, "time": 1798293894.86, "kind": "agent_stopped"}

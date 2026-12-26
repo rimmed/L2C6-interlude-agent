@@ -344,6 +344,7 @@ class PartyPlay:
                 self._choose_pull(now)
             if self.pull and self._pull_back(now, stop):
                 return
+        self._drink(now)
         wanted = self.wanted(now)
         self.restrict(wanted, now)
         fighting = bool(wanted) or s.world.target_alive()
@@ -547,6 +548,14 @@ class PartyPlay:
     def _in_fight(self, now: float) -> bool:
         """Whether a monster hits one of us or is hit."""
         return bool(self.fight.seen.engaged(now))
+
+    def _drink(self, now: float) -> None:
+        """The buff potions of the bag, before a fight and in it: a pull is chosen, or is about to come."""
+        executor = self.session.executor
+        if not self.fighter.cfg.buff_potions or self.session.world.sitting or executor.buff_potion(now) is None:
+            return
+        if self.pull or self._in_fight(now) or self.preparation.soon(now):
+            log.info("Drinks %s", executor.drink_buff_potions(now))
 
     def _calm(self, now: float) -> bool:
         """In a party, standing, with nobody of it in a fight and no pull under way: a moment for a long cast."""

@@ -93,7 +93,7 @@ class Preparation:
 
     # -- the one who dances -----------------------------------------------------------------------------------------
 
-    def _soon(self, now: float) -> bool:
+    def soon(self, now: float) -> bool:
         """A pull is about to come: the one in front is up and well, and there is something to pull."""
         play, s = self.play, self.play.session
         front = play.member_id(play.leader) if play.way == "follow" else None
@@ -120,7 +120,7 @@ class Preparation:
         if self.cubics.tick(now, calm=calm):
             return "summons a cubic"
         s = self.play.session
-        if s.world.sitting or not (fighting or calm and self._soon(now)):
+        if s.world.sitting or not (fighting or calm and self.soon(now)):
             return ""
         return "dances" if self.dance(now, fighting) else ""
 

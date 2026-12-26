@@ -62,7 +62,8 @@ class FakeSession:
         self.tracker = SimpleNamespace(enabled=True, tracks={})
         self.journal = SimpleNamespace(write=self.notes.append)
         self.encoder = SimpleNamespace(_cooldown_until={}, excluded_skills=frozenset(), _known_skills={AGGRESSION})
-        self.executor = SimpleNamespace(cfg=SimpleNamespace(rest_mp=0.0, rest_hp=0.0, rest_until=0.0))
+        self.executor = SimpleNamespace(cfg=SimpleNamespace(rest_mp=0.0, rest_hp=0.0, rest_until=0.0),
+                                        buff_potion=lambda now: None)
 
     def item_count(self, item_id: int) -> int:
         return 0
@@ -107,7 +108,7 @@ class FakeApproach:
 class FakeFighter:
     def __init__(self, session=None, blocked=()):
         self.approach = FakeApproach(session, blocked)
-        self.cfg = SimpleNamespace(others_mob_s=10.0)
+        self.cfg = SimpleNamespace(others_mob_s=10.0, buff_potions=True)
         self.ticks = 0
 
     def attackers(self, now=None):
