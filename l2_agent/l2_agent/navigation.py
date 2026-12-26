@@ -192,13 +192,17 @@ class Navigator:
         started = time.time()
         here = Point(x, y, z)
         # a longer walk keeps away from the aggressive monsters that are a match for the character
-        danger = self.session.knowledge.threats(here, target, self.session.char.level - self.wary,
-                                                company=self.wary > WARY) \
-            if here.distance(target.x, target.y) > DANGER_MIN else ()
-        route = self.geomap.find_path(here, target, danger)
+        route = self.way(here, target)
         if route:
             log.info("Route to %s: %d turn(s), %.1fs", target, len(route), time.time() - started)
         return route
+
+    def way(self, start: Point, target: Point) -> list[Point] | None:
+        """The turns from ``start`` to ``target`` as the character would walk them; ``None``: no way."""
+        s = self.session
+        danger = s.knowledge.threats(start, target, s.char.level - self.wary, company=self.wary > WARY) \
+            if start.distance(target.x, target.y) > DANGER_MIN else ()
+        return self.geomap.find_path(start, target, danger)
 
     def _walk(self, target: Point, arrive: float, timeout: float, interrupt, max_detours: int,
               passed: Callable[[], bool] | None = None) -> bool:

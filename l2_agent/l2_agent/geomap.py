@@ -73,8 +73,8 @@ class GeoMap:
     """The cell grid of the regions in the geodata table."""
 
     node_bits = NODE_BITS
-    #: the last way that took long to find: (cell of its goal, its turns)
-    _long_way: tuple[tuple[int, int], list[Point]] | None = None
+    #: the last way that took long to find: (cell of its goal, its turns, whether it keeps away from monsters)
+    _long_way: tuple[tuple[int, int], list[Point], bool] | None = None
 
     def __init__(self, path: Path | str = DATA_DIR / "l2jc6_geodata.parquet",
                  zones: Path | str | None = DATA_DIR / "l2jc6_zones.parquet"):
@@ -237,7 +237,7 @@ class GeoMap:
         route = self._back_to_way(start, g, danger) or self._search(start, goal, s, g, danger)
         spent = time.time() - started
         if route is not None and spent > LONG_SEARCH_S:
-            self._long_way = (g, route)
+            self._long_way = (g, route, bool(danger))
         with self._lock:
             st = self._stats.setdefault(threading.current_thread().name, [0, 0.0, 0, 0.0])
             st[0] += 1
@@ -257,7 +257,7 @@ class GeoMap:
 
     def _back_to_way(self, start: Point, goal: tuple[int, int], danger: list[tuple]) -> list[Point] | None:
         """The rest of the long way to the same goal, when ``start`` is beside it (a fight on the way)."""
-        if self._long_way is None or self._long_way[0] != goal:
+        if self._long_way is None or self._long_way[0] != goal or danger and not self._long_way[2]:
             return None
         way = self._long_way[1]
 

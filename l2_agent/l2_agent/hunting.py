@@ -58,6 +58,8 @@ ELSEWHERE, ELSEWHERE_LEVEL = (DION, GLUDIO, GIRAN), 18
 WEAK_UNTIL = {49: 7}
 #: in a dungeon: a monster gone for and not in the fight after this long is left alone for so long
 REACHED_S, LEFT_ALONE_S = 40.0, 120.0
+#: a nest is counted so far around a spot, with monsters down to so many levels below the character
+RIM_REACH, RIM_BELOW = 1000.0, 15
 
 
 class Hunter:
@@ -194,11 +196,12 @@ class Hunter:
         return density.too_much([(px, py, pz if pz == pz else z) for px, py, pz in points])
 
     def least_packed(self, points: list[Point]) -> list[Point]:
-        """The third of ``points`` with the fewest aggressive monsters around: the rim of an ant hill, not its middle."""
-        density = getattr(self.fighter, "density", None)
-        if density is None or len(points) < 3:
+        """The third of ``points`` with the fewest monsters around, peaceful ones of a nest too: the rim of an ant hill, not its middle."""
+        s = self.session
+        if getattr(self.fighter, "density", None) is None or len(points) < 3:
             return points
-        counts = density.fierce([(p.x, p.y, p.z) for p in points])
+        counts = [sum(1 for _, _, z, _ in s.knowledge.threats(p, p, s.char.level - RIM_BELOW, RIM_REACH, company=True)
+                      if abs(z - p.z) < RIM_REACH / 2) for p in points]
         limit = sorted(counts)[(len(points) - 1) // 3]
         return [p for p, n in zip(points, counts) if n <= limit]
 

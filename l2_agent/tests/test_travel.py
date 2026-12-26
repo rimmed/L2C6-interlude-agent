@@ -98,7 +98,7 @@ class JourneyTest(unittest.TestCase):
 
     def test_a_destination_the_map_knows_no_way_from_is_not_paid_for(self):
         t = self.start(self.GATE)
-        t.nav.geomap = SimpleNamespace(find_path=lambda a, b: None if a == self.SHORE else [b])
+        t.nav = SimpleNamespace(geomap=object(), way=lambda a, b: None if a == self.SHORE else [b])
         self.assertTrue(t.reach(self.GOAL))
         self.assertEqual(t.jumps, ["Mines"])
 
@@ -154,7 +154,7 @@ class JourneyTest(unittest.TestCase):
 
     def test_a_destination_the_map_knows_a_way_from_is_kept_after_a_lost_walk(self):
         t = self.start(self.GATE)
-        t.nav.geomap = SimpleNamespace(find_path=lambda a, b: [b])
+        t.nav = SimpleNamespace(geomap=object(), way=lambda a, b: [b])
         self.assertFalse(t.reach(self.GOAL))
         self.assertFalse(t._dead_ends)
 

@@ -751,7 +751,7 @@ class Traveller:
     def _leads_on(self, arrival: Point, goal: Point, near: float = JOURNEY) -> bool:
         """Whether the map knows a way on foot from a gatekeeper's destination: looked up before the jump is paid for."""
         geomap = self.nav.geomap
-        return geomap is None or arrival.distance(goal.x, goal.y) < near or geomap.find_path(arrival, goal) is not None
+        return geomap is None or arrival.distance(goal.x, goal.y) < near or self.nav.way(arrival, goal) is not None
 
     def _dead_end(self, arrival: Point, goal: Point, why: str, around: float = 0.0) -> None:
         log.info("Not from %s to %s again soon: %s", arrival, goal, why)

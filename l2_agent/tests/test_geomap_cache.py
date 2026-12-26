@@ -46,7 +46,7 @@ class NoWayCacheTest(unittest.TestCase):
     def test_after_a_fight_on_a_long_way_only_the_way_back_to_it_is_searched(self):
         a, b, c = Point(0, 0, 0), Point(20000, 0, 0), Point(20000, 20000, 0)
         g = bare(None)
-        g._long_way = (g.cell(c.x, c.y), [a, b, c])
+        g._long_way = (g.cell(c.x, c.y), [a, b, c], False)
         searched = []
         g._search = lambda start, goal, *x: searched.append(goal) or [start, goal]
         beside = Point(9000, 300, 0)
@@ -54,6 +54,8 @@ class NoWayCacheTest(unittest.TestCase):
         g.find_path(Point(9000, 9000, 0), c)  # far off it
         g.find_path(beside, b)  # another goal
         self.assertEqual(searched, [b, c, b])
+        g.find_path(beside, c, [(0, 0, 0, 300)])  # that way did not look at the monsters
+        self.assertEqual(searched, [b, c, b, c])
 
     def test_a_found_way_is_not_cached(self):
         g = bare([Point(1, 1, 0)])
