@@ -112,9 +112,11 @@ class AloneTest(unittest.TestCase):
     def test_the_rim_of_an_ant_hill(self):
         hunter = self.hunter()
         points = [Point(x, 0, 0) for x in range(6)]
-        around = [9, 5, 30, 12, 5, 40]
+        around = [19, 15, 30, 12, 5, 40]
         hunter.session.knowledge.threats = lambda a, b, *_, company: [(a.x, 0, 0, 600)] * around[a.x]
-        self.assertEqual([p.x for p in hunter.least_packed(points)], [1, 4])
+        self.assertEqual([p.x for p in hunter.least_packed(points)], [3, 4])
+        around[:] = [6, 1, 5, 12, 0, 40]
+        self.assertEqual([p.x for p in hunter.least_packed(points)], [0, 1, 2, 4], "few enough")
 
     def test_hunts_out_of_the_camp(self):
         hunter = self.hunter()

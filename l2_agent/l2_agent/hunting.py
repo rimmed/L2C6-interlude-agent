@@ -60,6 +60,8 @@ WEAK_UNTIL = {49: 7}
 REACHED_S, LEFT_ALONE_S = 40.0, 120.0
 #: a nest is counted so far around a spot, with monsters down to so many levels below the character
 RIM_REACH, RIM_BELOW = 1000.0, 15
+#: a spot with no more than so many is good enough
+RIM_FEW = 6
 
 
 class Hunter:
@@ -202,7 +204,7 @@ class Hunter:
             return points
         counts = [sum(1 for _, _, z, _ in s.knowledge.threats(p, p, s.char.level - RIM_BELOW, RIM_REACH, company=True)
                       if abs(z - p.z) < RIM_REACH / 2) for p in points]
-        limit = sorted(counts)[(len(points) - 1) // 3]
+        limit = max(sorted(counts)[(len(points) - 1) // 3], RIM_FEW)
         return [p for p, n in zip(points, counts) if n <= limit]
 
     def _way(self, ground: dict) -> float:
@@ -239,7 +241,9 @@ class Hunter:
         spots = safe or (spots if self.must else [])
         spots = [p for p, danger in zip(spots, k.dangerous_at(spots, s.char.level)) if not danger] or spots
         packed = self.too_much([(p.x, p.y, p.z) for p in spots])
-        spots = [p for p, much in zip(spots, packed) if not much] or self.least_packed(spots)
+        spots = [p for p, much in zip(spots, packed) if not much] or spots
+        if self.must or all(packed):  # what is not fierce comes to the help of the others all the same
+            spots = self.least_packed(spots)
         if not spots:
             return None
         here = [p for p in spots if p.distance(x, y) < 6000]

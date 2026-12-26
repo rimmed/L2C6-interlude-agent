@@ -278,11 +278,13 @@ class QuestRunner:
         for (p, count), danger in zip(found, k.dangerous_at([p for p, _ in found], level)):
             if dangerous or not danger:
                 out[p] = out.get(p, 0) + count
-        if camps:
+        if not camps:
+            packed = self.hunter.too_much([(p.x, p.y, p.z) for p in out])
+            out = {p: n for (p, n), much in zip(out.items(), packed) if not much}
+        if camps or self.hunter.must:
             rim = set(self.hunter.least_packed(list(out)))
-            return [spot for spot in out.items() if spot[0] in rim]
-        packed = self.hunter.too_much([(p.x, p.y, p.z) for p in out])
-        return [spot for spot, much in zip(out.items(), packed) if not much]
+            out = {p: n for p, n in out.items() if p in rim}
+        return list(out.items())
 
     def too_hard(self, quest_id: int) -> bool:
         """The quest has monsters to hunt but none the character can take yet, or alone, where they live: later."""
