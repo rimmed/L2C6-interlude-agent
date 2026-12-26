@@ -75,8 +75,9 @@ INERTIA = 0.06
 OFFLINE_WHEN_MIN, OFFLINE_FLOOR = 15.0, 0.4
 #: how many of its own shots a crafter keeps ready
 OWN_SHOTS = 1000
-#: without shots it takes monsters so many levels lower (an estimate until the fights are measured)
-UNSHOT_BELOW = 2.0
+#: without shots it takes monsters so many levels lower. Four characters of level 28-31 (2026-12-26) killed 7-46 %
+#: slower without shots on the same ground and died no more often; two levels lower brought them nothing
+UNSHOT_BELOW = 1.0
 #: a trip to a market for shots no merchant has: with this much adena, at most this often
 SHOTS_TRIP_ADENA, SHOTS_TRIP_S = 10_000, 2700.0
 #: options this far below the best are not considered
