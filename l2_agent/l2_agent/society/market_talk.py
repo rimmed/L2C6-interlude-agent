@@ -36,6 +36,8 @@ TOO_FAR = ("далеко їхати за {count} шт, відбій", "сорі,
 #: a haggling that came to nothing is remembered so long: a price it can take ends it well after all, others stay unanswered
 ENDED_S = 180.0
 BUSY = ("зараз трейджусь з іншим, напиши трохи пізніше", "сорі, вже з іншим домовився, пиши за 10 хв")
+#: with less than this share of the goods left the deal is off; a few shots used up while they talk change only the count
+STILL_THERE = 0.5
 #: honesty below this starts further from its price (up to INFLATE_MOST over the ask / under the bid)
 SLY_BELOW, INFLATE_MOST = 0.35, 0.3
 #: how players here call the common things (the datapack's names are English)
@@ -314,8 +316,12 @@ class MarketTalk:
             return self._after(link, player, text, now)
         talk.last = now
         h, goods = talk.haggle, self._market(link).get("goods")
-        if h.sells and goods is not None and int((self._entry(link, "goods", h.item_id) or {}).get("count", 0)) < h.count:
-            return h.gone()  # sold to a merchant or to somebody else while they haggled
+        if h.sells and goods is not None:
+            left = int((self._entry(link, "goods", h.item_id) or {}).get("count", 0))
+            if left < h.count * STILL_THERE:
+                return h.gone()  # sold to a merchant or to somebody else while they haggled
+            h.have = min(h.have, left)  # it shot some of them meanwhile
+            h.count = min(h.count, left)
         answer = h.hear(text)
         if not h.sells and (named := landmark_in(text, talk.town or self._town(link))) is not None:
             talk.town, talk.place = named.town, named

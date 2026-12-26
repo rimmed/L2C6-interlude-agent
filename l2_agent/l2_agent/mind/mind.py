@@ -807,6 +807,7 @@ class Mind:
         x, y, _ = self.session.position
         deadly, now = self.character.fighter.deadly, time.time()
         return [{"place": p["place"], "count": p["count"], "crowd": p.get("crowd", 0), "fierce": p.get("fierce", 0),
+                 "way": p.get("way", 0),
                  "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
                  **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {})} for p in self._places_of[1]]
 

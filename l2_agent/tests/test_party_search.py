@@ -257,6 +257,23 @@ class FinderTest(unittest.TestCase):
         self.assertEqual([c["kind"] for c in self.says(out)[0].then], ["leave_party"])
         self.assertEqual(self.finder.state, ALONE)
 
+    def test_a_way_past_a_camp_makes_a_place_rare(self):
+        self.status["places"] = [{"place": "Camp", "count": 300, "distance": 1000, "fierce": 7, "way": 7},
+                                 {"place": "Hill", "count": 60, "distance": 1000, "fierce": 7, "way": 2}]
+        self.turn()
+        chosen = [self.finder._choose_place(self.now, 5) for _ in range(200)]
+        self.assertGreater(chosen.count("Hill"), chosen.count("Camp"))
+        self.assertIn("Camp", chosen)
+
+    def test_two_deaths_on_the_way_and_the_leader_looks_elsewhere(self):
+        from l2_agent.society.party_finder import Trip
+        for what, hard in (("travel", True), ("prepare", False)):
+            self.finder.life.moved()
+            for _ in range(2):
+                self.finder.trip = Trip("t", what, self.now, {})
+                self.finder.event({"kind": "died"}, self.now)
+            self.assertEqual(self.finder.life.too_hard(self.now), hard)
+
     def test_the_leader_takes_its_party_back_to_the_place(self):
         near = [{**PLACES[0], "distance": 500}, {**PLACES[1], "distance": 20000}]
         far = [{**PLACES[0], "distance": 40000}, {**PLACES[1], "distance": 20000}]

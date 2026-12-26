@@ -75,6 +75,9 @@ CALLS_S, CALLS = 180.0, 3
 #: Set by one run (100 agents, 10 h): parties of 3-5 died 6 times an hour at the one place they went to with 11-15 of
 #: them together (a raid boss near by had a third of it), 0-1 times an hour at the others, most of them with 1-9
 CROWD_BASE, CROWD_EACH = 3.0, 1.5
+#: each aggressive monster on the way over what one alone can take makes a place so much less likely. 2026-12-26: 10 of
+#: the 30 deaths of 48 minutes were four healers and mages who went back alone past the same camp, up to three times each
+WAY_EACH = 0.6
 #: a status older than this tells nothing
 FRESH_S = 60.0
 
@@ -238,6 +241,8 @@ class PartyFinder:
         if kind == "died":
             self.wish.died(now)
             self.life.died(now)
+            if self.trip is not None and self.trip.what == "travel":
+                self.life.died(now)  # alone on the way: the next try leads past the same monsters
         elif kind == "invite_answer" and e.get("name") == self.invited[0]:
             if not e.get("accepted"):
                 self.ads.forget(self.invited[0])
@@ -510,8 +515,9 @@ class PartyFinder:
         if not places:
             return ""
         taken = {ad.place for ad in self.ads.recent(GATHERS, now)}
+        # a party does not walk in step, and who died comes back alone: the way is weighed as for one
         weights = [p["count"] / (1.0 + p.get("distance", 0) / 30000.0) * (0.3 if p["place"] in taken else 1.0)
-                   for p in places]
+                   * WAY_EACH ** max(p.get("way", 0) - most_fierce(1), 0) for p in places]
         return self.rng.choices(places, weights)[0]["place"]
 
     def _roles_wanted(self, now: float) -> list[str]:
