@@ -165,6 +165,16 @@ class IntentTest(unittest.TestCase):
         for text in ("веди", "го, ведіть"):
             back = m.plan(intent_of(text), "Solmira", stopped, True)
             self.assertEqual(back.commands[0]["args"], {"leader": "Drelvath", "role": "dps"})
+        # no tank: behind the healer it stands, "веди" makes the damage dealer lead
+        pair = {"name": "Caelyndra", "class_id": 27, "step": ["mind", "party_play"], "party_leader": "me",
+                "party": [{"name": "Lysandriel", "class_id": 30}]}
+        lead = m.plan(intent_of("веди"), "Lysandriel", pair, True)
+        self.assertEqual((lead.commands[0]["kind"], lead.commands[0]["args"], lead.answer),
+                         ("lead", {"healer": "Lysandriel", "radius": 3000}, "pull"))
+        self.assertEqual(m.plan(intent_of("веди"), "Lysandriel", {**pair, "step": ["mind", "lead"]}, True).answer, "already")
+        self.assertEqual(m.plan(intent_of("веди"), "Lysandriel", {**pair, "rooms": {"room": 7}}, True).commands, [])
+        two = {**pair, "party": [*pair["party"], {"name": "Bramwell", "class_id": 9}]}
+        self.assertEqual(m.plan(intent_of("веди"), "Lysandriel", two, True).commands, [], "one of the two leads")
         # «за мною» put both behind the player, «бийте мобів» puts them to work again
         after = {**stopped, "step": ["mind", "party_play"],
                  "directives": [{"kind": "party_play", "args": {"leader": "Solmira"}}]}
