@@ -485,6 +485,16 @@ class LeaderTest(RunnerCase):
         tactic = Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT))
         self.assertEqual(runner._which(play, k.room, tactic, time.time()), (102, 0))
 
+    def test_a_plan_for_two_takes_a_pair(self):
+        """Trial of 2026-12-26: four times two were planned, four times the nearest came, alone."""
+        s, play, k = self.make(wild=((600, 450), (1000, -450), (1050, -450)), calm=())
+        now = time.time()
+        for count, mobs in ((1, {100}), (2, {101, 102}), (3, {101, 102})):
+            tactic = Tactic(Amount(count), Place("corridor", 0.0, 500.0, point=SPOT))
+            mob, more = play.tactics._which(play, k.room, tactic, now)
+            self.assertIn(mob, mobs, count)
+            self.assertEqual(more, 0)
+
     def test_a_calm_one_calls_its_kin(self):
         s, play, k = self.make(wild=(), calm=((900, 0), (1100, 200), (1300, -450)))
         living = play.tactics.living(k.room)
