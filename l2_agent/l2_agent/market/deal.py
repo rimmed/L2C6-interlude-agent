@@ -32,6 +32,12 @@ HOLD_BACK = (0.1, 0.25)
 TRICK_PATIENCE_S = (6.0, 12.0)
 #: the trade range and how near the character goes
 TRADE_RANGE, ARRIVE = 150.0, 80.0
+#: OK pressed farther than 150 from the partner (heights count) makes the server cancel the trade: it is pressed this near
+OK_RANGE = 110.0
+#: a partner not beside it for so long is gone; one who does not answer so many requests has something else to do
+GONE_S, ASKS = 45.0, 5
+#: an open window has at least so long, however late it opened
+WINDOW_S = 30.0
 #: a partner who pressed OK on a short side: the trade is cancelled after this long (nothing can be put in any more)
 FIX_S = 3.0
 #: the partner's word that a deal agreed on is off: it has agreed with somebody else, or the goods are gone
@@ -85,6 +91,8 @@ class DirectDeal:
         self.log = log_
         #: player -> how often they pressed OK on a short side (a second time is a cheat)
         self._shorted: dict[str, int] = {}
+        #: why the trade window did not open
+        self._why = ""
 
     @property
     def trick_chance(self) -> float:
@@ -117,10 +125,21 @@ class DirectDeal:
             s.pump(0.5)
         return None
 
+    def _beside(self, oid: int, reach: float) -> bool:
+        return oid in self.session.players and self._distance(oid) <= reach
+
+    def _follow(self, oid: int) -> None:
+        """After the partner, who walked on (it fights, it has to go)."""
+        if self.walk is not None and self._beside(oid, TRADE_RANGE * 10):
+            self.walk(*self.session.players[oid][:2])
+
     def _open(self, oid: int, deadline: float) -> bool:
-        """The trade window with ``oid``: their request taken, or ours sent (again, until the deadline)."""
+        """
+        The trade window with ``oid``: their request taken, or ours sent (again, until the deadline). 2026-12-26: one
+        asked an empty spot for a trade for six minutes, another a player who sat in its store for ten.
+        """
         s = self.session
-        asked_at = 0.0
+        asked_at, asks, beside_at, self._why = 0.0, 0, time.time(), "no trade window"
         while time.time() < deadline:
             if s.trade is not None and s.trade.partner_id != oid:
                 self.social.finish_trade(False, 5.0)  # a window left open with somebody else: nothing goes in there
@@ -135,8 +154,20 @@ class DirectDeal:
                     continue
                 self.social.answer_trade(True)
                 continue
+            if self._beside(oid, TRADE_RANGE):
+                beside_at = time.time()
+            elif time.time() - beside_at > GONE_S:
+                self._why = "the partner is gone"
+                return False
+            else:
+                self._follow(oid)
+                s.pump(0.5)
+                continue
             if time.time() - asked_at > 20.0:
-                asked_at = time.time()
+                if asks >= ASKS:
+                    self._why = "the partner does not answer"
+                    return False
+                asked_at, asks = time.time(), asks + 1
                 if self.social.open_trade(oid):
                     return True
             s.pump(0.5)
@@ -208,8 +239,9 @@ class DirectDeal:
               deadline: float, trick: bool, spoke: Callable[[float], bool] | None) -> DealResult:
         s = self.session
         if not self._open(oid, deadline):
-            return DealResult("no_partner", note="no trade window")
+            return DealResult("no_partner", note=self._why)
         opened = time.time()
+        deadline = max(deadline, opened + WINDOW_S)
         if not self._put(put):
             self.social.finish_trade(False, 5.0)
             return DealResult("cancelled", note="could not put the items in")
@@ -225,7 +257,10 @@ class DirectDeal:
             if trick and put != give and (spoke and spoke(opened) or time.time() > patience) and not s.trade.other_ok:
                 self.social.finish_trade(False, 5.0)  # caught: start again with all
                 return DealResult("caught", trick=True, caught=True)
-            if not short and not pressed and (s.trade.other_ok or not trick or put == give):
+            beside = self._beside(oid, OK_RANGE)
+            if not beside:
+                self._follow(oid)
+            if beside and not short and not pressed and (s.trade.other_ok or not trick or put == give):
                 s.transact(packets.build_trade_done(True))  # looked into their side: all there
                 pressed = True
             if short and s.trade.other_ok:

@@ -11,6 +11,7 @@ import time
 from typing import Callable
 
 from ..gear import GearRater, _slot, grade_of
+from .disposition import UNDER_MERCHANT
 from .places import MARKETS, nearest_market
 from .prices import NPC_TAX, PriceBook
 from .stock import _flag
@@ -24,8 +25,6 @@ EAGER, THRIFT = 0.3, 0.2
 PURSE = (0.3, 0.6)
 #: adena that stays for the shots and potions of the next hunt
 LEFT_OVER = 10_000
-#: a player's price is this much under the merchant's, or the merchant is simpler
-UNDER_MERCHANT = 0.95
 #: what the way to another town and back is worth when the fare is not known
 FARE = 5000
 #: how long it looks for a player's offer before it pays the merchant (seconds): an impatient one, a thrifty patient one

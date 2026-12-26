@@ -467,6 +467,21 @@ class InviteTest(unittest.TestCase):
             m._gift(now + 9.2)
             self.assertEqual(sent[1:], [packets.build_trade_done(True)], "once")
 
+    def test_ok_is_pressed_beside_the_giver(self):
+        """2026-12-26: both fought on, OK was pressed 160-600 apart, and the server cancelled the trade."""
+        from l2_agent.session import Trade
+
+        m, s, sent, now = self.trader()
+        s.position, s.players = (0, 0, 0), {7: (600, 0)}
+        s.trade_request = None  # the mind's own word took the trade (trade_answer)
+        s.trade = Trade(7, other=[{"object_id": 5, "item_id": 1463, "count": 100}], other_ok=True)
+        m._gift(now)
+        m._gift(now + 9)
+        self.assertFalse(sent)
+        s.players[7] = (60, 0)
+        m._gift(now + 10)
+        self.assertEqual(len(sent), 1)
+
     def test_a_window_nobody_touches_is_closed(self):
         from l2_agent.session import Trade
         from l2_client import packets

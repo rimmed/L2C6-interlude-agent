@@ -51,6 +51,9 @@ SKIPPED_QUESTS = {255, 999, 426, 385, 505}
 #: the test quests of the first classes: the career's
 CLASS_QUESTS = range(401, 419)
 QUESTS_WEIGHED = 8
+#: a player with a wish in a town looks into the stores not seen yet, and buys what suits it there, before the usual
+#: errands of a town (skills, buffs, the loot); the supplies for the hunt come first
+WISHED_STORES = 0.98
 #: a step that failed is this much less attractive per failure ...
 FAILURE_FACTOR = 0.45
 #: ... and half forgiven after this long
@@ -466,10 +469,12 @@ class Character:
         if m is None or self.in_fight or not self.traveller.town.contains(*s.position[:2]):
             return []
         out = []
-        if any(time.time() - m.browser.looked.get(shop["object_id"], 0) > 600 for shop in m.browser.shops_near()):
-            out.append(Option(("browse_shops",), 0.2 + 0.25 * p.economy + 0.15 * p.openness))
+        wishes = bool(m.wanting) and not self._must_shop()
+        if m.unseen():
+            out.append(Option(("browse_shops",), WISHED_STORES if wishes and m.unseen("sell")
+                              else 0.2 + 0.25 * p.economy + 0.15 * p.openness))
         if m.bargains():
-            out.append(Option(("shop_buy",), 0.4 + 0.2 * p.economy))
+            out.append(Option(("shop_buy",), WISHED_STORES if wishes else 0.4 + 0.2 * p.economy))
         decisions = m.plan()
         if not decisions:
             return out
@@ -635,7 +640,7 @@ class Character:
         return self.market.sell_to_buyshops() > 0
 
     def _do_browse_shops(self) -> bool:
-        return self.market.browse() > 0
+        return self.market.browse(stop=self._market_stop) > 0
 
     def _do_warehouse_deposit(self) -> bool:
         self.market.plan(write=True)

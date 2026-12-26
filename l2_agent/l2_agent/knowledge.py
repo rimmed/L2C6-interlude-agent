@@ -60,6 +60,9 @@ class Area:
 #: an aggressive monster this many levels above the character within DANGER_RADIUS makes a spot dangerous
 DANGER_LEVELS = 1
 DANGER_RADIUS = 1200.0
+#: the aggressive monsters around a spot are those this near to it, on its floor, not more than so many levels under the
+#: character's (:mod:`.density`)
+FIERCE_REACH, FIERCE_FLOOR, FIERCE_BELOW = 1500.0, 300.0, 4
 
 #: Talking Island with its village; the test region of the agent.
 TALKING_ISLAND = Area("Talking Island", -118000, -60000, 200000, 262000)
@@ -124,6 +127,8 @@ class Knowledge:
         from .kbservice.client import KbClient, KbUnavailable  # noqa: PLC0415
 
         self._unavailable = KbUnavailable
+        #: the service is an old one without :meth:`fierce_at`
+        self._no_fierce = False
         addr = addr or os.environ.get("L2_KB")
         if store is not None or (client is None and addr == "local"):
             self.kb = _InProcess(store)
@@ -222,6 +227,26 @@ class Knowledge:
             return []
         return self._ask(lambda: [False] * len(points), "dangerous_at",
                          points=[(int(p.x), int(p.y)) for p in points], level=int(level), radius=float(radius))
+
+    def fierce_at(self, points: list[Point], level: int) -> list[int] | None:
+        """
+        How many aggressive monsters live around each point (:meth:`.kbservice.tables.KbTables.fierce_at`); ``None``
+        while the service is down, or when it is an old one that does not know the question.
+        """
+        if not points:
+            return []
+        if self._no_fierce:
+            return None
+        from .kbservice.client import KbError, KbUnavailable  # noqa: PLC0415
+
+        try:
+            return self.kb.call("fierce_at", points=[(int(p.x), int(p.y), int(p.z)) for p in points], level=int(level))
+        except KbUnavailable:
+            return None
+        except KbError as e:
+            self._no_fierce = True
+            log.warning("The knowledge service does not count the monsters around a spot: %s", e)
+            return None
 
     def npcs_in(self, area: Area, types: tuple[str, ...] | None = None) -> list[dict]:
         """

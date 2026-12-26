@@ -104,7 +104,10 @@ class MarketDesk:
         #: what it has seen the players buy, its own as the prices
         self.demand = DemandMemory(self._kind, root / "demand" / f"{agent}.json")
         self._heard_at = time.time()
-        self.disposition = LootDisposition(self.prices, traits, motives, self.rng, self.demand)
+        #: what the merchants of the market towns sell
+        self.town_shops = TownShops(k)
+        self.disposition = LootDisposition(self.prices, traits, motives, self.rng, self.demand, self._common,
+                                           lambda i: self.town_shops.price(i, self.town) if self._is_gear(i) else None)
         self.shop = PrivateShop(session, self.log)
         self.browser = ShopBrowser(session, self._walk_to, self.prices, self.log)
         self.offline = OfflineShop(self, root / "offline" / f"{agent}.json")
@@ -114,7 +117,7 @@ class MarketDesk:
 
     def dress(self, rater: GearRater, wear: Callable[[], None]) -> GearWish:
         """Let it buy gear: ``rater`` tells what is better than the worn, ``wear`` puts the best of the bag on."""
-        self.gear = GearWish(self.session, rater, self.prices, TownShops(self.session.knowledge),
+        self.gear = GearWish(self.session, rater, self.prices, self.town_shops,
                              self.disposition.patience, market_fare(self.traveller))
         self.wear = wear
         return self.gear
@@ -138,6 +141,14 @@ class MarketDesk:
         if row is not None and row.get("type") in ("Weapon", "Armor"):
             return f"{_slot(row)}/{grade_of(row)}"
         return self.stock.kind(item_id) if row is not None and row.get("etcitem_type") == "RECIPE" else str(item_id)
+
+    def _is_gear(self, item_id: int) -> bool:
+        row = self.session.knowledge.item(item_id)
+        return row is not None and row.get("type") in ("Weapon", "Armor")
+
+    def _common(self, item_id: int) -> bool:
+        """Gear without a grade that the merchants sell."""
+        return self._is_gear(item_id) and self._grade_of(item_id) is None and self.town_shops.sells(item_id)
 
     def _is_material(self, item_id: int) -> bool:
         row = self.session.knowledge.item(item_id)
@@ -277,7 +288,7 @@ class MarketDesk:
     def view(self) -> MarketView:
         s = self.session
         buyers = self.browser.shops_near("buy")
-        unseen = sum(1 for shop in buyers if time.time() - self.browser.looked.get(shop["object_id"], 0) > LOOK_AGAIN_S)
+        unseen = len(self.unseen("buy"))
         return MarketView(self.on_market, unseen, self.minutes_left(),
                           ADENA_PER_LEVEL_MIN * max(int(getattr(s.char, "level", 1) or 1), 1),
                           frozenset(shop.get("name", "") for shop in buyers))
@@ -377,6 +388,7 @@ class MarketDesk:
     def deal(self, social, player: str, give: dict[int, int], take: dict[int, int], say=None, spoke=None,
              wait_s: float = 120.0, off=None) -> DealResult:
         """A deal agreed in the chat, window to window (:class:`DirectDeal`); its prices go to the price book."""
+        self.shop.close()  # the server lets nobody trade who sits in a store
         dd = DirectDeal(self.session, social, self.prices.honesty, self.rng, say,
                         lambda x, y: self._walk_to(x, y, 80.0), self.session.knowledge.item_name, self.log)
         result = dd.run(player, give, take, wait_s, spoke, off)
@@ -481,13 +493,20 @@ class MarketDesk:
             return self.on_market
         return self._walk_to(place.x, place.y, 30.0) or self.on_market
 
-    def browse(self, kind: str | None = None, limit: int = 6) -> int:
-        """Look into the stores in sight not looked into of late; how many."""
+    def unseen(self, kind: str | None = None) -> list[dict]:
+        """The stores in sight not looked into of late, nearest first."""
+        now = time.time()
+        return [shop for shop in self.browser.shops_near(kind)
+                if now - self.browser.looked.get(shop["object_id"], 0) > LOOK_AGAIN_S]
+
+    def browse(self, kind: str | None = None, limit: int = 6, stop: Callable[[], bool] | None = None) -> int:
+        """Look into the stores in sight not looked into of late, until ``stop()``; how many."""
         looked = 0
-        for shop in self.browser.shops_near(kind)[:limit]:
-            if time.time() - self.browser.looked.get(shop["object_id"], 0) < LOOK_AGAIN_S:
-                continue
+        for shop in self.unseen(kind)[:limit]:
+            if stop is not None and stop():
+                break
             got = self.browser.look(shop["object_id"])
+            self.browser.looked[shop["object_id"]] = time.time()  # one that did not open is not tried at once again
             if got is not None:
                 looked += 1
                 for item in got["items"] if got["kind"] == "buy" else ():

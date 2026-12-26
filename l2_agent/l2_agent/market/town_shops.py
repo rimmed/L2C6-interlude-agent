@@ -51,6 +51,10 @@ class TownShops:
         """What the merchants of ``town`` ask before the tax, ``None``: none sells it."""
         return self.gear(town).get(int(item_id))
 
+    def sells(self, item_id: int) -> bool:
+        """Whether the merchants of any market town sell it."""
+        return any(int(item_id) in self.gear(town) for town in MARKETS)
+
     def elsewhere(self, item_id: int, town: str) -> tuple[str, float] | None:
         """The town other than ``town`` whose merchants sell it cheapest, and the price before the tax."""
         found = [(t, p) for t in MARKETS if t != town and (p := self.price(item_id, t)) is not None]

@@ -107,7 +107,7 @@ class PlaceTest(unittest.TestCase):
         near = [(1, 0, 0), (1, 900, 0), (3, 0, 900), (2, 100, 0), (1, 100, 900), (1, 5000, 0)]
         spawns = pd.DataFrame([{"npc_id": n, "cx": x, "cy": 0, "cz": z if n != 3 else 0, "count": 4, "spawn_name": "18_23"}
                                for n, x, z in near])
-        tables = SimpleNamespace(npcs=npcs, spawns=spawns, dangerous=lambda *a: False, teleports=pd.DataFrame(
+        tables = SimpleNamespace(npcs=npcs, spawns=spawns, dangerous=lambda *a: False, fierce_at=lambda p, lv: [0] * len(p), teleports=pd.DataFrame(
             [{"name": "Temple", "type": "NORMAL", "x": 0, "y": 0}]))
         place, = hunting_places(tables, 28)
         self.assertEqual((place["count"], place["crowd"]), (16, 12), "not the weak, those a floor lower or far away")
@@ -194,7 +194,7 @@ class CallTest(unittest.TestCase):
         self.assertIsNone(m._went_to())
         self.assertTrue(m._travel("Fortress", 25)[0])
         self.assertEqual(m._went_to(), {"place": "Fortress", "distance": 0})
-        self.assertEqual(m._places(), [{"place": "Fortress", "count": 50, "crowd": 4, "distance": 14000, "deadly": True}])
+        self.assertEqual(m._places(), [{"place": "Fortress", "count": 50, "crowd": 4, "fierce": 0, "distance": 14000, "deadly": True}])
 
 
 class DealCommandTest(unittest.TestCase):

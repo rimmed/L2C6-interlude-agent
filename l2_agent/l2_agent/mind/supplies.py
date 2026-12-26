@@ -2,8 +2,8 @@
 The shots of a character in a party: how fast they go, how long they last, and sharing them before they run out.
 
 Counted from the character's own inventory only. Ten minutes before the end it asks in the party chat; an agent of the
-party with enough of the same shots answers with a number, and both open the existing deal window to window
-(``deal`` of the mind) in the next quiet moment. A player who gives some opens the trade as ever.
+party with enough of the same shots answers with a number and opens the existing deal window to window (``deal`` of the
+mind) in the next quiet moment; the one who asked waits and takes the trade (``Mind._gift``). A player who gives some opens the trade as ever.
 """
 
 from __future__ import annotations
@@ -55,6 +55,8 @@ class Supplies:
         self._wanted: tuple[str, int, float] | None = None
         #: the deal agreed on: (player, give, take, until)
         self._deal: tuple[str, dict[int, int], dict[int, int], float] | None = None
+        #: how many it had when it was promised some
+        self._had = 0
         #: opens the deal of the mind: (player, give, take); set by the mind
         self.deal: Callable[[str, dict[int, int], dict[int, int]], None] | None = None
 
@@ -115,6 +117,7 @@ class Supplies:
             elif offer and offer[1].lower() == me and self._asked_item and now - self._asked_at < LASTS_S \
                     and self._deal is None:
                 self._deal = (who, {}, {self._asked_item: int(offer[2])}, now + LASTS_S)
+                self._had = s.item_count(self._asked_item)
 
     def share(self, now: float, quiet: bool) -> None:
         """Ask for shots, offer some, and with ``quiet`` (no fight) open the deal that was agreed on."""
@@ -126,6 +129,12 @@ class Supplies:
         if self._deal is not None:
             player, give, take, until = self._deal
             play.waiting.trade_until = until
+            if not give:
+                # it takes what the giver holds out: a trade of its own came after that and stood empty before both
+                item, count = next(iter(take.items()))
+                if now > until or play.session.item_count(item) >= self._had + count // 2:
+                    self._deal, play.waiting.trade_until = None, 0.0
+                return
             if quiet or now > until:
                 self._deal, play.waiting.trade_until = None, 0.0
                 if now <= until:

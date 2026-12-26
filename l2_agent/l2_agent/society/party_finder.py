@@ -18,6 +18,7 @@ import random
 import time
 from dataclasses import dataclass, field
 
+from ..density import most_fierce
 from ..mind.directives import BIASES, MODES
 from .ads import GATHERS, SEEKS, Ad, AdMemory, AdReader
 from .party_contract import ROLE_WORDS, PartyContract
@@ -495,6 +496,9 @@ class PartyFinder:
         places = [p for p in self._status.get("places") or [] if p["place"] not in self._bad and not p.get("deadly")]
         members = max(len(self._status.get("party") or []) + 1, self.size)
         places = [p for p in places if p.get("crowd", 0) <= CROWD_BASE + CROWD_EACH * members]
+        # not where the aggressive ones stand too close for so many; with nothing better the least of them
+        most = max(most_fierce(members), min((p.get("fierce", 0) for p in places), default=0))
+        places = [p for p in places if p.get("fierce", 0) <= most]
         if not places:
             return ""
         taken = {ad.place for ad in self.ads.recent(GATHERS, now)}

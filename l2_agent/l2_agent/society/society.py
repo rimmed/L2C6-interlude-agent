@@ -27,6 +27,7 @@ from ..mind.port import append_line, mind_dir
 from ..mind.waiting import stops
 from ..persona import Persona
 from ..talk.memory import PhraseMemory
+from ..talk.phrases import ASKS_ON
 from ..talk.situation import ChatSituation
 from .buffs import BuffReminder
 from .intents import IntentMapper, Plan, near, role_of
@@ -434,6 +435,9 @@ class Society:
         line = {"speaker": routed0.speaker, "channel": channel, "text": routed0.text, "kind": routed0.kind,
                 "intent": routed0.intent.name if routed0.intent else None}
         ours = e.get("name") in {other.name for other in self.links}
+        if channel == "party" and ASKS_ON.search(routed0.text.lower()) \
+                and any((o.status.get("rooms") or {}).get("answers") for o, _ in hearers):
+            return  # "йдемо?": the play of the one who leads says why we stand
         if self._trade_talk(hearers, line, now) or trades:
             return
         if routed0.kind == PARTY_SEARCH and "?" in routed0.text and channel in ("all", "whisper") and not ours:
@@ -559,6 +563,8 @@ class Society:
                 continue
             if command["kind"] == "say":
                 a = command["args"]
+                if a["channel"] == "whisper" and self.market.speaks(link, a.get("to", ""), a["text"], now):
+                    continue  # the price is the market talk's
                 if TARGET_TOLD.search(a["text"].lower()) or not link.talker.chooser.takes(a["text"], now):
                     continue  # which monster it takes everybody sees; and nothing twice
                 if a["channel"] == "party" and stops(a["text"]):
@@ -598,6 +604,7 @@ class Society:
             outs = self.market.offers([link for link, _ in hearers], speaker, line["text"], now)
         else:
             return False
+        heard = any(text == "" for _, text in outs)
         outs = [(link, text) for link, text in outs if text]
         for link, text in outs:
             way = self.market.meets(link, speaker)
@@ -606,7 +613,7 @@ class Society:
                            {**line, "backend": "market", "agents": [link.name]}, [*way, deal] if deal else None, tries=TRIES)
             if deal is not None:
                 self._record({**line, "agent": link.name, "kind": "deal_agreed", "deal": deal["args"]})
-        return bool(outs)
+        return bool(outs) or heard
 
     def _deal_done(self, link: Link, e: dict, now: float) -> None:
         """After a deal: the attitude, a word to the partner, a warning about a cheat for everybody."""

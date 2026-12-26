@@ -133,11 +133,13 @@ class SuppliesTest(unittest.TestCase):
         self.assertIn(NAMES[SHOT], play.said[0])
         says(s, "Me, тримай 600", now)
         play.supplies.share(now + 1, quiet=False)
-        self.assertEqual(play.supplies.deals, [], "not in the fight")
         self.assertEqual(play.waiting.why(now + 1), "trade")
         play.supplies.share(now + 5, quiet=True)
-        self.assertEqual(play.supplies.deals, [("Healer", {}, {SHOT: 600})])
-        self.assertIsNone(play.waiting.why(now + 5))
+        self.assertEqual(play.waiting.why(now + 5), "trade", "they are not here yet")
+        s.count += 600
+        play.supplies.share(now + 6, quiet=True)
+        self.assertIsNone(play.waiting.why(now + 6))
+        self.assertEqual(play.supplies.deals, [], "the giver opens the trade: a second one stood empty before both")
 
     def test_gives_what_it_can_spare(self):
         s, play, now = self._party(5000, 60)
