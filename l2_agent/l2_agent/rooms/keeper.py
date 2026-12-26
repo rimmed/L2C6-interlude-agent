@@ -24,7 +24,7 @@ from l2_client.packets import GameServerPacket as G
 from ..knowledge import Point
 from ..roles import role_of, roots_caster
 from .comfort import JOINS_AGGRESSIVE, JOINS_KIND, Comfort, Fight, Forecast, Member, Verdict
-from .map import FAR, NEAR, Room, RoomMap
+from .map import FAR, NEAR, SEES, Room, RoomMap
 from .table import mob as kind_of
 from .shots import ShotWatch
 from .watch import RoomWatch
@@ -58,8 +58,6 @@ LOOKS_S = 2.0
 NOTICE_S = 10.0
 #: choosing a room again at most this often, and when one goes to it; a room without a way to it, one we were beaten in (seconds)
 CHOOSE_S, UNDER_WAY_S, NO_WAY_S, BEATEN_S = 5.0, 90.0, 300.0, 1200.0
-#: the server lets no monster see farther, whatever its own number says (NPC.ini, MaxAggroRange)
-SEES = 450.0
 #: on the way to a room it is ours from this far of the nearest monster of it: out of their sight still, so that the plan
 #: and the dances are made before the first of them comes
 BEFORE = 700.0
@@ -84,6 +82,12 @@ SAVES, CHASED = 0.08, 0.6
 FLIGHT, GETS_OUT, TURNS_AT = 3000.0, 0.15, 0.5
 #: ... begun so many seconds before it would be too late (the estimate is made once a second and a blow may be a crit)
 LAST_MOMENT_S = 3.0
+#: ... and goes at least this far: out of the reach of spells; alone, where nobody takes the monsters off, farther
+FLIGHT_LEAST, FLIGHT_ALONE = 600.0, 1500.0
+#: who runs from a fight gets no farther than this from the others; who goes after it is with it at this distance
+LEASH, WITH_IT = 700.0, 250.0
+#: the way we came is remembered in steps of this length, so many of them
+TRAIL_STEP, TRAIL = 150.0, 60
 #: potions: item -> HP a second (skills 2037, 2032, 2031), for 15 s, one in ten
 POTIONS, POTION_EVERY_S = {1539: 50.0, 1061: 24.0, 1060: 8.0}, 12.0
 #: a monster this many levels below gives little
@@ -137,6 +141,10 @@ class _Retreat:
     #: whether this one has begun to run
     runs: float = 0.0
     said: bool = field(default=False)
+    #: the member we go after, 0: to a place of our own
+    after: int = 0
+    #: whether it stands until the others are near again
+    waits: bool = False
 
 
 @dataclass
@@ -204,6 +212,13 @@ class RoomKeeper:
         self.withdrawal: _Retreat | None = None
         self._left_fight: Fight | None = None
         self._fled_fight: Fight | None = None
+        #: the fight that came to us while we rested in the corridor
+        self._caught: Fight | None = None
+        #: where we have walked in the passages, the last at the end
+        self._trail: list[tuple[float, float]] = []
+        #: how far the one who leads was a moment ago (when, how far); when it last said that we withdraw
+        self._lead_was: tuple[float, float] = (0.0, 0.0)
+        self._lead_said = 0.0
         self._weighed_at = self._withdrew_at = self._drank_at = self._toggled_at = self._looked_at = 0.0
         self._heard_at = time.time()
         self.order = Order("stand")
@@ -243,6 +258,7 @@ class RoomKeeper:
         self.room, self.withdrawal, self.fight, self.acting, self.resting = None, None, None, False, False
         self._chosen, self._notice, self._spot, self.choice, self._wish = (0.0, None), (0, 0.0), (-1, 0.0, None), {}, 0
         self.kept, self.stays, self.refused = 0, None, {}
+        self._trail = []
 
     def listen(self, body: bytes, now: float) -> None:
         """Session listener: who of us fights which monster."""
@@ -458,6 +474,11 @@ class RoomKeeper:
         self._note_the_fallen(mates, now)
         self._listen(now, mates)
         self._record(now, mates)
+        outside = self.map.room_of(*s.position[:2]) is None
+        if outside and (not self._trail or math.dist(self._trail[-1], s.position[:2]) > TRAIL_STEP):
+            self._trail = [*self._trail, tuple(s.position[:2])][-TRAIL:]
+        if outside and self.fight is not None and self.order.kind in ("rest", "wait") and self.engaged(now):
+            self._caught = self.fight
         return True
 
     def _listen(self, now: float, mates: list[Mate]) -> None:
@@ -468,8 +489,11 @@ class RoomKeeper:
             self._heard_at = line["time"]
             if not line["own"] and line["channel"] == "party":
                 self._told_a_room(line, now, mates)
-            if line["own"] or line["channel"] != "party" or not self.fight or self.withdrawal \
-                    or not WITHDRAW.search(str(line["text"]).lower()):
+            if line["own"] or line["channel"] != "party" or not self.fight or not WITHDRAW.search(str(line["text"]).lower()):
+                continue
+            if line.get("object_id") == self.who_leads(mates, now):
+                self._lead_said = now
+            if self.withdrawal:
                 continue
             who = next((m.at for m in mates if m.member.object_id == line.get("object_id")), None)
             start = Point(*map(int, who), self.session.position[2]) if who else Point(*map(int, self.session.position))
@@ -980,6 +1004,9 @@ class RoomKeeper:
             self.withdrawal = None  # it cannot go now, and would not hit back either while it tries
             return None
         r = self.withdrawal
+        if not leading and not mates[0].dead and (r is None or not r.flees and not r.after) and (runner := self._runs_off(mates, now)):
+            self._withdrew_at = now
+            r = self.withdrawal = _Retreat(self._place(runner), now, mates[0].hp, said=True, after=runner.member.object_id)
         if r is not None:
             return self._withdraw(r, now, mates, leading)
         if self.fight is None or mates[0].dead:
@@ -1019,6 +1046,8 @@ class RoomKeeper:
             self.fight, team, 0, taken * CHASED * spots[0].way / run, gives)[0]
         self.session.journal.write({"kind": "outlook", "status": "note", "here": round(here, 2), "corridor": round(out, 2),
                                     "way": round(spots[0].way) if spots else None, "hp": round(front.hp, 2), "more": more})
+        if party and self._caught is self.fight:
+            return None  # they came to us where we rest: there is no better place, and running parts us
         if out > here + SAVES and out > 0:
             self.withdrawal = _Retreat(spots[0].point, now, mates[0].hp)
         elif max(here, out) <= 0 and self.engaged(now) and not (len(mates) > 1 and self._fled_fight is self.fight) and (
@@ -1044,18 +1073,24 @@ class RoomKeeper:
 
     def _flight(self, mates: list[Mate], front: Mate, taken: float, run: float, gives: float) -> Point | None:
         """
-        Where to run when neither the room nor the corridor can be held: far along the passages, past no other room;
-        ``None``: not now. With others beside it only one that lives to see the end of it runs: they kill what it holds,
-        and nobody takes the monsters off a runner. It fights on until half of its HP is gone, but no longer than the
-        way still can be survived (2026-12-25: a tank that knew at 84 % that it was lost waited for 50 %, too late to run).
+        Where to run when neither the room nor the corridor can be held: the nearest place along the passages out of the
+        sight of every other room (:meth:`RoomMap.flight`); ``None``: not now, or no such way, then it is fought out here.
+        With others beside it only one that lives to see the end of it runs: they kill what it holds, and nobody takes the
+        monsters off a runner. It fights on until half of its HP is gone, but no longer than the longest way still can be
+        survived (2026-12-25: a tank that knew at 84 % that it was lost waited for 50 %, too late to run).
         """
         most = front.member.max_hp
         costs = lambda way: (taken * CHASED - gives) * way / run
         waits = lambda way: front.member.hp - costs(way) - taken * LAST_MOMENT_S > GETS_OUT * most
         if front.hp >= 0.5 and waits(FLIGHT):
             return None
-        spot = self.map.flight(Point(*map(int, self.session.position)), FLIGHT)
-        if spot is None or front.hp >= 0.5 and waits(spot.way):
+        start = Point(*map(int, self.session.position))
+        ours = frozenset(r for r in (self.fight.room, self.room.id if self.room else 0, self.kept) if r)
+        wild = [w for w in self._wild() if getattr(self.map.room_of(*w[:2]), "id", 0) not in ours]
+        spot = None
+        for least in (FLIGHT_LEAST,) if len(self.near(mates)) > 1 else (FLIGHT_ALONE, FLIGHT_LEAST):
+            spot = spot or self.map.flight(start, FLIGHT, least, ours, self._trail, wild)
+        if spot is None:
             return None
         return spot.point if len(self.near(mates)) < 2 or front.member.hp - costs(spot.way) > GETS_OUT * most else None
 
@@ -1077,6 +1112,43 @@ class RoomKeeper:
         nearest = min(others, key=far)
         return nearest.at if far(nearest) > CUT_OFF else None
 
+    def _place(self, mate: Mate) -> Point:
+        return Point(*map(int, mate.at), self.session.position[2])
+
+    def _runs_off(self, mates: list[Mate], now: float) -> Mate | None:
+        """
+        The one who leads, when it runs from the fight we are in: it said so and goes, or it gets farther and farther.
+        2026-12-25: a tank fled 2000 away, the dancer held the corridor and it died alone.
+        """
+        lead = self.who_leads(mates, now)
+        mate = next((m for m in self.near(mates)[1:] if m.member.object_id == lead and not m.sits), None)
+        if mate is None or self.fight is None or not self.engaged(now):
+            return None
+        far, (at, was) = self.session.distance(*mate.at), self._lead_was
+        if now - at >= 1.0 or now < at:
+            self._lead_was = (now, far)
+        if now - self._lead_said < RETREAT_S * 3 and far > WITH_IT * 1.5:
+            return mate if now - self._stood.get(lead, (mate.at, now))[1] < 1.5 else None
+        return mate if far > CUT_OFF and 1.0 <= now - at < 3.0 and far - was > 100 else None
+
+    def _strays(self, r: _Retreat, mates: list[Mate]) -> bool:
+        """On a flight: whether one of the others is too far behind (who stays in a room on its own will does not count)."""
+        stays = self.stays.member if self.stays is not None else 0
+        most = LEASH - WITH_IT if r.waits else LEASH
+        r.waits = r.flees and any(self.session.distance(*m.at) > most for m in self.near(mates)[1:] if m.member.object_id != stays)
+        return r.waits
+
+    def _aim_moved(self, now: float) -> bool:
+        """While it withdraws: whether to look anew, the one we go after is elsewhere or the others do not keep up."""
+        self.tick(now)
+        r, mates = self.withdrawal, self.mates()
+        if r is None:
+            return False
+        if r.after:
+            mate = next((m for m in mates if m.member.object_id == r.after and m.at is not None), None)
+            return mate is None or mate.dead or r.spot.distance(*mate.at) > WITH_IT
+        return self._strays(r, mates)
+
     def _left_by(self, mates: list[Mate], now: float) -> tuple[float, float] | None:
         """A member with little HP that runs from the fight: we go with it and cover."""
         s = self.session
@@ -1092,27 +1164,35 @@ class RoomKeeper:
         """The withdrawal under way: who has little HP goes first, the one the monsters are on last."""
         s = self.session
         others = [m for m in self.near(mates)[1:]]
+        runner = next((m for m in others if m.member.object_id == r.after), None) if r.after else None
+        if runner is not None:
+            r.spot = self._place(runner)
         if not r.said:
             r.said = True
             if others:
                 self.said.append(WORDS["retreat"])
         arrived = s.distance(r.spot.x, r.spot.y) < 120
+        if r.after:  # with it again, and it runs no more; or it is gone
+            stands = runner is not None and now - self._stood.get(r.after, (runner.at, 0.0))[1] > 1.0
+            arrived = runner is None or stands and s.distance(*runner.at) < WITH_IT
         calm = r.flees and (not self.engaged(now) or self._holds(mates, now))
         if r.flees:
             self._drink(mates[0].hp, now)
-        if arrived or calm or now - r.began > (RETREAT_S * 3 if r.flees else RETREAT_S) or mates[0].dead:
+        if arrived or calm or now - r.began > (RETREAT_S * 3 if r.flees or r.after else RETREAT_S) or mates[0].dead:
             # a runner still followed at the end of the way runs on when it must
             self.withdrawal, self._withdrew_at = None, 0.0 if r.flees else now
             s.journal.write({"kind": "retreat", "status": "note", "seconds": round(now - (r.runs or r.began), 1), "arrived": arrived,
-                             "flees": r.flees, "hp": [round(r.hp, 2), round(mates[0].hp, 2)]})
+                             "flees": r.flees, "after": bool(r.after), "hp": [round(r.hp, 2), round(mates[0].hp, 2)]})
             return None
         on_me = any(who == s.char.object_id and now - at < FIGHTS_S for who, at in self.on_us.values())
         wait = 0.0 if not others or mates[0].hp < 0.4 and not leading else COVER_S if leading or on_me else 1.0
-        if now - r.began < wait and any(s.distance(*m.at) < 300 for m in others):
+        if not r.after and now - r.began < wait and any(s.distance(*m.at) < 300 for m in others):
             return None  # covers the others
+        if self._strays(r, mates):
+            return None  # they fight where they are: it does so too until they are here
         if not r.runs:
             r.runs, r.hp = now, mates[0].hp
-        return Order("retreat", "flees" if r.flees else "corridor", spot=r.spot)
+        return Order("retreat", "flees" if r.flees else "after" if r.after else "corridor", spot=r.spot)
 
     # ------------------------------------------------------------------
     # Doing it
@@ -1136,7 +1216,7 @@ class RoomKeeper:
                 if stop() or quiet and len(self.engaged(at)) > 0:
                     return True
                 if not quiet:
-                    return s.world.dead
+                    return s.world.dead or self._aim_moved(at)
                 self.tick(at)
                 if room and self._behind(self.mates()):
                     return True  # not too far ahead of the others

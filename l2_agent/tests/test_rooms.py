@@ -21,7 +21,7 @@ from l2_agent.mind.healer import HealerPlay
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
 from l2_agent.rooms.comfort import Comfort, Fight, Forecast, Member, Verdict
-from l2_agent.rooms.keeper import NOTICE_S, WORDS, RoomKeeper
+from l2_agent.rooms.keeper import NOTICE_S, WORDS, Order, RoomKeeper
 from l2_agent.rooms.map import PASSAGE, RoomMap
 from l2_agent.rooms.table import dungeon_at, dungeons, mob
 from l2_agent.rooms.watch import RoomWatch
@@ -442,6 +442,115 @@ class RoomsTest(unittest.TestCase):
             self.assertTrue(self.map.safe(spot.point))
             self.assertLessEqual(spot.way, 3000.0)
             self.assertGreaterEqual(spot.way, min(s.way for s in self.map.safe_spots(room.middle)))
+
+    #: 2026-12-25 23:40, Branded: the door of room 7 where the two rested, and where the tank met a third priest of room 8
+    DOOR, DEEP, PRIEST = (48168, 177048, -4976), (47866, 179233, -4976), 21243
+
+    def at_the_door(self, tank=True, rests=True, mate=(48136, 177035)):
+        """The two at the door of room 7, two priests on the tank: (session, keeper, now)."""
+        room = self.map.rooms[7]
+        s, now = self.session(room, class_id=33 if tank else 34, party=True), time.time()
+        s.party.members[TANK].update(class_id=34 if tank else 33, pos=(*mate, -4976))
+        s.players[TANK] = mate
+        s.position = self.DOOR
+        s.char.cur_hp = 0.8 * s.char.max_hp
+        k = self.keeper(s)
+        k.tick(now - 1)
+        k._hold(room, now)
+        if rests:
+            k.order = Order("rest", "hp")
+        for i, m in enumerate((100, 101)):
+            s.mob(m, self.DOOR[0] + 40 * i, self.DOOR[1], z=-4976)
+            s.npcs[m].npc_id = s.char.radar.entries[m]["npc_id"] = self.PRIEST
+        return s, k, now
+
+    def beaten(self, s, k, now, t, on=None, each=90):
+        """A second of the fight: both priests hit; the order."""
+        if on is None:
+            s.char.cur_hp = max(0.8 * s.char.max_hp - each * t, 1)
+        for m in (100, 101):
+            k.listen(attack(m, on or s.char.object_id), now + t)
+        k.tick(now + t)
+        return k.retreat(now + t, on is None)
+
+    def test_those_who_come_to_a_rest_are_fought_there(self):
+        s, k, now = self.at_the_door()
+        self.assertIsNone(self.map.room_of(*self.DOOR[:2]))
+        orders = [self.beaten(s, k, now, t) for t in range(16)]
+        self.assertFalse(any(orders), orders)
+        self.assertIs(k._caught, k.fight)
+
+    def test_a_flight_goes_back_the_way_we_came(self):
+        """The tank ran 2400 into the depth, to the door of the next room, and a third one came; now not even near it."""
+        s, k, now = self.at_the_door(rests=False)
+        k._trail = [(48344, 176984), (48216, 176824), (48216, 176400)]
+        order = next(o for t in range(16) if (o := self.beaten(s, k, now, t)) is not None)
+        self.assertEqual(order.why, "flees")
+        self.assertGreater(s.char.cur_hp / s.char.max_hp, 0.45)
+        self.assertLess(order.spot.distance(48216, 176400), 250)
+        self.assertGreater(order.spot.distance(*self.DEEP[:2]), 2500)
+
+    def test_the_way_of_a_flight_is_out_of_sight(self):
+        start = Point(*self.DOOR)
+        self.assertIn(8, self.map.looked_at(*GeoMap.cell(47896, 179112), -4976))
+        self.assertFalse(self.map.looked_at(*GeoMap.cell(48072, 177960), -4976))
+        spot = self.map.flight(start, 3000.0, 600.0, frozenset({7}))
+        self.assertTrue(600.0 <= spot.way < 900.0, spot)
+        # a monster that strolls in the corridor closes it: the other way then
+        wild = [(spot.point.x, spot.point.y, 450.0)]
+        other = self.map.flight(start, 3000.0, 600.0, frozenset({7}), wild=wild)
+        self.assertGreater(other.point.distance(spot.point.x, spot.point.y), 450.0)
+        self.assertIsNone(self.map.flight(start, 3000.0, 600.0, frozenset({7}), wild=[(48216, 177300, 450.0), (48216, 176800, 450.0)]))
+
+    def test_without_a_clean_way_it_fights_on(self):
+        s, k, now = self.at_the_door(rests=False)
+        k.map = SimpleNamespace(flight=lambda *a: None, room_of=self.map.room_of, rooms=self.map.rooms, safe_spots=lambda *a, **kw: [])
+        k.active = lambda now: True
+        self.assertFalse(any(self.beaten(s, k, now, t) for t in range(16)))
+
+    def test_who_runs_waits_for_the_others(self):
+        s, k, now = self.at_the_door(rests=False)
+        t = next(t for t in range(16) if self.beaten(s, k, now, t) is not None)
+        for far, goes in ((600, True), (800, False), (600, False), (400, True)):
+            s.players[TANK] = (self.DOOR[0], self.DOOR[1] - far)
+            t += 1
+            order = self.beaten(s, k, now, t, each=80)
+            self.assertEqual(order is not None, goes, far)
+        self.assertIsNotNone(k.withdrawal)
+
+    def test_the_others_run_with_the_one_who_leads(self):
+        """The dancer held the corridor 2000 behind the tank. By its word at once, and without a word when it gets away."""
+        for said in (True, False):
+            s, k, now = self.at_the_door(tank=False)
+            s.char.cur_hp = s.char.max_hp
+            self.beaten(s, k, now, 0, on=TANK)
+            if said:
+                s.chat.append({"time": time.time() + 1, "own": False, "channel": "party", "text": WORDS["retreat"], "object_id": TANK,
+                               "name": "Tank"})
+            began = None
+            for t in range(1, 9):
+                s.players[TANK] = (48168, 177048 + 125 * t)
+                order = self.beaten(s, k, now, t, on=TANK)
+                if order is not None and order.why == "after" and began is None:
+                    began = 125 * t
+                if began is not None:
+                    self.assertEqual((order.why, order.spot.y), ("after", s.players[TANK][1]))
+            self.assertLessEqual(began, 500 if said else 750)
+            s.position = (*s.players[TANK], -4976)  # with it: over when it stands
+            self.assertIsNotNone(self.beaten(s, k, now, 9, on=TANK))
+            self.assertIsNone(self.beaten(s, k, now, 11, on=TANK))
+
+    def test_who_lures_is_not_run_after(self):
+        """The one who leads comes back with a monster behind, or goes to the next one after the fight."""
+        s, k, now = self.at_the_door(tank=False)
+        for t in range(6):
+            s.players[TANK] = (48168, 177048 + 900 - 125 * t)
+            self.assertIsNone(self.beaten(s, k, now, t, on=TANK))
+        s, k, now = self.at_the_door(tank=False)
+        for t in range(6):
+            s.players[TANK] = (48168, 177048 + 200 * t)
+            k.tick(now + t)
+            self.assertIsNone(k.retreat(now + t, False))
 
     def test_alone_it_runs_and_drinks_on_the_way(self):
         hard = max(self.map.rooms.values(), key=lambda r: r.level * r.count)
