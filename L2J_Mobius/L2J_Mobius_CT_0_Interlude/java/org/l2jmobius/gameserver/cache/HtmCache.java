@@ -180,6 +180,14 @@ public class HtmCache
 		{
 			content = HTML_CACHE.get(path);
 			newPath = path;
+			if (!GeneralConfig.HTM_CACHE && (content == null))
+			{
+				content = loadFile(new File(ServerConfig.DATAPACK_ROOT, path));
+				if (content == null)
+				{
+					content = loadFile(new File(ServerConfig.SCRIPT_ROOT, path));
+				}
+			}
 		}
 		
 		if ((player != null) && player.isGM() && GeneralConfig.GM_DEBUG_HTML_PATHS)
