@@ -169,12 +169,15 @@ class JourneyTest(unittest.TestCase):
         self.assertIsNone(t.plan(porta))
 
     def test_out_of_the_tower_by_the_scroll(self):
-        t = self.start(Point(11598, 120256, -12085))
-        read = []
-        back = t.escape
-        t.escape = lambda: read.append(1) or back()
-        self.assertTrue(t.reach(self.GOAL))
-        self.assertEqual(read, [1])
+        by_the_exit = Point(17700, 113500, -11671)  # so near that the way on foot would do elsewhere
+        t = self.start(by_the_exit)
+        towns = t._network()
+        t._network = lambda: [*towns, *PASSAGES]
+        read, back = [], t.escape
+        t.escape = lambda: read.append(t.session.position) or back()
+        t.reach(self.GOAL)
+        self.assertEqual(read[0], (by_the_exit.x, by_the_exit.y, by_the_exit.z))
+        self.assertNotIn("Return to the ground", t.jumps)
 
     def test_the_scroll_is_read_again_after_a_blow(self):
         t = self.start(self.GATE)
