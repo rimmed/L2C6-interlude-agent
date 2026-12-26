@@ -1,0 +1,2 @@
+{"time": 1798241968.01, "class_id": 34, "level": 53, "at": [48136, 177035, -4976], "directive": "default", "kind": "room_fight", "status": "note", "room": 7, "seconds": 19.9, "low": 0.9, "start": 1.0, "dead": 1, "together": 1, "lost": false, "shots": [true, true]}
+{"time": 1798242058.03, "class_id": 34, "level": 53, "at": [48002, 178489, -4976], "directive": "default", "kind": "room_fight", "status": "note", "room": 7, "seconds": 75.0, "low": 0.01, "start": 0.92, "dead": 1, "together": 3, "lost": true, "shots": [true]}
