@@ -14,8 +14,8 @@ import random
 import re
 from dataclasses import dataclass
 
-from ..market.deal import OFF
-from ..market.places import nearest_market, town_in
+from ..market.deal import MEET_S, OFF, TRIP_WORTH
+from ..market.places import TOWN_REACH, Landmark, beside, landmark_for, landmark_in, nearest_market, town_in
 from .haggle import Haggle, adena_text, numbers, parse_offer, side_of
 from .router import skeleton
 
@@ -25,8 +25,8 @@ TALK_S = 300.0
 #: an agent's own WTS / WTB in the trade chat at most this often (and only with goods worth it)
 SHOUT_EVERY_S = (900.0, 1800.0)
 SHOUT_WORTH = 1000
-#: whispers answer an ad for so long; a deal worth this is worth a trip; the partner is waited for so long on the market
-AD_S, TRIP_WORTH, MEET_S = 900.0, 5000, 600.0
+#: whispers answer an ad for so long
+AD_S = 900.0
 #: a deal agreed on is the only one until it is done or called off, or so long (the way there and the wait)
 DEAL_S = 1500.0
 #: what the others hear meanwhile: one who has agreed already (OFF is read by its side), one who only asks
@@ -42,6 +42,11 @@ SLY_BELOW, INFLATE_MOST = 0.35, 0.3
 UA_NAMES = {1864: "стебла", 1865: "лак", 1866: "замша", 1867: "шкури", 1868: "нитки", 1869: "руда", 1870: "вугілля",
             1871: "деревне вугілля", 1872: "кістки", 1873: "срібло", 1880: "сталь", 1882: "шкіра", 1884: "мотузки",
             1463: "сс д", 2510: "спс д", 3948: "бспс д", 1835: "сс нг", 1458: "кристали д", 736: "соє"}
+#: the partner of a deal asks where the agent is, and what it answers ({place}: "біля гк")
+WHERE = re.compile(r"\bде\s+(?:ти|ви|стоїш|чекаєш|зустр\w*|тебе|саме)\b|\b(?:ти|ви)\s+де\b|\bкуди\s+(?:йти|іти|піді\w+|підходи\w*)"
+                   r"|\bwhere\b|\bde\s+ti\b|\bti\s+de\b", re.IGNORECASE)
+I_AM = ("я {place}", "стою {place}", "{place}, чекаю")
+I_COME = ("йду, буду {place}", "ще йду, зустрінемось {place}")
 SHOUT_SELL = ("WTS {names}, пм", "продам {names}, пишіть", "WTS {names} недорого", "{names} - продам, пм")
 #: how often the ad of one who has goods and lacks gear is about the gear
 ASKS_FOR_GEAR = 0.5
@@ -63,6 +68,8 @@ class Talk:
     last: float
     #: the market town the ad named: they meet there
     town: str = ""
+    #: where in it: the seller names it when they agree
+    place: Landmark | None = None
 
 
 def _traits(link) -> dict[str, float]:
@@ -94,6 +101,8 @@ class MarketTalk:
         self.advertised: dict[str, tuple[str, str, float]] = {}
         #: hagglings that came to nothing: (agent, player) -> (the talk, when)
         self.ended: dict[tuple[str, str], tuple[Talk, float]] = {}
+        #: agent -> where it meets the partner of that deal
+        self.places: dict[str, Landmark] = {}
         #: agent -> the partner of the deal it has agreed on, and until when that may take
         self.deals: dict[str, tuple[str, float]] = {}
 
@@ -142,6 +151,7 @@ class MarketTalk:
         """The deal of the agent (with ``player``) is over, however it ended."""
         if player in ("", self.deals.get(agent, ("",))[0]):
             self.deals.pop(agent, None)
+            self.places.pop(agent, None)
 
     # -- hearing ----------------------------------------------------------------
 
@@ -286,6 +296,11 @@ class MarketTalk:
             self.talks.pop((link.name, player), None)
             return self.rng.choice(CALL_OFF if talk is not None else BUSY)
         if talk is None:
+            if partner and WHERE.search(text):
+                return self._whereabouts(link)
+            if partner and (named := landmark_in(text, self._town(link))) is not None:  # the deal under way goes there
+                self.places.setdefault(link.name, named)
+                return ""
             if partner:  # about the deal under way: the trade window says the rest
                 return "" if numbers(text)[1] is not None else None
             for offer in parse_offer(text, self._names([link]), self._values([link])):
@@ -302,6 +317,8 @@ class MarketTalk:
         if h.sells and goods is not None and int((self._entry(link, "goods", h.item_id) or {}).get("count", 0)) < h.count:
             return h.gone()  # sold to a merchant or to somebody else while they haggled
         answer = h.hear(text)
+        if not h.sells and (named := landmark_in(text, talk.town or self._town(link))) is not None:
+            talk.town, talk.place = named.town, named
         if not self._worth_the_way(link, talk):
             del self.talks[(link.name, player)]
             return self.rng.choice(TOO_FAR).format(count=h.count)
@@ -309,13 +326,36 @@ class MarketTalk:
             self.ended[(link.name, player)] = talk, now
         return answer
 
-    def meets(self, link, player: str) -> list[dict]:
-        """The way to the town they agreed to meet in, before :meth:`agreed`'s deal; ``[]``: it is there."""
+    @staticmethod
+    def _town(link) -> str:
+        """The market town the agent is in, or the nearest one."""
+        x, y = (link.status.get("position") or (None, None))[:2]
+        return str(MarketTalk._market(link).get("town") or "") if x is None else nearest_market(x, y)[0]
+
+    def names_place(self, link, player: str, text: str) -> str:
+        """
+        The line of a seller who has just agreed, with the landmark of the town where they meet ("…, біля гк, Dion");
+        nothing is added for a player in sight, nor out of town over a handful.
+        """
         talk = self.talks.get((link.name, player))
-        if talk is None or talk.haggle.status != "agreed" or not talk.town \
-                or self._market(link).get("on_market") and self._market(link).get("town") == talk.town:
-            return []
-        return [{"kind": "to_market", "args": {"town": talk.town}, "why": f"a deal with {player} there", "ttl": 600}]
+        x, y = (link.status.get("position") or (None, None))[:2]
+        if talk is None or talk.haggle.status != "agreed" or not talk.haggle.sells or x is None \
+                or player in (getattr(link, "near", None) or ()):
+            return text
+        h = talk.haggle
+        town, _, distance = nearest_market(x, y)
+        if not talk.town and (distance <= TOWN_REACH or h.price * h.count >= TRIP_WORTH):
+            talk.town = town
+        talk.place = landmark_for(talk.town, x, y)
+        return f"{text}, {talk.place.beside}, {talk.town}" if talk.place is not None else text
+
+    def _whereabouts(self, link) -> str:
+        """The answer to "ти де?" of the partner of a deal: beside what it stands, or where it goes."""
+        x, y = (link.status.get("position") or (None, None))[:2]
+        at, to = beside(x, y) if x is not None else None, self.places.get(link.name)
+        if at is not None:
+            return self.rng.choice(I_AM).format(place=at.beside)
+        return self.rng.choice(I_COME).format(place=to.beside) if to is not None else "ще йду"
 
     def agreed(self, link, player: str, now: float) -> dict | None:
         """The deal command when the haggling of the agent with the player ended in an agreement."""
@@ -325,10 +365,15 @@ class MarketTalk:
         h = talk.haggle
         self.deals[link.name] = (player, now + DEAL_S)
         del self.talks[(link.name, player)]
+        self.places.pop(link.name, None)
+        if talk.place is not None:
+            self.places[link.name] = talk.place
         goods = [{"item_id": h.item_id, "count": h.count}]
         adena = [{"item_id": ADENA, "count": h.price * h.count}]
         give, take = (goods, adena) if h.sells else (adena, goods)
-        return {"kind": "deal", "args": {"player": player, "give": give, "take": take, **({"wait_s": MEET_S} if talk.town else {})},
+        return {"kind": "deal", "args": {"player": player, "give": give, "take": take, 
+                                         **({"wait_s": MEET_S, "town": talk.town} if talk.town else {}),
+                                         **({"place": talk.place.beside} if talk.place is not None else {})},
                 "why": f"agreed in the chat: {h.count} x {h.item_id} at {h.price}", "ttl": 600}
 
     # -- its own lines -------------------------------------------------------------

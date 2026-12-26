@@ -1,12 +1,14 @@
 """
 The market spots of the towns (:data:`MARKETS`): where stores stand and players walk by, and the town a chat line means.
-A character sells in the nearest one; two who agreed on a deal in the chat meet in the one the ad named.
+A character sells in the nearest one; two who agreed on a deal in the chat meet in the one the ad named, at the
+landmark (:data:`LANDMARKS`) the seller names there: a town is thousands of units wide, and nobody sees across it.
 """
 
 from __future__ import annotations
 
 import math
 import re
+from dataclasses import dataclass
 
 from ..knowledge import Point
 
@@ -23,6 +25,78 @@ REACH = 20000.0
 #: the towns as players write them, on the skeleton of a line
 WORDS = {"Gludin": r"\bh?gludin\w*|\bhludin\w*", "Gludio": r"\bgludi?o\w*|\bhludio\w*", "Dion": r"\bdion\w*",
          "Giran": r"\bgiran\w*|\bhiran\w*"}
+#: the same on the line as it was typed
+TOWN_WORDS = {"Gludin": r"\bgludin|\bглудін|\bглудин", "Gludio": r"\bgludio|\bглудіо", "Dion": r"\bdion|\bдіон|\bдьон|\bдион",
+              "Giran": r"\bgiran|\bгіран"}
+
+
+@dataclass(frozen=True)
+class Landmark:
+    """An NPC of a market town everybody finds: ``kind`` is ``gatekeeper``, ``warehouse`` or ``merchant``."""
+
+    town: str
+    kind: str
+    npc: str
+    spot: Point
+
+    @property
+    def beside(self) -> str:
+        """As a player says it: "біля гк", "біля складу, Randolf", "біля торговця Asha"."""
+        return {"gatekeeper": "біля гк", "warehouse": f"біля складу, {self.npc}"}.get(self.kind, f"біля торговця {self.npc}")
+
+
+#: one of each kind in a town, the one nearest to its market (``l2jc6_spawns.parquet``)
+LANDMARKS = (
+    Landmark("Gludin", "gatekeeper", "Richlin", Point(-80752, 149776, -3044)),
+    Landmark("Gludin", "warehouse", "Norman", Point(-81857, 153545, -3171)),
+    Landmark("Gludin", "merchant", "Asha", Point(-81266, 152076, -3125)),
+    Landmark("Gludio", "gatekeeper", "Bella", Point(-12736, 122816, -3114)),
+    Landmark("Gludio", "warehouse", "Ballin", Point(-13049, 124737, -3118)),
+    Landmark("Gludio", "merchant", "Simplon", Point(-15132, 123282, -3107)),
+    Landmark("Dion", "gatekeeper", "Trisha", Point(15631, 142885, -2704)),
+    Landmark("Dion", "warehouse", "Aldo", Point(20777, 144971, -3068)),
+    Landmark("Dion", "merchant", "Lara", Point(19223, 146228, -3069)),
+    Landmark("Giran", "gatekeeper", "Clarissa", Point(83396, 147904, -3404)),
+    Landmark("Giran", "warehouse", "Randolf", Point(82405, 149905, -3520)),
+    Landmark("Giran", "merchant", "Groot", Point(83305, 150521, -3514)),
+)
+#: farther than this from its market spot a character is not in the town any more
+TOWN_REACH = 6500.0
+#: this near a landmark a character stands "beside" it
+BESIDE = 500.0
+#: the landmarks as players write them
+KIND_WORDS = {"gatekeeper": r"\bгк\b|\bgk\b|gatekeeper|гейткіпер|\bгейт|телепорт",
+              "warehouse": r"\bсклад(?:у|і|ом)?\b|\bвх\b|\bwh\b|warehouse",
+              "merchant": r"крамар|крамниц|магазин|торговц|торгаш"}
+
+
+def landmarks_near(x: float, y: float) -> list[Landmark]:
+    """The landmarks of the town the place lies in, nearest first; ``[]``: it lies in none."""
+    town, _, distance = nearest_market(x, y)
+    if distance > TOWN_REACH:
+        return []
+    return sorted((m for m in LANDMARKS if m.town == town), key=lambda m: math.hypot(m.spot.x - x, m.spot.y - y))
+
+
+def landmark_for(town: str, x: float, y: float) -> Landmark | None:
+    """Where one at ``x, y`` meets others in ``town``: the nearest landmark there, the gatekeeper for who comes from away."""
+    return next(iter(landmarks_near(x, y) if nearest_market(x, y)[0] == town else ()), None) \
+        or next((m for m in LANDMARKS if m.town == town and m.kind == "gatekeeper"), None)
+
+
+def beside(x: float, y: float) -> Landmark | None:
+    """The landmark one at ``x, y`` stands beside."""
+    return next((m for m in landmarks_near(x, y) if math.hypot(m.spot.x - x, m.spot.y - y) <= BESIDE), None)
+
+
+def landmark_in(text: str, town: str = "") -> Landmark | None:
+    """The landmark a line names, by the NPC or by its kind in ``town`` (the line's own town goes first)."""
+    low = text.lower()
+    for m in LANDMARKS:
+        if re.search(rf"\b{m.npc.lower()}\b", low):
+            return m
+    town = next((t for t, p in TOWN_WORDS.items() if re.search(p, low)), town)
+    return next((m for m in LANDMARKS if m.town == town and re.search(KIND_WORDS[m.kind], low)), None)
 
 
 def nearest_market(x: float, y: float) -> tuple[str, Point, float]:

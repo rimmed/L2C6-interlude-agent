@@ -6,14 +6,19 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_haggle``.
 """
 
 import json
+import math
 import random
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
-from l2_agent.market.deal import DirectDeal, missing, window
+from l2_agent.knowledge import Point
+from l2_agent.market.deal import OFF, DirectDeal, missing, window
+from l2_agent.market.places import landmark_in
+from l2_agent.mind.directives import parse_command
 from l2_agent.mind.port import append_line
 from l2_agent.society.haggle import Haggle, adena_text, numbers, parse_offer
 from l2_agent.society.market_talk import MarketTalk
@@ -339,6 +344,132 @@ class DealTest(unittest.TestCase):
         for r in tricked:  # the partner looked: caught, then done honestly
             self.assertEqual((r.status, r.caught), ("done", True))
         self.assertTrue(any("сорі" in t or "перекину" in t for t in said))
+
+
+class TownWorld:
+    """Two who made a deal in one town: each walks as it is told, and sees the other from ``SIGHT`` on."""
+
+    SIGHT = 1500.0
+
+    def __init__(self, at, partner_at, partner_to=None):
+        self.now, self.position, self.partner, self.partner_to = 0.0, at, partner_at, partner_to
+        self.player_info = {7: {"name": "Kodane"}}
+        self.went = []
+
+    @property
+    def players(self):
+        near = math.hypot(self.position[0] - self.partner[0], self.position[1] - self.partner[1]) <= self.SIGHT
+        return {7: self.partner} if near else {}
+
+    def pump(self, seconds):
+        self.now += seconds
+        if self.partner_to is not None and self.now > 60.0:
+            self.partner = self.partner_to
+
+    def go(self, spot, stop):
+        self.went.append(spot)
+        for _ in range(100):
+            if stop():
+                return False
+            d = math.hypot(spot.x - self.position[0], spot.y - self.position[1])
+            if d <= 150:
+                return True
+            step = min(150.0, d) / d
+            self.position = (self.position[0] + (spot.x - self.position[0]) * step,
+                             self.position[1] + (spot.y - self.position[1]) * step, 0)
+            self.pump(1.0)
+        return False
+
+
+class MeetTest(unittest.TestCase):
+    """2026-12-26: a deal "in Dion": one at the gatekeeper, one on the market, 4,100 apart, until both had enough."""
+
+    GATE, SQUARE = (16200, 142456, 0), (18712, 145704, 0)
+
+    def meet(self, w, sells, place=None, heard=None, off=lambda: False, town="Dion", worth=300):
+        said = []
+        dd = DirectDeal(w, None, 0.8, random.Random(1), lambda to, text: said.append(text),
+                        lambda x, y: w.go(Point(int(x), int(y), 0), lambda: False), go=w.go)
+        with mock.patch("l2_agent.market.deal.time", SimpleNamespace(time=lambda: w.now)):
+            return dd._meet("Kodane", 600.0, off, place, town, heard, sells, worth), said, dd
+
+    def test_the_buyer_goes_where_the_seller_says(self):
+        aldo = landmark_in("біля складу", "Dion")
+        w = TownWorld(self.GATE, (aldo.spot.x, aldo.spot.y))
+        met, said, _ = self.meet(w, False, aldo)
+        self.assertEqual((met, w.went[0], said), (7, aldo.spot, []))
+        # named only after the buyer has set out
+        w = TownWorld(self.GATE, (aldo.spot.x, aldo.spot.y))
+        self.assertEqual(self.meet(w, False, None, lambda: aldo if w.now > 10 else None)[0], 7)
+
+    def test_the_seller_stays_where_it_said_and_asks(self):
+        gate = landmark_in("біля гк", "Dion")
+        w = TownWorld(self.GATE, self.SQUARE)
+        met, said, _ = self.meet(w, True, gate, lambda: landmark_in("я біля Lara") if w.now > 40 else None)
+        self.assertEqual(met, 7, "a partner who stays elsewhere is gone to in the end")
+        self.assertEqual(w.went[:2], [gate.spot, landmark_in("Lara").spot])
+        self.assertGreater(w.now, 90.0)
+        self.assertIn("біля гк", said[0])
+        w = TownWorld(self.GATE, self.SQUARE)
+        self.assertIsNone(self.meet(w, True, gate)[0])
+        self.assertEqual(w.went, [gate.spot], "no walking to and fro")
+        self.assertLess(w.now, 800.0)
+
+    def test_nothing_named_the_town_has_a_place(self):
+        w = TownWorld(self.SQUARE, (15631, 142885))
+        with mock.patch("l2_agent.market.deal.landmark_for", lambda *_: landmark_in("гк", "Dion")):
+            self.assertEqual(self.meet(w, False)[0], 7)
+
+    def test_not_to_another_town_for_little(self):
+        w = TownWorld(self.SQUARE, (82405, 149905))
+        met, said, dd = self.meet(w, False, None, lambda: landmark_in("Randolf"), town="")
+        self.assertEqual((met, w.went, dd._why), (None, [], "too far"))
+        self.assertTrue(OFF.search(said[0]))
+
+
+class PlaceTalkTest(unittest.TestCase):
+    """The seller names the landmark, the buyer's deal goes there, "ти де?" is answered from where it stands."""
+
+    def link(self, name, position, near=(), **market):
+        return SimpleNamespace(name=name, talker=None, near=set(near), status={
+            "adena": 10**6, "position": list(position), "market": {"town": "Dion", **market}})
+
+    def agreed(self, near=(), at=(18712, 145704, 0)):
+        good = {"item_id": 1870, "name": "Coal", "count": 3, "ask": 105, "least": 90, "value": 100}
+        want = {"item_id": 1870, "name": "Coal", "count": 50, "bid": 110, "most": 120, "value": 100}
+        seller, buyer = self.link("Kodane", at, near, goods=[good]), self.link("Arzusai", (16200, 142456, 0), wants=[want])
+        market = MarketTalk(random.Random(1))
+        market.start(seller, "Arzusai", "wtb", 1870, 3, None, 0.0, "Dion")
+        market.start(buyer, "Kodane", "wts", 1870, None, None, 0.0, "Dion")
+        said = market.names_place(seller, "Arzusai", market.whisper(seller, "Arzusai", "ок, 3 шт по 105", 1.0))
+        return market, seller, buyer, said, market.agreed(seller, "Arzusai", 1.0)
+
+    def test_both_deals_have_the_place(self):
+        market, seller, buyer, said, sells = self.agreed()
+        self.assertIn("біля торговця Lara, Dion", said)
+        market.whisper(buyer, "Kodane", said, 2.0)
+        buys = market.agreed(buyer, "Kodane", 2.0)
+        for deal in (sells, buys):
+            self.assertEqual((deal["args"]["town"], deal["args"]["place"]), ("Dion", "біля торговця Lara"))
+            parse_command(deal)
+
+    def test_where_are_you(self):
+        market, seller, buyer, said, _ = self.agreed()
+        market.whisper(buyer, "Kodane", said, 2.0)
+        market.agreed(buyer, "Kodane", 2.0)
+        self.assertIn("Lara", market.whisper(seller, "Arzusai", "я біля гк, а ти де?", 5.0))
+        self.assertIn("Lara", market.whisper(buyer, "Kodane", "ти де? не бачу тебе", 5.0), "on the way there")
+        self.assertEqual(market.whisper(buyer, "Kodane", "стою біля торговця Lara", 6.0), "", "no answer to an answer")
+
+    def test_who_sees_the_other_names_nothing(self):
+        self.assertNotIn("біля", self.agreed(near=["Arzusai"])[3])
+
+    def test_scrap_deals_name_the_place_too(self):
+        piece = {"item_id": 100, "name": "Sword", "grade": "D", "count": 1, "ask": 9000, "least": 8000, "value": 9000}
+        link, market = self.link("Kodane", (18712, 145704, 0), goods=[piece]), MarketTalk(random.Random(1))
+        (_, line), = market.offers([link], "Crafter", "куплю D-речі на кристали, пм, Dion", 0.0)
+        self.assertTrue(line)
+        self.assertIn("біля торговця Lara", market.names_place(link, "Crafter", market.whisper(link, "Crafter", "ок", 1.0)))
 
 
 class SocietyTradeTest(unittest.TestCase):

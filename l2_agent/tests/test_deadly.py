@@ -204,8 +204,11 @@ class DealCommandTest(unittest.TestCase):
         m = Mind.__new__(Mind)
         chat, seen = [], []
 
-        def deal(social, player, give, take, say, spoke, wait_s, off):
+        def deal(social, player, give, take, say, spoke, wait_s, off, place, town, heard):
             seen.append(off())
+            self.assertEqual((place.npc, town, heard()), ("Aldo", "Dion", None))
+            chat.append({"time": time.time(), "channel": "whisper", "name": "Kupets", "text": "стою біля гк", "own": False})
+            self.assertEqual(heard().npc, "Trisha", "the place it names later")
             chat.append({"time": time.time(), "channel": "whisper", "name": "Kupets", "text": "сорі, відбій, домовився з іншим", "own": False})
             seen.append(off())
             return DealResult("called_off")
@@ -213,7 +216,7 @@ class DealCommandTest(unittest.TestCase):
         m.character = SimpleNamespace(market=SimpleNamespace(deal=deal))
         m.session = SimpleNamespace(chat=chat, world=SimpleNamespace(dead=False))
         m.social, m.chatter, m.feed = None, None, SimpleNamespace(emit=lambda kind, **k: seen.append((kind, k["status"])))
-        d = Directive("d", "deal", {"player": "Kupets", "give": [{"item_id": 57, "count": 5}]})
+        d = Directive("d", "deal", {"player": "Kupets", "give": [{"item_id": 57, "count": 5}], "town": "Dion", "place": "біля складу, Aldo"})
         self.assertEqual(m._act(d), (False, "called_off"))
         self.assertEqual(seen, [False, True, ("deal_done", "called_off")])
 

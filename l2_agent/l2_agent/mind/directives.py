@@ -68,7 +68,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "deposit": {"item_ids": (list, False)},
     # a store left in the game and out (the end of the session); without items: the loot worth an offline store
     # a deal agreed in the chat: give / take are [{item_id, count}], adena as item 57; window to window
-    "deal": {"player": (str, True), "give": (list, False), "take": (list, False), "wait_s": ((int, float), False)},
+    "deal": {"player": (str, True), "give": (list, False), "take": (list, False), "wait_s": ((int, float), False),
+             "town": (str, False), "place": (str, False)},
     # to the market square of a town (Gludin, Gludio, Dion, Giran; the nearest one without a name)
     "to_market": {"town": (str, False)},
     "offline_shop": {"kind": (str, False), "items": (list, False), "title": (str, False)},
