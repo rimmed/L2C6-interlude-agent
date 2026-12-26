@@ -268,6 +268,11 @@ class TankRoleTest(unittest.TestCase):
         s.char.cur_hp, s.char.cur_mp = 1000, 80
         self.assertEqual(self._offered(s, play), set(), "the rest of the MP is for the guard's hate")
 
+    def test_a_nuker_casts_down_to_the_last_of_its_mp(self):
+        s, play = self._tank(mp=100)
+        s.char.class_id = 27
+        self.assertEqual(self._offered(s, play), self.KNOWN)
+
     def test_others_and_the_lone_keep_their_skills(self):
         s, play = self._tank()
         play.tuning["tank_role_only"] = 0
