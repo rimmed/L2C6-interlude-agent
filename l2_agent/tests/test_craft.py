@@ -167,6 +167,11 @@ class WorkshopTest(unittest.TestCase):
         made = shop.craft(recipe, 5, interrupted=lambda: s.rests >= 3)
         self.assertEqual((made.runs, made.stopped, s.world.sitting), (1, "interrupted", False))
 
+    def test_the_interruption_as_a_plain_argument(self):
+        s = Server({ORE: 30, CRYSTAL: 10}, known={20})
+        _, shop, recipe = hands(s)
+        self.assertEqual(shop.craft(recipe, 2, lambda: False).runs, 2)  # as Character._do_craft gives it
+
     def test_an_attack_ends_the_rest(self):
         s = Server({ORE: 30, CRYSTAL: 10}, known={20}, mp=50)
         _, shop, recipe = hands(s)

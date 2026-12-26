@@ -101,7 +101,10 @@ def clean(account: str, _shot: str, _runs: int, model: str) -> dict:
 
 
 def town(account: str, _shot: str, _runs: int, model: str) -> dict:
-    """To the nearest town, as a player: the respawn when it is dead, else a Scroll of Escape of its own."""
+    """
+    To the nearest town, as a player: the respawn when it is dead, else a Scroll of Escape of its own, else on foot
+    to the market.
+    """
     s = _session(account, model)
     try:
         dead, jumps, was = s.world.dead, s.world.teleports, list(s.position)
@@ -111,7 +114,9 @@ def town(account: str, _shot: str, _runs: int, model: str) -> dict:
         elif scroll is not None:
             s.send(packets.build_use_item(scroll["object_id"]))
         else:
-            raise RuntimeError(f"{account}: no Scroll of Escape")
+            s.close()
+            time.sleep(4.0)
+            return _walk_to_market(account, model)
         moved = s.wait_until(lambda: s.world.teleports > jumps, 40.0)
         s.idle(2.0)
         return {"account": account, "was_dead": dead, "from": was, "moved": moved, "at": list(s.position)}
@@ -131,6 +136,16 @@ def _character(account: str, model: str):
                   GeoMap() if GEODATA.exists() else None, CharacterConfig(), agent=account)
     c.log_in()
     return c
+
+
+def _walk_to_market(account: str, model: str) -> dict:
+    c = _character(account, model)
+    try:
+        was = list(c.session.position)
+        return {"account": account, "from": was, "moved": c.market.go_to(), "town": c.market.town,
+                "at": list(c.session.position), "dead": c.session.world.dead}
+    finally:
+        c.log_out()
 
 
 def work(account: str, _shot: str, minutes: int, model: str) -> dict:

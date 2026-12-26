@@ -85,8 +85,8 @@ class Workshop:
         """How many runs the materials in the bag are enough for."""
         return min((self.session.item_count(i) // n for i, n in recipe.ingredients), default=0)
 
-    @recorded("craft", lambda self, recipe, runs=1, **_: {"recipe": recipe.id, "product": recipe.product_id,
-                                                          "asked": runs}, judge_made)
+    @recorded("craft", lambda self, recipe, runs=1, *_, **__: {
+        "recipe": recipe.id, "product": recipe.product_id, "asked": runs}, judge_made)
     def craft(self, recipe: Recipe, runs: int = 1, interrupted: Callable[[], bool] = lambda: False) -> Made:
         """
         Make ``recipe`` ``runs`` times, sitting down for MP in between. ``interrupted``: something else comes first

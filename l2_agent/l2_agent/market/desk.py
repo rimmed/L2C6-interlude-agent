@@ -42,6 +42,8 @@ log = logging.getLogger(__name__)
 
 #: within this of a market spot the character is on the market
 MARKET_RADIUS = 1500.0
+#: places for the store it walks to before it opens where it stands
+PLACES_TRIED = 3
 #: a store is put this far from the spot's centre, and this far from a sitting player / an NPC (the server's limits
 #: ShopMinRangeFromPlayer 50, ShopMinRangeFromNpc 100, with a margin)
 SPREAD = (80.0, 400.0)
@@ -531,10 +533,13 @@ class MarketDesk:
         spot = self.market_spot()
         if spot is not None and self.session.distance(spot.x, spot.y) > MARKET_RADIUS:
             self._walk_to(spot.x, spot.y, 300.0)
-        place = self.free_place()
-        if place is None:
-            return self.on_market
-        return self._walk_to(place.x, place.y, 30.0) or self.on_market
+        for _ in range(PLACES_TRIED):  # one may lie behind a wall
+            place = self.free_place()
+            if place is None:
+                break
+            if self._walk_to(place.x, place.y, 30.0):
+                return True
+        return self.on_market
 
     def unseen(self, kind: str | None = None) -> list[dict]:
         """The stores in sight not looked into of late, nearest first."""

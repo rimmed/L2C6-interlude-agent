@@ -157,6 +157,13 @@ class MarketTest(CrafterCase):
             if d.batch.item_id == SHOT:
                 self.assertIn(d.path, ("market_sell", "sell_to_buyshop"))
 
+    def test_another_place_when_one_is_out_of_reach(self):
+        desk, walked = self.crafter({}), []
+        desk.session.players_sitting, desk.session.players, desk.session.npcs = set(), {}, {}
+        desk._walk_to = lambda x, y, arrive=60.0: walked.append((x, y)) or len(walked) == 2
+        self.assertTrue(desk._go_to_place())
+        self.assertEqual(len(set(walked)), 2)
+
     def test_the_gear_to_break_is_not_for_sale(self):
         self.assertEqual({g["item_id"] for g in self.crafter({BOOTS: 1, SWORD: 1}).goods()}, {SWORD})
         self.assertEqual({g["item_id"] for g in self.crafter({BOOTS: 1, CRYSTAL: 20}).goods()}, {BOOTS})
