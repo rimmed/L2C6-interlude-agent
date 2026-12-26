@@ -66,8 +66,10 @@ KINDS = (BUFFS, SONGS, DANCES)
 GONE_S = 4.0
 #: the buffs of one round are given within this long of each other
 ROUND_S = 40.0
-#: per agent and kind (songs and dances last 2 min: never more often than that)
+#: per agent and kind
 AGENT_EVERY_S = 120.0
+#: ... of the songs and dances: they last 2 min, the one who gives them knows it
+SHORT_EVERY_S = 600.0
 #: one agent per support at a time
 GIVER_EVERY_S = 60.0
 #: a reminder nobody answered is said again after this long
@@ -225,7 +227,8 @@ class BuffReminder:
         track.missed_since = now if track.missed_since is None else track.missed_since
         if now - track.missed_since < GONE_S or not self.in_a_pause(status):
             return None
-        every = AGAIN_S if track.asked_for else AGENT_EVERY_S  # not answered: asked again only after a while
+        # not answered: asked again only after a while; what lasts two minutes falls off in every pause
+        every = SHORT_EVERY_S if kind in (SONGS, DANCES) else AGAIN_S if track.asked_for else AGENT_EVERY_S
         every = min(every * LONGER ** max(track.asked - 1, 0), LONGEST_S)
         if now - track.asked_at < every or now - self.giver_asked_at.get((giver, kind.name), -1e9) < GIVER_EVERY_S:
             return None

@@ -225,6 +225,7 @@ class SilenceTest(unittest.TestCase):
         m, now = Mind.__new__(Mind), 10000.0
         said = []
         m._mind_at, m._stood_in = 0.0, 0.0
+        m.talk = SimpleNamespace(is_away=lambda now: False)
         m.session = SimpleNamespace(conn=SimpleNamespace(character_name="Me"), chat=[
             {"time": now - 100.0, "channel": ch, "name": "Kavron", "text": text, "own": False} for ch, text in lines])
         m.chatter = SimpleNamespace(say=lambda channel, text, **k: said.append((channel, text, k["to"])))

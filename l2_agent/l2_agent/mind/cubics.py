@@ -28,8 +28,8 @@ START_S, SHOWS_S = 3.0, 1.0
 RETRY_S, RETRIES, RETRY_LONG_S = 1.0, 3, 60.0
 #: says once that the crystals last less than this many minutes
 LOW_MIN = 30.0
-#: that there are none left is told again after this long at the soonest
-TOLD_AGAIN_S = 1800.0
+#: what was told is told again after this long at the soonest; that there are none left only when there were some between
+TOLD_AGAIN_S = {"low": 1800.0, "none": float("inf")}
 NAMES = {CRYSTAL_D: "кристалів D", SPIRIT_ORE: "спіріт орів"}
 
 
@@ -139,6 +139,7 @@ class Cubics:
 
     def _tell(self, item: int, what: str, text: str) -> None:
         now = time.time()
-        if self.play.say is not None and now - self._said.get((item, what), -1e9) >= TOLD_AGAIN_S:
+        told = self._said.get((item, what))
+        if self.play.say is not None and (told is None or now - told >= TOLD_AGAIN_S[what]):
             self._said[item, what] = now
             self.play.say(text)

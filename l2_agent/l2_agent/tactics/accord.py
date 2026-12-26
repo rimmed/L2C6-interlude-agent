@@ -87,7 +87,8 @@ class PartyAccord:
         self.plan = Plan(outside, tactic.amount.count if outside else 0, tactic.place.point if outside else None, now)
         if old is None and not outside:
             return ""  # as ever
-        same = old is not None and (old.outside, old.count) == (self.plan.outside, self.plan.count) and (
+        # how many come is seen by everybody: no word for that alone
+        same = old is not None and old.outside == self.plan.outside and (
             not outside or old.spot is not None and old.spot.distance(self.plan.spot.x, self.plan.spot.y) < 300)
         return "" if same else told(tactic)
 
