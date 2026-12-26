@@ -1,11 +1,12 @@
 """
-Making things: the recipes a character knows and the work itself.
+Making things: the recipes a character knows, what is worth making and the work itself.
 
-Only the mechanics live here; what is worth making, and when, is decided elsewhere (:mod:`l2_agent.market`,
-:mod:`l2_agent.character`, :mod:`l2_agent.mind`). The package knows none of them.
+Prices and demand come from :mod:`l2_agent.market`, handed over by who puts the character together; when to craft is
+the decision of :mod:`l2_agent.character` or the mind.
 """
 
+from .planner import CraftPlanner, Order
 from .recipes import Recipe, RecipeBook
 from .workshop import Workshop
 
-__all__ = ["Recipe", "RecipeBook", "Workshop"]
+__all__ = ["CraftPlanner", "Order", "Recipe", "RecipeBook", "Workshop"]

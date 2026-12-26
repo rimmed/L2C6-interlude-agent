@@ -18,7 +18,9 @@ from typing import Callable
 
 from l2_client.packets import STORE_MSG_MAX
 
-from ..equipment import shots_left
+from ..craft import CraftPlanner, RecipeBook
+from ..craft.recipes import CREATE_ITEM
+from ..equipment import BLESSED_SPIRITSHOTS, SOULSHOTS, SPIRITSHOTS, shots_left
 from ..gear import GearRater, _slot, grade_of
 from ..knowledge import Point
 from .browse import ShopBrowser
@@ -32,6 +34,7 @@ from .places import MARKETS, REACH, nearest_market
 from .prices import DEAR_FROM, PriceBook
 from .relevance import Context, Relevance
 from .shop import PrivateShop
+from .sources import ItemSources
 from .stock import StockPolicy
 from .town_shops import TownShops
 
@@ -39,6 +42,8 @@ log = logging.getLogger(__name__)
 
 #: within this of a market spot the character is on the market
 MARKET_RADIUS = 1500.0
+#: places for the store it walks to before it opens where it stands
+PLACES_TRIED = 3
 #: a store is put this far from the spot's centre, and this far from a sitting player / an NPC (the server's limits
 #: ShopMinRangeFromPlayer 50, ShopMinRangeFromNpc 100, with a margin)
 SPREAD = (80.0, 400.0)
@@ -48,6 +53,8 @@ ADENA_PER_LEVEL_MIN = 40.0
 #: store titles: {names} are the goods (cut to the 29 letters the server takes)
 SELL_TITLES = ("WTS {names}", "продам {names}", "WTS mats", "{names} недорого", "Продаю {names}")
 BUY_TITLES = ("WTB {names}", "куплю {names}", "Скупка {names}", "WTB mats")
+#: what the players call the goods named by their grade ("Soulshot: D-grade" is "SS D")
+SHORT_NAMES = {"soulshot": "SS", "spiritshot": "SPS", "blessed spiritshot": "BSPS", "crystal": "Crystal"}
 #: the materials a trader (economy from TRADER_ECONOMY) buys up, and how many of each
 TRADE_MATERIALS = (1864, 1867, 1868, 1869, 1870, 1871, 1872, 1865, 1866)
 TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
@@ -70,6 +77,8 @@ class MarketDesk:
     gear: GearWish | None = None
     #: puts the best of the bag on, after a purchase
     wear: Callable[[], None] | None = None
+    #: what it makes to sell (:meth:`take_up`); ``None``: it is no crafter
+    craft: CraftPlanner | None = None
 
     def __init__(self, session, agent: str, traits: dict[str, float], motives: dict[str, float],
                  trader=None, traveller=None, keep: set[int] | frozenset = frozenset(), root: Path | None = None,
@@ -99,13 +108,13 @@ class MarketDesk:
                                 memory=memory, seed=agent, relevance=self._relevance,
                                 importance_mode=importance_mode or os.environ.get("L2_PRICE_IMPORTANCE", "relevance"),
                                 rare=self._rare)
-        self.stock = StockPolicy(k.item, traits.get("conscientiousness", 0.5), getattr(session.char, "race", None),
-                                 keep)
+        self.stock = StockPolicy(k.item, traits.get("conscientiousness", 0.5), keep, self._craft_level)
         #: what it has seen the players buy, its own as the prices
         self.demand = DemandMemory(self._kind, root / "demand" / f"{agent}.json")
         self._heard_at = time.time()
-        #: what the merchants of the market towns sell
+        #: what the merchants of the market towns sell, and what a thing costs altogether
         self.town_shops = TownShops(k)
+        self.sources = ItemSources(k, self.prices, self.town_shops, lambda: self.town)
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng, self.demand, self._common,
                                            lambda i: self.town_shops.price(i, self.town) if self._is_gear(i) else None)
         self.shop = PrivateShop(session, self.log)
@@ -121,6 +130,16 @@ class MarketDesk:
                              self.disposition.patience, market_fare(self.traveller))
         self.wear = wear
         return self.gear
+
+    def _craft_level(self) -> int:
+        return next((int(s["level"]) for s in getattr(self.session.char, "skills", ()) if s["id"] == CREATE_ITEM), 0)
+
+    def take_up(self, book: RecipeBook, own: Callable[[], dict[int, int]]) -> CraftPlanner:
+        """Let it craft: ``book`` holds its recipes, ``own`` what it uses itself (item id -> how much it wants)."""
+        shots = frozenset(i for table in (SOULSHOTS, SPIRITSHOTS, BLESSED_SPIRITSHOTS) for g, i in table.items() if g)
+        self.craft = CraftPlanner(book, self.sources, self.demand, own, shots)
+        self.stock.products, self.stock.held_back = self.craft.products, self.craft.keeps
+        return self.craft
 
     # -- what its price memory keeps (:mod:`.relevance`) ----------------------
 
@@ -220,6 +239,10 @@ class MarketDesk:
             if now - at > LOOK_AGAIN_S:
                 continue
             for item in items:
+                scrap = self.craft.scrap_worth(item["item_id"]) if self.craft is not None else 0
+                if 0 < item["price"] <= min(scrap, int(adena * SPENDS)):  # a crafter breaks it into crystals
+                    out.append((item["price"] / scrap, shop.get("name", ""), item["item_id"], 1, item["price"]))
+                    continue
                 want = self.wanting.get(item["item_id"])
                 if self.gear is not None and (want is None or want.get("slot")):  # as it stands now, not as listed
                     most = self.gear.limit(item["item_id"])
@@ -244,7 +267,8 @@ class MarketDesk:
         bought = 0
         for seller, item_id, count, price in self.bargains()[:3]:
             gear = self._slot_of(item_id)
-            if gear and self.gear is not None and price > self.gear.limit(item_id):
+            scrap = self.craft.scrap_worth(item_id) if self.craft is not None else 0
+            if gear and self.gear is not None and price > max(self.gear.limit(item_id), scrap):
                 continue  # the one bought a moment ago is as good
             got = self.buy_from(seller, item_id, count, price)
             bought += got
@@ -302,7 +326,11 @@ class MarketDesk:
         self.hear()
         view = self.view()
         view.offline = offline
-        self.decisions = self.disposition.plan(self.stock.batches(s.char.items), view)
+        self.decisions = [d for d in self.disposition.plan(self.stock.batches(s.char.items), view)
+                          if not (d.batch.part and d.path in ("keep", "npc_sell"))]
+        for d in self.decisions:
+            if self.craft is not None and d.batch.kind == "product" and d.path == "market_sell":
+                d.price = self.craft.price(d.batch.item_id)
         self.decided_at = time.time()
         if write:
             for d in self.decisions:
@@ -329,7 +357,8 @@ class MarketDesk:
 
     def held(self) -> set[int]:
         """Items the merchant must not get: those going to a store or the warehouse."""
-        return {d.batch.item_id for d in self.decisions if d.path != "npc_sell"}
+        own = self.craft.products() | set(self.craft.keeps()) if self.craft is not None else set()
+        return own | {d.batch.item_id for d in self.decisions if d.path != "npc_sell"}
 
     def gain(self, path: str) -> float:
         """What the decisions for ``path`` bring over the merchant (adena)."""
@@ -350,15 +379,20 @@ class MarketDesk:
             least = max(p.least(b.item_id), p.npc_buys(b.item_id) + 1)
             if self.is_trader:  # it lives on the margin: sells not under what it pays for them
                 least = max(least, int(value * TRADER_SELLS_FROM))
-            out.append({"item_id": b.item_id, "name": b.name, "count": b.count, "ask": max(p.ask(b.item_id), least),
-                        "least": least, "value": round(value)})
+            ask = p.ask(b.item_id)
+            if self.craft is not None and b.kind == "product":  # not under what it cost to make
+                least, ask = max(least, self.craft.least(b.item_id)), self.craft.price(b.item_id)
+            out.append({"item_id": b.item_id, "name": b.name, "count": b.count, "ask": max(ask, least),
+                        "least": least, "value": round(value),
+                        **({"grade": self._grade_of(b.item_id)} if self._is_gear(b.item_id) else {})})
         return out
 
     def wants(self, shot_item: int = 0, shot_target: int = 0, economy: float = 0.5,
               lacks: dict[int, int] | None = None) -> list[dict]:
         """
         What it would buy: shots under the target, what it ``lacks`` and no merchant has (item id -> count), gear
-        better than the worn (with its ``slot``); a trader also the common materials.
+        better than the worn (with its ``slot``); a trader also the common materials, a crafter crystals, recipes and
+        small pieces of gear to break (with their grade as ``scrap``).
         """
         s, p = self.session, self.prices
         wanted: dict[int, int] = dict(lacks or {})
@@ -368,12 +402,19 @@ class MarketDesk:
         if economy >= TRADER_ECONOMY:
             for item_id in TRADE_MATERIALS:
                 wanted.setdefault(item_id, TRADER_WANTS)
+        crafts = self.craft.wants() if self.craft is not None else {}
+        for item_id, (count, _) in crafts.items():
+            wanted.setdefault(item_id, count)
         wishes = self.gear.wishes() if self.gear is not None else []
         self.wanted_ids = set(wanted) | {w["item_id"] for w in wishes}
         out = []
         for i, n in wanted.items():
             most = p.most(i)
-            if economy >= TRADER_ECONOMY and i != shot_item:  # bought to be sold again: with a margin
+            if i == shot_item:  # it needs them: any player's under the merchant's price will do
+                most = max(most, int(self.sources.worth(i)))
+            elif i in crafts:
+                most = crafts[i][1]
+            elif economy >= TRADER_ECONOMY:  # bought to be sold again: with a margin
                 most = min(most, int(p.value(i) * TRADER_BUYS_TO))
             out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": n, "bid": min(p.bid(i), most),
                         "most": most, "value": round(p.value(i))})
@@ -382,6 +423,12 @@ class MarketDesk:
             if i not in wanted:
                 out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": 1, "bid": min(p.bid(i), most),
                             "most": most, "value": round(p.value(i)), "slot": wish["slot"]})
+        listed = {w["item_id"] for w in out}
+        for i, worth in (self.craft.wanted_scrap() if self.craft is not None else {}).items():
+            most = min(worth, int(s.adena * SPENDS))
+            if i not in listed and most > p.npc_buys(i):
+                out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": 1, "bid": min(p.bid(i), most),
+                            "most": most, "value": round(p.value(i)), "scrap": self._grade_of(i)})
         self.wanting = {w["item_id"]: dict(w) for w in out}
         return out
 
@@ -411,13 +458,22 @@ class MarketDesk:
 
     def title(self, names: list[str], sell: bool) -> str:
         """A store title of the persona's words with as many of the goods as fit the server's 29 letters."""
-        template = self.rng.choice(SELL_TITLES if sell else BUY_TITLES)
-        short = [n.split(":")[-1].strip() for n in names]
+        graded = any(n.lower().endswith("grade") for n in names)  # shots and crystals are no "mats"
+        template = self.rng.choice([t for t in (SELL_TITLES if sell else BUY_TITLES) if "{names}" in t or not graded])
+        short = [self._short(n) for n in names]
         for n in range(len(short), 0, -1):
             title = template.format(names=", ".join(short[:n]) + (" ..." if n < len(short) else ""))
             if len(title) <= STORE_MSG_MAX:
                 return title
         return template.format(names="mats")[:STORE_MSG_MAX]
+
+    @staticmethod
+    def _short(name: str) -> str:
+        kind, _, rest = (part.strip() for part in name.rpartition(":")) if ":" in name else ("", "", name)
+        if rest.lower().endswith("grade") and kind.lower() in SHORT_NAMES:
+            grade = rest[:-len("grade")].strip(" -")
+            return f"{SHORT_NAMES[kind.lower()]} {'NG' if grade == 'No' else grade}"
+        return rest
 
     def sell_items(self) -> list[tuple[int, int, int]]:
         """(item id, count, price) of the batches decided for the own store, the dearest first."""
@@ -488,10 +544,13 @@ class MarketDesk:
         spot = self.market_spot()
         if spot is not None and self.session.distance(spot.x, spot.y) > MARKET_RADIUS:
             self._walk_to(spot.x, spot.y, 300.0)
-        place = self.free_place()
-        if place is None:
-            return self.on_market
-        return self._walk_to(place.x, place.y, 30.0) or self.on_market
+        for _ in range(PLACES_TRIED):  # one may lie behind a wall
+            place = self.free_place()
+            if place is None:
+                break
+            if self._walk_to(place.x, place.y, 30.0):
+                return True
+        return self.on_market
 
     def unseen(self, kind: str | None = None) -> list[dict]:
         """The stores in sight not looked into of late, nearest first."""

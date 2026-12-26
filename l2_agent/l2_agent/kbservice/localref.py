@@ -14,7 +14,7 @@ import math
 import os
 from pathlib import Path
 
-from .fields import ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT
+from .fields import ITEM_COUNT, ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT
 
 log = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ class LocalRef:
     def item(self, item_id: int) -> dict | None:
         """
         ``name``, ``type``, ``crystal_type`` ... (``None`` when not set), ``price`` (NaN when not set), the yes / no
-        columns (``None`` when not set) and ``stats`` (``pAtk``, ``mAtk``, ``pDef``, ``mDef``; ``None`` when none).
+        columns (``None`` when not set), ``crystal_count`` and ``stats`` (``pAtk``, ``mAtk``, ``pDef``, ``mDef``; ``None`` when none).
         """
         row = self._item_rows.get(item_id)
         if row is None:
@@ -94,6 +94,7 @@ class LocalRef:
             row["price"] = _float(c["price"][n])
             row.update({k: c[k][n] for k in ITEM_FLAGS})
             row["stats"] = {k: _float(c[k][n]) for k in ITEM_STATS} if c["has_stats"][n] else None
+            row[ITEM_COUNT] = c[ITEM_COUNT][n] if ITEM_COUNT in c else None
             row["item_id"] = item_id
             self._item_rows[item_id] = row
         return row
