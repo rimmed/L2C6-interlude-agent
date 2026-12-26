@@ -18,6 +18,9 @@ import pandas as pd
 
 from ..knowledge import DANGER_LEVELS, DANGER_RADIUS, DATA_DIR, FIERCE_BELOW, FIERCE_FLOOR, FIERCE_REACH, Area, Point
 
+#: the way to a place is looked at this often, and so far above and below the straight line
+WAY_STEP, WAY_FLOOR = 500.0, 1200.0
+
 log = logging.getLogger(__name__)
 
 #: the columns of the recipes: a data folder made before there was crafting has no such file
@@ -207,6 +210,21 @@ class KbTables:
         strong = lv >= level - FIERCE_BELOW
         return [int(count[strong & ((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < FIERCE_FLOOR)].sum())
                 for x, y, z in points]
+
+    def fierce_along(self, start: tuple[float, float, float], end: tuple[float, float, float], level: int) -> int:
+        """
+        The most of :meth:`fierce_at` anywhere on the straight way from ``start`` to ``end``. The ground between them is
+        higher or lower than the line, so monsters within ``WAY_FLOOR`` of it count.
+        """
+        cx, cy, lv = self._aggressive_arrays
+        cz, count = self._fierce_arrays
+        strong, most = lv >= level - FIERCE_BELOW, 0
+        steps = max(int(np.hypot(end[0] - start[0], end[1] - start[1]) // WAY_STEP), 1)
+        for i in range(steps + 1):
+            x, y, z = (a + (b - a) * i / steps for a, b in zip(start, end))
+            near = strong & ((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < WAY_FLOOR)
+            most = max(most, int(count[near].sum()))
+        return most
 
     # ------------------------------------------------------------------
     # Trade and quests

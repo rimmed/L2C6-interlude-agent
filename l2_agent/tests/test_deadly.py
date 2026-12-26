@@ -107,9 +107,11 @@ class PlaceTest(unittest.TestCase):
         near = [(1, 0, 0), (1, 900, 0), (3, 0, 900), (2, 100, 0), (1, 100, 900), (1, 5000, 0)]
         spawns = pd.DataFrame([{"npc_id": n, "cx": x, "cy": 0, "cz": z if n != 3 else 0, "count": 4, "spawn_name": "18_23"}
                                for n, x, z in near])
-        tables = SimpleNamespace(npcs=npcs, spawns=spawns, dangerous=lambda *a: False, fierce_at=lambda p, lv: [0] * len(p), teleports=pd.DataFrame(
-            [{"name": "Temple", "type": "NORMAL", "x": 0, "y": 0}]))
+        tables = SimpleNamespace(npcs=npcs, spawns=spawns, dangerous=lambda *a: False, fierce_at=lambda p, lv: [0] * len(p),
+                                 fierce_along=lambda a, b, lv: 7, teleports=pd.DataFrame(
+            [{"name": "Temple", "type": "NORMAL", "x": 0, "y": 0, "z": 0}]))
         place, = hunting_places(tables, 28)
+        self.assertEqual(place["fierce"], 7, "the way there counts")
         self.assertEqual((place["count"], place["crowd"]), (16, 12), "not the weak, those a floor lower or far away")
 
     def test_a_small_party_keeps_out_of_the_crowd(self):
@@ -204,8 +206,11 @@ class DealCommandTest(unittest.TestCase):
         m = Mind.__new__(Mind)
         chat, seen = [], []
 
-        def deal(social, player, give, take, say, spoke, wait_s, off):
+        def deal(social, player, give, take, say, spoke, wait_s, off, place, town, heard):
             seen.append(off())
+            self.assertEqual((place.npc, town, heard()), ("Aldo", "Dion", None))
+            chat.append({"time": time.time(), "channel": "whisper", "name": "Kupets", "text": "стою біля гк", "own": False})
+            self.assertEqual(heard().npc, "Trisha", "the place it names later")
             chat.append({"time": time.time(), "channel": "whisper", "name": "Kupets", "text": "сорі, відбій, домовився з іншим", "own": False})
             seen.append(off())
             return DealResult("called_off")
@@ -213,7 +218,7 @@ class DealCommandTest(unittest.TestCase):
         m.character = SimpleNamespace(market=SimpleNamespace(deal=deal))
         m.session = SimpleNamespace(chat=chat, world=SimpleNamespace(dead=False))
         m.social, m.chatter, m.feed = None, None, SimpleNamespace(emit=lambda kind, **k: seen.append((kind, k["status"])))
-        d = Directive("d", "deal", {"player": "Kupets", "give": [{"item_id": 57, "count": 5}]})
+        d = Directive("d", "deal", {"player": "Kupets", "give": [{"item_id": 57, "count": 5}], "town": "Dion", "place": "біля складу, Aldo"})
         self.assertEqual(m._act(d), (False, "called_off"))
         self.assertEqual(seen, [False, True, ("deal_done", "called_off")])
 

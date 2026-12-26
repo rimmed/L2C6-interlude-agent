@@ -310,6 +310,7 @@ class PartyPlay:
                 self.tick(time.time(), stop)
         finally:
             s.listeners.remove(self.listen)
+            fighter.approach.interrupt = None  # it asks this play: left behind, it ended every walk of the lone hunter
             fighter.cfg.others_mob_s = others
             fighter.keeps = 0
             fighter.cfg.potion_hp = CombatConfig.potion_hp

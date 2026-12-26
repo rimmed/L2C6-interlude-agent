@@ -607,10 +607,10 @@ class Society:
         heard = any(text == "" for _, text in outs)
         outs = [(link, text) for link, text in outs if text]
         for link, text in outs:
-            way = self.market.meets(link, speaker)
+            text = self.market.names_place(link, speaker, text)
             deal = self.market.agreed(link, speaker, now)
             self._schedule(link, "whisper", link.talker.finish(text, cut=False), speaker, now,
-                           {**line, "backend": "market", "agents": [link.name]}, [*way, deal] if deal else None, tries=TRIES)
+                           {**line, "backend": "market", "agents": [link.name]}, [deal] if deal else None, tries=TRIES)
             if deal is not None:
                 self._record({**line, "agent": link.name, "kind": "deal_agreed", "deal": deal["args"]})
         return bool(outs) or heard

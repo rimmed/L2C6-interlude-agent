@@ -26,6 +26,7 @@ from ..equipment import shots_in_bag, shots_left
 from ..huntcheck import HUNT_MIN
 from ..knowledge import Point, find_place
 from ..market.deal import OFF, OK_RANGE
+from ..market.places import Landmark, landmark_in, nearest_market
 from ..roles import role_of
 from ..rooms.table import dungeon_at
 from ..social import Social
@@ -894,9 +895,19 @@ class Mind:
                 return any(line["name"] == player and line["channel"] == "whisper" and not line["own"]
                            and line["time"] >= agreed and OFF.search(str(line["text"])) for line in list(s.chat))
 
+            town = str(a.get("town") or "")
+
+            def heard() -> Landmark | None:
+                """The place the partner has named last."""
+                lines = [line["text"] for line in list(s.chat) if line["name"] == player and line["channel"] == "whisper"
+                         and not line["own"] and line["time"] >= agreed]
+                return next((m for text in reversed(lines)
+                             if (m := landmark_in(str(text), town or nearest_market(*s.position[:2])[0]))), None)
+
             self._dealing = True
             try:
-                result = m.deal(self.social, player, give, take, say, spoke, float(a.get("wait_s", 120)), off)
+                result = m.deal(self.social, player, give, take, say, spoke, float(a.get("wait_s", 120)), off,
+                                landmark_in(str(a.get("place") or ""), town), town, heard)
             finally:
                 self._dealing = False
             self.feed.emit("deal_done", player=player, give=a.get("give") or [], take=a.get("take") or [],

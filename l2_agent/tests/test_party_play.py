@@ -433,3 +433,19 @@ class SpoilerTest(unittest.TestCase):
         del s.npcs[7]  # the corpse is gone
         self.assertFalse(play._spoiler(now + 7.0))
         self.assertEqual(play._spoils, {})
+
+
+class AfterwardsTest(unittest.TestCase):
+    def test_the_play_leaves_no_question_of_its_own_behind(self):
+        """Its ``stop`` holds for ever once the mode is another one: it ended every walk of the lone hunter at once."""
+        s, play = make()
+        s.listeners, s.encoder = [], SimpleNamespace(excluded_skills=frozenset())
+        s.executor = SimpleNamespace(cfg=SimpleNamespace(rest_mp=0.3, rest_hp=0.5, rest_until=0.9))
+        asked = []
+
+        def tick(now, stop):
+            play.fighter.approach.interrupt = stop
+            asked.append(play.fighter.approach.interrupt)
+        play.tick, s.pump = tick, lambda _s: None
+        self.assertEqual(play.run(lambda: bool(asked), 5.0), "stopped")
+        self.assertIsNone(play.fighter.approach.interrupt)
