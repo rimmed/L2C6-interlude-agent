@@ -1,9 +1,9 @@
 """
 The main character travels with its windows as a player with several game windows does: before a journey it hands the
-buffers adena and Scrolls of Escape for the fares (a trade between its own characters), tells the pilot of each jump it
-makes (which gatekeeper, which place, or a scroll), and after a jump waits a little in town for the buffers to come
-after it (``l2_agent.windowtrip``). A buffer that could not follow keeps it from jumping again until it is back: the
-main character then hunts where it can walk to.
+buffers adena and Scrolls of Escape for the fares and healing potions for when a monster finds them (a trade between
+its own characters), tells the pilot of each jump it makes (which gatekeeper, which place, or a scroll), and after a
+jump waits a little in town for the buffers to come after it (``l2_agent.windowtrip``). A buffer that could not follow
+keeps it from jumping again until it is back: the main character then hunts where it can walk to.
 
 The traveller calls it (``Traveller.observer``); it runs on the main character's side and waits as it does
 (``Session.wait_until``), which serves the windows.
@@ -25,6 +25,9 @@ ADENA, SCROLL_OF_ESCAPE = 57, 736
 #: a buffer with less than this is given up to the second number (adena, scrolls) ...
 ADENA_LOW, ADENA_TOP = 50_000, 150_000
 SCROLLS_LOW, SCROLLS_TOP = 5, 10
+#: ... and healing potions (any of :data:`HEALING`), of which the main character keeps some
+POTIONS_LOW, POTIONS_TOP, POTIONS_KEEP = 5, 15, 10
+HEALING = (1539, 1061, 1060)
 #: ... while the main character keeps this much for itself
 ADENA_KEEP, SCROLLS_KEEP = 50_000, 2
 #: a buffer this close is gone to for the trade, from this close it is traded with; the trade's answers take this long
@@ -103,33 +106,55 @@ class Escort:
         return sum(max(0, SCROLLS_TOP - w.session.item_count(SCROLL_OF_ESCAPE)) for w in self.pilot.buffers()
                    if w.session.item_count(SCROLL_OF_ESCAPE) < SCROLLS_LOW)
 
+    def potions_needed(self, window) -> dict[int, int]:
+        """The healing potions ``window`` should be given (item id -> count), the best the main character can spare."""
+        s, w = self.session, window.session
+        have = sum(w.item_count(i) for i in HEALING)
+        need = POTIONS_TOP - have if have < POTIONS_LOW else 0
+        need = min(need, sum(s.item_count(i) for i in HEALING) - POTIONS_KEEP)
+        out = {}
+        for item_id in HEALING:
+            count = min(need, s.item_count(item_id))
+            if count > 0:
+                out[item_id] = count
+                need -= count
+        return out
+
+    def potions_wanted(self) -> int:
+        """Healing potions the buffers lack beyond what the main character can spare: it buys them with its own."""
+        have = [sum(w.session.item_count(i) for i in HEALING) for w in self.pilot.buffers()]
+        spare = max(sum(self.session.item_count(i) for i in HEALING) - POTIONS_KEEP, 0)
+        return max(sum(POTIONS_TOP - n for n in have if n < POTIONS_LOW) - spare, 0)
+
     def supply(self) -> int:
         """Hand the buffers close by what they lack; how many were given something."""
         s, now, given = self.session, time.time(), 0
         for window in self.pilot.buffers():
             adena, scrolls = self.needs(window)
-            if not adena and not scrolls or now - self._failed.get(window.account, 0.0) < SUPPLY_AGAIN_S:
+            potions = self.potions_needed(window)
+            nothing = not adena and not scrolls and not potions
+            if nothing or now - self._failed.get(window.account, 0.0) < SUPPLY_AGAIN_S:
                 continue
             if s.world.dead or self.character.fighter.attackers():
                 break
             x, y, z = window.session.position
             if s.distance(x, y) > SUPPLY_FROM:
                 continue
-            if self.give(window, adena, scrolls):
+            if self.give(window, adena, scrolls, potions):
                 given += 1
             else:
                 self._failed[window.account] = time.time()
         return given
 
-    def give(self, window, adena: int, scrolls: int) -> bool:
-        """Walk over to ``window`` and trade it ``adena`` and ``scrolls``; whether the trade went through."""
+    def give(self, window, adena: int, scrolls: int, potions: dict[int, int] | None = None) -> bool:
+        """Walk over to ``window`` and trade it ``adena``, ``scrolls`` and ``potions``; whether it went through."""
         self.pilot.trading = window.account
         try:
-            return self._give(window, adena, scrolls)
+            return self._give(window, adena, scrolls, potions or {})
         finally:
             self.pilot.trading = None
 
-    def _give(self, window, adena: int, scrolls: int) -> bool:
+    def _give(self, window, adena: int, scrolls: int, potions: dict[int, int]) -> bool:
         s, c = self.session, self.character
         s.idle(self.rng.uniform(*BETWEEN_TRADES_S))  # the window stops; the last trade settles
         x, y, z = window.session.position
@@ -140,12 +165,12 @@ class Escort:
             return False
         s.idle(self.rng.uniform(0.5, 1.5))
         name = window.session.conn.character_name
-        log.info("Trades %d adena and %d scroll(s) to %s", adena, scrolls, name)
+        log.info("Trades %d adena, %d scroll(s) and %d potion(s) to %s", adena, scrolls, sum(potions.values()), name)
         if not self.social.open_trade(window.session.char.object_id):
             log.info("%s did not take the trade", name)
             return False
         ok = True
-        for item_id, count in ((ADENA, adena), (SCROLL_OF_ESCAPE, scrolls)):
+        for item_id, count in ((ADENA, adena), (SCROLL_OF_ESCAPE, scrolls), *potions.items()):
             item = next(iter(s.items_of(item_id)), None)
             if count and item is not None:
                 s.idle(self.rng.uniform(0.4, 1.2))
@@ -158,5 +183,5 @@ class Escort:
             self.supplied += 1
         log.info("Trade with %s %s", name, "done" if done else "failed")
         s.journal.write({"kind": "supply", "status": "ok" if done else "failed", "to": name, "adena": adena,
-                         "scrolls": scrolls})
+                         "scrolls": scrolls, "potions": sum(potions.values())})
         return done

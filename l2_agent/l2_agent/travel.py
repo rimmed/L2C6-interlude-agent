@@ -26,7 +26,7 @@ from .dialog import Talker
 from .journal import INTERRUPTED, REFUSED, recorded
 from .knowledge import TALKING_ISLAND, Area, Point
 from .navigation import FAR_OFF, Navigator, describe_walk, judge_walk, other_level
-from .regions import GLUDIN, GLUDIO, REGIONS, StartRegion, is_mage, region_of
+from .regions import DION, GIRAN, GLUDIN, GLUDIO, REGIONS, StartRegion, is_mage, region_of
 from .session import Dialog, Npc, Session
 
 log = logging.getLogger(__name__)
@@ -142,12 +142,12 @@ class Traveller:
     @property
     def here(self) -> Area:
         """
-        Where the character is: its starting region, the area its gatekeeper took it to, another starting region (a
-        town respawn may land there), and in the wilds between them the nearest of these.
+        Where the character is: around Dion or Giran, in its starting region, the area its gatekeeper took it to,
+        another starting region (a town respawn may land there), and in the wilds between them the nearest of these.
         """
         x, y, _ = self.session.position
         home = self.region
-        areas = [home.area, home.travel_area, GLUDIN, GLUDIO]
+        areas = [DION, GIRAN, home.area, home.travel_area, GLUDIN, GLUDIO]
         areas += [area for other in REGIONS.values() for area in (other.area, other.travel_area)]
         areas = [area for area in areas if area is not None]
         # Talking Island only when on it: from the mainland's south coast it is the nearest, but nobody walks there

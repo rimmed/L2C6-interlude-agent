@@ -67,11 +67,14 @@ def render(status: dict | None, short: bool = False) -> str:
     i = status["items"]
     lines = [
         head,
-        f"adena {status['adena']}  potions {i['healing_potions']}  SS D {i['soulshot_d']}  SpS D {i['spiritshot_d']}"
+        f"adena {status['adena']}  potions {i['healing_potions']}  shots {i.get('shots', '?')}  SS D {i['soulshot_d']}  SpS D {i['spiritshot_d']}"
         f"  BSpS D {i['blessed_spiritshot_d']}  mana {i['mana_potions']}  SoE {i['scroll_of_escape']}",
         f"at {status['position']} ({status['area']})",
         f"party (leader {status['party_leader'] or '-'}): {party}",
     ]
+    if (status.get("supplies") or {}).get("lacks"):
+        lines.append("short for the hunt: " + ", ".join(
+            f"{lack['what']} {lack['have']}/{lack['need']}" for lack in status["supplies"]["lacks"]))
     if status.get("companions"):
         lines.append("own windows (your other characters at the same keyboard, not people: never talk to them, they "
                      "are no party; party chat is only for other players in your party): " + ", ".join(

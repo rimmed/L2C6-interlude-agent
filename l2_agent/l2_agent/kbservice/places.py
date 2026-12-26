@@ -1,0 +1,68 @@
+"""
+The named hunting places: where a party of a level goes, by the names the gatekeepers give ("Ruins of Agony"), which is
+what players write in the chat. A place's spot is its largest group of fitting monsters on the surface, away from
+aggressive monsters far above the level.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from .tables import KbTables
+
+#: monsters of a place from this far below the level to this far above it
+BELOW, ABOVE = 3, 2
+#: a spawn farther than this from every named place belongs to none
+PLACE_REACH = 12000.0
+#: fewer monsters than this are no place for a party
+LEAST = 12
+#: spawns on the surface are named for their map square ("21_21"); those of the dungeons under it are not
+SURFACE = r"^[0-9]+_[0-9]+$"
+#: a place's crowd: the monsters no more than CROWD_BELOW under the level this near to its spot, on its floor. They
+#: help each other and come along: the more there are, the bigger a party has to be
+CROWD_REACH, CROWD_FLOOR, CROWD_BELOW = 1500.0, 300.0, 4
+#: names of towns (a party meets there, it does not hunt there) and places that killed the test parties
+NOT_HUNTING = r"(?i)village|town|castle|harbor|arena|orc barracks|cruma|execution ground"
+
+
+def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
+    """
+    ``place``, ``x``, ``y``, ``z``, ``count`` (fitting monsters), ``crowd`` (monsters around the spot),
+    ``fierce`` (the aggressive ones of them) of the places for ``level``, the richest first.
+    """
+    t, s, npcs = tables.teleports, tables.spawns, tables.npcs
+    named = t[t["name"].notna() & (t["type"] == "NORMAL")].groupby("name", as_index=False)[["x", "y"]].mean()
+    if named.empty:
+        return []
+    fit = npcs[(npcs["type"] == "Monster") & npcs["level"].between(level - BELOW, level + ABOVE)]
+    s = s[s["npc_id"].isin(set(fit["id"])) & s["cx"].notna()]
+    if "spawn_name" in s:
+        surface = s["spawn_name"].astype("string").str.match(SURFACE).fillna(False).astype(bool)
+        s = s[surface] if surface.any() else s
+    if s.empty:
+        return []
+    x, y = s["cx"].to_numpy(float), s["cy"].to_numpy(float)
+    d = np.hypot(x[:, None] - named["x"].to_numpy(float)[None, :], y[:, None] - named["y"].to_numpy(float)[None, :])
+    s = s.assign(place=named["name"].to_numpy()[d.argmin(axis=1)], off=d.min(axis=1), n=s["count"].fillna(1).astype(int))
+    s = s[(s["off"] <= PLACE_REACH) & ~s["place"].str.contains(NOT_HUNTING, regex=True)]
+    out = []
+    for name, group in s.groupby("place"):
+        total = int(group["n"].sum())
+        if total < LEAST:
+            continue
+        for row in group.sort_values("n", ascending=False).head(5).itertuples():
+            if not tables.dangerous(float(row.cx), float(row.cy), level):
+                out.append({"place": str(name), "x": int(row.cx), "y": int(row.cy), "z": int(row.cz), "count": total,
+                            "crowd": _crowd(tables, row.cx, row.cy, row.cz, level),
+                            "fierce": tables.fierce_at([(row.cx, row.cy, row.cz)], level)[0]})
+                break
+    out.sort(key=lambda p: (-p["count"], p["place"]))
+    return out[:limit]
+
+
+def _crowd(tables: KbTables, x: float, y: float, z: float, level: int) -> int:
+    """How many monsters of the level (or little under it, or above it) live around (x, y, z)."""
+    s, npcs = tables.spawns, tables.npcs
+    strong = npcs[(npcs["type"] == "Monster") & (npcs["level"] >= level - CROWD_BELOW)]
+    near = s[(np.hypot(s["cx"] - x, s["cy"] - y) <= CROWD_REACH) & ((s["cz"] - z).abs() < CROWD_FLOOR)]
+    return int(near[near["npc_id"].isin(set(strong["id"]))]["count"].fillna(1).sum())

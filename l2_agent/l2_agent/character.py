@@ -24,6 +24,7 @@ from .dialog import Talker
 from .equipment import KEEP, LESSER_HEALING_POTION, MUST_SHOP, Equipment
 from .errands import Errands
 from .geomap import GeoMap
+from .huntcheck import HuntCheck
 from .hunting import Hunter
 from .market.desk import MarketDesk
 from .navigation import Navigator
@@ -31,6 +32,7 @@ from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
 from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .rooms.comfort import Comfort
+from .rooms.table import dungeon_at
 from .session import Session, SessionConfig
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
@@ -142,6 +144,7 @@ class Character:
         self.trader.no_warehouse = set(self.state.no_warehouse)
         self.trainer = SkillTrainer(s, self.traveller, self.talker)
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
+        self.hunt_check = HuntCheck(s, self.equipment, self.persona.conscientiousness)
         self.quests = QuestRunner(s, self.traveller, self.talker, self.hunter)
         self.errands = Errands(s, self.traveller, self.talker, self.trader, self.hunter, self.cfg, self.state)
         self.career = self._choose_career()
@@ -149,6 +152,7 @@ class Character:
             self.market = MarketDesk(s, self.agent, self.persona.traits, self.persona.motives, self.trader,
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
+            self.equipment.wish = self.market.dress(self.equipment.gear, self.equipment.wear_best)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
@@ -410,6 +414,8 @@ class Character:
                 score = (0.35 + 0.4 * p.conscientiousness) * self._near(guide, 0.35)
             out.append(Option(("buffs", level), max(score, 0.82) if career else score))
         shop = self.equipment.need_of_shop(p.conscientiousness)
+        if not self.hunt_check.ready(in_town=False) and not self.in_town:
+            shop = max(shop, MUST_SHOP + 0.15)  # out of something out there: home for more
         if shop > 0.15:
             low = career and s.item_count(LESSER_HEALING_POTION) < self.cfg.potions_min and s.adena >= 3000
             out.append(Option(("shop", level), max(shop, 0.86) if low else shop))
@@ -462,6 +468,8 @@ class Character:
         out = []
         if any(time.time() - m.browser.looked.get(shop["object_id"], 0) > 600 for shop in m.browser.shops_near()):
             out.append(Option(("browse_shops",), 0.2 + 0.25 * p.economy + 0.15 * p.openness))
+        if m.bargains():
+            out.append(Option(("shop_buy",), 0.4 + 0.2 * p.economy))
         decisions = m.plan()
         if not decisions:
             return out
@@ -477,6 +485,9 @@ class Character:
             decisions = m.plan()
         if m.chosen("market_sell") and m.market_spot() is not None:
             out.append(Option(("market_sell",), clamp(0.3 + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5))))
+        trip = m.trip_gain() if m.minutes_left() >= OFFLINE_WHEN_MIN else 0.0
+        if trip > 0:  # no market here: worth the way to one
+            out.append(Option(("market_trip",), clamp(0.2 + 0.5 * squash(trip) + 0.2 * (p.economy - 0.5))))
         if m.chosen("sell_to_buyshop"):
             out.append(Option(("sell_to_buyshop",), clamp(0.35 + 0.5 * squash(m.gain("sell_to_buyshop")))))
         if m.chosen("keep"):
@@ -515,6 +526,10 @@ class Character:
 
     def _do_hunt(self) -> bool:
         s, p, mood = self.session, self.persona, self.mood
+        if self.in_town:
+            ready = self.hunt_check.prepare(time.time(), dungeon=self._to_dungeon(), **self.supply_market())
+            if not ready:
+                return False  # nobody leaves town without the least for the hunt
         level, deaths = s.char.level, self.fighter.deaths
         # short of adena it takes easy monsters: they cost fewer potions than they bring
         easy = SAVING_BELOW if self._saving() else 0.0
@@ -531,7 +546,17 @@ class Character:
         """The hunt cannot go on without a shop, and the last visit to one was no failure."""
         count, at = self.failures.get("shop", (0.0, 0.0))
         failed = count * 0.5 ** ((time.time() - at) / FORGIVE_S) > 0.5
-        return not failed and self.equipment.need_of_shop(self.persona.conscientiousness) > MUST_SHOP
+        return not failed and (self.equipment.need_of_shop(self.persona.conscientiousness) > MUST_SHOP
+                               or not self.hunt_check.ready(in_town=False) and not self.in_town)
+
+    @property
+    def in_town(self) -> bool:
+        return self.traveller.town.contains(*self.session.position[:2])
+
+    def _to_dungeon(self) -> bool:
+        """Whether the ground it keeps to lies in a dungeon (nothing is sold on the way there or back)."""
+        g = self.hunter.ground
+        return g is not None and g["cz"] == g["cz"] and dungeon_at(g["cx"], g["cy"], g["cz"]) is not None
 
     def _do_mind(self, mode: str) -> bool:
         return self.mind.run_mode(mode)
@@ -572,7 +597,9 @@ class Character:
         return self.errands.buffs()
 
     def _do_shop(self, _level: int) -> bool:
-        return self.equipment.supply(self.persona.conscientiousness, gear=not self._saving(), **self.supply_market())
+        done = self.equipment.supply(self.persona.conscientiousness, gear=not self._saving(), **self.supply_market())
+        self.equipment.stock(self.hunt_check.order(dungeon=self._to_dungeon()))
+        return done
 
     def supply_market(self) -> dict:
         """The market's say in a shop visit: what the merchant must not get and what goes to the warehouse."""
@@ -592,6 +619,12 @@ class Character:
     def _do_market_sell(self) -> bool:
         self.market.plan(write=True)
         return self.market.market_sell(stop=self._market_stop)
+
+    def _do_market_trip(self) -> bool:
+        return self.market.go_to()
+
+    def _do_shop_buy(self) -> bool:
+        return self.market.buy_bargains() > 0
 
     def _do_offline_shop(self) -> bool:
         """The end of the session: an offline store with the loot worth it, then out of the game."""
@@ -623,7 +656,8 @@ class Character:
         if quest_id in PLANS:
             result = "done" if run_plan(self.quests, quest_id) else "stuck"
         else:
-            result = run_generic(self.quests, quest_id, pause=self._must_shop)
+            result = run_generic(self.quests, quest_id, pause=self._must_shop,
+                                 stop=lambda: self.mind is not None and self.mind.interrupt())
         log.info("Quest %d %s: %s", quest_id, (self.session.knowledge.quest(quest_id) or {}).get("name"), result)
         if result == "done":
             self.state.done_quests.append(quest_id)

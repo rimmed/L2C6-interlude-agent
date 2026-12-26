@@ -3,7 +3,9 @@
 import unittest
 from types import SimpleNamespace
 
+from l2_agent.hunting import Hunter
 from l2_agent.knowledge import Point
+from l2_agent.market.places import MARKETS
 from l2_agent.travel import Hop, Traveller
 
 HERE = Point(12504, 16367, -4584)  # the Dark Elf Village
@@ -40,6 +42,34 @@ class EasiestSpawnTest(unittest.TestCase):
 
     def test_none_without_the_fee(self):
         self.assertIsNone(traveller(5000)._easiest_spawn(1, BEHIND_MOUNTAINS))
+
+
+class WhereTest(unittest.TestCase):
+    """Traveller.here: the ads name it, and the shops and the monsters are looked for in it."""
+
+    def at(self, spot: Point, class_id: int = 1) -> Traveller:
+        t = Traveller.__new__(Traveller)
+        t.session = SimpleNamespace(position=(spot.x, spot.y, spot.z), char=SimpleNamespace(class_id=class_id, level=21))
+        return t
+
+    def test_every_market_town(self):
+        for class_id in (1, 19, 35, 45, 54):  # a human, an elf, a dark elf, an orc, a dwarf
+            for town, spot in MARKETS.items():
+                self.assertEqual(self.at(spot, class_id).here.name, town)
+
+    def test_no_grounds_around_giran_so_those_of_dion(self):
+        t, asked = self.at(MARKETS["Giran"]), []
+
+        def grounds(area, level, **_):
+            asked.append(area.name)
+            return [] if area.name == "Giran" else [{"name": "Tumran Bugbear", "level": 21, "count": 5,
+                                                     "cx": 30000, "cy": 150000, "cz": -3000}]
+
+        t.session.knowledge = SimpleNamespace(hunting_grounds=grounds)
+        hunter = Hunter(t.session, t, None, None)
+        hunter._way = lambda ground: 0.0
+        self.assertEqual(hunter._choose_ground(21, keep=False)["name"], "Tumran Bugbear")
+        self.assertEqual(asked, ["Giran", "Dion"])
 
 
 if __name__ == "__main__":

@@ -81,7 +81,7 @@ def plan(parties: int, level: int = LEVEL, seed: int = 7, where: str = "catacomb
 
 
 def _free_names(members: list[Member]) -> list[Member]:
-    """Another name for a member whose name a character on the server has already (read only)."""
+    """Another name for a member whose name a character on the server or one before it has already (read only)."""
     from ..nicks import nick  # noqa: PLC0415
     from . import server  # noqa: PLC0415
 
@@ -92,6 +92,7 @@ def _free_names(members: list[Member]) -> list[Member]:
         while m.name in taken:
             tries += 1
             m.name = nick(f"{m.account}/{tries}")
+        taken.add(m.name)
     return members
 
 
@@ -132,8 +133,11 @@ def open_spots(n: int, level: int = LEVEL, names: list[str] | None = None) -> li
         if not any(a.lower() in p["place"].lower() for a in AVOID)][:n]
     spots = []
     for place in places:
+        # on the surface: a spawn named for its map square ("21_21"); the dungeons under a place (the Catacomb of
+        # Dion under the Fortress of Resistance, z -5371, monsters of 32-40) have no name
         spot = kb.sql("SELECT s.x, s.y, s.z FROM spawn_at s JOIN npcs n ON n.id = s.npc_id WHERE s.place = ? "
-                      "AND n.type = 'Monster' AND n.level BETWEEN ? AND ? ORDER BY s.count DESC LIMIT 1",
+                      "AND n.type = 'Monster' AND n.level BETWEEN ? AND ? "
+                      "AND regexp_matches(coalesce(s.spawn_name, ''), '^[0-9]+_[0-9]+$') ORDER BY s.count DESC LIMIT 1",
                       [place["place"], level - 3, level + 2]).iloc[0]
         spots.append((float(spot.x), float(spot.y), float(spot.z)))
     return spots
@@ -210,7 +214,7 @@ def prepare(run: Path) -> None:
         s = Session(SessionConfig(**login))
         s.connect()
         s.idle(1.5)
-        _all_skills(s, command)
+        all_skills(s, command)
         for item_id, count in {**GEAR[m.class_id], **SUPPLIES}.items():
             command(s, f"create_item {item_id} {count}", 1.2)
         s.close()
@@ -227,26 +231,30 @@ def move(run: Path, where: str, parties: int, first: int = 0, only: set[str] | N
     plan = [Member(**m) for m in json.loads((run / "plan.json").read_text())]
     n = max(m.party for m in plan) + 1
     spots = open_spots(n, level, names) if where == "open" else catacomb_spots(n, level)
+    from ..geomap import GeoMap  # noqa: PLC0415
+
+    geo = GeoMap()
     for m in plan:
         if not first <= m.party < first + parties or (only is not None and m.account not in only):
             continue
         x, y, z = spots[m.party % len(spots)]
         k = int(m.account[-2:]) % 5
-        m.x, m.y, m.z = round(x + 60 * (k - 2)), round(y + 40 * (k % 2)), round(z)
+        m.x, m.y = round(x + 60 * (k - 2)), round(y + 40 * (k % 2))
+        m.z = round(geo.height_near(m.x, m.y, z) or z)  # the ground beside the spawn (hills: +-80 in 120)
         server.sql(f"UPDATE characters SET level={LEVEL}, exp={EXP} WHERE char_name='{m.name}' AND online=0")
         assert server.set_position(m.name, m.x, m.y, m.z, access_level=0), m.name
         print(f"{m.account} {m.name} party {m.party} at {m.x},{m.y},{m.z}", flush=True)
     (run / "plan.json").write_text(json.dumps([asdict(m) for m in plan], indent=1))
 
 
-def _all_skills(s, command) -> None:
-    """The GM gives itself every skill of its class and level (the command wants a target: itself)."""
+def all_skills(s, command) -> None:
+    """The GM gives itself every skill of its class and level, those from spellbooks too (it wants a target: itself)."""
     from l2_client import packets  # noqa: PLC0415
 
     x, y, z = s.position
     s.send(packets.build_action(s.char.object_id, int(x), int(y), int(z)))
     s.idle(1.0)
-    command(s, "give_all_skills", 2.0)
+    command(s, "give_all_skills_fs", 2.0)
 
 
 def skills(run: Path, only: set[str] | None = None) -> None:
@@ -266,7 +274,7 @@ def skills(run: Path, only: set[str] | None = None) -> None:
         s = Session(SessionConfig(account=m.account, password=m.account + "pw", model=model))
         s.connect()
         s.idle(1.5)
-        _all_skills(s, command)
+        all_skills(s, command)
         s.close()
         time.sleep(4.0)
         assert server.set_access(m.name, 0), m.name

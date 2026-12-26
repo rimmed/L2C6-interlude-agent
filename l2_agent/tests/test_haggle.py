@@ -15,7 +15,8 @@ from types import SimpleNamespace
 
 from l2_agent.market.deal import DirectDeal, missing, window
 from l2_agent.mind.port import append_line
-from l2_agent.society.haggle import Haggle, adena_text, parse_offer
+from l2_agent.society.haggle import Haggle, adena_text, numbers, parse_offer
+from l2_agent.society.market_talk import MarketTalk
 from l2_agent.society.society import Society
 from l2_agent.society.style import ukrainian
 
@@ -83,6 +84,18 @@ class HaggleTest(unittest.TestCase):
         h.hear("11")
         h.hear("11")
         self.assertEqual((h.status, h.price), ("agreed", 11))
+
+    def test_a_refusal_with_a_price_is_no_agreement(self):
+        """2026-12-26: "50 шт по 150" was agreed on with a seller who had one piece and wanted 273."""
+        self.assertEqual(numbers("150? ні, 273 за шт. або іді в інше місце.", 250.0)[:2], (None, 273))
+        self.assertEqual(numbers("150? 40 шт", 150.0)[:2], (40, 150))
+        h = Haggle(False, 1866, "замша", 50, 150, 160, {}, random.Random(1), value=250.0)
+        h.hear("замша, 1 шт, по 273 за штуку")
+        self.assertEqual(h.count, 1)
+        h.hear("150? ні, 273 за шт. або іді в інше місце.")
+        self.assertNotEqual(h.status, "agreed")
+        h.hear("ок, 60 шт по 150")
+        self.assertEqual((h.status, h.count), ("agreed", 1), "it has one")
 
     def test_ukrainian(self):
         for seed in range(20):
@@ -223,6 +236,90 @@ class DealTest(unittest.TestCase):
         self.assertEqual(result.status, "done")
         self.assertLess(time.time() - began, 3.0)
 
+    def test_a_partner_who_leaves_on_the_way_is_waited_for(self):
+        s = FakeSession([])
+        s.players[7] = (900.0, 0.0)
+        dd, _ = self.deal(s)
+        dd.walk = lambda x, y: s.players.clear()
+        result = dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=0.2)
+        self.assertEqual((result.status, result.note), ("no_partner", "not in sight"))
+
+    def test_ok_only_beside_the_partner_after_whom_it_goes(self):
+        """The server cancels the trade when OK is pressed farther than 150 away."""
+        s = FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}])
+        dd, _ = self.deal(s)
+        at_ok, transact = [], s.transact
+        put = dd.social.put_in_trade
+
+        def put_and_part(*a):
+            s.players[7] = (400.0, 0.0)  # the partner fights on
+            return put(*a)
+
+        def walk(x, _y):
+            s.position = (x - 50.0, 0.0, 0.0)
+
+        dd.social.put_in_trade, dd.walk = put_and_part, walk
+        s.transact = lambda p: (at_ok.append(dd._distance(7)), transact(p))
+        self.assertEqual(dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=5).status, "done")
+        self.assertEqual(at_ok, [50.0])
+
+    def test_nobody_asks_an_empty_spot_or_one_who_never_answers(self):
+        import l2_agent.market.deal as deal_module
+
+        class Clock:
+            now = 1000.0
+
+            def time(self):
+                return self.now
+
+        for gone, note in ((True, "the partner is gone"), (False, "the partner does not answer")):
+            s, clock, asked = FakeSession([]), Clock(), []
+            s.pump = lambda timeout=0.05: setattr(clock, "now", clock.now + timeout)
+            dd, _ = self.deal(s)
+
+            def open_trade(oid):
+                asked.append(oid)
+                clock.now += 16.0
+                if gone:
+                    s.players.clear()
+                return False
+
+            dd.social.open_trade, old, deal_module.time = open_trade, deal_module.time, clock
+            try:
+                result = dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=600.0)
+            finally:
+                deal_module.time = old
+            self.assertEqual((result.status, result.note, len(asked)), ("no_partner", note, 1 if gone else deal_module.ASKS))
+            self.assertLess(clock.now, 1130.0)
+
+    def test_the_own_store_is_closed_for_a_deal(self):
+        """The server lets nobody trade who sits in a store."""
+        from l2_agent.market.desk import MarketDesk
+
+        s, closed = FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}]), []
+        s.knowledge = SimpleNamespace(item_name=str)
+        prices = SimpleNamespace(honesty=0.8, see=lambda *a: None, save=lambda: None)
+        desk = SimpleNamespace(session=s, prices=prices, rng=random.Random(1), log=None, wear=None, _walk_to=None,
+                               shop=SimpleNamespace(close=lambda: closed.append(s.trade)),
+                               demand=SimpleNamespace(note=lambda *a: None, save=lambda: None))
+        result = MarketDesk.deal(desk, FakeSocial(s), "Seliora", {1868: 20}, {57: 2000}, wait_s=5)
+        self.assertEqual((result.status, closed), ("done", [None]))
+
+    def test_a_deal_called_off_is_not_waited_for(self):
+        s = FakeSession({57: 2000})
+        s.players.clear()
+        t0 = time.time()
+        result = DirectDeal(s, FakeSocial(s), honesty=1.0).run("Seliora", {1868: 20}, {57: 2000}, wait_s=20.0, off=lambda: True)
+        self.assertEqual(result.status, "called_off")
+        self.assertLess(time.time() - t0, 2.0)
+
+    def test_nothing_goes_into_a_window_left_open_with_another(self):
+        s = FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}])
+        dd, _ = self.deal(s)
+        old = s.trade = SimpleNamespace(partner_id=8, own=[], other=[], own_ok=False, other_ok=False)
+        self.assertEqual(dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=5).status, "done")
+        self.assertEqual((old.own, dd.social.finished), ([], [False]))
+
     def test_sly_trick_caught_then_honest(self):
         s = FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}], look_s=0.2)
         dd, said = self.deal(s, honesty=0.0, seed=4)
@@ -299,6 +396,45 @@ class SocietyTradeTest(unittest.TestCase):
         self.step(0.1)
         link = self.society.links[0]
         self.assertGreater(link.state.relations.attitude("Seliora"), 0)
+
+    def whispers(self, *texts):
+        for text in texts:
+            self.event(kind="chat", channel="whisper", name="Seliora", text=text, own=False)
+            self.step(0.1)
+            self.step(10)
+        return [c["args"]["text"] for c in self.commands() if c["kind"] == "say" and c["args"].get("to") == "Seliora"]
+
+    def test_after_no_deal_only_a_price_it_can_take(self):
+        """2026-12-26: the model agreed for a seller to a price its haggling had just refused."""
+        self.event(kind="chat", channel="trade", name="Seliora", text="WTB нитки", own=False)
+        self.step(0.1)
+        self.step(10)
+        link, market = self.society.links[0], self.society.market
+        for _ in range(8):
+            said = self.whispers("30 максимум")
+            if (link.name, "Seliora") in market.ended:
+                break
+        self.assertIn((link.name, "Seliora"), market.ended)
+        self.assertEqual(self.whispers("30, останнє слово"), said, "nothing more to say to that")
+        self.society._planned(link, [{"kind": "say", "args": {"channel": "whisper", "to": "Seliora", "text": "30, але не більше"}}],
+                              self.now)
+        self.step(10)
+        self.assertEqual(self.whispers("30!"), said, "nor does the model say it")
+        self.assertFalse([c for c in self.commands() if c["kind"] == "deal"])
+        self.whispers("ну добре, 120")
+        self.assertTrue([c for c in self.commands() if c["kind"] == "deal"])
+
+    def test_nobody_travels_for_a_handful(self):
+        """The way pays by what the player has, not by what the agent would take."""
+        want = {"item_id": 1870, "name": "Coal", "count": 50, "bid": 150, "most": 210, "value": 200}
+        for count, town, comes in ((2, "", False), (40, "", True), (2, "Dion", True)):
+            link = SimpleNamespace(name="Trader", talker=None, status={"adena": 10**6, "market": {"wants": [want], "town": town}})
+            market = MarketTalk(random.Random(1))
+            (_, line), = market.offers([link], "Seliora", "продам вугілля, Dion", 0.0)
+            self.assertIn("50 шт", line)
+            answer = market.whisper(link, "Seliora", f"маю {count} шт вугілля, по 200", 5.0)
+            self.assertEqual("відбій" not in answer, comes, (count, town, answer))
+            self.assertEqual(market.active("Trader", "Seliora", 6.0) is not None or market.deals != {}, comes)
 
     def test_a_cheat_spoils_the_attitude(self):
         self.event(kind="deal_done", player="Shady", status="cheated")

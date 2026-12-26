@@ -18,6 +18,7 @@ import logging
 import math
 import os
 from dataclasses import dataclass
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,9 @@ class Area:
 #: an aggressive monster this many levels above the character within DANGER_RADIUS makes a spot dangerous
 DANGER_LEVELS = 1
 DANGER_RADIUS = 1200.0
+#: the aggressive monsters around a spot are those this near to it, on its floor, not more than so many levels under the
+#: character's (:mod:`.density`)
+FIERCE_REACH, FIERCE_FLOOR, FIERCE_BELOW = 1500.0, 300.0, 4
 
 #: Talking Island with its village; the test region of the agent.
 TALKING_ISLAND = Area("Talking Island", -118000, -60000, 200000, 262000)
@@ -72,6 +76,19 @@ log = logging.getLogger(__name__)
 REF_RETRY_S = 30.0
 #: the language model's answer to a look-up while the service is down
 UNAVAILABLE = "The game reference is unavailable right now."
+
+
+def find_place(name: str, places: list[dict]) -> dict | None:
+    """The place of ``places`` meant by ``name`` as a player writes it: exact, or a part of it either way."""
+    def plain(text: str) -> str:
+        return " ".join(w for w in text.lower().replace("'", "").split() if w not in ("the", "of"))
+
+    want = plain(name)
+    if not want:
+        return None
+    return next((p for p in places if plain(p["place"]) == want), None) \
+        or next((p for p in places if want in plain(p["place"]) or plain(p["place"]) in want), None) \
+        or next((p for p in places if get_close_matches(want, [plain(p["place"])], 1, 0.8)), None)  # a typo
 
 
 class _InProcess:
@@ -110,6 +127,8 @@ class Knowledge:
         from .kbservice.client import KbClient, KbUnavailable  # noqa: PLC0415
 
         self._unavailable = KbUnavailable
+        #: the service is an old one without :meth:`fierce_at`
+        self._no_fierce = False
         addr = addr or os.environ.get("L2_KB")
         if store is not None or (client is None and addr == "local"):
             self.kb = _InProcess(store)
@@ -209,6 +228,26 @@ class Knowledge:
         return self._ask(lambda: [False] * len(points), "dangerous_at",
                          points=[(int(p.x), int(p.y)) for p in points], level=int(level), radius=float(radius))
 
+    def fierce_at(self, points: list[Point], level: int) -> list[int] | None:
+        """
+        How many aggressive monsters live around each point (:meth:`.kbservice.tables.KbTables.fierce_at`); ``None``
+        while the service is down, or when it is an old one that does not know the question.
+        """
+        if not points:
+            return []
+        if self._no_fierce:
+            return None
+        from .kbservice.client import KbError, KbUnavailable  # noqa: PLC0415
+
+        try:
+            return self.kb.call("fierce_at", points=[(int(p.x), int(p.y), int(p.z)) for p in points], level=int(level))
+        except KbUnavailable:
+            return None
+        except KbError as e:
+            self._no_fierce = True
+            log.warning("The knowledge service does not count the monsters around a spot: %s", e)
+            return None
+
     def npcs_in(self, area: Area, types: tuple[str, ...] | None = None) -> list[dict]:
         """
         The spawns of ``area`` (``npc_id``, ``cx``, ``cy``, ``cz``, ``count``) with the NPC's ``name``, ``type``,
@@ -221,6 +260,11 @@ class Knowledge:
         """The monster spawns to hunt at ``level`` in ``area``, best first (rows as :meth:`npcs_in`)."""
         return self._ask(list, "hunting_grounds", area=area, level=int(level), spread=spread, below=below,
                          above=above, passive_only=passive_only)
+
+    def hunting_places(self, level: int, limit: int = 12) -> list[dict]:
+        """The named places (``place``, ``x``, ``y``, ``z``, ``count``, ``crowd``) for a party of ``level``, the
+        richest first."""
+        return self._ask(list, "hunting_places", level=int(level), limit=int(limit))
 
     def spawns_of(self, npc_ids: list[int]) -> list[dict]:
         """The spawn rows (``npc_id``, ``cx``, ``cy``, ``cz``, ``count``) of these NPCs."""

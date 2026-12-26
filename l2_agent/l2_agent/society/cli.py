@@ -4,6 +4,7 @@
 * ``run ACCOUNT [ACCOUNT ...] [--manual] [--lfp]`` - the social life of these agents until stopped (run it in tmux);
   ``--manual``: lines for an agent (questions, small talk) wait for an answer of a person or a Claude session first;
   ``--lfp``: an agent without a party says "LFP" in the shout now and then;
+  ``--parties``: its agents find parties by themselves (ads, whispers, "всі готові?") and play alone in between;
   ``--llm``: those lines go to the language model (:mod:`l2_agent.llm`, ``<STATE_DIR>/llm.json``; ``--llm-url``,
   ``--llm-model`` over it), its talk in ``dataset/llm/``; when it fails or is late the templates speak;
   ``--tools``: the model may look things up in the game's reference (:mod:`l2_agent.kb`) for questions in the chat
@@ -38,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("accounts", nargs="+")
     r.add_argument("--manual", action="store_true")
     r.add_argument("--lfp", action="store_true")
+    r.add_argument("--parties", action="store_true", help="its agents find parties and play in them")
     r.add_argument("--llm", action="store_true")
     r.add_argument("--llm-url", default="")
     r.add_argument("--llm-model", default="")
@@ -46,6 +48,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--plan-every", type=float, default=900.0)
     r.add_argument("--own-talk", action="store_true", help="its agents talk with each other (a test of the model)")
     r.add_argument("--market-chat", action="store_true")
+    r.add_argument("--sessions", type=float, default=0.0, metavar="SCALE",
+                   help="its agents end their sessions by themselves, after SCALE times their stamina (2-10 h)")
     r.add_argument("--no-buff-hints", action="store_true", help="never name a buff the support has left out")
     sub.add_parser("pending").add_argument("agent")
     a = sub.add_parser("answer")
@@ -57,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     if args.cmd == "run":
-        from .society import Society  # noqa: PLC0415 (the others need no persona or port)
+        from .society import PARTY_TIES, SESSION_BUSINESS, Society  # noqa: PLC0415 (the others need no persona or port)
 
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname).1s %(name)s: %(message)s",
                             datefmt="%H:%M:%S")
@@ -70,12 +74,15 @@ def main(argv: list[str] | None = None) -> int:
             tools = make_tools()
             tools.warm()
         if args.plan:
+            from ..llm.schema import PLAY_KINDS  # noqa: PLC0415
             from .planner import LLMPlanner  # noqa: PLC0415
 
-            planner = LLMPlanner(scheduler, llm_log, every_s=args.plan_every, tools=tools)
+            own = (PARTY_TIES if args.parties else set()) | (SESSION_BUSINESS if args.sessions else set())
+            planner = LLMPlanner(scheduler, llm_log, every_s=args.plan_every, tools=tools,
+                                 kinds=tuple(k for k in PLAY_KINDS if k not in own))
         Society(args.accounts, manual=args.manual, lfp=args.lfp, llm=scheduler if args.llm else None, llm_log=llm_log,
                 planner=planner, tools=tools, own_talk=args.own_talk, market_chat=args.market_chat,
-                buff_hints=not args.no_buff_hints).run()
+                buff_hints=not args.no_buff_hints, parties=args.parties, sessions=args.sessions).run()
         return 0
     if args.cmd == "pending":
         path = SOCIAL_DIR / f"{args.agent}.pending.jsonl"
@@ -113,5 +120,5 @@ def _llm(url: str, model: str):
     config.model = model or config.model
     scheduler = LLMScheduler(config)
     version = scheduler.client.version()
-    logging.getLogger(__name__).info("LLM %s at %s (ollama %s)", config.model, config.url, version or "unreachable")
+    logging.getLogger(__name__).info("LLM %s at %s (%s %s)", config.model, config.url, config.engine, version or "unreachable")
     return scheduler, LLMLog(model=config.model)

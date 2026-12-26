@@ -18,21 +18,25 @@ from typing import Callable
 
 from l2_client.packets import STORE_MSG_MAX
 
+from ..equipment import shots_left
+from ..gear import GearRater, _slot, grade_of
 from ..knowledge import Point
 from .browse import ShopBrowser
 from .deal import DealResult, DirectDeal
+from .demand import DemandMemory
 from .disposition import Decision, LootDisposition, MarketView
+from .gear_wish import GearWish, market_fare
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
+from .places import MARKETS, REACH, nearest_market
 from .prices import DEAR_FROM, PriceBook
 from .relevance import Context, Relevance
 from .shop import PrivateShop
 from .stock import StockPolicy
+from .town_shops import TownShops
 
 log = logging.getLogger(__name__)
 
-#: the market spots: where stores stand and players walk by (the test market: Gludin Village, the owner's choice)
-MARKETS = {"Gludin": Point(-81000, 150000, -3040)}  # the square west of the lottery seller
 #: within this of a market spot the character is on the market
 MARKET_RADIUS = 1500.0
 #: a store is put this far from the spot's centre, and this far from a sitting player / an NPC (the server's limits
@@ -49,6 +53,8 @@ TRADE_MATERIALS = (1864, 1867, 1868, 1869, 1870, 1871, 1872, 1865, 1866)
 TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
 #: a trader pays at most, and sells at least, this share of the value (its margin)
 TRADER_BUYS_TO, TRADER_SELLS_FROM = 0.85, 0.95
+#: at most this share of the adena goes to one purchase from a player
+SPENDS = 0.4
 #: a store's list looked at this long ago is looked at again
 LOOK_AGAIN_S = 600.0
 #: what the character has, wants and hunts is looked at again this often (for what its price memory keeps)
@@ -59,6 +65,11 @@ HUNTING_FROM_MARKET = 5000.0
 
 class MarketDesk:
     """The market of one character."""
+
+    #: the gear it would buy, by the character's rating of gear (:meth:`dress`); ``None``: it buys none
+    gear: GearWish | None = None
+    #: puts the best of the bag on, after a purchase
+    wear: Callable[[], None] | None = None
 
     def __init__(self, session, agent: str, traits: dict[str, float], motives: dict[str, float],
                  trader=None, traveller=None, keep: set[int] | frozenset = frozenset(), root: Path | None = None,
@@ -74,6 +85,8 @@ class MarketDesk:
         #: the hoarding trait (the same as the loot disposition's): a hoarder remembers what it keeps
         self.hoard = 0.5 * (1.0 - traits.get("risk", 0.5)) + 0.5 * traits.get("conscientiousness", 0.5)
         self.wanted_ids: set[int] = set()
+        #: what it would buy from players (:meth:`wants`), by item
+        self.wanting: dict[int, dict] = {}
         self.stowed: set[int] = {int(e["item_id"]) for e in self.log.read() if e.get("kind") == "deposit"}
         self.hunt_at: tuple[float, float] | None = None
         self._spot: tuple[tuple[int, int], set[int]] | None = None
@@ -88,13 +101,23 @@ class MarketDesk:
                                 rare=self._rare)
         self.stock = StockPolicy(k.item, traits.get("conscientiousness", 0.5), getattr(session.char, "race", None),
                                  keep)
-        self.disposition = LootDisposition(self.prices, traits, motives, self.rng)
+        #: what it has seen the players buy, its own as the prices
+        self.demand = DemandMemory(self._kind, root / "demand" / f"{agent}.json")
+        self._heard_at = time.time()
+        self.disposition = LootDisposition(self.prices, traits, motives, self.rng, self.demand)
         self.shop = PrivateShop(session, self.log)
         self.browser = ShopBrowser(session, self._walk_to, self.prices, self.log)
         self.offline = OfflineShop(self, root / "offline" / f"{agent}.json")
         self.minutes_left: Callable[[], float] = lambda: 120.0
         self.decisions: list[Decision] = []
         self.decided_at = 0.0
+
+    def dress(self, rater: GearRater, wear: Callable[[], None]) -> GearWish:
+        """Let it buy gear: ``rater`` tells what is better than the worn, ``wear`` puts the best of the bag on."""
+        self.gear = GearWish(self.session, rater, self.prices, TownShops(self.session.knowledge),
+                             self.disposition.patience, market_fare(self.traveller))
+        self.wear = wear
+        return self.gear
 
     # -- what its price memory keeps (:mod:`.relevance`) ----------------------
 
@@ -108,6 +131,13 @@ class MarketDesk:
     def _rare(self, item_id: int) -> bool:
         """Dear or of a high grade: few buy it, it waits longer on the shelf."""
         return self.session.knowledge.item_price(item_id) >= DEAR_FROM or self._grade_of(item_id) in ("B", "A", "S")
+
+    def _kind(self, item_id: int) -> str:
+        """What a buyer takes the item for: the slot and the grade of gear, else the sort of thing."""
+        row = self.session.knowledge.item(item_id)
+        if row is not None and row.get("type") in ("Weapon", "Armor"):
+            return f"{_slot(row)}/{grade_of(row)}"
+        return self.stock.kind(item_id) if row is not None and row.get("etcitem_type") == "RECIPE" else str(item_id)
 
     def _is_material(self, item_id: int) -> bool:
         row = self.session.knowledge.item(item_id)
@@ -146,9 +176,75 @@ class MarketDesk:
 
     def market_spot(self) -> Point | None:
         """The nearest market spot within the character's area (not over half the map)."""
-        x, y, _ = self.session.position
-        spot = min(MARKETS.values(), key=lambda p: math.hypot(p.x - x, p.y - y))
-        return spot if math.hypot(spot.x - x, spot.y - y) < 20000 else None
+        _, spot, distance = nearest_market(*self.session.position[:2])
+        return spot if distance < REACH else None
+
+    @property
+    def town(self) -> str:
+        """The market in reach by name, ``""``: none."""
+        name, _, distance = nearest_market(*self.session.position[:2])
+        return name if distance < REACH else ""
+
+    def go_to(self, town: str = "") -> bool:
+        """To the market of ``town`` (the nearest one without it), over the gatekeepers when it is far."""
+        spot = MARKETS.get(town) or nearest_market(*self.session.position[:2])[1]
+        if self.traveller is None:
+            return False
+        return self.session.distance(spot.x, spot.y) <= MARKET_RADIUS or bool(self.traveller.reach(spot, arrive=400.0))
+
+    def trip_gain(self) -> float:
+        """What a trip to the nearest market brings over the merchant here, its fare off; 0: a market is in reach."""
+        if self.market_spot() is not None or self.traveller is None:
+            return 0.0
+        gain = self.gain("market_sell")
+        fare = self.traveller.fare(nearest_market(*self.session.position[:2])[1]) if gain > 0 else None
+        return 0.0 if fare is None else max(gain - 2.0 * fare, 0.0)  # there and back
+
+    def bargains(self) -> list[tuple[str, int, int, int]]:
+        """(seller, item id, count, price) of what it wants in the stores it has looked into, at a price it pays."""
+        out, now = [], time.time()
+        adena = self.session.adena
+        for shop in self.browser.shops_near("sell"):
+            at, items = self.browser.offers.get(shop["object_id"], (0.0, []))
+            if now - at > LOOK_AGAIN_S:
+                continue
+            for item in items:
+                want = self.wanting.get(item["item_id"])
+                if self.gear is not None and (want is None or want.get("slot")):  # as it stands now, not as listed
+                    most = self.gear.limit(item["item_id"])
+                    if 0 < item["price"] <= most:
+                        out.append((item["price"] / most, shop.get("name", ""), item["item_id"], 1, item["price"]))
+                    continue
+                if want is None or item["price"] > want["most"]:
+                    continue
+                count = min(item["count"], want["count"], int(adena * SPENDS) // max(item["price"], 1))
+                if count > 0:
+                    out.append((item["price"] / max(want["most"], 1), shop.get("name", ""), item["item_id"], count,
+                                item["price"]))
+        return [bargain[1:] for bargain in sorted(out, key=lambda b: b[0])]
+
+    def _slot_of(self, item_id: int) -> str:
+        """The slot of a piece of gear, "" for anything else."""
+        row = self.session.knowledge.item(item_id) if self.gear is not None else None
+        return _slot(row) if row is not None and row.get("type") in ("Weapon", "Armor") else ""
+
+    def buy_bargains(self) -> int:
+        """Buy what :meth:`bargains` found, one store after the other; how many pieces."""
+        bought = 0
+        for seller, item_id, count, price in self.bargains()[:3]:
+            gear = self._slot_of(item_id)
+            if gear and self.gear is not None and price > self.gear.limit(item_id):
+                continue  # the one bought a moment ago is as good
+            got = self.buy_from(seller, item_id, count, price)
+            bought += got
+            if got and gear and self.wear is not None:
+                self.wear()
+            if item_id in self.wanting:
+                self.wanting[item_id]["count"] -= got
+                if self.wanting[item_id]["count"] <= 0:
+                    del self.wanting[item_id]
+        self.prices.save()
+        return bought
 
     @property
     def on_market(self) -> bool:
@@ -192,6 +288,7 @@ class MarketDesk:
         an offline one, left at the end of the session.
         """
         s = self.session
+        self.hear()
         view = self.view()
         view.offline = offline
         self.decisions = self.disposition.plan(self.stock.batches(s.char.items), view)
@@ -201,6 +298,20 @@ class MarketDesk:
                 self.log.write("decision", **d.line(), on_market=view.on_market, offline=offline, level=s.char.level,
                                carried=s.adena)
         return self.decisions
+
+    def hear(self) -> None:
+        """What the players asked for in the chat since the last time, of the things it has in its bag."""
+        from ..society.haggle import parse_offer  # noqa: PLC0415  (the society knows the market, not the other way)
+
+        lines = [c for c in list(getattr(self.session, "chat", ())) if c["time"] > self._heard_at and not c["own"]]
+        if not lines:
+            return
+        self._heard_at = lines[-1]["time"]
+        names = {b.item_id: b.name for b in self.stock.batches(self.session.char.items)}
+        for line in lines:
+            for offer in parse_offer(line["text"], names):
+                if offer.side == "wtb" and offer.item_id in names:
+                    self.demand.note(offer.item_id, "asked", line["name"])
 
     def chosen(self, path: str) -> list[Decision]:
         return [d for d in self.decisions if d.path == path]
@@ -232,16 +343,22 @@ class MarketDesk:
                         "least": least, "value": round(value)})
         return out
 
-    def wants(self, shot_item: int = 0, shot_target: int = 0, economy: float = 0.5) -> list[dict]:
-        """What it would buy: shots under the target; a trader also the common materials."""
+    def wants(self, shot_item: int = 0, shot_target: int = 0, economy: float = 0.5,
+              lacks: dict[int, int] | None = None) -> list[dict]:
+        """
+        What it would buy: shots under the target, what it ``lacks`` and no merchant has (item id -> count), gear
+        better than the worn (with its ``slot``); a trader also the common materials.
+        """
         s, p = self.session, self.prices
-        wanted: dict[int, int] = {}
-        if shot_item and s.item_count(shot_item) < shot_target / 2:
-            wanted[shot_item] = shot_target - s.item_count(shot_item)
+        wanted: dict[int, int] = dict(lacks or {})
+        shots = shots_left(s, shot_item) if shot_item else 0
+        if shot_item and shots < shot_target / 2:
+            wanted[shot_item] = shot_target - shots
         if economy >= TRADER_ECONOMY:
             for item_id in TRADE_MATERIALS:
                 wanted.setdefault(item_id, TRADER_WANTS)
-        self.wanted_ids = set(wanted)
+        wishes = self.gear.wishes() if self.gear is not None else []
+        self.wanted_ids = set(wanted) | {w["item_id"] for w in wishes}
         out = []
         for i, n in wanted.items():
             most = p.most(i)
@@ -249,14 +366,21 @@ class MarketDesk:
                 most = min(most, int(p.value(i) * TRADER_BUYS_TO))
             out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": n, "bid": min(p.bid(i), most),
                         "most": most, "value": round(p.value(i))})
+        for wish in wishes:
+            i, most = wish["item_id"], wish["most"]
+            if i not in wanted:
+                out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": 1, "bid": min(p.bid(i), most),
+                            "most": most, "value": round(p.value(i)), "slot": wish["slot"]})
+        self.wanting = {w["item_id"]: dict(w) for w in out}
         return out
 
     def deal(self, social, player: str, give: dict[int, int], take: dict[int, int], say=None, spoke=None,
-             wait_s: float = 120.0) -> DealResult:
+             wait_s: float = 120.0, off=None) -> DealResult:
         """A deal agreed in the chat, window to window (:class:`DirectDeal`); its prices go to the price book."""
+        self.shop.close()  # the server lets nobody trade who sits in a store
         dd = DirectDeal(self.session, social, self.prices.honesty, self.rng, say,
                         lambda x, y: self._walk_to(x, y, 80.0), self.session.knowledge.item_name, self.log)
-        result = dd.run(player, give, take, wait_s, spoke)
+        result = dd.run(player, give, take, wait_s, spoke, off)
         if result.status == "done":
             adena = take.get(57, 0) or give.get(57, 0)
             goods = {i: n for i, n in (give if 57 in take else take).items() if i != 57}
@@ -264,7 +388,12 @@ class MarketDesk:
             for item_id, count in goods.items():
                 if pieces and adena:
                     self.prices.see(item_id, max(int(round(adena / pieces)), 1), "deal", player, count)
+                if 57 in take:
+                    self.demand.note(item_id, "sold", player)
             self.prices.save()
+            self.demand.save()
+            if 57 in give and self.wear is not None and any(self._slot_of(i) for i in goods):
+                self.wear()
         return result
 
     # -- doing ---------------------------------------------------------------
@@ -326,11 +455,13 @@ class MarketDesk:
         """The shelf clock of each item that sat ``hours`` in its sell store (:meth:`PriceBook.on_shelf`)."""
         for item in listed:
             item_id = int(item["item_id"])
+            self.demand.note(item_id, "sold" if item_id in sold else "left", hours=hours)
             if self.prices.on_shelf(item_id, hours, item_id in sold):
                 log.info("Nothing of %s sold for %.0f h at %s: marked down", item_id,
                          self.prices.shelf_hours(item_id), item.get("price"))
                 self.log.write("markdown", item_id=item_id, price=item.get("price"),
                                marks=self.prices.shelf[item_id]["marks"])
+        self.demand.save()
 
     def market_buy(self, wanted: list[tuple[int, int, int]], minutes: float = 20.0,
                    stop: Callable[[], bool] | None = None, title: str | None = None) -> bool:
@@ -357,8 +488,11 @@ class MarketDesk:
         for shop in self.browser.shops_near(kind)[:limit]:
             if time.time() - self.browser.looked.get(shop["object_id"], 0) < LOOK_AGAIN_S:
                 continue
-            if self.browser.look(shop["object_id"]) is not None:
+            got = self.browser.look(shop["object_id"])
+            if got is not None:
                 looked += 1
+                for item in got["items"] if got["kind"] == "buy" else ():
+                    self.demand.note(item["item_id"], "bid", shop.get("name", ""))
             self.session.idle(self.rng.uniform(1.0, 3.0))  # reads the list as a player does
         self.prices.save()
         return looked

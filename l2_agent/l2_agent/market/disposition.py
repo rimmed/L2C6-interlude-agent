@@ -12,6 +12,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass, field
 
+from .demand import DemandMemory
 from .prices import PriceBook
 from .stock import Batch
 
@@ -32,6 +33,8 @@ SITTING_COST = 0.4
 SELLS_ON_MARKET, SELLS_ELSEWHERE = 0.7, 0.35
 #: ... and an offline store, which stands for hours while the player is away (an estimate as well)
 SELLS_OFFLINE = 0.8
+#: with a smaller chance the thing is not put up at all
+NO_BUYER = 0.15
 #: what an unknown buy store is likely to pay (share of the value) and the chance one in sight takes the item
 UNSEEN_BID, UNSEEN_TAKES = 0.7, 0.3
 #: a store is not opened with less time than this left in the session (an offline store instead)
@@ -85,8 +88,10 @@ class LootDisposition:
     """Decides, batch by batch, as one player would."""
 
     def __init__(self, prices: PriceBook, traits: dict[str, float], motives: dict[str, float],
-                 rng: random.Random | None = None):
+                 rng: random.Random | None = None, demand: DemandMemory | None = None):
         self.prices = prices
+        #: what it has seen the players buy; none: every thing sells alike
+        self.demand = demand
         self.rng = rng or random.Random()
         self.economy = motives.get("economy", 0.5)
         #: patience: a steady, orderly player waits for a better price
@@ -135,11 +140,15 @@ class LootDisposition:
         if view.minutes_left >= MIN_SESSION_MIN or view.offline:
             ask = p.ask(batch.item_id, now)
             sells = SELLS_OFFLINE if view.offline else SELLS_ON_MARKET if view.on_market else SELLS_ELSEWHERE
+            if self.demand is not None:
+                sells = self.demand.chance(batch.item_id, sells)
             sit = SIT_MIN[0] + (SIT_MIN[1] - SIT_MIN[0]) * self.patience
             adena["market_sell"] = ask * n * sells + npc * n * (1.0 - sells)  # what does not sell goes to the merchant
             minutes["market_sell"] = 0.0 if view.offline else sit * SITTING_COST
             bonus["market_sell"] = ((self.economy - 0.5) * 0.4 + (self.patience - 0.5) * 0.3) * value
             price = ask
+            if sells < NO_BUYER:  # it would stand there for nothing, even while the player is away
+                del adena["market_sell"], minutes["market_sell"], bonus["market_sell"]
 
         adena["keep"] = value * (batch.need * BUY_BACK + (1.0 - batch.need) * LATER)
         minutes["keep"] = WAREHOUSE_MIN
