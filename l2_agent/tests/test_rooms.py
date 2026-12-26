@@ -12,6 +12,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from l2_agent.geomap import GeoMap
 from l2_agent.hunting import Hunter
@@ -446,8 +447,8 @@ class RoomsTest(unittest.TestCase):
     #: 2026-12-25 23:40, Branded: the door of room 7 where the two rested, and where the tank met a third priest of room 8
     DOOR, DEEP, PRIEST = (48168, 177048, -4976), (47866, 179233, -4976), 21243
 
-    def at_the_door(self, tank=True, rests=True, mate=(48136, 177035)):
-        """The two at the door of room 7, two priests on the tank: (session, keeper, now)."""
+    def at_the_door(self, tank=True, rests=True, mate=(48136, 177035), come=2):
+        """The two at the door of room 7, priests on the tank: (session, keeper, now)."""
         room = self.map.rooms[7]
         s, now = self.session(room, class_id=33 if tank else 34, party=True), time.time()
         s.party.members[TANK].update(class_id=34 if tank else 33, pos=(*mate, -4976))
@@ -459,26 +460,47 @@ class RoomsTest(unittest.TestCase):
         k._hold(room, now)
         if rests:
             k.order = Order("rest", "hp")
-        for i, m in enumerate((100, 101)):
+        for i, m in enumerate(range(100, 100 + come)):
             s.mob(m, self.DOOR[0] + 40 * i, self.DOOR[1], z=-4976)
             s.npcs[m].npc_id = s.char.radar.entries[m]["npc_id"] = self.PRIEST
+            s.char.radar.entries[m].update(max_hp=8067, cur_hp=8067)
         return s, k, now
 
     def beaten(self, s, k, now, t, on=None, each=90):
-        """A second of the fight: both priests hit; the order."""
+        """A second of the fight: the priests hit, the first of them loses HP as it did there; the order."""
         if on is None:
             s.char.cur_hp = max(0.8 * s.char.max_hp - each * t, 1)
-        for m in (100, 101):
+        s.char.radar.entries[100]["cur_hp"] = 8067 - 240 * t
+        for m in (m for m in s.npcs if 100 <= m < 110):
             k.listen(attack(m, on or s.char.object_id), now + t)
         k.tick(now + t)
         return k.retreat(now + t, on is None)
 
     def test_those_who_come_to_a_rest_are_fought_there(self):
+        """Two priests took 60 HP a second from the tank: that is won where it is, so nobody runs."""
         s, k, now = self.at_the_door()
         self.assertIsNone(self.map.room_of(*self.DOOR[:2]))
-        orders = [self.beaten(s, k, now, t) for t in range(16)]
+        orders = [self.beaten(s, k, now, t, each=60) for t in range(16)]
         self.assertFalse(any(orders), orders)
         self.assertIs(k._caught, k.fight)
+
+    def test_too_many_at_a_rest_are_run_from_together_and_once(self):
+        s, k, now = self.at_the_door(come=4)
+        orders = [self.beaten(s, k, now, t, each=90) for t in range(8)]
+        t, order = next((t, o) for t, o in enumerate(orders) if o is not None)
+        self.assertEqual(order.why, "flees")
+        self.assertIn(WORDS["retreat"], k.said)
+        self.assertLess(Point(*self.DOOR).distance(order.spot.x, order.spot.y), 900.0)
+        s.position = (order.spot.x, order.spot.y, order.spot.z)
+        s.players[TANK] = s.position[:2]  # both there, the monsters too: now it is fought out
+        self.assertFalse(any(self.beaten(s, k, now, t, each=90) for t in range(8, 16)))
+        self.assertIsNone(k.withdrawal)
+
+    def test_too_many_at_a_rest_without_a_clean_way_are_fought(self):
+        s, k, now = self.at_the_door(come=4)
+        with mock.patch.object(self.map, "flight", return_value=None) as asked:
+            self.assertFalse(any(self.beaten(s, k, now, t, each=90) for t in range(16)))
+        self.assertTrue(asked.called)
 
     def test_a_flight_goes_back_the_way_we_came(self):
         """The tank ran 2400 into the depth, to the door of the next room, and a third one came; now not even near it."""

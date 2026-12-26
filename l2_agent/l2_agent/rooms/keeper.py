@@ -1028,7 +1028,9 @@ class RoomKeeper:
         self._weighed_at = now
         team = self.team(mates)
         _, seconds = self.comfort.outlook(self.fight, team)
-        more = self.joining(now, seconds)
+        # they came to us where we rest: we are in the corridor already, and those left in the room do not see us there
+        caught = self._caught is self.fight
+        more = 0 if caught else self.joining(now, seconds)
         gives = self.potion()[1] if front is mates[0] else 0.0
         low, _ = self.comfort.outlook(self.fight, team, more)
         if gives and low < self.comfort.comfortable:
@@ -1044,12 +1046,10 @@ class RoomKeeper:
         run = max(float(getattr(self.session.char, "run_spd", 0) or 0), RUN)
         taken, _ = self.fight.lately()
         # who stands in the corridor already gains nothing by running
-        out = -1.0 if not spots or spots[0].way < 150 else self.comfort.outlook(
+        out = -1.0 if caught or not spots or spots[0].way < 150 else self.comfort.outlook(
             self.fight, team, 0, taken * CHASED * spots[0].way / run, gives)[0]
         self.session.journal.write({"kind": "outlook", "status": "note", "here": round(here, 2), "corridor": round(out, 2),
                                     "way": round(spots[0].way) if spots else None, "hp": round(front.hp, 2), "more": more})
-        if party and self._caught is self.fight:
-            return None  # they came to us where we rest: there is no better place, and running parts us
         if out > here + SAVES and out > 0:
             self.withdrawal = _Retreat(spots[0].point, now, mates[0].hp)
         elif max(here, out) <= 0 and self.engaged(now) and not (len(mates) > 1 and self._fled_fight is self.fight) and (
