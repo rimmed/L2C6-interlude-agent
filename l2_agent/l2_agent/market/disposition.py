@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field
+from typing import Callable
 
 from .demand import DemandMemory
-from .prices import PriceBook
+from .prices import NPC_TAX, PriceBook
 from .stock import Batch
 
 PATHS = ("keep", "sell_to_buyshop", "market_sell", "npc_sell")
@@ -35,6 +36,11 @@ SELLS_ON_MARKET, SELLS_ELSEWHERE = 0.7, 0.35
 SELLS_OFFLINE = 0.8
 #: with a smaller chance the thing is not put up at all
 NO_BUYER = 0.15
+#: ... and that of gear without a grade which the merchants sell: every player has as good or gets it there. Under
+#: NO_BUYER: only somebody who asked for it or a buy store that took it puts it up (:class:`DemandMemory`)
+SELLS_COMMON = 0.05
+#: a thing the merchants of this very town sell stands in the own store at most at this share of their price
+UNDER_MERCHANT = 0.95
 #: what an unknown buy store is likely to pay (share of the value) and the chance one in sight takes the item
 UNSEEN_BID, UNSEEN_TAKES = 0.7, 0.3
 #: a store is not opened with less time than this left in the session (an offline store instead)
@@ -88,8 +94,13 @@ class LootDisposition:
     """Decides, batch by batch, as one player would."""
 
     def __init__(self, prices: PriceBook, traits: dict[str, float], motives: dict[str, float],
-                 rng: random.Random | None = None, demand: DemandMemory | None = None):
+                 rng: random.Random | None = None, demand: DemandMemory | None = None,
+                 common: Callable[[int], bool] | None = None, merchant: Callable[[int], float | None] | None = None):
         self.prices = prices
+        #: gear without a grade that the merchants sell; what the merchants of this town ask for a thing before the
+        #: tax (``None``: they do not sell it)
+        self.common = common or (lambda _item_id: False)
+        self.merchant = merchant or (lambda _item_id: None)
         #: what it has seen the players buy; none: every thing sells alike
         self.demand = demand
         self.rng = rng or random.Random()
@@ -139,7 +150,12 @@ class LootDisposition:
 
         if view.minutes_left >= MIN_SESSION_MIN or view.offline:
             ask = p.ask(batch.item_id, now)
+            here = self.merchant(batch.item_id)
+            if here is not None:
+                ask = max(min(ask, int(here * NPC_TAX * UNDER_MERCHANT)), 1)
             sells = SELLS_OFFLINE if view.offline else SELLS_ON_MARKET if view.on_market else SELLS_ELSEWHERE
+            if self.common(batch.item_id):
+                sells = SELLS_COMMON
             if self.demand is not None:
                 sells = self.demand.chance(batch.item_id, sells)
             sit = SIT_MIN[0] + (SIT_MIN[1] - SIT_MIN[0]) * self.patience

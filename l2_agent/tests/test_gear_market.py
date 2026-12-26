@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from l2_agent.character import Character
 from l2_agent.equipment import Equipment
 from l2_agent.gear import GearRater
 from l2_agent.market.demand import DemandMemory
@@ -22,9 +23,11 @@ from l2_agent.market.prices import NPC_TAX, PriceBook
 from l2_agent.market.stock import Batch
 from l2_agent.market.town_shops import TownShops
 from l2_agent.society.market_talk import MarketTalk
+from l2_client import packets
 
 WARRIOR, CLERIC = 1, 15
-SHIRT, PLATE, FINE_PLATE, FULL, GAITERS, NECKLACE, ROBE, C_PLATE, SWORD, COAL = 1, 2, 3, 4, 5, 6, 7, 8, 9, 1870
+SHIRT, PLATE, FINE_PLATE, FULL, GAITERS, NECKLACE, ROBE, C_PLATE, SWORD, RARE_BOOTS = range(1, 11)
+COAL = 1870
 
 
 def _row(item_id, name, bodypart="chest", grade="D", price=20_000.0, armor="HEAVY", kind="Armor", weapon=None, **stats):
@@ -40,6 +43,7 @@ ITEMS = {r["item_id"]: r for r in (
     _row(GAITERS, "Gaiters", "legs", price=12_000.0, pDef=50.0),
     _row(NECKLACE, "Necklace", "neck", None, 8000.0, None, mDef=20.0), _row(ROBE, "Robe", armor="MAGIC", pDef=60.0),
     _row(C_PLATE, "Royal Plate", grade="C", price=90_000.0, pDef=160.0),
+    _row(RARE_BOOTS, "Boots", "feet", None, 9000.0, None, pDef=20.0),
     _row(SWORD, "Sword", "rhand", None, 5000.0, None, "Weapon", "SWORD", pAtk=50.0))}
 ITEMS[COAL] = {**_row(COAL, "Coal", "", None, 200.0, None, "EtcItem"), "etcitem_type": "MATERIAL"}
 #: town -> what its one merchant sells (as in the game: Gludin less, Giran everything)
@@ -261,6 +265,88 @@ class DemandTest(MarketCase):
         self.assertEqual([(s[1], s[2], s[4]) for s in desk.demand.seen], [(PLATE, "asked", "Tetera")])
         desk.shelved([{"item_id": PLATE, "price": 1}, {"item_id": COAL, "price": 1}], 0.5, {COAL})
         self.assertEqual([s[2] for s in desk.demand.seen], ["asked", "left", "sold"])
+
+
+class CommonGearTest(MarketCase):
+    """Gear without a grade the merchants sell: every player gets it there."""
+
+    def paths(self, bag, asked=(), town="Gludin", offline=False):
+        session = character(worn=(), bag=bag, town=town)
+        desk = self.desk(session, economy=0.7)
+        desk.demand.seen = []
+        for who in asked:
+            desk.demand.note(bag[0], "asked", who)
+        for _ in range(5):
+            for d in desk.plan(offline=offline):
+                yield d
+
+    def test_it_goes_to_the_merchant(self):
+        for offline in (False, True):
+            for d in self.paths((NECKLACE, SWORD), offline=offline):
+                self.assertNotIn("market_sell", d.scores)
+
+    def test_a_grade_or_one_no_merchant_sells_goes_up(self):
+        for item in (FINE_PLATE, RARE_BOOTS):
+            self.assertTrue(all("market_sell" in d.scores for d in self.paths((item,))))
+
+    def test_somebody_asked_for_it(self):
+        self.assertTrue(all("market_sell" in d.scores for d in self.paths((NECKLACE,), ("Tetera",))))
+
+    def test_under_the_merchant_of_the_same_town(self):
+        dear = 5 * ITEMS[PLATE]["price"]
+        for town, capped in (("Gludio", True), ("Gludin", False)):  # Gludin's merchant has no Plate
+            desk = self.desk(character(worn=(), bag=(PLATE,), town=town), economy=1.0)
+            desk.prices.ask = lambda *_a: dear
+            [decision] = desk.plan()
+            most = ITEMS[PLATE]["price"] * NPC_TAX * 0.95
+            self.assertEqual(decision.price, int(most) if capped else dear, town)
+
+
+class BrowseTest(MarketCase):
+    """A wish and stores not seen yet: a look into them comes before the usual errands of a town."""
+
+    def options(self, wanting=True, supplies=True, seen=False, kind="sell", offer=0):
+        session = character()
+        desk = self.desk(session)
+        desk.wanting = {PLATE: {"most": 20_000, "count": 1, "slot": "chest"}} if wanting else {}
+        session.shops = {7: {"name": "Tetera", "x": session.position[0], "y": session.position[1],
+                             "store": packets.STORE_SELL if kind == "sell" else packets.STORE_BUY}}
+        if seen:
+            desk.browser.looked[7] = time.time() - 60.0
+        if offer:
+            desk.browser.offers[7] = (time.time(), [{"item_id": PLATE, "count": 1, "price": offer}])
+        player = SimpleNamespace(market=desk, session=session, persona=SimpleNamespace(
+            economy=0.5, openness=0.5, conscientiousness=0.5), in_fight=False, _must_shop=lambda: not supplies,
+            traveller=SimpleNamespace(town=SimpleNamespace(contains=lambda *_: True)))
+        return {o.step[0]: o.score for o in Character._market_options(player)}
+
+    def test_first_with_a_wish(self):
+        self.assertGreater(self.options()["browse_shops"], 0.95)
+
+    def test_as_before_without_one(self):
+        for kw in ({"wanting": False}, {"supplies": False}, {"kind": "buy"}):
+            self.assertLess(self.options(**kw)["browse_shops"], 0.6, kw)
+
+    def test_not_again_at_once(self):
+        self.assertNotIn("browse_shops", self.options(seen=True))
+
+    def test_what_suits_is_bought(self):
+        self.assertGreater(self.options(seen=True, offer=15_000)["shop_buy"], 0.95)
+        self.assertNotIn("shop_buy", self.options(seen=True, offer=90_000))
+
+    def test_the_walk_over_the_stores(self):
+        desk = self.desk(character())
+        looked = []
+        shops = [{"object_id": n, "name": str(n)} for n in range(10)]
+        browser = SimpleNamespace(looked={n: time.time() for n in range(6)}, shops_near=lambda _k=None: shops,
+                                  look=lambda oid: looked.append(oid))  # none opens
+        desk.browser, desk.session.idle = browser, lambda _s: None
+        self.assertEqual(desk.browse(stop=lambda: True), 0)
+        self.assertEqual(looked, [])
+        desk.browse()
+        self.assertEqual(looked, [6, 7, 8, 9])  # the farther ones too, after the near ones were seen
+        desk.browse()
+        self.assertEqual(looked, [6, 7, 8, 9])
 
 
 class AdTest(unittest.TestCase):
