@@ -25,6 +25,8 @@ MACHINE = re.compile(r"(штучн\w* інтелект\w*|мовн\w* модел
 HUMAN = re.compile(r"\bя\s+(ж\s+|же\s+|просто\s+)?(жива\s+|справжня\s+)?(людина|людиною|живий|не бот)\b", re.IGNORECASE)
 #: Russian words the model writes in Ukrainian letters
 RUSSIAN_IN_UKRAINIAN = {"нєт", "нет", "канєшно", "харашо", "спасіба", "пажалуста", "щас", "чьо", "шо-то", "самий"}
+#: the model writes the command's other fields into the line ("... Ruins of Agony? why: відповів на оголошення")
+FIELDS = re.compile(r"\b(why|reason|kind|args|channel)\s*[:=]", re.IGNORECASE)
 #: accent marks and other combining marks (the model puts stress on words)
 COMBINING = re.compile("[\u0300-\u036f]")
 #: emoji and pictographs (the game shows them as squares)
@@ -74,6 +76,8 @@ class ChatFilter:
             return Checked(None, "only emoji; no emoji")
         if PLACEHOLDER.search(text):
             return Checked(None, "a placeholder in brackets; use a real name or leave it out")
+        if FIELDS.search(text):
+            return Checked(None, "a field of the command inside the line; write only what the player says")
         if CONFESSION.search(text) or MACHINE.search(text):
             return Checked(None, "it says the speaker is a program; you are a person playing")
         if HUMAN.search(text):

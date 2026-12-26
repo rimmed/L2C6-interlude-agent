@@ -24,6 +24,9 @@ def _around(name: str, x: int, y: int, radius: int) -> Area:
 
 GLUDIN = Area("Gludin", -100000, -60000, 130000, 175000)
 GLUDIO = _around("Gludio", -14000, 123000, 35000)
+#: the towns after them, with the fields around that suit levels 20-40; Dion lies inside the corner of Gludio's square
+DION = Area("Dion", 0, 55000, 110000, 180000)
+GIRAN = Area("Giran", 60000, 120000, 110000, 175000)
 
 
 @dataclass(frozen=True)

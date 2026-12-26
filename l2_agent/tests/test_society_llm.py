@@ -10,15 +10,18 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from l2_agent.llm.config import LLMConfig
 from l2_agent.llm.log import LLMLog
+from l2_agent.llm.prompts import plan_rules
 from l2_agent.llm.scheduler import LLMScheduler
+from l2_agent.llm.schema import PLAY_KINDS
 from l2_agent.mind.port import append_line
 from l2_agent.society.chat_filter import ChatFilter
 from l2_agent.society.llm_backend import LLMTalkerBackend
 from l2_agent.society.planner import LLMPlanner
-from l2_agent.society.society import Society
+from l2_agent.society.society import PARTY_TIES, SESSION_BUSINESS, Society
 from tests.test_llm import STATUS, FakeOllama
 
 
@@ -43,7 +46,8 @@ class ChatFilterTest(unittest.TestCase):
     def test_lines_turned_away(self):
         f = ChatFilter(name="Bramwell")
         for raw in ("", "привіт\nяк ти?", "привіт 😀😀", "привіт, [name]", "я ж бот, не знаю", "як мовна модель я не можу",
-                    "я лише штучний інтелект", "а" * 101, "privet kak dela", "привет, как дела", "це всё", "нєт, я людина", "та я ж жива людина)"):
+                    "я лише штучний інтелект", "а" * 101, "privet kak dela", "привет, как дела", "це всё", "нєт, я людина", "та я ж жива людина)",
+                    "24 дд, пм. Йдемо в Ruins of Agony? why: відповів на оголошення"):
             checked = f.check(raw)
             self.assertFalse(checked.ok, raw)
             self.assertTrue(checked.problem, raw)
@@ -300,6 +304,18 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(self.logged()[-1]["meta"]["trigger"], "level_up")
         self.assertIn("Now because: level_up", self.fake.calls[-1]["messages"][-1]["content"])
 
+    def test_nothing_is_planned_for_who_logged_out(self):
+        """22:30 on 2026-12-25: 17 minutes after its logout the model had an agent shout that it was tired of waiting."""
+        self.fake.answer = lambda payload: (_plan(SIT), 0.0)
+        path, status = self.mind / "kn" / "status.json", {**STATUS, "time": self.start - 300.0}
+        path.write_text(json.dumps(status))
+        self.planner.minds["kn"].next_plan = self.start
+        self.run_for(self.start + 5, seconds=0.5)
+        self.assertEqual((self.fake.calls, self.commands()), ([], []))
+        path.write_text(json.dumps({**status, "time": self.start + 6}))
+        self.run_for(self.start + 6, until=lambda: self.commands())
+        self.assertEqual([c["kind"] for c in self.commands()], ["sit"])
+
     def test_the_plan_tick_and_nothing_to_change(self):
         self.fake.answer = lambda payload: (_plan(), 0.0)
         self.assertLessEqual(self.planner.minds["kn"].next_plan, self.start + 100)  # the first: spread in 20-100 s
@@ -309,6 +325,28 @@ class PlannerTest(unittest.TestCase):
         self.run_for(self.start + 101, until=lambda: self.logged())
         self.assertEqual(self.logged()[0]["role"], "plan")
         self.assertEqual(self.commands(), [])
+
+    def test_the_ends_of_a_session_and_the_parties_are_not_the_models(self):
+        """21:12 on 2026-12-25: a healer 24 s in the game was logged out by the plan, others stood in ``hold`` alone."""
+        kinds = tuple(k for k in PLAY_KINDS if k not in PARTY_TIES | SESSION_BUSINESS)
+        rules = plan_rules(kinds)
+        self.assertNotIn("\nlog_out {", rules)
+        self.assertNotIn("\noffline_shop {", rules)
+        self.assertNotIn("\nhold {", rules)
+        self.assertIn("\nlog_out {", plan_rules())
+        link = self.society.links[0]
+        self.society.parties, link.session = True, SimpleNamespace(ending=False)
+        self.society._planned(link, [{"kind": k, "args": {}, "why": "x"} for k in ("log_out", "hold", "lead", "sit")],
+                              self.start + 1)
+        self.assertEqual([c["kind"] for c in self.commands()], ["sit"])
+
+    def test_its_lines_do_not_stop_the_party(self):
+        """2026-12-25 21:27: «mp мало, почекай» of a plan, and the leader stood until somebody would say «веди»."""
+        say = [{"kind": "say", "args": {"channel": "party", "text": text}, "why": "x"}
+               for text in ("mp мало, почекай", "шоти є, баф є", "почекай?")]
+        for i, command in enumerate(say):
+            self.society._planned(self.society.links[0], [command], self.start + 10 * (i + 1))
+        self.assertEqual([c["args"]["text"] for c in self.commands()], ["шоти є, баф є", "почекай?"])
 
     def test_a_failed_model_sends_nothing(self):
         self.fake.status = 500

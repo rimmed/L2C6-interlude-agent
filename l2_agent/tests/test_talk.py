@@ -29,7 +29,7 @@ CALM, FIGHT, DEAD = ChatSituation(), ChatSituation(fight=True), ChatSituation(de
 
 class PhraseTest(unittest.TestCase):
     def test_every_plain_line_of_the_play_has_its_words(self):
-        lines = [*keeper.WORDS.values(), *(text for _, text in waiting.REASONS.values()), *ASK_HEAL, "сек, афк", "сідаю на ману",
+        lines = [*keeper.WORDS.values(), *(text for _, text in waiting.REASONS.values()), *ASK_HEAL, "сідаю на ману",
                  "піднімаю свитком, секунду", "кімната чиста, сідаю відновитись", "треба відпочити, хп мало"]
         for line in lines:
             self.assertIsNotNone(phrase_of(line), line)

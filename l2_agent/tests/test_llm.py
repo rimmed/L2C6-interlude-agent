@@ -296,6 +296,22 @@ class PromptsTest(unittest.TestCase):
         self.assertIn("Russian letters", again[-1]["content"])
 
 
+class SharedFirstTest(unittest.TestCase):
+    """Two agents' prompts start with the same rules byte for byte (the server's prefix cache); their own lines after."""
+
+    def test_same_start_own_end(self):
+        other = {**STATUS, "name": "Mirena", "class_id": 15, "level": 41, "area": "Dion", "hp": [5, 10]}
+        for build, rules in ((prompts.plan_system, prompts.plan_rules()), (prompts.chat_system, prompts.CHAT_RULES)):
+            a = build(STATUS, {"extraversion": 0.9}, "tank", "Notes: a")
+            b = build(other, {"extraversion": 0.1}, "healer", "")
+            self.assertTrue(a.startswith(rules + "\n\nAbout you:\n"))
+            self.assertTrue(b.startswith(rules + "\n\nAbout you:\n"))
+            self.assertNotIn(STATUS["name"], rules)
+            self.assertIn("Mirena", b[len(rules):])
+            self.assertTrue(a.endswith(prompts.LANGUAGE_END))
+            self.assertGreater(len(rules), 0.8 * len(a))
+
+
 class LogTest(unittest.TestCase):
     """A line per request with what was shown, what came back and what was used."""
 

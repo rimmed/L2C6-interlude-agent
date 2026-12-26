@@ -17,13 +17,14 @@ import random
 import re
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ..config import STATE_DIR
 from ..mind.cli import Cursor
 from ..mind.directives import ASKED_REST
 from ..mind.port import append_line, mind_dir
+from ..mind.waiting import stops
 from ..persona import Persona
 from ..talk.memory import PhraseMemory
 from ..talk.phrases import ASKS_ON
@@ -33,7 +34,7 @@ from .intents import IntentMapper, Plan, near, role_of
 from .llm_backend import LLMTalkerBackend
 from .market_talk import MarketTalk, deal_words
 from .memory import FRIEND_FROM, SOCIAL_DIR, SocialState
-from .party_contract import PartyFinder
+from .party_finder import PartyFinder, Say
 from .router import (
     COMMAND,
     FAREWELL,
@@ -51,7 +52,10 @@ from .router import (
     ChatRouter,
     Intent,
     Routed,
+    classify,
 )
+from .session_plan import SessionPlan
+from .talk_guard import TalkGuard
 from .talker import ManualBackend, Talker
 
 log = logging.getLogger(__name__)
@@ -78,6 +82,16 @@ TRADE_CHAT_LEVEL = 20
 CHANNEL_EVERY_S = {"all": 20.0, "shout": 120.0, "trade": 120.0, "party": 2.0, "whisper": 1.0}
 
 
+#: what the planner leaves alone while the agent is in a party or agrees on one (:attr:`.PartyFinder.busy`) ...
+PARTY_BUSINESS = {"hold", "party_play", "lead", "free", "go_to", "travel", "town", "resupply", "prepare"}
+#: ... and always, when the agents find their parties themselves: a party of its own making, or a wait that nobody ends
+PARTY_TIES = {"invite", "accept_invite", "decline_invite", "leave_party", "party_play", "lead", "hold"}
+#: with sessions of their own the agents go out by :class:`~.session_plan.SessionPlan` (the goodbye, the store)
+SESSION_BUSINESS = {"log_out", "offline_shop"}
+#: a line of the party talk that came too soon after another is tried again after this, so many times
+AGAIN_S, TRIES = 1.5, 4
+
+
 def _id() -> str:
     return f"s{int(time.time())}-{uuid.uuid4().hex[:6]}"
 
@@ -94,6 +108,7 @@ class Link:
     talker: Talker | None = None
     router: ChatRouter | None = None
     finder: PartyFinder | None = None
+    session: SessionPlan | None = None
     state: SocialState | None = None
     waiting: list[tuple[str, float, list[dict]]] = field(default_factory=list)  # (event, deadline, commands)
     #: commands for when nothing fights the agent and it stands near the one who asked: (who, deadline, commands)
@@ -131,6 +146,8 @@ class Scheduled:
     answering: dict = field(default_factory=dict)
     #: commands sent once the line is said (a deal after "ок, підходь")
     then: list = field(default_factory=list)
+    #: how often it is tried again when the channel's limit holds it back
+    tries: int = 0
 
 
 class Society:
@@ -139,7 +156,7 @@ class Society:
     def __init__(self, accounts: list[str], manual: bool = False, lfp: bool = False, rng: random.Random | None = None,
                  root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None,
                  llm=None, llm_log=None, planner=None, tools=None, own_talk: bool = False, market_chat: bool = False,
-                 buff_hints: bool = True):
+                 buff_hints: bool = True, parties: bool = False, sessions: float = 0.0):
         self.own_talk = own_talk  # its agents talk with each other as with players (a test of the model)
         self.rng = rng or random.Random()
         self.manual = manual
@@ -148,6 +165,11 @@ class Society:
         self.planner = planner  # an LLMPlanner: the model steers the agents with the mind's commands
         self.tools = tools  # the reference's tools for the model's chat (questions)
         self.lfp = lfp
+        #: the agents find parties and play in them by themselves (:mod:`.party_finder`)
+        self.parties = parties
+        #: > 0: its agents end their sessions by themselves (:mod:`.session_plan`), this long against their stamina
+        self.sessions = sessions
+        self.guard = TalkGuard(self.rng)
         #: the agents' own WTS / WTB in the trade chat (answers to the players' are always on)
         self.market_chat = market_chat
         self.market = MarketTalk(self.rng)
@@ -181,6 +203,8 @@ class Society:
             link.talker = Talker(persona, link.state, rng=self.rng, memory=self.phrases)
             link.finder = PartyFinder(persona, self.rng)
             link.router = ChatRouter(name)
+            if self.sessions:
+                link.session = SessionPlan(persona, self.rng, self.sessions)
             if self.llm is not None:
                 self.backends[name] = LLMTalkerBackend(name, self.llm, persona, log=self.llm_log, tools=self.tools)
             elif self.manual:
@@ -188,6 +212,8 @@ class Society:
         if link.router is not None:
             link.router.party = link.party
             link.router.friends = link.state.relations.friends() if link.state else set()
+        if self.parties and link.finder is not None:
+            link.finder.told(link.status, link.role, link.state.relations.attitude)
 
     def _send(self, link: Link, command: dict) -> None:
         command = {"id": _id(), **command}
@@ -210,14 +236,14 @@ class Society:
         return True
 
     def _schedule(self, link: Link, channel: str, text: str | None, to: str, now: float, answering: dict,
-                  then: list | None = None) -> None:
+                  then: list | None = None, tries: int = 0) -> None:
         if not text:
             for c in then or []:
                 self._send(link, c)
             return
         busy = 1.5 if (link.status.get("play") or "") == "fight" else 1.0
         due = now + self.rng.uniform(*REACTION_S) * busy
-        self.scheduled.append(Scheduled(due, link, channel, text, to, answering, list(then or [])))
+        self.scheduled.append(Scheduled(due, link, channel, text, to, answering, list(then or []), tries))
 
     def _record(self, line: dict) -> None:
         day = time.strftime("%Y-%m-%d")
@@ -235,18 +261,27 @@ class Society:
                 link.cursor.read()
                 continue
             for event in link.cursor.read():
-                self._event(link, event, now)
+                if link.session is not None:
+                    link.session.event(event, now)
+                if self.parties and link.finder.event(event, now):
+                    self._party_line(link, event, now)
+                else:
+                    self._event(link, event, now)
                 if self.planner is not None:
                     self.planner.on_event(link, event, now)
             if self.planner is not None:
                 self._planned(link, self.planner.step(link, now), now)
+            if link.session is not None:
+                self._session(link, now)
             self._lfp(link, now)
+            if self.parties:
+                self._party(link, now)
             self._market_shout(link, now)
             self._buff_reminder(link, now)
             for inviter, due in [i for i in link.invites if i[1] <= now]:
                 link.invites.remove((inviter, due))
                 if link.status.get("invited_by") == inviter and not link.status.get("party"):
-                    self._invited(link, inviter)
+                    self._invited(link, inviter, now)
             link.waiting = [w for w in link.waiting if w[1] > now]
             self._when_quiet(link, now)
         self._answers(now)
@@ -255,6 +290,9 @@ class Society:
             channel = s.channel
             if self._say(s.link, channel, s.text, s.to, now, why=f"answer to {s.answering.get('speaker', '')}"):
                 self._record({**s.answering, "agent": s.link.name, "answer": s.text})
+            elif s.tries > 0:  # a word of the party talk waits for the channel, with what goes with it
+                self.scheduled.append(replace(s, due=now + AGAIN_S, tries=s.tries - 1))
+                continue
             for c in s.then:
                 self._send(s.link, c)
         self.decided = {k: t for k, t in self.decided.items() if now - t < 60.0}
@@ -288,7 +326,11 @@ class Society:
         elif kind == "trade_changed":
             link.trade_partner = str(e.get("player") or link.trade_partner)
         elif kind == "deal_done":
+            self.market.done(link.name, str(e.get("player") or ""))
             self._deal_done(link, e, now)
+        elif kind == "agent_started" or kind in ("directive_failed", "directive_done", "directive_replaced") \
+                and e.get("what") == "deal":
+            self.market.done(link.name)  # the command ended before the deal began, too
         elif kind == "trade_done" and e.get("done") and link.trade_partner:
             link.state.relations.note(link.trade_partner, "trade")
         elif kind in ("party_joined", "party_changed"):
@@ -296,16 +338,47 @@ class Society:
                 if name and name != link.name:
                     link.state.relations.note(name, "party")
 
-    def _invited(self, link: Link, inviter: str) -> None:
+    def _invited(self, link: Link, inviter: str, now: float) -> None:
         """An invitation: friends are taken by the agent itself; a stranger by the persona and the attitude."""
         attitude = link.state.relations.attitude(inviter)
         fellow = inviter in {other.name for other in self.links}  # the mind leaves the agents beside it to the society
         if attitude >= FRIEND_FROM and not fellow:
             return
-        ok = fellow and self.own_talk or link.finder.should_accept(attitude, friend=attitude >= FRIEND_FROM)
+        if self.parties and link.finder.expects(inviter, now):
+            ok = True  # agreed on in whispers
+        else:
+            ok = fellow and self.own_talk and not self.parties \
+                or link.finder.should_accept(attitude, friend=attitude >= FRIEND_FROM)
         self._send(link, {"kind": "accept_invite" if ok else "decline_invite", "args": {},
                           "why": f"invitation of {inviter} (attitude {attitude:+.2f})"})
         self._record({"agent": link.name, "speaker": inviter, "kind": "invitation", "answer": "yes" if ok else "no"})
+
+    def _session(self, link: Link, now: float) -> None:
+        """The end of the agent's session: its party hears a goodbye, then the market and out."""
+        if link.status.get("time", 0) < now - 30.0:
+            return  # not in the game
+        for command in link.session.step(link.status, now):
+            self._send(link, command)
+        link.finder.leaving = link.session.ending
+
+    def _party(self, link: Link, now: float) -> None:
+        """The agent's own search for a party and its part in one."""
+        for out in link.finder.step(now):
+            if not isinstance(out, Say):
+                self._send(link, out)
+                continue
+            text = link.talker.finish(out.text, cut=False, smile=False)
+            self._schedule(link, out.channel, text, out.to, now,
+                           {"speaker": out.to, "channel": out.channel, "kind": out.kind, "backend": "party"},
+                           list(out.then), tries=TRIES if out.kind == "party_talk" else 0)
+
+    def _party_line(self, link: Link, e: dict, now: float) -> None:
+        """A line the party search has taken: remembered like any other, answered by nobody else."""
+        speaker, channel, text = (str(e.get(k) or "") for k in ("name", "channel", "text"))
+        self.phrases.heard(speaker, text, now, OWN_LINE_S)
+        if channel in ("whisper", "party"):
+            link.state.conversations.add(speaker, speaker, text, channel, now)
+            self._record({"agent": link.name, "speaker": speaker, "channel": channel, "text": text, "kind": "party_heard"})
 
     def _when_quiet(self, link: Link, now: float) -> None:
         """What was put off until the fight is over: "сідаємо після цих"."""
@@ -329,9 +402,13 @@ class Society:
             self.phrases.heard(str(e["name"]), str(e.get("text") or ""), now, OWN_LINE_S if ours else 1.0)
         if e.get("own"):
             self.buffs.said(link.name, str(e.get("text") or ""))
-        if e.get("own") or (not self.own_talk and e.get("name") in {other.name for other in self.links}):
-            return  # its own agents do not talk with each other (their lines are for the players)
-        channel = str(e.get("channel") or "")
+        channel, fellow = str(e.get("channel") or ""), e.get("name") in {other.name for other in self.links}
+        # agents trade with each other as with players; without own_talk they say nothing else to each other
+        trades = fellow and self.market_chat and not e.get("own") and (
+            self.market.concerns(link, str(e.get("name")), str(e.get("text") or ""), now) if channel == "whisper"
+            else channel in ("all", "shout", "trade") and classify(str(e.get("text") or ""))[0] == TRADE)
+        if e.get("own") or fellow and not self.own_talk and not trades:
+            return
         key = (str(e.get("name")), channel, str(e.get("text")), link.account if channel == "whisper" else "")
         if any(k == key and now - t < SAME_LINE_S for k, t in self.decided.items()):
             return
@@ -361,7 +438,7 @@ class Society:
         if channel == "party" and ASKS_ON.search(routed0.text.lower()) \
                 and any((o.status.get("rooms") or {}).get("answers") for o, _ in hearers):
             return  # "йдемо?": the play of the one who leads says why we stand
-        if self._trade_talk(hearers, line, now):
+        if self._trade_talk(hearers, line, now) or trades:
             return
         if routed0.kind == PARTY_SEARCH and "?" in routed0.text and channel in ("all", "whisper") and not ours:
             able = [(o, r) for o, r in hearers if routed0.speaker in o.router.friends and routed0.speaker not in o.party
@@ -380,11 +457,15 @@ class Society:
             return
         wanting = [(o, r) for o, r in hearers if o.talker.chooser.to_talk(
             o.talker.wants_to_answer(r), o.situation, to_me=r.to == ME, question=r.kind == QUESTION).speaks]
+        if ours:  # agents talking with each other let the talk run out
+            wanting = [(o, r) for o, r in wanting if self.guard.allows(o.name, r.speaker, r.kind, now)]
         if not wanting:
             self._record({**line, "agents": [o.name for o, _ in hearers], "answer": None})
             return
         weights = [0.2 + o.talker.trait("extraversion") for o, _ in wanting]
         who, routed = self.rng.choices(wanting, weights)[0]
+        if ours:
+            self.guard.answered(who.name, routed.speaker, now)
         out_channel, to = ("whisper", routed.speaker) if channel == "whisper" else (
             ("party", "") if channel == "party" else ("all", ""))
         request = who.talker.request(routed, who.status, now=now)
@@ -473,10 +554,21 @@ class Society:
     def _planned(self, link: Link, commands: list[dict], now: float) -> None:
         """The model's commands: a line through the channel's limits, the rest as they are."""
         for command in commands:
+            if link.session is not None and link.session.ending and command["kind"] != "say":
+                continue
+            if link.session is not None and command["kind"] in SESSION_BUSINESS:
+                continue
+            if self.parties and (command["kind"] in PARTY_TIES
+                                 or link.finder.busy and command["kind"] in PARTY_BUSINESS):
+                continue
             if command["kind"] == "say":
                 a = command["args"]
+                if a["channel"] == "whisper" and self.market.speaks(link, a.get("to", ""), a["text"], now):
+                    continue  # the price is the market talk's
                 if TARGET_TOLD.search(a["text"].lower()) or not link.talker.chooser.takes(a["text"], now):
                     continue  # which monster it takes everybody sees; and nothing twice
+                if a["channel"] == "party" and stops(a["text"]):
+                    continue  # the leader would stand until somebody says «веди», and the model never does
                 self._say(link, a["channel"], a["text"], a.get("to", ""), now, why=f"llm: {command.get('why', '')}")
             else:
                 self._send(link, command)
@@ -494,6 +586,8 @@ class Society:
                 backend.forget(rid)
             if text and not link.talker.chooser.takes(text, now):  # it only proposes: that was said a moment ago
                 text, why = None, "said before"
+            if text and self.llm is not None and line["out"][0] == "party" and stops(text):
+                text, why = None, "it stops the party"
             if text is None:  # nobody answered in time, or the model failed: the template speaks
                 text, line = link.talker.backend.answer(link.talker.request(routed, link.status, now=now)), {
                     **line, "backend": f"template ({line['backend']}: {why or 'late'})"}
@@ -510,14 +604,16 @@ class Society:
             outs = self.market.offers([link for link, _ in hearers], speaker, line["text"], now)
         else:
             return False
+        heard = any(text == "" for _, text in outs)
         outs = [(link, text) for link, text in outs if text]
         for link, text in outs:
-            deal = self.market.agreed(link, speaker)
+            way = self.market.meets(link, speaker)
+            deal = self.market.agreed(link, speaker, now)
             self._schedule(link, "whisper", link.talker.finish(text, cut=False), speaker, now,
-                           {**line, "backend": "market", "agents": [link.name]}, [deal] if deal else None)
+                           {**line, "backend": "market", "agents": [link.name]}, [*way, deal] if deal else None, tries=TRIES)
             if deal is not None:
                 self._record({**line, "agent": link.name, "kind": "deal_agreed", "deal": deal["args"]})
-        return bool(outs)
+        return bool(outs) or heard
 
     def _deal_done(self, link: Link, e: dict, now: float) -> None:
         """After a deal: the attitude, a word to the partner, a warning about a cheat for everybody."""
@@ -528,8 +624,8 @@ class Society:
             link.state.relations.note(player, "deal")
         elif status == "cheated":
             link.state.relations.note(player, "cheated_me", "кидала")
-            for other in self.links:
-                if other is not link and other.state is not None:
+            for other in self.links:  # who stands near hears the warning
+                if other is not link and other.state is not None and other.name in link.near:
                     other.state.relations.note(player, "heard_scam", "кажуть, кидала")
             warning = link.talker.finish(f"обережно, {player} кидала", smile=False)
             if warning:
@@ -547,7 +643,7 @@ class Society:
             k: e.get(k) for k in ("status", "trick", "caught", "note", "give", "take")}})
 
     def _market_shout(self, link: Link, now: float) -> None:
-        if not self.market_chat or link.status.get("party") or link.status.get("time", 0) < now - 30.0:
+        if not self.market_chat or link.status.get("party") or link.session is not None and link.session.ending or link.status.get("time", 0) < now - 30.0:
             return
         text = link.talker.finish(self.market.shout(link, now), cut=False)
         if text:  # the server lets the trade chat to level 20 on; under it the character says it around
@@ -567,7 +663,7 @@ class Society:
                           "agent": link.name})
 
     def _lfp(self, link: Link, now: float) -> None:
-        if not self.lfp or link.status.get("party") or (link.status.get("step") or [""])[-1] not in ("hold", "free"):
+        if self.parties or not self.lfp or link.status.get("party") or (link.status.get("step") or [""])[-1] not in ("hold", "free"):
             return
         text = link.finder.lfp_line(link.status, link.role, now)
         if text:

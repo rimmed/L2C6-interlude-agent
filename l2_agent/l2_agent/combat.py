@@ -21,6 +21,8 @@ from l2_actor.executor import find_healing_potion
 from l2_client import packets
 
 from .approach import Approach, Step
+from .deadly import DeadlyPlaces
+from .density import Density
 from .journal import FAILED, INTERRUPTED, OK, recorded
 from .knowledge import Point
 from .navigation import Navigator
@@ -147,6 +149,10 @@ class Fighter:
         self.loot_left = 0
         self.loot_refused = 0
         self.deaths = 0
+        #: where it died lately: the hunts, the quests and the party's places keep away from there
+        self.deadly = DeadlyPlaces()
+        #: how many aggressive monsters live where it could go
+        self.density = Density(session)
         #: the target the party play chose, 0: the model's choice. It decides how to hit it, not whom
         self.keeps = 0
 
@@ -540,6 +546,7 @@ class Fighter:
         if world.dead_since != self._death_at:
             self._death_at = world.dead_since
             self.deaths += 1
+            self.deadly.died(*self.session.position[:2], self.session.char.level, now)
             log.warning("Died at %s", world.pos)
             self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did),
                                         "attackers": [m.get("name") for m in self.attackers(now)]})

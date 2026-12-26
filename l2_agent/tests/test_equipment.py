@@ -1,0 +1,97 @@
+"""
+What a character wears, counts as its shots and never sells (:mod:`l2_agent.equipment`).
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_equipment``.
+"""
+
+import unittest
+from types import SimpleNamespace
+
+from l2_agent.equipment import KEEP, SHIELD_MASTERY, Equipment, _strength, shots_in_bag, shots_left
+
+WARRIOR, KNIGHT, MONK, WIZARD, CLERIC = 1, 4, 47, 11, 15
+SWORD, FISTS, STAFF, SHIELD, SQUIRES = 129, 262, 189, 2493, 2369
+
+
+def _item(kind, bodypart, weapon=None, grade="D", price=1000.0, magic=False, **stats):
+    return {"name": "", "type": kind, "bodypart": bodypart, "weapon_type": weapon, "armor_type": None, "price": price,
+            "crystal_type": grade, "for_npc": None, "is_magic_weapon": magic, "stats": stats}
+
+
+ITEMS = {SWORD: _item("Weapon", "rhand", "SWORD", pAtk=100.0), FISTS: _item("Weapon", "lrhand", "DUALFIST", pAtk=112.0),
+         SQUIRES: _item("Weapon", "rhand", "SWORD", None, pAtk=6.0), SHIELD: _item("Armor", "lhand", price=78400.0),
+         STAFF: _item("Weapon", "rhand", "BLUNT", magic=True, mAtk=80.0)}
+for item_id, row in ITEMS.items():
+    row["item_id"] = item_id
+
+
+def equipment(class_id, bag, worn=(), skills=(), counts=None) -> Equipment:
+    items = [{"item_id": i, "object_id": n, "equipped": i in worn} for n, i in enumerate((*worn, *bag), 1)]
+    session = SimpleNamespace(char=SimpleNamespace(class_id=class_id, items=items, skills=[{"id": s} for s in skills]),
+                              knowledge=SimpleNamespace(item=ITEMS.get), item_count=lambda i: (counts or {}).get(i, 0))
+    e = Equipment(session, None, None, None)
+    e.put_on = []
+
+    def wear(item, slot=""):
+        item["equipped"] = True
+        e.put_on.append((item["item_id"], slot))
+        return True
+
+    e.wear = wear
+    return e
+
+
+class WearTest(unittest.TestCase):
+    def test_a_monk_fights_with_its_fists(self):
+        """2026-12-25: monks wore a Squire's Sword and offered their Scallop Jamadhr for sale."""
+        e = equipment(MONK, [FISTS], worn=[SQUIRES], skills=[210])
+        e.wear_best()
+        self.assertEqual(e.put_on, [(FISTS, "weapon")])
+        e = equipment(MONK, [SQUIRES], skills=[210])  # nothing better in the bag
+        e.wear_best()
+        self.assertEqual(e.put_on, [(SQUIRES, "weapon")])
+
+    def test_a_shield_beside_a_one_handed_weapon(self):
+        self.assertGreater(_strength(ITEMS[SHIELD], False), 0.0)
+        for class_id, worn, skills, puts in ((KNIGHT, [SWORD], [SHIELD_MASTERY], True), (WARRIOR, [SWORD], [], True),
+                                             (MONK, [FISTS], [210], False), (CLERIC, [STAFF], [], False)):
+            e = equipment(class_id, [SHIELD], worn=worn, skills=skills)
+            e.wear_best()
+            self.assertEqual(e.put_on, [(SHIELD, "lhand")] if puts else [], class_id)
+
+    def test_a_rogue_keeps_its_light_armor(self):
+        ITEMS[391] = {**_item("Armor", "chest", pDef=60.0), "armor_type": "LIGHT", "item_id": 391}
+        ITEMS[26] = {**_item("Armor", "chest", grade=None, pDef=90.0), "armor_type": "HEAVY", "item_id": 26}
+        for class_id, skills, puts in ((7, [209, 233], []), (WARRIOR, [231], [(26, "chest")]), (MONK, [210, 233], [])):
+            e = equipment(class_id, [26], worn=[391], skills=skills)
+            e.wear_best()
+            self.assertEqual(e.put_on, puts, class_id)
+
+    def test_only_who_knows_shields_would_buy_one(self):
+        self.assertTrue(equipment(KNIGHT, [], [SWORD], [SHIELD_MASTERY])._suits(ITEMS[SHIELD], False))
+        self.assertFalse(equipment(WARRIOR, [], [SWORD])._suits(ITEMS[SHIELD], False))
+
+
+class ShotsTest(unittest.TestCase):
+    def test_the_blessed_ones_of_a_mystic(self):
+        """2026-12-25: first classes counted as fighters; with 2000 blessed spiritshots they said "шоти нуль"."""
+        for class_id in (WIZARD, CLERIC):
+            self.assertEqual(shots_in_bag(equipment(class_id, [], [STAFF], counts={3948: 1997, 1463: 5}).session), 1997)
+        self.assertEqual(shots_in_bag(equipment(WARRIOR, [], [SWORD], counts={3948: 1997, 1463: 5}).session), 5)
+
+    def test_the_beginners_and_no_weapon(self):
+        self.assertEqual(shots_in_bag(equipment(WARRIOR, [], [SQUIRES], counts={5789: 300, 1835: 1}).session), 301)
+        self.assertEqual(shots_in_bag(equipment(WIZARD, [], counts={3947: 2, 2510: 3, 1463: 9}).session), 5)
+
+    def test_a_mystic_with_blessed_ones_needs_no_others(self):
+        """It went to the shop and the market for 2451 plain ones, and left its party «СС закінчились»."""
+        session = equipment(CLERIC, [], [STAFF], counts={3948: 1997, 3949: 7}).session
+        self.assertEqual(shots_left(session, 2510), 1997)
+        self.assertEqual(shots_left(session, 1463), 0)
+
+    def test_they_are_not_sold(self):
+        self.assertTrue({3947, 3948, 3949, 3950, 3951, 3952} <= KEEP)
+
+
+if __name__ == "__main__":
+    unittest.main()

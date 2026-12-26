@@ -51,6 +51,10 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "town": {},
     "shop": {},
     "resupply": {},
+    # before a hunt: look the bag over and buy what is short (l2_agent.huntcheck); trip: go to a town for it
+    "prepare": {"dungeon": (bool, False), "minutes": ((int, float), False), "trip": (bool, False)},
+    # to a hunting place by its name ("Ruins of Agony"), as the party's leader wrote it; level: whose monsters
+    "travel": {"place": (str, True), "level": (int, False)},
     "log_out": {},
     "say": {"channel": (str, True), "text": (str, True), "to": (str, False),
             "missing": (dict, False)},  # effect -> seconds: dropped if every one has more left by the time it is typed
@@ -65,6 +69,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     # a store left in the game and out (the end of the session); without items: the loot worth an offline store
     # a deal agreed in the chat: give / take are [{item_id, count}], adena as item 57; window to window
     "deal": {"player": (str, True), "give": (list, False), "take": (list, False), "wait_s": ((int, float), False)},
+    # to the market square of a town (Gludin, Gludio, Dion, Giran; the nearest one without a name)
+    "to_market": {"town": (str, False)},
     "offline_shop": {"kind": (str, False), "items": (list, False), "title": (str, False)},
     # the loot the character's own way (market.LootDisposition): buy stores, warehouse, merchant, own store if ``store``
     "dispose_loot": {"store": (bool, False), "minutes": ((int, float), False)},
@@ -161,6 +167,13 @@ def _check_shop(args: dict) -> None:
         raise CommandError("shop_open: 0-240 minutes")
 
 
+def _check_deal(args: dict) -> None:
+    for side in ("give", "take"):
+        for item in args.get(side) or []:
+            if not isinstance(item, dict) or not all(isinstance(item.get(k), int) and item[k] > 0 for k in ("item_id", "count")):
+                raise CommandError(f"deal: {side} is [{{item_id, count}}] with numbers over 0")
+
+
 def parse_command(command: dict) -> Directive:
     """A command line of ``commands.jsonl`` as a directive; :class:`CommandError` when it is wrong."""
     if not isinstance(command, dict):
@@ -196,6 +209,10 @@ def parse_command(command: dict) -> Directive:
             raise CommandError("take_break: 0-120 minutes")
         if kind == "shop_open":
             _check_shop(args)
+        if kind == "deal":
+            _check_deal(args)
+        if kind == "offline_shop":
+            _check_shop({"kind": "sell", **args})
         if kind == "shop_browse" and args.get("kind", "sell") not in SHOP_KINDS:
             raise CommandError(f"shop_browse: kind is one of {SHOP_KINDS}")
         if kind == "deposit" and not all(isinstance(i, int) for i in args.get("item_ids", [])):
