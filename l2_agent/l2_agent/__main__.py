@@ -45,7 +45,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--mind", action="store_true",
                    help="Take directives from a mind (python -m l2_agent.mind); without one the character holds its spot")
     p.add_argument("--second-class", type=int, default=0, metavar="CLASS_ID",
-                   help="Go for this second class: its three quests from level 39 on, the change at 40")
+                   help="Go for this second class: its three quests from level 39 on, the change at 40; "
+                        "no trade with players and no Seven Signs meanwhile")
     p.add_argument("--quest-llm", action="store_true",
                    help="Ask the language model (l2_agent.llm) when a quest of the second class does not get on")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -86,7 +87,9 @@ def main(argv: list[str] | None = None) -> int:
         pilot = Pilot([Window(login(*text.split(",")[:2], None, 0), pilot=args.account) for text in args.buffer],
                       role=BufferPlay, geo=GeoMap() if GEODATA.exists() else None)
     agent = Agent(args.agent or args.account, logins, CharacterConfig(
-        gm_speed=args.gm_speed, mind=args.mind, second_class=args.second_class, quest_llm=args.quest_llm),
+        gm_speed=args.gm_speed, mind=args.mind, second_class=args.second_class, quest_llm=args.quest_llm,
+        # who goes for its class keeps no store and plays no Seven Signs meanwhile
+        market=not args.second_class, signs=not args.second_class),
                   pilot=pilot)
     try:
         if args.explore:

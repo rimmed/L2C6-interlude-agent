@@ -389,6 +389,7 @@ class Equipment:
         if stash is None:
             stash = {i["item_id"] for i in s.char.items if (row := k.item(i["item_id"])) is not None
                      and row["etcitem_type"] in ("MATERIAL", "RECIPE")} if gear else set()
+        stash = stash - self.wanted
         if stash:  # crafting materials and recipes are kept, as a player would, not sold (but when short of adena)
             for _ in range(2):  # the nearest may be a freightman: then the next one
                 warehouse = self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse)

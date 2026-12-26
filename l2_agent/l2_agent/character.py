@@ -420,7 +420,7 @@ class Character:
             if self.career.has_proof():
                 out.append(Option(("change",), 0.97))
             elif not saving:
-                out.append(Option(("career",), 0.74 - CAREER_FEAR * self._fear()))
+                out.append(Option(("career",), (0.88 if self.cfg.second_class else 0.74) - CAREER_FEAR * self._fear()))
         due = self.trainer.due()
         trainer = self.trainer.trainer() if due else None
         if trainer is not None:
