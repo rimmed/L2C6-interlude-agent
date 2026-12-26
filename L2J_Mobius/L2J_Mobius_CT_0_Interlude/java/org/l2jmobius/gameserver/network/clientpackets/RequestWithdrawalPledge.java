@@ -20,7 +20,6 @@
  */
 package org.l2jmobius.gameserver.network.clientpackets;
 
-import java.util.concurrent.TimeUnit;
 
 import org.l2jmobius.gameserver.config.PlayerConfig;
 import org.l2jmobius.gameserver.model.actor.Player;
@@ -67,7 +66,7 @@ public class RequestWithdrawalPledge extends ClientPacket
 		}
 		
 		final Clan clan = player.getClan();
-		clan.removeClanMember(player.getObjectId(), System.currentTimeMillis() + TimeUnit.DAYS.toMillis(PlayerConfig.ALT_CLAN_JOIN_DAYS));
+		clan.removeClanMember(player.getObjectId(), System.currentTimeMillis() + PlayerConfig.clanPenaltyMillis(PlayerConfig.ALT_CLAN_JOIN_DAYS));
 		
 		final SystemMessage sm = new SystemMessage(SystemMessageId.S1_HAS_WITHDRAWN_FROM_THE_CLAN);
 		sm.addString(player.getName());

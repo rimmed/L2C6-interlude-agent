@@ -2350,7 +2350,8 @@ public class Player extends Playable
 				}
 				else
 				{
-					_clan.addReputationScore(FeatureConfig.JOIN_ACADEMY_MAX_REP_SCORE - ((_lvlJoinedAcademy - 16) * 20));
+					// Falls evenly from the maximum (joined at 16) to the minimum (joined at 39).
+					_clan.addReputationScore(FeatureConfig.JOIN_ACADEMY_MAX_REP_SCORE - (((_lvlJoinedAcademy - 16) * (FeatureConfig.JOIN_ACADEMY_MAX_REP_SCORE - FeatureConfig.JOIN_ACADEMY_MIN_REP_SCORE)) / 23));
 				}
 				
 				setLvlJoinedAcademy(0);
