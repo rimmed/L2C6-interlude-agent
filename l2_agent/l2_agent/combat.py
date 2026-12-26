@@ -160,6 +160,8 @@ class Fighter:
         #: the last monster the model spoiled: (object id, casts, when the last was)
         self._spoiled: tuple[int, int, float] = (0, 0, 0.0)
         self._moved_at = 0.0
+        #: when the model was last asked for a potion in the middle of a cast
+        self._cast_asked = 0.0
         self._looked_at = 0.0
         #: what :meth:`threat_ahead` found: (npc id, name)
         self._threat: tuple[int, str] | None = None
@@ -240,7 +242,10 @@ class Fighter:
             return False
         if self.needs_rest() and not self.attackers(now) and not world.target_alive():
             return False  # the sit on its way is not answered yet: no new fight on the last of the HP
-        if now - self._last_decision < self.cfg.decision_interval or executor.busy(now):
+        if now - self._last_decision < self.cfg.decision_interval:
+            return False
+        if executor.busy(now):
+            self.drink_in_cast(now)
             return False
         return not self._come_closer(now)
 
@@ -251,17 +256,8 @@ class Fighter:
             self._last_decision = now
             self.did.append((round(now % 1000, 1), "sleep"))
             return
-        obs = s.encoder.observe(world.char, world.target_id, world.xy, has_loot=any(i.get("mine") for i in world.pending_loot),
-                                has_potion=find_healing_potion(world.char) is not None, now=now)
+        obs = self._observe(now)
         fighting = world.target_alive() or bool(self.attackers(now))
-        if fighting and now - self._moved_at < MOVE_EVERY_S \
-                and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
-            # the model at times steps around its target forever instead of hitting it (a mystic of level 20 did)
-            obs.valid["moved"] = False
-        if self.attackers(now) and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
-            obs.valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
-        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1):
-            obs.valid["used_item"] = False
         decision = s.encoder.act(obs, sample=not self.cfg.greedy, rng=self.rng)
         if fighting and decision.action == "moved":
             self._moved_at = now
@@ -279,6 +275,46 @@ class Fighter:
                               len(self.attackers(now)), len(world.char.radar.entries)))
         self._last_decision = now
         self._hands_on(now)
+
+    def _observe(self, now: float):
+        """What the model sees now and may do."""
+        s, world = self.session, self.session.world
+        obs = s.encoder.observe(world.char, world.target_id, world.xy, has_loot=any(i.get("mine") for i in world.pending_loot),
+                                has_potion=find_healing_potion(world.char) is not None, now=now)
+        fighting = world.target_alive() or bool(self.attackers(now))
+        if fighting and now - self._moved_at < MOVE_EVERY_S \
+                and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
+            # the model at times steps around its target forever instead of hitting it (a mystic of level 20 did)
+            obs.valid["moved"] = False
+        if self.attackers(now) and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
+            obs.valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
+        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1):
+            obs.valid["used_item"] = False
+        return obs
+
+    def drink_in_cast(self, now: float) -> bool:
+        """
+        A cast runs: the model is asked as ever, and of all it may answer only a healing potion is done. The server takes
+        a potion in the middle of a cast and the cast goes on; any other command would break it. (2026-12-26: a warlock
+        of level 48 was asked twice in its last 14 seconds, between casts of 2-6 s, and died with 95 potions in the bag; the
+        model wanted one at 25 % of its HP.) ``True`` when it drank.
+        """
+        s, world, executor = self.session, self.session.world, self.session.executor
+        if now >= world.cast_until or now - self._cast_asked < self.cfg.decision_interval:
+            return False
+        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1) or find_healing_potion(world.char) is None:
+            return False
+        self._cast_asked = now
+        history = s.encoder.history()
+        obs = self._observe(now)
+        decision = s.encoder.act(obs, sample=not self.cfg.greedy, rng=self.rng) if obs.valid["used_item"] else None
+        if decision is None or decision.action != "used_item":
+            s.encoder.restore(history)  # nothing was done: the next decision sees no step here
+            return False
+        did = executor.execute(decision, now)
+        self.did.append((round(now % 1000, 1), did, int(world.char.cur_hp), int(world.char.cur_mp), "in a cast", None,
+                         len(self.attackers(now)), len(world.char.radar.entries)))
+        return True
 
     def engage(self, mob: int) -> None:
         """Take a monster as the target and go for it: the model alone does not walk to a passive one far off."""
