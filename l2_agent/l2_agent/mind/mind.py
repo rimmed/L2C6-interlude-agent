@@ -336,6 +336,9 @@ class Mind:
         if not shot or shots_left(self.session, shot) >= SELF_SUPPLY_BELOW or self.session.adena < 10000:
             return
         self._supplied_at = now
+        if not c.equipment.has_merchant(shot):
+            self.feed.emit("self_supply", id="", note="no merchant has shots: plays on without")
+            return
         if self.session.position[2] < NO_WAY_BACK_Z:
             if self.session.party:
                 self.chatter.say("party", "СС закінчились, а назад у кати сам не пройду. б'ю без шотів", now=now)
@@ -919,7 +922,9 @@ class Mind:
             return 0
         price = max(int(s.knowledge.item_price(shot) * 1.2), 1)  # with the tax
         count = min(int(t["ss_buy_target"]) - s.item_count(shot), int(max(s.adena - t["adena_reserve"], 0) // price))
-        grocer = eq.traveller.merchant(LESSER_HEALING_POTION)
+        if self.character.market is not None and count >= 50:
+            count -= self.character._shots_of_players(shot, count)
+        grocer = eq.traveller.merchant(LESSER_HEALING_POTION) if eq.has_merchant(shot) else None
         if count >= 50 and grocer is not None:
             eq.trader.buy(grocer, {shot: count})
         return s.item_count(shot)

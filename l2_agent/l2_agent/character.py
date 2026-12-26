@@ -26,7 +26,7 @@ from .dialog import Talker
 from .equipment import KEEP, LESSER_HEALING_POTION, MUST_SHOP, Equipment
 from .errands import Errands
 from .geomap import GeoMap
-from .huntcheck import HuntCheck
+from .huntcheck import SHOTS, HuntCheck
 from .hunting import Hunter
 from .market.desk import MarketDesk
 from .navigation import Navigator
@@ -75,6 +75,10 @@ INERTIA = 0.06
 OFFLINE_WHEN_MIN, OFFLINE_FLOOR = 15.0, 0.4
 #: how many of its own shots a crafter keeps ready
 OWN_SHOTS = 1000
+#: without shots it takes monsters so many levels lower (an estimate until the fights are measured)
+UNSHOT_BELOW = 2.0
+#: a trip to a market for shots no merchant has: with this much adena, at most this often
+SHOTS_TRIP_ADENA, SHOTS_TRIP_S = 10_000, 2700.0
 #: options this far below the best are not considered
 SPREAD = 0.25
 #: a ground is left for another one from this boredom on
@@ -112,6 +116,7 @@ class Character:
         self._quick_fails = 0
         #: (when, at which level) it died on the test quest without getting on
         self._career_deaths: list[tuple[float, int]] = []
+        self._shots_trip_at = -1e9
         #: the step under way and when the status file was written last: a long step (a hunt, a walk) rewrites it
         #: every minute, so the monitor sees where the character really is
         self._step: tuple = ()
@@ -160,6 +165,7 @@ class Character:
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
             self.equipment.wish = self.market.dress(self.equipment.gear, self.equipment.wear_best)
+            self.hunt_check.players = self._shots_of_players
             self.recipes = RecipeBook(s.knowledge, s)
             self.workshop = Workshop(self.recipes, s)
             if self.recipes.skill():
@@ -429,6 +435,9 @@ class Character:
         shop = self.equipment.need_of_shop(p.conscientiousness)
         if not self.hunt_check.ready(in_town=False) and not self.in_town:
             shop = max(shop, MUST_SHOP + 0.15)  # out of something out there: home for more
+        if self.market is not None and self.hunt_check.only_players_have_shots() and s.adena >= SHOTS_TRIP_ADENA \
+                and time.time() - self._shots_trip_at >= SHOTS_TRIP_S:
+            out.append(Option(("shots",), 0.5 + 0.2 * p.conscientiousness))
         if shop > 0.15:
             low = career and s.item_count(LESSER_HEALING_POTION) < self.cfg.potions_min and s.adena >= 3000
             out.append(Option(("shop", level), max(shop, 0.86) if low else shop))
@@ -554,6 +563,8 @@ class Character:
         level, deaths = s.char.level, self.fighter.deaths
         # short of adena it takes easy monsters: they cost fewer potions than they bring
         easy = SAVING_BELOW if self._saving() else 0.0
+        if self.hunt_check.unshot:  # its blows do half: a softer monster, rather than waiting in town for shots
+            easy = max(easy, UNSHOT_BELOW)
         result = self.hunter.hunt_ground(
             wanted=level - 1.0 - easy + 3.0 * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
             until=lambda: s.char.level > level or self._must_shop() or (self.mind is not None and self.mind.interrupt()),
@@ -618,6 +629,8 @@ class Character:
         return self.errands.buffs()
 
     def _do_shop(self, _level: int) -> bool:
+        if self.in_town:
+            self.hunt_check.shots_of_players(time.time())
         done = self.equipment.supply(self.persona.conscientiousness, gear=not self._saving(), **self.supply_market())
         self.equipment.stock(self.hunt_check.order(dungeon=self._to_dungeon()))
         return done
@@ -640,6 +653,21 @@ class Character:
     def _do_market_sell(self) -> bool:
         self.market.plan(write=True)
         return self.market.market_sell(stop=self._market_stop)
+
+    def _shots_of_players(self, shot: int, count: int) -> int:
+        got = self.market.buy_shots(shot, count, stop=self._market_stop)
+        if got:
+            self.equipment.auto_shots()
+        return got
+
+    def _do_shots(self) -> bool:
+        """To the nearest market for the shots no merchant has; without a seller there it plays on without."""
+        self._shots_trip_at = time.time()
+        shot = self.equipment._shot_item()
+        if not shot or not self.market.go_to():
+            return False
+        self._shots_of_players(shot, self.hunt_check.norms()[SHOTS].full)
+        return True
 
     def _own_shots(self) -> dict[int, int]:
         shot = self.equipment._shot_item()

@@ -259,6 +259,10 @@ class Equipment:
     def _shot_item(self) -> int | None:
         return shot_of(self.session)
 
+    def has_merchant(self, item_id: int) -> bool:
+        """Whether a merchant of the area sells it; what none has is no reason to go to a shop."""
+        return self.traveller is None or self.traveller.sold_here(item_id)
+
     def _buy_beast_shots(self) -> None:
         """Soulshots for the servitor of who fights with one: for a tenth of the spare adena."""
         s, item = self.session, servitors.BEAST_SOULSHOT
@@ -297,7 +301,7 @@ class Equipment:
             potions = 0.4 + 0.5 * care + (0.1 if char.level >= POTIONS_LEVEL else 0.0)
         shot = self._shot_item()
         shots = 0.0
-        if shot and s.adena >= 5000 and shots_left(s, shot) < 100:  # a fighter without shots hits much softer
+        if shot and s.adena >= 5000 and shots_left(s, shot) < 100 and self.has_merchant(shot):  # without shots it hits much softer
             shots = 0.4 + 0.4 * care
         penalty = s.char.death_penalty_buff_level
         if penalty and s.adena - self.cfg.reserve >= self._recovery_price():
@@ -384,7 +388,7 @@ class Equipment:
         if penalty > 0:
             wanted[self._recovery()] = penalty
         shot = self._shot_item()
-        if shot and shots_left(s, shot) < 100:
+        if shot and shots_left(s, shot) < 100 and self.has_merchant(shot):
             # at most a third of the spare adena: books, gear and the teleport need the rest
             price = max(int(k.item_price(shot) * 1.2), 1)  # with the tax
             count = min(cfg.shots_buy, max(s.adena - cfg.reserve - self.kept, 0) // 3 // price)
