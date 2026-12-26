@@ -137,11 +137,6 @@ def is_boss(template_id: int) -> bool:
     return _npc_type.get(template_id) in ("RaidBoss", "GrandBoss")
 
 
-def boss_ids() -> list[int]:
-    """All raid and grand bosses."""
-    return [i for i in _npc_type if is_boss(i)]
-
-
 #: the guards of the raid and grand bosses (``<minions>`` of their templates), common monsters by their type. Here and not
 #: in ``gameref.npz``: another reference is another hash, and the models refuse it. ``tests/test_raid.py`` holds it to the
 #: datapack.

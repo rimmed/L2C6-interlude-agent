@@ -12,7 +12,6 @@ import time
 from typing import Callable
 
 from l2_client import packets
-from l2_client.tools.data import npc_data
 
 from .combat import RAID_CLEAR, Fighter, HuntResult, Tally, judge_hunt
 from .config import CharacterConfig
@@ -20,6 +19,7 @@ from .deadly import DEATHS_S
 from .journal import recorded
 from .knowledge import Area, Point
 from .mind.servitor import ServitorKeeper
+from .raids import RAID_SPAWNS
 from .regions import DION, GIRAN, GLUDIO
 from .roles import SUPPORTS
 from .rooms.keeper import FIGHTS_S
@@ -63,13 +63,12 @@ REACHED_S, LEFT_ALONE_S = 40.0, 120.0
 RIM_REACH, RIM_BELOW = 1000.0, 15
 #: a spot with no more than so many is good enough
 RIM_FEW = 6
+#: a raid boss farther up or down than this lives on another floor
+RAID_FLOOR = 1000.0
 
 
 class Hunter:
     """Picks the hunting ground and hunts there."""
-
-    #: where the raid bosses live, once asked for
-    _raids: list[Point] = []
 
     def __init__(self, session: Session, traveller: Traveller, fighter: Fighter, cfg: CharacterConfig):
         self.session = session
@@ -214,9 +213,8 @@ class Hunter:
 
     def clear_of_raids(self, points: list[Point]) -> list[Point]:
         """Those of ``points`` with no raid boss near, where the fighter begins no fight; all of them when there are no others."""
-        if not self._raids:
-            self._raids = [p for boss in npc_data.boss_ids() for p in self.session.knowledge.spawn_points(boss)]
-        clear = [p for p in points if not any(p.distance(r.x, r.y) < RAID_CLEAR for r in self._raids)]
+        clear = [p for p in points if not any(p.distance(x, y) < RAID_CLEAR and abs(p.z - z) < RAID_FLOOR
+                                              for x, y, z in RAID_SPAWNS)]
         return clear or points
 
     def _way(self, ground: dict) -> float:

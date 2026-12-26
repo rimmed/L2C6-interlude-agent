@@ -120,9 +120,8 @@ class AloneTest(unittest.TestCase):
         self.assertEqual([p.x for p in hunter.least_packed(points)], [0, 1, 2, 4], "few enough")
 
     def test_away_from_a_raid_boss(self):
-        hunter = self.hunter()
-        hunter._raids = [Point(LOOSE + 700, 0, 0)]
-        here, far = Point(LOOSE, 0, 0), Point(LOOSE + 5000, 0, 0)
+        hunter = self.hunter()  # Nameless Revenant around Evil Spirit Tempest, and those on the slope above
+        here, far = Point(53112, 143483, -3907), Point(57732, 142739, -2391)
         self.assertEqual(hunter.clear_of_raids([here, far]), [far])
         self.assertEqual(hunter.clear_of_raids([here]), [here])
 
