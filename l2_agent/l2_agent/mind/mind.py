@@ -27,6 +27,7 @@ from ..social import Social
 from . import healer as _healer
 from . import party_play as _party_play
 from ..talk.chooser import ReplyChooser
+from ..talk.phrases import AWAY, phrase_of
 from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .events import EventFeed
@@ -129,6 +130,7 @@ class Mind:
         self.feed = EventFeed(s)
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
         self.talk = ReplyChooser(s.conn.character_name or "", character.persona)
+        self.talk.listen(self.port.past_chat(), time.time())  # what it said before a new login is not said again
         self.social = Social(s)
         self.play: PartyPlay | None = None
         #: the windows beside the character (``Pilot.companions``), set when it has some; the run to its buffers
@@ -233,7 +235,7 @@ class Mind:
 
     def _stand_in(self, now: float) -> None:
         """A player spoke to the character and the mind has not answered for a minute: say so, once, as a player would."""
-        if now - self._mind_at < STAND_IN_S:
+        if now - self._mind_at < STAND_IN_S or self.talk.is_away(now):
             return
         name = (self.session.conn.character_name or "").lower()
         answered = False  # another party member spoke after the line: a question to all is answered
@@ -255,8 +257,12 @@ class Mind:
     def _asks(self, line: dict) -> bool:
         """
         A line that wants an answer: a whisper, or a party line with a question or the character's name in it
-        ("беру X", "сідаю на ману" of the party's agents tell, they do not ask).
+        ("беру X", "сідаю на ману" of the party's agents tell, they do not ask). "Сек, афк" wants none: two agents
+        told it each other in turn, five times in four minutes (2026-12-25 19:18).
         """
+        told = phrase_of(str(line.get("text", "")))
+        if told is not None and told.key == AWAY:
+            return False
         if line["channel"] == "whisper":
             return True
         text = str(line.get("text", "")).lower()

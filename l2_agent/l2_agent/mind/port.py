@@ -24,6 +24,8 @@ log = logging.getLogger(__name__)
 
 MIND_DIR = STATE_DIR / "mind"
 STATUS_EVERY_S = 3.0
+#: the end of ``events.jsonl`` that is read for the chat before this login
+PAST_BYTES = 200_000
 
 
 def mind_dir(account: str, root: Path | None = None) -> Path:
@@ -62,6 +64,24 @@ class MindPort:
         with open(self.events, "a", encoding="utf-8") as f:
             for line in lines:
                 f.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
+
+    def past_chat(self) -> list[dict]:
+        """The chat lines among the last events of the logins before."""
+        try:
+            with open(self.events, "rb") as f:
+                f.seek(max(0, self.events.stat().st_size - PAST_BYTES))
+                raw = f.read().decode("utf-8", errors="ignore").splitlines()
+        except OSError:
+            return []
+        out = []
+        for text in raw:
+            try:
+                line = json.loads(text)
+            except ValueError:
+                continue  # the first one is cut
+            if isinstance(line, dict) and line.get("kind") == "chat":
+                out.append(line)
+        return out
 
     def status_due(self, now: float) -> bool:
         return now - self._status_at >= STATUS_EVERY_S

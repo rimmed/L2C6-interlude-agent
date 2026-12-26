@@ -166,6 +166,13 @@ class UpkeepTest(unittest.TestCase):
         self.assertEqual([c[0] for c in server(s, play, now, 30)[0]], [VAMPIRIC])
         self.assertGreater(play.preparation.cubics.minutes_left(1458), 180)
 
+    def test_none_left_is_told_once(self):
+        s, play = knight(crystals=4)
+        cast, now = server(s, play, time.time(), 60)
+        play.preparation.cubics._said = {k: at - 7200.0 for k, at in play.preparation.cubics._said.items()}
+        play.preparation.cubics.tick(now, True)
+        self.assertEqual(len([t for t in play.said if "нема кристалів D" in t]), 1, play.said)
+
     def test_a_cast_that_brings_nothing_is_not_repeated_forever(self):
         s, play = knight()
         now, sent = time.time(), 0
