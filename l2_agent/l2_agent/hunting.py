@@ -15,10 +15,11 @@ from l2_client import packets
 
 from .combat import Fighter, HuntResult, Tally, judge_hunt
 from .config import CharacterConfig
+from .deadly import DEATHS_S
 from .journal import recorded
 from .knowledge import Area, Point
 from .mind.servitor import ServitorKeeper
-from .regions import DION, GLUDIO
+from .regions import DION, GIRAN, GLUDIO
 from .rooms.keeper import FIGHTS_S
 from .session import Session
 from .travel import Traveller, hops_effort
@@ -47,8 +48,8 @@ TELEPORTED_FAR = 3000.0
 SPOIL, SPOILED, SPOIL_TRIES = 254, (612, 357), 8
 #: a hunting ground's level is wanted this far around the character's
 GROUND_BELOW, GROUND_ABOVE = 4, 2
-#: where the grounds are looked for when the area has none for the level, from this level on
-ELSEWHERE, ELSEWHERE_LEVEL = (DION, GLUDIO), 18
+#: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level on
+ELSEWHERE, ELSEWHERE_LEVEL = (DION, GLUDIO, GIRAN), 18
 #: classes without an attack spell until this level (the Orc Mystic's first is Life Drain at 7): they fight with
 #: the staff in a robe and died 400 times in an evening against 18 deaths of the Orc Fighters
 WEAK_UNTIL = {49: 7}
@@ -73,8 +74,8 @@ class Hunter:
         self._unreachable: set[Point] = set()
         #: grounds the character did not jump to because its windows could not follow: when (kept off a while)
         self._held: dict[Point, float] = {}
-        #: hunting grounds where or on the way to which the character died
-        self._deadly: set[Point] = set()
+        #: hunting grounds where or on the way to which the character died, and when: forgotten as the deaths are
+        self._deadly: dict[Point, float] = {}
         #: when a monster to fight was last in sight
         self._seen_at = 0.0
         #: monsters to spoil in this hunt; the target being spoiled: (object id, casts, when the last was, it worked)
@@ -106,17 +107,20 @@ class Hunter:
                 self._held[home] = time.time()
                 return None
             # the fare for another try would be lost as well
-            (self._deadly if self.fighter.deaths > deaths else self._unreachable).add(home)
+            if self.fighter.deaths > deaths:
+                self._deadly[home] = time.time()
+            else:
+                self._unreachable.add(home)
             return None
         if s.players_near(home.x, home.y, self.cfg.crowd_radius) > max(1.0, self.cfg.crowd_share * float(ground["count"])):
             log.info("Others already hunt %s: another ground", ground["name"])
             self.ground = None
-        result = self.hunt(home, until=until, timeout=timeout, max_deaths=2)
+        result = self.hunt(home, until=until, timeout=timeout)
         log.info("Hunt: %s", result)
         if result.deaths or not result.kills or result.reason == "teleported":
             self.ground = None  # too hard, empty or not to be stayed in
         if result.deaths:
-            self._deadly.add(home)
+            self._deadly[home] = time.time()
         elif result.reason == "teleported":
             self._unreachable.add(home)
         return result
@@ -134,7 +138,7 @@ class Hunter:
         for area in (here, *(ELSEWHERE if level >= ELSEWHERE_LEVEL else ())):  # around Giran nothing suits level 20
             grounds = s.knowledge.hunting_grounds(area, level, below=GROUND_BELOW,
                                                   above=0 if weak else GROUND_ABOVE, passive_only=weak)
-            grounds = [g for g in grounds if not self.avoids(g["cx"], g["cy"])]
+            grounds = [g for g in grounds if not self.avoids(g["cx"], g["cy"]) and not self._killed_it(g)]
             packed = self.too_much([(g["cx"], g["cy"], g["cz"]) for g in grounds])
             grounds = [g for g, much in zip(grounds, packed) if not much]
             if grounds:
@@ -149,8 +153,7 @@ class Hunter:
             company = sum(w for w, q in zip(worth, rows) if math.hypot(q["cx"] - g["cx"], q["cy"] - g["cy"]) < COMPANY)
             if any(p.distance(g["cx"], g["cy"]) < NO_WAY_AROUND for p in self._unreachable) \
                     or any(p.distance(g["cx"], g["cy"]) < NO_WAY_AROUND and time.time() - t < HELD_S
-                           for p, t in self._held.items()) \
-                    or any(p.distance(g["cx"], g["cy"]) < DEADLY_AROUND for p in self._deadly):
+                           for p, t in self._held.items()):
                 company = 0.0
             weights.append(company / (1.0 + self._way(g) / FAR) ** 1.5 + 1e-9)
         self.ground = self.rng.choices(rows, weights=weights)[0]
@@ -161,7 +164,17 @@ class Hunter:
     def avoids(self, x: float, y: float) -> bool:
         """Whether the character died too often at (x, y) lately (:class:`~.deadly.DeadlyPlaces`)."""
         deadly = getattr(self.fighter, "deadly", None)
-        return deadly is not None and deadly.avoids(x, y, self.session.char.level, time.time())
+        return deadly is not None and deadly.avoids(x, y, self.session.char.level, time.time(), self.alone)
+
+    def _killed_it(self, ground: dict) -> bool:
+        """Whether a ground near by, or the way there, killed the character lately."""
+        return any(time.time() - at < DEATHS_S and p.distance(ground["cx"], ground["cy"]) < DEADLY_AROUND
+                   for p, at in self._deadly.items())
+
+    @property
+    def alone(self) -> bool:
+        party = getattr(self.session, "party", None)
+        return party is None or not party.members
 
     def too_much(self, points: list[tuple[float, float, float]]) -> list[bool]:
         """Whether too many aggressive monsters live around each of ``points`` for the character (:mod:`.density`)."""
@@ -229,12 +242,12 @@ class Hunter:
              monsters: set[int] | None = None, spoil: set[int] | None = None) -> HuntResult:
         """
         Fight around ``home`` until ``until()`` holds. ``monsters``: template ids the character may fight, see
-        :meth:`combat.Fighter.ready`. ``spoil``: those of them a dwarf must spoil before the kill (a quest counts no
+        :meth:`combat.Fighter.ready`. Who is alone does not come back after a death, whatever ``max_deaths`` says. ``spoil``: those of them a dwarf must spoil before the kill (a quest counts no
         other). In a catacomb or necropolis the keeper of the rooms leads (:mod:`rooms.keeper`): from room to room,
         ``home`` is only where it came in.
         """
         try:
-            return self._hunt(home, until, timeout, max_deaths, monsters, spoil)
+            return self._hunt(home, until, timeout, 1 if self.alone else max_deaths, monsters, spoil)
         finally:
             self.fighter.rooms.own_rest(False)
 
