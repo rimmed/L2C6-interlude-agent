@@ -23,6 +23,7 @@ from l2_client.packets import GameServerPacket as G
 
 from ..knowledge import Point
 from ..roles import role_of, roots_caster
+from ..servitors import owners
 from ..talk.phrases import ASKS_ON, BEGIN, WAITS
 from .comfort import JOINS_AGGRESSIVE, JOINS_KIND, Comfort, Fight, Forecast, Member, Verdict
 from .map import FAR, NEAR, SEES, Room, RoomMap
@@ -295,8 +296,9 @@ class RoomKeeper:
     def _blow(self, attacker: int, targets: list[int], now: float) -> None:
         s = self.session
         party = getattr(s, "party", None)
-        us = {s.char.object_id, *(party.members if party is not None else ())}
-        for t in targets:
+        us, whose = {s.char.object_id, *(party.members if party is not None else ())}, owners(s)
+        attacker = whose.get(attacker, attacker)  # what a servitor does and suffers counts as its owner's
+        for t in dict.fromkeys(whose.get(t, t) for t in targets):
             if attacker in us and t in s.npcs:
                 self.hit[t] = now
                 self._struck.add(attacker)

@@ -1,5 +1,6 @@
 """
-What a party does before a fight so that it need not do it in one: the dances and songs of who knows them, the cubics.
+What a party does before a fight so that it need not do it in one: the dances and songs of who knows them, the cubics,
+the servitor.
 
 The dancer begins when the one in front is about to go for the next monster; that one waits a moment for the first round
 (:meth:`Preparation.ready`), unless the dances are on already or the wait came to nothing before. An attack ends all of
@@ -34,8 +35,9 @@ WAITS_S, IN_VAIN, NOT_AGAIN_S = 10.0, 2, 600.0
 class Preparation:
     """The preparations of one character's party play."""
 
-    def __init__(self, play, cubics):
+    def __init__(self, play, cubics, servitor=None):
         self.play = play
+        self.servitor = servitor
         self.cubics = cubics
         #: dance -> when it was last seen to start, the one asked for and when, the last mana potion
         self.danced_at: dict[int, float] = {}
@@ -111,6 +113,10 @@ class Preparation:
 
     def tick(self, now: float, fighting: bool, calm: bool) -> str:
         """What the character is at now ("": nothing); a step of the play waits for it."""
+        if self.servitor is not None:
+            self.servitor.say = self.play.say if self.play.members() else None
+            if self.servitor.tick(now, calm=calm):
+                return "calls its servitor"
         if self.cubics.tick(now, calm=calm):
             return "summons a cubic"
         s = self.play.session
