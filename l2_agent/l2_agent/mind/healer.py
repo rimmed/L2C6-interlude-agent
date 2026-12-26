@@ -83,7 +83,7 @@ class HealerPlay(PartyPlay):
     def tick(self, now: float, stop: Callable[[], bool] = lambda: False) -> None:
         s, t = self.session, self.tuning
         self._forget(now)
-        if self._withdraws(now, stop):
+        if self._withdraws(now, stop) or self.fighter.leave_raid(now, stop):
             return
         if not self._shots_on:
             self._shots_on = True

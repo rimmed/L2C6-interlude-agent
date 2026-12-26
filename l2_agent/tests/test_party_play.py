@@ -119,6 +119,9 @@ class FakeFighter:
     def loot_near(self):
         return []
 
+    def leave_raid(self, now, stop=None):
+        return False
+
     def tick(self, now):
         self.ticks += 1
 

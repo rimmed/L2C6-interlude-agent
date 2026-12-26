@@ -14,6 +14,7 @@ import math
 from dataclasses import replace
 
 from l2_client import packets
+from l2_client.tools.data import npc_data
 
 from ..approach import SPELL_CLASSES
 from ..roles import heals, mp_cost
@@ -113,7 +114,8 @@ class PartyFight:
         extra = {play.pull if play.way == "lead" else 0, play._focus[0] if play._focus[1] > now else 0, ahead or 0} - {0}
         failed = play.fighter.approach.failed
         barred = {m for m in self.seen.engaged(now) | extra
-                  if failed.get(m, 0.0) > now or not s.noticed(m, now, m in self.seen.on_us or m in self.seen.hit)}
+                  if failed.get(m, 0.0) > now or npc_data.is_raid((play._entry(m) or {}).get("npc_id") or 0)
+                  or not s.noticed(m, now, m in self.seen.on_us or m in self.seen.hit)}
         barred |= play.tactics.beyond(play, (self.seen.engaged(now) | extra) - barred, now)
         rooms = play.rooms if play.in_rooms else None
         facts = (1.0, 1.0)

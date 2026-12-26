@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
+from l2_client.tools.data import npc_data
 
 from ..knowledge import Point
 from ..roles import role_of, roots_caster
@@ -697,7 +698,7 @@ class RoomKeeper:
     def may_pull(self, mob: int, now: float) -> bool:
         """Whether a monster is ours to begin with (one that attacks us always is)."""
         e = self.monsters().get(mob)
-        if e is None or self.map is None:
+        if e is None or self.map is None or npc_data.is_raid(e.get("npc_id") or 0):
             return False
         if e.get("attacking_me_until", 0.0) > now or mob in self.on_us:
             return True

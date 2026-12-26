@@ -41,7 +41,7 @@ from .. import buffsets
 from .. import cubics as cubic_skills
 from .. import servitors as _servitors
 from ..approach import SPELL_CLASSES
-from ..combat import CombatConfig, Fighter
+from ..combat import CombatConfig, Fighter, by_raid, raid_spots
 from ..density import most_fierce
 from ..knowledge import Point
 from ..navigation import Navigator
@@ -255,7 +255,7 @@ class PartyPlay:
 
     def focus(self, mob: int, seconds: float = 30.0) -> bool:
         """The mind names a monster to fight now: take it at once and keep it wanted for ``seconds``."""
-        if self._unhide(mob) is None:
+        if self._unhide(mob) is None or npc_data.is_raid(self._unhide(mob).get("npc_id") or 0):
             return False
         self._focus = (mob, time.time() + seconds)
         self._engage(mob)
@@ -326,6 +326,9 @@ class PartyPlay:
         s.tracker.enabled = bool(self.tuning["tracking"])
         self._forget(now)
         if self._withdraws(now, stop):
+            return
+        if fighter.leave_raid(now, stop):
+            self.pull, self.note = 0, "runs from a raid boss"
             return
         guarding = self.fight.guard(now)
         fighter.approach.interrupt = lambda: stop() or not guarding and bool(self.threats(time.time()))
@@ -958,10 +961,10 @@ class PartyPlay:
         # the nearest first; with none within pull_radius the rest of the room (room_radius) too, as a tank goes to the
         # far end for the next one instead of sitting down - but never past the radius of the directive
         reach = self.radius if self._radius else max(self.radius, self.tuning["room_radius"])
-        candidates = []
+        candidates, raid = [], raid_spots(s)
         for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
             npc = s.npcs.get(oid)
-            if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now:
+            if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now or by_raid(e, raid):
                 continue
             if self._skip.get(oid, 0.0) > now or not s.noticed(oid, now):
                 continue  # given up a moment ago, or just come into sight
