@@ -25,7 +25,7 @@ from l2_client.packets import GameServerPacket as G
 from ..equipment import shots_in_bag, shots_left
 from ..huntcheck import HUNT_MIN
 from ..knowledge import Point, find_place
-from ..market.deal import OFF
+from ..market.deal import OFF, OK_RANGE
 from ..roles import role_of
 from ..rooms.table import dungeon_at
 from ..social import Social
@@ -405,7 +405,8 @@ class Mind:
         """
         A trade a player of the party opens is taken, and OK pressed after theirs, each after the moment a player needs:
         with no mind that answers, nobody did (2026-12-25: four times a player held out potions in vain). Nothing of
-        ours goes in; who wants something for it agrees on a deal.
+        ours goes in; who wants something for it agrees on a deal. OK is pressed beside the giver only: the server cancels a
+        trade when one of the two presses it farther than 150 away, and in a fight they walk on.
         """
         s = self.session
         if s.trade is None:
@@ -416,20 +417,30 @@ class Mind:
             self._gift_from = 0
             return
         if s.trade is None and request and self.social.trade_asked_by is not None:
-            name = (self.feed.name_of(request[0]) or "").lower()
-            if name and (s.party and request[0] in s.party.members or name in self.friends):
+            if self._ours(request[0]):
                 if self._gift_at[0] != request[1]:
                     self._gift_at = (request[1], request[1] + s.answers_in())
                 if now >= self._gift_at[1]:
                     s.send(packets.build_answer_trade_request(True))
                     s.trade_request, self._gift_from = None, request[0]
-                    log.info("Takes the trade of %s", name)
-        elif s.trade is not None and s.trade.partner_id == self._gift_from and s.trade.other_ok \
-                and not s.trade.own_ok and not s.trade.own:
+                    log.info("Takes the trade of %s", self.feed.name_of(request[0]))
+        elif s.trade is not None and s.trade.other_ok and not s.trade.own_ok and not s.trade.own and (
+                s.trade.partner_id == self._gift_from or s.trade.other and self._ours(s.trade.partner_id)):
+            # the second: the mind's own word took the trade (trade_answer), and nobody pressed OK
             self._gift_ok_at = self._gift_ok_at or now + s.answers_in()
-            if now >= self._gift_ok_at:
+            if now >= self._gift_ok_at and self._beside(s.trade.partner_id):
                 s.send(packets.build_trade_done(True))
                 s.trade.own_ok, self._gift_from = True, 0
+
+    def _ours(self, oid: int) -> bool:
+        """Whether the player is of the party or a friend."""
+        s = self.session
+        name = (self.feed.name_of(oid) or "").lower()
+        return bool(name) and bool(s.party and oid in s.party.members or name in self.friends)
+
+    def _beside(self, oid: int) -> bool:
+        at = getattr(self.session, "players", {}).get(oid)
+        return at is None or math.hypot(at[0] - self.session.position[0], at[1] - self.session.position[1]) <= OK_RANGE
 
     #: the trade window as it was (its partner, both sides), since when
     _window: tuple = (None, 0.0)

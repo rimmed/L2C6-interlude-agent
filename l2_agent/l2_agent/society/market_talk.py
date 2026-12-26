@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from ..market.deal import OFF
 from ..market.places import nearest_market, town_in
-from .haggle import Haggle, adena_text, parse_offer
+from .haggle import Haggle, adena_text, numbers, parse_offer
 from .router import skeleton
 
 ADENA = 57
@@ -30,6 +30,10 @@ AD_S, TRIP_WORTH, MEET_S = 900.0, 5000, 600.0
 DEAL_S = 1500.0
 #: what the others hear meanwhile: one who has agreed already (OFF is read by its side), one who only asks
 CALL_OFF = ("відбій, вже домовився з іншим", "сорі, відбій, домовився з іншим")
+#: what it says to a seller with too little for the way
+TOO_FAR = ("далеко їхати за {count} шт, відбій", "сорі, відбій, заради {count} шт не поїду")
+#: a haggling that came to nothing is remembered so long: a price it can take ends it well after all, others stay unanswered
+ENDED_S = 180.0
 BUSY = ("зараз трейджусь з іншим, напиши трохи пізніше", "сорі, вже з іншим домовився, пиши за 10 хв")
 #: honesty below this starts further from its price (up to INFLATE_MOST over the ask / under the bid)
 SLY_BELOW, INFLATE_MOST = 0.35, 0.3
@@ -83,6 +87,8 @@ class MarketTalk:
         self.shout_at: dict[str, float] = {}
         #: agent -> its own last ad: (side, town, when); a whisper after it is about these things
         self.advertised: dict[str, tuple[str, str, float]] = {}
+        #: hagglings that came to nothing: (agent, player) -> (the talk, when)
+        self.ended: dict[tuple[str, str], tuple[Talk, float]] = {}
         #: agent -> the partner of the deal it has agreed on, and until when that may take
         self.deals: dict[str, tuple[str, float]] = {}
 
@@ -208,8 +214,43 @@ class MarketTalk:
             return haggle.asks()
         return haggle.opening()
 
+    def speaks(self, link, player: str, text: str, now: float) -> bool:
+        """
+        Whether a line about a price to ``player`` is this talk's to say. The model said its own beside it: a price the
+        agent had refused was agreed to, and one deal was closed at two prices (2026-12-26).
+        """
+        ended = self.ended.get((link.name, player), (None, -1e9))[1]
+        return self.active(link.name, player, now) is not None or now - ended < ENDED_S \
+            or self.partner(link, now) == player and numbers(text)[1] is not None
+
+    def _after(self, link, player: str, text: str, now: float) -> str | None:
+        """A word after a haggling that came to nothing; "": heard, and nothing to say."""
+        talk, at = self.ended.get((link.name, player), (None, -1e9))
+        if talk is None or now - at >= ENDED_S:
+            self.ended.pop((link.name, player), None)
+            return None
+        h = talk.haggle
+        price = numbers(text, h.value or None)[1]
+        if price is None:
+            return None
+        if self._entry(link, "goods" if h.sells else "wants", h.item_id) is None or not h.within(price):
+            return ""
+        del self.ended[(link.name, player)]
+        self.talks[(link.name, player)] = talk
+        talk.last = now
+        return h.agree(price)
+
+    def _worth_the_way(self, link, talk: Talk) -> bool:
+        """Whether what the player really has (or wants) pays the way to the town they meet in."""
+        h = talk.haggle
+        return h.status == "failed" or not (h.told or h.status == "agreed") \
+            or self.comes(link, talk.town, max(h.value, h.price) * h.count)
+
     def whisper(self, link, player: str, text: str, now: float) -> str | None:
-        """A whisper of the player to the agent: the haggling goes on, or a new trade line starts one."""
+        """
+        A whisper of the player to the agent: the haggling goes on, or a new trade line starts one. ``None``: it is not
+        about a trade, "": it is, and there is nothing to say to it.
+        """
         talk, partner = self.active(link.name, player, now), self.partner(link, now)
         if OFF.search(text):  # it has agreed with somebody else
             self.talks.pop((link.name, player), None)
@@ -218,21 +259,28 @@ class MarketTalk:
             self.talks.pop((link.name, player), None)
             return self.rng.choice(CALL_OFF if talk is not None else BUSY)
         if talk is None:
-            if partner:
-                return None  # about the deal under way: the trade window says the rest
+            if partner:  # about the deal under way: the trade window says the rest
+                return "" if numbers(text)[1] is not None else None
             for offer in parse_offer(text, self._names([link]), self._values([link])):
                 # "почім шкури?" after our "WTS шкури": the player buys
                 ours = self._advertised(link, now)
                 side = offer.side or {"wts": "wtb", "wtb": "wts"}.get(ours)
                 if side and offer.item_id is not None:
                     town = self.advertised[link.name][1] if ours else ""
+                    self.ended.pop((link.name, player), None)
                     return self.start(link, player, side, offer.item_id, offer.count, offer.price, now, town)
-            return None
+            return self._after(link, player, text, now)
         talk.last = now
         h, goods = talk.haggle, self._market(link).get("goods")
         if h.sells and goods is not None and int((self._entry(link, "goods", h.item_id) or {}).get("count", 0)) < h.count:
             return h.gone()  # sold to a merchant or to somebody else while they haggled
-        return h.hear(text)
+        answer = h.hear(text)
+        if not self._worth_the_way(link, talk):
+            del self.talks[(link.name, player)]
+            return self.rng.choice(TOO_FAR).format(count=h.count)
+        if h.status == "failed":
+            self.ended[(link.name, player)] = talk, now
+        return answer
 
     def meets(self, link, player: str) -> list[dict]:
         """The way to the town they agreed to meet in, before :meth:`agreed`'s deal; ``[]``: it is there."""

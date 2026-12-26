@@ -71,6 +71,10 @@ NUMBER = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(kk|кк|k|к|m|м)?(?![a-z
 COUNT_BEFORE = re.compile(r"[xх×*]\s*(\d+)")
 COUNT_AFTER = re.compile(r"(\d+)\s*(шт|pcs|pc|штук|штуки|шт\.)")
 EACH = re.compile(r"(?:по|@|each|за шт|/шт|за 1|за штуку)\s*(\d+(?:[.,]\d+)?)\s*(kk|кк|k|к|m|м)?")
+#: the same with the number first: "273 за шт"
+EACH_BEFORE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kk|кк|k|к|m|м)?\s*(?:за шт|/шт|за 1\b|each)")
+#: the other's price said back and refused: "150? ні, 273"
+ECHO = re.compile(r"^\s*\d+(?:[.,]\d+)?\s*(?:kk|кк|k|к|m|м)?\s*\?+\s*(?=(?:ні|нє|не|no)\b.*\d)")
 #: a price is a price per piece when it lies this near the value (share), else a count or a price for all
 PRICE_SPAN = (0.15, 6.0)
 
@@ -126,13 +130,13 @@ def item_of(text: str, names: dict[int, str] | None = None) -> int | None:
 
 def numbers(text: str, value: float | None = None) -> tuple[int | None, int | None, int | None]:
     """(count, price per piece, price for all) of the text; ``value``: what one piece is worth, to tell them apart."""
-    low = text.lower()
+    low = ECHO.sub("", text.lower())
     count = price = total = None
     m = COUNT_BEFORE.search(low) or COUNT_AFTER.search(low)
     if m:
         count = int(m.group(1))
         low = low[:m.start()] + " " + low[m.end():]
-    m = EACH.search(low)
+    m = EACH.search(low) or EACH_BEFORE.search(low)
     if m:
         price = amount(m.group(1), m.group(2))
         low = low[:m.start()] + " " + low[m.end():]
@@ -222,12 +226,14 @@ class Haggle:
         self.rounds = 0
         self.final = False
         self.their: int | None = None
+        #: the player has said how many
+        self.told = False
         self.status = "open"  # open, agreed, failed
 
     def _ok(self, their: int) -> bool:
         return their >= self.price if self.sells else their <= self.price
 
-    def _within(self, their: int) -> bool:
+    def within(self, their: int) -> bool:
         return their >= self.limit if self.sells else their <= self.limit
 
     def _say(self, key: str) -> str:
@@ -241,7 +247,7 @@ class Haggle:
         """A buyer's first line: what it costs, and how many it wants."""
         return self._say("ask_price")
 
-    def _agree(self, price: int) -> str:
+    def agree(self, price: int) -> str:
         self.price, self.status = int(price), "agreed"
         return self._say("agreed")
 
@@ -269,17 +275,19 @@ class Haggle:
         s = skeleton(text)
         count, price, _ = numbers(text, self.value or None)
         if count:
-            self.count = min(count, self.have)
+            self.count, self.told = min(count, self.have), True
+            if not self.sells:
+                self.have = self.count  # it has no more: "50 по 150" was agreed on over one piece of suede
         if price is not None:
             self.their = price
-            if self._ok(price) or abs(self.price - price) <= self.close_gap * self.price and self._within(price):
-                return self._agree(price)
-            if self._within(price) and self.rounds >= self.rounds_max // 2:
-                return self._agree(price)  # haggled enough: a price within its limit will do
+            if self._ok(price) or abs(self.price - price) <= self.close_gap * self.price and self.within(price):
+                return self.agree(price)
+            if self.within(price) and self.rounds >= self.rounds_max // 2:
+                return self.agree(price)  # haggled enough: a price within its limit will do
             if self.final:
                 self.status = "failed"
                 return self._say("give_up")
-            if not self._within(price):
+            if not self.within(price):
                 if self.rounds + 1 >= self.rounds_max:
                     self.status = "failed"
                     return self._say("refuse")
@@ -289,7 +297,7 @@ class Haggle:
             self.status = "failed"
             return self._say("give_up")
         if re.search(YES, s):
-            return self._agree(self.price)
+            return self.agree(self.price)
         if re.search(CHEAPER, s):
             if self.final:
                 return self._say("last")

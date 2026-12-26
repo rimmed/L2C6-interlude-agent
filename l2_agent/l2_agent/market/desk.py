@@ -377,6 +377,7 @@ class MarketDesk:
     def deal(self, social, player: str, give: dict[int, int], take: dict[int, int], say=None, spoke=None,
              wait_s: float = 120.0, off=None) -> DealResult:
         """A deal agreed in the chat, window to window (:class:`DirectDeal`); its prices go to the price book."""
+        self.shop.close()  # the server lets nobody trade who sits in a store
         dd = DirectDeal(self.session, social, self.prices.honesty, self.rng, say,
                         lambda x, y: self._walk_to(x, y, 80.0), self.session.knowledge.item_name, self.log)
         result = dd.run(player, give, take, wait_s, spoke, off)

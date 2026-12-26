@@ -77,6 +77,8 @@ class Social:
         both had asked at once, and each waited for the other's answer until both requests were gone (2026-12-25).
         """
         s = self.session
+        if s.trade is not None:
+            return s.trade.partner_id == object_id
         s.transact(packets.build_trade_request(object_id))
         s.wait_until(lambda: s.trade is not None or self.trade_asked_by == object_id, ANSWER_S)
         return s.trade is not None
