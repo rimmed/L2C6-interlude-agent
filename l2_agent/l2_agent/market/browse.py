@@ -21,6 +21,8 @@ log = logging.getLogger(__name__)
 
 #: a store is clicked from this close (the server walks the rest; a deal needs 150)
 NEAR = 80.0
+#: with no way right up to it, a click from here still opens it
+OPENS_FROM = 240.0
 KIND_OF = {packets.STORE_SELL: "sell", packets.STORE_PACKAGE_SELL: "sell", packets.STORE_BUY: "buy",
            packets.STORE_MANUFACTURE: "craft"}
 
@@ -59,8 +61,10 @@ class ShopBrowser:
         shop = s.shops.get(object_id)
         if not shop or "x" not in shop:
             return None
-        if s.distance(shop["x"], shop["y"]) > NEAR * 1.5:
-            self.walk(shop["x"], shop["y"])
+        if s.distance(shop["x"], shop["y"]) > NEAR * 1.5 and not self.walk(shop["x"], shop["y"]) \
+                and s.distance(shop["x"], shop["y"]) > OPENS_FROM:
+            log.info("Did not get to the store of %s", shop.get("name"))
+            return None
         asked = time.time()
 
         def opened() -> bool:
