@@ -302,6 +302,61 @@ class StandInTest(unittest.TestCase):
         self.assertTrue(asks("party", "kudy idemo?"))
         self.assertTrue(asks("party", "bramwell, chekaj"))
         self.assertTrue(asks("whisper", "hi"))
+        self.assertFalse(asks("whisper", "сек, афк"), "who is away wants no answer")
+
+    def test_two_that_are_away_do_not_answer_each_other(self):
+        """2026-12-25 19:18-19:23: "сек, афк" of two agents to each other, five times."""
+        from types import SimpleNamespace
+
+        from l2_agent.mind.mind import STAND_IN_S, Mind
+        from l2_agent.talk.chooser import ReplyChooser
+
+        minds, whispers = {}, []
+        for name in ("Drelvath", "Vexara"):
+            m = Mind.__new__(Mind)
+            m.session = SimpleNamespace(chat=[], conn=SimpleNamespace(character_name=name))
+            m._mind_at = m._stood_in = 0.0
+            m.talk = ReplyChooser(name)
+            m.chatter = SimpleNamespace(say=lambda channel, text, to, directive, now, me=name: whispers.append((now, me, to, text)))
+            minds[name] = m
+        told = 0
+
+        def hear():
+            nonlocal told
+            for at, me, to, text in whispers[told:]:
+                minds[me].session.chat.append({"time": at, "own": True, "channel": "whisper", "name": f"->{to}", "text": text})
+                minds[to].session.chat.append({"time": at, "own": False, "channel": "whisper", "name": me, "text": text})
+            told = len(whispers)
+
+        whispers += [(1000.0, "Vexara", "Drelvath", "ти де? не бачу тебе"), (1002.0, "Drelvath", "Vexara", "не дочекався")]
+        hear()
+        for t in range(1003, 2000):
+            for m in minds.values():
+                m.talk.listen(m.session.chat, t)
+                m._stand_in(float(t))
+            hear()
+        self.assertEqual([w[1:] for w in whispers[2:]], [("Vexara", "Drelvath", "сек, афк")])
+        self.assertAlmostEqual(whispers[2][0], 1002 + STAND_IN_S, delta=2)
+
+    def test_what_was_said_before_a_new_login(self):
+        """2026-12-25: "нема кристалів D, кубіка не буде" at each login of the tank."""
+        import tempfile
+        from pathlib import Path
+
+        from l2_agent.mind.port import MindPort, append_line
+        from l2_agent.talk.chooser import ReplyChooser
+
+        text = "нема кристалів D, кубіка не буде"
+        with tempfile.TemporaryDirectory() as tmp:
+            port = MindPort("x", Path(tmp))
+            self.assertEqual(port.past_chat(), [])
+            append_line(port.events, {"id": 1, "time": 990.0, "kind": "heartbeat", "hp": 1})
+            append_line(port.events, {"id": 2, "time": 1000.0, "kind": "chat", "channel": "party", "name": "Drelvath", "text": text,
+                                      "own": True})
+            talk = ReplyChooser("Drelvath")
+            talk.listen(port.past_chat(), 1100.0)
+            self.assertIsNone(talk.line(text, 1100.0))
+            self.assertIsNotNone(talk.line(text, 1000.0 + 7300.0))
 
 
 class SelfSupplyTest(unittest.TestCase):
