@@ -62,6 +62,8 @@ TOWN = 7000
 TALK_DISTANCE = 120
 #: the character clicks an NPC from at most this far: the server's Npc.INTERACTION_DISTANCE (250), a little less
 CLICK_DISTANCE = 200
+#: a spot beside an NPC counts as reached this close
+SPOT_ARRIVE = 25.0
 #: an NPC farther away than this is worth a look at the gatekeepers
 JOURNEY = 9000.0
 #: a walk to another floor counts as this much longer: a gatekeeper's lift is the way there
@@ -352,7 +354,7 @@ class Traveller:
             # the NPC on its own path, and finds none to a merchant shut in behind his counter. So the agent walks
             # its own route next to the NPC first and only then clicks.
             if s.distance(npc.x, npc.y) > CLICK_DISTANCE:
-                self.walk(Point(npc.x, npc.y, npc.z), arrive=self.rng.uniform(60, CLICK_DISTANCE - 40), timeout=120)
+                self._walk_up_to(npc)
             dialog = self.talker.open(npc)
             if dialog is not None:
                 return dialog
@@ -362,6 +364,17 @@ class Traveller:
         if npc_id in ROAMERS:
             s.npcs.pop(npc.object_id, None)  # gone without a word: the next visit looks at its other places
         return None
+
+    def _walk_up_to(self, npc: Npc) -> None:
+        """Next to ``npc``, to click it; not down into a hole beside it (a merchant's place behind the counter)."""
+        here, goal, geomap = Point(*self.session.position), Point(npc.x, npc.y, npc.z), self.nav.geomap
+        arrive = self.rng.uniform(60, CLICK_DISTANCE - 40)
+        route = geomap.find_path(here, goal) if geomap is not None else None
+        if route:
+            last = geomap.last_both_ways(here, route)
+            if last is not None and last != route[-1] and last.distance(npc.x, npc.y) <= CLICK_DISTANCE:
+                goal, arrive = last, SPOT_ARRIVE
+        self.walk(goal, arrive=arrive, timeout=120)
 
     def _approach(self, npc_id: int, timeout: float, by_foot: bool) -> Npc | None:
         """Walk to the nearest spawn of ``npc_id`` and return the NPC once it is in sight."""
