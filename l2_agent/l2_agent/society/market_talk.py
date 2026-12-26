@@ -38,6 +38,9 @@ UA_NAMES = {1864: "стебла", 1865: "лак", 1866: "замша", 1867: "ш�
             1871: "деревне вугілля", 1872: "кістки", 1873: "срібло", 1880: "сталь", 1882: "шкіра", 1884: "мотузки",
             1463: "сс д", 2510: "спс д", 3948: "бспс д", 1835: "сс нг", 1458: "кристали д", 736: "соє"}
 SHOUT_SELL = ("WTS {names}, пм", "продам {names}, пишіть", "WTS {names} недорого", "{names} - продам, пм")
+#: how often the ad of one who has goods and lacks gear is about the gear
+ASKS_FOR_GEAR = 0.5
+SHOUT_BUY_ONE = ("WTB {names}, пм", "куплю {names}, пм ціну", "куплю {names}")
 SHOUT_BUY = ("WTB {names}, пм", "куплю {names}", "скупаю {names}, пишіть")
 
 
@@ -268,11 +271,17 @@ class MarketTalk:
         town = str(market.get("town") or "")
         goods = [g for g in market.get("goods", []) if g.get("ask", 0) * g.get("count", 0) >= SHOUT_WORTH / 4]
         worth = sum(g["ask"] * g["count"] for g in goods)
+        gear = [w for w in market.get("wants", []) if w.get("slot")]
+        worth_way = max(worth, max((w["most"] for w in gear), default=0))
         if not town:  # out hunting: an ad names the town to meet in, or two who agreed never find each other
-            if worth < TRIP_WORTH or link.status.get("party") or not link.status.get("position"):
+            if worth_way < TRIP_WORTH or link.status.get("party") or not link.status.get("position"):
                 return None
             town = nearest_market(*link.status["position"][:2])[0]
         where = f", {town}"
+        if gear and self.rng.random() < ASKS_FOR_GEAR:
+            wish = self.rng.choice(gear[:3])
+            self.advertised[link.name] = ("wtb", town, now)
+            return self.rng.choice(SHOUT_BUY_ONE).format(names=wish["name"]) + where
         if goods and worth >= SHOUT_WORTH:
             names = ", ".join(UA_NAMES.get(int(g["item_id"])) or str(g["name"]).split(":")[-1].strip() for g in goods[:3])
             self.advertised[link.name] = ("wts", town, now)

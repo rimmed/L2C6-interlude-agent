@@ -285,10 +285,9 @@ class GearTest(unittest.TestCase):
     def test_a_dancer_keeps_its_duals_and_its_armor(self):
         rows = {i: {"for_npc": None, "is_magic_weapon": None, "armor_type": None, **r} for i, r in self.ROWS.items()}
         items = [{"item_id": i, "object_id": i, "equipped": i in (1, 3)} for i in rows]
-        eq = Equipment.__new__(Equipment)
-        eq._held = 0
-        eq.session = SimpleNamespace(char=SimpleNamespace(class_id=34, skills=[{"id": FIRE}], items=items),
-                                     knowledge=SimpleNamespace(item=rows.get))
+        session = SimpleNamespace(char=SimpleNamespace(class_id=34, skills=[{"id": FIRE}], items=items),
+                                  knowledge=SimpleNamespace(item=rows.get))
+        eq = Equipment(session, None, None, None)
         put_on = []
         eq.wear = lambda item, slot="": put_on.append(item["item_id"])
         eq.wear_best()
@@ -300,10 +299,9 @@ class GearTest(unittest.TestCase):
         for bag, worn, wanted in (((2, 5), 5, []), ((2, 5), 2, [5]), ((2,), None, [2])):
             rows = {i: {"for_npc": None, "is_magic_weapon": None, "armor_type": None, **r} for i, r in {**self.ROWS, 5: dagger}.items()}
             items = [{"item_id": i, "object_id": i, "equipped": i == worn} for i in bag]
-            eq = Equipment.__new__(Equipment)
-            eq._held = 0
-            eq.session = SimpleNamespace(char=SimpleNamespace(class_id=7, skills=[{"id": 209}], items=items),
-                                         knowledge=SimpleNamespace(item=rows.get))
+            session = SimpleNamespace(char=SimpleNamespace(class_id=7, skills=[{"id": 209}], items=items),
+                                      knowledge=SimpleNamespace(item=rows.get))
+            eq = Equipment(session, None, None, None)
             put_on = []
             eq.wear = lambda item, slot="": put_on.append(item["item_id"])
             eq.wear_best()

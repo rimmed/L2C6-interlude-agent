@@ -152,6 +152,7 @@ class Character:
             self.market = MarketDesk(s, self.agent, self.persona.traits, self.persona.motives, self.trader,
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
+            self.equipment.wish = self.market.dress(self.equipment.gear, self.equipment.wear_best)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,

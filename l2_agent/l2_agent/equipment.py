@@ -11,8 +11,8 @@ import math
 from l2_actor.executor import BUFF_POTIONS, HEALING_POTION_IDS
 from l2_client import packets
 
-from . import buffsets
 from .config import CharacterConfig
+from .gear import PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of  # noqa: F401
 from .journal import recorded
 from .persona import clamp
 from .regions import RECOMMENDATIONS, is_mage
@@ -53,19 +53,8 @@ BAG_SLOTS = 80
 MUST_SHOP = 0.6
 #: a better weapon up to this many times the purse is worth saving for; meanwhile a piece of armor may cost this share
 SAVE_FOR, SAVING_SHARE = 3.0, 0.1
-#: one-handed weapon types a fighter of the starting classes uses (no bow without arrows, no two-handed)
-FIGHTER_WEAPONS = {"SWORD", "BLUNT"}
-#: who learnt it fights with a dagger when it has one
-DAGGER_MASTERY = 209
-#: who learnt a mastery fights with its weapon when it has one
-OWN_WEAPON = {DAGGER_MASTERY: "DAGGER", 210: "DUALFIST"}
-#: who learnt a light armor mastery and no heavy one takes heavy armor for none (its evasion and speed go)
-LIGHT_MASTERY, HEAVY_MASTERY = {227, 233}, {231, 232}
-#: who learnt it buys a shield; one in the bag any fighter wears beside a one-handed weapon
-SHIELD_MASTERY = 153
-_SLOTS = {"rhand": "weapon", "lrhand": "weapon", "rear;lear": "ear", "rfinger;lfinger": "finger", "onepiece": "chest"}
-#: slots with a place for two pieces
-PAIRS = ("ear", "finger")
+#: at most this share of the adena goes to one piece of a grade
+GRADED_SHARE = 0.6
 
 
 def shot_of(session) -> int | None:
@@ -109,6 +98,10 @@ class Equipment:
         self.cfg = cfg
         #: a weapon a quest wants in hand whatever else is better, 0: none
         self._held = 0
+        #: what a piece of gear is worth to this character
+        self.gear = GearRater(session)
+        #: when it waits for a player's offer instead of paying the merchant (``market.gear_wish.GearWish``)
+        self.wish = None
         #: adena the shops must leave: the fare of the next journey
         self.kept = 0
         #: Scrolls of Escape its windows lack (``Escort.scrolls_wanted``), bought with its own
@@ -181,54 +174,27 @@ class Equipment:
         s.idle(0.3)
         return worn
 
-    def _suits(self, item, mage: bool) -> bool:
-        """:func:`_fits`, and the weapon of who knows dances is a pair of dual swords only."""
-        dances = any(sk.get("id") in buffsets.DANCES for sk in self.session.char.skills)  # none without dual swords
-        if dances and item["type"] == "Weapon":
-            return item["weapon_type"] == "DUAL" and item["for_npc"] is not True
-        learnt, bag = {sk.get("id") for sk in self.session.char.skills}, self.session.char.items
-        if item["type"] == "Weapon":
-            # a rogue put its dagger away for a Squire's Sword, a monk its fists (and offered them for sale); without
-            # such a weapon in the bag any other is better than none
-            own = [kind for skill, kind in OWN_WEAPON.items() if skill in learnt]
-            if own and any((row := self.session.knowledge.item(i["item_id"])) is not None and row["weapon_type"] in own
-                           for i in bag):
-                return item["weapon_type"] in own and item["for_npc"] is not True
-        if item["armor_type"] == "HEAVY" and learnt & LIGHT_MASTERY and not learnt & HEAVY_MASTERY:
-            return False  # a rogue put a Bronze Breastplate on and its Puma Skin Shirt up for sale
-        if item["bodypart"] == "lhand":  # it would take a weapon of two hands off
-            hands = [row["bodypart"] for i in bag if i.get("equipped")
-                     and (row := self.session.knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"]
-            if mage or dances or "lrhand" in hands or SHIELD_MASTERY not in learnt \
-                    and not any(i["item_id"] == item["item_id"] for i in bag):
-                return False
-        return _fits(item, mage)
+    def _suits(self, item, mage: bool | None = None) -> bool:
+        return self.gear.suits(item)
 
-    def _worn(self, mage: bool) -> dict[str, float]:
-        """The strength worn in each slot; of two earrings or rings the weaker one, 0 while a place is free."""
-        k = self.session.knowledge
-        worn: dict[str, list[float]] = {}
-        for i in self.session.char.items:
-            # A worn piece the agent would not choose (a bow without arrows) counts as an empty slot.
-            row = k.item(i["item_id"]) if i.get("equipped") else None
-            if row is not None and self._suits(row, mage):
-                worn.setdefault(_slot(row), []).append(_strength(row, mage))
-                if row["bodypart"] == "onepiece":  # covers the legs too: gaiters would take it off
-                    worn.setdefault("legs", []).append(_strength(row, mage))
-        return {slot: 0.0 if slot in PAIRS and len(all_) < 2 else min(all_) for slot, all_ in worn.items()}
+    def _worn(self, mage: bool | None = None) -> dict[str, float]:
+        return self.gear.worn()
 
     def best_upgrade(self) -> dict | None:
-        """The no-grade piece on sale here that adds most strength per adena over the worn one."""
+        """
+        The piece on sale here that adds most strength per adena over the worn one. One of a grade is bought of the
+        merchant only when no player has offered it for a while (``self.wish``): players sell it cheaper.
+        """
         s, k = self.session, self.session.knowledge
         mage = is_mage(s.char.class_id)
         merchants = {int(n["npc_id"]) for n in k.npcs_in(self.traveller.town, ("Merchant",))}
         offer = [row for row in (k.buylist_rows(npc_ids=sorted(merchants)) if merchants else [])
-                 if (item := k.item(row["item_id"])) is not None and item["crystal_type"] is None
-                 and item["type"] in ("Weapon", "Armor") and self._suits(item, mage)]
+                 if (item := k.item(row["item_id"])) is not None and item["type"] in ("Weapon", "Armor")
+                 and self.gear.suits(item)
+                 and (not grade_of(item) or self.wish is None or self.wish.from_merchant(item))]
         # from the travelling age on some adena stays for the gatekeepers
         budget = s.adena - self.kept - (self.cfg.reserve if s.char.level < 14 else max(self.cfg.reserve, 10000))
         worn = self._worn(mage)
-        armor = sum(v for slot, v in worn.items() if slot != "weapon")
         best = None
         # a player far behind with the weapon saves for one: only cheap pieces of armor until then
         dream = 0.0
@@ -245,12 +211,13 @@ class Equipment:
             listed = row["price"] if not math.isnan(row["price"]) else item["price"]
             price = max(self.trader.price(n, listed) for n in sellers)
             strength = worn.get(_slot(item), 0.0)
-            gain = _strength(item, mage) - strength
+            gain = self.gear.gain(item, worn)
             # how much more damage it deals or stops; a dearer piece saves buying the next one soon
-            better = 1.5 * math.log(1.0 + gain / max(strength, 6.0)) if _slot(item) == "weapon" \
-                else math.log(1.0 + gain / (60.0 + armor))
-            worth = better / math.sqrt(max(price, 1))
-            if 0 < price <= (budget * SAVING_SHARE if dream and _slot(item) != "weapon" else budget) and gain > 0 and (best is None or worth > best["worth"]):
+            purse = budget * SAVING_SHARE if dream and _slot(item) != "weapon" else budget
+            if grade_of(item):  # the shots and the potions of the next hunts come out of the same purse
+                purse = min(purse, GRADED_SHARE * s.adena)
+            worth = better(item, gain, worn) / math.sqrt(max(price, 1)) if gain > 0 else 0.0
+            if 0 < price <= purse and worth > 0 and (best is None or worth > best["worth"]):
                 best = {"worth": worth, "item": int(row["item_id"]), "price": price, "gain": gain, "worn": strength,
                         "list": int(row["list_id"]), "npcs": sellers}
         if best is not None:
@@ -422,29 +389,3 @@ class Equipment:
         self.auto_shots()
         no_potions = s.item_count(LESSER_HEALING_POTION) < cfg.potions_min and s.adena >= 500
         return not no_potions and self.need_of_shop(care) <= MUST_SHOP
-
-
-def _slot(item) -> str:
-    return _SLOTS.get(item["bodypart"], item["bodypart"])
-
-
-def _fits(item, mage: bool) -> bool:
-    """Whether the agent would wear ``item``: armor of the body slots, its archetype's weapons."""
-    if item["for_npc"] is True:
-        return False  # a pet's
-    if item["type"] == "Weapon":
-        if mage:
-            return bool(item["is_magic_weapon"])
-        return item["weapon_type"] in FIGHTER_WEAPONS and item["bodypart"] == "rhand"
-    if mage and item["armor_type"] in ("LIGHT", "HEAVY"):
-        return False  # only a robe goes with the mystics' armor mastery
-    return item["type"] == "Armor" and item["bodypart"] not in ("hair", "hairall", "underwear", "back", "alldress")
-
-
-def _strength(item, mage: bool) -> float:
-    stats = item["stats"] if isinstance(item["stats"], dict) else {}
-    if item["type"] == "Weapon":
-        return float(stats.get("mAtk" if mage else "pAtk", 0.0) or 0.0)
-    if item["bodypart"] == "lhand" and item["price"] == item["price"]:
-        return float(item["price"] or 0.0) / 2000.0  # the knowledge has no shield defence: the dearer the better
-    return float((stats.get("pDef", 0.0) or 0.0) + (stats.get("mDef", 0.0) or 0.0))
