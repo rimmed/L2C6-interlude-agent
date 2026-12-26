@@ -109,6 +109,58 @@ class CounterTest(unittest.TestCase):
         self.assertIsNotNone(GeoMap().find_path(goal, self.SQUARE))
 
 
+class EscapeTest(unittest.TestCase):
+    """Traveller.escape: how long it stands there."""
+
+    def escape(self, happens):
+        now = [1000.0]
+        world = SimpleNamespace(dead=False, teleports=0, cast_until=0.0, events=SimpleNamespace(deaths=0))
+        s = SimpleNamespace(world=world, cast_broken_at=0.0, items_of=lambda _i: [{"object_id": 1}], send=lambda _p: None,
+                            journal=mock.MagicMock())
+
+        def wait_until(done, seconds):
+            until = now[0] + seconds
+            while not done() and now[0] < until:
+                now[0] += 0.1
+                happens(s, now[0] - 1000.0, now[0])
+
+        s.wait_until, s.idle = wait_until, lambda seconds: None
+        t = Traveller.__new__(Traveller)
+        t.session, t.observer = s, None
+        with mock.patch("l2_agent.travel.time.time", lambda: now[0]):
+            return Traveller.escape.__wrapped__(t), now[0] - 1000.0
+
+    @staticmethod
+    def cast(s, at, now):
+        if 0.3 < at < 0.5:
+            s.world.cast_until = now + 20.0
+
+    def test_arrives(self):
+        def happens(s, at, now):
+            self.cast(s, at, now)
+            if at > 20 and not s.world.teleports:
+                s.cast_broken_at, s.world.teleports = now, 1
+
+        ok, took = self.escape(happens)
+        self.assertTrue(ok)
+        self.assertLess(took, 21)
+
+    def test_broken_by_a_blow(self):
+        def happens(s, at, now):
+            self.cast(s, at, now)
+            if 5 < at < 5.15:
+                s.cast_broken_at = now
+
+        ok, took = self.escape(happens)
+        self.assertFalse(ok)
+        self.assertLess(took, 7)
+
+    def test_never_begins(self):
+        ok, took = self.escape(lambda *_: None)
+        self.assertFalse(ok)
+        self.assertLess(took, 5)
+
+
 class StanceTest(unittest.TestCase):
     """The server walks nobody until 2.5 s after the character began to stand up: 142 times "Stuck" right after the login."""
 

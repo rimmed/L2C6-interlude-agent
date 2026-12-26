@@ -44,6 +44,8 @@ LONGEST_WALK = 60000.0
 SCROLL_OF_ESCAPE = 736
 #: a walk longer than this is worth a Scroll of Escape; how long its cast may take
 ESCAPE_FROM, ESCAPE_CAST_S = 14000.0, 26.0
+#: its cast begins within this; after the server's word that a cast was broken off (one comes with the jump too) so long
+BEGINS_S, BROKEN_S = 4.0, 1.0
 #: the chat command /unstuck: an escape to the nearest town for nothing, whose cast takes five minutes
 UNSTUCK, UNSTUCK_CAST_S = 52, 310.0
 #: this near to a gatekeeper the scroll would lead nowhere
@@ -598,7 +600,14 @@ class Traveller:
             self.observer.leaving("escape")
         s.send(packets.build_use_item(scroll["object_id"]))
         log.info("Reading a Scroll of Escape")
-        s.wait_until(lambda: s.world.teleports > teleports or s.world.dead, ESCAPE_CAST_S)
+        read_at = time.time()
+
+        def broken() -> bool:
+            """A blow broke the cast, or it never began: no use to stand there for the rest of it."""
+            now = time.time()
+            return read_at < s.cast_broken_at < now - BROKEN_S or now - read_at > BEGINS_S and s.world.cast_until < read_at
+
+        s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or broken(), ESCAPE_CAST_S)
         if s.world.teleports == teleports or s.world.events.deaths > deaths:
             s.journal.hint(INTERRUPTED, "the cast was broken")
             return False

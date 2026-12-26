@@ -52,6 +52,11 @@ class CreateTest(unittest.TestCase):
             target.start()
             self.addCleanup(target.stop)
 
+    def test_nobody_begins_where_nothing_suits_the_level(self):
+        people = crowd.plan(200, levels=(15, 32))
+        self.assertEqual({p.town for p in people if p.level < 18}, {"Gludio", "Gludin"})
+        self.assertEqual(len({p.town for p in people if p.level >= 18}), 4)
+
     #: what the database holds under the name: account, level, class, access, online
     row = ""
 
