@@ -493,11 +493,12 @@ class PartyPlay:
                 return
             if order.mob:
                 rooms.sit(False, now)
-                self.pull, self._pull_at, self._pulled_back = order.mob, now, False
-                name = (self._entry(order.mob) or {}).get("name")
+                mob = self.tactics.first or order.mob
+                self.pull, self._pull_at, self._pulled_back = mob, now, False
+                name = (self._entry(mob) or {}).get("name")
                 log.info("Pulls %s in room %d", name, order.room)
                 self.note = f"pulls {name}"
-                self._engage(order.mob)
+                self._engage(mob)
             return
         self.note = f"{order.kind}: {order.why}"
         if order.why == "sits":

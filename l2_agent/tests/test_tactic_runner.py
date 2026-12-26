@@ -8,19 +8,22 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_tactic_runner``.
 import struct
 import time
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 
 from l2_agent.knowledge import Point
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
-from l2_agent.rooms.keeper import MOVE_ON, WITHDRAW, RoomKeeper
+from l2_agent.rooms.comfort import Verdict
+from l2_agent.rooms.keeper import MOVE_ON, WITHDRAW, Order, RoomKeeper
 from l2_agent.rooms.map import Room, SafeSpot
 from l2_agent.rooms.table import Spawn
 from l2_agent.tactics.accord import heard, told
-from l2_agent.tactics.director import TacticDirector
+from l2_agent.tactics.director import Choice, TacticDirector
 from l2_agent.tactics.facts.place import Place
+from l2_agent.tactics.forecast import Rating, TacticForecast
 from l2_agent.tactics.maneuvers.lure import Lure
-from l2_agent.tactics.tactic import Amount, Tactic
+from l2_agent.tactics.tactic import Amount, Pull, Tactic
 from l2_agent.testing.tactic_table import places
 from l2_client import packets
 from tests.test_party_play import FakeFighter, FakeSession, attack
@@ -99,10 +102,19 @@ class RunnerCase(unittest.TestCase):
                          role="tank" if me == TANK else "dps", tuning={**DEFAULTS, "tactics": tactics})
         play.preparation = SimpleNamespace(tick=lambda *a, **k: "", ready=lambda now: True)
         play.said, play.walked = [], walked
-        play.say = lambda text, holds=None: play.said.append(text)
+
+        def say(text, holds=None):
+            """The server shows the line to everybody, who said it too."""
+            play.said.append(text)
+            s.chat.append({"time": play.tactics._said_at + self.types_s, "own": True, "channel": "party", "name": NAMES[me],
+                           "object_id": me, "text": text})
+
+        play.say = say
         return s, play, keeper
 
     sees = True
+    #: from the thought to the line in the chat
+    types_s = 0.0
 
     def look_round(self, s):
         """The aggressive monsters run at who comes near."""
@@ -137,6 +149,97 @@ class LeaderTest(RunnerCase):
         play._entry(100).update(x=-300, y=0)
         play.fight._dirty = True
         self.assertEqual(play.wanted(now + 1), {100})
+
+    def test_it_is_not_struck_while_it_passes_the_calm_ones(self):
+        """Trial of 2026-12-25: struck 290 from the calm ones it called them, three and four were on us."""
+        s, play, _ = self.make(calm=((40, 0), (1300, 0)))
+        now = self.go(play)
+        play._entry(100).update(x=-200, y=0)
+        play.fight._dirty = True
+        self.assertEqual(play.wanted(now + 1), set(), "the calm one is 240 from it")
+        play._entry(100).update(x=-480)
+        play.fight._dirty = True
+        self.assertEqual(play.wanted(now + 2), {100}, "it is here")
+
+    def test_one_that_does_not_come_nearer_is_fought(self):
+        s, play, _ = self.make(calm=((40, 0), (1300, 0)))
+        now = self.go(play)
+        play._entry(100).update(x=-200, y=0)
+        for t in range(1, 9):
+            play.fight._dirty = True
+            wanted = play.wanted(now + t)
+        self.assertEqual(wanted, {100})
+
+    def test_the_one_that_came_is_the_pull(self):
+        """Trial of 2026-12-25: another one than the lured came and was written down as the lured."""
+        s, play, k = self.make(wild=((700, 0), (900, 0)), calm=())
+        now = time.time()
+        k.tick(now)
+        lure = Lure(101, SPOT, True)
+        play.tick(now)
+        s.position = (SPOT.x, SPOT.y, SPOT.z)
+        for e in s.char.radar.entries.values():
+            e.pop("attacking_me_until", None)
+        play._unhide(100)
+        lure.step(play, now, lambda: False)
+        self.assertEqual((lure.done, lure.came), ("came", 100))
+
+    def test_a_new_room_is_ours_before_its_monsters_see_us(self):
+        """Trial of 2026-12-25: the tank walked into a new room, two were on it before the first tactic."""
+        s, play, k = self.make(at=(-1500, 0), wild=((500, 0),), calm=())
+        k.room = None
+        k.act(Order("go", "hard", spot=k.map.room.middle, room=1), play.nav, lambda: False, time.time())
+        self.assertEqual(k.room, k.map.room)
+        self.assertLess(s.position[0], 0)
+        self.assertFalse(any(e.get("attacking_me_until") for e in s.char.radar.entries.values()))
+        k.act(Order("go", "back", spot=k.map.room.middle, room=1), play.nav, lambda: False, time.time())
+        self.assertGreaterEqual(s.position[0], 0, "back into the room we hold")
+
+    def test_the_aggressive_beside_the_way_come_too(self):
+        s, play, k = self.make(wild=((1400, 0), (400, 420)), calm=())
+        self.assertEqual(play.tactics._company(100, play.tactics.living(k.room), SPOT), 1)
+
+    def test_the_plan_is_said_at_the_place_and_read_before_it_goes(self):
+        """Trial of 2026-12-25: said on the run, the dancer took for the place where the tank was then, 590 away."""
+        self.types_s = 5.0
+        s, play, _ = self.make(at=(-1200, 0))
+        now = time.time()
+        play.tick(now)
+        self.assertEqual(play.said, [], "not on the way there")
+        for t in range(1, 8):
+            play.tick(now + t)
+            self.assertLess(s.distance(SPOT.x, SPOT.y), 200, t)
+        self.assertEqual((len(play.said), play.pull), (1, 0))
+        self.go(play, 6, start=now + 8)
+        self.assertEqual(play.pull, 100)
+
+    def test_in_the_room_too_the_one_that_stands_apart_comes_first(self):
+        """Trial of 2026-12-25: only calm ones left, the nearest of three was struck, all three came."""
+        s, play, k = self.make(at=(100, 0), wild=(), calm=((400, 0), (430, 0), (1400, 450)))
+        play.tactics.director.review = lambda s, can=None: Choice(
+            Tactic(Amount(1), Place("inside")), Rating(0.6, 0.2, 1.0, 30, 10, 1.0, True))
+        self.go(play, 3)
+        self.assertEqual(play.pull, 112)
+
+    def test_kin_that_stand_together_count_in_the_room_too(self):
+        s, play, k = self.make(wild=(), calm=((400, 0), (430, 0), (460, 0)))
+        now = time.time()
+        k.tick(now)
+        near = play.tactics.situation(play, k.room, now)
+        self.assertEqual(near.comes, 2)
+        inside = Tactic(Amount(1), Place("inside", 1.0), pull=Pull("strike"))
+        come = play.tactics.director.forecast._come_along
+        self.assertGreaterEqual(come(near, inside), 2.0)
+        self.assertLess(come(replace(near, comes=0), inside), 1.0)
+
+    def test_in_the_room_a_crowd_is_not_waited_for_forever(self):
+        s, play, k = self.make(at=(100, 0), wild=(), calm=((400, 0), (430, 0)))
+        play.tactics.director.review = lambda s, can=None: Choice(
+            Tactic(Amount(1), Place("inside")), Rating(0.6, 0.2, 1.0, 30, 10, 1.0, True))
+        now = self.go(play, 10)
+        self.assertEqual((play.pull, play.note), (0, "waits until one stands apart"))
+        self.go(play, 5, start=now)
+        self.assertEqual(play.pull, 110)
 
     def test_what_hits_us_is_fought_wherever_it_is(self):
         s, play, _ = self.make()
@@ -256,6 +359,171 @@ class LeaderTest(RunnerCase):
         self.go(play)
         self.assertNotIn(True, sat)
         self.assertEqual(play.pull, 100)
+
+    def refusing(self, play, low):
+        """Nothing is safe by the forecast; the most careful tactic leaves the tank so much HP."""
+        careful = Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT)), Rating(low, low - 0.5, 1.0, 30, 10, 1.0, False)
+        play.tactics.director.review = lambda s, can=None: Choice(refused="небезпечний навіть один моб", careful=careful)
+
+    def test_nothing_safe_is_no_leave_to_pull_anything(self):
+        """Game of 2026-12-25, 18:51:21: the tactic refused, the same second the tank pulled, four came."""
+        s, play, k = self.make()
+        self.refusing(play, 0.4)
+        self.go(play)
+        self.assertEqual(play.pull, 100)
+        self.assertLess(s.distance(SPOT.x, SPOT.y), 100, "one of them, to the corridor")
+
+    def test_a_hopeless_room_is_left(self):
+        s, play, k = self.make()
+        self.refusing(play, -0.2)
+        room = k.room
+        self.go(play, 3)
+        self.assertEqual((play.pull, play.said), (0, ["тут заважко, йдемо звідси"]))
+        self.assertIsNone(k.room)
+        self.assertEqual(k.forecast(room, k.team(k.mates())).verdict, Verdict.DANGEROUS)
+
+    def test_a_refused_room_is_tried_again_later_and_later(self):
+        s, play, k = self.make()
+        room, now, pauses = k.room, time.time(), []
+        for _ in range(6):
+            self.assertTrue(k.refuse(room, now))
+            pauses.append(round(k.refused[room.id][0] - now))
+        self.assertEqual(pauses, [120, 240, 480, 960, 1200, 1200])
+        team = k.team(k.mates())
+        self.assertEqual(k.forecast(room, team).verdict, Verdict.DANGEROUS)
+        self.assertNotEqual(k.forecast(room, [*team, replace(team[0], object_id=99)]).verdict, Verdict.DANGEROUS, "more of us")
+        k.accept(room)
+        k.refuse(room, now)
+        self.assertEqual(round(k.refused[room.id][0] - now), 120)
+
+    def test_with_a_member_among_the_monsters_we_stay_at_once(self):
+        s, play, k = self.make()
+        self.refusing(play, -0.2)
+        s.players[CRYER] = (500, 0)
+        self.assertLess(s.distance(500, 0), 1200)
+        self.go(play, 12)
+        self.assertEqual((k.stays.member, k.fixed, k.refused), (CRYER, 1, {}))
+        self.assertNotIn("тут заважко, йдемо звідси", play.said)
+
+    def test_who_follows_at_our_heels_is_not_ahead(self):
+        s, play, k = self.make(at=(100, 0))
+        s.players[DANCER] = (150, 0)
+        self.assertIsNone(k._ahead(k.room, k.mates()))
+        self.assertTrue(k.refuse(k.room, time.time()))
+
+    def test_after_a_flight_we_go_back_to_the_room_we_keep(self):
+        """2026-12-25, 20:02:44: fled, rested, then ten minutes "waits for the respawn" out of sight of the living."""
+        for kept in (1, 0):
+            for tactics in (1.0, 0.0):
+                s, play, k = self.make(at=(-2600, 0), tactics=tactics)
+                for o in s.players:
+                    s.players[o] = (-2600, 0)
+                k.kept, out = kept, dict(s.char.radar.entries)
+                s.char.cur_hp = 1000  # in the fight it fled from
+                s.char.radar.entries.clear()
+                now = time.time()
+                self.assertEqual(k.decide(now).kind, "rest")
+                s.char.cur_hp = s.char.max_hp
+                order = k.decide(now + 60)
+                self.assertEqual((order.kind, order.why, order.room), ("go", "back", 1), (kept, tactics))
+                s.position = (20, 0, -5000)
+                for o in s.players:
+                    s.players[o] = (-50, 0)
+                s.char.radar.entries.update(out)
+                self.assertEqual(k.decide(now + 80).kind, "hit")
+
+    def test_in_the_corridor_we_wait_for_those_that_come_back(self):
+        s, play, k = self.make()
+        k.kept, now = 1, time.time()
+        s.char.radar.entries.clear()
+        k.killed[1] = {m: now - 20 for m in range(100, 104)}
+        self.assertEqual(k.decide(now).kind, "wait")
+        self.assertEqual(k.decide(now + 100).kind, "wait")
+        self.assertEqual(k.decide(now + 200).why, "back", "they should be there by now: a look")
+        k.order = Order("stand")
+        self.assertEqual(k.decide(now + 230).kind, "wait", "not again at once")
+
+    def test_in_the_room_a_player_chose_we_are_careful(self):
+        s, play, k = self.make()
+        self.refusing(play, -0.2)
+        k.kept = k.room.id
+        self.go(play)
+        self.assertEqual(play.pull, 100)
+        self.assertLess(s.distance(SPOT.x, SPOT.y), 100)
+
+    def test_a_corridor_once_found_stays_known(self):
+        s, play, k = self.make()
+        runner, now, corridor = play.tactics, time.time(), k._ways_out
+        kinds = lambda: [p.kind for p in runner._place[2].places()]
+        runner._read_place(k.room, now)
+        self.assertIn("corridor", kinds())
+        k._ways_out = lambda start, strangers=(): []
+        k.map.safe_spots = lambda start, *a, **kw: []
+        runner._read_place(k.room, now + 200)
+        self.assertIn("corridor", kinds())
+        runner._place = None
+        runner._read_place(k.room, now + 201)
+        self.assertNotIn("corridor", kinds())
+        k._ways_out = corridor
+        k.map.safe_spots = Floor().safe_spots
+        runner._read_place(k.room, now + 215)
+        self.assertIn("corridor", kinds(), "looked for again soon")
+
+    def test_the_way_we_came_when_monsters_look_at_it(self):
+        s, play, k = self.make()
+        k._ways_out = lambda start, strangers=(): []
+        self.go(play)
+        self.assertEqual(play.pull, 100)
+        self.assertLess(s.distance(SPOT.x, SPOT.y), 100)
+
+    def test_the_one_that_stands_apart_is_led_out(self):
+        """Trial of 2026-12-25: the tank led one, three and four came."""
+        s, play, k = self.make(wild=((700, 0), (800, 60), (1100, -900)), calm=())
+        living, runner = play.tactics.living(k.room), play.tactics
+        self.assertEqual([runner._company(m, living, SPOT) for m in (100, 101, 102)], [1, 1, 0])
+        runner._place = None
+        tactic = Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT))
+        self.assertEqual(runner._which(play, k.room, tactic, time.time()), (102, 0))
+
+    def test_a_calm_one_calls_its_kin(self):
+        s, play, k = self.make(wild=(), calm=((900, 0), (1100, 200), (1300, -450)))
+        living = play.tactics.living(k.room)
+        self.assertEqual([play.tactics._company(m, living, SPOT) for m in (110, 111, 112)], [1, 1, 0])
+
+    def test_it_waits_a_moment_for_one_to_stand_apart(self):
+        s, play, k = self.make(wild=((700, 0), (750, 50), (800, 0), (760, -50)), calm=())
+        play.tactics.director.review = lambda s, can=None: Choice(
+            Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT)), Rating(0.6, 0.2, 1.0, 30, 10, 1.0, True))
+        now = time.time()
+        for t in range(12):
+            play.tick(now + t)
+        self.assertEqual((play.pull, play.note), (0, "waits until one stands apart"))
+        self.go(play, 10, start=now + 12)
+        self.assertGreater(play.pull, 0, "not forever")
+
+    def test_a_crowd_is_waited_out_before_the_room_is_given_up(self):
+        s, play, k = self.make(wild=((700, 0), (750, 50), (800, 0), (760, -50)), calm=())
+        self.refusing(play, -0.2)
+        now = time.time()
+        for t in range(0, 40, 2):
+            play.tick(now + t)
+        self.assertEqual((play.pull, play.note, k.refused), (0, "waits until they part", {}))
+        for t in range(40, 56, 2):
+            play.tick(now + t)
+        self.assertIn(1, k.refused)
+
+    def test_the_next_crowd_is_waited_out_anew(self):
+        s, play, k = self.make(wild=((700, 0), (750, 50), (800, 0), (760, -50)), calm=())
+        runner, now = play.tactics, time.time()
+        self.refusing(play, -0.2)
+        for t in range(0, 56, 2):
+            play.tick(now + t)
+        self.assertIn(1, k.refused)
+        self.assertEqual(runner._crowded(now + 300), 0.0, "the old wait does not count")
+        self.assertEqual(runner._crowded(now + 302), 2.0)
+        k.room, play.way, runner._room = None, "lead", 1
+        runner.tick(play, now + 303)
+        self.assertEqual(runner._crowded(now + 304), 0.0, "nor that of another room")
 
     def test_a_blow_on_another_breaks_the_way_off(self):
         s, play, _ = self.make()
@@ -418,6 +686,33 @@ class ReviewTest(unittest.TestCase):
         self.assertIs(self.director.review(self.make()), first)
         self.director.learn(first.rating.low - 0.3, False)
         self.assertIsNot(self.director.review(self.make()), first)
+
+    def test_easy_fights_make_us_bolder(self):
+        """Game of 2026-12-25: every fight cost half of what was said, and still "not even one is safe"."""
+        first, hurt = self.director.review(self.make()), self.director.forecast.hurt
+        for _ in range(12):
+            tactic = self.director.review(self.make()).tactic
+            cost = 1.0 - TacticForecast(hurt=hurt).course(self.make(), tactic, 1).low
+            self.director.learn(1.0 - cost / 2, False, 1)
+        self.assertAlmostEqual(self.director.forecast.hurt, hurt / 2, delta=0.06)
+        self.assertGreater(self.director.review(self.make()).rating.low, first.rating.low)
+        self.director.learn(1.0, False, 1)
+        self.assertGreaterEqual(self.director.forecast.hurt, 0.39, "not without end")
+
+    def test_where_nothing_is_safe_easy_fights_count_too(self):
+        self.director.forecast.hurt = 2.0
+        first = self.director.review(self.make())
+        self.assertIsNone(first.tactic)
+        for _ in range(12):
+            self.director.review(self.make())
+            self.director.learn(0.9, False, 1)
+        self.assertIsNotNone(self.director.review(self.make()).tactic)
+
+    def test_a_lost_fight_never_makes_us_bolder(self):
+        self.director.review(self.make())
+        hurt = self.director.forecast.hurt
+        self.director.learn(1.0, True, 1)
+        self.assertGreaterEqual(self.director.forecast.hurt, hurt)
 
     def test_a_good_fight_between_them_counts(self):
         first = self.director.review(self.make())
