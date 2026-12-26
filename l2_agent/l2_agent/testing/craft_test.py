@@ -1,0 +1,158 @@
+"""
+A crafter makes soulshots on the live server: learns the recipes in its bag, breaks its spare D gear into crystals and
+crafts until the materials are gone.
+
+    python -m l2_agent.testing.craft_test give ptlr007 [ptlr019 ...]   # as a GM for a moment: recipes and materials
+    python -m l2_agent.testing.craft_test town ptlr007                 # out of the field: nobody crafts in combat
+    python -m l2_agent.testing.craft_test run ptlr007 --runs 20        # as the player it is
+    python -m l2_agent.testing.craft_test clean ptlr007                # throw away what is left of it
+
+``give`` hands out the recipe, ore for ``--runs`` and a D-grade helmet to break; the character must be offline, of
+level 20 and an Artisan. The access level goes back to 0 whatever happens.
+``clean`` brings the ore, the helmet, the crystals and the shots back to what the bag held before the first ``give``;
+the learned recipe stays.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+from l2_client import packets
+
+from ..craft import RecipeBook, Workshop
+from ..equipment import SCROLL_OF_ESCAPE
+from ..session import Session, SessionConfig
+from . import server
+from .gm import MASTER, command
+
+#: what shot -> (its recipe's item, its ore, the shot)
+SHOTS = {"soulshot": (1804, 1785, 1463), "spiritshot": (3032, 3031, 2510), "blessed": (3953, 3031, 3948)}
+#: a cheap piece of D-grade armor to break: Bone Helmet, 56 crystals
+SPARE = 45
+CRYSTAL_D = 1458
+#: what the bags held before the first ``give``: <account>.json
+BEFORE = Path("checkpoints/agent/craft")
+#: ore of one run, at most (the blessed spiritshot)
+ORE = 8
+
+
+def _session(account: str, model: str) -> Session:
+    s = Session(SessionConfig(account=account, password=account + "pw", model=model))
+    s.connect()
+    s.idle(2.0)
+    return s
+
+
+def give(account: str, shot: str, runs: int, model: str) -> dict:
+    """The recipe, the ore and a helmet to break; what the bag holds of them afterwards."""
+    name = server.sql(f"SELECT char_name FROM characters WHERE account_name='{account}' ORDER BY createDate LIMIT 1").strip()
+    recipe, ore, _ = SHOTS[shot]
+    if not name or not server.set_access(name, MASTER):
+        raise RuntimeError(f"{account}: no character, or it is online")
+    try:
+        s = _session(account, model)
+        try:
+            before = BEFORE / f"{account}.json"
+            if not before.exists():
+                before.parent.mkdir(parents=True, exist_ok=True)
+                before.write_text(json.dumps({i: s.item_count(i) for i in _touched()}), encoding="utf-8")
+            for item_id, count in ((recipe, 1), (ore, runs * ORE), (SPARE, 1)):
+                if s.item_count(item_id) < count:
+                    command(s, f"create_item {item_id} {count - s.item_count(item_id)}", 1.2)
+            return {"name": name, **{str(i): s.item_count(i) for i in (recipe, ore, SPARE)}}
+        finally:
+            s.close()
+            time.sleep(4.0)
+    finally:
+        # by name and without the online check of set_access: nobody may stay a GM
+        server.sql(f"UPDATE characters SET accesslevel=0 WHERE char_name='{name}'")
+
+
+def _touched() -> set[int]:
+    return {SPARE, CRYSTAL_D, *(i for shot in SHOTS.values() for i in shot)}
+
+
+def clean(account: str, _shot: str, _runs: int, model: str) -> dict:
+    """Destroy what the test left over; what is still in the bag, and what was there before it."""
+    path = BEFORE / f"{account}.json"
+    before = {int(i): n for i, n in json.loads(path.read_text(encoding="utf-8")).items()}
+    s = _session(account, model)
+    try:
+        for item_id, had in before.items():
+            for item in s.items_of(item_id):
+                extra = min(s.item_count(item_id) - had, item["count"])
+                if extra > 0 and not item.get("equipped"):
+                    left = s.item_count(item_id) - extra
+                    s.transact(packets.build_destroy_item(item["object_id"], extra))
+                    s.wait_until(lambda i=item_id, n=left: s.item_count(i) <= n, 5.0)
+        now = {i: s.item_count(i) for i in before}
+    finally:
+        s.close()
+    if all(now[i] <= n for i, n in before.items()):
+        path.unlink()
+    return {"account": account, "before": before, "now": now}
+
+
+def town(account: str, _shot: str, _runs: int, model: str) -> dict:
+    """To the nearest town, as a player: the respawn when it is dead, else a Scroll of Escape of its own."""
+    s = _session(account, model)
+    try:
+        dead, jumps, was = s.world.dead, s.world.teleports, list(s.position)
+        scroll = next(iter(s.items_of(SCROLL_OF_ESCAPE)), None)
+        if dead:
+            s.send(packets.build_request_restart_point(0))
+        elif scroll is not None:
+            s.send(packets.build_use_item(scroll["object_id"]))
+        else:
+            raise RuntimeError(f"{account}: no Scroll of Escape")
+        moved = s.wait_until(lambda: s.world.teleports > jumps, 40.0)
+        s.idle(2.0)
+        return {"account": account, "was_dead": dead, "from": was, "moved": moved, "at": list(s.position)}
+    finally:
+        s.close()
+
+
+def run(account: str, shot: str, runs: int, model: str) -> dict:
+    """Learn, crystallize, craft; what each step came to."""
+    recipe_item, _, product = SHOTS[shot]
+    s = _session(account, model)
+    try:
+        book = RecipeBook(s.knowledge, s)
+        shop, recipe = Workshop(book, s), book.by_item(recipe_item)
+        if recipe is None:
+            raise RuntimeError("the knowledge service has no recipes")
+        out = {"account": account, "class": s.char.class_id, "level": s.char.level, "craft": book.skill(),
+               "learned": book.learn(recipe), "had": s.item_count(product), "crystals": 0}
+        for item in [i for i in s.char.items if i["item_id"] == SPARE]:
+            out["crystals"] += shop.crystallize(item)
+        out["possible"], started = shop.possible(recipe), time.time()
+        out["made"] = asdict(shop.craft(recipe, min(runs, out["possible"]) or 1))
+        out.update(seconds=round(time.time() - started), have=s.item_count(product), mp=round(s.char.cur_mp))
+        return out
+    finally:
+        s.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="python -m l2_agent.testing.craft_test", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("cmd", choices=("give", "town", "run", "clean"))
+    p.add_argument("accounts", nargs="+")
+    p.add_argument("--shot", choices=tuple(SHOTS), default="soulshot")
+    p.add_argument("--runs", type=int, default=20)
+    p.add_argument("--model", default="checkpoints/agent/combat_policy.onnx")
+    args = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    for account in args.accounts:
+        step = {"give": give, "town": town, "run": run, "clean": clean}[args.cmd]
+        print(json.dumps(step(account, args.shot, args.runs, args.model)), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
