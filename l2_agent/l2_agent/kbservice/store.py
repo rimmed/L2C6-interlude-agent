@@ -241,6 +241,7 @@ class KbStore:
         self.t.preload()
         self.localref()
         self.t._threats  # noqa: B018
+        self.t._company  # noqa: B018
         self.t._aggressive  # noqa: B018
 
 

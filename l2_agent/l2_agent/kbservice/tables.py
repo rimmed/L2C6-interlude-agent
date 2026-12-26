@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 RECIPES = ("id", "item_id", "name", "level", "dwarven", "success_rate", "product_id", "product_count", "mp", "hp",
            "ingredients")
 #: a peaceful monster so near to an aggressive one is of its company; the way keeps so far from it
-COMPANY_NEAR, COMPANY_RANGE = 1000.0, 600.0
+COMPANY_NEAR, COMPANY_RANGE = 2000.0, 600.0
 
 
 class KbTables:
