@@ -33,8 +33,9 @@ HEAL_PER_LEVEL = 0.6
 HEALED_FROM, HEAL_LATE_S = 0.6, 3.0
 #: without the numbers of a member: P. Atk. and P. Def. by its level (party logs), a healer hits nobody
 ATTACK_PER_LEVEL, SPEED, TANK_DEFENCE, DEFENCE = 9.5, 440.0, 14.2, 12.6
-#: between two monsters: the way to it, the loot (seconds); HP and MP come back sitting in about so long
-BETWEEN_S, REST_S = 8.0, 60.0
+#: between two monsters: the way to it, the loot (seconds); all HP comes back sitting in about so long (median of 24 rests of
+#: a tank of level 52 without a healer in the logs of 2026-12-25 and 26: 456 s)
+BETWEEN_S, REST_S = 8.0, 450.0
 #: the facts weigh n / (n + this) after n fights
 DOUBT = 1.0
 #: one fight tells no more than this much less or more than the formula
