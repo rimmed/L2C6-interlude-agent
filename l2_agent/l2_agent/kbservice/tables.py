@@ -26,6 +26,8 @@ log = logging.getLogger(__name__)
 #: the columns of the recipes: a data folder made before there was crafting has no such file
 RECIPES = ("id", "item_id", "name", "level", "dwarven", "success_rate", "product_id", "product_count", "mp", "hp",
            "ingredients")
+#: a peaceful monster so near to an aggressive one is of its company; the way keeps so far from it
+COMPANY_NEAR, COMPANY_RANGE = 1000.0, 600.0
 
 
 class KbTables:
@@ -140,9 +142,29 @@ class KbTables:
         level = kind["level"].where(kind["type"] == "Monster", 999)  # a raid boss is a match for everybody
         return np.column_stack([rows["cx"], rows["cy"], rows["cz"], kind["aggro_range"], level]).astype(float)
 
-    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0) -> list[tuple]:
-        """(x, y, z, range) of the aggressive monsters of ``level`` or higher round the way from ``a`` to ``b``."""
-        t = self._threats
+    @cached_property
+    def _company(self) -> np.ndarray:
+        """
+        The spawns of the others that live among aggressive ones, like :attr:`_threats`: they come to the help of their
+        clan (the reference has no clans), as the ants of the Ant Nest do. The range is ``COMPANY_RANGE``.
+        """
+        npcs = self.npcs[~self.npcs["is_aggressive"].astype(bool) & (self.npcs["type"] == "Monster")]
+        rows = self.spawns[self.spawns["npc_id"].isin(npcs.index) & self.spawns["cx"].notna()]
+        spots = rows[["cx", "cy", "cz"]].to_numpy(float)
+        fierce = self._threats[:, :3]
+        among = np.zeros(len(spots), bool)
+        for i in range(0, len(spots), 500):
+            d = spots[i:i + 500, None, :] - fierce[None, :, :]
+            among[i:i + 500] = ((np.hypot(d[..., 0], d[..., 1]) < COMPANY_NEAR) & (np.abs(d[..., 2]) < 300)).any(axis=1)
+        level = npcs.loc[rows["npc_id"], "level"].to_numpy(float)
+        return np.column_stack([spots, np.full(len(spots), COMPANY_RANGE), level])[among]
+
+    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0, company: bool = False) -> list[tuple]:
+        """
+        (x, y, z, range) of the aggressive monsters of ``level`` or higher round the way from ``a`` to ``b``;
+        ``company``: and of those that live among them.
+        """
+        t = np.vstack([self._threats, self._company]) if company else self._threats
         near = t[(t[:, 0] >= min(a.x, b.x) - margin) & (t[:, 0] <= max(a.x, b.x) + margin)
                  & (t[:, 1] >= min(a.y, b.y) - margin) & (t[:, 1] <= max(a.y, b.y) + margin) & (t[:, 4] >= level)]
         return [tuple(row[:4]) for row in near]

@@ -192,7 +192,8 @@ class Navigator:
         started = time.time()
         here = Point(x, y, z)
         # a longer walk keeps away from the aggressive monsters that are a match for the character
-        danger = self.session.knowledge.threats(here, target, self.session.char.level - self.wary) \
+        danger = self.session.knowledge.threats(here, target, self.session.char.level - self.wary,
+                                                company=self.wary > WARY) \
             if here.distance(target.x, target.y) > DANGER_MIN else ()
         route = self.geomap.find_path(here, target, danger)
         if route:

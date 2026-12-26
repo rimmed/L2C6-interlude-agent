@@ -111,8 +111,8 @@ class KbStore:
     def nearest_spawn(self, npc_id: int, x: float, y: float, area: Area | None = None) -> Point | None:
         return self.t.nearest_spawn(int(npc_id), x, y, area)
 
-    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0) -> list[tuple]:
-        return [tuple(float(v) for v in row) for row in self.t.threats(a, b, level, margin)]
+    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0, company: bool = False) -> list[tuple]:
+        return [tuple(float(v) for v in row) for row in self.t.threats(a, b, level, margin, company)]
 
     def dangerous(self, x: float, y: float, level: int, radius: float | None = None) -> bool:
         return self.t.dangerous(x, y, level) if radius is None else self.t.dangerous(x, y, level, radius)

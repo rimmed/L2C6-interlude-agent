@@ -44,8 +44,8 @@ MAX_CLIMB = 40
 MARGINS = (256, 1024)
 #: sizes (powers of two) of the search's node table, the next when one is full (the last one full: no way)
 NODE_BITS = (18, 21)
-#: ... for a character sent deep into mines and lairs: 160 MB and seconds of search, for a way of 100000 units
-FAR_NODE_BITS = (*NODE_BITS, 23)
+#: ... for a character sent deep into mines and lairs: 160 MB (340 MB) and seconds of search, for a way of 100000 units
+FAR_NODE_BITS = (*NODE_BITS, 23, 24)
 #: a way that took so long to find (s) is kept: from a spot within so many units of it the character gets back to it
 LONG_SEARCH_S, BACK_TO_WAY = 1.0, 2500.0
 #: the longest straight walk between two turns (cells)
