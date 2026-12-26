@@ -4,9 +4,12 @@ crafts until the materials are gone.
 
     python -m l2_agent.testing.craft_test give ptlr007 [ptlr019 ...]   # as a GM for a moment: recipes and materials
     python -m l2_agent.testing.craft_test run ptlr007 --runs 20        # as the player it is
+    python -m l2_agent.testing.craft_test clean ptlr007                # throw away what is left of it
 
 ``give`` hands out the recipe, ore for ``--runs`` and a D-grade helmet to break; the character must be offline, of
 level 20 and an Artisan. The access level goes back to 0 whatever happens.
+``clean`` brings the ore, the helmet, the crystals and the shots back to what the bag held before the first ``give``;
+the learned recipe stays.
 """
 
 from __future__ import annotations
@@ -16,6 +19,9 @@ import json
 import logging
 import time
 from dataclasses import asdict
+from pathlib import Path
+
+from l2_client import packets
 
 from ..craft import RecipeBook, Workshop
 from ..session import Session, SessionConfig
@@ -26,6 +32,9 @@ from .gm import MASTER, command
 SHOTS = {"soulshot": (1804, 1785, 1463), "spiritshot": (3032, 3031, 2510), "blessed": (3953, 3031, 3948)}
 #: a cheap piece of D-grade armor to break: Bone Helmet, 56 crystals
 SPARE = 45
+CRYSTAL_D = 1458
+#: what the bags held before the first ``give``: <account>.json
+BEFORE = Path("checkpoints/agent/craft")
 #: ore of one run, at most (the blessed spiritshot)
 ORE = 8
 
@@ -46,6 +55,10 @@ def give(account: str, shot: str, runs: int, model: str) -> dict:
     try:
         s = _session(account, model)
         try:
+            before = BEFORE / f"{account}.json"
+            if not before.exists():
+                before.parent.mkdir(parents=True, exist_ok=True)
+                before.write_text(json.dumps({i: s.item_count(i) for i in _touched()}), encoding="utf-8")
             for item_id, count in ((recipe, 1), (ore, runs * ORE), (SPARE, 1)):
                 if s.item_count(item_id) < count:
                     command(s, f"create_item {item_id} {count - s.item_count(item_id)}", 1.2)
@@ -56,6 +69,31 @@ def give(account: str, shot: str, runs: int, model: str) -> dict:
     finally:
         # by name and without the online check of set_access: nobody may stay a GM
         server.sql(f"UPDATE characters SET accesslevel=0 WHERE char_name='{name}'")
+
+
+def _touched() -> set[int]:
+    return {SPARE, CRYSTAL_D, *(i for shot in SHOTS.values() for i in shot)}
+
+
+def clean(account: str, _shot: str, _runs: int, model: str) -> dict:
+    """Destroy what the test left over; what is still in the bag, and what was there before it."""
+    path = BEFORE / f"{account}.json"
+    before = {int(i): n for i, n in json.loads(path.read_text(encoding="utf-8")).items()}
+    s = _session(account, model)
+    try:
+        for item_id, had in before.items():
+            for item in s.items_of(item_id):
+                extra = min(s.item_count(item_id) - had, item["count"])
+                if extra > 0 and not item.get("equipped"):
+                    left = s.item_count(item_id) - extra
+                    s.transact(packets.build_destroy_item(item["object_id"], extra))
+                    s.wait_until(lambda i=item_id, n=left: s.item_count(i) <= n, 5.0)
+        now = {i: s.item_count(i) for i in before}
+    finally:
+        s.close()
+    if all(now[i] <= n for i, n in before.items()):
+        path.unlink()
+    return {"account": account, "before": before, "now": now}
 
 
 def run(account: str, shot: str, runs: int, model: str) -> dict:
@@ -82,7 +120,7 @@ def run(account: str, shot: str, runs: int, model: str) -> dict:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m l2_agent.testing.craft_test", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("give", "run"))
+    p.add_argument("cmd", choices=("give", "run", "clean"))
     p.add_argument("accounts", nargs="+")
     p.add_argument("--shot", choices=tuple(SHOTS), default="soulshot")
     p.add_argument("--runs", type=int, default=20)
@@ -90,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     for account in args.accounts:
-        print(json.dumps((give if args.cmd == "give" else run)(account, args.shot, args.runs, args.model)), flush=True)
+        print(json.dumps({"give": give, "run": run, "clean": clean}[args.cmd](account, args.shot, args.runs, args.model)), flush=True)
     return 0
 
 
