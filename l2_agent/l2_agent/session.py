@@ -495,8 +495,9 @@ class Session:
         elif pid == G.ETC_STATUS_UPDATE:
             char.apply_etc_status_update(packets.parse_etc_status_update(body))
         elif pid == G.QUEST_LIST:
-            self.quests = packets.parse_quest_list(body)["quests"]
+            known, self.quests = self.quests if self.quests_at else None, packets.parse_quest_list(body)["quests"]
             self.quests_at = now
+            self.journal.quests(known, self.quests)
         elif pid == G.MULTI_SELL_LIST:
             page = packets.parse_multisell_list(body)
             if page.get("page", 1) > 1 and self.multisell and self.multisell["list_id"] == page["list_id"]:

@@ -111,6 +111,15 @@ class Journal:
                 self.write({"kind": "unknown_packet", "status": "note", "opcode": hex(key), "size": len(body),
                             "head": body[:HEAD].hex()})
 
+    def quests(self, before: dict[int, int] | None, now: dict[int, int]) -> None:
+        """What changed in the server's list of started quests ({id: cond}); ``before`` is ``None`` at the login."""
+        if before is None:
+            self.write({"kind": "quest_log", "status": "note", "has": now})
+        elif before != now:
+            self.write({"kind": "quest_log", "status": "note", "started": sorted(set(now) - set(before)),
+                        "gone": sorted(set(before) - set(now)),
+                        "advanced": {q: c for q, c in now.items() if before.get(q, c) != c}})
+
     # ------------------------------------------------------------------
     # Actions
     # ------------------------------------------------------------------

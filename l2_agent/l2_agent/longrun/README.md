@@ -15,6 +15,12 @@ list with `account` and `name`; the characters must exist on the server, nothing
 * **Who plays** (`supervisor.py`). `--online` seats, filled one login after another. The plan may hold more agents
   than seats: who ends its session is followed by one that has rested. With nobody rested the one longest in bed
   comes back after at least 20 minutes.
+* **Growing** (`ramp.py`). With `--ramp 100,150,200 --online 240` it begins with 100; a step that has been full for
+  `--ramp-minutes` is judged by what the next one would leave of the memory and the processor (`--keep-memory`,
+  `--keep-cpu`, `--spare-mb`), and the first that would leave too little ends it. A number in `<folder>/online.txt`
+  goes before the ramp at any time.
+* **Taken up again**. `--folder F` with a folder that holds a run goes on with it until its hours are over: what the
+  supervisor before has left behind is stopped first. A loop around the command brings a dead supervisor back.
 * **When a session ends** (`society/session_plan.py`, the society's `--sessions`). After the persona's stamina
   (2-10 h, `--session-scale` shortens it for tests) the agent says goodbye, leaves its party, takes its loot to the
   nearest market, leaves an offline store and is gone; with nothing to sell, or when that fails, it logs out.
@@ -24,7 +30,8 @@ list with `account` and `name`; the characters must exist on the server, nothing
 * **The end**. After `--hours`, on Ctrl-C or SIGTERM, everybody gets `log_out`; who has not left after 90 s is stopped.
 * **The report** (`report.py`). `checkpoints/agent/longrun/<start>/run.jsonl` holds what the supervisor did and a
   sample of the machine a minute, `report.md` the parties (share of the time, sizes, durations), deals, stores, chat,
-  deaths and crashes.
+  deaths and crashes, and (`play.py`) where the agents were, their quests, levels, sales to merchants and killers; the
+  same in full in `agents.csv`, `places.csv`, `quests.csv` and `chat.csv`.
 
 The society restarted in the middle of a run forgets who talked with whom at that moment and begins the sessions anew
 (a tired agent still goes to bed: the tiredness is kept by the agent).

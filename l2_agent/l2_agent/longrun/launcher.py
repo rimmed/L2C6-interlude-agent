@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +36,9 @@ class Machine:
     disk_mb: int
     load1: float
     rss_mb: int = 0
+    total_mb: int = 0
+    #: the idle share of the processor since the last look
+    cpu_idle: float = 1.0
 
 
 class Launcher:
@@ -43,6 +48,7 @@ class Launcher:
         self.society_args = society_args
         self.agent_args = agent_args or []
         self.logs = logs or STATE_DIR / "logs"
+        self._cpu = _cpu_times()
 
     def agent(self, player: Player) -> subprocess.Popen:
         return self._start(player.account, ["l2_agent", "--account", player.account, "--password", player.password,
@@ -58,11 +64,52 @@ class Launcher:
             return subprocess.Popen([sys.executable, "-W", "ignore", "-m", *module], stdout=log,
                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
 
+    def machine(self, pids: list[int]) -> Machine:
+        memory = {line.split(":")[0]: int(line.split()[1]) // 1024
+                  for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("Mem")}
+        before, self._cpu = self._cpu, _cpu_times()
+        idle, whole = (b - a for a, b in zip(before, self._cpu))
+        return Machine(memory.get("MemAvailable", 0), shutil.disk_usage(".").free // 2**20, os.getloadavg()[0],
+                       sum(map(_rss, pids)), memory.get("MemTotal", 0), idle / whole if whole > 0 else 1.0)
+
     @staticmethod
-    def machine(pids: list[int]) -> Machine:
-        available = next((int(line.split()[1]) // 1024 for line in Path("/proc/meminfo").read_text().splitlines()
-                          if line.startswith("MemAvailable")), 0)
-        return Machine(available, shutil.disk_usage(".").free // 2**20, os.getloadavg()[0], sum(map(_rss, pids)))
+    def stop_left(players: list[Player], wait_s: float = 20.0) -> list[int]:
+        """
+        Ends what a supervisor that died has left in this folder: its agents (a second login would throw them out
+        anyway) and its society. Only processes of this folder and of these accounts.
+        """
+        here, accounts, left = os.getcwd(), {p.account for p in players}, []
+        for d in Path("/proc").iterdir():
+            if not d.name.isdigit() or int(d.name) == os.getpid():
+                continue
+            try:
+                args = (d / "cmdline").read_bytes().decode(errors="replace").split("\0")
+                if os.readlink(d / "cwd") != here:
+                    continue
+            except OSError:
+                continue
+            if "l2_agent.society" in args and accounts & set(args) \
+                    or "--account" in args and args[args.index("--account") + 1] in accounts:
+                left.append(int(d.name))
+        for how in (signal.SIGTERM, signal.SIGKILL):
+            for pid in left:
+                try:
+                    os.kill(pid, how)
+                except ProcessLookupError:
+                    pass
+            until = time.time() + wait_s
+            while time.time() < until and any(Path(f"/proc/{pid}").exists() for pid in left):
+                time.sleep(0.5)
+        return left
+
+
+def _cpu_times() -> tuple[int, int]:
+    """(idle, all) ticks of the processor so far."""
+    try:
+        t = [int(x) for x in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
+    except (OSError, ValueError):
+        return 0, 0
+    return t[3] + t[4], sum(t)
 
 
 def _rss(pid: int) -> int:

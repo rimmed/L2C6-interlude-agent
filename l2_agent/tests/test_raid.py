@@ -10,7 +10,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 
-from l2_agent.combat import RAID_CLEAR, Fighter
+from l2_agent.combat import RAID_CLEAR, TOO_STRONG, Fighter
 from l2_client.tools.data import gameref, npc_data
 
 from tests.test_party_play import HEALER, FakeSession, attack, make
@@ -68,6 +68,21 @@ class RaidPullTest(unittest.TestCase):
         self.assertEqual(self.pulled(), 0)
         mob(self.s, 13, FORMOR, -300)
         self.assertEqual(self.pulled(), 13, "the one far from it is")
+
+    def test_nor_what_is_far_above_the_party(self):
+        level = self.s.char.level = 40
+        mob(self.s, 10, FORMOR, 100)
+        self.s.char.radar.entries[10]["level"] = level + TOO_STRONG + 1
+        self.assertEqual(self.pulled(), 0)
+        self.assertFalse(self.play.focus(10))
+        self.s.char.radar.entries[10]["attacking_me_until"] = time.time() + 5
+        self.assertTrue(self.play.focus(10), "it attacks: then it is fought")
+        self.s.char.radar.entries.pop(10)
+        self.play.pull, self.s.world.target_id = 0, 0
+        self.play._focus = (0, 0.0)
+        mob(self.s, 11, FORMOR, 300)
+        self.s.char.radar.entries[11]["level"] = level + TOO_STRONG
+        self.assertEqual(self.pulled(), 11, "a strong one still is")
 
     def test_not_on_an_order_nor_after_the_leader(self):
         mob(self.s, 10, TOTEM, 300)
