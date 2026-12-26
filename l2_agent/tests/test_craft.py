@@ -6,6 +6,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_craft``.
 
 import struct
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -37,7 +38,10 @@ class Server:
         self.char = SimpleNamespace(items=[{"object_id": 100 + i, "item_id": i, "count": n} for i, n in bag.items()],
                                     skills=[{"id": 172, "level": craft}, {"id": 248, "level": crystallize}],
                                     cur_mp=mp, max_mp=200)
-        self.world = SimpleNamespace(sitting=False, dead=False)
+        self.radar = {}
+        self.world = SimpleNamespace(sitting=False, dead=False,
+                                     char=SimpleNamespace(radar=SimpleNamespace(entries=self.radar)))
+        self.system_messages, self.fighting = [], False
         self.recipe_books, self.book = {}, set(known)
         self.fails = self.deaf = False
         self.cheated = 0
@@ -85,7 +89,9 @@ class Server:
             self.add(item["item_id"], -1)
             self.add(CRYSTAL, 9)
         elif op == 0xAF:
-            if struct.unpack_from("<i", args)[0] not in self.book:
+            if self.fighting:
+                self.system_messages.append((time.time(), 1135))
+            elif struct.unpack_from("<i", args)[0] not in self.book:
                 self.cheated += 1
             elif self.char.cur_mp >= 40 and self.item_count(ORE) >= 3 and self.item_count(CRYSTAL):
                 self.char.cur_mp -= 40
@@ -160,6 +166,26 @@ class WorkshopTest(unittest.TestCase):
         _, shop, recipe = hands(s)
         made = shop.craft(recipe, 5, interrupted=lambda: s.rests >= 3)
         self.assertEqual((made.runs, made.stopped, s.world.sitting), (1, "interrupted", False))
+
+    def test_an_attack_ends_the_rest(self):
+        s = Server({ORE: 30, CRYSTAL: 10}, known={20}, mp=50)
+        _, shop, recipe = hands(s)
+
+        def monster_comes():
+            if s.rests >= 3:
+                s.radar[1] = {"attacking_me_until": time.time() + 5}
+            return False
+
+        made = shop.craft(recipe, 5, interrupted=monster_comes)
+        self.assertEqual((made.runs, made.stopped, s.world.sitting), (1, "in combat", False))
+        self.assertLessEqual(s.rests, 4)
+
+    def test_the_server_refuses_in_combat(self):
+        s = Server({ORE: 30, CRYSTAL: 10}, known={20})
+        s.fighting = True  # hit a moment ago: nothing attacks any more, but the server still counts it as combat
+        _, shop, recipe = hands(s)
+        made = shop.craft(recipe, 2)
+        self.assertEqual((made.runs, made.stopped, s.item_count(ORE)), (0, "in combat", 30))
 
     def test_a_failed_attempt_costs_the_materials(self):
         s = Server({ORE: 6, CRYSTAL: 2}, known={20})

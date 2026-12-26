@@ -3,6 +3,7 @@ A crafter makes soulshots on the live server: learns the recipes in its bag, bre
 crafts until the materials are gone.
 
     python -m l2_agent.testing.craft_test give ptlr007 [ptlr019 ...]   # as a GM for a moment: recipes and materials
+    python -m l2_agent.testing.craft_test town ptlr007                 # out of the field: nobody crafts in combat
     python -m l2_agent.testing.craft_test run ptlr007 --runs 20        # as the player it is
     python -m l2_agent.testing.craft_test clean ptlr007                # throw away what is left of it
 
@@ -24,6 +25,7 @@ from pathlib import Path
 from l2_client import packets
 
 from ..craft import RecipeBook, Workshop
+from ..equipment import SCROLL_OF_ESCAPE
 from ..session import Session, SessionConfig
 from . import server
 from .gm import MASTER, command
@@ -96,6 +98,25 @@ def clean(account: str, _shot: str, _runs: int, model: str) -> dict:
     return {"account": account, "before": before, "now": now}
 
 
+def town(account: str, _shot: str, _runs: int, model: str) -> dict:
+    """To the nearest town, as a player: the respawn when it is dead, else a Scroll of Escape of its own."""
+    s = _session(account, model)
+    try:
+        dead, jumps, was = s.world.dead, s.world.teleports, list(s.position)
+        scroll = next(iter(s.items_of(SCROLL_OF_ESCAPE)), None)
+        if dead:
+            s.send(packets.build_request_restart_point(0))
+        elif scroll is not None:
+            s.send(packets.build_use_item(scroll["object_id"]))
+        else:
+            raise RuntimeError(f"{account}: no Scroll of Escape")
+        moved = s.wait_until(lambda: s.world.teleports > jumps, 40.0)
+        s.idle(2.0)
+        return {"account": account, "was_dead": dead, "from": was, "moved": moved, "at": list(s.position)}
+    finally:
+        s.close()
+
+
 def run(account: str, shot: str, runs: int, model: str) -> dict:
     """Learn, crystallize, craft; what each step came to."""
     recipe_item, _, product = SHOTS[shot]
@@ -120,7 +141,7 @@ def run(account: str, shot: str, runs: int, model: str) -> dict:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m l2_agent.testing.craft_test", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("give", "run", "clean"))
+    p.add_argument("cmd", choices=("give", "town", "run", "clean"))
     p.add_argument("accounts", nargs="+")
     p.add_argument("--shot", choices=tuple(SHOTS), default="soulshot")
     p.add_argument("--runs", type=int, default=20)
@@ -128,7 +149,8 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     for account in args.accounts:
-        print(json.dumps({"give": give, "run": run, "clean": clean}[args.cmd](account, args.shot, args.runs, args.model)), flush=True)
+        step = {"give": give, "town": town, "run": run, "clean": clean}[args.cmd]
+        print(json.dumps(step(account, args.shot, args.runs, args.model)), flush=True)
     return 0
 
 

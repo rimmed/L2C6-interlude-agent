@@ -23,6 +23,8 @@ CLICK_S = 0.7
 PRODUCT_S = 1.5
 #: MP to rest up to, of the full bar, and how long it may stand still before the rest is given up
 RESTED, STUCK_S = 0.95, 60.0
+#: "While you are engaged in combat, you cannot operate a private store or private workshop": crafting is refused too
+IN_COMBAT_MESSAGE, IN_COMBAT = 1135, "in combat"
 
 
 @dataclass
@@ -39,12 +41,15 @@ def judge_made(_workshop, made: Made, details: dict) -> tuple[str, str]:
     details.update(runs=made.runs, pieces=made.pieces)
     if made.runs >= made.asked:
         return OK, ""
-    status = {"interrupted": INTERRUPTED, "no answer": FAILED}.get(made.stopped, REFUSED)
+    status = {"interrupted": INTERRUPTED, IN_COMBAT: INTERRUPTED, "no answer": FAILED}.get(made.stopped, REFUSED)
     return status, f"{made.stopped} after {made.runs} of {made.asked}"
 
 
 class Workshop:
-    """The hands of one character. It needs no place: a player crafts where it stands or sits."""
+    """
+    The hands of one character. A player crafts where it stands or sits, but not in combat, and a monster comes to
+    one that rests in the field: the work stops then, and whoever ordered it decides what to do about the monster.
+    """
 
     def __init__(self, book: RecipeBook, session):
         self.book = book
@@ -92,20 +97,30 @@ class Workshop:
         while not made.stopped and made.runs < runs:
             if interrupted() or s.world.dead:
                 made.stopped = "interrupted"
+            elif self._attacked():
+                made.stopped = IN_COMBAT
             elif not self.possible(recipe):
                 made.stopped = "no materials"
             elif s.char.cur_mp < recipe.mp:
                 made.stopped = self._rest(recipe.mp, recipe.mp * (runs - made.runs), interrupted)
             else:
+                asked = time.time()
                 pieces = self._once(recipe)
                 if pieces is None:
-                    made.stopped = "no answer"
+                    made.stopped = IN_COMBAT if self._refused_since(asked) else "no answer"
                 else:
                     made.runs += 1
                     made.pieces += pieces
         self._stand()
         log.info("Crafted %s: %d pieces in %d of %d runs %s", recipe.name, made.pieces, made.runs, runs, made.stopped)
         return made
+
+    def _attacked(self) -> bool:
+        now = time.time()
+        return any(m.get("attacking_me_until", 0.0) > now for m in self.session.world.char.radar.entries.values())
+
+    def _refused_since(self, asked: float) -> bool:
+        return any(at >= asked and m == IN_COMBAT_MESSAGE for at, m in self.session.system_messages)
 
     def _refusal(self, recipe: Recipe) -> str:
         s = self.session
@@ -122,9 +137,11 @@ class Workshop:
         s = self.session
         first = recipe.ingredients[0][0]
         materials, product = s.item_count(first), s.item_count(recipe.product_id)
+        asked = time.time()
         s.send(packets.build_recipe_make_self(recipe.id))
         # the server's "success" comes before the work as well: only the bag tells what happened
-        if not s.wait_until(lambda: s.item_count(first) < materials, ANSWER_S):
+        s.wait_until(lambda: s.item_count(first) < materials or self._refused_since(asked), ANSWER_S)
+        if s.item_count(first) >= materials:
             return None
         s.wait_until(lambda: s.item_count(recipe.product_id) > product, PRODUCT_S)
         s.idle(CLICK_S)
@@ -143,6 +160,8 @@ class Workshop:
         while char.cur_mp < goal:
             if interrupted() or s.world.dead:
                 return "interrupted"
+            if self._attacked():
+                return IN_COMBAT
             if char.cur_mp > best:
                 best, since = char.cur_mp, time.time()
             elif time.time() - since > STUCK_S:
