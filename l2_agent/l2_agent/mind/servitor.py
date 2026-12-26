@@ -43,6 +43,8 @@ class ServitorKeeper:
         self.say: Callable[[str], None] | None = None
         #: the call under way: (skill, when it was asked for, it needs a corpse)
         self._asked: tuple[int, float, bool] = (0, 0.0, False)
+        #: a quest wants a servitor now, also of a class that goes without one as a rule
+        self.duty = False
         self._failed = 0
         self._began = self._retry_at = self._shots_at = 0.0
         #: the servitor the shots were asked for, and which
@@ -84,7 +86,7 @@ class ServitorKeeper:
         a fight of the others does not break the cast off (it takes 15 s, the party does not stand so long), a monster
         on the character does.
         """
-        if getattr(getattr(self.session, "char", None), "class_id", None) not in CLASSES:
+        if getattr(getattr(self.session, "char", None), "class_id", None) not in CLASSES and not self.duty:
             return False
         self._note_the_dead(now)
         pet = self.pet()

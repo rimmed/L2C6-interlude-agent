@@ -108,6 +108,15 @@ class UpkeepTest(unittest.TestCase):
         s.char.pet = None  # its hour is over
         self.assertEqual([k for k, _ in server(s, play.tick, now, 60)[0]], [KAI])
 
+    def test_a_wizard_calls_one_only_for_a_quest(self):
+        s, _ = summoner(skills=((KAT, 4),), class_id=11)
+        keeper = ServitorKeeper.of(s)
+        tick = lambda now: keeper.tick(now, calm=True)  # noqa: E731
+        cast, now = server(s, tick, time.time(), 30)
+        self.assertEqual(cast, [])
+        keeper.duty = True
+        self.assertEqual([k for k, _ in server(s, tick, now, 60)[0]], [KAT])
+
     def test_not_right_after_login(self):
         s, play = summoner()
         self.assertEqual(server(s, play.tick, time.time(), 6)[0], [], "the server may bring back the old one")

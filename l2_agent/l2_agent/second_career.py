@@ -24,6 +24,7 @@ from .profession import Career, Hunt, Talk
 from .quest_advisor import QuestAdvisor
 from .quests import QuestRunner
 from .second_quests import MARK_QUESTS, Ambush, Craft, Duel, LastBlow, MarkQuest, Meet, Step, Tour
+from .servitors import BEAST_SHOTS, CRYSTAL_D
 from .session import Session
 from .travel import IN_TOWN, SCROLL_OF_ESCAPE, Traveller
 from .trial_report import TrialReport
@@ -47,7 +48,7 @@ LAST_BLOWS = 0.35
 DUEL_S, FRESH, REST_S, ORDER_S = 240.0, 0.8, 120.0, 4.0
 SERVITOR_ATTACK = 22
 #: what a quest wants beside its own items: materials, arrows for its bow, and its weapons, which can be sold
-SUPPLIES = {212: {3027}, 216: {1458}, 218: {3026}, 221: {1458, 1867}, 224: {3028, 17}, 229: {3029}, 232: {1341}}
+SUPPLIES = {212: {3027}, 216: {1458}, 218: {3026}, 221: {1458, 1867}, 224: {3028, 17}, 229: {3029}, 230: {CRYSTAL_D, *BEAST_SHOTS}, 232: {1341}}
 
 
 @dataclass(frozen=True)
@@ -438,6 +439,14 @@ class SecondCareer(Career):
         break_up()
 
     def _duel(self, step: Duel, facts, over) -> None:
+        keeper = ServitorKeeper.of(self.session)
+        keeper.duty = True  # a wizard hunts without: his servitor stays 20 minutes and comes once in six hours
+        try:
+            self._fight_duel(step, facts, over, keeper)
+        finally:
+            keeper.duty = False
+
+    def _fight_duel(self, step: Duel, facts, over, keeper: ServitorKeeper) -> None:
         s = self.session
         if step.under_way:  # lost, or broken off: the summoner allows another one when it was lost
             self._talk(Talk(step.npc_id, step.prefer), facts)
@@ -445,7 +454,6 @@ class SecondCareer(Career):
                 return
         if self.hunter.go_to_monsters((step.monster,)) is None:
             return
-        keeper = ServitorKeeper.of(s)
         ready = lambda: (pet := keeper.pet()) is not None and (  # noqa: E731
             not pet.get("max_hp") or pet.get("cur_hp", 0) >= FRESH * pet["max_hp"])
         until = time.time() + REST_S
