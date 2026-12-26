@@ -21,6 +21,7 @@ from .hunting import Hunter
 from .journal import recorded
 from .knowledge import Point
 from .mind.servitor import ServitorKeeper
+from .navigation import WARY
 from .profession import Career, Hunt, Talk
 from .quest_advisor import QuestAdvisor
 from .quests import QuestRunner
@@ -47,6 +48,9 @@ ASK_AFTER, GIVE_UP_AFTER, DEATHS, PATIENCE_S, ASIDE_S = 2, 7, 8, 5400.0, 3600.0
 LAST_BLOWS = 0.35
 #: the server tells the quest of a death 2.5 s after it (Attackable.onKillDelay): the weapon stays in hand so long
 KILL_SEEN_S = 5.0
+#: on the ways of the quests the character keeps away from monsters down to so many levels below it: one ant of level
+#: 30 is nothing at 40, the passage full of them killed fifteen characters in an hour
+NEST_WARY = 15
 #: a duel of the servitors: this long at most, the servitor this healthy before, the order to attack again so often
 DUEL_S, FRESH, REST_S, ORDER_S = 240.0, 0.8, 120.0, 4.0
 SERVITOR_ATTACK = 22
@@ -212,14 +216,15 @@ class SecondCareer(Career):
         deaths = self.hunter.fighter.deaths
         advice = self._advice(facts, cond)
         self._got_there = True
-        geomap = self.traveller.nav.geomap
+        nav = self.traveller.nav
+        geomap, nav.wary = nav.geomap, NEST_WARY
         self.hunter.must = True
         if geomap is not None:  # the quests lead deep into mines and lairs, an ordinary hunt does not
             geomap.node_bits = FAR_NODE_BITS
         try:
             self._do(advice.step if advice else step, facts, quest)
         finally:
-            self.hunter.must = False
+            self.hunter.must, nav.wary = False, WARY
             if geomap is not None:
                 geomap.node_bits = NODE_BITS
         runner.refresh()

@@ -43,6 +43,8 @@ LEVEL_DZ = 350.0
 LEVEL_SLOPE = 2.0
 #: walks shorter than this take no notice of aggressive monsters
 DANGER_MIN = 1200.0
+#: how many levels below the character an aggressive monster still counts as a match for it
+WARY = 5
 #: plans of one walk without progress before it fails
 REPLANS = 3
 
@@ -99,6 +101,8 @@ class Navigator:
         self.stuck_spots: list[tuple[int, int, int]] = []
         #: spots the character walked through, newest last: known ways back out of a dead end
         self.trail: list[Point] = []
+        #: a long walk keeps away from the aggressive monsters down to so many levels below the character
+        self.wary = WARY
         self._teleports = session.world.teleports if session.world is not None else 0
         self._leg_at = 0.0
         #: the last walk was stopped on purpose (by its ``interrupt`` or a respawn far away), not by the ground
@@ -188,7 +192,7 @@ class Navigator:
         started = time.time()
         here = Point(x, y, z)
         # a longer walk keeps away from the aggressive monsters that are a match for the character
-        danger = self.session.knowledge.threats(here, target, self.session.char.level - 5) \
+        danger = self.session.knowledge.threats(here, target, self.session.char.level - self.wary) \
             if here.distance(target.x, target.y) > DANGER_MIN else ()
         route = self.geomap.find_path(here, target, danger)
         if route:
