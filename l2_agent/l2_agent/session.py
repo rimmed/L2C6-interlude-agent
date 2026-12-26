@@ -26,6 +26,9 @@ from l2_client.packets import GameServerPacket as G
 from l2_client.policy import CombatPolicy
 from l2_client.tools.data import item_data, npc_data, skill_data
 
+from .clan.state import EX_PACKETS as CLAN_EX_PACKETS
+from .clan.state import PACKETS as CLAN_PACKETS
+from .clan.state import ClanState
 from .journal import Journal
 from .knowledge import Knowledge, Point
 from .tracking import PACKETS, Track, Tracker
@@ -60,7 +63,8 @@ CHANNELS = {packets.CHAT_ALL: "all", packets.CHAT_SHOUT: "shout", packets.CHAT_W
 CHAT_KEPT = 200
 #: incoming packets the session or the world state (l2_actor.world) reads
 HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_DONE), int(G.ASK_JOIN_ALLIANCE),
-                                 int(G.EX_PACKET)} | PACKETS | {0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT}
+                                 int(G.EX_PACKET)} | PACKETS | {0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT} | {
+                                     0xFE00 | sub for sub in CLAN_EX_PACKETS}
 
 
 #: SystemMessages of a private store deal, from the side that gets them: "$s1 purchased ..." = I sold to $s1,
@@ -196,6 +200,8 @@ class Session:
         self.party: Party | None = None
         #: an open invitation to a party ({name, distribution, received}) and the server's answer to one sent
         self.party_invite: dict | None = None
+        #: the clan window: the character's clan, an invitation into one, the names of clans asked about
+        self.clan = ClanState()
         #: the last confirmation dialog (ConfirmDlg): message id, who asks, when
         self.confirm: dict | None = None
         #: how long the player takes to answer a dialog (the character sets its persona's); when a raise is answered
@@ -511,6 +517,10 @@ class Session:
                 self.storage = packets.parse_storage_max(body)
             elif sub == EX_COMPASS_ZONE:
                 self.compass_zone = struct.unpack_from("<i", body, 3)[0]
+            elif sub in CLAN_EX_PACKETS:
+                self.clan.handle_ex(sub, body, now)
+        elif pid in CLAN_PACKETS:
+            self.clan.handle(pid, body, now)
         elif pid in STORE_PACKETS:
             self._handle_store(pid, body, now)
         elif PARTY_PACKETS[0] <= pid <= PARTY_PACKETS[1] or pid in (G.ASK_JOIN_PARTY, G.JOIN_PARTY,

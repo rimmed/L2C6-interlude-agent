@@ -109,12 +109,13 @@ def render(status: dict | None, short: bool = False) -> str:
 
 #: what wakes the mind in ``watch``: whatever a player at the keyboard would answer or act on
 WAKE = {"party_invite", "trade_request", "member_low_hp", "member_died", "died", "low_supplies", "party_left",
-        "directive_failed", "self_supply", "agent_started", "agent_stopped", "level_up"}
+        "directive_failed", "self_supply", "agent_started", "agent_stopped", "level_up", "clan_invite", "clan_joined",
+        "clan_left"}
 
 
 def needs_mind(e: dict) -> bool:
     if e["kind"] == "chat":
-        return not e.get("own") and e.get("channel") in ("party", "whisper", "all", "shout", "trade")
+        return not e.get("own") and e.get("channel") in ("party", "whisper", "all", "shout", "trade", "clan", "alliance")
     if e["kind"] == "invite_answer":
         return not e.get("accepted")
     return e["kind"] in WAKE

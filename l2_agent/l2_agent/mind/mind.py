@@ -30,9 +30,9 @@ from ..market.places import Landmark, landmark_in, nearest_market
 from ..roles import role_of
 from ..rooms.table import dungeon_at
 from ..social import Social
+from ..talk.chooser import ReplyChooser
 from . import healer as _healer
 from . import party_play as _party_play
-from ..talk.chooser import ReplyChooser
 from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .events import EventFeed
@@ -1024,6 +1024,7 @@ class Mind:
             "companions": self.companions() if self.companions is not None else [],
             "party_leader": None if not s.party or not party else ("me" if s.party.leader_id == char.object_id else next(
                 (m["name"] for m in party if m["leader"]), None)),
+            "clan": s.clan.summary() or None,
             "invited_by": self.social.invited_by, "trade": None if s.trade is None else {
                 "partner": (s.player_info.get(s.trade.partner_id) or {}).get("name"), "own": s.trade.own,
                 "other": s.trade.other, "own_ok": s.trade.own_ok, "other_ok": s.trade.other_ok},
@@ -1074,8 +1075,10 @@ class Mind:
     _market_adena: int | None = None
 
     def _market_view(self, now: float) -> dict | None:
-        """What it would sell and buy at its own prices (the society's trade talk reads it), every 30 s; on a market
-        after every purchase and sale too: what the merchant took must not be haggled over any more."""
+        """
+        What it would sell and buy at its own prices (the society's trade talk reads it), every 30 s; on a market
+        after every purchase and sale too: what the merchant took must not be haggled over any more.
+        """
         c = self.character
         if c.market is None:
             return None
