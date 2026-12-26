@@ -196,6 +196,27 @@ class JourneyTest(unittest.TestCase):
         self.assertEqual(reads, [False, False])
 
 
+    def test_a_scroll_the_server_ignores_twice_is_left_alone(self):
+        t = self.start(Point(-100000, 0, 0))
+        reads = []
+        back = t.escape
+        del t.escape
+        t.session.journal._stack[0].kind = "escape"
+        t.fighter.attackers = lambda: []
+
+        def read() -> bool:
+            reads.append(1)
+            t._ignored = True
+            return False
+
+        t._read_escape = read
+        self.assertFalse(t.escape())
+        self.assertEqual(len(reads), 2)
+        t.escape = lambda: self.fail("not again so soon") or back()
+        t.session.journal._stack[0].kind = "journey"
+        self.assertFalse(t.reach(self.GOAL))
+
+
 class WhereTest(unittest.TestCase):
     """Traveller.here: the ads name it, and the shops and the monsters are looked for in it."""
 

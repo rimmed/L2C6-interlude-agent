@@ -46,6 +46,9 @@ SCROLL_OF_ESCAPE = 736
 ESCAPE_FROM, ESCAPE_CAST_S = 14000.0, 26.0
 #: it is read so many times when blows break the cast
 ESCAPE_TRIES = 3
+#: no cast after so long: the server ignores the scroll (it takes an old cast for unfinished); after two such tries it
+#: is left alone for a while, and the character walks
+SILENT_S, MUTE_S = 5.0, 300.0
 #: a destination no way leads on from, or that the character died on the way from, is not taken for so long
 DEAD_END_S = 3600.0
 #: ... after a death nor for any other goal so near: the same monsters stand on the way
@@ -151,6 +154,8 @@ class Traveller:
 
     #: (level, what :meth:`_harsh` found for it)
     _harsh_at: tuple[int, frozenset[Point]] = (0, frozenset())
+    #: the last scroll brought no cast; until when none is read
+    _ignored, _no_scroll_until = False, 0.0
 
     def __init__(self, session: Session, nav: Navigator, talker: Talker, fighter: Fighter):
         self.session = session
@@ -646,7 +651,7 @@ class Traveller:
         Read a Scroll of Escape and wait until it takes the character to the nearest town. A blow breaks the cast: what
         attacks is dealt with first, and it is read again.
         """
-        s = self.session
+        s, ignored = self.session, False
         for _ in range(ESCAPE_TRIES):
             if s.world.dead:
                 return False
@@ -654,7 +659,12 @@ class Traveller:
                 self.fighter.defend()
             if self._read_escape():
                 return True
-            if s.world.dead or not self.fighter.attackers():
+            if self._ignored and ignored:
+                log.warning("The server ignores the Scroll of Escape: on foot for a while")
+                self._no_scroll_until = time.time() + MUTE_S
+                return False
+            ignored = self._ignored
+            if s.world.dead or not self.fighter.attackers() and not ignored:
                 return False
         return False
 
@@ -664,12 +674,21 @@ class Traveller:
         if scroll is None or s.world.dead:
             return False
         teleports, deaths = s.world.teleports, s.world.events.deaths
+        self._ignored = False
         s.idle(0.6)  # it is not read on the run
         if self.observer is not None:
             self.observer.leaving("escape")
         s.send(packets.build_use_item(scroll["object_id"]))
         log.info("Reading a Scroll of Escape")
-        s.wait_until(lambda: s.world.teleports > teleports or s.world.dead, ESCAPE_CAST_S)
+        asked = time.time()
+        ignored = lambda: time.time() - asked > SILENT_S and s.world.cast_until <= asked  # noqa: E731
+        s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or ignored(), ESCAPE_CAST_S)
+        if s.world.teleports == teleports and not s.world.dead and ignored():
+            s.journal.hint(REFUSED, "the server did nothing")
+            s.send(packets.build_target_cancel(cast_too=True))
+            s.idle(1.0)
+            self._ignored = True
+            return False
         if s.world.teleports == teleports or s.world.events.deaths > deaths:
             s.journal.hint(INTERRUPTED, "the cast was broken")
             return False
@@ -705,7 +724,7 @@ class Traveller:
             # out of a tower or ruins nobody fights his way back to the entrance
             out = realm(Point(*s.position)) not in ABOVE and realm(goal) in ABOVE
             if (walk > ESCAPE_FROM or hops is None or out) and not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) \
-                    and self.escape():
+                    and time.time() >= self._no_scroll_until and self.escape():
                 continue
             if hops is None and not in_town and not jumped and may_jump and not s.item_count(SCROLL_OF_ESCAPE) \
                     and self._unstuck():
