@@ -21,7 +21,7 @@ from l2_agent.society.style import ukrainian
 from l2_agent.society.talker import BANK
 from l2_agent.talk.chooser import ACT, ASK as ASKS, POINT, SHORT, SILENT, ReplyChooser
 from l2_agent.talk.memory import AGAIN_S, PhraseMemory, plain
-from l2_agent.talk.phrases import PHRASES, phrase_of
+from l2_agent.talk.phrases import ASKS_ON, BEGIN, PHRASES, WAITS, phrase_of
 from l2_agent.talk.situation import ChatSituation
 
 CALM, FIGHT, DEAD = ChatSituation(), ChatSituation(fight=True), ChatSituation(dead=True)
@@ -45,6 +45,15 @@ class PhraseTest(unittest.TestCase):
                 if p.key != "keep":
                     self.assertIsNone(keeper.KEEP.search(text), text)
         self.assertIsNone(keeper.WITHDRAW.search("я в коридор, 5 хвилин афк"), "only that player goes")
+
+    def test_a_question_whether_we_go_on_and_the_answers_are_read_by_the_others(self):
+        for p in PHRASES:
+            for text in p.texts:
+                self.assertEqual(bool(ASKS_ON.search(text)), p.key == "ask_on", text)
+                if p.key in ("wait", "begin"):
+                    self.assertEqual((bool(WAITS.search(text)), bool(BEGIN.search(text))), (p.key == "wait", p.key == "begin"), text)
+        for text in ("го далі?", "хто веде?", "мана є? чекаю"):
+            self.assertIsNone(ASKS_ON.search(text), text)
 
     def test_a_request_for_shots_is_read_by_the_others(self):
         for words in ASK_WORDS:

@@ -15,7 +15,7 @@ from l2_agent.knowledge import Point
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
 from l2_agent.rooms.comfort import Verdict
-from l2_agent.rooms.keeper import MOVE_ON, WITHDRAW, Order, RoomKeeper
+from l2_agent.rooms.keeper import MOVE_ON, WITHDRAW, WORDS, Order, RoomKeeper
 from l2_agent.rooms.map import Room, SafeSpot
 from l2_agent.rooms.table import Spawn
 from l2_agent.tactics.accord import heard, told
@@ -48,6 +48,9 @@ class Floor:
 
     def room_of(self, x, y):
         return self.room if x >= 0 else None
+
+    def ways(self, start):
+        return {1: 100.0}
 
     def safe_spots(self, start, empty=frozenset(), avoid=(), wild=()):
         return [SafeSpot(SPOT, abs(start.x - SPOT.x) + 0.0, "passage")]
@@ -581,14 +584,16 @@ class OthersTest(RunnerCase):
         play.tick(now + 1)
         self.assertTrue(play.walked)
 
-    def test_a_tank_that_waits_by_the_plan_still_leads(self):
-        for word, leads in (("агресивних приводжу по одному, б'ємо в коридорі", False), ("дай баф", True)):
+    def test_a_tank_that_waits_still_leads_by_the_plan_or_without(self):
+        """Asked at most once why it stands: by the plan it waits for the monsters to part."""
+        for word in ("агресивних приводжу по одному, б'ємо в коридорі", "дай баф"):
             s, play, _ = self.make(me=DANCER)
             self.told(s, word)
             now = time.time()
             for t in range(0, 60, 2):
                 play.tick(now + t)
-            self.assertEqual(play.way == "lead", leads, word)
+                self.assertEqual(play.way, "follow", word)
+            self.assertLessEqual(len(play.rooms.said) + len(getattr(play, "said", [])), 2, word)
 
     def test_nobody_runs_to_the_tank_that_brings_one(self):
         """Trial of 2026-12-25: the dancer ran in to hit what the tank was bringing, three more came, both died."""
@@ -625,13 +630,25 @@ class OthersTest(RunnerCase):
             play.tick(now + t)
             self.assertEqual(play.way, "follow", t)
 
-    def test_a_tank_that_never_goes_on_is_not_waited_for_forever(self):
-        s, play, _ = self.make(me=DANCER)
-        self.told(s)
-        now = time.time()
-        for t in range(0, 130, 2):
-            play.tick(now + t)
-        self.assertEqual(play.way, "lead")
+    def test_a_tank_that_does_not_go_on_is_asked_and_its_answer_counts(self):
+        """2026-12-26: the dancer that took over led the party into a full room."""
+        for answers in (True, False):
+            s, play, _ = self.make(me=DANCER)
+            self.told(s)
+            now, ways, asked = time.time(), [], 0
+            play.say = lambda text, holds=None: said.append(text)
+            for t in range(0, 300, 2):
+                said = []
+                play.tick(now + t)
+                ways.append(play.way)
+                for text in said:
+                    if text == WORDS["ask"]:
+                        asked += 1
+                        s.chat.append({"time": now + t + 0.5, "own": True, "channel": "party", "name": "Dancer", "object_id": DANCER, "text": text})
+                        if answers:
+                            s.chat.append({"time": now + t + 1, "own": False, "channel": "party", "name": "Tank", "object_id": TANK, "text": "ще хвилину"})
+            self.assertEqual("lead" in ways, not answers)
+            self.assertIn(asked, (1, 2))
 
     def test_the_target_of_the_tank_is_left_until_it_comes(self):
         s, play, _ = self.make(me=DANCER)

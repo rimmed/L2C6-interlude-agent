@@ -674,9 +674,16 @@ class RoomsTest(unittest.TestCase):
         play, _ = self.play(s, way="follow", auto=False, role="tank", leader="Player")
         play.tick(now)
         self.assertEqual((play.way, play.pull), ("follow", 0))
-        for t in range(1, 10):
+        for t in range(1, 45):
             play.tick(now + t)
+            self.hears(s, play.said, now + t)
         self.assertEqual((play.way, play.pull), ("lead", 100))
+
+    @staticmethod
+    def hears(s, said, now):
+        """What the character said is in the chat."""
+        s.chat += [{"time": now, "own": True, "channel": "party", "name": "Me", "object_id": 1, "text": x} for x in said]
+        said.clear()
 
     def three(self, class_id):
         """The tank (33), the dancer (34) and a player they follow, in a room with monsters; the first is us."""
@@ -689,22 +696,158 @@ class RoomsTest(unittest.TestCase):
         self.mobs(s, self.easy)
         return s
 
-    def test_only_one_begins_behind_a_player_who_stands(self):
-        """2026-12-25: after «за мною» the tank and the dancer both began, each its own way, and the party died of it."""
-        for class_id, sits, begins in ((33, False, True), (34, False, False), (34, True, False)):
-            s, now = self.three(class_id), time.time()
-            if sits:
-                s.players_sitting.add(3)
-            play, _ = self.play(s, way="follow", auto=False, role="tank" if class_id == 33 else "dps", leader="Player")
-            for t in range(28):
-                play.tick(now + t)
-            self.assertEqual(play.pull != 0, begins, (class_id, sits))
+    def party(self, me, members, leader=TANK, at=None, spots=None, mobs=True, answers=(), seconds=200, held=(), step=None, word=None):
+        """
+        A party seen by each of ``me`` (ids), whose words the others hear: ``members`` id -> (class, HP). ``answers``: the
+        agents that lead and answer; ``held``: told to stand; ``step(t, s)``: what changes. What is said, and who leads when.
+        """
+        now, chat, keepers, said, led = time.time(), [], {}, [], {m: [] for m in me}
+        for who in me:
+            s = self.session(self.map.rooms[7] if at else None, class_id=members[who][0], party=True)
+            s.position = at or s.position
+            s.char.object_id, s.char.cur_hp, s.char.max_hp = who, members[who][1], members[who][1]
+            s.party.leader_id, s.chat = leader, []
+            s.party.members = {o: {"name": f"M{o}", "class_id": c, "level": 49, "cur_hp": hp, "max_hp": hp, "pos": s.position}
+                               for o, (c, hp) in members.items() if o != who}
+            s.players = {o: s.position[:2] for o in s.party.members}
+            if mobs:
+                self.mobs(s, self.map.rooms[7] if at else self.easy)
+            keepers[who] = self.keeper(s)
+        for t in range(seconds):
+            for who, k in keepers.items():
+                s = k.session
+                for o in led:
+                    if o != who and led[o] and led[o][-1] >= t - 1:  # it goes for the monsters
+                        s.players[o] = (s.position[0] + 100 * (t % 2), s.position[1])
+                if step is not None:
+                    step(t, s)
+                s.chat = [{**x, "own": x["object_id"] == who} for x in chat]
+                if k.tick(now + t) and who not in held and k.leads(now + t, word if who != word else None):
+                    led[who].append(t)
+                for text in k.said:
+                    said.append((t, who, text))
+                    chat.append({"time": now + t + 0.1 * who, "channel": "party", "name": f"M{who}", "object_id": who, "text": text})
+                k.said = []
+            for at_s, who, text in answers:
+                if at_s == t:
+                    chat.append({"time": now + t + 0.5, "channel": "party", "name": f"M{who}", "object_id": who, "text": text})
+        return said, led, keepers
 
-    def test_the_second_begins_when_the_first_is_idle_too(self):
-        s, now = self.three(34), time.time()
+    DOOR = (48216, 176824, -4976)
+
+    def test_a_tank_that_was_told_to_stand_is_asked_answers_and_is_not_begun_for(self):
+        """2026-12-26 10:47: the tank was held at the door of a full room, after 30 s the dancer went in and brought four."""
+        said, led, _ = self.party((1, 2), {1: (34, 2600), 2: (33, 2800)}, at=self.DOOR, held=(2,), seconds=900)
+        self.assertEqual(led[1], [])
+        asked = [t for t, who, text in said if text == WORDS["ask"]]
+        self.assertTrue(30 <= asked[0] <= 33, asked)
+        self.assertEqual([t for t, who, text in said if (who, text) == (2, WORDS["wait"])], asked, "always an answer")
+        self.assertLessEqual(len(asked), 4, "less and less often")
+        self.assertEqual({who for _, who, text in said if text == WORDS["ask"]}, {1})
+
+    def test_a_silent_leader_is_begun_for_whoever_plays_it(self):
+        """A fighter without a tank, a healer, a tank: asked, and half a minute later the agent begins beside the party."""
+        for class_id in (7, 17, 33):
+            said, led, k = self.party((1,), {1: (34, 2600), 2: (class_id, 2700)}, at=self.DOOR, seconds=80)
+            self.assertEqual([(who, text) for _, who, text in said], [(1, WORDS["ask"])], class_id)
+            self.assertTrue(30 <= said[0][0] <= 33 and 60 <= led[1][0] <= 65, (class_id, said, led[1][:1]))
+            self.assertEqual(k[1].room.id, 7, "the monsters beside us")
+            self.assertEqual(led[1], list(range(led[1][0], 80)))
+        said, led, _ = self.party((1,), {1: (34, 2600), 2: (7, 2700)}, seconds=60)
+        self.assertTrue(6 <= said[0][0] <= 9 and 36 <= led[1][0] <= 41, "among monsters sooner")
+
+    def test_a_word_or_a_step_of_the_leader_counts(self):
+        members = {1: (34, 2600), 2: (7, 2700)}
+        for word in ("ще хвилину, я афк", "ага зара", "чекаємо"):
+            _, led, _ = self.party((1,), members, at=self.DOOR, answers=((40, 2, word),), seconds=69)
+            self.assertEqual(led[1], [], word)
+        _, led, _ = self.party((1,), members, at=self.DOOR, answers=((40, 2, "давай"),), seconds=60)
+        self.assertEqual(led[1][0], 41)
+        _, led, _ = self.party((1,), members, at=self.DOOR, answers=((70, 2, "я поведу"),), seconds=85)
+        self.assertTrue(led[1] and led[1][-1] == 70, "its word: it leads again")
+
+        def walks(t, s):
+            s.players[2] = (s.position[0] - 150 * (t >= 70), s.position[1])
+        _, led, _ = self.party((1,), members, at=self.DOOR, step=walks, seconds=85)
+        self.assertTrue(led[1] and led[1][-1] == 69)
+
+    def test_a_healer_who_leads_lets_the_fighters_begin(self):
+        said, led, _ = self.party((1, 2), {1: (34, 2600), 2: (17, 2300)}, at=self.DOOR, held=(2,), seconds=60)
+        self.assertEqual([(w, x) for _, w, x in said][:2], [(1, WORDS["ask"]), (2, WORDS["begin"])])
+        self.assertTrue(31 <= led[1][0] <= 36)
+
+    def test_of_two_fighters_one_asks_and_begins_always_the_same(self):
+        for player in (7, 17, 33):
+            for hp in ((2600, 3300), (3300, 2600)):  # the buffs of one of them, then of the other
+                said, led, _ = self.party((1, 3), {1: (34, hp[0]), 2: (player, 2700), 3: (34, hp[1])}, at=self.DOOR, seconds=120)
+                self.assertEqual({who for _, who, _ in said}, {1}, (player, hp))
+                self.assertTrue(led[1] and not led[3], (player, hp))
+
+    def test_the_next_one_asks_when_the_first_does_not(self):
+        """The one before it, a player, says nothing either."""
+        said, led, _ = self.party((3,), {1: (34, 2600), 2: (7, 2700), 3: (34, 2600)}, at=self.DOOR, seconds=120)
+        self.assertTrue(60 <= said[0][0] <= 64 and led[3][0] >= 90, said)
+
+    def test_the_tank_asks_the_player_it_follows(self):
+        said, led, _ = self.party((1, 3), {1: (33, 2800), 2: (52, 2400), 3: (34, 2600)}, word=2, seconds=60)
+        self.assertEqual([(w, x) for _, w, x in said], [(1, WORDS["ask"])])
+        self.assertTrue(led[1] and not led[3])
+
+    def test_no_question_when_the_reason_is_to_be_seen(self):
+        def sits(t, s):
+            s.players_sitting.add(2)
+
+        def hurt(t, s):
+            s.party.members[2]["cur_hp"] = 900
+
+        def dry(t, s):
+            s.party.members[2].update(cur_mp=50, max_mp=1000)
+        fighter, healer = {1: (34, 2600), 2: (7, 2700)}, {1: (34, 2600), 2: (17, 2300)}
+        for name, members, step, mobs in (("rest", fighter, sits, True), ("hp", fighter, hurt, True), ("mp", healer, dry, True),
+                                          ("respawn", fighter, None, False)):
+            said, led, _ = self.party((1,), members, at=self.DOOR, step=step, mobs=mobs, seconds=100)
+            self.assertEqual((said, led[1]), ([], []), name)
+
+    def test_who_begins_for_another_goes_to_no_other_room(self):
+        _, _, k = self.party((1,), {1: (34, 2600), 2: (7, 2700)}, at=self.DOOR, seconds=70)
+        k, now = k[1], time.time() + 70
+        self.assertTrue(k.acting)
+        for m in list(k.session.char.radar.entries):
+            k.session.npcs[m].dead = True
+        k.session.char.radar.entries.clear()
+        for t in range(40):
+            k.tick(now + t)
+            self.assertNotEqual(k.decide(now + t).kind, "go")
+
+    def test_a_dead_leader_is_waited_for_and_then_replaced(self):
+        s, now = self.session(party=True), time.time()
         k = self.keeper(s)
-        began = [t for t in range(60) if k.tick(now + t) and k.leads(now + t, TANK)]
-        self.assertTrue(began and began[0] > 30, began[:1])
+        k.tick(now)
+        s.party.members[TANK]["cur_hp"] = 0
+        for t in (1, 100, 250):
+            k.tick(now + t)
+            self.assertFalse(k.leads(now + t, k.who_leads(k.mates(), now + t)), "it lies here: raised first")
+        s.party.members[TANK].update(cur_hp=900, pos=(80000, 150000, -3000))  # to a town, and it does not come back
+        s.players.pop(TANK)
+        k.tick(now + 300)
+        self.assertFalse(k.leads(now + 300, k.who_leads(k.mates(), now + 300)))
+        k.tick(now + 700)
+        self.assertTrue(k.leads(now + 700, k.who_leads(k.mates(), now + 700)))
+
+    def test_a_leader_that_is_lost_or_left_the_party(self):
+        s, now = self.session(self.map.rooms[7], party=True), time.time()
+        s.position = self.DOOR
+        self.mobs(s, self.map.rooms[7])
+        k = self.keeper(s)
+        for t, x, leads in ((1, 0, False), (2, 3500, False), (3, 6000, True), (4, 0, False)):
+            s.players[TANK] = (self.DOOR[0], self.DOOR[1] - x)
+            s.party.members[TANK]["pos"] = (*s.players[TANK], -4976)
+            k.tick(now + t)
+            self.assertEqual(k.leads(now + t), leads, x)
+        del s.party.members[TANK], s.players[TANK]
+        s.party.leader_id = s.char.object_id
+        k.tick(now + 5)
+        self.assertTrue(k.leads(now + 5), "it left the party")
 
     def test_who_begins_does_so_a_while_after_the_fight_and_in_the_room_it_was_led_to(self):
         s, now = self.three(33), time.time()
@@ -713,12 +856,14 @@ class RoomsTest(unittest.TestCase):
         k.room = self.other_room(self.easy)
         k.listen(attack(100, TANK), now + 10)
         began = 0
-        for t in range(1, 60):
+        for t in range(1, 100):
             k.tick(now + t)
             if k.leads(now + t, TANK):
                 began = t
                 break
-        self.assertGreater(began, 10 + 8 + 5)
+            self.assertTrue(not k.said or t > 10 + 8 + 5, t)
+            self.hears(s, k.said, now + t)
+        self.assertGreater(began, 10 + 8 + 5 + 30)
         self.assertEqual(k.room.id, self.easy.id)
 
     def test_a_tank_that_sat_is_not_idle_when_it_gets_up(self):
@@ -1095,13 +1240,14 @@ class RoomsTest(unittest.TestCase):
         for behind in (True, False):
             s, now = self.session(party=True), time.time()
             s.party.members[3] = {"name": "Late", "class_id": 7, "level": 49, "cur_hp": 1, "max_hp": 1, "pos": s.position}
+            s.party.members[TANK].update(class_id=17)
             s.players[3] = (s.position[0] + (1500 if behind else 50), s.position[1])
             self.mobs(s, self.easy)
             k = self.keeper(s)
             for t in range(16):
                 k.tick(now + t)
-                leads = k.leads(now + t)
-            self.assertEqual(leads, not behind)
+                k.leads(now + t)
+            self.assertEqual(k.said, [] if behind else [WORDS["ask"]])
 
     def test_a_dry_healer_waits_only_where_it_is_needed(self):
         s, now = self.session(class_id=33, party=True), time.time()
