@@ -370,6 +370,34 @@ class BrowseTest(MarketCase):
         self.assertEqual(looked, [6, 7, 8, 9])
 
 
+class SellingLikedTest(unittest.TestCase):
+    """Goods worth a store win against a middling quest (0.55) and the hunt, whatever they bring."""
+
+    def options(self, economy=0.5, on_market=True, gain=2000.0, order=None):
+        desk = SimpleNamespace(
+            wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
+            craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order), plan=lambda **_: [1],
+            minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
+            chosen=lambda way: [1] if way == "market_sell" else [], gain=lambda _way: gain,
+            trip_gain=lambda: 0.0 if on_market else gain)
+        player = SimpleNamespace(
+            market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, _must_shop=lambda: False,
+            persona=SimpleNamespace(economy=economy, openness=0.5, conscientiousness=0.5),
+            traveller=SimpleNamespace(town=SimpleNamespace(contains=lambda *_: True)))
+        return {o.step[0]: o.score for o in Character._market_options(player)}
+
+    def test_a_store_here(self):
+        self.assertGreater(self.options()["market_sell"], 0.6)
+        self.assertGreater(self.options(economy=1.0)["market_sell"], self.options(economy=0.0)["market_sell"])
+
+    def test_the_way_to_a_market(self):
+        self.assertGreater(self.options(on_market=False, gain=5000.0)["market_trip"], 0.6)
+        self.assertLess(self.options(on_market=False, gain=200.0)["market_trip"], 0.5)
+
+    def test_work_for_sale(self):
+        self.assertGreater(self.options(order=SimpleNamespace(own=False, gain=500.0))["craft"], 0.6)
+
+
 class AdTest(unittest.TestCase):
     def test_anybody_asks_for_gear_with_the_town(self):
         wants = [{"item_id": PLATE, "name": "Plate", "count": 1, "bid": 9000, "most": 15_000, "slot": "chest"}]

@@ -5,6 +5,7 @@ state of the session, prices, the bag's batches and the loot decisions.
 Run from ``l2_agent/``: ``python -m unittest tests.test_market``.
 """
 
+import math
 import random
 import struct
 import tempfile
@@ -290,6 +291,18 @@ class BrowserTest(unittest.TestCase):
                                    "items": [{"object_id": 1, "item_id": shots, "count": 859, "price": 11}]}
         self.assertEqual(browser.buy(7, {shots: 2000}, {shots: 11}), {shots: 859})
         self.assertEqual(seen, [(shots, 11, "deal", "Borvik", 859)])
+
+
+    def test_a_store_it_did_not_get_to_is_not_clicked(self):
+        """2026-12-26: 8 of 107 looks ended in "did not open": the click came from a thousand units off."""
+        sent = []
+        s = SimpleNamespace(shops={7: {"name": "vosaigal", "x": 2000, "y": 0}}, position=(0, 0, 0), store_list=None,
+                            distance=lambda x, y: math.hypot(x, y), send=sent.append, wait_until=lambda ready, _s: ready())
+        self.assertIsNone(ShopBrowser(s, lambda *_: False, SimpleNamespace()).look(7))
+        self.assertEqual(sent, [])
+        s.shops[7]["x"] = 200  # beside a store in a crowd
+        ShopBrowser(s, lambda *_: False, SimpleNamespace()).look(7)
+        self.assertEqual(len(sent), 2)
 
 
 class StockTest(unittest.TestCase):

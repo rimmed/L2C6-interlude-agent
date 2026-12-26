@@ -666,7 +666,7 @@ class Mind:
             self.play = None  # the mode plays on from where the character is now (hold: its new spot)
         if k == "go_to":
             if a.get("town"):
-                return self._use(SCROLL_OF_ESCAPE)
+                return self._to_town()
             if a.get("player"):
                 oid = self._player(a["player"])
                 spot = PartyPlay(s, c.fighter, c.fighter.nav).where(oid)
@@ -728,13 +728,12 @@ class Mind:
             shot = c.equipment._shot_item()
             return True, f"shot {shot}, {s.item_count(shot) if shot else 0} in the bag"
         if k == "town":
-            return self._use(SCROLL_OF_ESCAPE)
+            return self._to_town()
         if k == "resupply":  # to a town and back to this spot: scroll, shop, the way back over the gatekeepers
             spot = Point(*map(int, s.position))
-            ok, note = self._use(SCROLL_OF_ESCAPE)
+            ok, note = self._to_town()
             if not ok:
                 return False, note
-            s.wait_until(lambda: s.distance(spot.x, spot.y) > 2000, 30.0)
             done = c.equipment.supply(1.0, gear=False)
             c.equipment.stock(c.hunt_check.order(party=bool(s.party)))
             shots = self._stock_shots()
@@ -965,6 +964,20 @@ class Mind:
         self.character.equipment.auto_shots()
         self.feed.emit("shots_on", item_id=shot, left=self.session.item_count(shot))
         log.info("Hits without soulshots, %d in the bag: automatic shots on again", self.session.item_count(shot))
+
+    def _to_town(self) -> tuple[bool, str]:
+        """
+        To the nearest town with a Scroll of Escape; who is in one stays there. It waits for the 20 s cast: the server
+        lets nobody walk meanwhile, and the next step (a store to look at, the way to the hunt) stood still through it
+        and then found itself somewhere else.
+        """
+        c = self.character
+        if c.in_town:
+            return True, "in the town already"
+        if not self.session.items_of(SCROLL_OF_ESCAPE):
+            return False, "no such item"
+        ok = c.traveller.escape()
+        return ok, f"at {self.session.position}" if ok else "the cast was broken"
 
     def _use(self, item_id: int) -> tuple[bool, str]:
         s = self.session

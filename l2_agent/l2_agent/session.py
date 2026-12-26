@@ -47,6 +47,8 @@ TRANSACTION_INTERVAL_S = 1.2
 #: the private store packets the session reads
 STORE_PACKETS = (G.PRIVATE_STORE_MSG_SELL, G.PRIVATE_STORE_MSG_BUY, G.PRIVATE_STORE_LIST_SELL, G.PRIVATE_STORE_LIST_BUY,
                  G.PRIVATE_STORE_MANAGE_LIST_SELL, G.PRIVATE_STORE_MANAGE_LIST_BUY)
+#: a cast was broken off (MagicSkillCanceled)
+MAGIC_SKILL_CANCELED = 0x49
 #: the party window's packets: from PartySmallWindowAll to PartySmallWindowUpdate
 PARTY_PACKETS = (0x4E, 0x52)
 #: ExPackets the session reads
@@ -176,6 +178,8 @@ class Session:
         self.player_targets: dict[int, tuple[int, float]] = {}
         #: the other players that sit (ChangeWaitType)
         self.players_sitting: set[int] = set()
+        #: when a cast of the character was broken off last
+        self.cast_broken_at = 0.0
         #: when the character sat down or stood up last (``navigation.STANCE_S``)
         self.stance_at = 0.0
         #: the chat as the character sees it, its own lines too: {time, channel, object_id, name, text, own}
@@ -451,6 +455,9 @@ class Session:
             chosen = packets.parse_target_selected(body)
             if chosen:
                 self.player_targets[chosen["object_id"]] = (chosen["target_id"], now)
+        elif pid == MAGIC_SKILL_CANCELED and len(body) >= 5:
+            if struct.unpack_from("<i", body, 1)[0] == char.object_id:
+                self.cast_broken_at = now
         elif pid == G.CHANGE_WAIT_TYPE and len(body) >= 9:
             oid, wait_type = struct.unpack_from("<ii", body, 1)
             if oid == char.object_id:

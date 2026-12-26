@@ -110,6 +110,10 @@ def _place(spot, rng: random.Random, ground) -> tuple[int, int, int]:
     return int(spot.x), int(spot.y), int(spot.z)
 
 
+#: the fields around Dion and Giran have nothing to hunt under this level
+OUTER_FIELDS = 18
+
+
 def plan(count: int, prefix: str = "ptlr", seed: int = 25, taken: set[str] | None = None, ground=None,
          levels: tuple[int, int] = LEVELS, first: int = 1) -> list[Resident]:
     """
@@ -131,9 +135,10 @@ def plan(count: int, prefix: str = "ptlr", seed: int = 25, taken: set[str] | Non
             tries += 1
             name = nick(f"{account}/{tries}")
         used.add(name.lower())
-        town = list(MARKETS)[i % len(MARKETS)]
-        spot = MARKETS[town]
         level, path = rng.randint(*levels), 0
+        towns = [t for t in MARKETS if level >= OUTER_FIELDS or t not in ("Dion", "Giran")]
+        town = towns[i % len(towns)]
+        spot = MARKETS[town]
         if level < FIRST_CLASS:
             fighter, mystic, _, _ = RACE_CLASSES[KINDS[class_id].race]
             class_id, path = mystic if KINDS[class_id].mage else fighter, class_id
