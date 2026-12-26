@@ -17,6 +17,8 @@ from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, DeadlyPlaces
 from l2_agent.hunting import Hunter
 from l2_agent.kbservice.places import hunting_places
 from l2_agent.knowledge import Point
+from l2_agent.market.deal import DealResult
+from l2_agent.mind.directives import Directive
 from l2_agent.mind.mind import CLOSES, GOODBYES, STAND_IN_S, Mind
 from l2_agent.quests import QuestRunner
 from l2_agent.society.ads import GATHERS, Ad
@@ -193,6 +195,27 @@ class CallTest(unittest.TestCase):
         self.assertTrue(m._travel("Fortress", 25)[0])
         self.assertEqual(m._went_to(), {"place": "Fortress", "distance": 0})
         self.assertEqual(m._places(), [{"place": "Fortress", "count": 50, "crowd": 4, "distance": 14000, "deadly": True}])
+
+
+class DealCommandTest(unittest.TestCase):
+    """The deal command from the directive to the desk (2026-12-26: a wrong name in between, every deal of a run failed)."""
+
+    def test_the_partner_calls_it_off(self):
+        m = Mind.__new__(Mind)
+        chat, seen = [], []
+
+        def deal(social, player, give, take, say, spoke, wait_s, off):
+            seen.append(off())
+            chat.append({"time": time.time(), "channel": "whisper", "name": "Kupets", "text": "сорі, відбій, домовився з іншим", "own": False})
+            seen.append(off())
+            return DealResult("called_off")
+
+        m.character = SimpleNamespace(market=SimpleNamespace(deal=deal))
+        m.session = SimpleNamespace(chat=chat, world=SimpleNamespace(dead=False))
+        m.social, m.chatter, m.feed = None, None, SimpleNamespace(emit=lambda kind, **k: seen.append((kind, k["status"])))
+        d = Directive("d", "deal", {"player": "Kupets", "give": [{"item_id": 57, "count": 5}]})
+        self.assertEqual(m._act(d), (False, "called_off"))
+        self.assertEqual(seen, [False, True, ("deal_done", "called_off")])
 
 
 class SilenceTest(unittest.TestCase):

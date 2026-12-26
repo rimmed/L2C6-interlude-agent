@@ -750,7 +750,7 @@ class Mind:
             self.logout = True
             return True, f"offline {a.get('kind', 'sell')} store: {c.market.shop.listed}"
         if k.startswith("shop_") or k in ("deposit", "dispose_loot", "deal"):
-            return self._market(k, a, directive.created)
+            return self._market(k, a, d.created)
         if k == "signs":
             return self._signs(a)
         return False, f"unknown action {k}"
