@@ -105,6 +105,10 @@ SECOND_PROFESSIONS = {p.class_id: p for p in (
 )}
 
 
+#: second class -> the kind of weapon it fights with whatever else it carries
+FAVOURITES = {3: "POLE", 9: "BOW", 24: "BOW", 37: "BOW"}
+
+
 def second_choices(class_id: int) -> list[SecondProfession]:
     """The second classes a first class may take."""
     return [p for p in SECOND_PROFESSIONS.values() if p.base == class_id]
@@ -130,6 +134,7 @@ class SecondCareer(Career):
         self._under_way = 0
         #: what the last NPC said
         self._said = ""
+        equipment.gear.favourite = FAVOURITES.get(profession.class_id, "")
         equipment.wanted = set().union(*(SUPPLIES.get(q, set()) for q in profession.quest_ids))
 
     # -- where it stands --------------------------------------------------------------------------------------------

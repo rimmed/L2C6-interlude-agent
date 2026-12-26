@@ -13,7 +13,7 @@ from l2_client import packets
 
 from . import servitors
 from .config import CharacterConfig
-from .gear import PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of  # noqa: F401
+from .gear import ARROWS, PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of  # noqa: F401
 from .journal import recorded
 from .persona import clamp
 from .regions import RECOMMENDATIONS, is_mage
@@ -53,6 +53,8 @@ POTIONS_LEVEL = 12
 BAG_SLOTS = 80
 #: Beast Soulshots of a summoner: bought when fewer are left, so many at once
 BEAST_SHOTS_MIN, BEAST_SHOTS_BUY = 300, 1000
+#: arrows of who shoots: bought when fewer are left, so many at once
+ARROWS_MIN, ARROWS_BUY = 500, 1500
 #: the need for a shop (0-1) above which a hunt is broken off for it
 MUST_SHOP = 0.6
 #: a better weapon up to this many times the purse is worth saving for; meanwhile a piece of armor may cost this share
@@ -269,6 +271,11 @@ class Equipment:
     def _shot_item(self) -> int | None:
         return shot_of(self.session)
 
+    def _arrow_item(self) -> int | None:
+        """The arrows of the bow in hand."""
+        rows = [self.session.knowledge.item(i["item_id"]) for i in self.session.char.items if i.get("equipped")]
+        return next((ARROWS[grade_of(r)] for r in rows if r is not None and r["weapon_type"] == "BOW"), None)
+
     def _buy_beast_shots(self) -> None:
         """Soulshots for the servitor of who fights with one: for a tenth of the spare adena."""
         s, item = self.session, servitors.BEAST_SOULSHOT
@@ -348,7 +355,7 @@ class Equipment:
         """What the class's skills consume when learned (spellbooks) and what its quests want: kept, not sold."""
         rows = [r["items"] for r in self.session.knowledge.skill_tree(self.session.char.class_id)]
         books = {int(i["item_id"]) for items in rows if items is not None for i in items}
-        books |= self.wanted
+        books |= self.wanted | (set(ARROWS.values()) if self.gear.favourite == "BOW" else set())
         return books | servitors.SUPPLIES if self.session.char.class_id in servitors.CLASSES else books
 
     def stock(self, wanted: dict[int, int]) -> dict[int, int]:
@@ -401,6 +408,12 @@ class Equipment:
             count = min(cfg.shots_buy, max(s.adena - cfg.reserve - self.kept, 0) // 3 // price)
             if count >= 50:
                 wanted[shot] = count
+        arrow = self._arrow_item()
+        if arrow and s.item_count(arrow) < ARROWS_MIN:
+            count = min(ARROWS_BUY, max(s.adena - cfg.reserve - self.kept, 0) // 3 // max(int(k.item_price(arrow) * 1.2), 1))
+            seller = self.traveller.merchant(arrow) if count >= 50 else None
+            if seller is not None:
+                self.trader.buy(seller, {arrow: count})
         # and the scrolls its windows lack: it hands them over (``l2_agent.escort``)
         extra = self.scrolls_for_windows() if self.scrolls_for_windows is not None else 0
         if s.char.level >= ESCAPE_LEVEL and s.adena > 5000 + 500 * extra and s.item_count(SCROLL_OF_ESCAPE) < 2 + extra:

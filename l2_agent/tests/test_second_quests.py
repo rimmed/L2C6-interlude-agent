@@ -166,7 +166,7 @@ class Hands:
     """The weapon in hand."""
 
     def __init__(self, game: Game):
-        self.game = game
+        self.game, self.gear = game, SimpleNamespace(favourite="")
 
     def hold(self, item_id: int) -> bool:
         self.game.player.weapon = item_id

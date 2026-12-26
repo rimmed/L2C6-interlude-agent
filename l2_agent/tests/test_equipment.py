@@ -59,6 +59,30 @@ class WearTest(unittest.TestCase):
             e.wear_best()
             self.assertEqual(e.put_on, [(SHIELD, "lhand")] if puts else [], class_id)
 
+    def test_a_two_handed_weapon_of_its_own(self):
+        """2026-12-26: a Warrior took a Squire's Sword and offered its Berserker Blade for sale."""
+        ITEMS[5286] = {**_item("Weapon", "lrhand", "SWORD", "D", pAtk=190.0), "item_id": 5286}
+        for bag, skills, puts in (([5286], [], [(5286, "weapon")]), ([SWORD, 5286], [], [(5286, "weapon")]),
+                                  ([SWORD, 5286], [SHIELD_MASTERY], [(SWORD, "weapon")])):
+            e = equipment(WARRIOR, bag, skills=skills)
+            e.wear_best()
+            self.assertEqual(e.put_on, puts)
+        self.assertFalse(equipment(WARRIOR, [])._suits(ITEMS[5286]))  # it would not buy one
+        e = equipment(WARRIOR, [SQUIRES], worn=[5286])
+        e.wear_best()
+        self.assertEqual(e.put_on, [])
+
+    def test_the_favourite_kind_of_weapon(self):
+        """2026-12-26: a Hawkeye took its dagger and sold 2000 arrows."""
+        ITEMS[290] = {**_item("Weapon", "lrhand", "BOW", "D", pAtk=300.0), "item_id": 290}
+        ITEMS[225] = {**_item("Weapon", "rhand", "DAGGER", "D", pAtk=90.0), "item_id": 225}
+        for favourite, arrows, puts in (("BOW", 200, 290), ("BOW", 0, 225), ("", 200, 225)):
+            e = equipment(7, [225, 290], skills=[209], counts={1341: arrows})
+            e.gear.favourite = favourite
+            e.wear_best()
+            self.assertEqual(e.put_on, [(puts, "weapon")])
+            self.assertEqual(e.gear._favourite(ITEMS[290]), puts == 290)
+
     def test_a_rogue_keeps_its_light_armor(self):
         ITEMS[391] = {**_item("Armor", "chest", pDef=60.0), "armor_type": "LIGHT", "item_id": 391}
         ITEMS[26] = {**_item("Armor", "chest", grade=None, pDef=90.0), "armor_type": "HEAVY", "item_id": 26}
