@@ -22,6 +22,7 @@ from l2_client import packets
 
 from .approach import Approach, Step
 from .deadly import DeadlyPlaces
+from .density import Density
 from .journal import FAILED, INTERRUPTED, OK, recorded
 from .knowledge import Point
 from .navigation import Navigator
@@ -150,6 +151,8 @@ class Fighter:
         self.deaths = 0
         #: where it died lately: the hunts, the quests and the party's places keep away from there
         self.deadly = DeadlyPlaces()
+        #: how many aggressive monsters live where it could go
+        self.density = Density(session)
         #: the target the party play chose, 0: the model's choice. It decides how to hit it, not whom
         self.keeps = 0
 

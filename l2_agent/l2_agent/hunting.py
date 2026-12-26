@@ -134,6 +134,8 @@ class Hunter:
             grounds = s.knowledge.hunting_grounds(area, level, below=GROUND_BELOW,
                                                   above=0 if weak else GROUND_ABOVE, passive_only=weak)
             grounds = [g for g in grounds if not self.avoids(g["cx"], g["cy"])]
+            packed = self.too_much([(g["cx"], g["cy"], g["cz"]) for g in grounds])
+            grounds = [g for g, much in zip(grounds, packed) if not much]
             if grounds:
                 break
         if not grounds:
@@ -159,6 +161,14 @@ class Hunter:
         """Whether the character died too often at (x, y) lately (:class:`~.deadly.DeadlyPlaces`)."""
         deadly = getattr(self.fighter, "deadly", None)
         return deadly is not None and deadly.avoids(x, y, self.session.char.level, time.time())
+
+    def too_much(self, points: list[tuple[float, float, float]]) -> list[bool]:
+        """Whether too many aggressive monsters live around each of ``points`` for the character (:mod:`.density`)."""
+        density = getattr(self.fighter, "density", None)
+        if density is None or not points:
+            return [False] * len(points)
+        z = self.session.position[2]
+        return density.too_much([(px, py, pz if pz == pz else z) for px, py, pz in points])
 
     def _way(self, ground: dict) -> float:
         """The effort to get to ``ground``, in units walked: over the gatekeepers for a part of the purse, or on foot."""
@@ -189,6 +199,8 @@ class Hunter:
         spots = [p for m in monsters for p in k.spawn_points(m) if p not in self._unreachable
                  and not self.avoids(p.x, p.y)]
         spots = [p for p, danger in zip(spots, k.dangerous_at(spots, s.char.level)) if not danger] or spots
+        packed = self.too_much([(p.x, p.y, p.z) for p in spots])
+        spots = [p for p, much in zip(spots, packed) if not much] or spots
         if not spots:
             return None
         here = [p for p in spots if p.distance(x, y) < 6000]

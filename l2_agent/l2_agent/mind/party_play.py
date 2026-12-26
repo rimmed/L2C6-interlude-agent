@@ -41,6 +41,7 @@ from .. import buffsets
 from .. import cubics as cubic_skills
 from ..approach import SPELL_CLASSES
 from ..combat import CombatConfig, Fighter
+from ..density import most_fierce
 from ..knowledge import Point
 from ..navigation import Navigator
 from ..roles import heals, role_of, roots_caster, tanks, taunts
@@ -969,6 +970,7 @@ class PartyPlay:
                 self._give_up(oid, now, "no way to it")
                 continue
             candidates.append((far > self.radius, way, oid, e))
+        candidates = self._out_of_camps(candidates, home)
         if candidates and not self.preparation.ready(now):
             return
         for _, way, oid, e in sorted(candidates, key=lambda c: c[:3]):
@@ -980,6 +982,19 @@ class PartyPlay:
             self.note = f"pulls {e.get('name')}"
             self._engage(self.pull)
             return
+
+    def _out_of_camps(self, candidates: list[tuple], home: Point) -> list[tuple]:
+        """
+        Without the monsters that stand among more aggressive ones than the party can take (:mod:`..density`): the
+        nearest one after the other led a party of three from the edge of the Ol Mahum camp into its middle. Where the
+        party stands among as many already it goes on, only never to more.
+        """
+        density = getattr(self.fighter, "density", None)
+        if density is None or not candidates:
+            return candidates
+        around = density.fierce([(home.x, home.y, home.z), *((c[3]["x"], c[3]["y"], c[3].get("z", home.z)) for c in candidates)])
+        most = max(most_fierce(density.members), around[0])
+        return [c for c, fierce in zip(candidates, around[1:]) if fierce <= most]
 
     def recovering(self) -> bool:
         """Sitting (or about to) because HP or MP is not back yet."""

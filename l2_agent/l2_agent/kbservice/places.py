@@ -27,8 +27,8 @@ NOT_HUNTING = r"(?i)village|town|castle|harbor|arena|orc barracks|cruma|executio
 
 def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
     """
-    ``place``, ``x``, ``y``, ``z``, ``count`` (fitting monsters), ``crowd`` (monsters around the spot) of the places for
-    ``level``, the richest first.
+    ``place``, ``x``, ``y``, ``z``, ``count`` (fitting monsters), ``crowd`` (monsters around the spot),
+    ``fierce`` (the aggressive ones of them) of the places for ``level``, the richest first.
     """
     t, s, npcs = tables.teleports, tables.spawns, tables.npcs
     named = t[t["name"].notna() & (t["type"] == "NORMAL")].groupby("name", as_index=False)[["x", "y"]].mean()
@@ -53,7 +53,8 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
         for row in group.sort_values("n", ascending=False).head(5).itertuples():
             if not tables.dangerous(float(row.cx), float(row.cy), level):
                 out.append({"place": str(name), "x": int(row.cx), "y": int(row.cy), "z": int(row.cz), "count": total,
-                            "crowd": _crowd(tables, row.cx, row.cy, row.cz, level)})
+                            "crowd": _crowd(tables, row.cx, row.cy, row.cz, level),
+                            "fierce": tables.fierce_at([(row.cx, row.cy, row.cz)], level)[0]})
                 break
     out.sort(key=lambda p: (-p["count"], p["place"]))
     return out[:limit]
