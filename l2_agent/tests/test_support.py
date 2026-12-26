@@ -75,6 +75,19 @@ class SupportAloneTest(unittest.TestCase):
         self.assertEqual(s.world.target_id, 1)
         self.assertTrue(sup.sleeps(foes, 130.0), "awake again")
 
+    def test_heals_itself_when_low_and_goes_back_to_the_monster(self):
+        s = Session(CLERIC, skills=(1011, 1015), mobs={1: 50}, hp=500)
+        s.char.object_id, s.world.target_id = 77, 1
+        sup, foes = support(s), list(s.char.radar.entries.values())
+        self.assertTrue(sup.heals(100.0))
+        self.assertEqual(s.sent, [packets.build_action(77, 0, 0, 0), packets.build_use_skill(1015)])
+        self.assertFalse(sup.sleeps(foes, 101.0))
+        self.assertEqual(s.world.target_id, 1)
+        s.char.cur_hp = 900
+        self.assertFalse(sup.heals(200.0))
+        s.char.cur_hp, s.char.cur_mp = 100, 5
+        self.assertFalse(sup.heals(200.0))
+
     def test_no_sleep_for_one_nor_without_mp_nor_a_slow_one(self):
         for how in ({"mobs": {1: 50}}, {"mobs": {1: 50, 2: 900}}, {"class_id": CLERIC, "skills": (SLEEP,), "mobs": {1: 50, 2: 60}}):
             s = Session(**how)

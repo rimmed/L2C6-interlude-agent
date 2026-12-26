@@ -251,6 +251,10 @@ class Fighter:
             self._last_decision = now
             self.did.append((round(now % 1000, 1), "sleep"))
             return
+        if self.support.heals(now):
+            self._last_decision = now
+            self.did.append((round(now % 1000, 1), "heal"))
+            return
         obs = s.encoder.observe(world.char, world.target_id, world.xy, has_loot=any(i.get("mine") for i in world.pending_loot),
                                 has_potion=find_healing_potion(world.char) is not None, now=now)
         fighting = world.target_alive() or bool(self.attackers(now))
