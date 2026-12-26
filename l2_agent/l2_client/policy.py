@@ -502,6 +502,16 @@ class CombatPolicy:
         self._frames.clear()
         self._session_engaged = False
 
+    def history(self) -> tuple[list[_Frame], bool]:
+        """The event history as it is, for :meth:`restore`."""
+        return list(self._frames), self._session_engaged
+
+    def restore(self, history: tuple[list[_Frame], bool]) -> None:
+        """Back to an earlier :meth:`history`: what was asked since leaves no trace."""
+        self._frames.clear()
+        self._frames.extend(history[0])
+        self._session_engaged = history[1]
+
     def record_event(self, char, current_target_id: int, pos: tuple[int, int], now: float | None = None) -> None:
         """Append a snapshot row for an environment event (damage, kill, ...)."""
         self._snapshot(char, current_target_id, pos, time.time() if now is None else now)
