@@ -14,13 +14,15 @@ from types import SimpleNamespace
 from l2_agent.knowledge import Point
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
-from l2_agent.rooms.comfort import Verdict
+from l2_agent.rooms.comfort import BETWEEN_S, Comfort, Member, Verdict
 from l2_agent.rooms.keeper import MOVE_ON, WITHDRAW, WORDS, Order, RoomKeeper
 from l2_agent.rooms.map import Room, SafeSpot
 from l2_agent.rooms.table import Spawn
 from l2_agent.tactics.accord import heard, told
 from l2_agent.tactics.director import Choice, TacticDirector
+from l2_agent.tactics.facts.party import PartyProfile, Seat
 from l2_agent.tactics.facts.place import Place
+from l2_agent.tactics.facts.situation import Situation
 from l2_agent.tactics.forecast import Rating, TacticForecast
 from l2_agent.tactics.maneuvers.lure import Lure
 from l2_agent.tactics.tactic import Amount, Pull, Tactic
@@ -275,12 +277,11 @@ class LeaderTest(RunnerCase):
     def test_one_that_does_not_come_is_left(self):
         self.sees = False
         s, play, _ = self.make()
-        self.go(play, 5)
+        now = self.go(play, 5)
         self.assertEqual(play.pull, 0)
         self.assertTrue(play._skip)
         self.assertLess(s.distance(SPOT.x, SPOT.y), 100)
-        self.go(play, 5)
-        self.go(play, 5)
+        self.go(play, 40, start=now)  # each time it waits a while for one to stand apart
         self.assertGreater(play.tactics._without, time.time(), "enough: as before for a while")
 
     def test_when_only_the_calm_are_left_we_go_in(self):
@@ -487,6 +488,39 @@ class LeaderTest(RunnerCase):
         runner._place = None
         tactic = Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT))
         self.assertEqual(runner._which(play, k.room, tactic, time.time()), (102, 0))
+
+    def test_the_rest_after_a_fight_is_as_long_as_in_the_game(self):
+        """2026-12-26: HP came back in 456 s, 60 were counted; 26 to 38 monsters an hour fell, twice as many were said."""
+        s = Situation(PartyProfile.of([Seat(33, 52, 1, "", 2400), Seat(34, 53, 2, "DUAL", 2500)]), *reversed(places()["Кімната на 8"]))
+        for hurt in (0.4, 0.8):
+            rating = TacticDirector(forecast=TacticForecast(hurt=hurt)).choose(s).played[1]
+            self.assertTrue(20 <= 60 * rating.kills_min <= 45, rating.line())
+
+    def test_a_healer_shortens_the_rests_when_rooms_are_compared(self):
+        room = Floor().room
+        tank, healer = (Member(i, 48, role, 3000, 3000) for i, role in ((1, "tank"), (2, "healer")))
+        alone, healed = Comfort().forecast(room, [tank]), Comfort().forecast(room, [tank, healer])
+        self.assertGreater(healer.heals, 0)
+        rest = lambda f: f.clear_s - room.count * (f.kill_s + BETWEEN_S)
+        self.assertGreater(rest(alone) / max(1 - alone.low, 0.01), 5 * rest(healed) / max(1 - healed.low, 0.01))
+
+    def test_far_calm_ones_do_not_count_in_the_room(self):
+        s, play, k = self.make(wild=(), calm=((400, 0), (1400, 0)))
+        now = time.time()
+        k.tick(now)
+        near = play.tactics.situation(play, k.room, now)
+        inside = Tactic(Amount(1), Place("inside", 1.0), pull=Pull("strike"))
+        self.assertLess(play.tactics.director.forecast._come_along(near, inside), 0.1)
+
+    def test_a_plan_for_two_takes_a_pair(self):
+        """Trial of 2026-12-26: four times two were planned, four times the nearest came, alone."""
+        s, play, k = self.make(wild=((600, 450), (1000, -450), (1050, -450)), calm=())
+        now = time.time()
+        for count, mobs in ((1, {100}), (2, {101, 102}), (3, {101, 102})):
+            tactic = Tactic(Amount(count), Place("corridor", 0.0, 500.0, point=SPOT))
+            mob, more = play.tactics._which(play, k.room, tactic, now)
+            self.assertIn(mob, mobs, count)
+            self.assertEqual(more, 0)
 
     def test_a_calm_one_calls_its_kin(self):
         s, play, k = self.make(wild=(), calm=((900, 0), (1100, 200), (1300, -450)))

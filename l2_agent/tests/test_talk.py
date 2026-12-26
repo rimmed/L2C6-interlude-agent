@@ -172,7 +172,7 @@ class TellingTest(unittest.TestCase):
         return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
 
     def test_no_mana_a_word_and_no_more_asking(self):
-        buffs = [{"id": 1251, "left": 100}, {"id": 1252, "left": 100}]
+        buffs = [{"id": 1251, "left": 600}, {"id": 1252, "left": 600}]
         self.write(buffs=buffs)
         self.s.step(self.now)
         self.hears("нема мани на баф")
@@ -191,7 +191,7 @@ class TellingTest(unittest.TestCase):
         self.assertEqual(len(self.sent()), 2)
 
     def test_not_asked_when_the_bar_is_empty(self):
-        self.write(buffs=[{"id": 1251, "left": 100}])
+        self.write(buffs=[{"id": 1251, "left": 600}])
         self.s.step(self.now)
         self.status["party"][0]["mp"] = 5
         for _ in range(20):
