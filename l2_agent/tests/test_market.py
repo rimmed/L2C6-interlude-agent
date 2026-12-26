@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
+from l2_agent.market.browse import ShopBrowser
 from l2_agent.market.disposition import LootDisposition, MarketView
 from l2_agent.market.journal import MarketLog
 from l2_agent.market.prices import PriceBook
@@ -269,6 +270,26 @@ class PriceBookTest(unittest.TestCase):
         for _ in range(5):
             book.see(1060, 500, "ask", "X")
         self.assertLessEqual(book.most(1060), book.npc_sells(1060))
+
+
+class BrowserTest(unittest.TestCase):
+    def test_a_store_that_sold_out_keeps_its_name_in_the_deal(self):
+        """The server closes the store with the last piece, so the owner is no longer among the stores after the deal."""
+        shots, seen, bag = 1463, [], {}
+        s = SimpleNamespace(shops={7: {"name": "Borvik", "x": 0, "y": 0}}, adena=100_000,
+                            item_count=lambda i: bag.get(i, 0), wait_until=lambda ready, _s: ready())
+
+        def deal(_body):
+            bag[shots] = 859
+            s.shops.clear()
+
+        s.transact = deal
+        prices = SimpleNamespace(see=lambda *a: seen.append(a))
+        browser = ShopBrowser(s, lambda *_: True, prices)
+        browser.look = lambda _o: {"kind": "sell", "package": False,
+                                   "items": [{"object_id": 1, "item_id": shots, "count": 859, "price": 11}]}
+        self.assertEqual(browser.buy(7, {shots: 2000}, {shots: 11}), {shots: 859})
+        self.assertEqual(seen, [(shots, 11, "deal", "Borvik", 859)])
 
 
 class StockTest(unittest.TestCase):
