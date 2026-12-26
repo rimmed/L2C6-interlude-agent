@@ -696,15 +696,17 @@ class Character:
         self.market.shop.close()  # the server lets nobody work who sits in a store
         if order.buy:
             self.equipment.stock(order.buy)
-        for item_id, count in order.recipe.ingredients:
+        for item_id, lacks in planner.bill(order.recipe, order.runs).lacks.items():
             if item_id in GRADES:
-                lacks = count * order.runs - s.item_count(item_id)
                 for item in planner.scraps(item_id, lacks, frozenset(order.buy)):
                     if self._market_stop():
                         return False
                     self.workshop.crystallize(item)
-        made = self.workshop.craft(order.recipe, min(order.runs, self.workshop.possible(order.recipe)) or 1,
-                                   self._market_stop)
+        bill = planner.ready(order)
+        if bill is None:
+            log.info("Not all goods for %s are there", order.recipe.name)
+            return False
+        made = self.workshop.work(bill.steps, self._market_stop)
         self.market.log.write("craft", item_id=order.recipe.product_id, runs=made.runs, count=made.pieces,
                               cost=round(order.cost, 1), price=order.price, own=order.own, stopped=made.stopped)
         return made.runs > 0
