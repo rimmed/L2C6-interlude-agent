@@ -68,7 +68,7 @@ class DeadlyTest(unittest.TestCase):
             hunting_grounds=lambda *a, **k: grounds, spawn_points=lambda m: [Point(0, 0, 0), Point(50000, 0, 0)],
             dangerous_at=lambda points, level: [False] * len(points)))
         s.distance = lambda x, y: Point(0, 0, 0).distance(x, y)
-        t = SimpleNamespace(here=SimpleNamespace(contains=lambda x, y: True), plan=lambda *a, **k: [])
+        t = SimpleNamespace(here=SimpleNamespace(contains=lambda x, y: True), plan=lambda *a, **k: [], plan_from_town=lambda *a, **k: [])
         return Hunter(s, t, SimpleNamespace(deadly=places), None)
 
     def test_hunting_alone_goes_elsewhere(self):

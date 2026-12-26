@@ -48,6 +48,8 @@ from .trial_report import TrialReport
 log = logging.getLogger(__name__)
 
 GOAL_LEVEL = 20
+#: failures of the second class's quests weigh no more than this many: else one lost way sent it off for an hour
+SECOND_CAREER_FAILURES = 0.3
 #: from this level on the starting region is left over its gatekeeper
 TRAVEL_LEVEL = 15
 #: quests left alone: the tutorial (the errands), those needing what the character cannot do yet (426 Quest for
@@ -387,6 +389,8 @@ class Character:
         for option in self.options():
             count, at = self.failures.get(_key(option.step), (0.0, now))
             count *= 0.5 ** ((now - at) / FORGIVE_S)
+            if option.step == ("career",) and self.cfg.second_class:
+                count = min(count, SECOND_CAREER_FAILURES)  # it has a patience of its own and changes the quest then
             score = option.score * FAILURE_FACTOR ** count
             if option.step == self._step:
                 score += INERTIA
@@ -465,6 +469,8 @@ class Character:
     def _quest_options(self) -> list[Option]:
         s, p, here = self.session, self.persona, self.traveller.here
         out, saving = [], self._saving()
+        if self.cfg.second_class and self.career is not None and self.career.due():
+            return out  # the three quests first
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
             if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self.quests.too_hard(quest_id):

@@ -26,7 +26,7 @@ def traveller(adena: int, level: int = 41) -> Traveller:
                         char=SimpleNamespace(level=level))
     s.distance = lambda x, y: HERE.distance(x, y)
     t = Traveller.__new__(Traveller)
-    t.session, t.scope = s, None
+    t.session, t.scope, t._dead_ends = s, None, set()
     t._network = lambda: [(30134, Point(9670, 15537, -4568), [Hop(30134, "The Town of Gludio", 10000, TOWN)])]
     return t
 
@@ -42,6 +42,71 @@ class EasiestSpawnTest(unittest.TestCase):
 
     def test_none_without_the_fee(self):
         self.assertIsNone(traveller(5000)._easiest_spawn(1, BEHIND_MOUNTAINS))
+
+
+class JourneyTest(unittest.TestCase):
+    """2026-12-26: hunts far from every gatekeeper, a shore no way leads inland from, blows that broke the scroll."""
+
+    GOAL, SHORE, MINES = Point(20000, 0, 0), Point(30000, 0, 0), Point(24000, 30000, 0)
+    GATE = Point(0, 100000, 0)
+
+    def start(self, at: Point) -> Traveller:
+        world = SimpleNamespace(teleports=0, dead=False)
+        s = SimpleNamespace(knowledge=None, adena=10**6, char=SimpleNamespace(level=41), world=world,
+                            item_count=lambda i: 1, journal=SimpleNamespace(_stack=[SimpleNamespace(kind="journey")],
+                                                                            hint=lambda *a: None))
+        t = Traveller.__new__(Traveller)
+        t.session, t.scope, t._dead_ends, t.observer, t.interrupted = s, None, set(), None, False
+        t.fighter = SimpleNamespace(deaths=0)
+        t._network = lambda: [(1, self.GATE, [Hop(1, "Shore", 100, self.SHORE), Hop(1, "Mines", 5000, self.MINES)])]
+
+        def go(p: Point, jump: bool = True) -> bool:
+            s.position = (p.x, p.y, p.z)
+            s.distance = p.distance
+            world.teleports += jump
+            return True
+
+        go(at)
+        t.escape = lambda: go(self.GATE)
+        t.jumps = []
+
+        def teleport(npc_id, destination, **kw):
+            t.jumps.append(destination)
+            return go({"Shore": self.SHORE, "Mines": self.MINES}[destination])
+
+        t.teleport = teleport
+        t.walk = lambda goal, **kw: s.position != (30000, 0, 0) and go(goal, jump=False)
+        return t
+
+    def test_from_a_place_nothing_leads_out_of_by_the_scroll(self):
+        t = self.start(Point(-100000, 0, 0))
+        self.assertIsNone(t.plan(self.GOAL))
+        self.assertTrue(t.plan_from_town(self.GOAL))
+
+    def test_another_destination_when_no_way_leads_on_from_one(self):
+        t = self.start(self.GATE)
+        self.assertTrue(t.reach(self.GOAL))
+        self.assertEqual(t.jumps, ["Shore", "Mines"])
+        t.jumps.clear()
+        t.escape()
+        self.assertTrue(t.reach(self.GOAL))
+        self.assertEqual(t.jumps, ["Mines"])  # it remembers
+
+    def test_the_scroll_is_read_again_after_a_blow(self):
+        t = self.start(self.GATE)
+        del t.escape
+        attackers, reads = [1], []
+        t.fighter = SimpleNamespace(attackers=lambda: attackers, outclassed=lambda: False, defend=attackers.clear)
+        t.session.journal._stack[0].kind = "escape"
+
+        def read() -> bool:
+            reads.append(bool(attackers))
+            attackers[:] = [1] if len(reads) == 1 else []
+            return len(reads) == 2
+
+        t._read_escape = read
+        self.assertTrue(t.escape())
+        self.assertEqual(reads, [False, False])
 
 
 class WhereTest(unittest.TestCase):

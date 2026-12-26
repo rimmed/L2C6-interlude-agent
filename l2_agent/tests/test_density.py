@@ -100,7 +100,7 @@ class AloneTest(unittest.TestCase):
         k.hunting_grounds, k.spawn_points = lambda *a, **kw: grounds, lambda m: [Point(x, 0, 0) for x in xs]
         k.dangerous_at, k.npc = lambda points, level: [False] * len(points), lambda m: {"level": 30}
         k.spawns_of = lambda ids: [{"cx": x, "cy": 0, "cz": 0, "count": 3} for x in xs]
-        traveller = SimpleNamespace(here=SimpleNamespace(contains=lambda x, y: True), plan=lambda *a, **kw: [])
+        traveller = SimpleNamespace(here=SimpleNamespace(contains=lambda x, y: True), plan=lambda *a, **kw: [], plan_from_town=lambda *a, **kw: [])
         return Hunter(s, traveller, SimpleNamespace(density=d), None)
 
     def quests(self, hunter):

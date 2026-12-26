@@ -44,6 +44,8 @@ LONGEST_WALK = 60000.0
 SCROLL_OF_ESCAPE = 736
 #: a walk longer than this is worth a Scroll of Escape; how long its cast may take
 ESCAPE_FROM, ESCAPE_CAST_S = 14000.0, 26.0
+#: it is read so many times when blows break the cast
+ESCAPE_TRIES = 3
 #: the chat command /unstuck: an escape to the nearest town for nothing, whose cast takes five minutes
 UNSTUCK, UNSTUCK_CAST_S = 52, 310.0
 #: this near to a gatekeeper the scroll would lead nowhere
@@ -129,6 +131,8 @@ class Traveller:
         self._got_out_at = 0.0
         #: the last journey was not made because the windows could not follow a jump
         self.held_back = False
+        #: (where a gatekeeper sends, the goal) it turned out not to be walkable between
+        self._dead_ends: set[tuple[Point, Point]] = set()
 
     # ------------------------------------------------------------------
     # Where the character is, what is near
@@ -545,6 +549,8 @@ class Traveller:
                 if walk > GATEKEEPER_RANGE:
                     continue
                 for hop in offers:
+                    if (hop.arrival, goal) in self._dead_ends:
+                        continue
                     hop = replace(hop, fee=0) if free else hop
                     total = effort + walk + TELEPORT_EFFORT + hop.fee * ADENA_EFFORT
                     if paid + hop.fee <= adena and total < min(best.get(hop.arrival, float("inf")), found_effort):
@@ -555,14 +561,18 @@ class Traveller:
 
     def fare(self, goal: Point) -> int | None:
         """What the teleports to ``goal`` cost, from here or after a return to the town; ``None``: not enough adena."""
+        hops = self.plan_from_town(goal)
+        return None if hops is None else sum(hop.fee for hop in hops)
+
+    def plan_from_town(self, goal: Point) -> list[Hop] | None:
+        """:meth:`plan` from here, or when nothing leads there from here, after a Scroll of Escape to the town."""
         hops = self.plan(goal)
         if hops is None:
             x, y, _ = self.session.position
             towns = [stands for _, stands, _ in self._network()]
-            if not towns:
-                return None  # the reference is unavailable: no journey now
-            hops = self.plan(goal, start=min(towns, key=lambda p: p.distance(x, y)))
-        return None if hops is None else sum(hop.fee for hop in hops)
+            if towns:  # none: the reference is unavailable, no journey now
+                hops = self.plan(goal, start=min(towns, key=lambda p: p.distance(x, y)))
+        return hops
 
     def _stand(self, npc_id: int) -> Point:
         """Where the gatekeeper stands."""
@@ -570,7 +580,23 @@ class Traveller:
 
     @recorded("escape", lambda self: {})
     def escape(self) -> bool:
-        """Read a Scroll of Escape and wait until it takes the character to the nearest town."""
+        """
+        Read a Scroll of Escape and wait until it takes the character to the nearest town. A blow breaks the cast: what
+        attacks is dealt with first, and it is read again.
+        """
+        s = self.session
+        for _ in range(ESCAPE_TRIES):
+            if s.world.dead:
+                return False
+            if self.fighter.attackers() and not self.fighter.outclassed():
+                self.fighter.defend()
+            if self._read_escape():
+                return True
+            if s.world.dead or not self.fighter.attackers():
+                return False
+        return False
+
+    def _read_escape(self) -> bool:
         s = self.session
         scroll = next(iter(s.items_of(SCROLL_OF_ESCAPE)), None)
         if scroll is None or s.world.dead:
@@ -598,12 +624,12 @@ class Traveller:
         """
         s = self.session
         deaths = self.fighter.deaths
-        on_foot, walked, jumped = True, False, False
+        on_foot, walked, jumped, arrival = True, False, False, None
         self.held_back = False
         if self.observer is not None:
             self.observer.before_journey()
         may_jump = self.observer is None or self.observer.may_leave()
-        for _ in range(4):
+        for _ in range(8):
             hops = self.plan(goal, on_foot=on_foot)
             may_jump = may_jump and (self.observer is None or self.observer.may_leave())  # a jump may have left one
             if not may_jump and (hops or on_foot is False):
@@ -614,7 +640,7 @@ class Traveller:
             x, y, _ = s.position
             in_town = any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._network())
             # not from where a gatekeeper has just sent it: the long walk from there was the plan
-            if walk > ESCAPE_FROM and not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) \
+            if (walk > ESCAPE_FROM or hops is None) and not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) \
                     and self.escape():
                 continue
             if hops is None:
@@ -630,7 +656,14 @@ class Traveller:
                     s.journal.hint(INTERRUPTED, "died on the way")
                     return False
                 if s.world.teleports == teleports:
-                    if self.interrupted or walked or s.distance(goal.x, goal.y) < GATEKEEPER_FROM:
+                    if self.interrupted or s.distance(goal.x, goal.y) < GATEKEEPER_FROM:
+                        return False
+                    if jumped and arrival is not None:  # another destination of the gatekeepers then
+                        log.info("No way from %s to %s", arrival, goal)
+                        self._dead_ends.add((arrival, goal))
+                        on_foot, jumped, arrival = False, False, None
+                        continue
+                    if walked:
                         return False
                     on_foot, walked = False, True  # mountains between: over a gatekeeper then
                 continue  # or in a town now: another plan from there
@@ -639,6 +672,7 @@ class Traveller:
                     and not s.world.dead:
                 return False
             on_foot, jumped = True, not s.world.dead  # from the new place
+            arrival = hops[0].arrival
         return False
 
 

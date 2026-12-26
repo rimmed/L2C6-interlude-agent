@@ -229,7 +229,7 @@ class Hunter:
             return self.rng.choice(here)
 
         def effort(p: Point) -> float:
-            hops = self.traveller.plan(p)
+            hops = self.traveller.plan_from_town(p)
             if hops is None:
                 return float("inf")
             last = hops[-1].arrival if hops else Point(x, y, 0)
