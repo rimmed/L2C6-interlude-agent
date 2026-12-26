@@ -207,6 +207,13 @@ class MarketTest(CrafterCase):
         self.assertEqual(deals["Gnom"]["give"], deals["Boyets"]["take"])
         self.assertLessEqual(deals["Gnom"]["give"][0]["count"], buyer.craft.scrap_worth(BOOTS))
 
+    def test_the_store_says_which_shots_it_has(self):
+        c = self.crafter({SHOT: 2000})
+        for _ in range(30):
+            self.assertIn("SS D", c.title(["Soulshot: D-grade"], sell=True))
+            self.assertIn("Crystal D", c.title(["Crystal: D-Grade"], sell=False))
+            self.assertIn("SS NG", c.title(["Soulshot: No Grade"], sell=True))
+
     def test_others_never_sell_their_shots(self):
         desk = self.crafter({SHOT: 1600}, known=False)
         self.assertEqual(desk.goods(), [])

@@ -53,6 +53,8 @@ ADENA_PER_LEVEL_MIN = 40.0
 #: store titles: {names} are the goods (cut to the 29 letters the server takes)
 SELL_TITLES = ("WTS {names}", "продам {names}", "WTS mats", "{names} недорого", "Продаю {names}")
 BUY_TITLES = ("WTB {names}", "куплю {names}", "Скупка {names}", "WTB mats")
+#: what the players call the goods named by their grade ("Soulshot: D-grade" is "SS D")
+SHORT_NAMES = {"soulshot": "SS", "spiritshot": "SPS", "blessed spiritshot": "BSPS", "crystal": "Crystal"}
 #: the materials a trader (economy from TRADER_ECONOMY) buys up, and how many of each
 TRADE_MATERIALS = (1864, 1867, 1868, 1869, 1870, 1871, 1872, 1865, 1866)
 TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
@@ -456,13 +458,22 @@ class MarketDesk:
 
     def title(self, names: list[str], sell: bool) -> str:
         """A store title of the persona's words with as many of the goods as fit the server's 29 letters."""
-        template = self.rng.choice(SELL_TITLES if sell else BUY_TITLES)
-        short = [n.split(":")[-1].strip() for n in names]
+        graded = any(n.lower().endswith("grade") for n in names)  # shots and crystals are no "mats"
+        template = self.rng.choice([t for t in (SELL_TITLES if sell else BUY_TITLES) if "{names}" in t or not graded])
+        short = [self._short(n) for n in names]
         for n in range(len(short), 0, -1):
             title = template.format(names=", ".join(short[:n]) + (" ..." if n < len(short) else ""))
             if len(title) <= STORE_MSG_MAX:
                 return title
         return template.format(names="mats")[:STORE_MSG_MAX]
+
+    @staticmethod
+    def _short(name: str) -> str:
+        kind, _, rest = (part.strip() for part in name.rpartition(":")) if ":" in name else ("", "", name)
+        if rest.lower().endswith("grade") and kind.lower() in SHORT_NAMES:
+            grade = rest[:-len("grade")].strip(" -")
+            return f"{SHORT_NAMES[kind.lower()]} {'NG' if grade == 'No' else grade}"
+        return rest
 
     def sell_items(self) -> list[tuple[int, int, int]]:
         """(item id, count, price) of the batches decided for the own store, the dearest first."""
