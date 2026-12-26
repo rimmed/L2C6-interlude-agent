@@ -108,10 +108,11 @@ class ShopBrowser:
         if not order or got["package"] and len(order) < len(got["items"]):
             return {}
         before = {i: s.item_count(i) for *_, i in order}
+        name = self._name(object_id)
         s.transact(packets.build_private_store_buy(object_id, [(o, n, p) for o, n, p, _ in order]))
         s.wait_until(lambda: any(s.item_count(i) > before[i] for i in before), 4.0)
         bought = {i: s.item_count(i) - before[i] for i in before if s.item_count(i) > before[i]}
-        self._deals("bought", object_id, bought, {i: p for _, _, p, i in order})
+        self._deals("bought", name, bought, {i: p for _, _, p, i in order})
         return bought
 
     def sell_to(self, object_id: int, items: dict[int, int], least: dict[int, int] | None = None) -> dict[int, int]:
@@ -136,14 +137,18 @@ class ShopBrowser:
         if not order:
             return {}
         before = {i: s.item_count(i) for _, i, _, _ in order}
+        name = self._name(object_id)
         s.transact(packets.build_private_store_sell(object_id, order))
         s.wait_until(lambda: any(s.item_count(i) < before[i] for i in before), 4.0)
         sold = {i: before[i] - s.item_count(i) for i in before if s.item_count(i) < before[i]}
-        self._deals("sold", object_id, sold, {i: p for _, i, _, p in order})
+        self._deals("sold", name, sold, {i: p for _, i, _, p in order})
         return sold
 
-    def _deals(self, side: str, object_id: int, counts: dict[int, int], prices: dict[int, int]) -> None:
-        name = (self.session.shops.get(object_id) or {}).get("name", "")
+    def _name(self, object_id: int) -> str:
+        """Whose store it is; asked before the deal, as a store that sold out is gone after it."""
+        return (self.session.shops.get(object_id) or {}).get("name", "")
+
+    def _deals(self, side: str, name: str, counts: dict[int, int], prices: dict[int, int]) -> None:
         for item_id, count in counts.items():
             self.prices.see(item_id, prices[item_id], "deal", name, count)
             log.info("%s %d x %s at %d from/to %s", side, count, item_id, prices[item_id], name)

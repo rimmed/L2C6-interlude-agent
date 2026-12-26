@@ -62,6 +62,8 @@ TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
 TRADER_BUYS_TO, TRADER_SELLS_FROM = 0.85, 0.95
 #: at most this share of the adena goes to one purchase from a player
 SPENDS = 0.4
+#: so far it walks to look for shots in the players' stores when a merchant has them too
+SHOTS_WALK = 4000.0
 #: a store's list looked at this long ago is looked at again
 LOOK_AGAIN_S = 600.0
 #: what the character has, wants and hunts is looked at again this often (for what its price memory keeps)
@@ -604,6 +606,30 @@ class MarketDesk:
             return 0
         most = {item_id: max_price} if max_price else None
         return self.browser.buy(owner, {item_id: count}, most).get(item_id, 0)
+
+    def buy_shots(self, shot: int, count: int, stop: Callable[[], bool] | None = None) -> int:
+        """
+        Buy up to ``count`` of ``shot`` in the players' stores of the market here, the cheapest first, each under what
+        a merchant asks; how many. A market farther off than :data:`SHOTS_WALK` is left when a merchant has them.
+        """
+        spot = self.market_spot()
+        if spot is None or count <= 0:
+            return 0
+        if not self.on_market:
+            far = self.session.distance(spot.x, spot.y) > SHOTS_WALK
+            if far and self.session.knowledge.sellers_of(shot) or not self.go_to():
+                return 0
+        most, bought = max(self.prices.most(shot), int(self.sources.worth(shot))), 0
+        self.wanting[shot] = {"item_id": shot, "count": count, "most": most}
+        self.browse("sell", stop=stop)
+        for seller, item_id, pieces, price in self.bargains():
+            if item_id == shot and bought < count and not (stop is not None and stop()):
+                bought += self.buy_from(seller, shot, min(pieces, count - bought), price)
+        self.wanting[shot]["count"] -= bought
+        if self.wanting[shot]["count"] <= 0:
+            del self.wanting[shot]
+        self.prices.save()
+        return bought
 
     def sell_to(self, buyer: str, item_id: int, count: int, min_price: int | None = None) -> int:
         """Sell into the buy store of ``buyer``; how many."""
