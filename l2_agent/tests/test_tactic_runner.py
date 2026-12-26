@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from l2_agent.knowledge import Point
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
-from l2_agent.rooms.comfort import Verdict
+from l2_agent.rooms.comfort import BETWEEN_S, Comfort, Member, Verdict
 from l2_agent.rooms.keeper import MOVE_ON, WITHDRAW, WORDS, Order, RoomKeeper
 from l2_agent.rooms.map import Room, SafeSpot
 from l2_agent.rooms.table import Spawn
@@ -495,6 +495,14 @@ class LeaderTest(RunnerCase):
         for hurt in (0.4, 0.8):
             rating = TacticDirector(forecast=TacticForecast(hurt=hurt)).choose(s).played[1]
             self.assertTrue(20 <= 60 * rating.kills_min <= 45, rating.line())
+
+    def test_a_healer_shortens_the_rests_when_rooms_are_compared(self):
+        room = Floor().room
+        tank, healer = (Member(i, 48, role, 3000, 3000) for i, role in ((1, "tank"), (2, "healer")))
+        alone, healed = Comfort().forecast(room, [tank]), Comfort().forecast(room, [tank, healer])
+        self.assertGreater(healer.heals, 0)
+        rest = lambda f: f.clear_s - room.count * (f.kill_s + BETWEEN_S)
+        self.assertGreater(rest(alone) / max(1 - alone.low, 0.01), 5 * rest(healed) / max(1 - healed.low, 0.01))
 
     def test_far_calm_ones_do_not_count_in_the_room(self):
         s, play, k = self.make(wild=(), calm=((400, 0), (1400, 0)))
