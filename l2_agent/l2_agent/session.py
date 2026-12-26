@@ -176,6 +176,8 @@ class Session:
         self.player_targets: dict[int, tuple[int, float]] = {}
         #: the other players that sit (ChangeWaitType)
         self.players_sitting: set[int] = set()
+        #: when the character sat down or stood up last (``navigation.STANCE_S``)
+        self.stance_at = 0.0
         #: the chat as the character sees it, its own lines too: {time, channel, object_id, name, text, own}
         self.chat: deque[dict] = deque(maxlen=CHAT_KEPT)
         #: where everybody in sight is now, the character too (:attr:`position`, :attr:`motion`)
@@ -451,7 +453,9 @@ class Session:
                 self.player_targets[chosen["object_id"]] = (chosen["target_id"], now)
         elif pid == G.CHANGE_WAIT_TYPE and len(body) >= 9:
             oid, wait_type = struct.unpack_from("<ii", body, 1)
-            if oid != char.object_id and wait_type in (0, 1):
+            if oid == char.object_id:
+                self.stance_at = now
+            elif wait_type in (0, 1):
                 (self.players_sitting.add if wait_type == 0 else self.players_sitting.discard)(oid)
         elif pid == G.DELETE_OBJECT:
             gone = packets.parse_delete_object(body)

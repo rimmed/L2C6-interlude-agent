@@ -1,11 +1,16 @@
 """The traveller picks the spawn of an NPC it can get to, not the one nearest as the crow flies."""
 
+import random
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
+from l2_agent.agent import GEODATA
+from l2_agent.geomap import GeoMap
 from l2_agent.hunting import Hunter
 from l2_agent.knowledge import Point
 from l2_agent.market.places import MARKETS
+from l2_agent.navigation import Navigator
 from l2_agent.travel import Hop, Traveller
 
 HERE = Point(12504, 16367, -4584)  # the Dark Elf Village
@@ -70,6 +75,75 @@ class WhereTest(unittest.TestCase):
         hunter._way = lambda ground: 0.0
         self.assertEqual(hunter._choose_ground(21, keep=False)["name"], "Tumran Bugbear")
         self.assertEqual(asked, ["Giran", "Dion"])
+
+    def test_level_15_in_giran_and_dion_goes_to_gludio(self):
+        """2026-12-26: at 15-17 there is nothing around Dion and Giran, and they stood in town all evening."""
+        for town in ("Giran", "Dion"):
+            for level in (15, 16, 17):
+                t = self.at(MARKETS[town])
+                t.session.char.level = level
+                t.session.knowledge = SimpleNamespace(hunting_grounds=lambda area, *_, **__: [] if area.name in ("Giran", "Dion") else [
+                    {"name": area.name, "level": 15, "count": 5, "cx": -14000, "cy": 123000, "cz": -3000}])
+                hunter = Hunter(t.session, t, None, None)
+                hunter._way = lambda ground: 0.0
+                self.assertEqual(hunter._choose_ground(level, keep=False)["name"], "Gludio")
+
+
+@unittest.skipUnless(GEODATA.exists(), "no geodata here")
+class CounterTest(unittest.TestCase):
+    """Behind the counter of Giran's armour shop the ground lets nobody out: 12 of 100 read a Scroll of Escape there."""
+
+    PETA, SQUARE = Point(79711, 150788, -3520), Point(80520, 147976, -3504)
+
+    def test_talks_over_the_counter(self):
+        geomap, walks = GeoMap(), []
+        route = geomap.find_path(self.SQUARE, self.PETA)
+        self.assertIsNone(geomap.find_path(route[-1], self.SQUARE), "the trap")
+        t = Traveller.__new__(Traveller)
+        t.session = SimpleNamespace(position=(self.SQUARE.x, self.SQUARE.y, self.SQUARE.z))
+        t.nav, t.rng = SimpleNamespace(geomap=geomap), random.Random(1)
+        t.walk = lambda goal, arrive, timeout: walks.append((goal, arrive))
+        t._walk_up_to(SimpleNamespace(x=self.PETA.x, y=self.PETA.y, z=self.PETA.z))
+        (goal, arrive), = walks
+        self.assertLessEqual(goal.distance(self.PETA.x, self.PETA.y) + arrive, 250)
+        self.assertIsNotNone(GeoMap().find_path(goal, self.SQUARE))
+
+
+class StanceTest(unittest.TestCase):
+    """The server walks nobody until 2.5 s after the character began to stand up: 142 times "Stuck" right after the login."""
+
+    def navigator(self, sitting: bool, stance_ago: float):
+        now, sent = [1000.0], []
+        world = SimpleNamespace(sitting=sitting, dead=False, teleports=0)
+        s = SimpleNamespace(world=world, position=(0, 0, 0), stance_at=now[0] - stance_ago)
+
+        def send(packet):
+            sent.append((now[0], packet))
+            if packet == "stand" and now[0] - s.stance_at >= 2.5:
+                world.sitting, s.stance_at = False, now[0]
+
+        def wait_until(done, seconds):
+            until = now[0] + seconds
+            while not done() and now[0] < until:
+                now[0] += 0.1
+
+        s.send, s.wait_until = send, wait_until
+        nav = Navigator(s)
+        with mock.patch("l2_agent.navigation.time.time", lambda: now[0]), \
+                mock.patch("l2_agent.navigation.packets.build_request_action_use", lambda *a: "stand"), \
+                mock.patch("l2_agent.navigation.packets.build_move_to_location", lambda *a: "move"):
+            nav._send_leg(Point(500, 0, 0))
+        return sent, s
+
+    def test_just_sat_down(self):
+        sent, s = self.navigator(sitting=True, stance_ago=0.5)
+        self.assertEqual([p for _, p in sent], ["stand", "move"])
+        self.assertFalse(s.world.sitting)
+        self.assertGreaterEqual(sent[1][0] - s.stance_at, 2.5)
+
+    def test_standing_goes_at_once(self):
+        sent, _ = self.navigator(sitting=False, stance_ago=60.0)
+        self.assertEqual(sent, [(1000.0, "move")])
 
 
 if __name__ == "__main__":
