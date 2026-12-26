@@ -572,7 +572,7 @@ class Traveller:
         return self._plan(goal)[1]
 
     def _plan(self, goal: Point, adena: int | None = None, on_foot: bool = True,
-              start: Point | None = None) -> tuple[list[Hop] | None, float]:
+              start: Point | None = None, daring: bool = False) -> tuple[list[Hop] | None, float]:
         s = self.session
         adena = s.adena if adena is None else adena
         start = start or Point(*s.position)
@@ -595,7 +595,7 @@ class Traveller:
                 if walk == float("inf") or walk > (GATEKEEPER_RANGE if hops else walkable):
                     continue
                 for hop in offers:
-                    if any(arrival == hop.arrival and until > now and goal.distance(p.x, p.y) <= around
+                    if any(arrival == hop.arrival and until > now and not (daring and around) and goal.distance(p.x, p.y) <= around
                            for (arrival, p), (until, around) in self._dead_ends.items()):
                         continue
                     hop = replace(hop, fee=0) if free else hop
@@ -605,6 +605,8 @@ class Traveller:
                         best[hop.arrival] = total
                         count += 1
                         heapq.heappush(queue, (total, count, hop.arrival, paid + hop.fee, (*hops, hop)))
+        if found is None and not daring and any(around for _, around in self._dead_ends.values()):
+            return self._plan(goal, adena, on_foot, start, daring=True)  # the only way is one the character died on
         return (None, float("inf")) if found is None else (list(found), found_effort)
 
     def _harsh(self) -> frozenset[Point]:

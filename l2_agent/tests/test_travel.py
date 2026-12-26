@@ -158,6 +158,16 @@ class JourneyTest(unittest.TestCase):
         self.assertFalse(t.reach(self.GOAL))
         self.assertFalse(t._dead_ends)
 
+    def test_the_way_it_died_on_is_taken_again_when_there_is_no_other(self):
+        porta, marsh = Point(11598, 120256, -12085), Point(20000, 110000, -3400)
+        t = self.start(marsh)
+        t._network = lambda: PASSAGES
+        t._dead_end(PASSAGES[2][2][0].arrival, porta, "died on the way", 12000.0)
+        self.assertEqual([h.npc_id for h in t.plan(porta)], [30483])
+        t._dead_ends.clear()
+        t._dead_end(PASSAGES[2][2][0].arrival, porta, "no way")
+        self.assertIsNone(t.plan(porta))
+
     def test_the_scroll_is_read_again_after_a_blow(self):
         t = self.start(self.GATE)
         del t.escape
