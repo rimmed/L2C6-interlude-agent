@@ -202,10 +202,11 @@ class Hunter:
         s = self.session
         if getattr(self.fighter, "density", None) is None or len(points) < 3:
             return points
-        counts = [sum(1 for _, _, z, _ in s.knowledge.threats(p, p, s.char.level - RIM_BELOW, RIM_REACH, company=True)
-                      if abs(z - p.z) < RIM_REACH / 2) for p in points]
-        limit = max(sorted(counts)[(len(points) - 1) // 3], RIM_FEW)
-        return [p for p, n in zip(points, counts) if n <= limit]
+        # a place is listed once for every monster of it: the full ones would raise the limit
+        around = {p: sum(1 for _, _, z, _ in s.knowledge.threats(p, p, s.char.level - RIM_BELOW, RIM_REACH, company=True)
+                         if abs(z - p.z) < RIM_REACH / 2) for p in dict.fromkeys(points)}
+        limit = max(sorted(around.values())[(len(around) - 1) // 3], RIM_FEW)
+        return [p for p in points if around[p] <= limit]
 
     def _way(self, ground: dict) -> float:
         """The effort to get to ``ground``, in units walked: over the gatekeepers for a part of the purse, or on foot."""

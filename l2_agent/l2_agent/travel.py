@@ -53,6 +53,8 @@ SILENT_S, MUTE_S = 5.0, 300.0
 DEAD_END_S = 3600.0
 #: ... after a death nor for any other goal so near: the same monsters stand on the way
 DEADLY_ROUND = 12000.0
+#: ... and nobody walks that way from so near the place where the walk began: it comes to life in that very town
+DEADLY_START = 5000.0
 #: a destination among monsters far above the character's level counts so many units more: Antharas' Lair at level 40
 HARSH_EFFORT = 40000.0
 #: ... so near: the dragons do not stand at the arrival, but on the way on from it
@@ -587,7 +589,15 @@ class Traveller:
         best: dict[Point, float] = {start: 0.0}
         free, now, harsh = self._rides_free(), time.time(), self._harsh()
         queue = [(0.0, 0, start, 0, ())]
-        count, found, found_effort = 0, None, _walk_effort(start, goal) if on_foot else float("inf")
+
+        def on_from(at: Point) -> float:
+            """The effort of the walk from ``at`` to the goal; infinite: the character has just died on that way."""
+            if not daring and any(around and until > now and at.distance(a.x, a.y) < DEADLY_START and goal.distance(p.x, p.y) <= around
+                                  for (a, p), (until, around) in self._dead_ends.items()):
+                return float("inf")
+            return _walk_effort(at, goal)
+
+        count, found, found_effort = 0, None, on_from(start) if on_foot else float("inf")
         if found_effort < float("inf"):
             found = ()
         # out in the wilds: to the nearest one, however far
@@ -596,8 +606,8 @@ class Traveller:
             effort, _, at, paid, hops = heapq.heappop(queue)
             if effort >= found_effort:
                 break
-            if (hops or on_foot) and effort + _walk_effort(at, goal) < found_effort:
-                found, found_effort = hops, effort + _walk_effort(at, goal)
+            if (hops or on_foot) and effort + on_from(at) < found_effort:
+                found, found_effort = hops, effort + on_from(at)
             for _, stands, offers in self._network():
                 walk = _walk_effort(at, stands)
                 if walk == float("inf") or walk > (GATEKEEPER_RANGE if hops else walkable):
@@ -733,11 +743,11 @@ class Traveller:
                 s.journal.hint(REFUSED, "no way, or too little adena for it")
                 return False
             if not hops:
-                teleports = s.world.teleports
+                teleports, began = s.world.teleports, Point(*s.position)
                 if self.walk(goal, arrive=arrive, timeout=1800, interrupt=interrupt):
                     return True
-                if jumped and self.fighter.deaths > deaths:
-                    self._dead_end(arrival, goal, "died on the way", DEADLY_ROUND)
+                if self.fighter.deaths > deaths and (jumped or began.distance(goal.x, goal.y) > JOURNEY):
+                    self._dead_end(arrival if jumped else began, goal, "died on the way", DEADLY_ROUND)
                 if s.world.dead or interrupt is not None and interrupt():
                     return False
                 if self.fighter.deaths > deaths and s.world.teleports != teleports:

@@ -119,6 +119,24 @@ class JourneyTest(unittest.TestCase):
         self.assertTrue(t.reach(beside))
         self.assertEqual(t.jumps, ["Shore", "Mines"])
 
+    def test_not_on_foot_again_from_the_town_it_died_on_the_way_from(self):
+        town = Point(self.GATE.x + 300, self.GATE.y, 0)  # as from Giran through the canyon of Tanor, five times
+        goal = Point(20000, 85000, 0)
+        t = self.start(town)
+        t._network = lambda: [(1, self.GATE, [Hop(1, "Mines", 5000, Point(24000, 60000, 0))])]
+        self.assertEqual(t.plan(goal), [])
+
+        def die(goal, **kw):
+            t.fighter.deaths += 1
+            t.session.world.teleports += 1
+            return False
+
+        t.walk = die
+        self.assertFalse(t.reach(goal))
+        self.assertEqual([h.destination for h in t.plan(goal)], ["Mines"])
+        t._network = lambda: [(1, self.GATE, [])]
+        self.assertEqual(t.plan(goal), [], "there is no other way")
+
     def test_the_nearest_gatekeeper_however_far_in_the_wilds(self):
         t = self.start(Point(0, 60000, 0))  # 40000 from it as the crow flies
         t.jumps = t.plan(self.GOAL, on_foot=False)
