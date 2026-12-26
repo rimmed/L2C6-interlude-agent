@@ -44,6 +44,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="Ask for //gmspeed N after login (tests: the character must have GM access)")
     p.add_argument("--mind", action="store_true",
                    help="Take directives from a mind (python -m l2_agent.mind); without one the character holds its spot")
+    p.add_argument("--clans", action="store_true", help="the character takes part in clans (l2_agent.clan)")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
     from . import logctx  # noqa: PLC0415
@@ -81,7 +82,8 @@ def main(argv: list[str] | None = None) -> int:
             p.error("--buffer and --character do not go together: the buffers stand beside one main character")
         pilot = Pilot([Window(login(*text.split(",")[:2], None, 0), pilot=args.account) for text in args.buffer],
                       role=BufferPlay, geo=GeoMap() if GEODATA.exists() else None)
-    agent = Agent(args.agent or args.account, logins, CharacterConfig(gm_speed=args.gm_speed, mind=args.mind),
+    agent = Agent(args.agent or args.account, logins, CharacterConfig(gm_speed=args.gm_speed, mind=args.mind,
+                                                                  **({"clans": True} if args.clans else {})),
                   pilot=pilot)
     try:
         if args.explore:

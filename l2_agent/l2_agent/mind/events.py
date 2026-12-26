@@ -65,6 +65,7 @@ class EventFeed:
         self._level = 0
         self._dead = False
         self._invite_at = 0.0
+        self._ally_invite_at = 0.0
         self._clan_invite_at = 0.0
         #: the clan as it was at the last look: its id, level, and the members with their presence
         self._clan: tuple[int, int, dict[str, bool]] | None = None
@@ -184,6 +185,10 @@ class EventFeed:
             self._clan_invite_at = invite["received"]
             self.emit("clan_invite", name=self.name_of(invite["requester_id"]), object_id=invite["requester_id"],
                       clan=invite["clan"], pledge_type=invite["pledge_type"])
+        asked = clan.ally_invite
+        if asked and asked["received"] > self._ally_invite_at:
+            self._ally_invite_at = asked["received"]
+            self.emit("ally_invite", name=self.name_of(asked["requester_id"]), ally=asked["ally"])
         before = self._clan
         if not clan.in_clan or not clan.listed_at:  # no clan, or its member list has not come yet
             if before is not None:

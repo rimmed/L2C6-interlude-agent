@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 PACKETS = frozenset({G.ASK_JOIN_PLEDGE, G.JOIN_PLEDGE, G.PLEDGE_SHOW_MEMBER_LIST_ALL, G.PLEDGE_SHOW_MEMBER_LIST_UPDATE,
                      G.PLEDGE_SHOW_MEMBER_LIST_ADD, G.PLEDGE_SHOW_MEMBER_LIST_DELETE,
                      G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL, G.PLEDGE_INFO, G.PLEDGE_SHOW_INFO_UPDATE,
-                     G.PLEDGE_STATUS_CHANGED, G.MANAGE_PLEDGE_POWER})
+                     G.PLEDGE_STATUS_CHANGED, G.MANAGE_PLEDGE_POWER, G.ASK_JOIN_ALLIANCE})
 EX_PACKETS = frozenset(int(x) for x in X)
 #: members a clan of each level holds in its main unit (Clan.getMaxNrOfMembers); the academy holds 20, a royal guard
 #: 20, an order of knights 10
@@ -110,6 +110,8 @@ class ClanState:
     attackers: list[str] = field(default_factory=list)
     #: an open invitation into a clan: {requester_id, clan, pledge_type, unit, received}
     invite: dict | None = None
+    #: an open invitation of the clan into an alliance (the leader's): {requester_id, ally, received}
+    ally_invite: dict | None = None
     #: the server let the character into a clan: (clan id, when)
     joined: tuple[int, float] | None = None
     #: when the member list was taken away (the character left, was expelled, or the clan was dissolved)
@@ -190,6 +192,8 @@ class ClanState:
     def _handle(self, pid: int, body: bytes, now: float) -> None:
         if pid == G.ASK_JOIN_PLEDGE:
             self.invite = {**packets.parse_ask_join_pledge(body), "received": now}
+        elif pid == G.ASK_JOIN_ALLIANCE:
+            self.ally_invite = {**packets.parse_ask_join_ally(body), "received": now}
         elif pid == G.JOIN_PLEDGE:
             self.joined = (packets.parse_int(body), now)
             self.invite = None

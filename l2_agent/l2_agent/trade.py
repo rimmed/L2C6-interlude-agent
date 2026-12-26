@@ -142,18 +142,23 @@ class Trader:
         return s.adena - before
 
 
-    def _warehouse(self, npc_id: int, kind: str) -> dict | None:
-        """Open the private warehouse of ``npc_id`` for ``kind`` (``deposit`` or ``withdraw``)."""
+    def _warehouse(self, npc_id: int, kind: str, clan: bool = False) -> dict | None:
+        """
+        Open the private warehouse of ``npc_id`` for ``kind`` (``deposit`` or ``withdraw``); ``clan``: the warehouse
+        of the character's clan instead (every member puts in, the leader takes out).
+        """
         s, t = self.session, self.talker
         dialog = self.traveller.visit(npc_id)
-        pattern = r"_DepositP$" if kind == "deposit" else r"_WithdrawP$"
+        which = "C" if clan else "P"
+        pattern = rf"_Deposit{which}$" if kind == "deposit" else rf"_Withdraw{which}$"
         link = t.choose(dialog, pattern)
-        if link is None and (page := t.choose(dialog, r"private warehouse")) is not None:
+        if link is None and (page := t.choose(dialog, r"clan warehouse" if clan else r"private warehouse")) is not None:
             link = t.choose(t.follow(page), pattern)  # e.g. Heine, Floran, Schuttgart: a page of its own
         if link is None:
-            log.warning("%s offers no private warehouse", s.knowledge.npc_name(npc_id))
-            self.no_warehouse.add(npc_id)
-            s.journal.hint(REFUSED, "no private warehouse here")
+            log.warning("%s offers no %s warehouse", s.knowledge.npc_name(npc_id), "clan" if clan else "private")
+            if not clan:
+                self.no_warehouse.add(npc_id)
+            s.journal.hint(REFUSED, "no clan warehouse here" if clan else "no private warehouse here")
             return None
         asked = time.time()
         t.follow(link, expect=lambda: (s.warehouse or {}).get("received", 0) >= asked

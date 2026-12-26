@@ -243,6 +243,9 @@ class GameClientPacket(IntEnum):
     REQUEST_ANSWER_JOIN_PLEDGE = 0x25
     REQUEST_WITHDRAWAL_PLEDGE = 0x26
     REQUEST_OUST_PLEDGE_MEMBER = 0x27
+    REQUEST_JOIN_ALLY = 0x82
+    REQUEST_ANSWER_JOIN_ALLY = 0x83
+    REQUEST_PLEDGE_POWER = 0xC0
     REQUEST_PLEDGE_MEMBER_LIST = 0x3C
     REQUEST_PLEDGE_INFO = 0x66
     EX_PACKET = 0xD0
@@ -698,6 +701,21 @@ def build_request_join_pledge(object_id: int, pledge_type: int = PLEDGE_MAIN) ->
 def build_answer_join_pledge(accept: bool) -> bytes:
     """RequestAnswerJoinPledge (0x25): the answer to AskJoinPledge."""
     return pack(bytearray([GameClientPacket.REQUEST_ANSWER_JOIN_PLEDGE]) + struct.pack("<i", int(accept)))
+
+
+def build_pledge_power(grade: int, privileges: int) -> bytes:
+    """RequestPledgePower (0xC0), action 2: the leader sets what the members of a rank (1-9) may do."""
+    return pack(bytearray([GameClientPacket.REQUEST_PLEDGE_POWER]) + struct.pack("<iii", grade, 2, privileges))
+
+
+def build_request_join_ally(object_id: int) -> bytes:
+    """RequestJoinAlly (0x82): the alliance's leader invites the clan of the targeted clan leader."""
+    return pack(bytearray([GameClientPacket.REQUEST_JOIN_ALLY]) + struct.pack("<i", object_id))
+
+
+def build_answer_join_ally(accept: bool) -> bytes:
+    """RequestAnswerJoinAlly (0x83): the answer to AskJoinAlly."""
+    return pack(bytearray([GameClientPacket.REQUEST_ANSWER_JOIN_ALLY]) + struct.pack("<i", int(accept)))
 
 
 def build_withdraw_pledge() -> bytes:
@@ -1726,6 +1744,11 @@ def parse_pledge_info(body: bytes) -> dict:
     return {"clan_id": clan_id, "name": name, "ally_name": _read_utf16le_string(body, pos)[0]}
 
 
+def parse_ask_join_ally(body: bytes) -> dict:
+    """AskJoinAlly (0xA8): the player ``requester_id`` invites the character's clan into the alliance ``ally``."""
+    return {"requester_id": struct.unpack_from("<i", body, 1)[0], "ally": _read_utf16le_string(body, 5)[0]}
+
+
 def parse_ask_join_pledge(body: bytes) -> dict:
     """
     AskJoinPledge (0x32): the player ``requester_id`` invites the character into the clan ``clan``. An invitation
@@ -1915,11 +1938,12 @@ _CHAR_INFO_TITLE_TO_STORE = 5 * 4 + 6
 
 
 def parse_char_info_store(body: bytes) -> dict:
-    """CharInfo (0x03): the player's ``title``, whether it ``sits`` and its private store type (``store``)."""
+    """CharInfo (0x03): the player's ``title``, clan and alliance, whether it ``sits``, its private store (``store``)."""
     name_end = _read_utf16le_string(body, 21)[1]
     pos = name_end + 12 + _CHAR_INFO_TO_TITLE
     title, pos = _read_utf16le_string(body, pos)
+    clan_id, _crest, ally_id = struct.unpack_from("<iii", body, pos) if pos + 12 <= len(body) else (0, 0, 0)
     pos += _CHAR_INFO_TITLE_TO_STORE
     if pos >= len(body):
         return {}
-    return {"title": title, "sits": body[pos - 6] == 0, "store": body[pos]}
+    return {"title": title, "sits": body[pos - 6] == 0, "store": body[pos], "clan_id": clan_id, "ally_id": ally_id}

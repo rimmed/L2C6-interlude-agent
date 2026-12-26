@@ -62,7 +62,7 @@ CHANNELS = {packets.CHAT_ALL: "all", packets.CHAT_SHOUT: "shout", packets.CHAT_W
 #: chat lines kept
 CHAT_KEPT = 200
 #: incoming packets the session or the world state (l2_actor.world) reads
-HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_DONE), int(G.ASK_JOIN_ALLIANCE),
+HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_DONE),
                                  int(G.EX_PACKET)} | PACKETS | {0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT} | {
                                      0xFE00 | sub for sub in CLAN_EX_PACKETS}
 
@@ -441,7 +441,9 @@ class Session:
                 try:
                     info = packets.parse_char_info_head(body)
                     self.player_info[oid] = {k: info[k] for k in ("name", "race", "female", "base_class", "weapon")}
-                    self._note_store(oid, info["name"], x, y, packets.parse_char_info_store(body), now)
+                    more = packets.parse_char_info_store(body)
+                    self.player_info[oid]["clan_id"] = more.get("clan_id", 0)
+                    self._note_store(oid, info["name"], x, y, more, now)
                 except (struct.error, KeyError, IndexError):
                     pass
         elif pid == G.CREATURE_SAY:
