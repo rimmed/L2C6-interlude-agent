@@ -32,14 +32,18 @@ from .market.desk import MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
+from .quest_advisor import QuestAdvisor
 from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
+from .second_career import SECOND_PROFESSIONS, SecondCareer
+from .second_quests import MARK_QUESTS
 from .session import Session, SessionConfig
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
 from .trade import Trader
 from .travel import Traveller
+from .trial_report import TrialReport
 
 log = logging.getLogger(__name__)
 
@@ -50,8 +54,8 @@ TRAVEL_LEVEL = 15
 #: Fishing Shot: fishing) and those of the Seven Signs, which the signs desk plays (385 Yoke of the Past, 505 Blood
 #: Offering: the festival)
 SKIPPED_QUESTS = {255, 999, 426, 385, 505}
-#: the test quests of the first classes: the career's
-CLASS_QUESTS = range(401, 419)
+#: the test quests of the first and second classes: the career's
+CLASS_QUESTS = {*range(401, 419), *MARK_QUESTS}
 QUESTS_WEIGHED = 8
 #: a player with a wish in a town looks into the stores not seen yet, and buys what suits it there, before the usual
 #: errands of a town (skills, buffs, the loot); the supplies for the hunt come first
@@ -223,8 +227,14 @@ class Character:
             self.session = None
 
     def _choose_career(self) -> Career | None:
-        """The first class the character goes for, chosen once."""
+        """The first class the character goes for, chosen once, or the second one it was told to."""
         s = self.session
+        second = SECOND_PROFESSIONS.get(self.cfg.second_class)
+        if second is not None and s.char.class_id in (second.base, second.class_id):
+            report = TrialReport(self.cfg.state_dir / "second_class" / f"{self.account}.json",
+                                 account=self.account, profession=second.name, class_id=second.class_id)
+            return SecondCareer(s, second, self.quests, self.hunter, self.traveller, self.talker, self.equipment, report,
+                                QuestAdvisor(s) if self.cfg.quest_llm else None)
         if not self.state.profession:
             open_to = [p.class_id for p in choices(s.char.class_id)]
             if not open_to:

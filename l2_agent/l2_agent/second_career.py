@@ -1,0 +1,432 @@
+"""
+The second class change: three quests for the class's three marks (:mod:`.second_quests`), then the class master at
+level 40. What the character needs for one quest is tried again and again; a quest that does not get on is asked about
+(:mod:`.quest_advisor`) and at last set aside for the next one.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, replace
+
+from l2_client import packets
+
+from .craft.recipes import RecipeBook
+from .craft.workshop import Workshop
+from .dialog import html_text
+from .hunting import Hunter
+from .journal import recorded
+from .knowledge import Point
+from .mind.servitor import ServitorKeeper
+from .profession import Career, Hunt, Talk
+from .quest_advisor import QuestAdvisor
+from .quests import QuestRunner
+from .second_quests import MARK_QUESTS, Ambush, Craft, Duel, LastBlow, MarkQuest, Meet, Step, Tour
+from .session import Session
+from .travel import Traveller
+from .trial_report import TrialReport
+
+log = logging.getLogger(__name__)
+
+QUEST_LEVEL, CHANGE_LEVEL = 39, 40
+#: the quests' monsters are up to this many levels above a character of 39
+MONSTER_LEVELS = 6
+#: a hunt before the character looks at what else there is to do; the fight with monsters that came for a talk
+HUNT_S, AMBUSH_S = 1200.0, 180.0
+#: steps without any progress before the model is asked, and before the quest is set aside for a while; deaths without
+#: progress and time without it that end the patience as well
+ASK_AFTER, GIVE_UP_AFTER, DEATHS, PATIENCE_S, ASIDE_S = 2, 7, 8, 5400.0, 3600.0
+#: the quest's weapon is taken in hand when the marked monster is down to this share of its HP
+LAST_BLOWS = 0.35
+#: a duel of the servitors: this long at most, the servitor this healthy before, the order to attack again so often
+DUEL_S, FRESH, REST_S, ORDER_S = 240.0, 0.8, 120.0, 4.0
+SERVITOR_ATTACK = 22
+#: what a quest wants beside its own items: materials, arrows for its bow, and its weapons, which can be sold
+SUPPLIES = {212: {3027}, 216: {1458}, 218: {3026}, 221: {1458, 1867}, 224: {3028, 17}, 229: {3029}, 232: {1341}}
+
+
+@dataclass(frozen=True)
+class SecondProfession:
+    """A second class: the first one it follows, its three quests and who changes the class."""
+
+    class_id: int
+    name: str
+    base: int
+    quest_ids: tuple[int, int, int]
+    script: str
+    masters: tuple[int, ...]
+
+    @property
+    def quests(self) -> tuple[MarkQuest, ...]:
+        return tuple(MARK_QUESTS[q] for q in self.quest_ids)
+
+
+_FIGHTER = ("ElfHumanFighterChange2", (30109, 30187, 30689, 30849, 30900, 31276, 31321, 31965))
+_WIZARD = ("ElfHumanWizardChange2", (30115, 30174, 30176, 30694, 30854, 31331, 31755, 31996))
+_CLERIC = ("ElfHumanClericChange2", (30120, 30191, 30857, 30905, 31279, 31328, 31968))
+_DARK = ("DarkElfChange2", (30195, 30699, 30474, 31324, 30862, 30910, 31285, 31334, 31974, 32096))
+_ORC = ("OrcChange2", (30513, 30681, 30704, 30865, 30913, 31288, 31326, 31336, 31977))
+_WAREHOUSE = ("DwarfWarehouseChange2", (30511, 30676, 30685, 30845, 30894, 31269, 31314, 31958))
+_SMITH = ("DwarfBlacksmithChange2", (30512, 30677, 30687, 30847, 30897, 31272, 31317, 31961))
+
+SECOND_PROFESSIONS = {p.class_id: p for p in (
+    SecondProfession(2, "Gladiator", 1, (211, 217, 222), *_FIGHTER),
+    SecondProfession(3, "Warlord", 1, (211, 217, 223), *_FIGHTER),
+    SecondProfession(5, "Paladin", 4, (212, 217, 226), *_FIGHTER),
+    SecondProfession(6, "Dark Avenger", 4, (212, 217, 229), *_FIGHTER),
+    SecondProfession(8, "Treasure Hunter", 7, (213, 217, 225), *_FIGHTER),
+    SecondProfession(9, "Hawkeye", 7, (213, 217, 224), *_FIGHTER),
+    SecondProfession(12, "Sorcerer", 11, (214, 217, 228), *_WIZARD),
+    SecondProfession(13, "Necromancer", 11, (214, 217, 229), *_WIZARD),
+    SecondProfession(14, "Warlock", 11, (214, 217, 230), *_WIZARD),
+    SecondProfession(16, "Bishop", 15, (215, 217, 226), *_CLERIC),
+    SecondProfession(17, "Prophet", 15, (215, 217, 227), *_CLERIC),
+    SecondProfession(20, "Temple Knight", 19, (212, 218, 226), *_FIGHTER),
+    SecondProfession(21, "Sword Singer", 19, (211, 218, 222), *_FIGHTER),
+    SecondProfession(23, "Plainswalker", 22, (213, 218, 225), *_FIGHTER),
+    SecondProfession(24, "Silver Ranger", 22, (213, 218, 224), *_FIGHTER),
+    SecondProfession(27, "Spellsinger", 26, (214, 218, 228), *_WIZARD),
+    SecondProfession(28, "Elemental Summoner", 26, (214, 218, 230), *_WIZARD),
+    SecondProfession(30, "Elder", 29, (215, 218, 226), *_CLERIC),
+    SecondProfession(33, "Shillien Knight", 32, (212, 219, 229), *_DARK),
+    SecondProfession(34, "Bladedancer", 32, (211, 219, 222), *_DARK),
+    SecondProfession(36, "Abyss Walker", 35, (213, 219, 225), *_DARK),
+    SecondProfession(37, "Phantom Ranger", 35, (213, 219, 224), *_DARK),
+    SecondProfession(40, "Spellhowler", 39, (214, 219, 228), *_DARK),
+    SecondProfession(41, "Phantom Summoner", 39, (214, 219, 230), *_DARK),
+    SecondProfession(43, "Shillien Elder", 42, (215, 219, 227), *_DARK),
+    SecondProfession(46, "Destroyer", 45, (211, 220, 223), *_ORC),
+    SecondProfession(48, "Tyrant", 47, (211, 220, 222), *_ORC),
+    SecondProfession(51, "Overlord", 50, (215, 220, 232), *_ORC),
+    SecondProfession(52, "Warcryer", 50, (215, 220, 233), *_ORC),
+    SecondProfession(55, "Bounty Hunter", 54, (216, 221, 225), *_WAREHOUSE),
+    SecondProfession(57, "Warsmith", 56, (216, 221, 231), *_SMITH),
+)}
+
+
+def second_choices(class_id: int) -> list[SecondProfession]:
+    """The second classes a first class may take."""
+    return [p for p in SECOND_PROFESSIONS.values() if p.base == class_id]
+
+
+class SecondCareer(Career):
+    """Takes the character through its three quests and the second class change."""
+
+    profession: SecondProfession
+
+    def __init__(self, session: Session, profession: SecondProfession, quests: QuestRunner, hunter: Hunter,
+                 traveller: Traveller, talker, equipment, report: TrialReport, advisor: QuestAdvisor | None = None):
+        super().__init__(session, profession, quests, hunter, traveller, talker)
+        self.equipment = equipment
+        self.report = report
+        self.advisor = advisor
+        self.book = RecipeBook(session.knowledge, session)
+        self.workshop = Workshop(self.book, session)
+        #: quest -> until when it is set aside
+        self._aside: dict[int, float] = {}
+        #: the quest under way: steps and deaths without progress, since when there is none, what was tried
+        self._stuck, self._died, self._since, self._tried = 0, 0, 0.0, []
+        self._under_way = 0
+        #: what the last NPC said
+        self._said = ""
+        equipment.wanted = set().union(*(SUPPLIES.get(q, set()) for q in profession.quest_ids))
+
+    # -- where it stands --------------------------------------------------------------------------------------------
+
+    def _missing(self) -> list[MarkQuest]:
+        return [q for q in self.profession.quests if not self.session.item_count(q.mark)]
+
+    def has_proof(self) -> bool:
+        return not self._missing()
+
+    @property
+    def quest(self) -> MarkQuest | None:
+        """The quest to go on with; ``None``: all are done or set aside."""
+        now = time.time()
+        open_ = [q for q in self._missing() if self._aside.get(q.quest_id, 0.0) <= now]
+        return next((q for q in open_ if q.quest_id in self.session.quests), open_[0] if open_ else None)
+
+    def due(self) -> bool:
+        s = self.session
+        if s.char.class_id != self.profession.base:
+            return False
+        if self.has_proof():
+            return s.char.level >= CHANGE_LEVEL
+        quest = self.quest
+        return quest is not None and (s.char.level >= QUEST_LEVEL or quest.quest_id in s.quests)
+
+    def _step_of(self, quest: MarkQuest) -> Step:
+        cond = self.session.quests.get(quest.quest_id)
+        return Talk(quest.start_npc) if cond is None else quest.plan(cond, self.session.item_count)
+
+    def next_step(self) -> Step | None:
+        quest = self.quest
+        return None if quest is None or quest.quest_id not in self.session.quests else self._step_of(quest)
+
+    def weapon(self) -> int:
+        return 0  # a quest's weapon is no good for the fight: it is taken in hand for the last blows only
+
+    def fare(self) -> int | None:
+        s, quest = self.session, self.quest
+        step = self._step_of(quest) if quest is not None else None
+        npc = step.npc_ids[0] if isinstance(step, Tour) else getattr(step, "npc_id", 0)
+        spawn = s.knowledge.nearest_spawn(npc, *s.position[:2]) if npc else None
+        return 0 if spawn is None else self.traveller.fare(spawn)
+
+    # -- going on ---------------------------------------------------------------------------------------------------
+
+    @recorded("class_quest", lambda self: {"quest": self.quest.quest_id if self.quest else 0,
+                                           "step": repr(self.next_step()),
+                                           "cond": self.session.quests.get(self.quest.quest_id) if self.quest else None})
+    def advance(self) -> bool:
+        """Do the next step of the quest under way; whether it moved on (the cond, the quest items or the mark)."""
+        s, runner = self.session, self.quests
+        runner.refresh()
+        quest = self.quest
+        if quest is None:
+            return False
+        quest_id = quest.quest_id
+        if quest_id != self._under_way:
+            self._under_way = quest_id
+            self._reset()
+        facts = runner.book.facts(quest_id)
+        step, cond, before = self._step_of(quest), s.quests.get(quest_id), self._mark(facts)
+        log.info("[%s] cond %s: %s", facts.name, cond, step)
+        self.report.stage(quest_id, facts.name, cond, self._words(step))
+        deaths = self.hunter.fighter.deaths
+        advice = self._advice(facts, cond)
+        self._do(advice.step if advice else step, facts, quest)
+        runner.refresh()
+        moved = self._mark(facts) != before
+        if advice:
+            self.report.advised(quest_id, cond, self._words(advice.step), advice.why, moved)
+        died = self.hunter.fighter.deaths - deaths
+        if died:
+            self.report.died(quest_id, died)
+        if s.item_count(quest.mark):
+            log.info("[%s] done", facts.name)
+            self.report.done(quest_id)
+            self._reset()
+        elif moved:
+            self._reset()
+        else:
+            self._no_progress(facts, cond, advice.step if advice else step, died)
+        return moved
+
+    def _reset(self) -> None:
+        self._stuck, self._died, self._since, self._tried = 0, 0, time.time(), []
+
+    def _no_progress(self, facts, cond: int | None, step: Step, died: int) -> None:
+        self._died += died
+        self._stuck += not died  # a death says that the fight was hard, not that the step is wrong
+        self._tried = [*dict.fromkeys([*self._tried, self._words(step)])]
+        for over, why in ((self._stuck >= GIVE_UP_AFTER, f"{self._stuck} tries without progress"),
+                          (self._died >= DEATHS, f"{self._died} deaths without progress"),
+                          (time.time() - self._since > PATIENCE_S, "too long without progress")):
+            if over:
+                reason = f"cond {cond}, {self._words(step)}: {why}"
+                log.warning("[%s] set aside: %s", facts.name, reason)
+                self.report.stopped(facts.id, reason)
+                self._aside[facts.id] = time.time() + ASIDE_S
+                self._under_way = 0
+                return
+
+    def _advice(self, facts, cond: int | None):
+        """The model's word every second time the plan's own step brought nothing."""
+        if self.advisor is None or cond is None or self._stuck < ASK_AFTER or (self._stuck - ASK_AFTER) % 2:
+            return None
+        advice = self.advisor.ask(facts, cond, self._said, self._tried)
+        if advice is not None:
+            log.info("[%s] advice: %s (%s)", facts.name, self._words(advice.step), advice.why)
+        return advice
+
+    def _mark(self, facts) -> tuple:
+        s = self.session
+        marks = tuple(s.item_count(q.mark) for q in self.profession.quests)
+        return s.quests.get(facts.id), marks, tuple(s.item_count(i) for i in facts.quest_items)
+
+    def _words(self, step: Step) -> str:
+        """The step for the log, the report and the model."""
+        k = self.session.knowledge
+        names = lambda ids: ", ".join(dict.fromkeys(k.npc_name(i) for i in ids))  # noqa: E731
+        match step:
+            case Hunt():
+                return f"hunt {names(step.monsters)}" + (f" for {k.item_name(step.item)}" if step.item else "")
+            case Meet():
+                return f"find {names([step.npc_id])}"
+            case Ambush():
+                return f"talk to {names([step.npc_id])} and fight {names(step.monsters)}"
+            case Craft():
+                return f"make {step.count} {k.item_name(step.product)}"
+            case Tour():
+                return f"talk to {names(step.npc_ids)}"
+            case Duel():
+                return f"duel of the servitor with {names([step.monster])}"
+        return f"talk to {names([step.npc_id])}"
+
+    # -- the steps --------------------------------------------------------------------------------------------------
+
+    def _do(self, step: Step, facts, quest: MarkQuest) -> None:
+        over = lambda: self._step_of(quest) != step  # noqa: E731
+        match step:
+            case Hunt():
+                self._hunt(step, facts, over)
+            case Meet():
+                if self.session.find_npc(step.npc_id) is None:
+                    if isinstance(step.by, Hunt):
+                        self._hunt(step.by, facts, lambda: self.session.find_npc(step.npc_id) is not None)
+                    else:
+                        self._talk(step.by, facts)
+                        self.session.wait_until(lambda: self.session.find_npc(step.npc_id) is not None, 3.0)
+                if self.session.find_npc(step.npc_id) is not None:
+                    self._talk(Talk(step.npc_id, step.prefer), facts)
+            case Ambush():
+                self._ambush(step, facts, over)
+            case Craft():
+                self._craft(step, quest)
+            case Tour():
+                for npc_id in step.npc_ids:
+                    if not over():
+                        self._talk(Talk(npc_id), facts)
+            case Duel():
+                self._duel(step, facts, over)
+            case _:
+                self._talk(step, facts)
+
+    def _talk(self, step: Talk, facts) -> bool:
+        # one that stands there for a few minutes has no known place: it is in sight or nowhere
+        if self.session.find_npc(step.npc_id) is None and not self._go_to(step.npc_id):
+            return False
+        self.quests.area = None
+        dialog = self.quests.advance(step.npc_id, facts, prefer=step.prefer)
+        if dialog is not None:
+            self._said = html_text(dialog.html)
+        self.session.idle(0.5)
+        return dialog is not None
+
+    def _hunt(self, step: Hunt, facts, over=lambda: False) -> None:
+        s, hunter = self.session, self.hunter
+        until = self._armed(step, over) if isinstance(step, LastBlow) else over
+        try:
+            raised = {m for m in step.monsters if not s.knowledge.spawn_points(m)}
+            if any(s.find_npc(m) is not None for m in raised):  # it came for the last kill and will not stay
+                hunter.hunt(Point(*s.position), until=until, timeout=AMBUSH_S, monsters=set(step.monsters))
+                if until() or s.world.dead:
+                    return
+            area = hunter.go_to_monsters(step.monsters)
+            if area is None:
+                return
+            self.traveller.scope, self.quests.area = None, area
+            levels, self.quests.levels = self.quests.levels, MONSTER_LEVELS
+            try:
+                result = self.quests.hunt_spread(replace(facts, kill_npcs=list(step.monsters)), until=until,
+                                                 timeout=HUNT_S, spoil=step.spoil, max_deaths=3)
+            finally:
+                self.quests.levels = levels
+            log.info("[%s] %s: %s", facts.name, self._words(step), result)
+        finally:
+            if isinstance(step, LastBlow):
+                self.equipment.hold(0)
+
+    def _armed(self, step: LastBlow | Ambush, over):
+        """``over``, asked all through the fight, with the quest's weapon in hand for the end of the marked monster."""
+        world, held, tried = self.session.world, [False], [0]
+        marked = step.marked if isinstance(step, LastBlow) else step.monsters
+
+        def check() -> bool:
+            target = world.char.radar.entries.get(world.target_id) if world.target_alive() else None
+            is_it = target is not None and target.get("npc_id") in marked
+            near_end = is_it and target.get("max_hp") and target.get("cur_hp", 0) <= LAST_BLOWS * target["max_hp"]
+            if near_end and tried[0] != world.target_id:
+                tried[0] = world.target_id
+                held[0] = self.equipment.hold(step.weapon)
+            elif held[0] and not is_it:
+                held[0], tried[0] = False, 0
+                self.equipment.hold(0)
+            return over()
+
+        return check
+
+    def _ambush(self, step: Ambush, facts, over) -> None:
+        s = self.session
+        if not self._talk(Talk(step.npc_id, step.prefer), facts) or over():
+            return
+        home = Point(*(step.spot or s.position))
+        if s.distance(home.x, home.y) > 600 and not self.traveller.reach(home, arrive=300, interrupt=over):
+            return
+        self.traveller.scope = None
+        try:
+            result = self.hunter.hunt(home, until=self._armed(step, over) if step.weapon else over, timeout=AMBUSH_S,
+                                      monsters=set(step.monsters))
+        finally:
+            if step.weapon:
+                self.equipment.hold(0)
+        log.info("[%s] %s: %s", facts.name, self._words(step), result)
+
+    def _craft(self, step: Craft, quest: MarkQuest) -> None:
+        """In town, beside who gave the quest: nobody disturbs the work there."""
+        s = self.session
+        recipe = self.book.by_item(step.scroll)
+        if recipe is None or not self._go_to(quest.start_npc) or not self.book.learn(recipe):
+            log.warning("Cannot make %s", s.knowledge.item_name(step.product))
+            return
+        self.workshop.craft(recipe, step.count - s.item_count(step.product))
+
+    def _duel(self, step: Duel, facts, over) -> None:
+        s = self.session
+        if step.under_way:  # lost, or broken off: the summoner allows another one when it was lost
+            self._talk(Talk(step.npc_id, step.prefer), facts)
+            if over():
+                return
+        if self.hunter.go_to_monsters((step.monster,)) is None:
+            return
+        keeper = ServitorKeeper.of(s)
+        ready = lambda: (pet := keeper.pet()) is not None and (  # noqa: E731
+            not pet.get("max_hp") or pet.get("cur_hp", 0) >= FRESH * pet["max_hp"])
+        until = time.time() + REST_S
+        while not ready() and time.time() < until and not s.world.dead:
+            keeper.tick(time.time(), calm=True)
+            s.pump(0.05)
+        monster = s.find_npc(step.monster)
+        if monster is None or not ready():
+            log.info("[%s] no duel: %s", facts.name, "no servitor" if monster else "the other one is not here")
+            return
+        self.traveller.walk(Point(monster.x, monster.y, monster.z), arrive=300, timeout=60)
+        if s.world.target_id != monster.object_id:  # a second click would be the character's own blow: a foul
+            s.send(packets.build_action(monster.object_id, *map(int, s.position)))
+            s.world.target_id = monster.object_id
+            s.idle(0.5)
+        until, ordered = time.time() + DUEL_S, 0.0
+        while time.time() < until and not s.item_count(step.won) and keeper.pet() is not None and not s.world.dead:
+            if time.time() - ordered > ORDER_S:
+                s.send(packets.build_request_action_use(SERVITOR_ATTACK))
+                ordered = time.time()
+            s.pump(0.05)
+        s.wait_until(lambda: s.item_count(step.won) > 0, 2.0)
+        log.info("[%s] duel with %s: %s", facts.name, s.knowledge.npc_name(step.monster),
+                 "won" if s.item_count(step.won) else "not won")
+
+    # -- the change -------------------------------------------------------------------------------------------------
+
+    @recorded("class_change", lambda self: {"to": self.profession.name, "level": self.session.char.level})
+    def change(self) -> bool:
+        """Take the three marks to the nearest master and change the class."""
+        s, p = self.session, self.profession
+        master = self.traveller.nearest_anywhere(p.masters)
+        if master is None or not self._go_to(master):
+            return False
+        dialog = self.traveller.visit(master)
+        for pattern in (rf"Script {p.script}$", rf"^{p.name}\.?$", r"^Change occupations? to"):
+            link = self.talker.choose(dialog, pattern)
+            if link is None:
+                log.warning("%s has no link %s: %s", s.knowledge.npc_name(master), pattern,
+                            [(lk.text, lk.command) for lk in (dialog.links if dialog else [])])
+                return False
+            dialog = self.talker.follow(link)
+        changed = s.wait_until(lambda: s.char.class_id == p.class_id, 5.0)
+        if changed:
+            log.info("Class changed to %s at level %d", p.name, s.char.level)
+            s.encoder.bind_character(s.char)
+            self.report.changed()
+        return changed

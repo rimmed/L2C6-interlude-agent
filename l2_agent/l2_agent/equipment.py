@@ -107,6 +107,8 @@ class Equipment:
         self.traveller = traveller
         self.trader = trader
         self.cfg = cfg
+        #: what the quests of the class change want: kept, not sold
+        self.wanted: set[int] = set()
         #: a weapon a quest wants in hand whatever else is better, 0: none
         self._held = 0
         #: what a piece of gear is worth to this character
@@ -343,9 +345,10 @@ class Equipment:
         return not char.death_penalty_buff_level
 
     def _skill_items(self) -> set[int]:
-        """What the class's skills consume when learned (spellbooks): kept, not sold."""
+        """What the class's skills consume when learned (spellbooks) and what its quests want: kept, not sold."""
         rows = [r["items"] for r in self.session.knowledge.skill_tree(self.session.char.class_id)]
         books = {int(i["item_id"]) for items in rows if items is not None for i in items}
+        books |= self.wanted
         return books | servitors.SUPPLIES if self.session.char.class_id in servitors.CLASSES else books
 
     def stock(self, wanted: dict[int, int]) -> dict[int, int]:

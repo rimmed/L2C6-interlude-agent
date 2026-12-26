@@ -81,6 +81,9 @@ class QuestBook:
 class QuestRunner:
     """Starts and advances quests through dialogs and hunts their items."""
 
+    #: how many levels above the character a quest's monster may be (the career's quests have no weaker ones)
+    levels = QUEST_LEVELS
+
     def __init__(self, session: Session, traveller: Traveller, talker: Talker, hunter: Hunter):
         self.session = session
         self.traveller = traveller
@@ -197,6 +200,8 @@ class QuestRunner:
         s = self.session
         # taken already (a class quest): with its monsters in camps only, to a camp
         spots = self._spawns(facts) or self._spawns(facts, camps=True)
+        if not spots and self.levels > QUEST_LEVELS:  # one that must be done: where stronger ones live too
+            spots = self._spawns(facts, camps=True, dangerous=True)
         total = HuntResult(reason="no spawn")
         if not spots:
             return total
@@ -252,14 +257,14 @@ class QuestRunner:
             total.reason = "done"
         return total
 
-    def _spawns(self, facts: QuestFacts, camps: bool = False) -> list[tuple[Point, int]]:
+    def _spawns(self, facts: QuestFacts, camps: bool = False, dangerous: bool = False) -> list[tuple[Point, int]]:
         """
         (spawn point, monsters there) of the quest's monsters in the area, alike points merged; ``camps``: also those
-        where more aggressive monsters live than the character can take.
+        where more aggressive monsters live than the character can take; ``dangerous``: and much stronger ones.
         """
         k, level = self.session.knowledge, self.session.char.level
-        # only monsters the character can take (up to QUEST_LEVELS above it), in no aggressive stronger company
-        fit = [m for m in facts.kill_npcs if (npc := k.npc(m)) is not None and int(npc["level"]) <= level + QUEST_LEVELS]
+        # only monsters the character can take (up to ``levels`` above it), in no aggressive stronger company
+        fit = [m for m in facts.kill_npcs if (npc := k.npc(m)) is not None and int(npc["level"]) <= level + self.levels]
         found: list[tuple[Point, int]] = []
         for r in k.spawns_of(fit) if fit else ():
             if r["cx"] != r["cx"]:
@@ -270,7 +275,7 @@ class QuestRunner:
                 found.append((p, int(r["count"] or 1)))
         out: dict[Point, int] = {}
         for (p, count), danger in zip(found, k.dangerous_at([p for p, _ in found], level)):
-            if not danger:
+            if dangerous or not danger:
                 out[p] = out.get(p, 0) + count
         if camps:
             return list(out.items())
