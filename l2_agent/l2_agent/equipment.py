@@ -28,6 +28,7 @@ SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER = 5789, 5790
 #: shots by the grade of the weapon ("": none); every grocer that has shots sells all grades
 SOULSHOTS = {"": 1835, "D": 1463, "C": 1464, "B": 1465, "A": 1466, "S": 1467}
 SPIRITSHOTS = {"": 2509, "D": 2510, "C": 2511, "B": 2512, "A": 2513, "S": 2514}
+BLESSED_SPIRITSHOTS = {"": 3947, "D": 3948, "C": 3949, "B": 3950, "A": 3951, "S": 3952}
 #: scrolls that take one level of the death penalty away: up to which level of the character, the scroll
 RECOVERY = ((19, 8594), (39, 8595), (51, 8596), (60, 8597), (75, 8598), (85, 8599))
 #: seconds between two of them (their reuse is 10), and how long the effect may take
@@ -35,7 +36,8 @@ RECOVERY_WAIT_S = 12.0
 
 #: items the character never sells
 KEEP = {57, BLUE_GEM, *RECOMMENDATIONS, LESSER_HEALING_POTION, SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER,
-        *SOULSHOTS.values(), *SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE, *(scroll for _, scroll in RECOVERY),
+        *SOULSHOTS.values(), *SPIRITSHOTS.values(), *BLESSED_SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE,
+        *(scroll for _, scroll in RECOVERY),
         # the potions the fight drinks by itself: a merchant got Swift Attack and Alacrity potions for nothing
         *HEALING_POTION_IDS, *BUFF_POTIONS, 726, 728,
         # the Seven Signs (signs.catalog): Ancient Adena, the Seal Stones, the certificate, the Record, Ancient and
@@ -62,14 +64,20 @@ PAIRS = ("ear", "finger")
 
 
 def shot_of(session) -> int | None:
-    """The shot the weapon in hand takes (``None``: no weapon, or the bag is not known)."""
+    """
+    The shot the weapon in hand takes (``None``: no weapon, or the bag is not known). A mystic's is the blessed one while
+    it has some: a Spellsinger with 4000 of them in the bag cast without any.
+    """
     items, knowledge = getattr(session.char, "items", None) or [], getattr(session, "knowledge", None)
     weapon = next((row for i in items if i.get("equipped") and knowledge is not None
                    and (row := knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"), None)
     if weapon is None:
         return None
-    grade = weapon["crystal_type"]
-    return (SPIRITSHOTS if is_mage(session.char.class_id) else SOULSHOTS).get(grade if isinstance(grade, str) else "")
+    grade = weapon["crystal_type"] if isinstance(weapon["crystal_type"], str) else ""
+    if not is_mage(session.char.class_id):
+        return SOULSHOTS.get(grade)
+    blessed = BLESSED_SPIRITSHOTS.get(grade)
+    return blessed if any(i["item_id"] == blessed for i in items) else SPIRITSHOTS.get(grade)
 
 
 class Equipment:

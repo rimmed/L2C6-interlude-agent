@@ -21,7 +21,7 @@ from l2_actor.executor import ActionExecutor, ExecutorConfig
 from l2_actor.world import WorldState
 from l2_client import packets
 from l2_client.connection import ConnectionFailed, GameConnection, login
-from l2_client.constants import BASE_MYSTIC_EXCLUDED_SKILLS, BASE_MYSTICS
+from l2_client.constants import BASE_MYSTIC_EXCLUDED_SKILLS, BASE_MYSTICS, NUKERS
 from l2_client.packets import GameServerPacket as G
 from l2_client.policy import CombatPolicy
 from l2_client.tools.data import item_data, npc_data, skill_data
@@ -247,9 +247,11 @@ class Session:
         npc_data.load_npc_names(str(DATAPACK / "npcs"))
         item_data.load_item_data(str(DATAPACK / "items"))
         skill_data.load_skill_data(str(DATAPACK / "skills"))
-        # The same rules for base mystics as in the RL fleet: nukes, no support spells, no staff melee.
+        # The same rules for base mystics as in the RL fleet: nukes, no support spells, no staff melee; the last one for
+        # the nukers of the later classes too.
         self.encoder = CombatPolicy(cfg.model, server_speed=cfg.server_speed, device=cfg.device, threads=cfg.threads,
-                                    class_excluded_skills=BASE_MYSTIC_EXCLUDED_SKILLS, caster_classes=BASE_MYSTICS,
+                                    class_excluded_skills=BASE_MYSTIC_EXCLUDED_SKILLS,
+                                    caster_classes=BASE_MYSTICS | NUKERS,
                                     share_session=True)  # the windows of one process: one model
         for attempt in range(LOGIN_TRIES):
             try:

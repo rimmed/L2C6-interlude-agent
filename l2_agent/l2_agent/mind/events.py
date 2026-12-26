@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from l2_client.packets import GameServerPacket as G
 
 from ..equipment import LESSER_HEALING_POTION
+from ..regions import is_mage
 from ..session import Session
 
 #: a party member below this share of HP is in trouble; the alarm is set again above RE_ARM
@@ -194,7 +195,7 @@ class EventFeed:
         potions = sum(s.item_count(i) for i in HEALING_POTIONS)
         if potions < FEW_POTIONS:
             short["potions"] = potions
-        shots = SPIRITSHOTS if getattr(char, "class_id", 0) in s.executor.cfg.caster_classes else SOULSHOTS
+        shots = SPIRITSHOTS if is_mage(getattr(char, "class_id", 0)) else SOULSHOTS
         count = sum(s.item_count(i) for i in shots)
         if count < FEW_SHOTS:
             short["shots"] = count
