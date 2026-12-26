@@ -106,6 +106,12 @@ INTENTS: list[tuple[str, tuple[str, ...]]] = [
     ("wait", (r"^(stop|sti|stoi|stite|cekai|cekaite|pocekai\w*|zacekai\w*|zdi|wait|tormozi)\b", r"\b(cekai\w*|pocekai\w*|wait)\b",
               r"\bstop\b")),
 ]
+#: "який баф спав?", "чого не вистачає з бафів?": the support asks what to give, it does not call for a round
+WHICH_BUFF = (r"\b(aki\w*|aka|aku|ake|akoho|akih|sho za|coho)\b.*\b(re)?baf(?!n)\w*",
+              r"\b(re)?baf(?!n)\w*\b.*\b(aki\w*|akoho|akih)\b.*\?")
+#: "у тебе є баф", "баф ще висить": what is on us; with a question mark a support's question, another's request
+HAS_BUFF = (r"\b(tebe|vas|maesh|maes|maete)\b.*\bbaf\w*", r"\bbaf\w* (use |vze |she |sce |se )*(e|visit\w*)\b",
+            r"\b(e|visit\w*) (use |vze |she |sce |se )*baf\w*")
 #: "випий банку на хасту": the verb of drinking, then what for (the first that matches); a potion without a "for" is a
 #: haste one when the line names a bottle ("банку", "пляшку"), else the character asks which
 DRINK = r"\b(vipi\w*|pi|pii|uzni|uzai|hilni|bahni|drink|ipii)\b"
@@ -220,6 +226,8 @@ def classify(text: str) -> tuple[str, Intent | None]:
     for kind in (INSULT, TRADE, PARTY_SEARCH):
         if any(re.search(p, s) for p in dict(KINDS)[kind]):
             return kind, None
+    if any(re.search(p, s) for p in WHICH_BUFF + (() if "?" in text else HAS_BUFF)):
+        return QUESTION, Intent("which_buff")
     intent = intent_of(text)
     if intent is not None:
         return COMMAND, intent

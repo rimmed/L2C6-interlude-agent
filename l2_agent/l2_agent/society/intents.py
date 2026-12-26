@@ -9,13 +9,14 @@ fighter) is answered without a command.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from ..roles import heals, role_of
 from ..mind.directives import MODES
 from ..talk.situation import ChatSituation
 from .buffs import KINDS
-from .router import Intent
+from .router import HAS_BUFF, Intent, Routed, skeleton
 
 #: Soulshot D-grade, how many a gift is, and how many the character keeps for itself
 SOULSHOT_D = 1463
@@ -38,6 +39,14 @@ def gives_buffs(player: str, status: dict) -> bool:
     """Whether the player of the party gives buffs, songs or dances."""
     givers = frozenset().union(*(k.givers for k in KINDS))
     return any(m.get("name") == player and m.get("class_id") in givers for m in status.get("party") or [])
+
+
+def asks_which_buff(routed: Routed, status: dict) -> bool:
+    """Whether the line asks which buff is missing: from a support also "є баф?", which is a request of the others."""
+    if routed.intent is None or routed.intent.name not in ("which_buff", "buff"):
+        return False
+    return routed.intent.name == "which_buff" or gives_buffs(routed.speaker, status) \
+        and any(re.search(p, skeleton(routed.text)) for p in HAS_BUFF)
 
 
 def near(player: str, status: dict) -> bool:

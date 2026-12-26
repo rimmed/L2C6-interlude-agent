@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 from l2_agent.mind.port import append_line
+from l2_agent.society.buffs import _Track
 from l2_agent.society.intents import IntentMapper, role_of
 from l2_agent.society.memory import SocialState
 from l2_agent.society.party_contract import PartyContract
@@ -58,6 +59,16 @@ class RouterTest(unittest.TestCase):
         for line in ("мана є?", "я бачу", "готовий?", "я все на сьогодні", "на сьогодні все", "я все, веди далі"):
             self.assertNotEqual(classify(line)[0], TELLING, line)
         self.assertEqual(classify("на сьогодні все")[0], "farewell")
+
+    def test_a_question_about_a_buff_is_no_request(self):
+        for line in ("який баф спав?", "який баф?", "якого бафу нема", "які бафи треба?", "шо за баф впав?",
+                     "чого не вистачає з бафів?", "Bramwell, який баф злетів"):
+            kind, got = classify(line)
+            self.assertEqual((kind, got and got.name), ("question", "which_buff"), line)
+        for line in ("у тебе є баф", "у тебе вже є баф", "баф ще висить", "баф є"):
+            self.assertEqual(classify(line)[1].name, "which_buff", line)
+        for line in ("баф", "бафни", "даси баф?", "є баф?", "баф плз", "ребаф", "треба баф"):
+            self.assertEqual(classify(line)[1].name, "buff", line)
 
     def test_not_an_order(self):
         for line in ["а вам нащо у місто, я б добаг", "біжу, телепорта немає у локації поряд з катами"]:
@@ -311,6 +322,34 @@ class SocietyTest(unittest.TestCase):
         self.assertEqual(len(says), 1)
         dialogs = list((Path(self.dir.name) / "social" / "dialogs").glob("*.jsonl"))
         self.assertTrue(dialogs)
+
+    def about_a_buff(self, text, left=None):
+        """What the agents do and say to the healer's ``text``; Wind Walk was on Bramwell, now for ``left`` s more."""
+        now = time.time()
+        kn = next(o for o in self.society.links if o.account == "kn")
+        kn.status["buffs"] = [] if left is None else [{"id": 1204, "left": left}]
+        self.society.buffs.tracks[(kn.name, "buff")] = _Track(had={1204}, asked_at=now - 15)
+        path = self.mind / "kn" / "status.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "buffs": kn.status["buffs"]}))
+        self.chat("Seliora", "party", text)
+        self.society.step(now)
+        self.society.step(now + 10)
+        sent = [c for a in ("kn", "cl") for c in self.commands(a)]
+        self.assertFalse([c for c in sent if c["kind"] in ("rest", "go_to", "sit")], text)
+        says = [c["args"]["text"].lower() for c in sent if c["kind"] == "say"]
+        self.assertEqual(len(says), 1, text)
+        return says[0]
+
+    def test_which_buff_is_answered_with_its_name(self):
+        """2026-12-26: "який баф спав?" of the healer was taken for its "баф": the mage sat down between two fights."""
+        self.assertIn("wind walk", self.about_a_buff("який баф спав?"))
+
+    def test_the_healer_says_the_buff_is_on(self):
+        """The same day, of a buff with 30 s left: "у тебе є баф"."""
+        self.assertRegex(self.about_a_buff("у тебе є баф", left=20), "wind walk (скоро|закін|майже)")
+
+    def test_no_buff_is_missing(self):
+        self.assertNotIn("wind walk", self.about_a_buff("є баф?", left=900))
 
     def test_stranger_is_not_obeyed_and_question_gets_one_answer(self):
         self.chat("Seliora", "party", "де ви?")

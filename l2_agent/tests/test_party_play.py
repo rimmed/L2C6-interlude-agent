@@ -141,6 +141,47 @@ def make(way="follow", role="tank", blocked=()):
     return s, play
 
 
+class AskedRestTest(unittest.TestCase):
+    """Outside a dungeon: down for the others with its own HP and MP full."""
+
+    def setUp(self):
+        self.s, self.play = make(way="lead", role="dps")
+        self.s.world.sitting, self.whole = True, False
+        self.play.fighter.needs_rest = lambda: self.s.world.sitting  # as the real one: who sits is looked after
+        self.play.rooms = SimpleNamespace(
+            asked_rest=time.time(), said=[], kept=None, tick=lambda now: False, own_rest=lambda on: None,
+            rests_as_asked=lambda now: not self.whole, sit=self.sit)
+
+    def sit(self, down, now=None):
+        if down != self.s.world.sitting:
+            self.s.world.sitting = down
+            self.s.sent.append(STAND)
+
+    def test_it_stays_down_until_all_are_whole(self):
+        """2026-12-26: the mage got up (whole itself) and sat down (the healer was not) for over a minute."""
+        now = self.play.rooms.asked_rest
+        for i in range(1, 20):
+            self.play.tick(now + i)
+            self.assertEqual(self.play.note, "rests (asked)")
+        self.assertEqual((self.play.fighter.ticks, self.s.sent), (0, []), "neither up nor down again")
+        self.whole = True
+        self.play.tick(now + 20)
+        self.assertEqual((self.play.fighter.ticks, self.play.rooms.asked_rest), (1, 0.0), "its own rest gets it up")
+
+    def test_go_on_ends_it(self):
+        now = self.play.rooms.asked_rest
+        self.play.waiting.told_to_go_after = lambda since: True
+        self.play.tick(now + 1)
+        self.assertEqual((self.play.fighter.ticks, self.play.rooms.asked_rest), (1, 0.0))
+
+    def test_a_fight_comes_before_it(self):
+        self.s.mob(10, 300, 0)
+        now = self.play.rooms.asked_rest
+        self.play.listen(attack(10, HEALER), now + 1)
+        self.play.tick(now + 1)
+        self.assertEqual((self.play.note, self.play.fighter.ticks), ("fight", 1))
+
+
 class GuardTest(unittest.TestCase):
     def test_hidden_monster_on_the_healer_is_taken_at_once_even_sitting(self):
         s, play = make()

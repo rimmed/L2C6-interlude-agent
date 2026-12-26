@@ -359,7 +359,10 @@ class PartyPlay:
             return
         if fighting:
             self.waiting.tick(now, idle=False)
-        if fighting or fighter.loot_near() or (not self.in_rooms and fighter.needs_rest() and not self._sat_for_leader):
+        # down for the others with its own HP and MP full: the rest of the fighter would get up, the asked one sit down
+        # again (2026-12-26: so every few seconds for over a minute, until the leader was told to lead)
+        own_rest = not self.in_rooms and not self._sat_for_leader and fighter.needs_rest() and not self._asked_to_rest(now)
+        if fighting or fighter.loot_near() or own_rest:
             self._sat_for_leader = False
             if self.in_rooms and s.world.sitting:
                 self.rooms.sit(False, now)
@@ -456,14 +459,20 @@ class PartyPlay:
 
     def _rests_as_asked(self, now: float) -> bool:
         """"Реген та баф" of a member: down until all are whole again or somebody says to go on."""
+        if not self._asked_to_rest(now):
+            return False
+        self.rooms.sit(True, now)
+        self.note = ASKED_REST
+        return True
+
+    def _asked_to_rest(self, now: float) -> bool:
+        """Whether a rest a member asked for still lasts; over, it is forgotten."""
         rooms = self.rooms
         if rooms is None or not getattr(rooms, "asked_rest", 0.0):
             return False
         if self.waiting.told_to_go_after(rooms.asked_rest) or not rooms.rests_as_asked(now):
             rooms.asked_rest = 0.0
             return False
-        rooms.sit(True, now)
-        self.note = ASKED_REST
         return True
 
     def party_here(self) -> bool:
