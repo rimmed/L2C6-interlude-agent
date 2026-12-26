@@ -130,16 +130,7 @@ class Equipment:
             return
         s, k = self.session, self.session.knowledge
         mage = is_mage(s.char.class_id)
-        worn = self._worn(mage)
-        best: dict[str, tuple[float, dict]] = {}
-        for item in s.char.items:
-            row = k.item(item["item_id"]) if not item.get("equipped") else None
-            if row is None or not self._suits(row, mage):
-                continue
-            slot, strength = _slot(row), _strength(row, mage)
-            if strength > worn.get(slot, 0.0) and strength > best.get(slot, (0.0, None))[0]:
-                best[slot] = (strength, item)
-        for slot, (_, item) in best.items():
+        for slot, item in self.gear.best_in_bag().items():
             if slot in PAIRS:  # the server would swap always the same one of the two: make room for it
                 worn_here = [i for i in s.char.items if i.get("equipped") and (row := k.item(i["item_id"])) is not None
                              and _slot(row) == slot]
@@ -384,7 +375,7 @@ class Equipment:
                 warehouse = self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse)
                 if warehouse is None or self.trader.deposit(warehouse, stash) or warehouse not in self.trader.no_warehouse:
                     break
-        self.trader.sell(grocer, KEEP | stash | (hold or set()) | self._skill_items())
+        self.trader.sell(grocer, KEEP | stash | (hold or set()) | self._skill_items() | self.gear.to_wear())
         wanted = {}
         if s.item_count(LESSER_HEALING_POTION) < cfg.potions_min:
             wanted[LESSER_HEALING_POTION] = cfg.potions_buy

@@ -91,6 +91,7 @@ class HealerPlay(PartyPlay):
                 if s.item_count(shot):
                     s.send(packets.build_auto_soulshot(shot, True))
                     break
+        self._drink(now)
         if now < self._busy_until or now < s.world.cast_until:
             return
         people = self.people()

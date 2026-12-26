@@ -178,6 +178,26 @@ class GearWishTest(MarketCase):
         self.assertIsNone(e.best_upgrade())
 
 
+class NotSoldTest(MarketCase):
+    """The better piece of the bag is put on, not sold."""
+
+    def test_no_store_and_no_merchant_gets_it(self):
+        session = character(bag=(PLATE, FINE_PLATE, RARE_BOOTS))
+        desk = self.desk(session)
+        self.assertEqual({b.item_id for b in desk.stock.batches(session.char.items)}, {PLATE})
+        kept = []
+        desk.traveller = SimpleNamespace(merchant=lambda _i: 100, town=None)
+        desk.trader = SimpleNamespace(sell=lambda _npc, keep: kept.append(keep) or 7)
+        self.assertEqual(desk.npc_sell({COAL}), 7)
+        self.assertEqual(desk.worn, [True])  # dressed first; it could not put them on, so they stay in the bag
+        self.assertLessEqual({COAL, FINE_PLATE, RARE_BOOTS}, kept[0])
+        self.assertNotIn(PLATE, kept[0])
+
+    def test_once_worn_the_old_one_may_go(self):
+        session = character(worn=(FINE_PLATE, SWORD), bag=(SHIRT,))
+        self.assertEqual(self.desk(session).stock.to_wear(), set())
+
+
 class StoreTest(MarketCase):
     """A piece seen in another player's store."""
 
@@ -254,7 +274,7 @@ class DemandTest(MarketCase):
                 self.assertEqual(book.decide(batch, view).path, path)
 
     def test_the_desk_hears_and_sells(self):
-        session = character(bag=(PLATE,))
+        session = character(worn=(FINE_PLATE, SWORD), bag=(PLATE,))
         desk = self.desk(session)
         now = time.time() + 1.0
         session.chat = [{"time": now, "own": False, "name": "Tetera", "text": "куплю Plate, Gludio"},
@@ -273,6 +293,7 @@ class CommonGearTest(MarketCase):
     def paths(self, bag, asked=(), town="Gludin", offline=False):
         session = character(worn=(), bag=bag, town=town)
         desk = self.desk(session, economy=0.7)
+        desk.stock.to_wear = set  # whatever is in the bag here is spare
         desk.demand.seen = []
         for who in asked:
             desk.demand.note(bag[0], "asked", who)
@@ -295,7 +316,7 @@ class CommonGearTest(MarketCase):
     def test_under_the_merchant_of_the_same_town(self):
         dear = 5 * ITEMS[PLATE]["price"]
         for town, capped in (("Gludio", True), ("Gludin", False)):  # Gludin's merchant has no Plate
-            desk = self.desk(character(worn=(), bag=(PLATE,), town=town), economy=1.0)
+            desk = self.desk(character(worn=(FINE_PLATE,), bag=(PLATE,), town=town), economy=1.0)
             desk.prices.ask = lambda *_a: dear
             [decision] = desk.plan()
             most = ITEMS[PLATE]["price"] * NPC_TAX * 0.95

@@ -47,6 +47,8 @@ class StockPolicy:
         self.products: Callable[[], set[int]] = set
         self.held_back: Callable[[], dict[int, int]] = dict
         self.keep = set(keep) | {ADENA}
+        #: the gear of the bag that is better than the worn: it is to be put on, not sold
+        self.to_wear: Callable[[], set[int]] = set
 
     def _row(self, item_id: int):
         return self.item(item_id)
@@ -85,11 +87,11 @@ class StockPolicy:
 
     def batches(self, carried: list[dict]) -> list[Batch]:
         """The stacks of ``carried`` (inventory entries) that may go: not equipped, not kept, worth something."""
-        out, products, back = [], self.products(), dict(self.held_back())
+        out, products, back, own = [], self.products(), dict(self.held_back()), self.to_wear()
         for item in carried:
             item_id = int(item.get("item_id", 0))
             made = item_id in products
-            if item.get("equipped") or item_id in self.keep and not made:
+            if item.get("equipped") or item_id in own or item_id in self.keep and not made:
                 continue
             kind = "product" if made else self.kind(item_id)
             if kind in ("keep", "junk"):
