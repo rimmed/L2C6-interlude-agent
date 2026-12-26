@@ -378,6 +378,7 @@ class PartyFinder:
 
     def _party_line(self, name: str, text: str, now: float) -> bool:
         words = self.talk_words
+        self.life.heard(text, words.is_empty(text), now)
         if words.is_ready(text):
             self._ready.add(name)
             return self.state == GATHERING
@@ -388,7 +389,8 @@ class PartyFinder:
         leader = next((m for m in self._status.get("party") or [] if m.get("name") == name and m.get("leader")), None)
         if place and leader is not None:
             if place != self.place or self.state == GATHERING and not self._went \
-                    or self.state == PLAYING and self.trip is None and self._off_place() > AT_PLACE:
+                    or self.state == PLAYING and self.trip is None \
+                    and self._off_place() > (IN_PLACE if self.life.quiet(now) else AT_PLACE):
                 self.place, self.place_level = place, int(leader.get("level") or 0)
                 self._travel(now)
             return True
@@ -596,6 +598,7 @@ class PartyFinder:
         if status.get("dead"):
             return
         self.life.sees(status.get("party") or [], now)
+        self.life.sees_itself(status, now)
         bye = "farewell" if self.leaving else self.life.farewell(status, now) if self.state == PLAYING else None
         if bye:
             if bye == "farewell_deaths" and self.place:
@@ -704,7 +707,9 @@ class PartyFinder:
 
     def _back_to_place(self, now: float) -> bool:
         """The leader stands in a town after a death, or where no monsters are: to the place, or on to another one."""
-        off, empty = self._off_place(), self.life.empty(self._status, now)
+        off = self._off_place()
+        empty = self.life.empty(self._status, now) or self.contract.puller != self._status.get("name") \
+            and self.life.nobody_near(now)
         if off <= AT_PLACE:
             self._calls = 0
         else:
@@ -718,22 +723,22 @@ class PartyFinder:
             return True
         if not empty:
             return False
-        self.life.empty_since = 0.0
+        self.life.moved_on(now)
         if off <= IN_PLACE:
-            return self._move(now)
+            return self._move(now, "empty")
         self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
         self._travel(now)
         return True
 
-    def _move(self, now: float) -> bool:
-        """The leader takes the party to an easier place."""
+    def _move(self, now: float, why: str = "move") -> bool:
+        """The leader takes the party to another place: an easier one, or (``empty``) where there is something to fight."""
         self._bad[self.place] = now
         place = self._choose_place(now)
         self.life.moved()
         if not place or place == self.place:
             return False
         self.place, self.place_level, self._calls = place, self._level, 0
-        self._out.append(Say("party", self.talk_words.say("move", place=place)))
+        self._out.append(Say("party", self.talk_words.say(why, place=place)))
         self._travel(now)
         return True
 

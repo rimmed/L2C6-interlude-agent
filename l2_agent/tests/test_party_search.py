@@ -20,6 +20,7 @@ from l2_agent.society.party_wish import PartyWish
 from l2_agent.society.router import QUESTION, SMALLTALK
 from l2_agent.society.style import ukrainian
 from l2_agent.society.talk_guard import MOST, TalkGuard
+from l2_agent.talk.phrases import PHRASES
 from tests.party_world import PLACES, World
 
 
@@ -84,7 +85,7 @@ class TalkTest(unittest.TestCase):
                 self.assertTrue(ukrainian(text), text)
                 if key in means:
                     self.assertEqual(getattr(talk.read(text), "kind", None), means[key], text)
-                if key in ("go", "here", "move"):
+                if key in ("go", "here", "move", "empty"):
                     self.assertEqual(talk.goes_to(text), "Windy Hill", text)
                 self.assertEqual(talk.asks_ready(text), key == "ready_ask", text)
                 self.assertEqual(talk.is_ready(text), key in ("ready", "ready_less"), text)
@@ -110,6 +111,14 @@ class TalkTest(unittest.TestCase):
         for text in ("шукаю паті, 25 хіл", "збираю паті 20-30, треба танк", "паті, потрібен хіл, 20-30, пм"):
             for slip in slips(text):
                 self.assertEqual(AdReader().read("A", slip, 0.0), AdReader().read("A", text, 0.0), slip)
+
+    def test_nobody_near_in_any_words(self):
+        phrase = next(p for p in PHRASES if p.key == "nobody")
+        for text in (*phrase.texts, "Мобів тут нема", "путсо тут"):
+            self.assertTrue(PartyTalk.is_empty(text), text)
+        others = [t for p in PHRASES if p is not phrase for t in p.texts]
+        for text in (*others, "мобів нема?", "банок нема", "сиджу, поки респ", "мп мало, поїхали в місто"):
+            self.assertFalse(PartyTalk.is_empty(text), text)
 
     def test_facts_come_with_the_question(self):
         move = PartyTalk().read("візьмеш у паті? 25 хіл")
@@ -163,12 +172,12 @@ class FinderTest(unittest.TestCase):
         self.finder = PartyFinder(persona(teamplay=0.9), random.Random(3))
         self.status = {"name": "Me", "level": 25, "class_id": 4, "time": 0.0, "places": PLACES, "party": [],
                        "directives": [{"id": "x", "kind": "free", "args": {}}]}
-        self.now = 1000.0
+        self.now, self.role = 1000.0, "tank"
 
     def turn(self, seconds=1.0, **status):
         self.now += seconds
         self.status.update(time=self.now, **status)
-        self.finder.told(self.status, "tank")
+        self.finder.told(self.status, self.role)
         return self.finder.step(self.now)
 
     def hear(self, name, channel, text):
@@ -262,6 +271,54 @@ class FinderTest(unittest.TestCase):
         out = begin(near, "looks for a monster")  # nothing left in the middle of the place: another one
         travel = next(o for o in out if not isinstance(o, Say) and o["kind"] == "travel")
         self.assertEqual(travel["args"]["place"], PLACES[1]["place"])
+
+    def organizes(self, off, leader="me", seconds=400, **status):
+        """What the organizer does while the tank Bull leads the fight, ``off`` from the middle of the place."""
+        party = [{"name": "Bull", "class_id": 4, "level": 26, "distance": 100, "leader": leader == "Bull"}]
+        near = [{**PLACES[0], "distance": off}, {**PLACES[1], "distance": 20000}]
+        self.setUp()
+        self.role = "dps"
+        self.status.update(party=party, party_leader=leader, places=near, play="by Bull", position=[0, 0, 0], class_id=1)
+        self.finder.state, self.finder.place, self.finder.size = PLAYING, PLACES[0]["place"], 2
+        self.finder.life.begin(self.now)
+        self.turn()
+        out = []
+        for t in range(seconds):
+            if t == 30 and status.get("word"):
+                self.hear("Bull", "party", status["word"])
+            if t == 60 and status.get("walks"):
+                self.status["position"] = [900, 0, 0]
+            out += [(t, o) for o in self.turn(play="fight" if status.get("fights") and t % 100 == 60 else "by Bull")]
+            if any(not isinstance(o, Say) and o["kind"] == "travel" for _, o in out):
+                break
+        return out
+
+    def travels(self, **kw):
+        """(when, where) it goes."""
+        return next(((t, o["args"]["place"]) for t, o in self.organizes(**kw)
+                     if not isinstance(o, Say) and o["kind"] == "travel"), None)
+
+    def test_the_organizer_hears_that_nobody_is_near(self):
+        """The tank stood and said «пусто тут», the organizer beside it for twenty minutes saw only its own state."""
+        when, where = self.travels(off=500, word="пусто тут")
+        self.assertEqual(where, PLACES[1]["place"])
+        self.assertLess(when, 120)
+        out = self.organizes(off=500, word="пусто тут")
+        self.assertEqual([PartyTalk().goes_to(s.text) for _, s in out if isinstance(s, Say)], [PLACES[1]["place"]])
+        self.assertEqual(self.travels(off=5000, word="поруч нікого")[1], PLACES[0]["place"], "first to its middle")
+
+    def test_the_organizer_sees_that_they_stand(self):
+        when, where = self.travels(off=500)
+        self.assertEqual(where, PLACES[1]["place"])
+        self.assertGreater(when, 200)
+        self.assertIsNone(self.travels(off=500, fights=True))
+        self.assertIsNone(self.travels(off=500, seconds=280, word="стій, чекай тут"), "told to wait")
+        self.assertIsNone(self.travels(off=500, seconds=280, word="поруч нікого", walks=True), "the tank went on")
+
+    def test_a_member_that_stands_goes_along_to_the_middle(self):
+        for word, goes in ((f"го, йдемо в {PLACES[0]['place']}", True), (None, False)):
+            self.assertEqual(self.travels(off=5000, leader="Bull", word=word) is not None, goes)
+        self.assertIsNone(self.travels(off=500, leader="Bull", word=f"го, йдемо в {PLACES[0]['place']}"), "it is there")
 
     def test_a_member_in_a_town_follows_the_word_to_the_same_place(self):
         party = [{"name": "Lead", "class_id": 15, "level": 26, "leader": True, "distance": 100}]
