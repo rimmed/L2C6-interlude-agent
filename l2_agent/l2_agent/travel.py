@@ -650,6 +650,9 @@ class Traveller:
             if (walk > ESCAPE_FROM or hops is None) and not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) \
                     and self.escape():
                 continue
+            if hops is None and not in_town and not jumped and may_jump and not s.item_count(SCROLL_OF_ESCAPE) \
+                    and self._unstuck():
+                continue  # at the bottom of a mine, half the world from every gatekeeper
             if hops is None:
                 s.journal.hint(REFUSED, "no way, or too little adena for it")
                 return False

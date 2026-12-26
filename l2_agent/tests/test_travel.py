@@ -121,6 +121,12 @@ class JourneyTest(unittest.TestCase):
         t.jumps = t.plan(self.GOAL, on_foot=False)
         self.assertTrue(t.jumps)
 
+    def test_unstuck_where_no_gatekeeper_is_near_and_no_scroll_is_left(self):
+        t = self.start(Point(-100000, 0, 0))
+        t.session.item_count = lambda i: 0
+        t._unstuck, t.escape = t.escape, None
+        self.assertTrue(t.reach(self.GOAL))
+
     def test_the_scroll_is_read_again_after_a_blow(self):
         t = self.start(self.GATE)
         del t.escape
