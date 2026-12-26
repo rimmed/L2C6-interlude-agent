@@ -51,6 +51,7 @@ class RecipeBook:
     def __init__(self, knowledge, session):
         self.knowledge = knowledge
         self.session = session
+        self._known: tuple[frozenset[int], list[Recipe]] = (frozenset(), [])
 
     # -- the game's recipes --------------------------------------------------------------------------------------------
 
@@ -78,6 +79,16 @@ class RecipeBook:
 
     def knows(self, recipe: Recipe) -> bool:
         return recipe.id in self.session.recipe_books.get(recipe.dwarven, ())
+
+    def known(self) -> list[Recipe]:
+        """The recipes of the books the server has shown."""
+        ids = frozenset().union(*self.session.recipe_books.values()) if self.session.recipe_books else frozenset()
+        if ids != self._known[0]:
+            rows = self.knowledge.recipes(ids=sorted(ids)) if ids else []
+            if ids and not rows:
+                return []  # the reference is unavailable: asked again next time
+            self._known = (ids, [Recipe.of(r) for r in rows])
+        return self._known[1]
 
     def refusal(self, recipe: Recipe) -> str:
         """Why the character can not learn or use ``recipe``; empty when it can."""

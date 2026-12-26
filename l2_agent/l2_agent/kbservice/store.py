@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from ..knowledge import Area, Point
-from .fields import ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT, NPC_COLUMNS, SPAWN_COLUMNS  # noqa: F401
+from .fields import ITEM_COUNT, ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT, NPC_COLUMNS, SPAWN_COLUMNS  # noqa: F401
 from .tables import KbTables
 
 
@@ -81,6 +81,7 @@ class KbStore:
         out_items["price"] = [math.nan if v is None else float(v) for v in column(items, "price")]
         for c in ITEM_FLAGS:
             out_items[c] = [bool(v) if isinstance(v, (bool, np.bool_)) else None for v in column(items, c)]
+        out_items[ITEM_COUNT] = [None if v is None or v != v else int(v) for v in column(items, ITEM_COUNT)]
         stats = [s if isinstance(s, dict) else None for s in column(items, "stats")]
         out_items["has_stats"] = [s is not None for s in stats]
         for c in ITEM_STATS:

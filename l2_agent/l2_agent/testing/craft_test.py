@@ -5,6 +5,8 @@ crafts until the materials are gone.
     python -m l2_agent.testing.craft_test give ptlr007 [ptlr019 ...]   # as a GM for a moment: recipes and materials
     python -m l2_agent.testing.craft_test town ptlr007                 # out of the field: nobody crafts in combat
     python -m l2_agent.testing.craft_test run ptlr007 --runs 20        # as the player it is
+    python -m l2_agent.testing.craft_test work ptlr007 --minutes 15    # its own decision: craft, then sell in a store
+    python -m l2_agent.testing.craft_test buy ptlr019                  # another player buys the shots it wants there
     python -m l2_agent.testing.craft_test clean ptlr007                # throw away what is left of it
 
 ``give`` hands out the recipe, ore for ``--runs`` and a D-grade helmet to break; the character must be offline, of
@@ -25,7 +27,7 @@ from pathlib import Path
 from l2_client import packets
 
 from ..craft import RecipeBook, Workshop
-from ..equipment import SCROLL_OF_ESCAPE
+from ..equipment import SCROLL_OF_ESCAPE, shots_left
 from ..session import Session, SessionConfig
 from . import server
 from .gm import MASTER, command
@@ -117,6 +119,56 @@ def town(account: str, _shot: str, _runs: int, model: str) -> dict:
         s.close()
 
 
+def _character(account: str, model: str):
+    from ..agent import GEODATA  # noqa: PLC0415
+    from ..character import Character  # noqa: PLC0415
+    from ..config import STATE_DIR, CharacterConfig  # noqa: PLC0415
+    from ..geomap import GeoMap  # noqa: PLC0415
+    from ..persona import Mood, Persona  # noqa: PLC0415
+
+    persona = Persona.load(STATE_DIR / "persona" / f"{account}.json", account)
+    c = Character(SessionConfig(account=account, password=account + "pw", model=model), persona, Mood(persona),
+                  GeoMap() if GEODATA.exists() else None, CharacterConfig(), agent=account)
+    c.log_in()
+    return c
+
+
+def work(account: str, _shot: str, minutes: int, model: str) -> dict:
+    """What the character itself makes of its recipes: the options, one order, a store with the goods."""
+    c = _character(account, model)
+    try:
+        m, s = c.market, c.session
+        out = {"account": account, "adena": s.adena, "town": m.town,
+               "options": [[list(o.step), round(o.score, 2)] for o in c._market_options()]}
+        order = m.craft.order() if m.craft is not None else None
+        if order is not None:
+            out["order"] = {"item": order.recipe.product_id, "runs": order.runs, "cost": round(order.cost, 1),
+                            "price": order.price, "buy": order.buy, "own": order.own}
+            out["crafted"] = c._do_craft()
+        out["goods"] = [g for g in m.goods() if m.craft is not None and g["item_id"] in m.craft.products()]
+        items = [(g["item_id"], g["count"], g["ask"]) for g in out["goods"]]
+        out["sat"] = bool(items) and m.market_sell(minutes, items=items)
+        out.update(adena_after=s.adena, sold=[d for d in s.store_deals if d["side"] == "sold"])
+        return out
+    finally:
+        c.log_out()
+
+
+def buy(account: str, _shot: str, _minutes: int, model: str) -> dict:
+    """A player that needs shots looks into the stores of the market and buys what it finds fair."""
+    c = _character(account, model)
+    try:
+        m, s, shot = c.market, c.session, c.equipment._shot_item()
+        there = m.on_market or m.go_to()
+        wants = m.wants(shot or 0, 2 * shots_left(s, shot) + 1000)
+        looked, bargains = m.browse("sell"), m.bargains()
+        before = s.item_count(shot) if shot else 0
+        return {"account": account, "there": there, "shot": shot, "wants": wants, "looked": looked, "bargains": bargains,
+                "bought": m.buy_bargains(), "shots": [before, s.item_count(shot) if shot else 0]}
+    finally:
+        c.log_out()
+
+
 def run(account: str, shot: str, runs: int, model: str) -> dict:
     """Learn, crystallize, craft; what each step came to."""
     recipe_item, _, product = SHOTS[shot]
@@ -141,16 +193,18 @@ def run(account: str, shot: str, runs: int, model: str) -> dict:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m l2_agent.testing.craft_test", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("give", "town", "run", "clean"))
+    p.add_argument("cmd", choices=("give", "town", "run", "work", "buy", "clean"))
     p.add_argument("accounts", nargs="+")
     p.add_argument("--shot", choices=tuple(SHOTS), default="soulshot")
     p.add_argument("--runs", type=int, default=20)
+    p.add_argument("--minutes", type=int, default=15)
     p.add_argument("--model", default="checkpoints/agent/combat_policy.onnx")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     for account in args.accounts:
-        step = {"give": give, "town": town, "run": run, "clean": clean}[args.cmd]
-        print(json.dumps(step(account, args.shot, args.runs, args.model)), flush=True)
+        step = {"give": give, "town": town, "run": run, "work": work, "buy": buy, "clean": clean}[args.cmd]
+        number = args.minutes if args.cmd == "work" else args.runs
+        print(json.dumps(step(account, args.shot, number, args.model), default=str), flush=True)
     return 0
 
 

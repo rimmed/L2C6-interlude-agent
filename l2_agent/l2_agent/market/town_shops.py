@@ -14,16 +14,26 @@ TOWN = 5000
 
 
 class TownShops:
-    """The gear on sale at the merchants, town by town."""
+    """The goods of the merchants, town by town."""
 
     def __init__(self, knowledge):
         self.knowledge = knowledge
         #: town -> item id -> the price before the tax; filled when the reference answers
+        self._goods: dict[str, dict[int, float]] = {}
         self._gear: dict[str, dict[int, float]] = {}
 
     def gear(self, town: str) -> dict[int, float]:
-        """The weapons and the armor the merchants of ``town`` sell (item id -> price before the tax)."""
+        """The weapons and the armor among the :meth:`goods` of ``town``."""
         if town not in self._gear:
+            goods = self.goods(town)
+            if not goods:
+                return {}
+            self._gear[town] = {i: p for i, p in goods.items() if self.knowledge.item(i)["type"] in ("Weapon", "Armor")}
+        return self._gear[town]
+
+    def goods(self, town: str) -> dict[int, float]:
+        """All the merchants of ``town`` sell (item id -> price before the tax)."""
+        if town not in self._goods:
             k, spot = self.knowledge, MARKETS.get(town)
             if spot is None:
                 return {}
@@ -36,13 +46,13 @@ class TownShops:
             for row in rows:
                 item_id = int(row["item_id"])
                 item = k.item(item_id)
-                if item is None or item["type"] not in ("Weapon", "Armor"):
+                if item is None:
                     continue
                 price = row["price"] if row["price"] is not None and row["price"] == row["price"] else item["price"]
                 if price and price == price:
                     found[item_id] = min(float(price), found.get(item_id, float("inf")))
-            self._gear[town] = found
-        return self._gear[town]
+            self._goods[town] = found
+        return self._goods[town]
 
     def all_gear(self) -> set[int]:
         return {item_id for town in MARKETS for item_id in self.gear(town)}

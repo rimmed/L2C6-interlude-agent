@@ -20,6 +20,8 @@ from l2_client import packets
 
 from .combat import Fighter
 from .config import CharacterConfig, State
+from .craft import RecipeBook, Workshop
+from .craft.planner import GRADES
 from .dialog import Talker
 from .equipment import KEEP, LESSER_HEALING_POTION, MUST_SHOP, Equipment
 from .errands import Errands
@@ -71,6 +73,8 @@ INERTIA = 0.06
 #: minutes left in the session from which on the character thinks of an offline store, and the chance of one at the
 #: end of a session for a player not keen on trading at all (a keen one always)
 OFFLINE_WHEN_MIN, OFFLINE_FLOOR = 15.0, 0.4
+#: how many of its own shots a crafter keeps ready
+OWN_SHOTS = 1000
 #: options this far below the best are not considered
 SPREAD = 0.25
 #: a ground is left for another one from this boredom on
@@ -156,6 +160,10 @@ class Character:
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
             self.equipment.wish = self.market.dress(self.equipment.gear, self.equipment.wear_best)
+            self.recipes = RecipeBook(s.knowledge, s)
+            self.workshop = Workshop(self.recipes, s)
+            if self.recipes.skill():
+                self.market.take_up(self.recipes, self._own_shots)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
@@ -167,6 +175,8 @@ class Character:
         self.left_offline = False
         if self.market is not None:
             self.market.offline.back()  # an offline store left last time: what it sold
+            if self.market.craft is not None:
+                self.recipes.open()
         self.equipment.wear_best()
         self.equipment.auto_shots()
         if self.cfg.mind:
@@ -475,14 +485,20 @@ class Character:
                               else 0.2 + 0.25 * p.economy + 0.15 * p.openness))
         if m.bargains():
             out.append(Option(("shop_buy",), WISHED_STORES if wishes else 0.4 + 0.2 * p.economy))
-        decisions = m.plan()
-        if not decisions:
-            return out
         minute = m.view().minute_value
 
         def squash(gain: float) -> float:
             return max(gain, 0.0) / (max(gain, 0.0) + minute * 10.0)
 
+        if m.craft is not None:
+            if m.craft.to_learn():
+                out.append(Option(("recipe",), 0.85))
+            order = m.craft.order()
+            if order is not None:  # its own shots before the hunt; for sale it is work like any other
+                out.append(Option(("craft",), 0.7 if order.own else clamp(0.35 + 0.4 * squash(order.gain) + 0.25 * p.economy)))
+        decisions = m.plan()
+        if not decisions:
+            return out
         if m.minutes_left() < OFFLINE_WHEN_MIN and m.market_spot() is not None:
             goods = m.plan(offline=True)
             if any(d.path == "market_sell" for d in goods):
@@ -624,6 +640,36 @@ class Character:
     def _do_market_sell(self) -> bool:
         self.market.plan(write=True)
         return self.market.market_sell(stop=self._market_stop)
+
+    def _own_shots(self) -> dict[int, int]:
+        shot = self.equipment._shot_item()
+        return {shot: OWN_SHOTS} if shot else {}
+
+    def _do_recipe(self) -> bool:
+        """Learn the recipes in the bag."""
+        return any([self.recipes.learn(recipe) for recipe in self.market.craft.to_learn()])
+
+    def _do_craft(self) -> bool:
+        """One order: the goods from the merchants, crystals out of the spare gear, then the work."""
+        planner, s = self.market.craft, self.session
+        order = planner.order()
+        if order is None:
+            return False
+        self.market.shop.close()  # the server lets nobody work who sits in a store
+        if order.buy:
+            self.equipment.stock(order.buy)
+        for item_id, count in order.recipe.ingredients:
+            if item_id in GRADES:
+                lacks = count * order.runs - s.item_count(item_id)
+                for item in planner.scraps(item_id, lacks, frozenset(order.buy)):
+                    if self._market_stop():
+                        return False
+                    self.workshop.crystallize(item)
+        made = self.workshop.craft(order.recipe, min(order.runs, self.workshop.possible(order.recipe)) or 1,
+                                   self._market_stop)
+        self.market.log.write("craft", item_id=order.recipe.product_id, runs=made.runs, count=made.pieces,
+                              cost=round(order.cost, 1), price=order.price, own=order.own, stopped=made.stopped)
+        return made.runs > 0
 
     def _do_market_trip(self) -> bool:
         return self.market.go_to()

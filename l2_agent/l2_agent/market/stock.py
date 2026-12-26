@@ -2,8 +2,8 @@
 What a character may part with, what it keeps and what it buys.
 
 The rules are those of a player going through the bag in town: adena, shots, potions, scrolls and quest items stay;
-spoil materials, recipes, spare gear and the rest of the loot are batches to dispose of; a crafter (a dwarf) and a
-careful player want the materials themselves later.
+spoil materials, recipes, spare gear and the rest of the loot are batches to dispose of; a crafter and a careful player
+want the materials themselves later. A crafter sells what it makes, over its own supply.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ ADENA = 57
 #: kinds of etc items never parted with
 KEPT_KINDS = ("POTION", "ELIXIR", "SCROLL", "ARROW", "LURE", "PET_COLLAR", "SCRL_ENCHANT_WP", "SCRL_ENCHANT_AM",
               "BLESS_SCRL_ENCHANT_WP", "BLESS_SCRL_ENCHANT_AM")
-#: Race ids: a dwarf crafts
-DWARF = 4
+#: the level of Create Item that makes a crafter: a Scavenger, a dwarf as well, stays at 1 and can make hardly a thing
+CRAFTER_FROM = 2
 
 
 @dataclass(frozen=True)
@@ -30,16 +30,22 @@ class Batch:
     kind: str
     #: 0-1: how likely the character needs it itself later (crafting, a quest, the next grade)
     need: float = 0.0
+    #: only a part of what is in the bag, the rest stays: nothing for the merchant or the warehouse, which take it all
+    part: bool = False
 
 
 class StockPolicy:
     """Sorts a character's bag."""
 
-    def __init__(self, item: Callable[[int], dict | None], conscientiousness: float = 0.5, race: int | None = None,
-                 keep: set[int] | frozenset = frozenset()):
+    def __init__(self, item: Callable[[int], dict | None], conscientiousness: float = 0.5,
+                 keep: set[int] | frozenset = frozenset(), craft_level: Callable[[], int] = lambda: 0):
         self.item = item  # the item's row by id (:meth:`l2_agent.knowledge.Knowledge.item`), None when unknown
         self.conscientiousness = conscientiousness
-        self.race = race
+        #: the level of the skill Create Item
+        self.craft_level = craft_level
+        #: a crafter: the things it makes, and what it does not part with (item id -> count)
+        self.products: Callable[[], set[int]] = set
+        self.held_back: Callable[[], dict[int, int]] = dict
         self.keep = set(keep) | {ADENA}
 
     def _row(self, item_id: int):
@@ -68,7 +74,7 @@ class StockPolicy:
 
     def need(self, item_id: int, kind: str) -> float:
         """How likely the character wants the item itself later."""
-        crafter = self.race == DWARF
+        crafter = self.craft_level() >= CRAFTER_FROM
         if kind == "material":
             return 0.6 if crafter else 0.1 + 0.2 * self.conscientiousness
         if kind == "recipe":
@@ -79,17 +85,23 @@ class StockPolicy:
 
     def batches(self, carried: list[dict]) -> list[Batch]:
         """The stacks of ``carried`` (inventory entries) that may go: not equipped, not kept, worth something."""
-        out = []
+        out, products, back = [], self.products(), dict(self.held_back())
         for item in carried:
             item_id = int(item.get("item_id", 0))
-            if item.get("equipped") or item_id in self.keep:
+            made = item_id in products
+            if item.get("equipped") or item_id in self.keep and not made:
                 continue
-            kind = self.kind(item_id)
+            kind = "product" if made else self.kind(item_id)
             if kind in ("keep", "junk"):
                 continue
-            row = self._row(item_id)
-            out.append(Batch(item_id, int(item.get("object_id", 0)), int(item.get("count", 1)), str(row["name"]), kind,
-                             self.need(item_id, kind)))
+            row, count = self._row(item_id), int(item.get("count", 1))
+            stays = min(back.get(item_id, 0), count)
+            if stays:
+                back[item_id] -= stays
+            if row is None or count <= stays:
+                continue
+            out.append(Batch(item_id, int(item.get("object_id", 0)), count - stays, str(row["name"]), kind,
+                             self.need(item_id, kind), part=made or stays > 0))
         return out
 
     @staticmethod

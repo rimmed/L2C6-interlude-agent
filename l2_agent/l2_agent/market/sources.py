@@ -1,0 +1,64 @@
+"""
+Where a thing comes from and what it costs there: the merchants of the town, the players, or, for a crystal, the gear
+that breaks into it. Crystals drop from no monster and no merchant has them: somebody has to break gear.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from .disposition import UNDER_MERCHANT
+from .prices import NPC_TAX, PriceBook
+from .town_shops import TownShops
+
+#: the crystals and the grades of the gear they come from
+CRYSTALS = {1458: "D", 1459: "C", 1460: "B", 1461: "A", 1462: "S"}
+
+
+class ItemSources:
+    """The ways one character can get a thing, at its own prices."""
+
+    def __init__(self, knowledge, prices: PriceBook, shops: TownShops, town: Callable[[], str]):
+        self.knowledge = knowledge
+        self.prices = prices
+        self.shops = shops
+        #: the market town in reach, "": none
+        self.town = town
+
+    def merchant(self, item_id: int) -> float | None:
+        """What a merchant of the town takes for one, with the tax; ``None``: none has it."""
+        price = self.shops.goods(self.town()).get(int(item_id))
+        return None if price is None else price * NPC_TAX
+
+    def cost(self, item_id: int) -> float:
+        """
+        What it takes to get one, and so what one in the bag is worth: the price of the merchant (for a crystal, of the
+        gear to break), or what the players were seen to take when that is less.
+        """
+        here, value = self.merchant(item_id), self.prices.value(item_id)
+        if here is None and item_id in CRYSTALS:
+            piece = self.scrap(CRYSTALS[item_id], 1)
+            here = piece[1] / self.crystals_in(piece[0]) if piece is not None else None
+        return value if here is None else min(here, value) if self.prices.market(item_id) is not None else here
+
+    def worth(self, item_id: int) -> float:
+        """
+        The most a player pays who needs the thing: a little under the merchant, whether one stands here or it would
+        have to be fetched from another town.
+        """
+        return (self.merchant(item_id) or self.prices.npc_sells(item_id)) * UNDER_MERCHANT
+
+    def crystals_in(self, item_id: int) -> int:
+        """How many crystals a piece of gear breaks into."""
+        row = self.knowledge.item(int(item_id))
+        return int(row.get("crystal_count") or 0) if row is not None and row["type"] in ("Weapon", "Armor") else 0
+
+    def scrap(self, grade: str, crystals: int) -> tuple[int, float] | None:
+        """The piece of ``grade`` the town's merchants sell cheapest with ``crystals`` in it, and its price."""
+        found = []
+        for item_id in self.shops.gear(self.town()):
+            row = self.knowledge.item(item_id)
+            if row is not None and row["crystal_type"] == grade and self.crystals_in(item_id) >= crystals:
+                found.append((self.merchant(item_id), item_id))
+        price, item_id = min(found, default=(0.0, 0))
+        return (item_id, price) if item_id else None
