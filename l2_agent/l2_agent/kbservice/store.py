@@ -121,6 +121,10 @@ class KbStore:
             return self.t.dangerous_at(points, level)
         return self.t.dangerous_at(points, level, radius)
 
+    def fierce_at(self, points: list, level: int) -> list[int]:
+        """How many aggressive monsters live around each (x, y, z) of ``points``."""
+        return self.t.fierce_at(points, int(level))
+
     def npcs_in(self, area: Area, types: list[str] | tuple[str, ...] | None = None) -> list[dict]:
         df = self.t.npcs_in(area, tuple(types) if types is not None else None)
         return _records(df, (*SPAWN_COLUMNS, *NPC_COLUMNS))
@@ -232,6 +236,7 @@ class KbStore:
 #: the methods a client may call (``hello`` and ``stats`` are the server's own)
 METHODS = frozenset({
     "localref", "npc_name", "item_name", "item_price", "spawn_points", "nearest_spawn", "threats", "dangerous", "dangerous_at",
+    "fierce_at",
     "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "buylists_of", "buylist_rows", "sellers_of",
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
     "signs_dungeons", "tool",

@@ -132,6 +132,7 @@ class Parity:
             self.check("threats", [tuple(float(v) for v in r) for r in t.threats(a, b, level)], k.threats(a, b, level))
         spots = [Point(int(rng.uniform(-120000, 120000)), int(rng.uniform(-50000, 260000)), 0) for _ in range(300)]
         self.check("dangerous_at", [t.dangerous(p.x, p.y, 20) for p in spots], k.dangerous_at(spots, 20))
+        self.check("fierce_at", t.fierce_at([(p.x, p.y, p.z) for p in spots], 30), k.fierce_at(spots, 30))
         for x, y in [(rng.uniform(-120000, 120000), rng.uniform(-50000, 260000)) for _ in range(100)]:
             from ..market.relevance import spot_items  # noqa: PLC0415
 

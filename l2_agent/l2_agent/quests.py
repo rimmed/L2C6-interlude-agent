@@ -195,7 +195,8 @@ class QuestRunner:
         there and the way to it.
         """
         s = self.session
-        spots = self._spawns(facts)
+        # taken already (a class quest): with its monsters in camps only, to a camp
+        spots = self._spawns(facts) or self._spawns(facts, camps=True)
         total = HuntResult(reason="no spawn")
         if not spots:
             return total
@@ -248,8 +249,11 @@ class QuestRunner:
             total.reason = "done"
         return total
 
-    def _spawns(self, facts: QuestFacts) -> list[tuple[Point, int]]:
-        """(spawn point, monsters there) of the quest's monsters in the area, alike points merged."""
+    def _spawns(self, facts: QuestFacts, camps: bool = False) -> list[tuple[Point, int]]:
+        """
+        (spawn point, monsters there) of the quest's monsters in the area, alike points merged; ``camps``: also those
+        where more aggressive monsters live than the character can take.
+        """
         k, level = self.session.knowledge, self.session.char.level
         # only monsters the character can take (up to QUEST_LEVELS above it), in no aggressive stronger company
         fit = [m for m in facts.kill_npcs if (npc := k.npc(m)) is not None and int(npc["level"]) <= level + QUEST_LEVELS]
@@ -265,10 +269,13 @@ class QuestRunner:
         for (p, count), danger in zip(found, k.dangerous_at([p for p, _ in found], level)):
             if not danger:
                 out[p] = out.get(p, 0) + count
-        return list(out.items())
+        if camps:
+            return list(out.items())
+        packed = self.hunter.too_much([(p.x, p.y, p.z) for p in out])
+        return [spot for spot, much in zip(out.items(), packed) if not much]
 
     def too_hard(self, quest_id: int) -> bool:
-        """The quest has monsters to hunt but none the character can take yet, where they live: later."""
+        """The quest has monsters to hunt but none the character can take yet, or alone, where they live: later."""
         facts = self.book.facts(quest_id)
         return bool(facts.kill_npcs) and not self._spawns(facts)
 

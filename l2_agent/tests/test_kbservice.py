@@ -37,6 +37,7 @@ CALLS = [
     ("dangerous", {"x": 1000.0, "y": 1000.0, "level": 5, "radius": 1200.0}),
     ("dangerous", {"x": 50000.0, "y": 50000.0, "level": 5, "radius": 1200.0}),
     ("dangerous_at", {"points": [(1000, 1000), (50000, 50000)], "level": 5, "radius": None}),
+    ("fierce_at", {"points": [(1000, 1000, -3000), (50000, 50000, -3000)], "level": 30}),
     ("npcs_in", {"area": AREA, "types": None}), ("npcs_in", {"area": AREA, "types": ["Merchant"]}),
     ("hunting_grounds", {"area": AREA, "level": 5, "spread": 2, "below": None, "above": None, "passive_only": False}),
     ("hunting_grounds", {"area": AREA, "level": 29, "spread": 2, "below": None, "above": None, "passive_only": True}),
