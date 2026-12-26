@@ -11,11 +11,12 @@ Honesty-Humility) starts further from them.
 from __future__ import annotations
 
 import random
+import re
 from dataclasses import dataclass
 
 from ..market.deal import OFF
 from ..market.places import nearest_market, town_in
-from .haggle import Haggle, adena_text, numbers, parse_offer
+from .haggle import Haggle, adena_text, numbers, parse_offer, side_of
 from .router import skeleton
 
 ADENA = 57
@@ -45,6 +46,10 @@ SHOUT_SELL = ("WTS {names}, пм", "продам {names}, пишіть", "WTS {n
 #: how often the ad of one who has goods and lacks gear is about the gear
 ASKS_FOR_GEAR = 0.5
 SHOUT_BUY_ONE = ("WTB {names}, пм", "куплю {names}, пм ціну", "куплю {names}")
+#: a crafter's ad for gear of a grade to break, and how others read it ("куплю D-речі на кристали", "wtb d gear")
+SHOUT_SCRAP = ("куплю {grade}-речі на кристали, пм", "скупаю {grade}-речі на кристали", "WTB {grade}-речі на кристали, пм")
+SCRAP = re.compile(r"\b([dcbasдсбав])[- ]?(?:grade|грейд\w*)?[- ]?(?:реч|шмот|спорядж|gear|items)")
+CYRILLIC_GRADES = {"д": "D", "с": "C", "б": "B", "в": "B", "а": "A"}
 SHOUT_BUY = ("WTB {names}, пм", "куплю {names}", "скупаю {names}, пишіть")
 
 
@@ -165,6 +170,9 @@ class MarketTalk:
         line. Agents already haggling with the player are left alone.
         """
         out, town = [], town_in(skeleton(text))
+        scrap = self._scrap(links, player, text, now, town)
+        if scrap is not None:
+            return scrap
         for offer in parse_offer(text, self._names(links), self._values(links)):
             if offer.side is None or offer.item_id is None:
                 continue
@@ -182,6 +190,25 @@ class MarketTalk:
             if text_out:
                 out.append((link, text_out))
         return out
+
+    def _scrap(self, links, player: str, text: str, now: float, town: str) -> list[tuple[object, str]] | None:
+        """The answer to a player who buys gear of a grade to break: one agent offers its cheapest. ``None``: no such ad."""
+        asked = SCRAP.search(text.lower())
+        if asked is None or side_of(text) != "wtb":
+            return None
+        grade = CYRILLIC_GRADES.get(asked[1], asked[1].upper())
+        able = []
+        for link in links:
+            pieces = [g for g in self._market(link).get("goods", []) if g.get("grade") == grade]
+            piece = min(pieces, key=lambda g: g["least"], default=None)
+            if piece is not None and self.active(link.name, player, now) is None and not self.partner(link, now) \
+                    and self.comes(link, town, _worth(piece)):
+                able.append((link, piece))
+        if not able:
+            return []
+        link, piece = min(able, key=lambda a: a[1]["least"])
+        line = self.start(link, player, "wtb", int(piece["item_id"]), 1, None, now, town)
+        return [(link, line)] if line else []
 
     def start(self, link, player: str, side: str, item_id: int, count: int | None, price: int | None,
               now: float, town: str = "") -> str | None:
@@ -330,6 +357,10 @@ class MarketTalk:
             wish = self.rng.choice(gear[:3])
             self.advertised[link.name] = ("wtb", town, now)
             return self.rng.choice(SHOUT_BUY_ONE).format(names=wish["name"]) + where
+        scrap = [w for w in market.get("wants", []) if w.get("scrap")]
+        if scrap and self.rng.random() < ASKS_FOR_GEAR:
+            self.advertised[link.name] = ("wtb", town, now)
+            return self.rng.choice(SHOUT_SCRAP).format(grade=scrap[0]["scrap"]) + where
         if goods and worth >= SHOUT_WORTH:
             names = ", ".join(UA_NAMES.get(int(g["item_id"])) or str(g["name"]).split(":")[-1].strip() for g in goods[:3])
             self.advertised[link.name] = ("wts", town, now)

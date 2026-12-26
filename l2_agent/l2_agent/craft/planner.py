@@ -21,6 +21,8 @@ SEEN_PRICE = 1.15
 STOCK_RUNS = 20
 #: the chance that a thing it knows nothing about sells (as in :mod:`l2_agent.market.disposition`)
 SELLS = 0.7
+#: gear with more crystals in it than this is not asked for: its owner sells it whole for more
+SCRAP_LARGEST = 100
 #: materials of this many shelves are held back from a sale
 KEEP_SHELVES = 2
 #: what a crafter pays for a recipe it lacks, in reference prices: no merchant has them
@@ -251,6 +253,14 @@ class CraftPlanner:
         others = sum(self.sources.cost(i) * n for i, n in recipe.ingredients if i != crystal)
         brings = self.sources.worth(recipe.product_id) * recipe.product_count * recipe.success_rate / 100.0 / MARGIN
         return max(int(min((brings - others) / count, self.sources.cost(crystal))), 0)
+
+    def wanted_scrap(self) -> dict[int, int]:
+        """The small pieces it asks the players for by name, to break them: item id -> the most it pays."""
+        if not any(i in GRADES for i in self.wants()):
+            return {}
+        pieces = {i for i in self.sources.gear() if 0 < self.sources.crystals_in(i) <= SCRAP_LARGEST}
+        worth = {i: self.scrap_worth(i) for i in pieces}
+        return {i: w for i, w in worth.items() if w > self.sources.prices.npc_buys(i)}
 
     def scrap_worth(self, item_id: int) -> int:
         """What a player's piece of gear is worth to it for the crystals; 0: it does not need them."""

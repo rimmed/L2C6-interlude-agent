@@ -5,6 +5,7 @@ A crafter on the market: what it makes, what it buys for it, what it sells (:mod
 Run from ``l2_agent/``: ``python -m unittest tests.test_crafter``.
 """
 
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +15,7 @@ from l2_agent.craft import RecipeBook
 from l2_agent.equipment import KEEP
 from l2_agent.market.desk import MarketDesk
 from l2_agent.market.places import MARKETS
+from l2_agent.society.market_talk import MarketTalk
 
 SHOT, ORE, CRYSTAL, RECIPE, BOOTS, SWORD, SKIN = 1463, 1785, 1458, 1804, 40, 129, 1867
 NAN = float("nan")
@@ -159,13 +161,52 @@ class MarketTest(CrafterCase):
         self.assertEqual({g["item_id"] for g in self.crafter({BOOTS: 1, SWORD: 1}).goods()}, {SWORD})
         self.assertEqual({g["item_id"] for g in self.crafter({BOOTS: 1, CRYSTAL: 20}).goods()}, {BOOTS})
 
+    def test_it_asks_the_players_for_gear_to_break(self):
+        c = self.crafter({ORE: 60})
+        scrap = {w["item_id"]: w for w in c.wants() if w.get("scrap")}
+        self.assertEqual({i: w["scrap"] for i, w in scrap.items()}, {BOOTS: "D"})  # the big sword is not asked for
+        self.assertGreater(scrap[BOOTS]["most"], c.prices.npc_buys(BOOTS))
+        self.assertFalse([w for w in self.crafter({ORE: 60, CRYSTAL: 40}).wants() if w.get("scrap")])
+
+    def test_a_player_sells_its_gear_after_the_ad(self):
+        buyer, seller = self.crafter({ORE: 60}), self.crafter({BOOTS: 1}, known=False)
+        links = {}
+        for name, desk in (("Gnom", buyer), ("Boyets", seller)):
+            view = {"goods": desk.goods(), "wants": desk.wants(), "town": "Gludin", "on_market": True}
+            links[name] = SimpleNamespace(name=name, talker=None, status={"market": view, "adena": 500_000})
+        talk = MarketTalk(random.Random(3))
+        talk.shout_at["Gnom"] = 0.0
+        ad = ""
+        for n in range(1, 40):
+            talk.shout_at["Gnom"] = 0.0
+            ad = talk.shout(links["Gnom"], float(n)) or ""
+            if "речі" in ad:
+                break
+        self.assertIn("D-речі на кристали", ad)
+        [(link, line)] = talk.offers([links["Boyets"]], "Gnom", ad, 50.0)
+        self.assertEqual(link.name, "Boyets")
+        speaker, hearer = "Boyets", "Gnom"
+        deals = {}
+        for n in range(20):
+            line = talk.whisper(links[hearer], speaker, line, 51.0 + n)
+            for name, other in (("Gnom", "Boyets"), ("Boyets", "Gnom")):
+                deal = talk.agreed(links[name], other, 51.0 + n)
+                if deal is not None:
+                    deals[name] = deal["args"]
+            if not line:
+                break
+            speaker, hearer = hearer, speaker
+        self.assertEqual(deals["Gnom"]["take"], [{"item_id": BOOTS, "count": 1}])
+        self.assertEqual(deals["Gnom"]["give"], deals["Boyets"]["take"])
+        self.assertLessEqual(deals["Gnom"]["give"][0]["count"], buyer.craft.scrap_worth(BOOTS))
+
     def test_others_never_sell_their_shots(self):
         desk = self.crafter({SHOT: 1600}, known=False)
         self.assertEqual(desk.goods(), [])
 
     def test_wants_crystals_or_the_recipe(self):
         wants = {w["item_id"]: w for w in self.crafter({}).wants()}
-        self.assertEqual(set(wants), {CRYSTAL})
+        self.assertEqual(set(wants), {CRYSTAL, BOOTS})
         self.assertLessEqual(wants[CRYSTAL]["most"], 661)
         self.assertEqual({w["item_id"] for w in self.crafter({}, known=False).wants()}, {RECIPE})
         self.assertEqual(self.crafter({}, known=False, level=1).wants(), [])  # a Scavenger

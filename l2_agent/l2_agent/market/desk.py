@@ -379,14 +379,16 @@ class MarketDesk:
             if self.craft is not None and b.kind == "product":  # not under what it cost to make
                 least, ask = max(least, self.craft.least(b.item_id)), self.craft.price(b.item_id)
             out.append({"item_id": b.item_id, "name": b.name, "count": b.count, "ask": max(ask, least),
-                        "least": least, "value": round(value)})
+                        "least": least, "value": round(value),
+                        **({"grade": self._grade_of(b.item_id)} if self._is_gear(b.item_id) else {})})
         return out
 
     def wants(self, shot_item: int = 0, shot_target: int = 0, economy: float = 0.5,
               lacks: dict[int, int] | None = None) -> list[dict]:
         """
         What it would buy: shots under the target, what it ``lacks`` and no merchant has (item id -> count), gear
-        better than the worn (with its ``slot``); a trader also the common materials, a crafter crystals and recipes.
+        better than the worn (with its ``slot``); a trader also the common materials, a crafter crystals, recipes and
+        small pieces of gear to break (with their grade as ``scrap``).
         """
         s, p = self.session, self.prices
         wanted: dict[int, int] = dict(lacks or {})
@@ -417,6 +419,12 @@ class MarketDesk:
             if i not in wanted:
                 out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": 1, "bid": min(p.bid(i), most),
                             "most": most, "value": round(p.value(i)), "slot": wish["slot"]})
+        listed = {w["item_id"] for w in out}
+        for i, worth in (self.craft.wanted_scrap() if self.craft is not None else {}).items():
+            most = min(worth, int(s.adena * SPENDS))
+            if i not in listed and most > p.npc_buys(i):
+                out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": 1, "bid": min(p.bid(i), most),
+                            "most": most, "value": round(p.value(i)), "scrap": self._grade_of(i)})
         self.wanting = {w["item_id"]: dict(w) for w in out}
         return out
 

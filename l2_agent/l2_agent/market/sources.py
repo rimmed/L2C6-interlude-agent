@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from .disposition import UNDER_MERCHANT
+from .places import MARKETS
 from .prices import NPC_TAX, PriceBook
 from .town_shops import TownShops
 
@@ -47,6 +48,10 @@ class ItemSources:
         have to be fetched from another town.
         """
         return (self.merchant(item_id) or self.prices.npc_sells(item_id)) * UNDER_MERCHANT
+
+    def gear(self) -> set[int]:
+        """The gear the merchants of any market town sell."""
+        return {i for town in MARKETS for i in self.shops.gear(town)}
 
     def crystals_in(self, item_id: int) -> int:
         """How many crystals a piece of gear breaks into."""
