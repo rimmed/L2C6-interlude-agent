@@ -50,6 +50,8 @@ ESCAPE_TRIES = 3
 DEAD_END_S = 3600.0
 #: ... after a death nor for any other goal so near: the same monsters stand on the way
 DEADLY_ROUND = 12000.0
+#: a destination among monsters far above the character's level counts so many units more: Antharas' Lair at level 40
+HARSH_EFFORT = 40000.0
 #: the chat command /unstuck: an escape to the nearest town for nothing, whose cast takes five minutes
 UNSTUCK, UNSTUCK_CAST_S = 52, 310.0
 #: this near to a gatekeeper the scroll would lead nowhere
@@ -97,6 +99,12 @@ class Hop:
     listing: str | None = None
 
 
+#: the ruins under Talking Island lie elsewhere on the map: only their two gatekeepers lead in and out, for nothing
+RUINS = Area("the ruins of Talking Island", 40000, 50000, 240000, 252000)
+PASSAGES = [(30427, Point(-113490, 235526, -3640), [Hop(30427, "Teleport into the ruins", 0, Point(48586, 248459, -6160))]),
+            (30429, Point(49328, 248416, -5952), [Hop(30429, "Teleport out of the ruins", 0, Point(-112899, 234942, -3688))])]
+
+
 def hops_effort(hops: list[Hop]) -> float:
     """What the teleports of a journey cost, in units walked."""
     return sum(TELEPORT_EFFORT + hop.fee * ADENA_EFFORT for hop in hops)
@@ -107,13 +115,17 @@ def _walk_effort(a: Point, b: Point, levels: bool = True) -> float:
     How far the walk from ``a`` to ``b`` is, infinite across the sea around Talking Island or half the world;
     ``levels``: with :data:`LEVEL_EFFORT` more when ``b`` is on another floor.
     """
-    if TALKING_ISLAND.contains(a.x, a.y) != TALKING_ISLAND.contains(b.x, b.y) or a.distance(b.x, b.y) > LONGEST_WALK:
+    if any(area.contains(a.x, a.y) != area.contains(b.x, b.y) for area in (TALKING_ISLAND, RUINS)) \
+            or a.distance(b.x, b.y) > LONGEST_WALK:
         return float("inf")
     return a.distance(b.x, b.y) * DETOUR + (LEVEL_EFFORT if levels and other_level(a, b) else 0.0)
 
 
 class Traveller:
     """Walks and teleports the character, and knows what is around it."""
+
+    #: (level, what :meth:`_harsh` found for it)
+    _harsh_at: tuple[int, frozenset[Point]] = (0, frozenset())
 
     def __init__(self, session: Session, nav: Navigator, talker: Talker, fighter: Fighter):
         self.session = session
@@ -466,6 +478,8 @@ class Traveller:
     # ------------------------------------------------------------------
 
     def fee(self, npc_id: int, destination: str, listing: str | None = None) -> int | None:
+        if any(npc_id == n for n, *_ in PASSAGES):
+            return 0
         rows = [r for r in self.session.knowledge.teleports_of(npc_id)
                 if (r["list_name"] == listing if listing else r["type"] == "NORMAL") and r["name"] == destination]
         return None if not rows else 0 if self._rides_free() else int(rows[0]["fee_count"])
@@ -517,6 +531,10 @@ class Traveller:
 
     def _network(self) -> list[tuple[int, Point, list[Hop]]]:
         """(gatekeeper, where it stands, its ordinary destinations) of every gatekeeper that has some."""
+        return [*self._towns(), *PASSAGES]
+
+    def _towns(self) -> list[tuple[int, Point, list[Hop]]]:
+        """Those of them that stand in towns."""
         return self.session.knowledge.gatekeepers()  # asked once: the client keeps the answer
 
     def plan(self, goal: Point, adena: int | None = None, on_foot: bool = True,
@@ -537,7 +555,7 @@ class Traveller:
         adena = s.adena if adena is None else adena
         start = start or Point(*s.position)
         best: dict[Point, float] = {start: 0.0}
-        free, now = self._rides_free(), time.time()
+        free, now, harsh = self._rides_free(), time.time(), self._harsh()
         queue = [(0.0, 0, start, 0, ())]
         count, found, found_effort = 0, None, _walk_effort(start, goal) if on_foot else float("inf")
         if found_effort < float("inf"):
@@ -559,12 +577,22 @@ class Traveller:
                            for (arrival, p), (until, around) in self._dead_ends.items()):
                         continue
                     hop = replace(hop, fee=0) if free else hop
-                    total = effort + walk + TELEPORT_EFFORT + hop.fee * ADENA_EFFORT
+                    total = effort + walk + TELEPORT_EFFORT + hop.fee * ADENA_EFFORT \
+                        + (HARSH_EFFORT if hop.arrival in harsh else 0.0)
                     if paid + hop.fee <= adena and total < min(best.get(hop.arrival, float("inf")), found_effort):
                         best[hop.arrival] = total
                         count += 1
                         heapq.heappush(queue, (total, count, hop.arrival, paid + hop.fee, (*hops, hop)))
         return (None, float("inf")) if found is None else (list(found), found_effort)
+
+    def _harsh(self) -> frozenset[Point]:
+        """The gatekeepers' destinations with aggressive monsters far above the character's level around them."""
+        level = self.session.char.level
+        if self._harsh_at[0] != level and self.session.knowledge is not None:
+            arrivals = list({hop.arrival for _, _, hops in self._network() for hop in hops})
+            harsh = self.session.knowledge.dangerous_at(arrivals, level)
+            self._harsh_at = (level, frozenset(p for p, bad in zip(arrivals, harsh) if bad))
+        return self._harsh_at[1]
 
     def fare(self, goal: Point) -> int | None:
         """What the teleports to ``goal`` cost, from here or after a return to the town; ``None``: not enough adena."""
@@ -576,7 +604,7 @@ class Traveller:
         hops = self.plan(goal)
         if hops is None:
             x, y, _ = self.session.position
-            towns = [stands for _, stands, _ in self._network()]
+            towns = [stands for _, stands, _ in self._towns()]
             if towns:  # none: the reference is unavailable, no journey now
                 hops = self.plan(goal, start=min(towns, key=lambda p: p.distance(x, y)))
         return hops
@@ -645,7 +673,7 @@ class Traveller:
                 return False
             walk = _walk_effort(Point(*s.position), self._stand(hops[0].npc_id) if hops else goal, levels=False) / DETOUR
             x, y, _ = s.position
-            in_town = any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._network())
+            in_town = any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._towns())
             # not from where a gatekeeper has just sent it: the long walk from there was the plan
             if (walk > ESCAPE_FROM or hops is None) and not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) \
                     and self.escape():

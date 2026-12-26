@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from l2_agent.hunting import Hunter
 from l2_agent.knowledge import Point
 from l2_agent.market.places import MARKETS
-from l2_agent.travel import Hop, Traveller
+from l2_agent.travel import PASSAGES, Hop, Traveller
 
 HERE = Point(12504, 16367, -4584)  # the Dark Elf Village
 BEHIND_MOUNTAINS = Point(42924, -41424, -2188)  # 65 000 away: too far to walk, the gatekeepers ask 36 000
@@ -27,7 +27,9 @@ def traveller(adena: int, level: int = 41) -> Traveller:
     s.distance = lambda x, y: HERE.distance(x, y)
     t = Traveller.__new__(Traveller)
     t.session, t.scope, t._dead_ends = s, None, {}
+    t._harsh = frozenset  # no destination is dangerous
     t._network = lambda: [(30134, Point(9670, 15537, -4568), [Hop(30134, "The Town of Gludio", 10000, TOWN)])]
+    t._towns = t._network
     return t
 
 
@@ -60,6 +62,7 @@ class JourneyTest(unittest.TestCase):
         t.nav = SimpleNamespace(geomap=None)
         t.fighter = SimpleNamespace(deaths=0)
         t._network = lambda: [(1, self.GATE, [Hop(1, "Shore", 100, self.SHORE), Hop(1, "Mines", 5000, self.MINES)])]
+        t._towns = t._network
 
         def go(p: Point, jump: bool = True) -> bool:
             s.position = (p.x, p.y, p.z)
@@ -126,6 +129,20 @@ class JourneyTest(unittest.TestCase):
         t.session.item_count = lambda i: 0
         t._unstuck, t.escape = t.escape, None
         self.assertTrue(t.reach(self.GOAL))
+
+    def test_not_among_monsters_far_above_its_level_when_there_is_another_way(self):
+        t = self.start(self.GATE)
+        self.assertEqual([h.destination for h in t.plan(self.GOAL)], ["Shore"])
+        t.session.knowledge = SimpleNamespace(dangerous_at=lambda points, level: [p == self.SHORE for p in points])
+        self.assertEqual([h.destination for h in t.plan(self.GOAL)], ["Mines"])
+
+    def test_into_the_ruins_only_by_their_gatekeeper(self):
+        island, harbour, nahir = Point(-84141, 244623, -3729), Point(47938, 230000, -3480), Point(48001, 244347, -6563)
+        t = self.start(harbour)
+        t._network = lambda: [(1, harbour, [Hop(1, "Island", 100, island)]), *PASSAGES]
+        self.assertEqual([h.npc_id for h in t.plan(nahir)], [1, 30427])
+        self.assertEqual([h.npc_id for h in t.plan(island, start=nahir)], [30429])
+        self.assertEqual(t.fee(30427, "Teleport into the ruins"), 0)
 
     def test_the_scroll_is_read_again_after_a_blow(self):
         t = self.start(self.GATE)

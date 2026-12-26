@@ -14,6 +14,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from l2_agent import second_career
 from l2_agent.hunting import HuntResult
@@ -379,6 +380,26 @@ class Patience(unittest.TestCase):
         it._crystals(1458, 70)
         self.assertEqual(bought, [{2: 2}])  # 43 are missing
         self.assertGreaterEqual(have[1458], 70)
+
+    def test_the_weapon_stays_in_hand_until_the_server_has_told_the_quest_of_the_death(self):
+        _, it = self.start()
+        monster = {"npc_id": 5, "hp": 1, "max_hp": 100, "cur_hp": 10}
+        world = SimpleNamespace(target_id=1, target_alive=lambda: alive[0],
+                                char=SimpleNamespace(radar=SimpleNamespace(entries={1: monster})))
+        alive, held = [True], []
+        it.session = SimpleNamespace(world=world)
+        it.equipment = SimpleNamespace(hold=lambda item: held.append(item) or True)
+        check = it._armed(second_career.LastBlow((5,), 0, 0, weapon=77, marked=(5,)), lambda: False)
+        with patch.object(second_career.time, "time", side_effect=lambda: now[0]):
+            now = [100.0]
+            check()
+            alive[0] = False
+            for now[0] in (101.0, 104.0):
+                check()
+            self.assertEqual(held, [77])
+            now[0] = 107.0
+            check()
+        self.assertEqual(held, [77, 0])
 
     def test_no_change_below_level_40(self):
         profession = SECOND_PROFESSIONS[2]

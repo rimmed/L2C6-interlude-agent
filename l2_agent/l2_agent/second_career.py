@@ -44,6 +44,8 @@ SCROLLS_MIN, SCROLLS_BUY, SCROLLS_ADENA = 4, 10, 20000
 ASK_AFTER, GIVE_UP_AFTER, DEATHS, PATIENCE_S, ASIDE_S = 2, 7, 8, 5400.0, 3600.0
 #: the quest's weapon is taken in hand when the marked monster is down to this share of its HP
 LAST_BLOWS = 0.35
+#: the server tells the quest of a death 2.5 s after it (Attackable.onKillDelay): the weapon stays in hand so long
+KILL_SEEN_S = 5.0
 #: a duel of the servitors: this long at most, the servitor this healthy before, the order to attack again so often
 DUEL_S, FRESH, REST_S, ORDER_S = 240.0, 0.8, 120.0, 4.0
 SERVITOR_ATTACK = 22
@@ -360,7 +362,7 @@ class SecondCareer(Career):
 
     def _armed(self, step: LastBlow | Ambush, over):
         """``over``, asked all through the fight, with the quest's weapon in hand for the end of the marked monster."""
-        world, held, tried = self.session.world, [False], [0]
+        world, held, tried, over_at = self.session.world, [False], [0], [0.0]
         marked = step.marked if isinstance(step, LastBlow) else step.monsters
 
         def check() -> bool:
@@ -370,8 +372,12 @@ class SecondCareer(Career):
             if near_end and tried[0] != world.target_id:
                 tried[0] = world.target_id
                 held[0] = self.equipment.hold(step.weapon)
-            elif held[0] and not is_it:
-                held[0], tried[0] = False, 0
+            elif held[0] and is_it:
+                over_at[0] = 0.0
+            elif held[0] and not over_at[0]:
+                over_at[0] = time.time()  # the server looks at the weapon only a while after the death
+            elif held[0] and time.time() - over_at[0] > KILL_SEEN_S:
+                held[0], tried[0], over_at[0] = False, 0, 0.0
                 self.equipment.hold(0)
             return over()
 
@@ -398,6 +404,7 @@ class SecondCareer(Career):
         s = self.session
         recipe = self.book.by_item(step.scroll)
         if recipe is None or not self._go_to(quest.start_npc) or not self.book.learn(recipe):
+            self._got_there = False
             log.warning("Cannot make %s", s.knowledge.item_name(step.product))
             return
         runs = step.count - s.item_count(step.product)
@@ -405,6 +412,7 @@ class SecondCareer(Career):
             if item_id in GRADES and s.item_count(item_id) < count * runs:
                 self._crystals(item_id, count * runs)
         self.workshop.craft(recipe, runs)
+        self._got_there = s.item_count(step.product) >= step.count  # materials are nothing to ask the model about
 
     def _crystals(self, crystal: int, count: int) -> None:
         """At least ``count`` crystals in the bag: out of spare gear of the grade, else of the cheapest a merchant has."""
@@ -429,7 +437,8 @@ class SecondCareer(Career):
         if lacks <= 0:
             return
         merchants = [int(n["npc_id"]) for n in k.npcs_in(self.traveller.town, ("Merchant",))]
-        offers = {int(r["item_id"]): int(r["price"]) for r in k.buylist_rows(npc_ids=merchants)}
+        offers = {int(r["item_id"]): int(r["price"] if r["price"] == r["price"] and r["price"] else k.item_price(r["item_id"]))
+                  for r in k.buylist_rows(npc_ids=merchants)}
         costs = {i: math.ceil(lacks / n) * price for i, price in offers.items() if (n := inside(i))}
         if not costs or min(costs.values()) > s.adena // 2:
             log.warning("No %s to be had here", k.item_name(crystal))
