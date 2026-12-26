@@ -558,9 +558,12 @@ class PartyPlay:
             log.info("Drinks %s", executor.drink_buff_potions(now))
 
     def _calm(self, now: float) -> bool:
-        """In a party, standing, with nobody of it in a fight and no pull under way: a moment for a long cast."""
+        """
+        Standing, with nobody of the party in a fight and no pull under way: a moment for a long cast. Alone only when it
+        leads and there is something to pull: who waits for the others saves the crystals.
+        """
         world = self.session.world
-        return bool(self.members()) and not (
+        return bool(self.members() or self.way == "lead" and self.room_monsters(now)) and not (
             world.sitting or self.pull or self.on_party or self.party_hits or world.target_alive()
             or self.fighter.attackers(now) or now < self.waiting.trade_until or now < self._reading_until)
 

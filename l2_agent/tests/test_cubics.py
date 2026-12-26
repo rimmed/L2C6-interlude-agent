@@ -122,8 +122,18 @@ class UpkeepTest(unittest.TestCase):
         self.assertFalse(play._calm(now))
         s.world.sitting = False
         self.assertTrue(play._calm(now))
+
+    def test_alone_only_before_a_hunt(self):
+        s, play = knight()
+        now = time.time()
         s.party.members.clear()
         self.assertFalse(play._calm(now), "alone at the gate it saves the crystals")
+        s.mob(11, 500, 0)
+        self.assertTrue(play._calm(now))
+        self.assertEqual([c[0] for c in server(s, play, now, 12)[0]], [PHANTOM, VAMPIRIC])
+        self.assertEqual(play.pull, 0, "the pull waits for them")
+        play.pull, play.way = 0, "hold"
+        self.assertFalse(play._calm(now), "told to stand: the monsters near it are not to be hunted")
 
     def test_a_fight_takes_over_from_the_cast(self):
         s, play = knight()
