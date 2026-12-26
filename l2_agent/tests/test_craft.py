@@ -1,0 +1,225 @@
+"""
+Learning recipes, breaking gear and crafting (:mod:`l2_agent.craft`) against a small copy of the server's rules.
+
+Run from ``l2_agent/``: ``python -m unittest tests.test_craft``.
+"""
+
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from l2_agent.craft import RecipeBook, Workshop
+from l2_agent.journal import FAILED, INTERRUPTED, OK, REFUSED, Journal
+from l2_client import packets
+
+SCROLL, SHOT, ORE, CRYSTAL, SWORD = 1804, 1463, 1785, 1458, 129
+ROW = {"id": 20, "item_id": SCROLL, "name": "mk_soulshot_d", "level": 2, "dwarven": True, "success_rate": 100,
+       "product_id": SHOT, "product_count": 156, "mp": 40, "hp": 0,
+       "ingredients": [{"item_id": ORE, "count": 3}, {"item_id": CRYSTAL, "count": 1}]}
+
+
+class Knowledge:
+    def recipes(self, ids=None, item_ids=None, products=None):
+        return [ROW] if SCROLL in (item_ids or ()) or SHOT in (products or ()) else []
+
+    def item(self, item_id):
+        return {SWORD: {"type": "Weapon", "crystal_type": "D"}, 1: {"type": "Weapon", "crystal_type": None},
+                2: {"type": "Armor", "crystal_type": "C"}}.get(item_id)
+
+
+class Server:
+    """A session whose server answers at once, by the rules of RecipeManager and RequestCrystallizeItem."""
+
+    def __init__(self, bag, craft=2, crystallize=1, mp=200, known=(), journal=None):
+        self.knowledge, self.journal = Knowledge(), journal or Journal()
+        self.char = SimpleNamespace(items=[{"object_id": 100 + i, "item_id": i, "count": n} for i, n in bag.items()],
+                                    skills=[{"id": 172, "level": craft}, {"id": 248, "level": crystallize}],
+                                    cur_mp=mp, max_mp=200)
+        self.world = SimpleNamespace(sitting=False, dead=False)
+        self.recipe_books, self.book = {}, set(known)
+        self.fails = self.deaf = False
+        self.cheated = 0
+        self.rests = self.sat = 0
+
+    def item_count(self, item_id):
+        return sum(i["count"] for i in self.items_of(item_id))
+
+    def items_of(self, item_id):
+        return [i for i in self.char.items if i["item_id"] == item_id]
+
+    def add(self, item_id, count):
+        rows = self.items_of(item_id)
+        if rows:
+            rows[0]["count"] += count
+        else:
+            self.char.items.append({"object_id": 100 + item_id, "item_id": item_id, "count": count})
+        self.char.items = [i for i in self.char.items if i["count"] > 0]
+
+    def wait_until(self, predicate, timeout, step=0.1):
+        return bool(predicate())
+
+    def idle(self, seconds):
+        if self.world.sitting:
+            self.rests += 1
+            self.char.cur_mp = min(self.char.cur_mp + 10, self.char.max_mp)
+
+    def transact(self, packet):
+        self.send(packet)
+
+    def send(self, packet):
+        op, args = packet[2], packet[3:]
+        if op == 0x45:
+            self.world.sitting = not self.world.sitting
+            self.sat += self.world.sitting
+        elif self.deaf:
+            return
+        elif op == 0xAC:
+            self.recipe_books[struct.unpack_from("<i", args)[0] == 0] = set(self.book)
+        elif op == 0x14:
+            self.add(SCROLL, -1)
+            self.book.add(20)
+        elif op == 0x72:
+            item = next(i for i in self.char.items if i["object_id"] == struct.unpack_from("<i", args)[0])
+            self.add(item["item_id"], -1)
+            self.add(CRYSTAL, 9)
+        elif op == 0xAF:
+            if struct.unpack_from("<i", args)[0] not in self.book:
+                self.cheated += 1
+            elif self.char.cur_mp >= 40 and self.item_count(ORE) >= 3 and self.item_count(CRYSTAL):
+                self.char.cur_mp -= 40
+                self.add(ORE, -3)
+                self.add(CRYSTAL, -1)
+                self.add(SHOT, 0 if self.fails else 156)
+
+
+def hands(s):
+    book = RecipeBook(s.knowledge, s)
+    return book, Workshop(book, s), book.by_item(SCROLL)
+
+
+class PacketsTest(unittest.TestCase):
+    def test_book(self):
+        body = b"\xd6" + struct.pack("<iiiiiii", 0, 200, 2, 20, 1, 317, 2)
+        self.assertEqual(packets.parse_recipe_book(body), {"dwarven": True, "max_mp": 200, "recipes": [20, 317]})
+        self.assertEqual(packets.parse_recipe_book(b"\xd6" + struct.pack("<iii", 1, 200, 0))["dwarven"], False)
+
+    def test_requests(self):
+        self.assertEqual(packets.build_recipe_book_open(False)[2:], b"\xac" + struct.pack("<i", 1))
+        self.assertEqual(packets.build_recipe_make_self(20)[2:], b"\xaf" + struct.pack("<i", 20))
+
+
+class RecipeBookTest(unittest.TestCase):
+    def test_learns_from_the_bag_once(self):
+        s = Server({SCROLL: 2})
+        book, _, recipe = hands(s)
+        self.assertTrue(book.learn(recipe))
+        self.assertTrue(book.learn(recipe))
+        self.assertEqual((s.item_count(SCROLL), book.knows(recipe)), (1, True))
+
+    def test_a_scavenger_keeps_the_recipe(self):
+        s = Server({SCROLL: 1}, craft=1)
+        book, _, recipe = hands(s)
+        self.assertFalse(book.learn(recipe))
+        self.assertEqual(s.item_count(SCROLL), 1)
+        self.assertIn("needs 2", book.refusal(recipe))
+
+    def test_what_makes_a_soulshot(self):
+        book, _, recipe = hands(Server({}))
+        self.assertEqual(book.making(SHOT), [recipe])
+        self.assertEqual(recipe.ingredients, ((ORE, 3), (CRYSTAL, 1)))
+
+
+class WorkshopTest(unittest.TestCase):
+    def test_from_the_sword_to_the_shots(self):
+        s = Server({SCROLL: 1, ORE: 100, SWORD: 1})
+        book, shop, recipe = hands(s)
+        self.assertTrue(book.learn(recipe))
+        self.assertEqual(shop.crystallize(s.items_of(SWORD)[0]), 9)
+        self.assertEqual(shop.possible(recipe), 9)
+        made = shop.craft(recipe, 9)
+        self.assertEqual((made.runs, made.pieces, made.stopped), (9, 9 * 156, ""))
+        self.assertEqual((s.item_count(SHOT), s.item_count(ORE), s.item_count(CRYSTAL)), (9 * 156, 73, 0))
+        self.assertFalse(s.world.sitting)
+        self.assertEqual(s.sat, 1)  # one long rest, not one before each run
+
+    def test_never_asks_for_a_recipe_it_does_not_know(self):
+        s = Server({ORE: 9, CRYSTAL: 3})
+        _, shop, recipe = hands(s)
+        self.assertEqual((shop.craft(recipe).stopped, s.cheated), ("recipe not known", 0))
+
+    def test_stops_when_the_materials_are_gone(self):
+        s = Server({ORE: 7, CRYSTAL: 5}, known={20})
+        _, shop, recipe = hands(s)
+        made = shop.craft(recipe, 5)
+        self.assertEqual((made.runs, made.stopped), (2, "no materials"))
+
+    def test_a_monster_ends_the_rest(self):
+        s = Server({ORE: 30, CRYSTAL: 10}, known={20}, mp=50)
+        _, shop, recipe = hands(s)
+        made = shop.craft(recipe, 5, interrupted=lambda: s.rests >= 3)
+        self.assertEqual((made.runs, made.stopped, s.world.sitting), (1, "interrupted", False))
+
+    def test_a_failed_attempt_costs_the_materials(self):
+        s = Server({ORE: 6, CRYSTAL: 2}, known={20})
+        s.fails = True
+        _, shop, recipe = hands(s)
+        made = shop.craft(recipe, 2)
+        self.assertEqual((made.runs, made.pieces, s.item_count(ORE)), (2, 0, 0))
+
+    def test_a_recipe_that_takes_nearly_the_whole_bar(self):
+        s = Server({ORE: 6, CRYSTAL: 2}, known={20}, mp=0)
+        s.char.max_mp = 40
+        _, shop, recipe = hands(s)
+        self.assertEqual(shop.craft(recipe, 2).runs, 2)
+        s.char.max_mp = 39
+        self.assertIn("39 at most", shop.craft(recipe).stopped)
+
+    def test_what_it_can_break(self):
+        s = Server({SWORD: 1, 1: 1, 2: 1})
+        _, shop, _ = hands(s)
+        crystal = {i["item_id"]: shop.crystal_of(i) for i in s.char.items}
+        self.assertEqual(crystal, {SWORD: CRYSTAL, 1: None, 2: None})  # no grade; C grade is too much for level 1
+        self.assertIsNone(shop.crystal_of({**s.items_of(SWORD)[0], "equipped": True}))
+        s.char.skills = []
+        self.assertIsNone(shop.crystal_of(s.items_of(SWORD)[0]))
+
+    def test_the_journal_tells_why(self):
+        def status(s, interrupted=lambda: False, runs=2):
+            _, shop, recipe = hands(s)
+            lines = []
+            s.journal.write = lines.append
+            shop.craft(recipe, runs, interrupted=interrupted)
+            return lines[-1]["status"]
+
+        full = {ORE: 30, CRYSTAL: 10}
+        self.assertEqual(status(Server(full, known={20})), OK)
+        self.assertEqual(status(Server(full)), REFUSED)
+        self.assertEqual(status(Server(full, known={20}), lambda: True), INTERRUPTED)
+        deaf = Server(full, known={20})
+        deaf.recipe_books, deaf.deaf = {True: {20}}, True
+        self.assertEqual(status(deaf), FAILED)
+
+
+class ConverterTest(unittest.TestCase):
+    def test_xml(self):
+        import xml.etree.ElementTree as ET
+
+        from l2_NN.tools.recipe_xml2parquet import parse_recipe
+
+        xml = ('<item id="20" recipeId="1804" name="mk_soulshot_d" craftLevel="2" type="dwarven" successRate="100">'
+               '<ingredient id="1785" count="3" /><ingredient id="1458" count="1" /><production id="1463" count="156" />'
+               '<statUse name="MP" value="40" /></item>')
+        self.assertEqual(parse_recipe(ET.fromstring(xml)), ROW)
+
+    def test_a_data_folder_without_recipes(self):
+        from l2_agent.kbservice.store import KbStore
+        from l2_agent.kbservice.tables import KbTables
+
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(KbStore(KbTables(Path(d))).recipes(products=[SHOT]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

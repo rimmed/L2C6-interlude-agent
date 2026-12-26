@@ -185,6 +185,8 @@ class Session:
         #: the last AcquireSkillList of a trainer and the last warehouse list, with their "received" time
         self.skill_list: dict | None = None
         self.warehouse: dict | None = None
+        #: the recipe books the server showed (RecipeBookItemList): dwarven or common -> the numbers of the recipes
+        self.recipe_books: dict[bool, set[int]] = {}
         #: the last MultiSellList, its pages joined
         self.multisell: dict | None = None
         self.party: Party | None = None
@@ -476,6 +478,9 @@ class Session:
         elif pid in (G.WAREHOUSE_DEPOSIT_LIST, G.WAREHOUSE_WITHDRAW_LIST):
             kind = "deposit" if pid == G.WAREHOUSE_DEPOSIT_LIST else "withdraw"
             self.warehouse = {**packets.parse_warehouse_list(body), "kind": kind, "received": now}
+        elif pid == G.RECIPE_BOOK_ITEM_LIST:
+            book = packets.parse_recipe_book(body)
+            self.recipe_books[book["dwarven"]] = set(book["recipes"])
         elif pid == G.ETC_STATUS_UPDATE:
             char.apply_etc_status_update(packets.parse_etc_status_update(body))
         elif pid == G.QUEST_LIST:

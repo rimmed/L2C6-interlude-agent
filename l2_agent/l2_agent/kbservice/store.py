@@ -55,7 +55,8 @@ class KbStore:
     def version(self) -> str:
         """Changes when a Parquet file changes: the clients drop their caches then."""
         h = hashlib.sha256()
-        for name in ("npcs", "items", "spawns", "buylists", "teleports", "skill_trees", "trainers", "zones", "quests"):
+        for name in ("npcs", "items", "spawns", "buylists", "teleports", "skill_trees", "trainers", "zones", "quests",
+                     "recipes"):
             p = self.t.data_dir / f"{self.t.prefix}{name}.parquet"
             if p.exists():
                 st = p.stat()
@@ -164,6 +165,15 @@ class KbStore:
     def sellers_of(self, item_id: int, area: Area | None = None) -> list[int]:
         return self.t.sellers_of(int(item_id), area)
 
+    def recipes(self, ids: list[int] | None = None, item_ids: list[int] | None = None,
+                products: list[int] | None = None) -> list[dict]:
+        """The recipes with one of the numbers, of the recipe items, making one of ``products`` (each: any)."""
+        r = self.t.recipes
+        for column, wanted in (("id", ids), ("item_id", item_ids), ("product_id", products)):
+            if wanted is not None:
+                r = r[r[column].isin([int(i) for i in wanted])]
+        return _records(r)
+
     # -- quests ----------------------------------------------------------------------------------------------------
 
     def quests_starting_in(self, area: Area, level: int) -> list[int]:
@@ -234,7 +244,7 @@ METHODS = frozenset({
     "localref", "npc_name", "item_name", "item_price", "spawn_points", "nearest_spawn", "threats", "dangerous", "dangerous_at",
     "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "buylists_of", "buylist_rows", "sellers_of",
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
-    "signs_dungeons", "tool",
+    "signs_dungeons", "tool", "recipes",
 })
 #: answers not kept in the server's cache (big ones are built once in the store anyway, or vary)
 UNCACHED = frozenset({"localref", "tool"})

@@ -64,8 +64,11 @@ def world(folder: Path) -> None:
               for lv, gl, sp in ((1, 20, 1000), (2, 24, 2000), (3, 40, 9000))]
     quests = [{"id": 7, "name": "Mithril for the Smith", "min_level": 25.0, "start_npcs": [4], "kill_npcs": [2],
                "repeatable": False}]
+    recipes = [{"id": 20, "item_id": 1804, "name": "mk_soulshot_d", "level": 2, "dwarven": True, "success_rate": 100,
+                "product_id": 1463, "product_count": 156, "mp": 40, "hp": 0,
+                "ingredients": [{"item_id": 1785, "count": 3}, {"item_id": 1458, "count": 1}]}]
     for name, rows in (("npcs", npcs), ("items", items), ("spawns", spawns), ("teleports", teleports),
-                       ("buylists", buylists), ("skill_trees", skills), ("quests", quests)):
+                       ("buylists", buylists), ("skill_trees", skills), ("quests", quests), ("recipes", recipes)):
         pd.DataFrame(rows).to_parquet(folder / f"t_{name}.parquet", index=False)
 
 

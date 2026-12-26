@@ -263,6 +263,15 @@ class Knowledge:
         """Merchants (NPC ids) whose lists hold ``item_id``, those with a spawn in ``area`` when given."""
         return self._ask(list, "sellers_of", item_id=int(item_id), area=area)
 
+    def recipes(self, ids: list[int] | None = None, item_ids: list[int] | None = None,
+                products: list[int] | None = None) -> list[dict]:
+        """
+        The recipes (``id``, ``item_id``, ``level``, ``dwarven``, ``product_id``, ``product_count``, ``mp``,
+        ``ingredients`` ...) by number, by the recipe's item or by what they make; no argument: all of them.
+        """
+        return self._ask(list, "recipes", **{k: sorted(int(i) for i in v) if v is not None else None for k, v in
+                                             (("ids", ids), ("item_ids", item_ids), ("products", products))})
+
     def quests_starting_in(self, area: Area, level: int) -> list[int]:
         """Ids of the quests whose start NPC stands in ``area`` and whose minimum level is reached."""
         return self._ask(list, "quests_starting_in", area=area, level=int(level))

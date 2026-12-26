@@ -45,6 +45,8 @@ CALLS = [
     ("buylists_of", {"npc_id": 4}), ("buylist_rows", {"item_ids": [1463], "npc_ids": [4]}),
     ("buylist_rows", {"item_ids": None, "npc_ids": [5]}),
     ("sellers_of", {"item_id": 1463, "area": None}), ("sellers_of", {"item_id": 1463, "area": Area("far", 9e4, 1e5, 0, 1)}),
+    ("recipes", {"ids": None, "item_ids": None, "products": None}), ("recipes", {"products": [1463]}),
+    ("recipes", {"ids": [20], "item_ids": [1804]}), ("recipes", {"item_ids": [1]}),
     ("quests_starting_in", {"area": AREA, "level": 30}), ("quests_starting_in", {"area": AREA, "level": 10}),
     ("quest", {"quest_id": 7}), ("quest", {"quest_id": 8}),
     ("skill_tree", {"class_id": 54}), ("teleports_of", {"npc_id": 5}), ("gatekeepers", {}),

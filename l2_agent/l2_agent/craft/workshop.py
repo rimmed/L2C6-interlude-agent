@@ -1,0 +1,157 @@
+"""Work with the hands: breaking gear into crystals and making things by a recipe, resting when the MP runs out."""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass
+from typing import Callable
+
+from l2_client import packets
+
+from ..journal import FAILED, INTERRUPTED, OK, REFUSED, recorded
+from .recipes import ANSWER_S, Recipe, RecipeBook
+
+log = logging.getLogger(__name__)
+
+CRYSTALLIZE = 248
+#: grade -> (the level of Crystallize it takes, the crystal)
+CRYSTALS = {"D": (1, 1458), "C": (2, 1459), "B": (3, 1460), "A": (4, 1461), "S": (5, 1462)}
+#: the server makes one thing in 0.3 s at most (FloodProtectorManufactureInterval); nobody clicks that fast
+CLICK_S = 0.7
+#: how long after the materials are gone the product may take to show up in the bag (none: the attempt failed)
+PRODUCT_S = 1.5
+#: MP to rest up to, of the full bar, and how long it may stand still before the rest is given up
+RESTED, STUCK_S = 0.95, 60.0
+
+
+@dataclass
+class Made:
+    """What came of an order: runs asked for, runs done, pieces made, and why it stopped early."""
+
+    asked: int
+    runs: int = 0
+    pieces: int = 0
+    stopped: str = ""
+
+
+def judge_made(_workshop, made: Made, details: dict) -> tuple[str, str]:
+    details.update(runs=made.runs, pieces=made.pieces)
+    if made.runs >= made.asked:
+        return OK, ""
+    status = {"interrupted": INTERRUPTED, "no answer": FAILED}.get(made.stopped, REFUSED)
+    return status, f"{made.stopped} after {made.runs} of {made.asked}"
+
+
+class Workshop:
+    """The hands of one character. It needs no place: a player crafts where it stands or sits."""
+
+    def __init__(self, book: RecipeBook, session):
+        self.book = book
+        self.session = session
+
+    # -- crystals ------------------------------------------------------------------------------------------------------
+
+    def crystal_of(self, item: dict) -> int | None:
+        """The crystal the character can get out of ``item`` of its bag; ``None``: none, or it is worn."""
+        s = self.session
+        row = s.knowledge.item(item["item_id"])
+        if row is None or row["type"] not in ("Weapon", "Armor") or item.get("equipped"):
+            return None
+        need, crystal = CRYSTALS.get(row["crystal_type"], (99, None))
+        have = next((int(k["level"]) for k in s.char.skills if k["id"] == CRYSTALLIZE), 0)
+        return crystal if have >= need else None
+
+    @recorded("crystallize", lambda self, item: {"item": item["item_id"]})
+    def crystallize(self, item: dict) -> int:
+        """Break ``item`` of the bag into crystals; how many came out."""
+        s, crystal = self.session, self.crystal_of(item)
+        if crystal is None:
+            s.journal.hint(REFUSED, "worn, no grade, or the skill is too low")
+            return 0
+        before = s.item_count(crystal)
+        s.transact(packets.build_crystallize_item(item["object_id"], 1))
+        s.wait_until(lambda: s.item_count(crystal) > before, ANSWER_S)
+        return s.item_count(crystal) - before
+
+    # -- things --------------------------------------------------------------------------------------------------------
+
+    def possible(self, recipe: Recipe) -> int:
+        """How many runs the materials in the bag are enough for."""
+        return min((self.session.item_count(i) // n for i, n in recipe.ingredients), default=0)
+
+    @recorded("craft", lambda self, recipe, runs=1, **_: {"recipe": recipe.id, "product": recipe.product_id,
+                                                          "asked": runs}, judge_made)
+    def craft(self, recipe: Recipe, runs: int = 1, interrupted: Callable[[], bool] = lambda: False) -> Made:
+        """
+        Make ``recipe`` ``runs`` times, sitting down for MP in between. ``interrupted``: something else comes first
+        (a monster); it is asked before each run and during the rest.
+        """
+        s, made = self.session, Made(runs)
+        made.stopped = self._refusal(recipe)
+        while not made.stopped and made.runs < runs:
+            if interrupted() or s.world.dead:
+                made.stopped = "interrupted"
+            elif not self.possible(recipe):
+                made.stopped = "no materials"
+            elif s.char.cur_mp < recipe.mp:
+                made.stopped = self._rest(recipe.mp, recipe.mp * (runs - made.runs), interrupted)
+            else:
+                pieces = self._once(recipe)
+                if pieces is None:
+                    made.stopped = "no answer"
+                else:
+                    made.runs += 1
+                    made.pieces += pieces
+        self._stand()
+        log.info("Crafted %s: %d pieces in %d of %d runs %s", recipe.name, made.pieces, made.runs, runs, made.stopped)
+        return made
+
+    def _refusal(self, recipe: Recipe) -> str:
+        s = self.session
+        if recipe.dwarven not in s.recipe_books:
+            self.book.open(recipe.dwarven)
+        if not self.book.knows(recipe):
+            return "recipe not known"
+        if s.char.max_mp and recipe.mp > s.char.max_mp:
+            return f"needs {recipe.mp} MP, has {s.char.max_mp} at most"
+        return self.book.refusal(recipe)
+
+    def _once(self, recipe: Recipe) -> int | None:
+        """One run: the pieces made (0: the attempt failed), ``None`` when the server did nothing."""
+        s = self.session
+        first = recipe.ingredients[0][0]
+        materials, product = s.item_count(first), s.item_count(recipe.product_id)
+        s.send(packets.build_recipe_make_self(recipe.id))
+        # the server's "success" comes before the work as well: only the bag tells what happened
+        if not s.wait_until(lambda: s.item_count(first) < materials, ANSWER_S):
+            return None
+        s.wait_until(lambda: s.item_count(recipe.product_id) > product, PRODUCT_S)
+        s.idle(CLICK_S)
+        return max(s.item_count(recipe.product_id) - product, 0)
+
+    def _rest(self, least: float, wanted: float, interrupted: Callable[[], bool]) -> str:
+        """
+        Sit until there is MP for ``wanted`` or the bar is nearly full, but for ``least`` in any case; why it was
+        broken off, empty when not.
+        """
+        s, char = self.session, self.session.char
+        goal = max(least, min(wanted, char.max_mp * RESTED))
+        best, since = char.cur_mp, time.time()
+        if not s.world.sitting:
+            s.send(packets.build_request_action_use(0))
+        while char.cur_mp < goal:
+            if interrupted() or s.world.dead:
+                return "interrupted"
+            if char.cur_mp > best:
+                best, since = char.cur_mp, time.time()
+            elif time.time() - since > STUCK_S:
+                return "no MP"
+            s.idle(1.0)
+        return ""
+
+    def _stand(self) -> None:
+        s = self.session
+        if s.world.sitting and not s.world.dead:
+            s.send(packets.build_request_action_use(0))
+            s.wait_until(lambda: not s.world.sitting, 3.0)

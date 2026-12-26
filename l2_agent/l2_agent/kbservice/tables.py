@@ -8,6 +8,7 @@ them; an agent asks the service (:class:`l2_agent.knowledge.Knowledge`). A terri
 
 from __future__ import annotations
 
+import logging
 import math
 from functools import cached_property
 from pathlib import Path
@@ -16,6 +17,12 @@ import numpy as np
 import pandas as pd
 
 from ..knowledge import DANGER_LEVELS, DANGER_RADIUS, DATA_DIR, Area, Point
+
+log = logging.getLogger(__name__)
+
+#: the columns of the recipes: a data folder made before there was crafting has no such file
+RECIPES = ("id", "item_id", "name", "level", "dwarven", "success_rate", "product_id", "product_count", "mp", "hp",
+           "ingredients")
 
 
 class KbTables:
@@ -36,7 +43,8 @@ class KbTables:
 
     def preload(self) -> None:
         """Read every table now (before a fork, so the agents share them)."""
-        for name in ("npcs", "items", "spawns", "buylists", "teleports", "skill_trees", "trainers", "zones", "quests"):
+        for name in ("npcs", "items", "spawns", "buylists", "teleports", "skill_trees", "trainers", "zones", "quests",
+                     "recipes"):
             getattr(self, name)
 
     def _read(self, name: str) -> pd.DataFrame:
@@ -83,6 +91,15 @@ class KbTables:
     @cached_property
     def quests(self) -> pd.DataFrame:
         return self._read("quests").set_index("id", drop=False)
+
+    @cached_property
+    def recipes(self) -> pd.DataFrame:
+        try:
+            return self._read("recipes")
+        except FileNotFoundError:
+            log.warning("No %srecipes.parquet in %s: nobody can craft (l2_NN/tools/recipe_xml2parquet.py)",
+                        self.prefix, self.data_dir)
+            return pd.DataFrame(columns=list(RECIPES))
 
     # ------------------------------------------------------------------
     # Names

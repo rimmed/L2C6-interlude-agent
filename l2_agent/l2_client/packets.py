@@ -137,6 +137,8 @@ class GameServerPacket(IntEnum):
     TRADE_PRESS_OTHER_OK = 0x7C
     PARTY_MEMBER_POSITION = 0xA7
     MULTI_SELL_LIST = 0xD0
+    RECIPE_BOOK_ITEM_LIST = 0xD6
+    RECIPE_ITEM_MAKE_INFO = 0xD7
     RADAR_CONTROL = 0xEB
     PARTY_SPELLED = 0xEE
     PRIVATE_STORE_MANAGE_LIST_SELL = 0x9A
@@ -212,6 +214,8 @@ class GameClientPacket(IntEnum):
     REQUEST_PRIVATE_STORE_QUIT_BUY = 0x93
     SET_PRIVATE_STORE_MSG_BUY = 0x94
     REQUEST_PRIVATE_STORE_SELL = 0x96
+    REQUEST_RECIPE_BOOK_OPEN = 0xAC
+    REQUEST_RECIPE_ITEM_MAKE_SELF = 0xAF
     EX_PACKET = 0xD0
 
 
@@ -585,6 +589,26 @@ def build_drop_item(object_id: int, count: int, x: int, y: int, z: int) -> bytes
 def build_crystallize_item(object_id: int, count: int = 1) -> bytes:
     """RequestCrystallizeItem (0x72): break an item into crystals (needs the Crystallize skill)."""
     return pack(bytearray([GameClientPacket.REQUEST_CRYSTALLIZE_ITEM]) + struct.pack("<ii", object_id, count))
+
+
+def build_recipe_book_open(dwarven: bool = True) -> bytes:
+    """RequestRecipeBookOpen (0xAC): show the dwarven or the common recipe book."""
+    return pack(bytearray([GameClientPacket.REQUEST_RECIPE_BOOK_OPEN]) + struct.pack("<i", 0 if dwarven else 1))
+
+
+def build_recipe_make_self(recipe_id: int) -> bytes:
+    """
+    RequestRecipeItemMakeSelf (0xAF): make the thing once. ``recipe_id`` is the recipe's number (not its item) and
+    must be one of the character's own book: the server punishes any other as a hack.
+    """
+    return pack(bytearray([GameClientPacket.REQUEST_RECIPE_ITEM_MAKE_SELF]) + struct.pack("<i", recipe_id))
+
+
+def parse_recipe_book(body: bytes) -> dict:
+    """RecipeBookItemList (0xD6): ``dwarven``, ``max_mp`` and the numbers of the ``recipes`` in the book."""
+    common, max_mp, count = struct.unpack_from("<iii", body, 1)
+    return {"dwarven": common == 0, "max_mp": max_mp,
+            "recipes": [struct.unpack_from("<ii", body, 13 + 8 * i)[0] for i in range(count)]}
 
 
 def build_multisell_choose(list_id: int, entry_id: int, amount: int = 1) -> bytes:
