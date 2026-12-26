@@ -19,6 +19,7 @@ from l2_client import packets
 
 from ..character import SHOTS, UNSHOT_BELOW
 from ..equipment import SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER, shots_left
+from ..huntcheck import TRIES
 from .craft_test import _character
 
 #: minutes for the way to the ground, at most
@@ -41,7 +42,8 @@ def turn(c, name: str, minutes: float) -> dict:
     s, (with_shots, below) = c.session, TURNS[name]
     if s.world.dead:
         c.fighter.revive()
-    if c.in_town and not c.hunt_check.prepare(time.time()):
+    # a mystic's own shots may weigh over half of what it carries: after TRIES it leaves as it is, as in the game
+    if c.in_town and not any(c.hunt_check.prepare(time.time()) for _ in range(TRIES + 1)):
         return {"turn": name, "error": "not ready for the hunt"}
     _load(c, with_shots)
     exp, level, deaths = getattr(s.char, "exp", 0), s.char.level, c.fighter.deaths
