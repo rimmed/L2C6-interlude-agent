@@ -21,7 +21,7 @@ from l2_agent.rooms.table import Spawn
 from l2_agent.tactics.accord import heard, told
 from l2_agent.tactics.director import Choice, TacticDirector
 from l2_agent.tactics.facts.place import Place
-from l2_agent.tactics.forecast import Rating
+from l2_agent.tactics.forecast import Rating, TacticForecast
 from l2_agent.tactics.maneuvers.lure import Lure
 from l2_agent.tactics.tactic import Amount, Pull, Tactic
 from l2_agent.testing.tactic_table import places
@@ -703,6 +703,33 @@ class ReviewTest(unittest.TestCase):
         self.assertIs(self.director.review(self.make()), first)
         self.director.learn(first.rating.low - 0.3, False)
         self.assertIsNot(self.director.review(self.make()), first)
+
+    def test_easy_fights_make_us_bolder(self):
+        """Game of 2026-12-25: every fight cost half of what was said, and still "not even one is safe"."""
+        first, hurt = self.director.review(self.make()), self.director.forecast.hurt
+        for _ in range(12):
+            tactic = self.director.review(self.make()).tactic
+            cost = 1.0 - TacticForecast(hurt=hurt).course(self.make(), tactic, 1).low
+            self.director.learn(1.0 - cost / 2, False, 1)
+        self.assertAlmostEqual(self.director.forecast.hurt, hurt / 2, delta=0.06)
+        self.assertGreater(self.director.review(self.make()).rating.low, first.rating.low)
+        self.director.learn(1.0, False, 1)
+        self.assertGreaterEqual(self.director.forecast.hurt, 0.39, "not without end")
+
+    def test_where_nothing_is_safe_easy_fights_count_too(self):
+        self.director.forecast.hurt = 2.0
+        first = self.director.review(self.make())
+        self.assertIsNone(first.tactic)
+        for _ in range(12):
+            self.director.review(self.make())
+            self.director.learn(0.9, False, 1)
+        self.assertIsNotNone(self.director.review(self.make()).tactic)
+
+    def test_a_lost_fight_never_makes_us_bolder(self):
+        self.director.review(self.make())
+        hurt = self.director.forecast.hurt
+        self.director.learn(1.0, True, 1)
+        self.assertGreaterEqual(self.director.forecast.hurt, hurt)
 
     def test_a_good_fight_between_them_counts(self):
         first = self.director.review(self.make())

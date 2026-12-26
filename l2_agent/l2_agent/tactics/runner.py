@@ -126,8 +126,9 @@ class TacticRunner:
             self._crowd = 0.0, 0.0
             self.accord.forget()
         fight, self._fight = self._fight, self.rooms.fight
-        if fight is not None and fight is not self._fight and self.choice is not None and self.choice.tactic is not None:
-            self.director.learn(fight.low + 1.0 - fight.start, fight.lost)
+        if fight is not None and fight is not self._fight and self.choice is not None \
+                and self.choice.played[0] is not None:
+            self.director.learn(fight.low + 1.0 - fight.start, fight.lost, fight.together)
 
     def frame(self, play, now: float) -> Hold | None:
         """The place we hold now, ``None``: everybody fights where the monsters are."""
