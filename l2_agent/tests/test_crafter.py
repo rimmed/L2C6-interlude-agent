@@ -157,6 +157,32 @@ class MarketTest(CrafterCase):
             if d.batch.item_id == SHOT:
                 self.assertIn(d.path, ("market_sell", "sell_to_buyshop"))
 
+    def test_its_work_goes_to_a_store_from_anywhere_in_town(self):
+        desk = self.crafter({SHOT: 2150}, own=0)
+        for _ in range(30):  # away from the market spot the scores of the store and the merchant were as good as equal
+            shot, = (d for d in desk.plan() if d.batch.item_id == SHOT)
+            self.assertEqual(shot.path, "market_sell")
+            self.assertNotIn("npc_sell", shot.scores)
+
+    def test_who_needs_shots_begins_near_its_price(self):
+        desk = self.crafter({}, known=False)
+        shot, = (w for w in desk.wants(shot_item=SHOT, shot_target=2000) if w["item_id"] == SHOT)
+        self.assertGreaterEqual(shot["bid"], int(0.85 * shot["most"]))
+        self.assertLessEqual(shot["bid"], shot["most"])
+
+    def test_the_wants_made_anew_while_it_looks_around(self):
+        desk, spot = self.crafter({}, known=False), SimpleNamespace(x=0, y=0)
+        desk.market_spot, desk.prices.save = lambda: spot, lambda: None
+        type(desk).on_market, before = property(lambda _s: True), type(desk).on_market
+        self.addCleanup(setattr, type(desk), "on_market", before)
+        desk.browse = lambda *_a, **_k: desk.wanting.clear()
+        desk.bargains = lambda: [("Smith", SHOT, 300, 11)] if SHOT in desk.wanting else []
+        desk.buy_from = lambda _who, _item, count, _price: count
+        self.assertEqual(desk.buy_shots(SHOT, 1000), 300)
+        self.assertEqual(desk.wanting[SHOT]["count"], 700)
+        self.assertEqual(desk.buy_shots(SHOT, 200), 200)
+        self.assertNotIn(SHOT, desk.wanting)
+
     def test_another_place_when_one_is_out_of_reach(self):
         desk, walked = self.crafter({}), []
         desk.session.players_sitting, desk.session.players, desk.session.npcs = set(), {}, {}

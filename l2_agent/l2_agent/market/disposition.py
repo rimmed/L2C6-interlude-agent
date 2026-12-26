@@ -138,7 +138,8 @@ class LootDisposition:
         price, target = 0, ""
 
         npc = p.npc_buys(batch.item_id)
-        if npc > 0:
+        made = batch.kind == "product"  # its own work: the merchant pays less than half of what it cost
+        if npc > 0 and not made:
             adena["npc_sell"], minutes["npc_sell"] = npc * n, NPC_MIN
 
         bid = p.best_bid(batch.item_id, now)
@@ -156,7 +157,7 @@ class LootDisposition:
             here = self.merchant(batch.item_id)
             if here is not None:
                 ask = max(min(ask, int(here * NPC_TAX * UNDER_MERCHANT)), 1)
-            sells = SELLS_OFFLINE if view.offline else SELLS_ON_MARKET if view.on_market else SELLS_ELSEWHERE
+            sells = SELLS_OFFLINE if view.offline else SELLS_ON_MARKET if view.on_market or made else SELLS_ELSEWHERE
             if self.common(batch.item_id):
                 sells = SELLS_COMMON
             if self.demand is not None:

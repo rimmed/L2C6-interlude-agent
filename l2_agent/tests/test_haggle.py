@@ -472,6 +472,28 @@ class PlaceTalkTest(unittest.TestCase):
         self.assertIn("біля торговця Lara", market.names_place(link, "Crafter", market.whisper(link, "Crafter", "ок", 1.0)))
 
 
+class UsedUpTest(unittest.TestCase):
+    """The seller of shots hunts on while it talks: 1887 were offered, 21 fewer were in the bag at the next word."""
+
+    def talk(self, left):
+        good = {"item_id": 1463, "name": "Soulshot: D-grade", "count": 1887, "ask": 11, "least": 10, "value": 11}
+        link = SimpleNamespace(name="Smith", talker=None, near=set(), status={
+            "market": {"goods": [good], "wants": []}, "position": (0, 0, 0), "players": []})
+        market = MarketTalk(random.Random(1))
+        market.start(link, "Player", "wtb", 1463, None, None, 0.0)
+        good["count"] = left
+        market.whisper(link, "Player", "11, беру", 1.0)
+        return market.talks[(link.name, "Player")].haggle if (link.name, "Player") in market.talks else None
+
+    def test_a_few_fewer_change_the_count(self):
+        haggle = self.talk(1866)
+        self.assertNotEqual(haggle.status, "failed")
+        self.assertLessEqual(haggle.count, 1866)
+
+    def test_nearly_all_gone_ends_it(self):
+        self.assertEqual(self.talk(200).status, "failed")
+
+
 class SocietyTradeTest(unittest.TestCase):
     """A player's WTB, the haggling in whispers, the deal command, the attitude after."""
 

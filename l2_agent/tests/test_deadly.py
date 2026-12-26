@@ -216,7 +216,7 @@ class CallTest(unittest.TestCase):
         self.assertIsNone(m._went_to())
         self.assertTrue(m._travel("Fortress", 25)[0])
         self.assertEqual(m._went_to(), {"place": "Fortress", "distance": 0})
-        self.assertEqual(m._places(), [{"place": "Fortress", "count": 50, "crowd": 4, "fierce": 0, "distance": 14000, "deadly": True}])
+        self.assertEqual(m._places(), [{"place": "Fortress", "count": 50, "crowd": 4, "fierce": 0, "way": 0, "distance": 14000, "deadly": True}])
 
 
 class DealCommandTest(unittest.TestCase):
