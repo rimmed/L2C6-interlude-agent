@@ -34,6 +34,7 @@ import time
 from typing import Callable
 
 from l2_client import packets
+from l2_client.constants import NUKERS
 from l2_client.packets import GameServerPacket as G
 from l2_client.tools.data import npc_data
 
@@ -793,7 +794,7 @@ class PartyPlay:
         if not hasattr(self, "_base_excluded"):
             self._base_excluded = encoder.excluded_skills
         limit = self.tuning["mp_free"] + (MP_HYSTERESIS if self._budget and self._budget != "free" else 0.0)
-        if share > limit:
+        if share > limit or getattr(char, "class_id", 0) in NUKERS:  # its MP is its weapon: nothing to save it for
             tier = "free"
         else:
             hp = [char.cur_hp / char.max_hp if char.max_hp else 1.0]
