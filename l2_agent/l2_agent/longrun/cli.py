@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -40,6 +41,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="length of the sessions against the stamina of 2-10 h (short test runs)")
     r.add_argument("--no-parties", action="store_true")
     r.add_argument("--no-market", action="store_true")
+    r.add_argument("--clans", action="store_true", help="the agents talk about clans (ads, requests, invitations)")
     sub.add_parser("report").add_argument("folder", type=Path, nargs="?")
     own, society = split(sys.argv[1:] if argv is None else argv)
     args = p.parse_args(own)
@@ -55,7 +57,10 @@ def main(argv: list[str] | None = None) -> int:
         KbClient(name="longrun").call("stats")
     except KbUnavailable as exc:
         p.error(f"the knowledge service does not answer ({exc}): python -m l2_agent.kbservice serve")
+    if args.clans:
+        os.environ["L2_CLANS"] = "1"  # the agents it starts take part in clans (config.CharacterConfig.clans)
     flags = [*([] if args.no_parties else ["--parties"]), *([] if args.no_market else ["--market-chat"]),
+             *(["--clans"] if args.clans else []),
              "--sessions", str(args.session_scale), *society]
     folder = RUNS_DIR / time.strftime("%Y%m%d-%H%M%S")
     RunSupervisor(players, args.online, Launcher(flags), folder, rest_h=args.rest).run(args.hours)
