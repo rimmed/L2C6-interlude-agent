@@ -131,6 +131,7 @@ class SecondCareer(Career):
         self._aside: dict[int, float] = {}
         #: the quest under way: steps and deaths without progress, since when there is none, what was tried
         self._stuck, self._died, self._since, self._tried = 0, 0, 0.0, []
+        self._in_vain, self._got_there = 0, True
         self._under_way = 0
         #: what the last NPC said
         self._said = ""
@@ -201,6 +202,7 @@ class SecondCareer(Career):
         self.report.stage(quest_id, facts.name, cond, self._words(step))
         deaths = self.hunter.fighter.deaths
         advice = self._advice(facts, cond)
+        self._got_there = True
         self._do(advice.step if advice else step, facts, quest)
         runner.refresh()
         moved = self._mark(facts) != before
@@ -221,9 +223,12 @@ class SecondCareer(Career):
 
     def _reset(self) -> None:
         self._stuck, self._died, self._since, self._tried = 0, 0, time.time(), []
+        #: ... and the tries among them that were made: one that never got to its place says nothing about the step
+        self._in_vain, self._got_there = 0, True
 
     def _no_progress(self, facts, cond: int | None, step: Step, died: int) -> None:
         self._died += died
+        self._in_vain += not died and self._got_there
         self._stuck += not died  # a death says that the fight was hard, not that the step is wrong
         self._tried = [*dict.fromkeys([*self._tried, self._words(step)])]
         for over, why in ((self._stuck >= GIVE_UP_AFTER, f"{self._stuck} tries without progress"),
@@ -239,7 +244,8 @@ class SecondCareer(Career):
 
     def _advice(self, facts, cond: int | None):
         """The model's word every second time the plan's own step brought nothing."""
-        if self.advisor is None or cond is None or self._stuck < ASK_AFTER or (self._stuck - ASK_AFTER) % 2:
+        if self.advisor is None or cond is None or not self._got_there \
+                or self._in_vain < ASK_AFTER or (self._in_vain - ASK_AFTER) % 2:
             return None
         advice = self.advisor.ask(facts, cond, self._said, self._tried)
         if advice is not None:
@@ -302,6 +308,7 @@ class SecondCareer(Career):
     def _talk(self, step: Talk, facts) -> bool:
         # one that stands there for a few minutes has no known place: it is in sight or nowhere
         if self.session.find_npc(step.npc_id) is None and not self._go_to(step.npc_id):
+            self._got_there = False
             return False
         self.quests.area = None
         dialog = self.quests.advance(step.npc_id, facts, prefer=step.prefer)
@@ -321,6 +328,7 @@ class SecondCareer(Career):
                     return
             area = hunter.go_to_monsters(step.monsters)
             if area is None:
+                self._got_there = False
                 return
             self.traveller.scope, self.quests.area = None, area
             levels, self.quests.levels = self.quests.levels, MONSTER_LEVELS

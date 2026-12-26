@@ -337,6 +337,17 @@ class Patience(unittest.TestCase):
         self.assertEqual([(q, c) for q, c, _ in asked], [(211, 1)])
         self.assertEqual(it.report.data["quests"]["211"]["advice"][0]["advice"], "talk to 30644")
 
+    def test_the_model_is_not_asked_about_a_place_the_character_never_got_to(self):
+        asked = []
+        game, it = self.start(SimpleNamespace(ask=lambda *a: asked.append(a)))
+        it.advance()
+        game.frozen.add(211)
+        it._talk = lambda *a: setattr(it, "_got_there", False)
+        it._hunt = lambda *a: setattr(it, "_got_there", False)
+        for _ in range(second_career.ASK_AFTER + 2):
+            it.advance()
+        self.assertFalse(asked)
+
     def test_no_change_below_level_40(self):
         profession = SECOND_PROFESSIONS[2]
         marks = {2627: 1, 2734: 1, 2762: 1}

@@ -44,6 +44,8 @@ MAX_CLIMB = 40
 MARGINS = (256, 1024)
 #: sizes (powers of two) of the search's node table, the next when one is full (the last one full: no way)
 NODE_BITS = (18, 21)
+#: ... for a character sent deep into mines and lairs: 160 MB and seconds of search, for a way of 100000 units
+FAR_NODE_BITS = (*NODE_BITS, 23)
 #: the longest straight walk between two turns (cells)
 LONGEST = 150
 #: a goal cell may be wrong (a roof): the reachable cell nearest to it within this many cells will do
@@ -67,6 +69,8 @@ CACHE_DIR = Path(os.environ.get("L2_GEO_CACHE", "/dev/shm/l2_geocache"))
 
 class GeoMap:
     """The cell grid of the regions in the geodata table."""
+
+    node_bits = NODE_BITS
 
     def __init__(self, path: Path | str = DATA_DIR / "l2jc6_geodata.parquet",
                  zones: Path | str | None = DATA_DIR / "l2jc6_zones.parquet"):
@@ -257,7 +261,7 @@ class GeoMap:
             box = (min(s[0], g[0]) - margin, min(s[1], g[1]) - margin,
                    max(s[0], g[0]) + margin + 1, max(s[1], g[1]) + margin + 1)
             regs, water = self._compiled(box[0], box[1], box[2] - 1, box[3] - 1)
-            for bits in NODE_BITS:
+            for bits in self.node_bits:
                 way, status = pathfinder.search(regs, water, threats, *s, int(start.z), *g, int(goal.z), box, GOAL_CELLS,
                                                 MAX_CLIMB, MAX_STEP, bits)
                 if status >= 0:

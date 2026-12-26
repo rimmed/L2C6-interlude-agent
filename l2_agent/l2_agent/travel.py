@@ -46,6 +46,8 @@ SCROLL_OF_ESCAPE = 736
 ESCAPE_FROM, ESCAPE_CAST_S = 14000.0, 26.0
 #: it is read so many times when blows break the cast
 ESCAPE_TRIES = 3
+#: a destination no way leads on from, or that the character died on the way from, is not taken for so long
+DEAD_END_S = 3600.0
 #: the chat command /unstuck: an escape to the nearest town for nothing, whose cast takes five minutes
 UNSTUCK, UNSTUCK_CAST_S = 52, 310.0
 #: this near to a gatekeeper the scroll would lead nowhere
@@ -132,7 +134,7 @@ class Traveller:
         #: the last journey was not made because the windows could not follow a jump
         self.held_back = False
         #: (where a gatekeeper sends, the goal) it turned out not to be walkable between
-        self._dead_ends: set[tuple[Point, Point]] = set()
+        self._dead_ends: dict[tuple[Point, Point], float] = {}
 
     # ------------------------------------------------------------------
     # Where the character is, what is near
@@ -533,7 +535,7 @@ class Traveller:
         adena = s.adena if adena is None else adena
         start = start or Point(*s.position)
         best: dict[Point, float] = {start: 0.0}
-        free = self._rides_free()
+        free, now = self._rides_free(), time.time()
         queue = [(0.0, 0, start, 0, ())]
         count, found, found_effort = 0, None, _walk_effort(start, goal) if on_foot else float("inf")
         if found_effort < float("inf"):
@@ -549,7 +551,7 @@ class Traveller:
                 if walk > GATEKEEPER_RANGE:
                     continue
                 for hop in offers:
-                    if (hop.arrival, goal) in self._dead_ends:
+                    if self._dead_ends.get((hop.arrival, goal), 0.0) > now:
                         continue
                     hop = replace(hop, fee=0) if free else hop
                     total = effort + walk + TELEPORT_EFFORT + hop.fee * ADENA_EFFORT
@@ -629,7 +631,7 @@ class Traveller:
         if self.observer is not None:
             self.observer.before_journey()
         may_jump = self.observer is None or self.observer.may_leave()
-        for _ in range(8):
+        for _ in range(12):
             hops = self.plan(goal, on_foot=on_foot)
             may_jump = may_jump and (self.observer is None or self.observer.may_leave())  # a jump may have left one
             if not may_jump and (hops or on_foot is False):
@@ -650,6 +652,8 @@ class Traveller:
                 teleports = s.world.teleports
                 if self.walk(goal, arrive=arrive, timeout=1800, interrupt=interrupt):
                     return True
+                if jumped and self.fighter.deaths > deaths:
+                    self._dead_end(arrival, goal, "died on the way")
                 if s.world.dead or interrupt is not None and interrupt():
                     return False
                 if self.fighter.deaths > deaths and s.world.teleports != teleports:
@@ -659,14 +663,16 @@ class Traveller:
                     if self.interrupted or s.distance(goal.x, goal.y) < GATEKEEPER_FROM:
                         return False
                     if jumped and arrival is not None:  # another destination of the gatekeepers then
-                        log.info("No way from %s to %s", arrival, goal)
-                        self._dead_ends.add((arrival, goal))
+                        self._dead_end(arrival, goal, "no way")
                         on_foot, jumped, arrival = False, False, None
                         continue
                     if walked:
                         return False
                     on_foot, walked = False, True  # mountains between: over a gatekeeper then
                 continue  # or in a town now: another plan from there
+            if not self._leads_on(hops[-1].arrival, goal):
+                self._dead_end(hops[-1].arrival, goal, "no way")
+                continue
             log.info("Journey to %s: %s", goal, " > ".join(f"{h.destination} ({h.fee})" for h in hops))
             if not self.teleport(hops[0].npc_id, hops[0].destination, by_foot=True, listing=hops[0].listing) \
                     and not s.world.dead:
@@ -674,6 +680,15 @@ class Traveller:
             on_foot, jumped = True, not s.world.dead  # from the new place
             arrival = hops[0].arrival
         return False
+
+    def _leads_on(self, arrival: Point, goal: Point) -> bool:
+        """Whether the map knows a way on foot from a gatekeeper's destination: looked up before the jump is paid for."""
+        geomap = self.nav.geomap
+        return geomap is None or arrival.distance(goal.x, goal.y) < JOURNEY or geomap.find_path(arrival, goal) is not None
+
+    def _dead_end(self, arrival: Point, goal: Point, why: str) -> None:
+        log.info("Not from %s to %s again soon: %s", arrival, goal, why)
+        self._dead_ends[arrival, goal] = time.time() + DEAD_END_S
 
 
 def gatekeeper_network(tables) -> list[tuple[int, Point, list[Hop]]]:

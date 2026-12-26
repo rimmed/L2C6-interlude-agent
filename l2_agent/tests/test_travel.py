@@ -26,7 +26,7 @@ def traveller(adena: int, level: int = 41) -> Traveller:
                         char=SimpleNamespace(level=level))
     s.distance = lambda x, y: HERE.distance(x, y)
     t = Traveller.__new__(Traveller)
-    t.session, t.scope, t._dead_ends = s, None, set()
+    t.session, t.scope, t._dead_ends = s, None, {}
     t._network = lambda: [(30134, Point(9670, 15537, -4568), [Hop(30134, "The Town of Gludio", 10000, TOWN)])]
     return t
 
@@ -56,7 +56,8 @@ class JourneyTest(unittest.TestCase):
                             item_count=lambda i: 1, journal=SimpleNamespace(_stack=[SimpleNamespace(kind="journey")],
                                                                             hint=lambda *a: None))
         t = Traveller.__new__(Traveller)
-        t.session, t.scope, t._dead_ends, t.observer, t.interrupted = s, None, set(), None, False
+        t.session, t.scope, t._dead_ends, t.observer, t.interrupted = s, None, {}, None, False
+        t.nav = SimpleNamespace(geomap=None)
         t.fighter = SimpleNamespace(deaths=0)
         t._network = lambda: [(1, self.GATE, [Hop(1, "Shore", 100, self.SHORE), Hop(1, "Mines", 5000, self.MINES)])]
 
@@ -91,6 +92,28 @@ class JourneyTest(unittest.TestCase):
         t.escape()
         self.assertTrue(t.reach(self.GOAL))
         self.assertEqual(t.jumps, ["Mines"])  # it remembers
+
+    def test_a_destination_the_map_knows_no_way_from_is_not_paid_for(self):
+        t = self.start(self.GATE)
+        t.nav.geomap = SimpleNamespace(find_path=lambda a, b: None if a == self.SHORE else [b])
+        self.assertTrue(t.reach(self.GOAL))
+        self.assertEqual(t.jumps, ["Mines"])
+
+    def test_another_destination_after_a_death_on_the_way_from_one(self):
+        t = self.start(self.GATE)
+        walk = t.walk
+
+        def die(goal, **kw):
+            if t.session.position != (30000, 0, 0):
+                return walk(goal)
+            t.fighter.deaths += 1
+            t.escape()
+            return False
+
+        t.walk = die
+        self.assertFalse(t.reach(self.GOAL))
+        self.assertTrue(t.reach(self.GOAL))
+        self.assertEqual(t.jumps, ["Shore", "Mines"])
 
     def test_the_scroll_is_read_again_after_a_blow(self):
         t = self.start(self.GATE)
