@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ...gear import ARROWS, GRADE_LEVEL
 from ...regions import BOW, DAGGER, DUAL, FISTS, ONE_HANDED, POLE, TWO_HANDED, trait_of
-from ...servitors import CLASSES, CRYSTAL_A, CRYSTAL_C
+from ...servitors import CLASSES, CRYSTAL_C
 
 HEAVY, LIGHT, ROBE = "HEAVY", "LIGHT", "MAGIC"
 #: the staff of who casts, beside the kinds of weapon of the fighters
@@ -23,7 +23,7 @@ SOULSHOT = {"C": 1464, "B": 1465, "A": 1466, "S": 1467}
 SPIRITSHOT = {"C": 3949, "B": 3950, "A": 3951, "S": 3952}  # blessed
 #: shots at most, and arrows; an archer's bow of the grade C takes 9 soulshots at once
 SHOTS, ARCHER_SHOTS, ARROW_COUNT = 5000, 12000, 3000
-#: crystals of a summoner: a servitor of grade C eats 15-48 an hour
+#: crystals C of a summoner: a servitor of theirs eats 15-49 an hour; one that lives on crystals A is learned at level 79
 CRYSTALS = 200
 #: a crafter has what it fires itself and no more: its shelf it is to fill by its own work
 CRAFTER_SHOTS = 1000
@@ -122,7 +122,7 @@ class Kit:
         if trait_of(self.class_id).mystic:
             out[MANA_POTION] = 20
         if self.class_id in CLASSES:
-            out[CRYSTAL_A if self.grade == "S" else CRYSTAL_C] = CRYSTALS
+            out[CRYSTAL_C] = CRYSTALS
         if weapon_of(self.class_id) == BOW:
             out[ARROWS[self.grade]] = ARROW_COUNT
         return out

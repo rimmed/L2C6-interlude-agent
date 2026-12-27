@@ -17,6 +17,7 @@ from l2_agent.craft import RecipeBook
 from l2_agent.gear import ARROWS, GRADE_LEVEL, GearRater
 from l2_agent.regions import weapon_kind
 from l2_agent.roles import role_of
+from l2_agent.servitors import CRYSTAL_A, CRYSTAL_C
 from l2_agent.testing import crowd
 from l2_agent.testing.high_levels import clans, make, people
 from l2_agent.testing.high_levels.grants import grants
@@ -64,6 +65,14 @@ class PlanTest(unittest.TestCase):
         cls.people, cls.clans = people.plan(taken={"NightHawk"})
         cls.veterans = [p for p in cls.people if isinstance(p, people.Veteran)]
         cls.buyers = [p for p in cls.veterans if not p.dwarf]
+
+    def test_summoners_have_the_crystals_of_their_servitor(self):
+        """At level 76-78 too: the one that lives on crystals A is learned at 79."""
+        for class_id, grade in ((13, "C"), (14, "A"), (28, "B"), (96, "S"), (111, "S")):
+            supplies = Kit(class_id, grade).supplies()
+            self.assertGreaterEqual(supplies[CRYSTAL_C], 3 * 49, (class_id, grade))
+            self.assertNotIn(CRYSTAL_A, supplies)
+        self.assertNotIn(CRYSTAL_C, Kit(12, "C").supplies(), "a sorcerer calls none")
 
     def test_who_is_there(self):
         self.assertEqual(len(self.people), 95 + 8 + 12)
