@@ -508,6 +508,12 @@ class ClanTalk:
         if from_leader and quest["part"] == ANEW:  # whatever it was sent on; the statue wants its old symbol forgotten
             self._out.append(self._command("clan_errand", f"{speaker} begins the clan's quest anew", quest=PROOF_QUEST, part=ANEW))
             return True
+        # ... and who came for one hunt of the quest for the fifth level goes along to the next
+        along = errand.get("part") in PART_MONSTERS and quest["part"] in PART_MONSTERS and errand["part"] != quest["part"]
+        if from_leader and along:
+            self._out.append(self._command("clan_errand", f"{speaker} goes on in the clan's quest",
+                                           quest=AMBITION_QUEST, part=quest["part"]))
+            return True
         if not from_leader or errand and not past:
             return False
         if quest["part"] == SYMBOL_PART:

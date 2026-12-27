@@ -7,6 +7,7 @@ and bag, the leader's way through it against a small copy of the server's script
 
 import random
 import tempfile
+import math
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,7 +43,8 @@ class Server:
         #: wyrms that despawn before the leader has them
         self.lost = 0
         self.takes = 0
-        self.knowledge = SimpleNamespace(npc_name=str, spawn_points=lambda m, area=None: [Point(10, 10, 0)])
+        self.knowledge = SimpleNamespace(npc_name=str, spawn_points=lambda m, area=None: [Point(10, 10, 0)],
+                                         nearest_spawn=lambda npc, x, y, area=None: Point(10, 10, 0))
         self.book = SimpleNamespace(facts=lambda quest: SimpleQuest(quest, list(ITEMS), []))
         self.area = self.scope = None
 
@@ -69,6 +71,9 @@ class Server:
     # the road
     def go_to_npc(self, npc):
         return True
+
+    def walk(self, place, arrive=0, interrupt=None, timeout=0):
+        return self.reach(place, arrive, interrupt)
 
     def reach(self, place, arrive=0, interrupt=None):
         if self.quests.get(A.QUEST) == 10 and self.item_count(A.KEY) >= 6:
@@ -175,7 +180,11 @@ class LeaderTest(unittest.TestCase):
     def test_stages_name_the_company_it_wants(self):
         server = Server()
         quest = ClanAmbition(server, server, server, server)
-        server.quests[A.QUEST], server.items = 2, {A.MIST_EGG: 10, A.BLITZ_EGG: 3}
+        server.quests[A.QUEST], server.items = 2, {}
+        self.assertEqual(quest.stage(), A.TALK)  # to Kurtz
+        server.items = {A.MIST_EGG: 6}  # to Lutz, through the drakes: the company is called before the way
+        self.assertEqual(quest.stage(), A.WYRMS_PART)
+        server.items = {A.MIST_EGG: 10, A.BLITZ_EGG: 3}
         self.assertEqual(quest.stage(), A.WYRMS_PART)
         server.items[A.BLITZ_EGG] = 10
         self.assertEqual(quest.stage(), A.EGGS_PART)
@@ -238,12 +247,26 @@ class CompanyTest(unittest.TestCase):
         pip.told(self.status("Pip", {"leader": False}, level=40))
         self.assertFalse(pip.event(event, NOW + 1))
 
+    def test_who_came_for_one_hunt_goes_along_to_the_next(self):
+        """2026-12-27: the leader had gone on to the drakes, its company looked for it beside the wyrms."""
+        mira = self.talk("Mira")
+        event = {"kind": "chat", "name": "Aldric", "channel": "clan", "text": Recruiter.Q_HUNT[A.EGGS_PART][0]}
+        mira.told(self.status("Mira", {"leader": False, "errand": {"quest": 503, "part": A.EGGS_PART}}))
+        self.assertFalse(mira.event(event, NOW + 1))  # there already
+        mira.told(self.status("Mira", {"leader": False, "errand": {"quest": 503, "part": A.WYRMS_PART}}))
+        mira.rng.random = lambda: 1.0  # it has agreed once: not asked again
+        self.assertTrue(mira.event(event, NOW + 1))
+        self.assertEqual([c["args"] for c in mira.step(NOW + 2) if isinstance(c, dict) and c["kind"] == "clan_errand"],
+                         [{"quest": 503, "part": A.EGGS_PART}])
+
     def test_a_member_hunts_beside_the_leader(self):
         server = Server()
         server.char.name = "Mira"
         quest = ClanAmbition(server, server, server, server)
-        self.assertEqual(quest.errand("eggs"), "")
+        self.assertEqual(quest.errand("eggs"), "eggs")  # still on its way, maybe: looked for again
         self.assertIn("not found", quest.refusal)
+        quest._missed = ("eggs", quest._missed[1] - A.LOOK_S - 1.0)
+        self.assertEqual(quest.errand("eggs"), "")  # but not for ever
         server.players, server.player_info = {5: (100, 100)}, {5: {"name": "Aldric"}}
         homes = []
 
@@ -254,6 +277,29 @@ class CompanyTest(unittest.TestCase):
         server.hunt = hunt
         self.assertEqual((quest.errand("eggs"), quest.refusal), ("", ""))
         self.assertEqual(homes, [(Point(100, 100, 0), {20137, 20285, 20243, 20282})])
+        quest.called_off = lambda: True  # the leader has called it to the giants meanwhile
+        self.assertEqual((quest.errand("eggs"), len(homes)), ("eggs", 1))
+
+    def test_the_dragon_valley_is_entered_by_its_gate(self):
+        """2026-12-27: Hardin's Academy is the gatekeeper nearest to Lutz, and has no way to it."""
+        server = Server()
+        went = []
+        def go(how):
+            def to(place, arrive=0, interrupt=None, timeout=0):
+                went.append((how, place))
+                server.position = (place.x, place.y, place.z)
+                return True
+            return to
+
+        server.reach, server.walk = go("reach"), go("walk")
+        server.distance = lambda x, y: math.hypot(server.position[0] - x, server.position[1] - y)
+        lutz, giants = Point(112268, 112761, -2784), Point(184000, 20000, 0)
+        server.position = (105846, 109762, -3195)  # the academy
+        quest = ClanAmbition(server, server, server, server)
+        self.assertTrue(quest._reach(lutz, 600))
+        self.assertEqual(went, [("reach", A.VALLEY_GATE), ("walk", lutz)])
+        self.assertTrue(quest._reach(giants, 600))  # elsewhere: the usual way
+        self.assertEqual(went[2:], [("reach", giants)])
 
     def test_camps(self):
         spots = [Point(0, 0, 0), Point(500, 0, 0), Point(600, 100, 0), Point(20000, 0, 0)]
