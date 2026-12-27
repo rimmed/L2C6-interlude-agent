@@ -25,7 +25,7 @@ from ..clan.memory import ClanMemory
 from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, read
 from ..clan.state import ClanMember, ClanState
 from ..market.places import nearest_market, town_in
-from ..roles import role_of
+from ..roles import party_role
 from .party_contract import ROLE_WORDS
 from .party_finder import Say
 from .router import skeleton
@@ -155,7 +155,7 @@ class ClanTalk:
             and (self._status.get("play") or "") != "fight"
 
     def _own_words(self) -> dict:
-        role = role_of(int(self._status.get("class_id") or 0))
+        role = party_role(int(self._status.get("class_id") or 0))
         return {"level": int(self._status.get("level") or 0), "role": ROLE_WORDS.get(role, "дд")}
 
     def _say(self, channel: str, text: str, to: str = "", then: tuple = (), kind: str = "clan_talk") -> None:

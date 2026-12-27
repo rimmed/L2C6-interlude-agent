@@ -50,6 +50,17 @@ def role_of(class_id: int) -> str:
     return "spoiler" if learns(class_id, SPOIL) else "dps"
 
 
+def party_role(class_id: int) -> str:
+    """
+    What the character calls itself when it looks for a party: as :func:`role_of`, and ``support`` for who raises nobody
+    but makes the others stronger - the orc shamans, the singers and the dancers with what becomes of them. In the fight
+    itself they play as any other who hits.
+    """
+    supports = class_id in SUPPORTS or learns(class_id, DANCE) or learns(class_id, SONG)
+    role = role_of(class_id)
+    return "support" if supports and role != "healer" else role
+
+
 #: what a tank's skills do (the effects of the skill data): the monsters go for it, or stand still
 HATE_EFFECTS = frozenset({"GetAgro", "TargetMe", "AddHate"})
 STUN_EFFECTS = frozenset({"Stun"})

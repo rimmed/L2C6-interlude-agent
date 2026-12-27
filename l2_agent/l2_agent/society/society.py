@@ -27,12 +27,13 @@ from ..mind.directives import ASKED_REST
 from ..mind.port import append_line, mind_dir
 from ..mind.waiting import stops
 from ..persona import Persona
+from ..roles import party_role
 from ..talk.memory import PhraseMemory
 from ..talk.phrases import ASKS_ON
 from ..talk.situation import ChatSituation
 from .buffs import BuffReminder
 from .clan_talk import ClanTalk
-from .intents import IntentMapper, Plan, asks_which_buff, near, role_of
+from .intents import IntentMapper, Plan, asks_which_buff, near
 from .llm_backend import LLMTalkerBackend
 from .market_talk import MarketTalk, deal_words
 from .memory import FRIEND_FROM, SOCIAL_DIR, SocialState
@@ -138,7 +139,7 @@ class Link:
 
     @property
     def role(self) -> str:
-        return role_of(int(self.status.get("class_id") or 0))
+        return party_role(int(self.status.get("class_id") or 0))
 
     @property
     def situation(self) -> ChatSituation:

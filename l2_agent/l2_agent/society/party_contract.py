@@ -9,7 +9,9 @@ import time
 from dataclasses import dataclass, field
 
 #: Ukrainian names of the roles in the LFP lines
-ROLE_WORDS = {"tank": "танк", "healer": "хіл", "dps": "дд", "spoiler": "спойлер"}
+ROLE_WORDS = {"tank": "танк", "healer": "хіл", "dps": "дд", "spoiler": "спойлер", "support": "саппорт"}
+#: a party of so many wants a support too
+SUPPORT_FROM = 5
 #: loot by the PartySmallWindow distribution number
 LOOT = {0: "хто знайшов", 1: "рандом", 2: "рандом зі спойлом", 3: "по черзі", 4: "по черзі зі спойлом"}
 
@@ -45,13 +47,16 @@ class PartyContract:
         if tanks:
             return self.leader if self.leader in tanks else tanks[0]
         if self.roles.get(self.leader) in ("healer", "support"):
-            return next((n for n, r in sorted(self.roles.items()) if r in ("dps", "spoiler")), self.leader)
+            others = {"healer": ("dps", "spoiler", "support")}.get(self.roles[self.leader], ("dps", "spoiler"))
+            fit = [(others.index(r) == 2, n) for n, r in self.roles.items() if r in others]
+            return min(fit)[1] if fit else self.leader
         return self.leader
 
     def wants(self, size: int) -> list[str]:
-        """The roles to look for until the party has ``size``: a healer, a tank, then anybody who hits."""
+        """The roles to look for until the party has ``size``: a healer, a tank, in a big one a support, then who hits."""
         free = size - len(self.roles)
-        return [*self.missing(), *["dps"] * size][:max(free, 0)]
+        support = ["support"] if size >= SUPPORT_FROM and "support" not in self.roles.values() else []
+        return [*self.missing(), *support, *["dps"] * size][:max(free, 0)]
 
     def describe(self) -> str:
         roles = ", ".join(f"{n} {ROLE_WORDS.get(r, r)}" for n, r in self.roles.items())

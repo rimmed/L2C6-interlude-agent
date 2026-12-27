@@ -12,9 +12,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from l2_agent.knowledge import find_place
+from l2_agent.roles import party_role
 from l2_agent.society.ads import GATHERS, SEEKS, Ad, AdMemory, AdReader, FADES_S
 from l2_agent.society.party_contract import PartyContract
-from l2_agent.society.party_finder import ALONE, GATHERING, PLAYING, PartyFinder, Say
+from l2_agent.society.party_finder import ALONE, CANCEL_S, GATHERING, PLAYING, PartyFinder, Say
 from l2_agent.society.party_talk import AGREE, ASK, FACTS, OFFER, REFUSE, WHO, WORDS, PartyTalk
 from l2_agent.society.party_wish import LOOKS_FROM, PartyWish
 from l2_agent.society.router import QUESTION, SMALLTALK
@@ -246,6 +247,32 @@ class FinderTest(unittest.TestCase):
         self.finder.event({"kind": "directive_done", "id": travel["id"], "note": "at Windy Hill"}, self.now)
         self.assertEqual(self.finder.state, PLAYING)
         self.assertIn("lead", self.kinds(self.turn()), "the tank goes first")
+
+    def gathering(self, in_town, leader="Lead"):
+        party = [{"name": "Lead", "class_id": 2, "level": 26, "leader": leader == "Lead", "distance": None}]
+        self.turn(party=party, party_leader=leader, supplies={"in_town": in_town, "lacks": []})
+        self.assertEqual(self.finder.state, GATHERING)
+
+    def test_waits_for_the_others_in_a_town(self):
+        for leader in ("Lead", "me"):
+            self.setUp()
+            self.gathering(False, leader)
+            self.assertNotIn("town", self.kinds(self.turn(10.0)), "they may set out at once")
+            went = next(o for o in self.turn(30.0) if not isinstance(o, Say) and o["kind"] == "town")
+            self.finder.event({"kind": "directive_done", "id": went["id"], "note": ""}, self.now)
+            self.assertEqual(self.finder.state, GATHERING)
+            self.assertNotIn("town", self.kinds(self.turn(60.0)), "once a party")
+
+    def test_who_is_in_a_town_stays(self):
+        self.gathering(True)
+        self.assertNotIn("town", self.kinds(self.turn(60.0)))
+
+    def test_a_party_that_never_sets_out_is_given_up(self):
+        self.gathering(True)
+        self.assertEqual([s for s in self.says(self.turn(CANCEL_S - 60.0)) if s.then], [])
+        bye, = self.says(self.turn(120.0))
+        self.assertEqual([c["kind"] for c in bye.then], ["leave_party"])
+        self.assertEqual(self.finder.state, ALONE)
 
     def test_the_leader_hears_of_another_healer(self):
         """2026-12-26: the healer named had left, the order to lead stayed the same and the party stood for good."""
@@ -515,14 +542,47 @@ class ContractTest(unittest.TestCase):
     def test_the_tank_goes_first(self):
         c = PartyContract(leader="H", roles={"H": "healer", "T": "tank", "D": "dps"})
         self.assertEqual(c.puller, "T")
-        self.assertEqual(c.wants(5), ["dps", "dps"])
+        self.assertEqual(c.wants(5), ["support", "dps"])
         self.assertEqual(PartyContract(leader="D", roles={"D": "dps"}).wants(4), ["healer", "tank", "dps"])
         self.assertEqual(PartyContract(leader="D", roles={"D": "dps"}).puller, "D")
 
     def test_not_the_healer_who_gathered_the_party(self):
         """2026-12-25: two clerics who led were told to pull and waited for the healer, themselves, for good."""
         self.assertEqual(PartyContract(leader="H", roles={"H": "healer", "W": "dps", "A": "dps"}).puller, "A")
-        self.assertEqual(PartyContract(leader="H", roles={"H": "healer", "S": "support"}).puller, "H")
+        self.assertEqual(PartyContract(leader="H", roles={"H": "healer", "S": "support"}).puller, "S")
+        self.assertEqual(PartyContract(leader="S", roles={"S": "support", "D": "spoiler"}).puller, "D")
+        self.assertEqual(PartyContract(leader="S", roles={"S": "support", "H": "healer"}).puller, "S")
+
+    def test_a_big_party_wants_a_support(self):
+        self.assertEqual(PartyContract(leader="D", roles={"D": "dps"}).wants(5), ["healer", "tank", "support", "dps"])
+        self.assertEqual(PartyContract(leader="D", roles={"D": "dps", "S": "support"}).wants(5), ["healer", "tank", "dps"])
+
+
+class RoleTest(unittest.TestCase):
+    def test_what_a_class_calls_itself(self):
+        for class_id, role in ((116, "support"), (115, "support"), (52, "support"), (51, "support"), (50, "support"),
+                               (100, "support"), (107, "support"), (21, "support"), (34, "support"), (98, "healer"), (97, "healer"),
+                               (105, "healer"), (112, "healer"), (90, "tank"), (91, "tank"), (99, "tank"), (106, "tank"),
+                               (117, "spoiler"), (101, "dps"), (93, "dps"), (110, "dps"), (103, "dps"), (88, "dps")):
+            self.assertEqual(party_role(class_id), role, class_id)
+
+    def test_its_ads(self):
+        for text, kind in (("LFP 76 саппорт", SEEKS), ("шукаю паті, 76 бафер", SEEKS), ("LFP 76 support", SEEKS)):
+            ad = AdReader().read("A", text, 0.0)
+            self.assertEqual((ad.kind, ad.role), (kind, "support"), text)
+        ad = AdReader().read("A", "збираю паті 71-81, треба саппорт і дд", 0.0)
+        self.assertEqual(ad.wanted, {"support", "dps"})
+        self.assertTrue(AdReader().read("A", "LFM дд 71-81", 0.0).fits(76, "support", 5))
+        self.assertFalse(AdReader().read("A", "LFM хіл 71-81", 0.0).fits(76, "support", 5))
+
+    def test_it_fights_as_it_did(self):
+        finder = PartyFinder(persona(), random.Random(3))
+        status = {"name": "Me", "level": 76, "class_id": 116, "time": 1000.0, "party_leader": "Lead", "directives": [],
+                  "party": [{"name": "Lead", "class_id": 90, "level": 76, "leader": True, "distance": 100}]}
+        finder.told(status, "support")
+        finder.state = PLAYING
+        mode = next(o for o in finder.step(1000.0) if not isinstance(o, Say) and o["kind"] == "party_play")
+        self.assertEqual(mode["args"]["role"], "dps")
 
 
 if __name__ == "__main__":
