@@ -389,6 +389,24 @@ class HoldTest(unittest.TestCase):
         play.tick(now + 3.0)  # taken but not dead: hit again
         self.assertTrue(s.sent)
 
+    def test_a_spot_behind_a_wall_is_given_up(self):
+        s, play = make(way="hold")
+        walks = []
+        play.nav = SimpleNamespace(interrupted=False, move_to=lambda *a, **k: walks.append(a) or False)
+        play.anchor = Point(500, 0, -5000)
+        for _ in range(5):
+            play._hold(lambda: False)
+        self.assertEqual(len(walks), 2)
+        self.assertEqual((play.anchor.x, play.anchor.y), (0, 0))
+
+    def test_a_walk_back_that_was_stopped_does_not_count(self):
+        s, play = make(way="hold")
+        play.nav = SimpleNamespace(interrupted=True, move_to=lambda *a, **k: False)
+        play.anchor = Point(500, 0, -5000)
+        for _ in range(5):
+            play._hold(lambda: False)
+        self.assertEqual(play.anchor.x, 500)
+
     def test_no_attack_order_without_a_clear_line(self):
         s, play = make(way="hold", role="dps")
         s.mob(10, 300, 0)

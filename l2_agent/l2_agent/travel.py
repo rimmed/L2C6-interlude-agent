@@ -129,7 +129,7 @@ class Traveller:
         #: told of the character's jumps and asked before them (``l2_agent.escort.Escort``: the windows beside it)
         self.observer = None
         #: when a way from here was not found, and from where (a square of ``HOLE_CELL``); when it last got out
-        self._no_ways: deque[tuple[float, tuple[int, int]]] = deque(maxlen=HOLE_TIMES)
+        self._no_ways: deque[tuple[float, tuple[int, int], tuple[int, int] | None]] = deque(maxlen=HOLE_TIMES)
         self._got_out_at = 0.0
         #: neither feet nor a scroll nor /unstuck moved it, with nothing attacking: the server holds the character fast
         self.frozen = False
@@ -243,7 +243,7 @@ class Traveller:
                 if time.time() < deadline and self._shut_in():
                     self._get_out()
                 else:
-                    self.no_way()
+                    self.no_way(target)
                 return False  # stuck, or out of time
             self.interrupted = True
             if asked:
@@ -273,16 +273,20 @@ class Traveller:
         self._no_ways.clear()
         return self.escape() or self._unstuck()
 
-    def no_way(self) -> bool:
+    def no_way(self, target: Point | None = None) -> bool:
         """
         No way from here was found (a walk, an NPC, a journey): the third time from the same spot within a minute the
-        character is in a hole and gets out of it; whether it did.
+        character is in a hole and gets out of it; whether it did. One ``target`` asked for again and again counts
+        once: it is out of reach itself.
         """
         now = time.time()
         x, y, _ = self.session.position
         here = (int(x) // HOLE_CELL, int(y) // HOLE_CELL)
-        self._no_ways.append((now, here))
-        recent = [t for t, cell in self._no_ways if cell == here and now - t <= HOLE_S]
+        goal = None if target is None else (int(target.x) // HOLE_CELL, int(target.y) // HOLE_CELL)
+        if goal is not None and any(cell == here and g == goal and now - t <= HOLE_S for t, cell, g in self._no_ways):
+            return False
+        self._no_ways.append((now, here, goal))
+        recent = [t for t, cell, _ in self._no_ways if cell == here and now - t <= HOLE_S]
         if len(recent) < HOLE_TIMES or now - self._got_out_at < HOLE_AGAIN_S or self.session.world.dead:
             return False
         log.warning("No way from here %d times in %.0f s", len(recent), now - recent[0])

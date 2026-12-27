@@ -199,8 +199,7 @@ def parse_command(command: dict) -> Directive:
     if kind in MODES:
         _check_args(kind, args, MODE_ARGS[kind])
         if kind == "party_play":
-            args.setdefault("role", "tank")
-            if args["role"] not in ROLES:
+            if args.get("role") and args["role"] not in ROLES:  # not given: the one of the class
                 raise CommandError(f"party_play: role is one of {ROLES}")
         if kind in ("hold", "lead") and any(k in args for k in "xyz") and not all(k in args for k in "xy"):
             raise CommandError(f"{kind}: give x and y together")

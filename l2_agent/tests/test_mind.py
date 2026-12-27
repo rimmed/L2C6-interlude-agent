@@ -44,7 +44,7 @@ class DirectivesTest(unittest.TestCase):
         self.assertEqual(book.mode.kind, "hold")
         first = parse_command({"kind": "party_play", "args": {"leader": "Seliora"}, "why": "x"})
         book.add(first)
-        self.assertEqual(book.mode.args["role"], "tank")
+        self.assertNotIn("role", book.mode.args)  # not given: the character's class tells it
         gone = book.add(parse_command({"kind": "lead", "why": "y"}))
         self.assertEqual([d.id for d in gone], [first.id])
         self.assertEqual(first.state, "replaced")
@@ -353,6 +353,56 @@ class StandInTest(unittest.TestCase):
             talk.listen(port.past_chat(), 1100.0)
             self.assertIsNone(talk.line(text, 1100.0))
             self.assertIsNotNone(talk.line(text, 1000.0 + 7300.0))
+
+
+class RoleTest(unittest.TestCase):
+    """2026-12-27: a Bishop told to hold right after its login played the tank for 30 minutes and healed nobody."""
+
+    def role(self, class_id: int, *orders: dict) -> str:
+        from l2_agent.mind import mind as module
+
+        made = []
+
+        def play_of(cls):
+            def make(*_args, role="", **_kw):
+                made.append((cls, role))
+                return SimpleNamespace(asked=_args[3], role=role, healer="", supplies=SimpleNamespace(), run=lambda **_k: "")
+            return make
+
+        m = module.Mind.__new__(module.Mind)
+        m.book, m.play, m.buff_run, m.tuning = DirectiveBook(), None, None, {}
+        m.session = SimpleNamespace(char=SimpleNamespace(class_id=class_id), position=(0, 0, 0))
+        m.character = SimpleNamespace(persona=None, fighter=SimpleNamespace(nav=None, rooms=SimpleNamespace(asked_rest=0.0)))
+        m.hot_reload = lambda: []
+        with mock.patch.object(module, "_reload_party_play", lambda: False), \
+                mock.patch.object(module, "_healer", SimpleNamespace(HealerPlay=play_of("healer"))), \
+                mock.patch.object(module, "_party_play", SimpleNamespace(PartyPlay=play_of("party"))):
+            for order in orders:
+                m.book.add(parse_command({"why": "x", **order}))
+                m.run_mode(m.book.mode.kind)
+        self.assertEqual(made[-1][0] == "healer", made[-1][1] == "healer")
+        return made[-1][1]
+
+    def test_the_first_order_is_to_hold(self):
+        hold = {"kind": "hold"}
+        self.assertEqual([self.role(c, hold) for c in (16, 5, 34, 55, 12)], ["healer", "tank", "dps", "spoiler", "dps"])
+
+    def test_a_role_that_was_told_stays_in_hold(self):
+        told = {"kind": "party_play", "args": {"leader": "A", "role": "dps"}}
+        self.assertEqual(self.role(16, told, {"kind": "hold"}), "dps")
+        self.assertEqual(self.role(16, {"kind": "party_play", "args": {"leader": "A"}}), "healer")
+
+
+class ListeningTest(unittest.TestCase):
+    def test_a_walk_hears_the_party(self):
+        from l2_agent.mind.mind import Mind
+
+        heard = []
+        m = Mind.__new__(Mind)
+        m.character = SimpleNamespace(fighter=SimpleNamespace(rooms=SimpleNamespace(tick=heard.append)))
+        self.assertFalse(m._listening()())
+        self.assertTrue(m._listening(lambda: True)())
+        self.assertEqual(len(heard), 2)
 
 
 class SelfSupplyTest(unittest.TestCase):

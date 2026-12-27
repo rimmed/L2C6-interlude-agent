@@ -291,6 +291,15 @@ class HoleTest(unittest.TestCase):
             t.no_way()
         self.assertEqual(t.outs, 1, "not again at once")
 
+    def test_one_target_out_of_reach_is_no_hole(self):
+        t = self.traveller()
+        for _ in range(5):
+            t.no_way(Point(1500, 1000, 0))
+        self.assertEqual(t.outs, 0)
+        t.no_way(Point(1000, 2000, 0))
+        t.no_way(Point(3000, 1000, 0))
+        self.assertEqual(t.outs, 1, "three targets, none in reach")
+
     def test_from_different_spots_it_is_no_hole(self):
         t = self.traveller()
         for k in range(3):

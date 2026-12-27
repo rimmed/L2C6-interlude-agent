@@ -1,5 +1,6 @@
 """The traveller picks the spawn of an NPC it can get to, not the one nearest as the crow flies."""
 
+import math
 import random
 import unittest
 from types import SimpleNamespace
@@ -159,6 +160,25 @@ class EscapeTest(unittest.TestCase):
         ok, took = self.escape(lambda *_: None)
         self.assertFalse(ok)
         self.assertLess(took, 5)
+
+
+class BlindWalkTest(unittest.TestCase):
+    """2026-12-27: over a minute of detours on the way to a spot inside a wall."""
+
+    def test_given_up_soon(self):
+        now = [1000.0]
+        world = SimpleNamespace(sitting=False, dead=False, teleports=0)
+        s = SimpleNamespace(world=world, position=(0, 0, 0), stance_at=0.0, motion=None, send=lambda _p: None, tracker=None,
+                            pump=lambda step: now.__setitem__(0, now[0] + step), distance=lambda x, y: math.hypot(x, y),
+                            wait_until=lambda *_: None)
+        nav = Navigator(s)
+        nav.geomap = SimpleNamespace(find_path=lambda *_: None)
+        nav._route = lambda _target: None
+        asked = []
+        with mock.patch("l2_agent.navigation.time.time", lambda: now[0]):
+            self.assertFalse(nav.move_to(Point(500, 0, 0), interrupt=lambda: asked.append(1)))
+        self.assertLess(now[0] - 1000.0, 20.0)
+        self.assertGreater(len(asked), 50, "who walks is asked all the time")
 
 
 class StanceTest(unittest.TestCase):
