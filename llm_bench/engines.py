@@ -6,6 +6,7 @@ JSON schema, chat lines as plain text, at 1, 8, 16, 32 and 64 requests at once.
     engines.py prompts  --dataset ~/workspace/llmtest/l2_agent/dataset/llm      # -> data/prompts.jsonl
     engines.py run --engine ollama --url http://192.168.1.131:11434 --label ollama_q4km
     engines.py run --engine vllm   --url http://192.168.1.131:8000  --label vllm_awq --model models/awq
+    engines.py run --engine llamacpp --url http://192.168.1.131:8080 --label loyal_6gb --model loyal --levels 1,4,8,16
 
 Every request is streamed: the time to the first token, the whole time, the tokens. A record per request and one
 per batch go to ``results/engines/raw_<label>.jsonl``; the checks (valid commands, Cyrillic, the chat filter) are
@@ -26,6 +27,8 @@ HERE = Path(__file__).resolve().parent
 DATA = HERE / "data" / "prompts.jsonl"
 OUT = HERE / "results" / "engines"
 LEVELS = (1, 8, 16, 32, 64)
+#: the engines with the OpenAI API (llama.cpp's llama-server too: response_format json_schema becomes a grammar)
+OPENAI = ("vllm", "llamacpp")
 #: the tokens of an answer, as the agents ask (llm/config.py num_predict)
 PREDICT = {"schema": 320, "chat": 60}
 
@@ -102,7 +105,7 @@ def _stream(req: urllib.request.Request, engine: str, timeout: float) -> dict:
                 line = raw.decode("utf-8").strip()
                 if not line:
                     continue
-                if engine == "vllm":
+                if engine in OPENAI:
                     if not line.startswith("data:"):
                         continue
                     line = line[5:].strip()
@@ -134,7 +137,7 @@ def _stream(req: urllib.request.Request, engine: str, timeout: float) -> dict:
 
 def request(engine: str, url: str, model: str, row: dict, fmt: dict, timeout: float = 180.0) -> dict:
     schema_on = row["kind"] == "schema"
-    if engine == "vllm":
+    if engine in OPENAI:
         body = {"model": model, "messages": row["messages"], "stream": True, "max_tokens": PREDICT[row["kind"]],
                 "temperature": 0.7, "stream_options": {"include_usage": True},
                 "chat_template_kwargs": {"enable_thinking": False}}
@@ -197,7 +200,7 @@ def main() -> None:
     p.add_argument("cmd", choices=("prompts", "shared", "run"))
     p.add_argument("--data", type=Path, default=DATA)
     p.add_argument("--dataset", type=Path, default=Path.home() / "workspace/llmtest/l2_agent/dataset/llm")
-    p.add_argument("--engine", choices=("ollama", "vllm"), default="ollama")
+    p.add_argument("--engine", choices=("ollama", *OPENAI), default="ollama")
     p.add_argument("--url", default="http://192.168.1.131:11434")
     p.add_argument("--model", default="qwen3.5:9b")
     p.add_argument("--label", default="")
