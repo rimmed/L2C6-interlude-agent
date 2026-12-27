@@ -52,6 +52,8 @@ ANSWER_WITHIN_S = (2.5, 8.0)
 CALL_AGAIN_S = 3 * 86400.0
 #: one call of a friend, one rank, one expulsion at most this often
 CALL_EVERY_S, RANK_EVERY_S, EXPEL_EVERY_S = 900.0, 600.0, 3600.0
+#: a recruiter in a town speaks to a stranger without a clan at most this often (a keen one), three times rarer a lazy one
+STRANGER_EVERY_S = 300.0
 #: the wish to leave is weighed this often
 LEAVE_WEIGH_S = 600.0
 #: a player standing in a market town is "there" within this distance of its market
@@ -283,6 +285,10 @@ class ClanTalk:
             self._promise(speaker, packets.PLEDGE_MAIN, now)
         return True
 
+    def _leader_online(self) -> bool:
+        leader = str(self.clan.get("leader") or "")
+        return any(m.get("online") and m["name"] == leader for m in self.me.get("members") or [])
+
     def _recruits(self) -> bool:
         me = self.me
         return bool(self.clan and me.get("may_invite") and self.leader.recruits)
@@ -361,6 +367,8 @@ class ClanTalk:
         """Somebody looks for a clan in the open chat: a recruiter with room calls it."""
         if not self._recruits() or speaker in self.promised or now - self.called.get(speaker, 0.0) < CALL_AGAIN_S:
             return
+        if not self.me.get("leader") and self._leader_online():
+            return  # the leader reads the same line: not the whole clan at one player
         if self._unit_for(level or None, speaker) is None or self.rng.random() > 0.3 + 0.6 * self.leaning.leadership:
             return
         self._call(speaker, now)
@@ -556,6 +564,15 @@ class ClanTalk:
                 self._call(self.rng.choice(friends), now)
                 return
         keen = 0.5 * self.leaning.leadership + 0.5 * self._trait("extraversion")
+        if self._town() and now - self._call_at > STRANGER_EVERY_S * (3.0 - 2.0 * keen) \
+                and (me.get("leader") or self.leaning.officer and not self._leader_online()):
+            stores = {shop.get("name") for shop in self._status.get("shops") or []}  # nobody may sit behind one
+            strangers = [name for name, p in near.items() if not p.get("clan") and name not in self.promised
+                         and name not in stores and now - self.called.get(name, 0.0) > CALL_AGAIN_S
+                         and self._unit_for(int(p.get("level") or 0) or None, name) is not None]
+            if strangers:
+                self._call(self.rng.choice(strangers), now)
+                return
         if not self._ad_at and not me.get("leader"):  # a member's first ad at a moment of its own, not with the leader's
             self._ad_at = now - AD_EVERY_S * self.rng.uniform(0.0, 1.0)
         level = self._takes_from() if me.get("leader") else self._ad_level

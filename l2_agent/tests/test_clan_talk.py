@@ -286,6 +286,29 @@ class TalkTest(unittest.TestCase):
         self.assertTrue(boss.event(self.chat("Seliora", "о, давай!", "whisper"), NOW + 5))
         self.assertIn("Seliora", boss.promised)
 
+    def test_stranger_in_town_is_called_by_one_of_the_clan(self):
+        boss = self.talk("Aldric", BOSS)
+        near = [("Stranger", False), ("Trader", False), ("Rival", True)]
+        self.tell(boss, status("Aldric", 40, WOLVES, leader_self(), players=near, shops=[{"name": "Trader"}]))
+        calls = [s.to for t in range(0, 1300, 20) for s in self.steps(boss, near, NOW + t) if s.channel == "whisper"]
+        self.assertEqual(calls, ["Stranger"])  # once, and nobody that sits in a store
+        self.tell(boss, status("Aldric", 40, WOLVES, leader_self(), players=near, position=[0, 0, 0]))
+        self.assertEqual([s for s in self.split(boss.step(NOW + 5000))[0] if s.channel == "whisper"], [])  # no town
+
+    def steps(self, talk, near, now) -> list:
+        self.tell(talk, status("Aldric", 40, WOLVES, leader_self(), players=near, shops=[{"name": "Trader"}], at=now))
+        return self.split(talk.step(now))[0]
+
+    def test_a_seeker_is_called_by_the_leader_not_by_the_whole_clan(self):
+        me = {**leader_self(leader=False), "members": [{"name": "Aldric", "online": True}]}
+        heard = self.chat("Seeker", "шукаю клан, 30 хіл", "shout")
+        for online, calls in ((True, 0), (False, 1)):
+            me["members"][0]["online"] = online
+            officer = self.talk("Bran", BOSS, seed=3)
+            self.tell(officer, status("Bran", 40, WOLVES, me))
+            officer.event(heard, NOW)
+            self.assertEqual(len([s for s in self.split(officer.step(NOW + 1))[0] if s.to == "Seeker"]), calls)
+
     def test_called_player_answers_by_its_nature(self):
         joiner, loner = self.talk("Mira", JOINER), self.talk("Odo", LONER, seed=4)
         for talk, name in ((joiner, "Mira"), (loner, "Odo")):
