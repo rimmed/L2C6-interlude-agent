@@ -60,6 +60,20 @@ class WearTest(unittest.TestCase):
         self.assertEqual(equipment(WARRIOR, [SQUIRES], worn=[SWORD]).gear.to_wear(), set())
         self.assertEqual(equipment(CLERIC, [SWORD], worn=[STAFF]).gear.to_wear(), set())  # not its weapon
 
+    def test_an_earring_its_level_lost_makes_room_first(self):
+        """2026-12-27: a warlock died from level 61 to 60 and bought 30 earrings: each took the place of the last one."""
+        old, new = 862, 850
+        ITEMS[old] = {**_item("Armor", "rear;lear", grade="A", mDef=60.0), "item_id": old}
+        ITEMS[new] = {**_item("Armor", "rear;lear", grade="C", mDef=40.0), "item_id": new}
+        for level, off in ((60, 1), (61, None)):
+            e = equipment(WARRIOR, [new], worn=[old])
+            e.session.char.level = level
+            e.session.char.items.insert(1, {"item_id": new, "object_id": 9, "equipped": True})
+            taken = []
+            e._take_off = lambda item: taken.append(item["object_id"])
+            e.wear_best()
+            self.assertEqual(taken, [off] if off else [], level)
+
     def test_a_shield_beside_a_one_handed_weapon(self):
         self.assertGreater(_strength(ITEMS[SHIELD], False), 0.0)
         for class_id, worn, skills, puts in ((KNIGHT, [SWORD], [SHIELD_MASTERY], True), (WARRIOR, [SWORD], [], True),

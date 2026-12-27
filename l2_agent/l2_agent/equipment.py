@@ -152,8 +152,10 @@ class Equipment:
             if slot in PAIRS:  # the server would swap always the same one of the two: make room for it
                 worn_here = [i for i in s.char.items if i.get("equipped") and (row := k.item(i["item_id"])) is not None
                              and _slot(row) == slot]
-                if len(worn_here) >= 2:
-                    self._take_off(min(worn_here, key=lambda i: _strength(k.item(i["item_id"]), mage)))
+                if len(worn_here) >= 2:  # first one its level does not allow any more: a death took the level
+                    rows = {i["object_id"]: k.item(i["item_id"]) for i in worn_here}
+                    self._take_off(min(worn_here, key=lambda i: (self.gear.suits(rows[i["object_id"]]),
+                                                                 _strength(rows[i["object_id"]], mage))))
             self.wear(item, slot)
 
     def _take_off(self, item: dict) -> bool:
