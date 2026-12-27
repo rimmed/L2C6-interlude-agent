@@ -42,6 +42,12 @@ PET_BETWEEN_S, PET_COMES_S = 2.0, 6.0
 HP_EFFECTS = frozenset({"Heal", "HealOverTime", "HealPercent"})
 MP_EFFECTS = frozenset({"ManaHeal", "ManaHealByLevel", "ManaHealOverTime", "ManaHealPercent"})
 CURES = frozenset({"DispelBySlot"})
+#: which abnormal types each cure a character learns takes away (``tests/test_cures.py`` checks them against the datapack)
+_ROOTS = frozenset({"ROOT_PHYSICALLY", "ROOT_MAGICALLY"})
+CURED = {21: frozenset({"POISON"}), 34: frozenset({"BLEEDING"}), 44: frozenset({"BLEEDING"}), 61: frozenset({"BLEEDING"}),
+         453: frozenset({"ROOT_PHYSICALLY"}), 461: _ROOTS | {"SPEED_DOWN"}, 1012: frozenset({"POISON"}),
+         1018: frozenset({"POISON", "BLEEDING", "PARALYZE", "TURN_STONE"}), 1020: frozenset({"POISON", "BLEEDING"}),
+         1300: frozenset({"POISON", "BLEEDING"}), 1301: _ROOTS | {"PARALYZE", "ATTACK_TIME_UP", "SPEED_DOWN"}}
 
 
 @dataclass
@@ -345,7 +351,8 @@ class Fighter:
 
     def _vain_heal(self, skill_id: int) -> bool:
         """
-        A heal or recharge nobody it reaches needs. One for a single target goes to the selected one: with a monster selected
+        A heal, a recharge or a cure nobody it reaches needs (2026-12-27: a summoner cured its servitor of nothing 84 times
+        in 35 minutes). One for a single target goes to the selected one: with a monster selected
         the server refuses it, and a cure too.
         """
         attrs = skill_data.skill_attrs(skill_id)
@@ -354,7 +361,10 @@ class Fighter:
         s, world = self.session, self.session.world
         party = getattr(getattr(s, "party", None), "members", None) or {}
         pet = getattr(s.char, "pet", None) or {}
+        if pet:
+            pet = {**pet, "effects": getattr(s, "servitor_effects", {}).get(pet.get("object_id"), ())}
         me = {k: getattr(s.char, k, 0) for k in ("cur_hp", "max_hp", "cur_mp", "max_mp")}
+        me["effects"] = getattr(s.char, "buffs", None) or ()
         if skill_data.needs_summon(skill_id):
             whom = [pet]
         elif attrs.target_type == "SELF":
@@ -369,8 +379,12 @@ class Fighter:
             whom = [pet]
         else:
             return True
-        if attrs.effects <= CURES:
-            return False
+        if attrs.effects & CURES:
+            # a cure this table does not know stands for a need; the server tells of every effect that comes or goes
+            cured = CURED.get(skill_id)
+            if cured is None or any(skill_data.get_abnormal_type(e["skill_id"]) in cured
+                                    for m in whom for e in m.get("effects") or ()):
+                return False
         kinds = [k for k, effects in (("hp", HP_EFFECTS), ("mp", MP_EFFECTS)) if attrs.effects & effects]
         # numbers that did not come yet stand for a need
         return all(m.get(f"max_{k}") and m.get(f"cur_{k}", 0) > self.cfg.heal_hp * m[f"max_{k}"] for m in whom for k in kinds)

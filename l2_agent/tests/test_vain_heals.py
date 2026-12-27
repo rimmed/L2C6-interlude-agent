@@ -4,17 +4,23 @@ No heals for who is whole: the mask of the combat model's skills (``Fighter._obs
 Run from ``l2_agent/``: ``python -m unittest tests.test_vain_heals``.
 """
 
+import re
+import struct
 import unittest
 from dataclasses import dataclass
 from types import SimpleNamespace
 
-from l2_agent.combat import CombatConfig, Fighter
-from l2_client.tools.data import skill_data
+from l2_agent.combat import CURED, CURES, CombatConfig, Fighter
+from l2_agent.session import Session
+from l2_client.packets import GameServerPacket as G
+from l2_client.tools.data import gameref, skill_data
 
 BLAZE, SERVITOR_HEAL, SERVITOR_RECHARGE, SERVITOR_CURE = 1220, 1127, 1126, 1300
 HEAL, BATTLE_HEAL, SELF_HEAL, GROUP_HEAL, CURE_POISON, BODY_TO_MIND = 1011, 1015, 1216, 1027, 1012, 1157
 PANEL = (BLAZE, SERVITOR_HEAL, SERVITOR_RECHARGE, SERVITOR_CURE, HEAL, BATTLE_HEAL, SELF_HEAL, GROUP_HEAL, CURE_POISON,
          BODY_TO_MIND)
+#: a bleed and poisons (of a player's, of a monster's), a buff
+BLEED, POISON, MOB_POISON, HASTE = 96, 129, 4035, 1141
 ME, PET, MATE, MOB = 1, 2, 3, 7
 
 
@@ -35,7 +41,7 @@ class VainHealTest(unittest.TestCase):
     def setUpClass(cls):
         skill_data.load_skill_data()
 
-    def offered(self, me=None, pet=None, mate=None, target=MOB, panel=PANEL, resisted=()):
+    def offered(self, me=None, pet=None, mate=None, target=MOB, panel=PANEL, resisted=(), on_pet=()):
         f = Fighter.__new__(Fighter)
         f.cfg, f._moved_at, f.attackers = CombatConfig(), 0.0, lambda now: []
         char = SimpleNamespace(object_id=ME, items=[], pet=pet and {**pet, "object_id": PET}, **(me or bar()))
@@ -43,6 +49,7 @@ class VainHealTest(unittest.TestCase):
         valid = {"moved": True, "used_skill": True, "attacked": True, "selected_target": True, "picked_up": False, "used_item": False}
         f.session = SimpleNamespace(
             char=char, world=world, party=SimpleNamespace(members={MATE: mate} if mate else {}),
+            servitor_effects={PET: [{"skill_id": i} for i in on_pet]},
             encoder=SimpleNamespace(observe=lambda *a, **k: Seen(valid, tuple(range(len(panel))), panel)))
         f.resists = SimpleNamespace(kind=lambda _oid: 0, vain=lambda skill, _npc: skill in resisted)
         obs = f._observe(100.0)
@@ -79,7 +86,46 @@ class VainHealTest(unittest.TestCase):
         self.assertTrue(self.mystic(target=0))
 
     def test_everybody_whole(self):
-        self.assertEqual(self.offered(pet=bar()), {BLAZE, SERVITOR_CURE})
+        self.assertEqual(self.offered(pet=bar()), {BLAZE})
+
+    def test_a_cure_only_of_what_it_cures(self):
+        """2026-12-27: Umbrael cured its servitor 84 times in 35 minutes where no monster poisons."""
+        self.assertNotIn(SERVITOR_CURE, self.offered(pet=bar(), on_pet=(HASTE,)))
+        for effect in (BLEED, POISON, MOB_POISON):
+            self.assertIn(SERVITOR_CURE, self.offered(pet=bar(), on_pet=(HASTE, effect)))
+        poisoned, bleeding = [{"skill_id": POISON}], [{"skill_id": BLEED}]
+        self.assertNotIn(SERVITOR_CURE, self.offered(me=bar(buffs=poisoned), pet=bar()), "not its owner")
+        self.assertIn(CURE_POISON, self.offered(me=bar(buffs=poisoned), target=ME))
+        self.assertNotIn(CURE_POISON, self.offered(me=bar(buffs=bleeding), target=ME))
+        self.assertNotIn(CURE_POISON, self.offered(target=ME))
+        self.assertIn(CURE_POISON, self.offered(mate=bar(effects=poisoned), target=MATE))
+        self.assertNotIn(CURE_POISON, self.offered(me=bar(buffs=poisoned), mate=bar(), target=MATE))
+
+    def test_a_heal_that_cures_serves_for_either(self):
+        vitalize = (1020,)
+        self.assertFalse(self.offered(target=ME, panel=vitalize))
+        self.assertTrue(self.offered(me=bar(hp=0.4), target=ME, panel=vitalize))
+        self.assertTrue(self.offered(me=bar(buffs=[{"skill_id": BLEED}]), target=ME, panel=vitalize))
+
+    def test_the_server_tells_what_is_on_the_servitor(self):
+        s = Session.__new__(Session)
+        s.party, s.servitor_effects = None, {}
+        body = struct.pack("<Biii", G.PARTY_SPELLED, 2, PET, 1) + struct.pack("<iHi", MOB_POISON, 3, 20)
+        s._handle_party(G.PARTY_SPELLED, body, 1.0)
+        self.assertEqual(s.servitor_effects, {PET: [{"skill_id": MOB_POISON, "level": 3, "seconds": 20}]})
+        s._handle_party(G.PARTY_SPELLED, struct.pack("<Biii", G.PARTY_SPELLED, 2, PET, 0), 2.0)
+        self.assertEqual(s.servitor_effects, {PET: []}, "it is over")
+
+    @unittest.skipUnless(gameref.DATAPACK_STATS.is_dir(), "no datapack in this checkout")
+    def test_the_cures_are_the_datapacks(self):
+        found = {}
+        for path in (gameref.DATAPACK_STATS / "skills").glob("*.xml"):
+            for sid, text in re.findall(r'<skill id="(\d+)"(.*?)</skill>', path.read_text(encoding="utf-8"), re.S):
+                if int(sid) in skill_data._LEARNABLE and any(f'"{c}"' in text for c in CURES):
+                    slots = " ".join(a or b for a, b in re.findall(
+                        r'<table name="#dispelAbnormals">(.*?)</table>|<dispel>(.*?)</dispel>', text, re.S))
+                    found[int(sid)] = frozenset(re.findall(r"([A-Z_]+),\d", slots))
+        self.assertEqual({k: v for k, v in CURED.items() if k in found}, found)
 
     def test_the_servitor(self):
         self.assertIn(SERVITOR_HEAL, self.offered(pet=bar(hp=0.7)))
@@ -92,7 +138,7 @@ class VainHealTest(unittest.TestCase):
         out = self.offered(me=bar(hp=0.5, mp=0.5))
         self.assertLessEqual({SELF_HEAL, GROUP_HEAL, BODY_TO_MIND}, out)
         self.assertFalse({HEAL, BATTLE_HEAL, CURE_POISON} & out, "the server refuses them on a monster")
-        self.assertLessEqual({HEAL, BATTLE_HEAL, CURE_POISON}, self.offered(me=bar(hp=0.5), target=ME))
+        self.assertLessEqual({HEAL, BATTLE_HEAL}, self.offered(me=bar(hp=0.5), target=ME))
 
     def test_the_party(self):
         out = self.offered(mate=bar(hp=0.4))
