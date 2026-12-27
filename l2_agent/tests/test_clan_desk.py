@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from l2_agent.clan.bank import DEPOSIT_FEE, ClanBank
-from l2_agent.clan.desk import AGAIN_S, NO_MASTER_AGAIN_S, ClanDesk
+from l2_agent.clan.desk import AGAIN_S, NO_MASTER_AGAIN_S, UNDER_WAY, ClanDesk
 from l2_agent.clan.growth import BLOOD_MARK, ClanGrowth
 from l2_agent.clan.hall import Auction, HallDesk, parse_auctions
 from l2_agent.clan.memory import ClanMemory
@@ -675,7 +675,7 @@ class DeskTest(unittest.TestCase):
         self.assertAlmostEqual(self.steps(boss)["quest"], 0.55)
         self.assertEqual(boss.brief()["quest"], {"id": 501, "stage": "start", "symbols": 0})
         s.quests[501] = 2  # under way: nothing else comes first
-        self.assertAlmostEqual(self.steps(boss)["quest"], 0.9)
+        self.assertAlmostEqual(self.steps(boss)["quest"], UNDER_WAY)
         self.assertEqual(boss.brief()["quest"]["stage"], "symbols")
         s.clan.level = 4
         self.assertNotIn("quest", self.steps(boss))
