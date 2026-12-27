@@ -13,7 +13,7 @@ from l2_agent.mind.healer import HealerPlay
 from l2_agent.mind.tuning import DEFAULTS
 from l2_client import packets
 from tests.test_party_play import HEALER as LEADER
-from tests.test_party_play import ME, FakeFighter, FakeGeo, FakeSession
+from tests.test_party_play import ME, FakeFighter, FakeGeo, FakeSession, attack
 
 SKILLS = [{"id": k} for k in (h.HEAL, h.BATTLE_HEAL, h.GROUP_HEAL, h.RESURRECTION, h.MIGHT, h.SHIELD, h.WIND_WALK)]
 ALL_BUFFS = [{"skill_id": b} for b in h.BUFFS]
@@ -97,6 +97,52 @@ class HealerTest(unittest.TestCase):
         s.party.members[LEADER]["cur_hp"] = 200
         play.tick(now + 2)
         self.assertEqual(s.sent, [packets.build_request_action_use(0)], "stands up first")
+
+    def after_a_fight(self, tank: float, mp: float):
+        """The trial B1b: the tank's share of HP and the healer's of MP when the tank sat down to rest."""
+        s, play, _ = make()
+        s.char.max_mp, s.char.cur_mp = 2050, 2050 * mp
+        s.party.members[LEADER].update(cur_hp=tank * 2413, max_hp=2413)
+        return s, play
+
+    def test_heals_between_the_fights(self):
+        """2026-12-27 09:35-09:59: the tank sat 604 s from 61-76 % up, the healer had 85-100 % of its MP."""
+        for tank, mp in ((0.67, 0.92), (0.62, 1.0), (0.75, 0.85), (0.72, 0.98), (0.61, 0.88), (0.64, 0.98), (0.69, 0.99)):
+            s, play = self.after_a_fight(tank, mp)
+            now = time.time()
+            play.tick(now)
+            self.assertIn(cast(h.HEAL), s.sent, (tank, mp))
+            s.sent.clear()
+            s.party.members[LEADER]["cur_hp"] = 0.87 * 2413  # begun: until it need not sit any more
+            play.tick(now + 5)
+            self.assertIn(cast(h.HEAL), s.sent)
+            s.sent.clear()
+            s.party.members[LEADER]["cur_hp"] = 0.91 * 2413
+            play.tick(now + 10)
+            self.assertNotIn(cast(h.HEAL), s.sent)
+
+    def test_a_scratch_waits_in_a_fight_and_the_mp_of_the_next_one_stays(self):
+        s, play = self.after_a_fight(0.7, 0.95)
+        s.mob(10, 100, 0)
+        now = time.time()
+        play.listen(attack(10, LEADER), now)
+        play.tick(now)
+        self.assertNotIn(cast(h.HEAL), s.sent, "a fight")
+        play.tick(now + 10)
+        self.assertIn(cast(h.HEAL), s.sent, "it is over")
+        s, play = self.after_a_fight(0.7, 0.51)
+        s.char.skills = [{"id": k, "level": 18} for k in (h.HEAL, h.BATTLE_HEAL)]  # 52 MP: 48 % would be left
+        play.tick(now)
+        self.assertNotIn(cast(h.HEAL), s.sent)
+        s.party.members[LEADER]["cur_hp"] = 0.55 * 2413
+        play.tick(now + 2)
+        self.assertIn(cast(h.HEAL), s.sent, "in need as before")
+
+    def test_its_own_rest_is_not_broken_for_a_scratch(self):
+        s, play = self.after_a_fight(0.7, 0.7)
+        s.world.sitting = True
+        play.tick(time.time())
+        self.assertEqual([p for p in s.sent if p == packets.build_request_action_use(0)], [])
 
     def test_follows_the_leader(self):
         s, play, walks = make()

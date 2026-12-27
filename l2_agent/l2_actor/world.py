@@ -41,6 +41,8 @@ ATTACKER_MEMORY_S = 5.0
 PICKUP_FAILED = (55, 56, 57)
 #: An attack of the summon counts as "attacking" this long (game seconds): the logs' ``atk`` flag.
 PET_ATTACK_MEMORY_S = 2.0
+#: a state of a summon that comes so soon after it left is an echo, not a new summon (real time)
+PET_ECHO_S = 5.0
 
 
 @dataclass
@@ -83,6 +85,8 @@ class WorldState:
         #: the character's summon (``None`` without one): PetInfo / PetStatusUpdate state plus its
         #: ``target_id`` and ``attacking_until`` / ``casting_until`` (real time), see :meth:`_on_pet_info`
         self.char.pet = None
+        #: the summon that left last, and when
+        self._pet_gone: tuple[int, float] = (0, 0.0)
         self.pos: tuple[int, int, int] = (0, 0, 0)
         self.target_id: int = 0
         self.pending_loot: list[dict] = []
@@ -283,7 +287,7 @@ class WorldState:
             char.apply_abnormal_status_update(packets.parse_abnormal_status_update(body))
 
         elif pid == GameServerPacket.PET_INFO:
-            return self._on_pet_info(packets.parse_pet_info(body))
+            return self._on_pet_info(packets.parse_pet_info(body), now)
 
         elif pid == GameServerPacket.PET_STATUS_UPDATE:
             status = packets.parse_pet_status_update(body)
@@ -293,12 +297,12 @@ class WorldState:
         elif pid == GameServerPacket.PET_DELETE:
             gone = packets.parse_pet_delete(body)
             if gone and char.pet and gone["object_id"] == char.pet["object_id"]:
-                char.pet = None
+                char.pet, self._pet_gone = None, (gone["object_id"], now)
                 return ["unsummoned"]
 
         return []
 
-    def _on_pet_info(self, info: dict) -> list[str]:
+    def _on_pet_info(self, info: dict, now: float) -> list[str]:
         """A summon appeared (or its state changed): keep what the packets do not repeat."""
         if not info:
             return []
@@ -306,6 +310,9 @@ class WorldState:
         if pet and pet["object_id"] == info["object_id"]:
             pet.update(info)
             return []
+        gone, at = self._pet_gone
+        if info["object_id"] == gone and now - at < PET_ECHO_S:
+            return []  # the server ends its effects after it took it away, and tells its state once more
         self.char.pet = {**info, "target_id": 0, "attacking_until": 0.0, "casting_until": 0.0}
         return ["summoned"]
 

@@ -734,8 +734,8 @@ public class Q00230_TestOfTheSummoner extends Quest
 				if (st.getInt("Almors") == 3)
 				{
 					st.set("Almors", "4");
-					playSound(killer.asPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
-					giveItems(killer.asPlayer(), CRYSTAL_OF_DEFEAT_1, 1);
+					playSound(st.getPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
+					giveItems(st.getPlayer(), CRYSTAL_OF_DEFEAT_1, 1);
 				}
 				break;
 			}
@@ -744,8 +744,8 @@ public class Q00230_TestOfTheSummoner extends Quest
 				if (st.getInt("Camoniell") == 3)
 				{
 					st.set("Camoniell", "4");
-					playSound(killer.asPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
-					giveItems(killer.asPlayer(), CRYSTAL_OF_DEFEAT_2, 1);
+					playSound(st.getPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
+					giveItems(st.getPlayer(), CRYSTAL_OF_DEFEAT_2, 1);
 				}
 				break;
 			}
@@ -754,8 +754,8 @@ public class Q00230_TestOfTheSummoner extends Quest
 				if (st.getInt("Belthus") == 3)
 				{
 					st.set("Belthus", "4");
-					playSound(killer.asPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
-					giveItems(killer.asPlayer(), CRYSTAL_OF_DEFEAT_3, 1);
+					playSound(st.getPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
+					giveItems(st.getPlayer(), CRYSTAL_OF_DEFEAT_3, 1);
 				}
 				break;
 			}
@@ -764,8 +764,8 @@ public class Q00230_TestOfTheSummoner extends Quest
 				if (st.getInt("Basilla") == 3)
 				{
 					st.set("Basilla", "4");
-					playSound(killer.asPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
-					giveItems(killer.asPlayer(), CRYSTAL_OF_DEFEAT_4, 1);
+					playSound(st.getPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
+					giveItems(st.getPlayer(), CRYSTAL_OF_DEFEAT_4, 1);
 				}
 				break;
 			}
@@ -774,8 +774,8 @@ public class Q00230_TestOfTheSummoner extends Quest
 				if (st.getInt("Celestiel") == 3)
 				{
 					st.set("Celestiel", "4");
-					playSound(killer.asPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
-					giveItems(killer.asPlayer(), CRYSTAL_OF_DEFEAT_5, 1);
+					playSound(st.getPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
+					giveItems(st.getPlayer(), CRYSTAL_OF_DEFEAT_5, 1);
 				}
 				break;
 			}
@@ -784,8 +784,8 @@ public class Q00230_TestOfTheSummoner extends Quest
 				if (st.getInt("Brynthea") == 3)
 				{
 					st.set("Brynthea", "4");
-					playSound(killer.asPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
-					giveItems(killer.asPlayer(), CRYSTAL_OF_DEFEAT_6, 1);
+					playSound(st.getPlayer(), QuestSound.ITEMSOUND_QUEST_ITEMGET);
+					giveItems(st.getPlayer(), CRYSTAL_OF_DEFEAT_6, 1);
 				}
 				break;
 			}
@@ -1012,7 +1012,7 @@ public class Q00230_TestOfTheSummoner extends Quest
 		switch (npcId)
 		{
 			case PAKO_THE_CAT:
-				if ((st.getInt("Almors") == 2) && isPet && (npc.getCurrentHp() == npc.getMaxHp()))
+				if ((st.getInt("Almors") == 2) && isPet && isFirstBlow(npc, damage))
 				{
 					st.set("Almors", "3");
 					playSound(player, QuestSound.ITEMSOUND_QUEST_ITEMGET);
@@ -1048,7 +1048,7 @@ public class Q00230_TestOfTheSummoner extends Quest
 				break;
 			
 			case UNICORN_RACER:
-				if ((st.getInt("Camoniell") == 2) && isPet && (npc.getCurrentHp() == npc.getMaxHp()))
+				if ((st.getInt("Camoniell") == 2) && isPet && isFirstBlow(npc, damage))
 				{
 					st.set("Camoniell", "3");
 					playSound(player, QuestSound.ITEMSOUND_QUEST_ITEMGET);
@@ -1082,7 +1082,7 @@ public class Q00230_TestOfTheSummoner extends Quest
 				break;
 			
 			case SHADOW_TUREN:
-				if ((st.getInt("Belthus") == 2) && isPet && (npc.getCurrentHp() == npc.getMaxHp()))
+				if ((st.getInt("Belthus") == 2) && isPet && isFirstBlow(npc, damage))
 				{
 					st.set("Belthus", "3");
 					playSound(player, QuestSound.ITEMSOUND_QUEST_ITEMGET);
@@ -1116,7 +1116,7 @@ public class Q00230_TestOfTheSummoner extends Quest
 				break;
 			
 			case MIMI_THE_CAT:
-				if ((st.getInt("Basilla") == 2) && isPet && (npc.getCurrentHp() == npc.getMaxHp()))
+				if ((st.getInt("Basilla") == 2) && isPet && isFirstBlow(npc, damage))
 				{
 					st.set("Basilla", "3");
 					playSound(player, QuestSound.ITEMSOUND_QUEST_ITEMGET);
@@ -1150,7 +1150,7 @@ public class Q00230_TestOfTheSummoner extends Quest
 				break;
 			
 			case UNICORN_PHANTASM:
-				if ((st.getInt("Celestiel") == 2) && isPet && (npc.getCurrentHp() == npc.getMaxHp()))
+				if ((st.getInt("Celestiel") == 2) && isPet && isFirstBlow(npc, damage))
 				{
 					st.set("Celestiel", "3");
 					playSound(player, QuestSound.ITEMSOUND_QUEST_ITEMGET);
@@ -1184,7 +1184,7 @@ public class Q00230_TestOfTheSummoner extends Quest
 				break;
 			
 			case SILHOUETTE_TILFO:
-				if ((st.getInt("Brynthea") == 2) && isPet && (npc.getCurrentHp() == npc.getMaxHp()))
+				if ((st.getInt("Brynthea") == 2) && isPet && isFirstBlow(npc, damage))
 				{
 					st.set("Brynthea", "3");
 					playSound(player, QuestSound.ITEMSOUND_QUEST_ITEMGET);
@@ -1217,6 +1217,16 @@ public class Q00230_TestOfTheSummoner extends Quest
 				}
 				break;
 		}
+	}
+	
+	/**
+	 * @param npc the monster of the duel
+	 * @param damage the damage of the blow
+	 * @return {@code true} if the monster was at full HP before the blow: the script hears of it on another thread, before or after the HP is reduced
+	 */
+	private boolean isFirstBlow(Npc npc, int damage)
+	{
+		return (npc.getCurrentHp() + damage + 1) >= npc.getMaxHp();
 	}
 	
 	private class ProgressDuelMob

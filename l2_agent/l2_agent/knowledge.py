@@ -67,8 +67,9 @@ FIERCE_REACH, FIERCE_FLOOR, FIERCE_BELOW = 1500.0, 300.0, 4
 #: to so many levels under the character's
 PACK_REACH, PACK_FLOOR, PACK_BELOW = 900.0, 500.0, 6
 
-#: Talking Island with its village; the test region of the agent.
-TALKING_ISLAND = Area("Talking Island", -118000, -60000, 200000, 262000)
+#: Talking Island with its village, to the end of the map in the west (Almors stands at x -118618); the test region of
+#: the agent.
+TALKING_ISLAND = Area("Talking Island", -131072, -60000, 200000, 262000)
 
 
 
@@ -235,8 +236,18 @@ class Knowledge:
     def nearest_spawn(self, npc_id: int, x: float, y: float, area: Area | None = None) -> Point | None:
         return self._ask(None, "nearest_spawn", npc_id=int(npc_id), x=float(x), y=float(y), area=area)
 
-    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0) -> list[tuple]:
-        """(x, y, z, range) of the aggressive monsters of ``level`` or higher round the way from ``a`` to ``b``."""
+    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0, company: bool = False) -> list[tuple]:
+        """
+        (x, y, z, range) of the aggressive monsters of ``level`` or higher round the way from ``a`` to ``b``;
+        ``company``: and of the peaceful ones among them, that help them (an old service does not know those).
+        """
+        if company:
+            from .kbservice.client import KbError  # noqa: PLC0415
+
+            try:
+                return self._ask(list, "threats", a=a, b=b, level=int(level), margin=float(margin), company=True)
+            except KbError as e:
+                log.warning("The knowledge service does not know the company of monsters: %s", e)
         return self._ask(list, "threats", a=a, b=b, level=int(level), margin=float(margin))
 
     def dangerous(self, x: float, y: float, level: int, radius: float = DANGER_RADIUS) -> bool:

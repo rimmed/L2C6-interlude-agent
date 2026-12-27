@@ -1288,6 +1288,22 @@ class RoomsTest(unittest.TestCase):
             if runs:
                 self.assertEqual((order.spot.x, order.spot.y), tuple(map(int, s.players[TANK])))
 
+    def test_one_that_sets_off_beside_us_does_not_leave_us_cut_off(self):
+        """2026-12-27: an archer stepped back from a monster, the tank beside it ran to where the archer was to go, into the room."""
+        for later, runs in ((0.5, False), (4.0, True)):
+            s, now = self.session(class_id=7, party=True), time.time()
+            self.mobs(s, self.easy)
+            x, y, z = s.position
+            s.players[TANK] = (x + 60, y)
+            k = self.keeper(s)
+            k.tick(now)
+            s.players[TANK] = (x + 460, y + 300)
+            for m in (100, 101):
+                k.listen(attack(m, s.char.object_id), now + later)
+            k.tick(now + 0.5)
+            k.tick(now + later)
+            self.assertEqual(k.retreat(now + later, False) is not None, runs, later)
+
     def test_a_word_to_withdraw(self):
         s, now = self.session(party=True), time.time()
         self.mobs(s, self.easy)

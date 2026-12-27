@@ -677,7 +677,7 @@ class Mind:
         if fresh or self.play is None or self.play.asked != way or new_mode:
             # told only to stop, the character stays what it was: a damage dealer must not begin to taunt
             role = a.get("role") or (getattr(self.play, "role", None) if kind == "hold" else None) \
-                or (role_of(s.char.class_id) if mode.id == "default" else "tank")
+                or role_of(s.char.class_id)
             healer = a.get("healer") or (getattr(self.play, "healer", None) if kind == "hold" else None) or ""
             kind_of_play = _healer.HealerPlay if role == "healer" else _party_play.PartyPlay
             self.play = kind_of_play(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
@@ -694,7 +694,7 @@ class Mind:
                                                        for k, items in (("give", give), ("take", take)) if items}}})
             # to the anchor only for a new directive: a hot reload of the play (fresh) must not send it back there
             if new_mode and anchor is not None and s.distance(anchor.x, anchor.y) > 300:
-                c.traveller.walk(anchor, arrive=150, interrupt=lambda: self.book.interrupt(generation))
+                c.traveller.walk(anchor, arrive=150, interrupt=self._listening(lambda: self.book.interrupt(generation)))
         buffs = self.buff_run
         if buffs is not None and not c.in_fight and not s.world.dead:
             buffs.between(time.time())  # a party of others too: its leader takes the buffers in, all near get the dances
@@ -705,6 +705,13 @@ class Mind:
 
         why = self.play.run(stop=stop, timeout=MODE_STEP_S)
         return why != "dead"
+
+    def _listening(self, stop=lambda: False):
+        """``stop`` for a long walk: asked all the time, so the character hears what the party says on the way too."""
+        def asked() -> bool:
+            self.character.fighter.rooms.tick(time.time())
+            return stop()
+        return asked
 
     def hot_reload(self) -> list[str]:
         """Load the mind's changed modules again (:mod:`hot`), between two steps; the names reloaded."""
@@ -770,7 +777,7 @@ class Mind:
             if s.distance(target.x, target.y) > 3000 or abs(target.z - s.position[2]) > 500:
                 ok = c.traveller.reach(target, arrive=300)  # by gatekeeper when it pays, as a player goes
             else:
-                ok = c.traveller.walk(target, arrive=arrive)
+                ok = c.traveller.walk(target, arrive=arrive, interrupt=self._listening())
             return bool(ok), f"at {s.position}"
         if k == "invite":
             if self.character.watch is not None:
@@ -1249,7 +1256,7 @@ class Mind:
         if m.chosen("keep"):
             notes.append(f"stored {m.deposit()}")
         if m.chosen("npc_sell"):
-            notes.append(f"merchant paid {m.npc_sell(KEEP | self.character.equipment._skill_items())}")
+            notes.append(f"merchant paid {m.npc_sell(KEEP | self.character.equipment.not_for_sale())}")
         if a.get("store") and m.chosen("market_sell"):
             stop = self._new_command
             notes.append(f"store {'sat' if m.market_sell(float(a.get('minutes', 20)), stop) else m.shop.refusal}")

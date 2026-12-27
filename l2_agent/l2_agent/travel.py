@@ -45,6 +45,27 @@ LONGEST_WALK = 60000.0
 SCROLL_OF_ESCAPE = 736
 #: a walk longer than this is worth a Scroll of Escape; how long its cast may take
 ESCAPE_FROM, ESCAPE_CAST_S = 14000.0, 26.0
+#: it is read so many times when blows break the cast
+ESCAPE_TRIES = 3
+#: no cast after so long: the server ignores the scroll (it takes an old cast for unfinished); after two such tries it
+#: is left alone for a while, and the character walks
+MUTE_S = 300.0
+#: a walk after them that got no farther than this: the character does not walk either
+FROZEN = 60.0
+#: the message of a second without breath, and it is looked for in the last so many seconds
+DROWNS, DROWNS_S = 297, 10
+#: a destination no way leads on from, or that the character died on the way from, is not taken for so long
+DEAD_END_S = 3600.0
+#: ... nor one from which the walk was lost so many times
+LOST_TIMES = 2
+#: ... after a death nor for any other goal so near: the same monsters stand on the way
+DEADLY_ROUND = 12000.0
+#: ... and nobody walks that way from so near the place where the walk began: it comes to life in that very town
+DEADLY_START = 5000.0
+#: a destination among monsters far above the character's level counts so many units more: Antharas' Lair at level 40
+HARSH_EFFORT = 40000.0
+#: ... so near: the dragons do not stand at the arrival, but on the way on from it
+HARSH_RADIUS = 4000.0
 #: its cast begins within this; after the server's word that a cast was broken off (one comes with the jump too) so long
 BEGINS_S, BROKEN_S = 4.0, 1.0
 #: the chat command /unstuck: an escape to the nearest town for nothing, whose cast takes five minutes
@@ -77,12 +98,14 @@ LEVEL_EFFORT = 20000.0
 #: this close to the gatekeeper: the floors of the Ivory Tower (Verona's ``ivory_inside``)
 LIFT_RANGE = 3000.0
 #: a journey has so many legs at most: Gludio - Dion - Giran - Oren - Ivory Tower and the way on foot are five
-LEGS = 8
+LEGS = 12
 #: an NPC a dialog or a quest wants is visited outside of the scope too, up to this far
 OUT_OF_AREA = 45000.0
 
 #: so many fights of a walk within so many units: it runs on for a while, as long as its share of HP is above
 STUCK_FIGHTING, RUN_S, RUN_HP = (4, 900.0), 25.0, 0.4
+#: ... and one fight on the way that lasts so long (s): in the Ant Nest the next one comes before the last is dead
+LONG_FIGHT_S = 45.0
 
 #: NPCs that move between places every half an hour (``ai/areas/DwarvenVillage/Toma``)
 ROAMERS = {30556: ((151680, -174891, -1782), (154153, -220105, -3402), (178834, -184336, -355))}
@@ -100,6 +123,36 @@ class Hop:
     listing: str | None = None
 
 
+#: gatekeepers that lead for nothing into places no way on foot leads to, and between their floors: the ruins under
+#: Talking Island and Cruma Tower (``ai/areas/CrumaTower``: up to level 55)
+PASSAGES = [(npc_id, stands, [Hop(npc_id, words, 0, arrival)]) for npc_id, stands, words, arrival in (
+    (30427, Point(-113490, 235526, -3640), "Teleport into the ruins", Point(48586, 248459, -6160)),
+    (30429, Point(49328, 248416, -5952), "Teleport out of the ruins", Point(-112899, 234942, -3688)),
+    (30483, Point(17296, 114176, -3440), "Teleport into the Tower", Point(17728, 113968, -11671)),
+    (30484, Point(17725, 113906, -11671), "Return to the ground", Point(17253, 114232, -3440)),
+    (30487, Point(17728, 107703, -11849), "Teleport to the 2nd floor", Point(17776, 108288, -9056)),
+    (30485, Point(17725, 108220, -9057), "Return to the first floor", Point(17781, 113999, -11672)),
+    (30486, Point(17722, 119749, -9068), "Go to the 3rd floor", Point(17719, 115590, -6584)),
+    (31843, Point(17719, 115430, -6582), "Go back to the 2nd floor", Point(17731, 119465, -9067)))]
+RUINS = Area("the ruins of Talking Island", 40000, 50000, 240000, 252000)
+CRUMA = Area("Cruma Tower", 0, 32767, 98304, 131071)
+#: the floors of the tower, all of them under the marsh around it: lower than ...
+CRUMA_FLOORS = (-10500, -7800, -5500)
+
+#: the realms under the open sky
+ABOVE = ("", "island")
+
+
+def realm(p: Point) -> str:
+    """The part of the world ``p`` is in, as far as one walks: the mainland is ``""``."""
+    if TALKING_ISLAND.contains(p.x, p.y):
+        return "island"
+    if RUINS.contains(p.x, p.y):
+        return "ruins"
+    floor = next((n for n, top in enumerate(CRUMA_FLOORS, 1) if p.z < top), 0) if CRUMA.contains(p.x, p.y) else 0
+    return f"tower {floor}" if floor else ""
+
+
 def hops_effort(hops: list[Hop]) -> float:
     """What the teleports of a journey cost, in units walked."""
     return sum(TELEPORT_EFFORT + hop.fee * ADENA_EFFORT for hop in hops)
@@ -110,13 +163,24 @@ def _walk_effort(a: Point, b: Point, levels: bool = True) -> float:
     How far the walk from ``a`` to ``b`` is, infinite across the sea around Talking Island or half the world;
     ``levels``: with :data:`LEVEL_EFFORT` more when ``b`` is on another floor.
     """
-    if TALKING_ISLAND.contains(a.x, a.y) != TALKING_ISLAND.contains(b.x, b.y) or a.distance(b.x, b.y) > LONGEST_WALK:
+    if realm(a) != realm(b) or a.distance(b.x, b.y) > LONGEST_WALK:
         return float("inf")
     return a.distance(b.x, b.y) * DETOUR + (LEVEL_EFFORT if levels and other_level(a, b) else 0.0)
 
 
+class Frozen(Exception):
+    """The server ignores whatever the character does, walking too: only a new login helps, as it does a player."""
+
+
 class Traveller:
     """Walks and teleports the character, and knows what is around it."""
+
+    #: (level, what :meth:`_harsh` found for it)
+    _harsh_at: tuple[int, frozenset[Point]] = (0, frozenset())
+    #: the last scroll brought no cast; until when none is read
+    _ignored, _no_scroll_until = False, 0.0
+    #: where the character stood when the server ignored its scrolls
+    _ignored_at: Point | None = None
 
     def __init__(self, session: Session, nav: Navigator, talker: Talker, fighter: Fighter):
         self.session = session
@@ -134,12 +198,16 @@ class Traveller:
         #: told of the character's jumps and asked before them (``l2_agent.escort.Escort``: the windows beside it)
         self.observer = None
         #: when a way from here was not found, and from where (a square of ``HOLE_CELL``); when it last got out
-        self._no_ways: deque[tuple[float, tuple[int, int]]] = deque(maxlen=HOLE_TIMES)
+        self._no_ways: deque[tuple[float, tuple[int, int], tuple[int, int] | None]] = deque(maxlen=HOLE_TIMES)
         self._got_out_at = 0.0
         #: neither feet nor a scroll nor /unstuck moved it, with nothing attacking: the server holds the character fast
         self.frozen = False
         #: the last journey was not made because the windows could not follow a jump
         self.held_back = False
+        #: (where a gatekeeper sends, the goal) it turned out not to be walkable between
+        self._dead_ends: dict[tuple[Point, Point], tuple[float, float]] = {}
+        #: how often a walk between them was lost though the map knows a way
+        self._lost: dict[tuple[Point, Point], int] = {}
 
     # ------------------------------------------------------------------
     # Where the character is, what is near
@@ -243,10 +311,13 @@ class Traveller:
                 return True
             if not (asked or s.world.dead or self.nav.interrupted):
                 self.interrupted = False
+                if time.time() < self._no_scroll_until and self._ignored_at is not None and self.observer is None \
+                        and self._ignored_at.distance(*s.position[:2]) < FROZEN:
+                    raise Frozen(f"neither scroll nor step at {s.position}")
                 if time.time() < deadline and self._shut_in():
                     self._get_out()
                 else:
-                    self.no_way()
+                    self.no_way(target)
                 return False  # stuck, or out of time
             self.interrupted = True
             if asked:
@@ -256,6 +327,16 @@ class Traveller:
                 return False
             if s.world.teleports != teleports and s.distance(target.x, target.y) > FAR_OFF:
                 return False  # respawned in a town: whoever sent the character may know a better way back than on foot
+
+    def drowns_ashore(self) -> bool:
+        """
+        In a town, and still short of breath: the server began the drowning twice (``Player.startWaterTask``) and ends it
+        once, so it goes on wherever the character is, past its deaths too (2026-12-27: thirty of them in two hours).
+        """
+        s, now = self.session, time.time()
+        x, y, _ = s.position
+        return sum(1 for at, message, _ in s.journal.messages if message == DROWNS and now - at < DROWNS_S) >= DROWNS_S // 2 \
+            and any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._towns())
 
     def _shut_in(self) -> bool:
         """The character is in a hole: nowhere around it is there a way to a spot a little farther off."""
@@ -276,16 +357,20 @@ class Traveller:
         self._no_ways.clear()
         return self.escape() or self._unstuck()
 
-    def no_way(self) -> bool:
+    def no_way(self, target: Point | None = None) -> bool:
         """
         No way from here was found (a walk, an NPC, a journey): the third time from the same spot within a minute the
-        character is in a hole and gets out of it; whether it did.
+        character is in a hole and gets out of it; whether it did. One ``target`` asked for again and again counts
+        once: it is out of reach itself.
         """
         now = time.time()
         x, y, _ = self.session.position
         here = (int(x) // HOLE_CELL, int(y) // HOLE_CELL)
-        self._no_ways.append((now, here))
-        recent = [t for t, cell in self._no_ways if cell == here and now - t <= HOLE_S]
+        goal = None if target is None else (int(target.x) // HOLE_CELL, int(target.y) // HOLE_CELL)
+        if goal is not None and any(cell == here and g == goal and now - t <= HOLE_S for t, cell, g in self._no_ways):
+            return False
+        self._no_ways.append((now, here, goal))
+        recent = [t for t, cell, _ in self._no_ways if cell == here and now - t <= HOLE_S]
         if len(recent) < HOLE_TIMES or now - self._got_out_at < HOLE_AGAIN_S or self.session.world.dead:
             return False
         log.warning("No way from here %d times in %.0f s", len(recent), now - recent[0])
@@ -376,8 +461,11 @@ class Traveller:
         if not s.world.dead:
             spot = Point(*s.position)
             if fighter.attackers():
-                fighter.defend()
+                began = time.time()
+                fighter.defend(LONG_FIGHT_S)
                 self._fights.append(spot)
+                if time.time() - began >= LONG_FIGHT_S and fighter.attackers():
+                    self._fights.extend([spot] * STUCK_FIGHTING[0])  # they do not come to an end
             elif fighter.strike_first():
                 self._fights.append(spot)
             if not s.world.dead and not fighter.attackers():
@@ -402,12 +490,15 @@ class Traveller:
             return None
         if self.fighter.attackers() and not self.fighter.outclassed():
             self.fighter.defend()  # first the monster, then the talk
+        teleports = s.world.teleports
         for _ in range(attempts):
             # Within INTERACTION_DISTANCE the server opens the dialog at once; from farther it walks the character to
             # the NPC on its own path, and finds none to a merchant shut in behind his counter. So the agent walks
             # its own route next to the NPC first and only then clicks.
             if s.distance(npc.x, npc.y) > CLICK_DISTANCE:
                 self._walk_up_to(npc)
+            if s.world.teleports != teleports:
+                return None  # it died on the last steps and is in a town now: another journey, not a walk from there
             dialog = self.talker.open(npc)
             if dialog is not None:
                 return dialog
@@ -530,6 +621,8 @@ class Traveller:
     # ------------------------------------------------------------------
 
     def fee(self, npc_id: int, destination: str, listing: str | None = None) -> int | None:
+        if any(npc_id == n for n, *_ in PASSAGES):
+            return 0
         rows = [r for r in self.session.knowledge.teleports_of(npc_id)
                 if (r["list_name"] == listing if listing else r["type"] == "NORMAL") and r["name"] == destination]
         return None if not rows else 0 if self._rides_free() else int(rows[0]["fee_count"])
@@ -581,6 +674,10 @@ class Traveller:
 
     def _network(self) -> list[tuple[int, Point, list[Hop]]]:
         """(gatekeeper, where it stands, its ordinary destinations) of every gatekeeper that has some."""
+        return [*self._towns(), *PASSAGES]
+
+    def _towns(self) -> list[tuple[int, Point, list[Hop]]]:
+        """Those of them that stand in towns."""
         return self.session.knowledge.gatekeepers()  # asked once: the client keeps the answer
 
     def plan(self, goal: Point, adena: int | None = None, on_foot: bool = True,
@@ -596,45 +693,74 @@ class Traveller:
         return self._plan(goal)[1]
 
     def _plan(self, goal: Point, adena: int | None = None, on_foot: bool = True,
-              start: Point | None = None) -> tuple[list[Hop] | None, float]:
+              start: Point | None = None, daring: bool = False) -> tuple[list[Hop] | None, float]:
         s = self.session
         adena = s.adena if adena is None else adena
         start = start or Point(*s.position)
         best: dict[Point, float] = {start: 0.0}
-        free = self._rides_free()
+        free, now, harsh = self._rides_free(), time.time(), self._harsh()
         queue = [(0.0, 0, start, 0, ())]
-        count, found, found_effort = 0, None, _walk_effort(start, goal) if on_foot else float("inf")
+
+        def on_from(at: Point) -> float:
+            """The effort of the walk from ``at`` to the goal; infinite: the character has just died on that way."""
+            if not daring and any(around and until > now and at.distance(a.x, a.y) < DEADLY_START and goal.distance(p.x, p.y) <= around
+                                  for (a, p), (until, around) in self._dead_ends.items()):
+                return float("inf")
+            return _walk_effort(at, goal)
+
+        count, found, found_effort = 0, None, on_from(start) if on_foot else float("inf")
         if found_effort < float("inf"):
             found = ()
+        # out in the wilds: to the nearest one, however far
+        walkable = max(GATEKEEPER_RANGE, min((_walk_effort(start, p) for _, p, _ in self._network()), default=0.0))
         while queue:
             effort, _, at, paid, hops = heapq.heappop(queue)
             if effort >= found_effort:
                 break
-            if (hops or on_foot) and effort + _walk_effort(at, goal) < found_effort:
-                found, found_effort = hops, effort + _walk_effort(at, goal)
+            if (hops or on_foot) and effort + on_from(at) < found_effort:
+                found, found_effort = hops, effort + on_from(at)
             for _, stands, offers in self._network():
                 walk = _walk_effort(at, stands)
-                if walk > GATEKEEPER_RANGE:
+                if walk == float("inf") or walk > (GATEKEEPER_RANGE if hops else walkable):
                     continue
                 for hop in offers:
+                    if any(arrival == hop.arrival and until > now and not (daring and around) and goal.distance(p.x, p.y) <= around
+                           for (arrival, p), (until, around) in self._dead_ends.items()):
+                        continue
                     hop = replace(hop, fee=0) if free else hop
-                    total = effort + walk + TELEPORT_EFFORT + hop.fee * ADENA_EFFORT
+                    total = effort + walk + TELEPORT_EFFORT + hop.fee * ADENA_EFFORT \
+                        + (HARSH_EFFORT if hop.arrival in harsh else 0.0)
                     if paid + hop.fee <= adena and total < min(best.get(hop.arrival, float("inf")), found_effort):
                         best[hop.arrival] = total
                         count += 1
                         heapq.heappush(queue, (total, count, hop.arrival, paid + hop.fee, (*hops, hop)))
+        if found is None and not daring and any(around for _, around in self._dead_ends.values()):
+            return self._plan(goal, adena, on_foot, start, daring=True)  # the only way is one the character died on
         return (None, float("inf")) if found is None else (list(found), found_effort)
+
+    def _harsh(self) -> frozenset[Point]:
+        """The gatekeepers' destinations with aggressive monsters far above the character's level around them."""
+        level = self.session.char.level
+        if self._harsh_at[0] != level and self.session.knowledge is not None:
+            arrivals = list({hop.arrival for _, _, hops in self._network() for hop in hops})
+            harsh = self.session.knowledge.dangerous_at(arrivals, level, HARSH_RADIUS)
+            self._harsh_at = (level, frozenset(p for p, bad in zip(arrivals, harsh) if bad))
+        return self._harsh_at[1]
 
     def fare(self, goal: Point) -> int | None:
         """What the teleports to ``goal`` cost, from here or after a return to the town; ``None``: not enough adena."""
+        hops = self.plan_from_town(goal)
+        return None if hops is None else sum(hop.fee for hop in hops)
+
+    def plan_from_town(self, goal: Point) -> list[Hop] | None:
+        """:meth:`plan` from here, or when nothing leads there from here, after a Scroll of Escape to the town."""
         hops = self.plan(goal)
         if hops is None:
             x, y, _ = self.session.position
-            towns = [stands for _, stands, _ in self._network()]
-            if not towns:
-                return None  # the reference is unavailable: no journey now
-            hops = self.plan(goal, start=min(towns, key=lambda p: p.distance(x, y)))
-        return None if hops is None else sum(hop.fee for hop in hops)
+            towns = [stands for _, stands, _ in self._towns()]
+            if towns:  # none: the reference is unavailable, no journey now
+                hops = self.plan(goal, start=min(towns, key=lambda p: p.distance(x, y)))
+        return hops
 
     def _stand(self, npc_id: int) -> Point:
         """Where the gatekeeper stands."""
@@ -642,12 +768,34 @@ class Traveller:
 
     @recorded("escape", lambda self: {})
     def escape(self) -> bool:
-        """Read a Scroll of Escape and wait until it takes the character to the nearest town."""
+        """
+        Read a Scroll of Escape and wait until it takes the character to the nearest town. A blow breaks the cast: what
+        attacks is dealt with first, and it is read again.
+        """
+        s, ignored = self.session, False
+        for _ in range(ESCAPE_TRIES):
+            if s.world.dead:
+                return False
+            if self.fighter.attackers() and not self.fighter.outclassed():
+                self.fighter.defend()
+            if self._read_escape():
+                return True
+            if self._ignored and ignored:
+                log.warning("The server ignores the Scroll of Escape: on foot for a while")
+                self._no_scroll_until, self._ignored_at = time.time() + MUTE_S, Point(*s.position)
+                return False
+            ignored = self._ignored
+            if s.world.dead or not self.fighter.attackers() and not ignored:
+                return False
+        return False
+
+    def _read_escape(self) -> bool:
         s = self.session
         scroll = next(iter(s.items_of(SCROLL_OF_ESCAPE)), None)
         if scroll is None or s.world.dead:
             return False
         teleports, deaths = s.world.teleports, s.world.events.deaths
+        self._ignored = False
         self.nav.stand_up()  # 2026-12-27: one sat for 16 minutes, scroll and /unstuck refused
         s.idle(0.6)  # it is not read on the run
         if self.observer is not None:
@@ -657,11 +805,20 @@ class Traveller:
         read_at = time.time()
 
         def broken() -> bool:
-            """A blow broke the cast, or it never began: no use to stand there for the rest of it."""
-            now = time.time()
-            return read_at < s.cast_broken_at < now - BROKEN_S or now - read_at > BEGINS_S and s.world.cast_until < read_at
+            """A blow broke the cast: no use to stand there for the rest of it."""
+            return read_at < s.cast_broken_at < time.time() - BROKEN_S
 
-        s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or broken(), ESCAPE_CAST_S)
+        def ignored() -> bool:
+            """It never began."""
+            return time.time() - read_at > BEGINS_S and s.world.cast_until <= read_at and s.cast_broken_at <= read_at
+
+        s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or broken() or ignored(), ESCAPE_CAST_S)
+        if s.world.teleports == teleports and not s.world.dead and ignored():
+            s.journal.hint(REFUSED, "the server did nothing")
+            s.send(packets.build_target_cancel(cast_too=True))
+            s.idle(1.0)
+            self._ignored = True
+            return False
         if s.world.teleports == teleports or s.world.events.deaths > deaths:
             s.journal.hint(INTERRUPTED, "the cast was broken")
             return False
@@ -678,7 +835,7 @@ class Traveller:
         """
         s = self.session
         deaths = self.fighter.deaths
-        on_foot, walked, jumped = True, False, False
+        on_foot, walked, jumped, arrival = True, False, False, None
         self.held_back = False
         if self.observer is not None:
             self.observer.before_journey()
@@ -692,34 +849,68 @@ class Traveller:
                 return False
             walk = _walk_effort(Point(*s.position), self._stand(hops[0].npc_id) if hops else goal, levels=False) / DETOUR
             x, y, _ = s.position
-            in_town = any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._network())
+            in_town = any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._towns())
             # not from where a gatekeeper has just sent it: the long walk from there was the plan
-            if walk > ESCAPE_FROM and not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) \
-                    and self.escape():
+            # out of a tower or ruins nobody fights his way back to the entrance
+            out = realm(Point(*s.position)) not in ABOVE and realm(goal) in ABOVE
+            if (walk > ESCAPE_FROM or hops is None or out) and not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) \
+                    and time.time() >= self._no_scroll_until and self.escape():
                 continue
+            if hops is None and not in_town and not jumped and may_jump and not s.item_count(SCROLL_OF_ESCAPE) \
+                    and self._unstuck():
+                continue  # at the bottom of a mine, half the world from every gatekeeper
             if hops is None:
                 s.journal.hint(REFUSED, "no way, or too little adena for it")
                 return False
             if not hops:
-                teleports = s.world.teleports
+                teleports, began = s.world.teleports, Point(*s.position)
                 if self.walk(goal, arrive=arrive, timeout=1800, interrupt=interrupt):
                     return True
+                if self.fighter.deaths > deaths and (jumped or began.distance(goal.x, goal.y) > JOURNEY):
+                    self._dead_end(arrival if jumped else began, goal, "died on the way", DEADLY_ROUND)
                 if s.world.dead or interrupt is not None and interrupt():
                     return False
                 if self.fighter.deaths > deaths and s.world.teleports != teleports:
                     s.journal.hint(INTERRUPTED, "died on the way")
                     return False
                 if s.world.teleports == teleports:
-                    if self.interrupted or walked or s.distance(goal.x, goal.y) < GATEKEEPER_FROM:
+                    if self.interrupted or s.distance(goal.x, goal.y) < GATEKEEPER_FROM:
+                        return False
+                    if jumped and arrival is not None and self._leads_on(arrival, goal, near=0.0) and self.nav.geomap is not None:
+                        # there is a way, it was lost: on from here the next time. Lost again: something stands in it that
+                        # the map does not know (2026-12-27: six times at one spot of the Plains of Dion)
+                        self._lost[arrival, goal] = self._lost.get((arrival, goal), 0) + 1
+                        if self._lost[arrival, goal] >= LOST_TIMES:
+                            del self._lost[arrival, goal]
+                            self._dead_end(arrival, goal, "lost on the way")
+                        return False
+                    if jumped and arrival is not None:  # another destination of the gatekeepers then
+                        self._dead_end(arrival, goal, "no way")
+                        on_foot, jumped, arrival = False, False, None
+                        continue
+                    if walked:
                         return False
                     on_foot, walked = False, True  # mountains between: over a gatekeeper then
                 continue  # or in a town now: another plan from there
+            if not self._leads_on(hops[-1].arrival, goal):
+                self._dead_end(hops[-1].arrival, goal, "no way")
+                continue
             log.info("Journey to %s: %s", goal, " > ".join(f"{h.destination} ({h.fee})" for h in hops))
             if not self.teleport(hops[0].npc_id, hops[0].destination, by_foot=True, listing=hops[0].listing) \
                     and not s.world.dead:
                 return False
             on_foot, jumped = True, not s.world.dead  # from the new place
+            arrival = hops[0].arrival
         return False
+
+    def _leads_on(self, arrival: Point, goal: Point, near: float = JOURNEY) -> bool:
+        """Whether the map knows a way on foot from a gatekeeper's destination: looked up before the jump is paid for."""
+        geomap = self.nav.geomap
+        return geomap is None or arrival.distance(goal.x, goal.y) < near or self.nav.way(arrival, goal) is not None
+
+    def _dead_end(self, arrival: Point, goal: Point, why: str, around: float = 0.0) -> None:
+        log.info("Not from %s to %s again soon: %s", arrival, goal, why)
+        self._dead_ends[arrival, goal] = (time.time() + DEAD_END_S, around)
 
 
 def gatekeeper_network(tables) -> list[tuple[int, Point, list[Hop]]]:

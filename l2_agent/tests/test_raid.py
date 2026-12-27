@@ -5,16 +5,20 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_raid``.
 """
 
 import math
+import re
 import time
 import unittest
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 
 from l2_agent.combat import RAID_CLEAR, TOO_STRONG, Fighter
+from l2_agent.raids import RAID_SPAWNS
 from l2_client.tools.data import gameref, npc_data
 
 from tests.test_party_play import HEALER, FakeSession, attack, make
 
+#: the server's raid bosses
+SPAWN_SQL = gameref.DATAPACK_STATS.parents[2] / "db_installer/sql/game/raidboss_spawnlist.sql"
 #: Iron Giant Totem, its Totem Guard Archer and Totem Guard; a Formor of the same field
 TOTEM, ARCHER, GUARD, FORMOR = 25260, 25261, 25262, 20568
 
@@ -43,6 +47,13 @@ class RaidDataTest(unittest.TestCase):
                 if npc.get("type") in ("RaidBoss", "GrandBoss"):
                     guards |= {int(m.get("id")) for m in npc.iterfind("parameters/minions/npc")}
         self.assertEqual(npc_data.RAID_GUARDS, guards)
+
+
+    @unittest.skipUnless(SPAWN_SQL.is_file(), "no server in this checkout")
+    def test_the_spawns_are_the_servers(self):
+        rows = re.findall(r"^\(\d+,(-?\d+),(-?\d+),(-?\d+),", SPAWN_SQL.read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertEqual(RAID_SPAWNS, tuple(tuple(map(int, row)) for row in rows))
+        self.assertGreater(len(RAID_SPAWNS), 150)
 
 
 class RaidPullTest(unittest.TestCase):

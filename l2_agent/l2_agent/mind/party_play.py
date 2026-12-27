@@ -78,6 +78,8 @@ LEADER_TARGET_S = 60.0
 HIDE_S = 1.5
 #: hold: back to the spot when farther than this
 HOLD_RADIUS = 300.0
+#: ... and gives a spot up after so many walks that led no nearer
+HOLD_TRIES = 2
 #: hold: a spot farther than this is not walked back to
 #: a leader farther than this went to a town (a scroll, a death): the follower waits at its spot instead of walking after
 LEADER_AWAY = 4000.0
@@ -143,6 +145,8 @@ class PartyPlay:
         self._spoils = {}
         self.healer = healer
         self.anchor = anchor or Point(*session.position)
+        #: walks back to the anchor in a row that brought the character no nearer
+        self._no_nearer = 0
         #: the numbers (:mod:`tuning`): the mind's dict, which it reloads when tuning.json changes
         self.tuning = tuning if tuning is not None else dict(DEFAULTS)
         self._radius = radius
@@ -921,8 +925,15 @@ class PartyPlay:
             self.anchor = Point(*map(int, s.position))  # taken far away (a teleport, a scroll): this is the spot now
         if s.distance(self.anchor.x, self.anchor.y) > HOLD_RADIUS:
             self.note = "back to its spot"
-            self.nav.move_to(self.anchor, arrive=HOLD_RADIUS / 2, timeout=20.0,
-                             interrupt=lambda: stop() or bool(self.wanted(time.time())))
+            before = s.distance(self.anchor.x, self.anchor.y)
+            there = self.nav.move_to(self.anchor, arrive=HOLD_RADIUS / 2, timeout=20.0,
+                                     interrupt=lambda: stop() or bool(self.wanted(time.time())))
+            if there or self.nav.interrupted or s.world.dead or before - s.distance(self.anchor.x, self.anchor.y) > 100:
+                self._no_nearer = 0
+            else:
+                self._no_nearer += 1
+                if self._no_nearer >= HOLD_TRIES:  # behind a wall: it stays where it got to
+                    self._no_nearer, self.anchor = 0, Point(*map(int, s.position))
         else:
             self.note = "holds its spot"
 

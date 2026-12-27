@@ -4,6 +4,7 @@ Whom to hit: the situations of a party's fight, worked out on pictures without a
 Run from ``l2_agent/``: ``python -m unittest tests.test_tactics``.
 """
 
+import struct
 import time
 import unittest
 from dataclasses import replace
@@ -15,6 +16,7 @@ from l2_agent.tactics.choice import Target, TargetChoice, rescuer
 from l2_agent.tactics.plan import FightPlan, heard
 from l2_agent.tactics.view import Ally, Foe, View, front_of, guess, taken_for
 from l2_client import packets
+from l2_client.packets import GameServerPacket as G
 
 from tests.test_party_play import FakeSession, HEALER, ME, attack, make
 
@@ -185,6 +187,48 @@ class HandsTest(unittest.TestCase):
         play.listen(attack(11, ME), now + 2)  # it turned
         play.tick(now + 2.5)
         self.assertEqual(s.world.target_id, play.fight.choice.last.object_id)
+
+    def two_tanks(self, mine: float, others: float):
+        """Gardric (me, a paladin) and Theliand (a temple knight) of the trial B5a, their shares of HP."""
+        s, play = make()
+        s.char.class_id, s.char.cur_hp, s.char.max_hp = 5, 2413 * mine, 2413
+        s.party.members[5] = {"name": "Theliand", "class_id": 20, "level": 48, "pos": (60, 0, -5000), "cur_hp": 2188 * others,
+                              "max_hp": 2188, "cur_mp": 54, "max_mp": 675}
+        s.players[5] = (60, 0)
+        s.mob(10, 40, 0)
+        return s, play, packets.build_use_skill(28)
+
+    def test_the_monster_of_another_tank_is_left_to_it(self):
+        """2026-12-27 10:16:33: the Lith Commander hit Theliand (1755 of 2188), Gardric (2027 of 2413) took it off."""
+        s, play, hate = self.two_tanks(2027 / 2413, 1755 / 2188)
+        now = time.time()
+        for k in range(4):
+            play.listen(attack(10, 5), now + 2 * k)
+            play.tick(now + 2 * k)
+        self.assertNotIn(hate, s.sent)
+        play.listen(attack(10, HEALER), now + 8)  # it went for a weaker one
+        play.tick(now + 8)
+        self.assertIn(hate, s.sent)
+
+    def test_a_tank_about_to_fall_is_relieved_by_a_better_one(self):
+        for mine, others, takes in ((0.84, 0.25, True), (0.2, 0.25, False)):
+            s, play, hate = self.two_tanks(mine, others)
+            now = time.time()
+            play.listen(attack(10, 5), now)
+            play.tick(now)
+            self.assertEqual(hate in s.sent, takes, (mine, others))
+
+    def test_one_hate_at_a_time(self):
+        """The other tank has just cast its hate on the monster at the healer: a moment to see it turn."""
+        s, play, hate = self.two_tanks(0.84, 0.8)
+        now = time.time()
+        play.listen(attack(10, HEALER), now)
+        play.listen(bytes([G.MAGIC_SKILL_USE]) + struct.pack("<6i", 5, 10, 28, 20, 1000, 3000), now + 0.1)
+        play.tick(now + 0.2)
+        self.assertNotIn(hate, s.sent)
+        play.listen(attack(10, HEALER), now + 2.5)  # it did not turn
+        play.tick(now + 2.5)
+        self.assertIn(hate, s.sent)
 
     def test_a_pull_is_the_target_at_once(self):
         s, play = make(way="lead")

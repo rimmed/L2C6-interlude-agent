@@ -9,14 +9,18 @@ from __future__ import annotations
 import math
 
 from . import buffsets
-from .regions import BOW, ONE_HANDED, trait_of, weapon_kind
+from .regions import BOW, ONE_HANDED, TWO_HANDED, trait_of, weapon_kind
 
 #: a weapon of another kind is worth this share of its strength to a class with a kind of its own: its skills want that
 FOREIGN = 0.5
+#: the fighters' starting classes and those of the first transfer
+EARLY = {0, 1, 4, 7, 18, 19, 22, 31, 32, 35, 44, 45, 47, 53, 54, 56}
 #: who learnt a light armor mastery and no heavy one takes heavy armor for none (its evasion and speed go)
 LIGHT_MASTERY, HEAVY_MASTERY = {227, 233}, {231, 232}
 #: who learnt it buys a shield; one in the bag any fighter wears beside a one-handed weapon
 SHIELD_MASTERY = 153
+#: the arrows a bow of each grade shoots
+ARROWS = {"": 17, "D": 1341, "C": 1342, "B": 1343, "A": 1344, "S": 1345}
 _SLOTS = {"rhand": "weapon", "lrhand": "weapon", "rear;lear": "ear", "rfinger;lfinger": "finger", "onepiece": "chest"}
 #: slots with a place for two pieces
 PAIRS = ("ear", "finger")
@@ -45,6 +49,8 @@ class GearRater:
 
     def __init__(self, session):
         self.session = session
+        #: the kind of weapon it goes for whatever else is in the bag (``BOW``, ``POLE``); "": by its masteries
+        self.favourite = ""
 
     @property
     def mage(self) -> bool:
@@ -52,7 +58,15 @@ class GearRater:
 
     def own_weapons(self) -> tuple[str, ...]:
         """The kinds of weapon the character fights with (:class:`~.regions.ClassTrait`); a mystic's: none."""
-        return trait_of(self.session.char.class_id).own({sk.get("id") for sk in self.session.char.skills})
+        if self.favourite and any((row := self.session.knowledge.item(i["item_id"])) is not None
+                                  and self._favourite(row) for i in self.session.char.items):
+            return (self.favourite,)
+        learnt = {sk.get("id") for sk in self.session.char.skills}
+        own = trait_of(self.session.char.class_id).own(learnt)
+        # before the second class one of two hands that it has is as good to who has no use for a shield (a Warrior changed
+        # its Berserker Blade for a Squire's Sword)
+        either = own == (ONE_HANDED,) and self.session.char.class_id in EARLY and SHIELD_MASTERY not in learnt
+        return (*own, TWO_HANDED) if either else own
 
     def strength(self, item) -> float:
         """:func:`_strength` to this character: a weapon not of its own kind counts for :data:`FOREIGN` of it."""
@@ -129,6 +143,16 @@ class GearRater:
         """
         return {item["item_id"] for item in self.best_in_bag().values()}.union(*self.waiting().values())
 
+    def above_level(self) -> list[dict]:
+        """
+        The worn pieces of a grade the level does not allow (any more): one of them slows and weakens the character as a
+        whole. A weapon only when the bag has another one.
+        """
+        k, items = self.session.knowledge, self.session.char.items
+        rows = [(i, row) for i in items if (row := k.item(i["item_id"])) is not None]
+        armed = any(row["type"] == "Weapon" and self.suits(row) for _, row in rows)
+        return [i for i, row in rows if i.get("equipped") and not self.allowed(row) and (armed or row["type"] != "Weapon")]
+
     def _one_piece_worn(self) -> bool:
         k = self.session.knowledge
         return any((row := k.item(i["item_id"])) is not None and row["bodypart"] == "onepiece"
@@ -148,7 +172,9 @@ class GearRater:
             # such a weapon in the bag any other is better than none
             own = self.own_weapons()
             if weapon_kind(item) in own and self._shoots(item):
-                return item["for_npc"] is not True
+                return item["for_npc"] is not True and (  # of two hands and one it buys the latter
+                    own != (ONE_HANDED, TWO_HANDED) or weapon_kind(item) == ONE_HANDED
+                    or any(i["item_id"] == item["item_id"] for i in bag))
             if any((row := self.session.knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"
                    and weapon_kind(row) in own and self.allowed(row) and self._shoots(row) for i in bag):
                 return False
@@ -161,6 +187,11 @@ class GearRater:
                     and not any(i["item_id"] == item["item_id"] for i in bag):
                 return False
         return _fits(item, mage)
+
+    def _favourite(self, item) -> bool:
+        """A weapon of the favourite kind that it can use: a bow with its arrows."""
+        return item["type"] == "Weapon" and weapon_kind(item) == self.favourite and item["for_npc"] is not True \
+            and self.allowed(item) and self._shoots(item)
 
     def _shoots(self, weapon) -> bool:
         """Whether there are arrows for it, if it is a bow: without them it is a stick."""
