@@ -428,6 +428,13 @@ class SellingLikedTest(unittest.TestCase):
         after = self.options(order=order, sat=True, wares=0.5)  # it sat with half a shelf: now it makes the rest
         self.assertGreater(after["craft"], after["market_sell"])
 
+    def test_a_full_shelf_does_not_keep_it_from_work(self):
+        """2026-12-27: with 4000 soulshots over it sat twice, sold none, and made nothing in half an hour."""
+        order = SimpleNamespace(own=False, gain=20_000.0)
+        before, after = (self.options(order=order, wares=1.0, gain=1e6, economy=0.6, sat=sat) for sat in (False, True))
+        self.assertGreater(before["market_sell"], before["craft"])
+        self.assertGreater(after["craft"], after["market_sell"] + 0.15)
+
     def test_a_crafter_with_a_full_shelf(self):
         few, full = (self.options(gain=100.0, wares=w)["market_sell"] for w in (0.0, 1.0))
         self.assertLess(few, 0.6)

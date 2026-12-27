@@ -106,7 +106,7 @@ SHOTS_KNOWN = 0.97
 STOCKROOM_LIKED = 0.75
 #: what it made for the player's other dwarf is brought there before the next order
 HANDOVER_LIKED = 0.8
-#: after a stay in its store a crafter likes to work again so much more, until it did
+#: after a stay in its store a crafter likes to work so much more, and to sit down again so much less, until it did
 CRAFT_AFTER_SALE = 0.2
 #: options this far below the best are not considered
 SPREAD = 0.25
@@ -551,7 +551,7 @@ class Character:
         m, s, p = self.market, self.session, self.persona
         if m is None or self.in_fight or not self.traveller.town.contains(*s.position[:2]):
             return []
-        out = []
+        out, order = [], None
         wishes = bool(m.wanting) and not self._must_shop()
         if m.unseen():
             out.append(Option(("browse_shops",), WISHED_STORES if wishes and m.unseen("sell")
@@ -589,6 +589,8 @@ class Character:
         if m.chosen("market_sell") and m.market_spot() is not None:
             wares = m.craft.wares() if m.craft is not None else 0.0
             liked = clamp(SELL_LIKED + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5) + WARES_LIKED * wares)
+            if order is not None and self._sat:  # with a full shelf both are at 1: it would sit down again
+                liked -= CRAFT_AFTER_SALE
             out.append(Option(("market_sell",), liked * VAIN_FACTOR ** (m.vain() * (1.0 - wares))))
         trip = m.trip_gain() if m.minutes_left() >= OFFLINE_WHEN_MIN else 0.0
         if trip > 0:  # no market here: worth the way to one
