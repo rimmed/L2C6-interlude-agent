@@ -5,7 +5,8 @@ It follows the leader at ``healer_keep``, and in this order each tick:
 
 1. raises a dead member (Resurrection);
 2. heals: Group Heal when two or more are below ``group_heal_below``, Battle Heal on one below ``battle_heal_below``,
-   Heal on one below ``heal_below`` (the lowest share of HP first, itself included);
+   Heal on one below ``heal_below`` (the lowest share of HP first, itself included); between the fights Heal on those
+   below ``calm_heal_below`` until they need no rest, down to ``calm_heal_mp`` of its MP;
 3. buffs the members (what it knows of ``buffsets.BUFFS_FIGHTER``: Might, Shield, Haste, ...) and itself when the effect is missing, only while nobody is hurt;
 4. sits for MP below ``healer_sit_mp`` when nothing happens, stands at ``rest_until`` or when it is needed.
 
@@ -21,6 +22,8 @@ from l2_client import packets
 
 from .. import buffsets
 from ..knowledge import Point
+from ..roles import mp_cost
+from ..rooms.keeper import RESTED_HP
 from .party_play import LEADER_AWAY, PartyPlay
 
 log = logging.getLogger(__name__)
@@ -53,6 +56,8 @@ class HealerPlay(PartyPlay):
         self._said_sit_at = 0.0
         #: it sat down only because the one who leads did
         self._sat_beside = False
+        #: whom it heals between the fights
+        self._mends: set[int] = set()
         self.casts: dict[str, int] = {}
 
     # ------------------------------------------------------------------
@@ -96,7 +101,8 @@ class HealerPlay(PartyPlay):
             return
         people = self.people()
         alive = [p for p in people if not p["dead"]]
-        hurt = sorted((p for p in alive if p["hp"] < t["heal_below"]), key=lambda p: p["hp"])
+        calm = self._calm(alive, now)
+        hurt = sorted((p for p in alive if p["hp"] < t["heal_below"] or p["id"] in calm), key=lambda p: p["hp"])
         # a fight of the tank is no reason to stand: only someone to heal or raise is (a cleric sits through the pulls)
         needed = bool(hurt) or any(p["dead"] for p in people)
         if needed and s.world.sitting:
@@ -147,6 +153,22 @@ class HealerPlay(PartyPlay):
                     if self._cast(buff, p, now):
                         return
         self._follow_leader(now, stop)
+
+    def _calm(self, alive: list[dict], now: float) -> set[int]:
+        """Between the fights: whom it heals so that they need not sit, with the MP the next fight does not need."""
+        s, t, seen = self.session, self.tuning, self.fight.seen
+        seen.forget(now)
+        char = s.char
+        level = next((sk.get("level", 1) for sk in char.skills if sk.get("id", sk.get("skill_id")) == HEAL), 1)
+        spare = char.cur_mp - mp_cost(HEAL, level) >= t["calm_heal_mp"] * char.max_mp
+        own_rest = s.world.sitting and not self._sat_beside  # it sits for its own MP: not up for a scratch
+        if seen.engaged(now) or self.fighter.attackers(now) or own_rest or not spare:
+            self._mends = set()
+        else:
+            # to the end once begun: a tank that sits gets up at RESTED_HP
+            self._mends = {p["id"] for p in alive if p["hp"] < (RESTED_HP if p["id"] in self._mends else t["calm_heal_below"])
+                           and p["at"] is not None and s.distance(p["at"][0], p["at"][1]) <= LEADER_AWAY}
+        return self._mends
 
     def _follow_leader(self, now: float, stop: Callable[[], bool]) -> None:
         s = self.session
