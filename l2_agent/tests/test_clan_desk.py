@@ -488,6 +488,15 @@ class DeskTest(unittest.TestCase):
         s.char.clan_privileges = int(Privilege.INVITE_MEMBER)
         self.assertTrue(desk.may(Privilege.INVITE_MEMBER))
 
+    def test_the_leader_asks_for_the_ranks_it_does_not_know(self):
+        s = FakeSession()
+        in_clan(s, members=(("Mira", 0, True), ("Kael", 3, True)))
+        desk = self.desk(s)
+        s.sent.clear()
+        desk.watch()
+        desk.watch()
+        self.assertEqual(s.sent, [packets.build_request_pledge_member_power_info("Mira")])  # once, not Kael's
+
     def test_own_windows_are_taken_into_the_clan(self):
         s = FakeSession()
         in_clan(s)
@@ -614,6 +623,7 @@ class MindTest(unittest.TestCase):
         self.assertTrue(mind._clan_fast("clan_rank", {"player": "mira", "grade": 2})[0])
         self.assertTrue(mind._clan_fast("clan_expel", {"player": "Mira"})[0])
         self.assertEqual(s.sent, [packets.build_pledge_set_member_power_grade("Mira", 2),
+                                  packets.build_pledge_power(2, int(RANK_PRIVILEGES[2])),  # its rights at once
                                   packets.build_oust_pledge_member("Mira")])
         self.assertFalse(mind._clan_fast("clan_expel", {"player": "Stranger"})[0])
         self.assertTrue(mind._clan_fast("clan_steer", {"recruit": False, "min_level": 35})[0])

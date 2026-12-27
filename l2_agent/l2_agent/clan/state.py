@@ -78,6 +78,12 @@ class ClanMember:
     seen_at: float = 0.0
 
 
+#: the server takes the member list away and sends it anew at once (within this time) when a rank or a unit changes
+RELIST_S = 10.0
+#: what the new list does not tell and stays as it was
+KEPT = ("members", "units", "skills", "grades", "grade_privileges", "wars", "attackers")
+
+
 @dataclass
 class ClanState:
     """The clan of one character."""
@@ -120,6 +126,8 @@ class ClanState:
     listed_at: float = 0.0
     #: names of clans by id, the character's own and the ones asked about (PledgeInfo): id -> (name, alliance)
     names: dict[int, tuple[str, str]] = field(default_factory=dict)
+    #: what the list taken away last had: (clan id, {field: value} of :data:`KEPT`)
+    _cleared: tuple[int, dict] | None = field(default=None, repr=False)
 
     # ------------------------------------------------------------------
     # Reading
@@ -271,6 +279,13 @@ class ClanState:
 
     def _take_list(self, listed: dict, now: float) -> None:
         """The whole list of one unit; the server sends the main unit and adds the sub-units line by line."""
+        if not self.in_clan and self._cleared is not None and self._cleared[0] == listed["clan_id"] \
+                and now - self.left_at <= RELIST_S:
+            # Clan.broadcastClanStatus (a rank given, a unit founded): "delete all" and the list anew, without the
+            # ranks, skills and units, which are as they were
+            self.__dict__.update(self._cleared[1])
+            self.clan_id = listed["clan_id"]
+        self._cleared = None
         if listed["clan_id"] != self.clan_id:  # another clan than before: nothing of the old one is true
             self.members.clear()
             self.units.clear()
@@ -294,4 +309,6 @@ class ClanState:
 
     def _leave(self, now: float) -> None:
         # back to the state of a character without a clan; what it knows of other clans stays
+        cleared = (self.clan_id, {name: getattr(self, name) for name in KEPT})
         self.__dict__.update(ClanState(names=self.names, invite=self.invite, left_at=now).__dict__)
+        self._cleared = cleared if cleared[0] else None
