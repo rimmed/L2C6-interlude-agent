@@ -31,6 +31,8 @@ class ClanBank:
         #: adena of the clan as the leader saw it last (``None``: never looked), and when
         self.adena: int | None = None
         self.seen_at = 0.0
+        #: the things of the clan as the leader saw them last: item id -> count
+        self.items: dict[int, int] = {}
         self.refusal = ""
 
     def keeper(self) -> int | None:
@@ -111,9 +113,63 @@ class ClanBank:
             # an empty warehouse opens no list: the server only says that nothing is deposited
             self.adena, self.seen_at = 0, time.time()
             return 0
-        self.adena = sum(int(i["count"]) for i in wh["items"] if i["item_id"] == ADENA)
-        self.seen_at = wh["received"]
+        self._seen(wh)
         return self.adena
+
+    def _seen(self, wh: dict) -> None:
+        self.items = {}
+        for i in wh["items"]:
+            self.items[int(i["item_id"])] = self.items.get(int(i["item_id"]), 0) + int(i["count"])
+        self.adena = self.items.pop(ADENA, 0)
+        self.seen_at = wh["received"]
+
+    def give_item(self, item_id: int, count: int = 1) -> int:
+        """Put ``count`` of a thing the clan needs into its warehouse; how many went in."""
+        s = self.session
+        self.refusal = ""
+        npc_id = self.keeper()
+        if s.item_count(item_id) <= 0 or npc_id is None or s.adena < DEPOSIT_FEE:
+            self.refusal = "no warehouse keeper near" if npc_id is None else "nothing to give"
+            return 0
+        wh = self.trader._warehouse(npc_id, "deposit", clan=True)
+        stack = next((i for i in (wh or {}).get("items", []) if i["item_id"] == item_id), None)
+        if stack is None:
+            self.refusal = "the clan's warehouse did not open" if wh is None else "the thing cannot be stored"
+            return 0
+        before = s.item_count(item_id)
+        count = min(int(count), int(stack["count"]))
+        s.transact(packets.build_warehouse_deposit([(stack["object_id"], count)]))
+        s.wait_until(lambda: s.item_count(item_id) < before, 4.0)
+        given = before - s.item_count(item_id)
+        if not given:
+            self.refusal = "the server did not take the thing"
+        log.info("Clan warehouse: gave %d of item %d", given, item_id)
+        return given
+
+    def take_item(self, item_id: int, count: int = 1) -> int:
+        """The leader takes a thing out (for the clan's level); how many came."""
+        s = self.session
+        self.refusal = ""
+        npc_id = self.keeper()
+        wh = self.trader._warehouse(npc_id, "withdraw", clan=True) if npc_id is not None else None
+        stack = next((i for i in (wh or {}).get("items", []) if i["item_id"] == item_id), None)
+        if stack is None:
+            self.refusal = "the thing is not in the clan's warehouse"
+            if wh is not None:
+                self._seen(wh)
+            return 0
+        self._seen(wh)
+        before = s.item_count(item_id)
+        count = min(int(count), int(stack["count"]))
+        s.transact(packets.build_warehouse_withdraw([(stack["object_id"], count)]))
+        s.wait_until(lambda: s.item_count(item_id) > before, 4.0)
+        taken = s.item_count(item_id) - before
+        if taken:
+            self.items[item_id] = max(self.items.get(item_id, 0) - taken, 0)
+        else:
+            self.refusal = "the server gave no thing (only the leader takes from the clan's warehouse)"
+        log.info("Clan warehouse: took %d of item %d", taken, item_id)
+        return taken
 
     def take(self, amount: int) -> int:
         """The leader takes ``amount`` adena out (for the clan's level); what came."""
@@ -130,6 +186,7 @@ class ClanBank:
         s.transact(packets.build_warehouse_withdraw([(purse["object_id"], amount)]))
         s.wait_until(lambda: s.adena > before, 4.0)
         taken = s.adena - before
+        self._seen(wh)
         self.adena, self.seen_at = int(purse["count"]) - taken, time.time()
         if not taken:
             self.refusal = "the server gave no adena (only the leader takes from the clan's warehouse)"

@@ -35,6 +35,83 @@ _LEVEL = r"\b(\d{1,2})\b"
 _NAME = re.compile(r"(?:клан\w*|[ck]lan\w*)[\s:\"«']+([A-Za-z0-9]{2,16})\b", re.I)
 
 
+#: the leader's call for a need of the clan: "бракує 650к", "не вистачає 1.2кк", and the clan level it is for
+_NEED = r"\b(zbira\w*|braku\w*|ne vistaca\w*|skida\w*|treba|potrib\w*|shukaemo)\b"
+_AMOUNT = re.compile(r"(\d+(?:[.,]\d+)?)\s*(кк|kk|к|k)(?![\w])", re.I)
+_FOR_LEVEL = re.compile(r"\b(\d)\s*(?:рівень|рівня|рівн\w*|лвл|lvl|level)", re.I)
+#: things a clan's level takes that can be handed over: the name in a line -> item id
+NEED_ITEMS = {"blood mark": 1419}
+
+
+def amount_words(adena: int) -> str:
+    """An amount as players write it: 650к, 1.2кк."""
+    if adena >= 1000000:
+        return f"{adena / 1000000:.1f}".rstrip("0").rstrip(".") + "кк"
+    return f"{max(round(adena / 1000), 1)}к"
+
+
+def read_need(text: str) -> dict | None:
+    """The leader's call in the clan's chat: ``{kind, amount, level, item}`` (:class:`~.growth.ClanNeed`), or ``None``."""
+    low = skeleton(text)
+    if not re.search(_NEED, low):
+        return None
+    level = _FOR_LEVEL.search(text)
+    for name, item in NEED_ITEMS.items():
+        if name in text.lower():
+            return {"kind": "item", "amount": 1, "level": int(level.group(1)) if level else 0, "item": item}
+    amount = _AMOUNT.search(text)
+    if amount is None or not level:
+        return None
+    number = float(amount.group(1).replace(",", "."))
+    adena = int(number * (1000000 if len(amount.group(2)) == 2 else 1000))
+    return {"kind": "adena", "amount": adena, "level": int(level.group(1)), "item": 0}
+
+
+def put_words(adena: int, item: int = 0) -> str:
+    """What a member put into the clan's warehouse, in words."""
+    return next((name.title() for name, i in NEED_ITEMS.items() if i == item), "") or amount_words(adena)
+
+
+def read_put(text: str) -> bool:
+    """Whether a member says in the clan's chat that it put adena or a thing into the clan's warehouse."""
+    low = skeleton(text)
+    if not re.search(r"\bsklad\w*", low) or re.search(_NEED, low) or "?" in text:
+        return False
+    return bool(_AMOUNT.search(text)) or any(name in text.lower() for name in NEED_ITEMS)
+
+
+#: the clan's quest for its fourth level (501), as its leader and members speak of it in the clan's chat
+SHAMANS = {"Vanor Silenos Shaman": 20685, "Harit Lizardman Shaman": 20644, "Oel Mahum Witch Doctor": 20576}
+#: ... and the hunts of the one for its fifth (503): a name in the line -> the part
+HUNTS = {"blitz wyrm": "wyrms", "яйця": "eggs", "lesser giant": "giants", "grave ": "graves"}
+_STATUE = r"\bstatu\w*"
+_GOING = r"\b(idu|bizu|vze idu|zaraz budu)\b"
+_SENT = re.compile(r"([A-Za-z0-9]{2,16}) (?:з|на|from) (" + "|".join(SHAMANS) + ")", re.I)
+
+
+def read_quest(text: str) -> dict | None:
+    """
+    A line of the clan's quest: ``{"part": "symbol"}`` (the leader calls three members to the statue),
+    ``{"part": "herb", "who": {name: shaman id}}`` (it sends them for the herbs), ``{"part": "anew"}`` (the poison
+    killed it, all begin again), ``{"part": "going"}`` (a member answers that it comes), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
+    of the quest for the fifth level), or ``None``.
+    """
+    sent = {name.lower(): next(i for shaman, i in SHAMANS.items() if shaman.lower() == which.lower())
+            for name, which in _SENT.findall(text)}
+    if sent:
+        return {"part": "herb", "who": sent}
+    if re.search(r"отрут.*(спочатку|заново)", text.lower()):
+        return {"part": "anew"}
+    low = skeleton(text)
+    if not re.search(_STATUE, low):
+        if re.search(r"\bkvest\w*|\b5\b", low) and re.search(r"\b55\b", low):
+            return next(({"part": part} for name, part in HUNTS.items() if name in text.lower()), None)
+        return None
+    if re.search(_GOING, low):
+        return {"part": "going"}
+    return {"part": "symbol"} if re.search(r"\b40\b", low) else None
+
+
 @dataclass(frozen=True)
 class ClanLine:
     """What one chat line said about a clan."""
@@ -42,13 +119,19 @@ class ClanLine:
     kind: str
     #: the clan named, as the game spells it ("" when none)
     clan: str = ""
-    #: an ad: the lowest level taken (0: any); a request: the author's level (0: not said)
+    #: an ad: the lowest level taken (0: any); a request or a yes: the author's level (0: not said)
     level: int = 0
     academy: bool = False
 
 
 def _any(patterns, text: str) -> bool:
     return any(re.search(p, text) for p in patterns)
+
+
+def read_level(text: str) -> int:
+    """The level a player names in its answer (0: none)."""
+    level = re.search(_LEVEL, skeleton(text))
+    return int(level.group(1)) if level and 1 <= int(level.group(1)) <= 80 else 0
 
 
 def read(text: str, whisper: bool = False, answer: bool = False) -> ClanLine | None:
@@ -63,7 +146,7 @@ def read(text: str, whisper: bool = False, answer: bool = False) -> ClanLine | N
         if re.search(_NO, low):
             return ClanLine(NO, clan)
         if re.search(_YES, low):
-            return ClanLine(YES, clan)
+            return ClanLine(YES, clan, read_level(text))
     if not re.search(rf"\b({_CLAN})\b", low):
         return None
     if _any(_ADS, low) and not _any(_SEEKS, low):
@@ -105,7 +188,10 @@ class Recruiter:
     NO_ROOM = ("вибач, зараз місць нема", "зараз клан повний, напиши пізніше", "місць нема поки що, сорі")
     NO_THANKS = ("дякую, але я поки сам", "дякую, не зараз", "дякую за запрошення, але ні",
                  "я поки без клану побігаю, дякую")
-    GLAD = ("о, давай!", "так, хочу", "давай, чому ні", "+ кидай")
+    GLAD = ("о, давай! я {level} {role}", "так, хочу. {level} {role}", "давай, чому ні, я {level} {role}", "+ кидай, {level} {role}")
+    WHAT_LEVEL = ("а який в тебе рівень?", "супер, який рівень?", "добре! який ти рівень?")
+    ALLIES = ("привіт! {clan} збирає альянс {ally}, кидаю запрошення", "привіт, приєднуйтесь до альянсу {ally}, зараз запрошу",
+              "привіт! хочемо вас в альянс {ally}, дивись запрошення")
     COMING = ("йду", "ок, зараз буду", "біжу", "добре, підходжу")
     LATER = ("ок, побачимось", "добре, чекаю", "ок, я в {town}", "домовились")
     HELLO = ("всім привіт!", "привіт, клан", "вітаю всіх, дякую що взяли", "привіт усім :)")
@@ -116,6 +202,37 @@ class Recruiter:
                  "вибачте, піду далі, тут нікого не буває. удачі всім", "дякую за все, але я піду. бувайте")
     BYE_ANGRY = ("все, з мене досить. бувайте", "я пішов, так не граються", "бувайте, мені тут не подобається")
     THANKS = ("дякую, {name}!", "{name}, дякую за внесок у клан", "о, {name} поповнив склад. дякую!")
+    NEEDS_ADENA = ("збираємо на {level} рівень клану, бракує {amount}. хто може, киньте на склад клану",
+                   "народ, до {level} рівня клану не вистачає {amount} адени, скидаємось на склад клану",
+                   "на {level} лвл клану треба ще {amount}, кидайте на склад клану хто скільки може")
+    NEEDS_ITEM = ("на {level} рівень клану потрібен {item}. у кого є або хто виб'є, покладіть на склад клану",
+                  "шукаємо {item} на {level} лвл клану, падає з Blood Queen в Долині Драконів. кладіть на склад клану",
+                  "народ, для {level} рівня клану треба {item}. якщо в когось є, киньте на склад")
+    WILL_GIVE = ("ок, закину", "зараз скину трохи", "+ скинусь", "добре, кину що можу", "закину як буду в місті")
+    WILL_HUNT = ("гляну, може виб'ю", "спробую вибити", "ок, пошукаю", "як буде, покладу на склад")
+    PUT = ("{what} на складі клану", "+ {what} на склад клану", "{what} вже на складі, забирай")
+    Q_SYMBOLS = ("роблю квест на 4 рівень клану. треба троє 40+ до статуї біля Kalis (на північ від Орена), "
+                 "символ потім мені в трейд",
+                 "народ, квест на альянс: потрібні троє 40+ до статуї жертвоприношення. я стою поруч, біля Kalis",
+                 "хто 40+ і вільний? треба троє до статуї біля Kalis для квесту на 4 лвл клану, символи мені")
+    Q_GOING = ("+ йду до статуї", "йду до статуї, буду за кілька хвилин", "+ біжу до статуї")
+    Q_HERBS = ("отруту випив, часу година. несіть трави, далі всі до Атреї на скрині, кров мені",
+               "я під отрутою. треба три трави, потім Атрея і скрині, кров несіть мені")
+    #: a line for each member: a long one the game cuts in two, in the middle of a name
+    Q_HERB = ("{name} з {shaman}", "{name} з {shaman}, одна трава")
+    Q_ANEW = ("отрута мене добила, починаємо квест на альянс спочатку", "не вижив під отрутою. квест на альянс заново")
+    Q_OK = ("ок, пішов", "+ зрозумів", "ок, зроблю")
+    Q_HUNT = {
+        "wyrms": ("квест на 5 рівень клану: іду до Lutz і Fritz в Долину Драконів, там по два Blitz Wyrm. хто 55+, ходімо",
+                  "треба поміч з Blitz Wyrm біля Lutz у Долині Драконів (квест на 5 лвл клану), хто 55+?"),
+        "eggs": ("збираю яйця дрейків у Долині Драконів на 5 рівень клану, хто 55+ ходімо зі мною",
+                 "Долина Драконів, яйця для квесту на 5 лвл клану. хто 55+, підходьте"),
+        "giants": ("іду на Lesser Giant у Печеру Гігантів, квест на 5 рівень клану. хто 55+ зі мною?",
+                   "Печера Гігантів, Lesser Giant для квесту клану, потрібна поміч 55+"),
+        "graves": ("іду на Grave Guard на цвинтар Адена, квест на 5 рівень клану. хто 55+ зі мною?",
+                   "цвинтар біля Адена: ключі з Grave Keymaster для квесту клану, хто 55+ ходімо")}
+    Q_COMING = ("+ йду до тебе", "йду допомогти, зараз буду", "+ біжу допоможу")
+    Q_DONE = ("квест зроблено, дякую всім! беру 4 рівень", "є Proof of Alliance. дякую, без вас ніяк")
     LEVEL_UP = ("клан тепер {level} рівня, вітаю всіх!", "є {level} рівень клану! дякую всім, хто скидався",
                 "апнули клан до {level}, молодці")
 

@@ -256,13 +256,14 @@ class Society:
         return True
 
     def _schedule(self, link: Link, channel: str, text: str | None, to: str, now: float, answering: dict,
-                  then: list | None = None, tries: int = 0) -> None:
+                  then: list | None = None, tries: int = 0, after: float = 0.0) -> None:
+        """``after``: so much later than an answer comes (the lines of one word, one after the other)."""
         if not text:
             for c in then or []:
                 self._send(link, c)
             return
         busy = 1.5 if (link.status.get("play") or "") == "fight" else 1.0
-        due = now + self.rng.uniform(*REACTION_S) * busy
+        due = now + after + self.rng.uniform(*REACTION_S) * busy
         self.scheduled.append(Scheduled(due, link, channel, text, to, answering, list(then or []), tries))
 
     def _record(self, line: dict) -> None:
@@ -404,13 +405,17 @@ class Society:
 
     def _clan(self, link: Link, now: float) -> None:
         """The agent's clan talk: its lines go out as they are (a clan's name must not be mistyped)."""
+        lines = 0  # to the clan in one go: one after the other, or the channel takes the first two only
         for out in link.clan_talk.step(now):
             if not isinstance(out, Say):
                 self._send(link, out)
                 continue
+            after = lines * (CHANNEL_EVERY_S["clan"] + 1.0) if out.channel == "clan" else 0.0
+            lines += out.channel == "clan"
             self._schedule(link, out.channel, out.text, out.to, now,
                            {"speaker": out.to, "channel": out.channel, "kind": out.kind, "backend": "clan"},
-                           list(out.then), tries=TRIES if out.kind == "clan_talk" else 0)
+                           list(out.then), tries=TRIES if out.kind == "clan_talk" else 0,
+                           after=after)
 
     def _party_line(self, link: Link, e: dict, now: float) -> None:
         """A line the party search has taken: remembered like any other, answered by nobody else."""

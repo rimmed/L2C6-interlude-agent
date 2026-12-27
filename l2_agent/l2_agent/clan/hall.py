@@ -107,9 +107,23 @@ class HallDesk:
                 found.update({a.id: a for a in parse_auctions(more.html)})
         self.auctions = sorted(found.values(), key=lambda a: a.min_bid)
         self.looked_at = time.time()
+        mine = self.own_bid()  # after a restart the clan's bid is known only to the server; a lost one is gone
+        self.bid_on = {**self.bid_on, **mine, "at": self.bid_on.get("at", time.time())} if mine else {}
         log.info("Clan halls for sale: %d, from %s adena", len(self.auctions),
                  self.auctions[0].min_bid if self.auctions else "-")
         return self.auctions
+
+    def own_bid(self) -> dict:
+        """
+        The clan's bid as the auctioneer shows it (``{}``: none). The server takes only the links of the page it
+        showed last, and "My selected items" is on the first one: the talk begins anew.
+        """
+        page = self._open(r"_selectedItems$")
+        if page is None or "cancelBid" not in page.html:
+            return {}
+        name = re.search(r"Name of clan hall</font></td>\s*<td[^>]*>(.*?)</td>", page.html, re.S)
+        return {"name": re.sub(r"<[^>]+>", "", name.group(1)).strip() if name else "",
+                "amount": _number(page.html, "Bid price")}
 
     def bid(self, auction: Auction, amount: int) -> bool:
         """Bid ``amount`` of the clan's adena on a hall; true when the auctioneer then shows the bid as the clan's."""
@@ -134,8 +148,8 @@ class HallDesk:
         self.talker.submit(self.talker.button(form, r"_bid \d+ \$bidprice"), {"bidprice": amount},
                            expect=lambda: True)
         s.idle(1.0)
-        mine = self.talker.follow(Link("bypass", f"npc_{form.npc_object_id}_selectedItems", "My selected items"))
-        ok = mine is not None and "cancelBid" in mine.html
+        mine = self.own_bid()
+        ok = bool(mine)
         if ok:
             self.bid_on = {"auction": auction.id, "name": auction.name, "amount": amount, "at": time.time()}
         else:
