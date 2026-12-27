@@ -15,6 +15,11 @@ from collections import defaultdict
 FRUITLESS, FRUITLESS_UNCOUNTED = 80, 200
 #: a quest item that comes this soon after a kill is from it
 FROM_KILL_S = 6.0
+#: the pace of a hunt is judged after so long; a quest that would take longer than this from here on is left for a few
+#: levels. 2026-12-27 an archer of level 40 got a dozen of the hundred "Lost Bait Ingredients" in its half an hour
+PACE_FROM_S, LEFT_MOST_S, SLOW_LEVELS = 900.0, 7200.0, 4
+#: a gap between two looks longer than this was no hunting
+LOOK_GAP_S = 5.0
 ADENA = 57
 
 _COUNTED = re.compile(r"getQuestItemsCount\(\s*\w+\s*,\s*(\w+)\s*\)\s*(>=|<|==|>)\s*(\d+)")
@@ -66,10 +71,14 @@ class Harvest:
     during a hunt. ``fruitless``: {quest id: kills since the last quest item}, kept with the character's state.
     """
 
-    def __init__(self, session, quest_id: int, quest_items: list[int], monsters: list[int], fruitless: dict[str, int]):
+    def __init__(self, session, quest_id: int, quest_items: list[int], monsters: list[int], fruitless: dict[str, int],
+                 pace: dict[str, list[float]] | None = None):
         self.session = session
         self.key, self.quest_items, self.monsters = str(quest_id), quest_items, set(monsters)
         self.fruitless = fruitless
+        #: {quest id: [seconds hunted, quest items got]}, kept as well
+        self.pace = {} if pace is None else pace
+        self._looked = 0.0
         #: monster (template id) -> the quest items it gave
         self.gives: dict[int, set[int]] = defaultdict(set)
         self._bag, self._kills = self.bag(), session.world.events.kills
@@ -89,6 +98,10 @@ class Harvest:
 
     def look(self, now: float | None = None) -> None:
         now = time.time() if now is None else now
+        pace = self.pace.setdefault(self.key, [0.0, 0.0])
+        if 0.0 < now - self._looked <= LOOK_GAP_S:
+            pace[0] += now - self._looked
+        self._looked = now
         world = self.session.world
         kills = world.events.kills
         if kills > self._kills and self._fought in self.monsters:
@@ -103,10 +116,17 @@ class Harvest:
             grown = {i for i, n in bag.items() if n > self._bag[i]}
             monster, at = self._killed
             if grown:
+                pace[1] += sum(bag[i] - self._bag[i] for i in grown)
                 self.reset()
                 if monster and now - at <= FROM_KILL_S:
                     self.gives[monster] |= grown
             self._bag = bag
+
+    def slow(self, targets: dict[int, int]) -> bool:
+        """Whether the items still missing would take too long at the pace of its hunts so far."""
+        hunted, got = self.pace.get(self.key, (0.0, 0.0))
+        left = sum(max(n - self.session.item_count(i), 0) for i, n in targets.items())
+        return hunted >= PACE_FROM_S and left * hunted > LEFT_MOST_S * got
 
     def wanted(self, targets: dict[int, int]) -> set[int]:
         """

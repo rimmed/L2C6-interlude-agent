@@ -7,6 +7,7 @@ aggressive monsters far above the level.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 
 from .tables import KbTables
 
@@ -18,6 +19,11 @@ PLACE_REACH = 12000.0
 LEAST = 12
 #: spawns on the surface are named for their map square ("21_21"); those of the dungeons under it are not
 SURFACE = r"^[0-9]+_[0-9]+$"
+#: many spawns of the fields for high levels have no name (Hot Springs, Blazing Swamp, Varka): with fewer places than
+#: this for the level they count too, but none so far over or under the gatekeeper's exit: a tower, a cave
+FEW, STEEP = 3, 1500.0
+#: spots of a place: when no way leads to the richest one, the next is taken
+SPOTS = 3
 #: a place's crowd: the monsters no more than CROWD_BELOW under the level this near to its spot, on its floor. They
 #: help each other and come along: the more there are, the bigger a party has to be
 CROWD_REACH, CROWD_FLOOR, CROWD_BELOW = 1500.0, 300.0, 4
@@ -29,7 +35,7 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
     """
     ``place``, ``x``, ``y``, ``z``, ``count`` (fitting monsters), ``crowd`` (monsters around the spot),
     ``fierce`` (the aggressive ones of them, or those on the way from the gatekeeper's exit, if they are more) of the
-    places for ``level``, the richest first; ``way``: those on the way alone, where each goes by itself; ``npcs``: npc id (a string) -> how many. 2026-12-26: a
+    places for ``level``, the richest first; ``way``: those on the way alone, from ``exit`` (x, y, z) of the gatekeeper; ``npcs``: npc id (a string) -> how many. 2026-12-26: a
     party of two went to a spot with one aggressive monster around it and died five times among the eight on the way
     there, 9,000 long.
     """
@@ -39,32 +45,46 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
         return []
     fit = npcs[(npcs["type"] == "Monster") & npcs["level"].between(level - BELOW, level + ABOVE)]
     s = s[s["npc_id"].isin(set(fit["id"])) & s["cx"].notna()]
+    out, unnamed = [], s.iloc[:0]
     if "spawn_name" in s:
         surface = s["spawn_name"].astype("string").str.match(SURFACE).fillna(False).astype(bool)
+        unnamed = s[s["spawn_name"].isna()]
         s = s[surface] if surface.any() else s
-    if s.empty:
-        return []
+    if not s.empty:
+        out = _places(tables, s, named, level)
+    if len(out) < FEW and len(unnamed):
+        known = {p["place"] for p in out}
+        out += [p for p in _places(tables, unnamed, named, level, STEEP) if p["place"] not in known]
+    out.sort(key=lambda p: (-p["count"], p["place"]))
+    return out[:limit]
+
+
+def _places(tables: KbTables, s: pd.DataFrame, named: pd.DataFrame, level: int, steep: float = np.inf) -> list[dict]:
+    """The spawns ``s`` by the ``named`` place next to them; ``steep``: as high over or under it at most."""
     x, y = s["cx"].to_numpy(float), s["cy"].to_numpy(float)
     d = np.hypot(x[:, None] - named["x"].to_numpy(float)[None, :], y[:, None] - named["y"].to_numpy(float)[None, :])
     s = s.assign(place=named["name"].to_numpy()[d.argmin(axis=1)], off=d.min(axis=1), n=s["count"].fillna(1).astype(int))
-    s = s[(s["off"] <= PLACE_REACH) & ~s["place"].str.contains(NOT_HUNTING, regex=True)]
+    level_with = (s["cz"].to_numpy(float) - named["z"].to_numpy(float)[d.argmin(axis=1)])
+    s = s[(s["off"] <= PLACE_REACH) & (np.abs(level_with) <= steep) & ~s["place"].str.contains(NOT_HUNTING, regex=True)]
     out = []
     exits = {r.name_: (r.x, r.y, r.z) for r in named.rename(columns={"name": "name_"}).itertuples()}
     for name, group in s.groupby("place"):
         total = int(group["n"].sum())
         if total < LEAST:
             continue
+        spots = []
         for row in group.sort_values("n", ascending=False).head(5).itertuples():
-            if not tables.dangerous(float(row.cx), float(row.cy), level):
+            if len(spots) < SPOTS and not tables.dangerous(float(row.cx), float(row.cy), level):
                 spot = (float(row.cx), float(row.cy), float(row.cz))
                 way = tables.fierce_along(exits[name], spot, level)
-                out.append({"place": str(name), "x": int(row.cx), "y": int(row.cy), "z": int(row.cz), "count": total,
-                            "crowd": _crowd(tables, row.cx, row.cy, row.cz, level),
-                            "fierce": max(tables.fierce_at([spot], level)[0], way), "way": way,
-                            "npcs": {str(i): int(n) for i, n in group.groupby("npc_id")["n"].sum().items()}})
-                break
-    out.sort(key=lambda p: (-p["count"], p["place"]))
-    return out[:limit]
+                spots.append({"x": int(row.cx), "y": int(row.cy), "z": int(row.cz),
+                              "crowd": _crowd(tables, row.cx, row.cy, row.cz, level),
+                              "fierce": max(tables.fierce_at([spot], level)[0], way), "way": way})
+        if spots:
+            out.append({"place": str(name), "count": total, **spots[0], "exit": [int(v) for v in exits[name]],
+                        "npcs": {str(i): int(n) for i, n in group.groupby("npc_id")["n"].sum().items()},
+                        "others": spots[1:]})
+    return out
 
 
 def _crowd(tables: KbTables, x: float, y: float, z: float, level: int) -> int:

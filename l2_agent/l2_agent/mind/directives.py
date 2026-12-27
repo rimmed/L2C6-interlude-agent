@@ -54,7 +54,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     # before a hunt: look the bag over and buy what is short (l2_agent.huntcheck); trip: go to a town for it
     "prepare": {"dungeon": (bool, False), "minutes": ((int, float), False), "trip": (bool, False)},
     # to a hunting place by its name ("Ruins of Agony"), as the party's leader wrote it; level: whose monsters
-    "travel": {"place": (str, True), "level": (int, False)},
+    # leader: who is followed past the monsters on the way; alone: whether it may pass them by itself
+    "travel": {"place": (str, True), "level": (int, False), "leader": (str, False), "alone": (bool, False)},
     "log_out": {},
     "say": {"channel": (str, True), "text": (str, True), "to": (str, False),
             "missing": (dict, False)},  # effect -> seconds: dropped if every one has more left by the time it is typed
@@ -80,7 +81,7 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "signs": {"step": (str, True), "cabal": (str, False), "seal": (int, False), "minutes": ((int, float), False)},
     # the clan (l2_agent.clan). clan_invite: a player in sight, into a unit (0 the clan, -1 its academy); clan_answer:
     # the open invitation; clan_rank: grade 1 (deputy) .. 5 (member); clan: a step of the clan's desk (create,
-    # ranks, level_up, give, bank, skills, academy, guard, knights, halls, bid, ally, own), steer: the leader's wishes
+    # ranks, level_up, give, bring, bank, skills, academy, guard, knights, halls, bid, ally, own), steer: the leader's wishes
     "clan_invite": {"player": (str, True), "unit": (int, False)},
     "clan_answer": {"accept": (bool, True)},
     "clan_leave": {"reason": (str, False)},
@@ -89,6 +90,9 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "ally_invite": {"player": (str, True)},
     "ally_answer": {"accept": (bool, True)},
     "clan": {"step": (str, True), "name": (str, False), "adena": (int, False)},
+    "clan_call": {"kind": (str, True), "amount": (int, True), "level": (int, True), "item": (int, False)},
+    "clan_put": {"what": (str, False)},
+    "clan_errand": {"quest": (int, True), "part": (str, True), "monster": (int, False)},
     "clan_steer": {"recruit": (bool, False), "min_level": (int, False), "goal": (str, False)},
     "cancel": {"id": (str, True)},
 }

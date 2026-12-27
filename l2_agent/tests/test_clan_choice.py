@@ -158,6 +158,9 @@ class ChoiceTest(unittest.TestCase):
         gift = member.gift(500000, 50000, 1e6)
         self.assertTrue(5000 <= gift <= 60000 and gift % 1000 == 0)
         self.assertEqual(member.gift(40000, 50000, 1e6), 0)  # nothing to spare
+        self.assertGreater(member.gift(67_000_000, 50000, 1e6), 3_000_000)
+        self.assertLessEqual(member.gift(67_000_000, 50000, 1e6, level=60), 300_000, "what an hour's hunt brings")
+        self.assertEqual(member.gift(500000, 50000, 1e6, level=60), gift, "the poor give as before")
         member.memory.gave(gift, 1e6)
         self.assertEqual(member.gift(500000, 50000, 1e6 + 60.0), 0)  # not twice in a row
 
@@ -198,11 +201,21 @@ class LeaderTest(unittest.TestCase):
 
     def test_unit_for_a_candidate(self):
         state = clan(level=5, members=[("Aldric", 0, True)], units=[packets.PLEDGE_ACADEMY])
-        self.assertEqual(self.leader.unit_for(state, 30, 0.0), packets.PLEDGE_MAIN)
+        self.assertEqual(self.leader.unit_for(state, 45, 0.0), packets.PLEDGE_MAIN)
+        self.assertEqual(self.leader.unit_for(state, 30, 0.0), packets.PLEDGE_ACADEMY)  # below 40: it graduates later
+        self.assertEqual(self.leader.unit_for(clan(level=4), 30, 0.0), packets.PLEDGE_MAIN)
         self.assertEqual(self.leader.unit_for(state, 18, 0.0), packets.PLEDGE_ACADEMY)
         self.assertEqual(self.leader.unit_for(state, 18, 0.5), packets.PLEDGE_MAIN)  # a friend is taken as it is
         self.assertIsNone(self.leader.unit_for(state, 30, -0.5))  # not somebody it cannot stand
         self.assertIsNone(self.leader.unit_for(clan(level=1), 18, 0.0))  # no academy yet
+
+    def test_a_young_player_asks_a_clan_with_an_academy(self):
+        now = 1e6
+        choice = ClanChoice(ClanLeaning(0.7, 0.2, 0.5), self.memory, random.Random(1))
+        self.memory.heard_ad("Hawks", "Bran", 40, now)
+        self.assertIsNone(choice.asks(30, now + 1))
+        self.memory.heard_ad("Hawks", "Bran", 40, now + 2, academy=True)
+        self.assertEqual(choice.asks(30, now + 3), "Hawks")
 
     def test_full_clan(self):
         full = clan(level=0, members=[(f"m{i}", 0, True) for i in range(10)])

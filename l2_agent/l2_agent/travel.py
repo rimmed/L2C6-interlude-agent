@@ -25,8 +25,9 @@ from .combat import Fighter
 from .dialog import Talker
 from .journal import INTERRUPTED, REFUSED, recorded
 from .knowledge import TALKING_ISLAND, Area, Point
+from .mind.servitor import ServitorKeeper
 from .navigation import FAR_OFF, Navigator, describe_walk, judge_walk, other_level
-from .regions import DION, GIRAN, GLUDIN, GLUDIO, REGIONS, StartRegion, is_mage, region_of
+from .regions import StartRegion, is_mage, region_of, town_areas
 from .session import Dialog, Npc, Session
 
 log = logging.getLogger(__name__)
@@ -48,6 +49,8 @@ ESCAPE_FROM, ESCAPE_CAST_S = 14000.0, 26.0
 BEGINS_S, BROKEN_S = 4.0, 1.0
 #: the chat command /unstuck: an escape to the nearest town for nothing, whose cast takes five minutes
 UNSTUCK, UNSTUCK_CAST_S = 52, 310.0
+#: monsters come to who stands that long: so many times it fights them off and begins the cast anew, each fight so long
+UNSTUCK_TRIES, UNSTUCK_FIGHT_S = 4, 90.0
 #: this near to a gatekeeper the scroll would lead nowhere
 IN_TOWN = 5000.0
 #: no way from the same square of this size this many times within this long: the character is in a hole and gets
@@ -73,6 +76,8 @@ LEVEL_EFFORT = 20000.0
 #: a gatekeeper's list of another name (``_showTeleports <name>``) takes part in the journeys when its destinations lie
 #: this close to the gatekeeper: the floors of the Ivory Tower (Verona's ``ivory_inside``)
 LIFT_RANGE = 3000.0
+#: a journey has so many legs at most: Gludio - Dion - Giran - Oren - Ivory Tower and the way on foot are five
+LEGS = 8
 #: an NPC a dialog or a quest wants is visited outside of the scope too, up to this far
 OUT_OF_AREA = 45000.0
 
@@ -148,14 +153,12 @@ class Traveller:
     @property
     def here(self) -> Area:
         """
-        Where the character is: around Dion or Giran, in its starting region, the area its gatekeeper took it to,
-        another starting region (a town respawn may land there), and in the wilds between them the nearest of these.
+        Where the character is: around a town (:data:`.regions.TOWNS`), in its starting region, the area its gatekeeper
+        took it to, another starting region (a town respawn may land there), and in the wilds between them the nearest
+        of these.
         """
         x, y, _ = self.session.position
-        home = self.region
-        areas = [DION, GIRAN, home.area, home.travel_area, GLUDIN, GLUDIO]
-        areas += [area for other in REGIONS.values() for area in (other.area, other.travel_area)]
-        areas = [area for area in areas if area is not None]
+        areas = town_areas(self.session.char.level, self.region)
         # Talking Island only when on it: from the mainland's south coast it is the nearest, but nobody walks there
         return next((area for area in areas if area.contains(x, y)), None) \
             or min((area for area in areas if area is not TALKING_ISLAND), key=lambda area: area.away(x, y))
@@ -292,22 +295,64 @@ class Traveller:
         log.warning("No way from here %d times in %.0f s", len(recent), now - recent[0])
         return self._get_out()
 
+    def go_home(self, unstuck: bool = True) -> bool:
+        """
+        To the town of the area: with a Scroll of Escape, without one over the gatekeepers and on foot, and from where
+        no way leads there with /unstuck (``unstuck``: it takes five minutes). In the runs of 2026-12-26 and 27 six of
+        ten trips for supplies ended before they began for want of a scroll, and parties went on for an hour without
+        shots.
+        """
+        s = self.session
+        if s.items_of(SCROLL_OF_ESCAPE) and self.escape():
+            return True
+        if s.world.dead:
+            return False
+        keeper = self.nearest_type("Teleporter")
+        spawn = s.knowledge.nearest_spawn(keeper, *s.position[:2], self.here) if keeper is not None else None
+        if spawn is not None and self.plan(spawn) is not None and self.reach(spawn, arrive=1000):
+            return True
+        return not s.world.dead and (self.town.contains(*s.position[:2]) or unstuck and self._unstuck())
+
     @recorded("unstuck", lambda self: {})
     def _unstuck(self) -> bool:
+        """
+        /unstuck: five minutes of a cast. The server goes on with it while a monster hits, and lets the character
+        neither strike nor walk meanwhile: 2026-12-27 one stood under the blows of a single monster for twelve minutes
+        and died of it. So the cast is stopped for the fight, and begun again after it.
+        """
         s = self.session
-        teleports, asked_at = s.world.teleports, time.time()
-        s.idle(0.6)
-        if self.observer is not None:
-            self.observer.leaving("unstuck")
-        s.send(packets.build_user_command(UNSTUCK))
-        s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or bool(self.fighter.attackers()), UNSTUCK_CAST_S)
-        if s.world.teleports == teleports or s.world.dead:
-            # 2026-12-26: a character stood for hours, every step and scroll refused; whoever was in its place entered anew
-            self.frozen = not s.world.dead and time.time() - asked_at >= UNSTUCK_CAST_S
-            s.journal.hint(INTERRUPTED, "nothing moves the character" if self.frozen else "the cast was broken")
-            return False
-        s.idle(2.0)
-        return True
+        for _ in range(UNSTUCK_TRIES):
+            if self.fighter.attackers() and not self.fighter.outclassed():
+                self.fighter.defend(timeout=UNSTUCK_FIGHT_S)
+            if s.world.dead:
+                break
+            self.nav.stand_up()
+            teleports, asked_at = s.world.teleports, time.time()
+            s.idle(0.6)
+            if self.observer is not None:
+                self.observer.leaving("unstuck")
+            s.send(packets.build_user_command(UNSTUCK))
+
+            def ended(asked_at: float = asked_at, teleports: int = teleports) -> bool:
+                return s.world.teleports > teleports or s.world.dead or bool(self.fighter.attackers()) \
+                    or asked_at < s.cast_broken_at < time.time() - BROKEN_S
+
+            s.wait_until(ended, UNSTUCK_CAST_S)
+            if s.world.teleports > teleports and not s.world.dead:
+                s.idle(2.0)
+                return True
+            if s.world.dead:
+                break
+            if time.time() - asked_at >= UNSTUCK_CAST_S:
+                # 2026-12-26: a character stood for hours, every step and scroll refused; whoever was in its place entered anew
+                self.frozen = True
+                s.journal.hint(INTERRUPTED, "nothing moves the character")
+                return False
+            s.send(packets.build_target_cancel(cast_too=True))
+            s.idle(0.5)
+        self.frozen = False
+        s.journal.hint(INTERRUPTED, "the cast was broken")
+        return False
 
     def _disturbed(self) -> bool:
         """Something a player would not walk past: an attack, or for a mystic an aggressive monster in spell range."""
@@ -339,6 +384,8 @@ class Traveller:
                 self._fights.append(spot)
             elif fighter.strike_first():
                 self._fights.append(spot)
+            if not s.world.dead and not fighter.attackers():
+                ServitorKeeper.of(s).bring(self.nav.stand_up)  # it may have fallen in the fight: not on without it
         if s.world.dead:
             fighter.revive()
             fighter.recover()
@@ -406,7 +453,9 @@ class Traveller:
                 return None
             if not by_foot and s.distance(spawn.x, spawn.y) > JOURNEY:
                 # the nearest as the crow flies may lie behind mountains or cost more than the purse holds
-                spawn = self._easiest_spawn(npc_id, spawn)
+                nearest, spawn = spawn, self._easiest_spawn(npc_id, spawn)
+                if spawn is None and not self.town.contains(*s.position[:2]) and self.go_home(unstuck=False):
+                    spawn = self._easiest_spawn(npc_id, nearest)  # out in the wilds, too far from any gatekeeper
                 if spawn is None:
                     log.warning("No way to any %s", s.knowledge.npc_name(npc_id))
                     self.no_way()
@@ -603,6 +652,7 @@ class Traveller:
         if scroll is None or s.world.dead:
             return False
         teleports, deaths = s.world.teleports, s.world.events.deaths
+        self.nav.stand_up()  # 2026-12-27: one sat for 16 minutes, scroll and /unstuck refused
         s.idle(0.6)  # it is not read on the run
         if self.observer is not None:
             self.observer.leaving("escape")
@@ -637,7 +687,7 @@ class Traveller:
         if self.observer is not None:
             self.observer.before_journey()
         may_jump = self.observer is None or self.observer.may_leave()
-        for _ in range(4):
+        for _ in range(LEGS):
             hops = self.plan(goal, on_foot=on_foot)
             may_jump = may_jump and (self.observer is None or self.observer.may_leave())  # a jump may have left one
             if not may_jump and (hops or on_foot is False):

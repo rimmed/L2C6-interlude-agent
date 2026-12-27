@@ -58,7 +58,7 @@ class Density:
             self._known.update(zip(new, found))
         return [self._known[c] for c in cells]
 
-    def too_much(self, points: list[tuple[float, float, float]]) -> list[bool]:
-        """Whether each of ``points`` has more of them than the character with its party can take."""
-        most = most_fierce(self.members)
+    def too_much(self, points: list[tuple[float, float, float]], fewer: int = 0) -> list[bool]:
+        """Whether each of ``points`` has more of them than the character with its party can take (or ``fewer`` than that)."""
+        most = max(most_fierce(self.members) - fewer, 0)
         return [n > most for n in self.fierce(points)]

@@ -26,7 +26,7 @@ from ..clan.leader import RANK_PRIVILEGES
 from ..clan.state import Privilege
 from ..equipment import shots_in_bag, shots_left
 from ..huntcheck import HUNT_MIN
-from ..knowledge import Point, find_place
+from ..knowledge import NO_WAY, Point, find_place
 from ..market.deal import OFF, OK_RANGE
 from ..market.places import Landmark, landmark_in, nearest_market
 from ..roles import role_of
@@ -41,6 +41,7 @@ from .events import EventFeed
 from .hot import HotReload
 from .party_play import PartyPlay
 from .port import MindPort, write_json
+from .rally import NOBODY, WITH, Rally
 from .tuning import Tuning
 
 if TYPE_CHECKING:
@@ -61,7 +62,7 @@ ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
 FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
         "gesture", "choose_room", "clan_invite", "clan_answer", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
-        "clan_steer")
+        "clan_steer", "clan_call", "clan_put", "clan_errand")
 #: what a dead character cannot do: refused, not put off until it is raised
 LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
@@ -165,6 +166,7 @@ class Mind:
         self._market_at, self._market_cache = 0.0, None
         self._supplies_at, self._supplies_cache = 0.0, {}
         self._places_of: tuple[int, list[dict]] = (0, [])  # the level the places were looked up for
+        self._ways: dict[tuple[str, int], dict | None] = {}  # (place, level) -> it at the spot feet reach, None: at none
         if character.market is not None and character.market.offline.returned:
             self.feed.emit("offline_back", **character.market.offline.returned)  # what the offline store did
         self.options: list = []
@@ -443,7 +445,9 @@ class Mind:
         """Whether the player is of the party or a friend."""
         s = self.session
         name = (self.feed.name_of(oid) or "").lower()
-        return bool(name) and bool(s.party and oid in s.party.members or name in self.friends)
+        clan = getattr(s, "clan", None)  # a clanmate hands over what the clan's quest needs
+        return bool(name) and bool(s.party and oid in s.party.members or name in self.friends
+                                   or clan is not None and clan.in_clan and clan.member(name) is not None)
 
     def _beside(self, oid: int) -> bool:
         at = getattr(self.session, "players", {}).get(oid)
@@ -540,6 +544,12 @@ class Mind:
             s.send(packets.build_answer_join_ally(a["accept"]))
             clan.ally_invite = None
             return True, ""
+        if k == "clan_call":  # the leader's call for a need, heard in the clan's chat
+            return (True, "") if desk.called(a) else (False, "no call a member of a clan takes")
+        if k == "clan_put":  # a member says that it put something into the clan's warehouse
+            return (True, "") if desk.told_of_gift() else (False, "not the leader of a clan")
+        if k == "clan_errand":  # a part of the clan's quest, agreed in the clan's chat
+            return (True, "") if desk.sent(a) else (False, "no part of a clan's quest for this character")
         if k == "clan_steer":
             if not desk.is_leader:
                 return False, "not the leader of a clan"
@@ -613,7 +623,7 @@ class Mind:
             self.chatter.say(a["channel"], a["text"], a.get("to", ""), directive.id,
                              holds=(lambda: self._misses(missing, time.time())) if missing else None)
             self.book.finish(directive, True)
-        elif directive.kind in FAST:
+        elif directive.kind in FAST and not self._behind_a_thing(directive):
             ok, note = self._fast(directive)
             self.book.finish(directive, ok, note)
             self.feed.emit("ack", command_id=directive.id, ok=True, what=directive.kind)
@@ -627,6 +637,11 @@ class Mind:
                                what=gone.kind)
         self.feed.emit("ack", command_id=directive.id, ok=True, what=directive.kind)
         log.info("Mind: %s %s (%s)", directive.kind, directive.args, directive.why)
+
+    def _behind_a_thing(self, directive: Directive) -> bool:
+        """OK for a trade a thing still goes into waits for it: pressed at once, it closed the trade empty."""
+        return directive.kind == "trade_confirm" and (
+            getattr(self, "_doing", "") == "trade_add" or any(d.kind == "trade_add" for d in self.book.actions))
 
     def _said(self, line: Line) -> None:
         self.feed.emit("said", channel=line.channel, text=line.text, to=line.to, directive=line.directive)
@@ -717,11 +732,14 @@ class Mind:
             directive = self.book.next_action()
             if directive is None:
                 return
+            self._doing = directive.kind
             try:
                 ok, note = self._act(directive)
             except Exception as exc:  # noqa: BLE001 - reported to the mind, the game goes on
                 log.exception("Mind action %s", directive.kind)
                 ok, note = False, f"{type(exc).__name__}: {exc}"
+            finally:
+                self._doing = ""
             self.book.finish(directive, ok, note)
             self.feed.emit("directive_done" if ok else "directive_failed", id=directive.id, what=directive.kind,
                            note=note)
@@ -762,6 +780,8 @@ class Mind:
                 ok = c.traveller.walk(target, arrive=arrive, interrupt=self._listening())
             return bool(ok), f"at {s.position}"
         if k == "invite":
+            if self.character.watch is not None:
+                self.character.watch.invited()
             return social.invite(a["player"], int(a.get("distribution", self.tuning["loot_distribution"]))), ""
         if k in ("accept_invite", "decline_invite"):
             if social.invited_by is None:
@@ -788,6 +808,8 @@ class Mind:
         if k in ("trade_confirm", "trade_cancel"):
             if s.trade is None:
                 return False, "no trade open"
+            if k == "trade_confirm" and not s.trade.own and not s.trade.other:
+                return False, "nothing in the trade"
             s.transact(packets.build_trade_done(k == "trade_confirm"))
             return True, "pressed; trade_done follows when the other side is ready"
         if k in ("sit", "stand"):
@@ -812,9 +834,17 @@ class Mind:
             return self._to_town()
         if k == "resupply":  # to a town and back to this spot: scroll, shop, the way back over the gatekeepers
             spot = Point(*map(int, s.position))
+            if town := c.shots_sold_in():  # no merchant has them: to the players' market, as the step alone does
+                ok = c._do_shots()
+                if c.in_town:  # and what a merchant does have
+                    c.equipment.supply(1.0, gear=False, **c.supply_market())
+                    c.equipment.stock(c.hunt_check.order(party=bool(s.party)))
+                back = c.traveller.reach(spot, arrive=300)
+                return ok and bool(back), f"shots of players in {town}: {shots_in_bag(s)}, back {'ok' if back else 'failed'}"
             ok, note = self._to_town()
             if not ok:
                 return False, note
+            c.hunt_check.shots_of_players(time.time(), party=bool(s.party))  # before the merchant's
             done = c.equipment.supply(1.0, gear=False)
             c.equipment.stock(c.hunt_check.order(party=bool(s.party)))
             shots = self._stock_shots()
@@ -824,9 +854,10 @@ class Mind:
             return self._prepare(bool(a.get("dungeon", False)), float(a.get("minutes", HUNT_MIN)),
                                  bool(a.get("trip", False)))
         if k == "travel":
-            return self._travel(a["place"], a.get("level"))
+            return self._travel(a["place"], a.get("level"), str(a.get("leader") or ""), bool(a.get("alone", True)))
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
+            c.hunt_check.shots_of_players(time.time(), party=bool(s.party))
             done = c.equipment.supply(1.0, gear=False, **c.supply_market())
             return done, f"adena {before} -> {s.adena}, shots {self._stock_shots()}"
         if k == "log_out":
@@ -874,31 +905,69 @@ class Mind:
                 return True, "ready"
             if not trip:
                 return False, "not in a town"
-            teleports = self.session.world.teleports
-            ok, note = self._use(SCROLL_OF_ESCAPE)
-            if not ok or not self.session.wait_until(lambda: self.session.world.teleports > teleports, 30.0):
-                return False, note or "did not get to a town"
+            ok, note = self._to_town()
+            if not ok:
+                return False, note
         c.hunt_check.prepare(time.time(), **place, **c.supply_market())
         self._supplies_at = 0.0  # the status shows it at once
         brief = c.hunt_check.brief(**place)
         short = ", ".join(f"{lack['what']} {lack['have']}/{lack['need']}" for lack in brief["lacks"])
         return brief["ready"], "ready" if not short else f"short of {short}"
 
-    def _travel(self, name: str, level: int | None) -> tuple[bool, str]:
-        """To the hunting place of that name, by gatekeeper and on foot."""
-        place = find_place(name, self.session.knowledge.hunting_places(level or self.session.char.level))
+    def _travel(self, name: str, level: int | None, leader: str = "", alone: bool = True) -> tuple[bool, str]:
+        """
+        To the hunting place of that name, by gatekeeper and on foot; past many monsters together with the party
+        (:class:`Rally`), behind ``leader`` when that one is there.
+        """
+        level = level or self.session.char.level
+        place = find_place(name, self.session.knowledge.hunting_places(level))
         if place is None:
             return False, f"no place {name!r} for this level"
+        named, place = place["place"], self._with_way(place, level)
+        if place is None:
+            return False, f"{NO_WAY} to {named}"
         spot = Point(place["x"], place["y"], place["z"])
         self._went = (place["place"], place["x"], place["y"])
+        c = self.character
+        rally = Rally(self.session, c.traveller, lambda oid: PartyPlay(self.session, c.fighter, c.fighter.nav).where(oid))
+        if rally.needed(place):
+            met = rally.meet(place, leader, alone)
+            if met in ("", NOBODY):
+                return False, met or f"did not get to {place['place']}"
+            if met == WITH:
+                return True, f"{WITH} {leader}"
         ok = self.character.traveller.reach(spot, arrive=600)
         return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
 
+    def _with_way(self, place: dict, level: int) -> dict | None:
+        """
+        ``place`` at its first spot that feet reach from the gatekeeper's exit, ``None``: at none. 2026-12-27: two of
+        level 40 jumped to the Enchanted Valley five times in nine minutes, its spot lay behind rocks.
+        """
+        geomap = getattr(getattr(self.character.traveller, "nav", None), "geomap", None)
+        if geomap is None or not place.get("exit"):
+            return place
+        key = (place["place"], level)
+        if key not in self._ways:
+            spots = [place, *({**place, **other} for other in place.get("others") or ())]
+            self._ways[key] = next((p for p in spots if geomap.find_path(
+                Point(*map(int, place["exit"])), Point(p["x"], p["y"], p["z"])) is not None), None)
+        return self._ways[key]
+
     def _places(self) -> list[dict]:
-        """The hunting places of the character's level, for the status (looked up once a level)."""
+        """
+        The hunting places of the character's level, for the status (looked up once a level). The ways to them are
+        looked for one at a call: that takes up to a second each.
+        """
         level = self.session.char.level
         if self._places_of[0] != level or not self._places_of[1]:
             self._places_of = (level, self.session.knowledge.hunting_places(level))
+            self._ways = {}
+        found = self._places_of[1]
+        unknown = next((p for p in found if (p["place"], level) not in self._ways), None)
+        if unknown is not None:
+            self._with_way(unknown, level)
+        found = [way for p in found if (way := self._ways.get((p["place"], level), p)) is not None]
         x, y, _ = self.session.position
         deadly, now = self.character.fighter.deadly, time.time()
         gather = getattr(self.character, "hunter", None) and self.character.hunter.gather
@@ -910,7 +979,7 @@ class Mind:
         return [{"place": p["place"], "count": p["count"], "crowd": p.get("crowd", 0), "fierce": p.get("fierce", 0),
                  "way": p.get("way", 0),
                  "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
-                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}), **ordered(p)} for p in self._places_of[1]]
+                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}), **ordered(p)} for p in found]
 
     def _went_to(self) -> dict | None:
         """The place of the last journey and how far its middle is, for the status."""
@@ -927,7 +996,7 @@ class Mind:
             used = supplies.used() if supplies is not None else None
             if used:
                 c.hunt_check.rate = supplies.rate(used)
-            self._supplies_at, self._supplies_cache = now, {"in_town": town, **c.hunt_check.brief(
+            self._supplies_at, self._supplies_cache = now, {"in_town": town, "sold_in": c.shots_sold_in(), **c.hunt_check.brief(
                 dungeon=dungeon_at(*self.session.position) is not None, party=bool(self.session.party), in_town=town)}
         return self._supplies_cache
 
@@ -1069,17 +1138,17 @@ class Mind:
 
     def _to_town(self) -> tuple[bool, str]:
         """
-        To the nearest town with a Scroll of Escape; who is in one stays there. It waits for the 20 s cast: the server
-        lets nobody walk meanwhile, and the next step (a store to look at, the way to the hunt) stood still through it
-        and then found itself somewhere else.
+        To the nearest town with a Scroll of Escape, without one on foot; who is in one stays there. It waits for the
+        20 s cast: the server lets nobody walk meanwhile, and the next step (a store to look at, the way to the hunt)
+        stood still through it and then found itself somewhere else.
         """
         c = self.character
         if c.in_town:
             return True, "in the town already"
-        if not self.session.items_of(SCROLL_OF_ESCAPE):
-            return False, "no such item"
-        ok = c.traveller.escape()
-        return ok, f"at {self.session.position}" if ok else "the cast was broken"
+        if not self.session.items_of(SCROLL_OF_ESCAPE) and self.session.position[2] < NO_WAY_BACK_Z:
+            return False, "no scroll, and no way back into the dungeon"
+        ok = c.traveller.go_home()
+        return ok, f"at {self.session.position}" if ok else "did not get to a town"
 
     def _use(self, item_id: int) -> tuple[bool, str]:
         s = self.session
@@ -1161,6 +1230,7 @@ class Mind:
             "closed": [d.brief() for d in self.book.closed[-5:]],
             "chat": [{"t": round(line["time"]), "ch": line["channel"], "name": line["name"], "text": line["text"],
                       "own": line["own"]} for line in list(s.chat)[-10:]],
+            **({"aims": c.watch.status()} if c.watch is not None else {}),
             "persona": {**persona.traits, **persona.motives},
             "mood": {"tilt": round(mood.tilt, 2), "boredom": round(mood.boredom, 2), "fatigue": round(mood.fatigue, 2)},
         }
@@ -1210,7 +1280,7 @@ class Mind:
             lacks = c.hunt_check.from_players(party=bool(self.session.party))
             self._market_at, self._market_cache = now, {
                 "town": c.market.town, "on_market": c.market.on_market,
-                "goods": c.market.goods(),
+                "goods": c.market.goods(), "wares": round(c.market.craft.wares(), 2) if c.market.craft is not None else 0.0,
                 "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy, lacks)}
         return self._market_cache
 

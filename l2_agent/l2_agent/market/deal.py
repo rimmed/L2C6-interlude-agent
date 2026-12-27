@@ -321,18 +321,21 @@ class DirectDeal:
                 done = s.trade_result is not None and s.trade_result[1] >= opened and s.trade_result[0] == 1
                 return DealResult("done" if done else "cancelled", trick=trick and put != give,
                                   note="" if done else "the partner cancelled")
-            got = window(s.trade.other)
+            trade = s.trade  # a step or a click reads the server on: the partner may close the window meanwhile
+            got = window(trade.other)
             short = missing(got, take)
-            if trick and put != give and (spoke and spoke(opened) or time.time() > patience) and not s.trade.other_ok:
+            if trick and put != give and (spoke and spoke(opened) or time.time() > patience) and not trade.other_ok:
                 self.social.finish_trade(False, 5.0)  # caught: start again with all
                 return DealResult("caught", trick=True, caught=True)
             beside = self._beside(oid, OK_RANGE)
             if not beside:
                 self._follow(oid)
-            if beside and not short and not pressed and (s.trade.other_ok or not trick or put == give):
+                if s.trade is None:
+                    continue
+            if beside and not short and not pressed and (trade.other_ok or not trick or put == give):
                 s.transact(packets.build_trade_done(True))  # looked into their side: all there
                 pressed = True
-            if short and s.trade.other_ok:
+            if short and trade.other_ok:
                 # OK pressed on a short side: nobody can put anything in any more (the server), so it is cancelled;
                 # once may be a slip, the second time it is a cheat
                 short_since = short_since or time.time()

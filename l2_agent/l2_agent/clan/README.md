@@ -4,8 +4,8 @@ How an agent lives with clans, as a player does: it stays alone, joins a clan or
 the clan's warehouse, and as a leader sets the ranks, raises the clan's level, learns its skills, founds the academy
 and the guards and bids on a clan hall. Wars, sieges and castles are not here: they wait for the PvP layer.
 
-Nothing of this has run against the live server yet (2026-12-26): the unit tests use the datapack's own pages and the
-packets as the server's sources write and read them.
+Run against the live server on 2026-12-27 with two clans of some twenty agents: recruiting, ranks, the warehouse, levels
+2 and 3, the academy and its graduates, an alliance, a bid on a hall, a clan skill and an expulsion.
 
 ## Who does what
 
@@ -20,6 +20,8 @@ packets as the server's sources write and read them.
 | `recruit.Recruiter`, `recruit.read` | society | the words of recruiting (Ukrainian templates) and what a line means |
 | `office.ClanOffice` | character | the village master: found, level up, clan skills, academy, guards, alliance |
 | `bank.ClanBank` | character | the clan's warehouse: members give, the leader looks and takes |
+| `proof.AllianceProof` | character | quest 501, for the clan's fourth level: the leader's and a member's part |
+| `ambition.ClanAmbition` | character | quest 503, for its fifth |
 | `hall.HallDesk` | character | the auctioneer: halls for sale, a bid from the clan's warehouse |
 | `calendar.ClanCalendar` | character | gatherings and who comes (kept for raids and sieges) |
 | `desk.ClanDesk` | character | the facade: `options()` for the utility AI, `run(step)`, `brief()` for the status |
@@ -61,7 +63,66 @@ when its SP, the adena (its own and the warehouse's) and the item are there.
 
 ## Not done
 
-- Levels 3-5 need the Blood Mark (a raid drop) and the items of quests 501 and 503: the desk says what is missing
-  (`clan_self.needs`), nothing goes for them yet.
 - No clan wars, sieges, castles, manor (PvP layer first).
 - The hall: bids only; no functions, no doors, nothing sold.
+
+## Growing through the levels
+
+`growth.py`. The leader's desk knows what the next level lacks (`ClanDesk.missing`, the clan's warehouse counted in) and
+turns the part the members can bring into one `ClanNeed`: adena (levels 1 and 2, from level 1 on: a clan of level 0 has
+no warehouse and its leader saves alone) or a thing that can be handed over (the Blood Mark of level 3; it drops from
+the Blood Queens of the Dragon Valley, level 60). The leader says it in the clan's chat every few hours
+(`ClanTalk._call_clan`); a member's talk reads the line (`recruit.read_need`) and passes it to its character as the
+command `clan_call`. Who put something into the warehouse says so there ("541к на складі клану"); the leader thanks and goes
+to look (`clan_put`). A called member gives more adena and sooner than by itself (`ClanDuty.gift`), likes the hunting
+grounds where the thing drops (`ClanDesk.wanted` feeds the market's `GatherWish`), and puts the thing into the clan's
+warehouse (step `bring`). The leader looks into the warehouse more often while it waits, takes the thing out and raises
+the level. Levels 4 and 5 take a quest each (501, 503, below).
+
+What the clan waits for comes before everything else (`ClanDesk.pressing`): a member's errand, a leader's quest that is
+under way and moved within the last hour and a half. A market shop or a hunt ends for it.
+
+For a day after an expulsion the server lets nobody into the clan (system message 231): the leader and the officers call
+nobody then (`ClanMemory.takes_new`). A graduate of the academy is no expelled member: it may come back at once.
+
+`L2_CLAN_DAY_S` shortens the clan's "day" for a test run (default 86400): the ranks a leader gives by itself come after
+2 and 7 such days, a member gone for 10 is let go.
+
+## The quest for the fourth level (501, Proof of Clan Alliance)
+
+`proof.py`, `AllianceProof`. The quest is the clan's: the leader starts it at Sir Kristof Rodemai (Giran) and waits
+beside Kalis (north of Oren, next to the Statue of Offering); three members of level 40+ offer their lives to the statue
+and hand their Symbols of Loyalty to the leader; the leader drinks Kalis' poison (70 minutes; it holds the leader in
+place); the same three hunt one herb each (three kinds of shamans), Athrea's 16 boxes die, the Blood of Eva goes to the
+leader, Kalis and Sir Kristof do the rest.
+
+- The leader's stage is read from the quest's condition and the bag (`AllianceProof.stage`), so nothing is lost by a
+  restart. The desk's step `quest` does the next step (`lead`); it is offered when the clan is of level 3 and has
+  three members of 40+ beside the leader, and comes before everything once the quest is under way.
+- A member's part comes from the leader in the clan's chat: the clan talk reads the leader's lines
+  (`recruit.read_quest`) and sends the command `clan_errand`; the desk's step `errand` does the part (`symbol`, `herb`
+  with the shaman's id, `deliver`). A member that carries a symbol or the blood is on its way to the leader by itself.
+- The things change hands in a plain trade: the member's clan talk opens it beside the leader and puts the thing in;
+  the leader's mind takes a trade of a clanmate as it takes one of a party member.
+
+- The poison takes 20 HP a second, 84 000 in all. The leader takes potions for it along (`POISON_HP`), bought in Giran
+  before the quest, and drinks one whenever its HP are below three quarters. When it dies all the same, the poison and
+  the quest are over: it gives the quest up, says so in the clan's chat, and each member gives up its own (`anew`), for
+  the statue takes nobody twice.
+- The game cuts a long chat line in two, in the middle of a name if need be: every member gets its herb in its own line.
+
+## The quest for the fifth level (503, Pursuit of Clan Ambition)
+
+`ambition.py`, `ClanAmbition`. The leader's bag and the quest's condition say what is next (`plan`): a talk, the Blitz
+Wyrms beside Lutz and Fritz, the drakes' eggs, the Lesser Giants, the grave keeper. The things of the quest drop to the
+leader only, so the members (55+) hunt beside it: it calls them in the clan's chat (`HUNTS`).
+Who has come for one hunt goes along to the next, and the errand ends when the clan has its fifth level.
+
+Played live on 2026-12-27 (DuskOrder, level 5). What it taught:
+
+- The Dragon Valley is entered by its gate (Antharas' Lair, from Giran). Hardin's Academy is nearer to Lutz and has no
+  way to him, so `_reach` goes by the gate and on foot. The company is called before that way, not at its end.
+- In sight is not beside: the gravekeeper is seen 2000 away in its hall, the leader walks up to it before the fight.
+- The hunts want a party with a tank and a healer. Four mages died in the Dragon Valley and at the Lesser Giants, at
+  level 61 and at 74: they were set down beside Lutz, six thunder wyrm eggs and the giants' things were given by GM.
+  The other eggs, the six keys, the gravekeeper and all the talks were their own.

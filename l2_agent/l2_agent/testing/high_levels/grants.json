@@ -1,0 +1,2441 @@
+[
+ {
+  "grade": "C",
+  "dwarf": 1,
+  "level": 45,
+  "class_id": 57,
+  "recipes": [
+   {
+    "recipe": 190,
+    "item_id": 2297,
+    "makes": "Flamberge",
+    "success": 100
+   },
+   {
+    "recipe": 108,
+    "item_id": 2215,
+    "makes": "Robe of Seal",
+    "success": 100
+   },
+   {
+    "recipe": 61,
+    "item_id": 2168,
+    "makes": "Necklace of Mermaid",
+    "success": 100
+   },
+   {
+    "recipe": 21,
+    "item_id": 1805,
+    "makes": "Soulshot: C-grade",
+    "success": 100
+   },
+   {
+    "recipe": 324,
+    "item_id": 3954,
+    "makes": "Blessed Spiritshot: C-Grade",
+    "success": 100
+   },
+   {
+    "recipe": 39,
+    "item_id": 2146,
+    "makes": "Artisan's Frame",
+    "success": 100
+   },
+   {
+    "recipe": 38,
+    "item_id": 2145,
+    "makes": "Mithril Alloy",
+    "success": 100
+   },
+   {
+    "recipe": 36,
+    "item_id": 2143,
+    "makes": "Synthetic Cokes",
+    "success": 100
+   },
+   {
+    "recipe": 497,
+    "item_id": 5231,
+    "makes": "Metal Hardener",
+    "success": 100
+   },
+   {
+    "recipe": 41,
+    "item_id": 2148,
+    "makes": "Crafted Leather",
+    "success": 100
+   },
+   {
+    "recipe": 42,
+    "item_id": 2149,
+    "makes": "Metallic Fiber",
+    "success": 100
+   },
+   {
+    "recipe": 37,
+    "item_id": 2144,
+    "makes": "Compound Braid",
+    "success": 100
+   },
+   {
+    "recipe": 40,
+    "item_id": 2147,
+    "makes": "Blacksmith's Frame",
+    "success": 100
+   },
+   {
+    "recipe": 35,
+    "item_id": 2142,
+    "makes": "Varnish of Purity",
+    "success": 100
+   }
+  ],
+  "items": [
+   {
+    "item_id": 1458,
+    "name": "Crystal: D-Grade",
+    "count": 1400
+   },
+   {
+    "item_id": 1459,
+    "name": "Crystal: C-Grade",
+    "count": 272
+   },
+   {
+    "item_id": 1785,
+    "name": "Soul Ore",
+    "count": 600
+   },
+   {
+    "item_id": 1805,
+    "name": "Recipe: Soulshot: C-Grade",
+    "count": 1
+   },
+   {
+    "item_id": 1887,
+    "name": "Varnish of Purity",
+    "count": 8
+   },
+   {
+    "item_id": 1888,
+    "name": "Synthetic Cokes",
+    "count": 24
+   },
+   {
+    "item_id": 1889,
+    "name": "Compound Braid",
+    "count": 60
+   },
+   {
+    "item_id": 1890,
+    "name": "Mithril Alloy",
+    "count": 48
+   },
+   {
+    "item_id": 1891,
+    "name": "Artisan's Frame",
+    "count": 6
+   },
+   {
+    "item_id": 1892,
+    "name": "Blacksmith's Frame",
+    "count": 2
+   },
+   {
+    "item_id": 1894,
+    "name": "Crafted Leather",
+    "count": 80
+   },
+   {
+    "item_id": 1895,
+    "name": "Metallic Fiber",
+    "count": 40
+   },
+   {
+    "item_id": 1970,
+    "name": "Robe of Seal Fabric",
+    "count": 18
+   },
+   {
+    "item_id": 2059,
+    "name": "Flamberge Blade",
+    "count": 16
+   },
+   {
+    "item_id": 2131,
+    "name": "Gemstone C",
+    "count": 226
+   },
+   {
+    "item_id": 2142,
+    "name": "Recipe: Varnish of Purity",
+    "count": 1
+   },
+   {
+    "item_id": 2143,
+    "name": "Recipe: Synthetic Cokes",
+    "count": 1
+   },
+   {
+    "item_id": 2144,
+    "name": "Recipe: Compound Braid",
+    "count": 1
+   },
+   {
+    "item_id": 2145,
+    "name": "Recipe: Mithril Alloy",
+    "count": 1
+   },
+   {
+    "item_id": 2146,
+    "name": "Recipe: Artisan's frame",
+    "count": 1
+   },
+   {
+    "item_id": 2147,
+    "name": "Recipe: Blacksmith's frame",
+    "count": 1
+   },
+   {
+    "item_id": 2148,
+    "name": "Recipe: Crafted Leather",
+    "count": 1
+   },
+   {
+    "item_id": 2149,
+    "name": "Recipe: Metallic Fiber",
+    "count": 1
+   },
+   {
+    "item_id": 2168,
+    "name": "Recipe: Necklace of Mermaid",
+    "count": 1
+   },
+   {
+    "item_id": 2215,
+    "name": "Recipe: Robe of Seal",
+    "count": 1
+   },
+   {
+    "item_id": 2297,
+    "name": "Recipe: Flamberge",
+    "count": 1
+   },
+   {
+    "item_id": 3031,
+    "name": "Spirit Ore",
+    "count": 1200
+   },
+   {
+    "item_id": 3954,
+    "name": "Recipe: Blessed Spiritshot C",
+    "count": 1
+   },
+   {
+    "item_id": 5220,
+    "name": "Metal Hardener",
+    "count": 96
+   },
+   {
+    "item_id": 5231,
+    "name": "Recipe: Metal Hardener (100%)",
+    "count": 1
+   }
+  ],
+  "sold_by_others": [
+   {
+    "item_id": 1916,
+    "name": "Necklace of Mermaid Teardrop",
+    "count": 20
+   }
+  ],
+  "weight": 15640
+ },
+ {
+  "grade": "C",
+  "dwarf": 2,
+  "level": 45,
+  "class_id": 57,
+  "recipes": [
+   {
+    "recipe": 190,
+    "item_id": 2297,
+    "makes": "Flamberge",
+    "success": 100
+   },
+   {
+    "recipe": 108,
+    "item_id": 2215,
+    "makes": "Robe of Seal",
+    "success": 100
+   },
+   {
+    "recipe": 61,
+    "item_id": 2168,
+    "makes": "Necklace of Mermaid",
+    "success": 100
+   },
+   {
+    "recipe": 21,
+    "item_id": 1805,
+    "makes": "Soulshot: C-grade",
+    "success": 100
+   },
+   {
+    "recipe": 324,
+    "item_id": 3954,
+    "makes": "Blessed Spiritshot: C-Grade",
+    "success": 100
+   },
+   {
+    "recipe": 39,
+    "item_id": 2146,
+    "makes": "Artisan's Frame",
+    "success": 100
+   },
+   {
+    "recipe": 38,
+    "item_id": 2145,
+    "makes": "Mithril Alloy",
+    "success": 100
+   },
+   {
+    "recipe": 36,
+    "item_id": 2143,
+    "makes": "Synthetic Cokes",
+    "success": 100
+   },
+   {
+    "recipe": 497,
+    "item_id": 5231,
+    "makes": "Metal Hardener",
+    "success": 100
+   },
+   {
+    "recipe": 41,
+    "item_id": 2148,
+    "makes": "Crafted Leather",
+    "success": 100
+   },
+   {
+    "recipe": 42,
+    "item_id": 2149,
+    "makes": "Metallic Fiber",
+    "success": 100
+   },
+   {
+    "recipe": 37,
+    "item_id": 2144,
+    "makes": "Compound Braid",
+    "success": 100
+   },
+   {
+    "recipe": 40,
+    "item_id": 2147,
+    "makes": "Blacksmith's Frame",
+    "success": 100
+   },
+   {
+    "recipe": 35,
+    "item_id": 2142,
+    "makes": "Varnish of Purity",
+    "success": 100
+   }
+  ],
+  "items": [
+   {
+    "item_id": 1458,
+    "name": "Crystal: D-Grade",
+    "count": 1400
+   },
+   {
+    "item_id": 1459,
+    "name": "Crystal: C-Grade",
+    "count": 272
+   },
+   {
+    "item_id": 1785,
+    "name": "Soul Ore",
+    "count": 600
+   },
+   {
+    "item_id": 1805,
+    "name": "Recipe: Soulshot: C-Grade",
+    "count": 1
+   },
+   {
+    "item_id": 1887,
+    "name": "Varnish of Purity",
+    "count": 8
+   },
+   {
+    "item_id": 1888,
+    "name": "Synthetic Cokes",
+    "count": 24
+   },
+   {
+    "item_id": 1889,
+    "name": "Compound Braid",
+    "count": 60
+   },
+   {
+    "item_id": 1890,
+    "name": "Mithril Alloy",
+    "count": 48
+   },
+   {
+    "item_id": 1891,
+    "name": "Artisan's Frame",
+    "count": 6
+   },
+   {
+    "item_id": 1892,
+    "name": "Blacksmith's Frame",
+    "count": 2
+   },
+   {
+    "item_id": 1894,
+    "name": "Crafted Leather",
+    "count": 80
+   },
+   {
+    "item_id": 1895,
+    "name": "Metallic Fiber",
+    "count": 40
+   },
+   {
+    "item_id": 1970,
+    "name": "Robe of Seal Fabric",
+    "count": 18
+   },
+   {
+    "item_id": 2059,
+    "name": "Flamberge Blade",
+    "count": 16
+   },
+   {
+    "item_id": 2131,
+    "name": "Gemstone C",
+    "count": 226
+   },
+   {
+    "item_id": 2142,
+    "name": "Recipe: Varnish of Purity",
+    "count": 1
+   },
+   {
+    "item_id": 2143,
+    "name": "Recipe: Synthetic Cokes",
+    "count": 1
+   },
+   {
+    "item_id": 2144,
+    "name": "Recipe: Compound Braid",
+    "count": 1
+   },
+   {
+    "item_id": 2145,
+    "name": "Recipe: Mithril Alloy",
+    "count": 1
+   },
+   {
+    "item_id": 2146,
+    "name": "Recipe: Artisan's frame",
+    "count": 1
+   },
+   {
+    "item_id": 2147,
+    "name": "Recipe: Blacksmith's frame",
+    "count": 1
+   },
+   {
+    "item_id": 2148,
+    "name": "Recipe: Crafted Leather",
+    "count": 1
+   },
+   {
+    "item_id": 2149,
+    "name": "Recipe: Metallic Fiber",
+    "count": 1
+   },
+   {
+    "item_id": 2168,
+    "name": "Recipe: Necklace of Mermaid",
+    "count": 1
+   },
+   {
+    "item_id": 2215,
+    "name": "Recipe: Robe of Seal",
+    "count": 1
+   },
+   {
+    "item_id": 2297,
+    "name": "Recipe: Flamberge",
+    "count": 1
+   },
+   {
+    "item_id": 3031,
+    "name": "Spirit Ore",
+    "count": 1200
+   },
+   {
+    "item_id": 3954,
+    "name": "Recipe: Blessed Spiritshot C",
+    "count": 1
+   },
+   {
+    "item_id": 5220,
+    "name": "Metal Hardener",
+    "count": 96
+   },
+   {
+    "item_id": 5231,
+    "name": "Recipe: Metal Hardener (100%)",
+    "count": 1
+   }
+  ],
+  "sold_by_others": [
+   {
+    "item_id": 1916,
+    "name": "Necklace of Mermaid Teardrop",
+    "count": 20
+   }
+  ],
+  "weight": 15640
+ },
+ {
+  "grade": "B",
+  "dwarf": 1,
+  "level": 56,
+  "class_id": 57,
+  "recipes": [
+   {
+    "recipe": 436,
+    "item_id": 5008,
+    "makes": "Pata",
+    "success": 60
+   },
+   {
+    "recipe": 437,
+    "item_id": 4181,
+    "makes": "Pata",
+    "success": 100
+   },
+   {
+    "recipe": 385,
+    "item_id": 4981,
+    "makes": "Blue Wolf Breastplate",
+    "success": 60
+   },
+   {
+    "recipe": 386,
+    "item_id": 4155,
+    "makes": "Blue Wolf Breastplate",
+    "success": 100
+   },
+   {
+    "recipe": 338,
+    "item_id": 4975,
+    "makes": "Necklace of Black Ore",
+    "success": 70
+   },
+   {
+    "recipe": 339,
+    "item_id": 4131,
+    "makes": "Necklace of Black Ore",
+    "success": 100
+   },
+   {
+    "recipe": 22,
+    "item_id": 1806,
+    "makes": "Soulshot: B-grade",
+    "success": 100
+   },
+   {
+    "recipe": 325,
+    "item_id": 3955,
+    "makes": "Blessed Spiritshot: B-Grade",
+    "success": 100
+   },
+   {
+    "recipe": 38,
+    "item_id": 2145,
+    "makes": "Mithril Alloy",
+    "success": 100
+   },
+   {
+    "recipe": 36,
+    "item_id": 2143,
+    "makes": "Synthetic Cokes",
+    "success": 100
+   },
+   {
+    "recipe": 33,
+    "item_id": 2140,
+    "makes": "High Grade Suede",
+    "success": 100
+   },
+   {
+    "recipe": 474,
+    "item_id": 4122,
+    "makes": "Maestro Holder",
+    "success": 100
+   },
+   {
+    "recipe": 40,
+    "item_id": 2147,
+    "makes": "Blacksmith's Frame",
+    "success": 100
+   },
+   {
+    "recipe": 477,
+    "item_id": 4125,
+    "makes": "Maestro Mold",
+    "success": 100
+   },
+   {
+    "recipe": 37,
+    "item_id": 2144,
+    "makes": "Compound Braid",
+    "success": 100
+   },
+   {
+    "recipe": 35,
+    "item_id": 2142,
+    "makes": "Varnish of Purity",
+    "success": 100
+   }
+  ],
+  "items": [
+   {
+    "item_id": 1459,
+    "name": "Crystal: C-Grade",
+    "count": 1087
+   },
+   {
+    "item_id": 1460,
+    "name": "Crystal: B-Grade",
+    "count": 366
+   },
+   {
+    "item_id": 1785,
+    "name": "Soul Ore",
+    "count": 2160
+   },
+   {
+    "item_id": 1806,
+    "name": "Recipe: Soulshot: B-Grade",
+    "count": 1
+   },
+   {
+    "item_id": 1885,
+    "name": "High Grade Suede",
+    "count": 120
+   },
+   {
+    "item_id": 1887,
+    "name": "Varnish of Purity",
+    "count": 27
+   },
+   {
+    "item_id": 1888,
+    "name": "Synthetic Cokes",
+    "count": 240
+   },
+   {
+    "item_id": 1889,
+    "name": "Compound Braid",
+    "count": 135
+   },
+   {
+    "item_id": 1890,
+    "name": "Mithril Alloy",
+    "count": 366
+   },
+   {
+    "item_id": 1892,
+    "name": "Blacksmith's Frame",
+    "count": 8
+   },
+   {
+    "item_id": 2132,
+    "name": "Gemstone B",
+    "count": 249
+   },
+   {
+    "item_id": 2140,
+    "name": "Recipe: High Grade Suede",
+    "count": 1
+   },
+   {
+    "item_id": 2142,
+    "name": "Recipe: Varnish of Purity",
+    "count": 1
+   },
+   {
+    "item_id": 2143,
+    "name": "Recipe: Synthetic Cokes",
+    "count": 1
+   },
+   {
+    "item_id": 2144,
+    "name": "Recipe: Compound Braid",
+    "count": 1
+   },
+   {
+    "item_id": 2145,
+    "name": "Recipe: Mithril Alloy",
+    "count": 1
+   },
+   {
+    "item_id": 2147,
+    "name": "Recipe: Blacksmith's frame",
+    "count": 1
+   },
+   {
+    "item_id": 3031,
+    "name": "Spirit Ore",
+    "count": 640
+   },
+   {
+    "item_id": 3955,
+    "name": "Recipe: Blessed Spiritshot B",
+    "count": 1
+   },
+   {
+    "item_id": 4042,
+    "name": "Enria",
+    "count": 120
+   },
+   {
+    "item_id": 4043,
+    "name": "Asofe",
+    "count": 84
+   },
+   {
+    "item_id": 4045,
+    "name": "Maestro Holder",
+    "count": 3
+   },
+   {
+    "item_id": 4048,
+    "name": "Maestro Mold",
+    "count": 4
+   },
+   {
+    "item_id": 4078,
+    "name": "Blue Wolf Breastplate Part",
+    "count": 39
+   },
+   {
+    "item_id": 4103,
+    "name": "Pata Blade",
+    "count": 36
+   },
+   {
+    "item_id": 4122,
+    "name": "Recipe: Maestro Holder",
+    "count": 1
+   },
+   {
+    "item_id": 4125,
+    "name": "Recipe: Maestro Mold",
+    "count": 1
+   },
+   {
+    "item_id": 4131,
+    "name": "Recipe: Necklace of Black Ore",
+    "count": 2
+   },
+   {
+    "item_id": 4155,
+    "name": "Recipe: Blue Wolf Breastplate",
+    "count": 2
+   },
+   {
+    "item_id": 4181,
+    "name": "Recipe: Pata",
+    "count": 2
+   },
+   {
+    "item_id": 4975,
+    "name": "Recipe: Necklace of Black Ore (70%)",
+    "count": 3
+   },
+   {
+    "item_id": 4981,
+    "name": "Recipe: Blue Wolf Breastplate (60%)",
+    "count": 3
+   },
+   {
+    "item_id": 5008,
+    "name": "Recipe: Pata (60%)",
+    "count": 3
+   }
+  ],
+  "sold_by_others": [
+   {
+    "item_id": 4054,
+    "name": "Necklace of Black Ore Beads",
+    "count": 26
+   },
+   {
+    "item_id": 4044,
+    "name": "Thons",
+    "count": 16
+   }
+  ],
+  "weight": 32762
+ },
+ {
+  "grade": "B",
+  "dwarf": 2,
+  "level": 56,
+  "class_id": 57,
+  "recipes": [
+   {
+    "recipe": 436,
+    "item_id": 5008,
+    "makes": "Pata",
+    "success": 60
+   },
+   {
+    "recipe": 437,
+    "item_id": 4181,
+    "makes": "Pata",
+    "success": 100
+   },
+   {
+    "recipe": 385,
+    "item_id": 4981,
+    "makes": "Blue Wolf Breastplate",
+    "success": 60
+   },
+   {
+    "recipe": 386,
+    "item_id": 4155,
+    "makes": "Blue Wolf Breastplate",
+    "success": 100
+   },
+   {
+    "recipe": 338,
+    "item_id": 4975,
+    "makes": "Necklace of Black Ore",
+    "success": 70
+   },
+   {
+    "recipe": 339,
+    "item_id": 4131,
+    "makes": "Necklace of Black Ore",
+    "success": 100
+   },
+   {
+    "recipe": 22,
+    "item_id": 1806,
+    "makes": "Soulshot: B-grade",
+    "success": 100
+   },
+   {
+    "recipe": 325,
+    "item_id": 3955,
+    "makes": "Blessed Spiritshot: B-Grade",
+    "success": 100
+   },
+   {
+    "recipe": 38,
+    "item_id": 2145,
+    "makes": "Mithril Alloy",
+    "success": 100
+   },
+   {
+    "recipe": 36,
+    "item_id": 2143,
+    "makes": "Synthetic Cokes",
+    "success": 100
+   },
+   {
+    "recipe": 33,
+    "item_id": 2140,
+    "makes": "High Grade Suede",
+    "success": 100
+   },
+   {
+    "recipe": 474,
+    "item_id": 4122,
+    "makes": "Maestro Holder",
+    "success": 100
+   },
+   {
+    "recipe": 40,
+    "item_id": 2147,
+    "makes": "Blacksmith's Frame",
+    "success": 100
+   },
+   {
+    "recipe": 477,
+    "item_id": 4125,
+    "makes": "Maestro Mold",
+    "success": 100
+   },
+   {
+    "recipe": 37,
+    "item_id": 2144,
+    "makes": "Compound Braid",
+    "success": 100
+   },
+   {
+    "recipe": 35,
+    "item_id": 2142,
+    "makes": "Varnish of Purity",
+    "success": 100
+   }
+  ],
+  "items": [
+   {
+    "item_id": 1459,
+    "name": "Crystal: C-Grade",
+    "count": 620
+   },
+   {
+    "item_id": 1460,
+    "name": "Crystal: B-Grade",
+    "count": 240
+   },
+   {
+    "item_id": 1785,
+    "name": "Soul Ore",
+    "count": 2160
+   },
+   {
+    "item_id": 1806,
+    "name": "Recipe: Soulshot: B-Grade",
+    "count": 1
+   },
+   {
+    "item_id": 1885,
+    "name": "High Grade Suede",
+    "count": 70
+   },
+   {
+    "item_id": 1887,
+    "name": "Varnish of Purity",
+    "count": 16
+   },
+   {
+    "item_id": 1888,
+    "name": "Synthetic Cokes",
+    "count": 140
+   },
+   {
+    "item_id": 1889,
+    "name": "Compound Braid",
+    "count": 80
+   },
+   {
+    "item_id": 1890,
+    "name": "Mithril Alloy",
+    "count": 212
+   },
+   {
+    "item_id": 1892,
+    "name": "Blacksmith's Frame",
+    "count": 8
+   },
+   {
+    "item_id": 2132,
+    "name": "Gemstone B",
+    "count": 166
+   },
+   {
+    "item_id": 2140,
+    "name": "Recipe: High Grade Suede",
+    "count": 1
+   },
+   {
+    "item_id": 2142,
+    "name": "Recipe: Varnish of Purity",
+    "count": 1
+   },
+   {
+    "item_id": 2143,
+    "name": "Recipe: Synthetic Cokes",
+    "count": 1
+   },
+   {
+    "item_id": 2144,
+    "name": "Recipe: Compound Braid",
+    "count": 1
+   },
+   {
+    "item_id": 2145,
+    "name": "Recipe: Mithril Alloy",
+    "count": 1
+   },
+   {
+    "item_id": 2147,
+    "name": "Recipe: Blacksmith's frame",
+    "count": 1
+   },
+   {
+    "item_id": 3031,
+    "name": "Spirit Ore",
+    "count": 640
+   },
+   {
+    "item_id": 3955,
+    "name": "Recipe: Blessed Spiritshot B",
+    "count": 1
+   },
+   {
+    "item_id": 4042,
+    "name": "Enria",
+    "count": 70
+   },
+   {
+    "item_id": 4043,
+    "name": "Asofe",
+    "count": 48
+   },
+   {
+    "item_id": 4078,
+    "name": "Blue Wolf Breastplate Part",
+    "count": 26
+   },
+   {
+    "item_id": 4103,
+    "name": "Pata Blade",
+    "count": 24
+   },
+   {
+    "item_id": 4122,
+    "name": "Recipe: Maestro Holder",
+    "count": 1
+   },
+   {
+    "item_id": 4125,
+    "name": "Recipe: Maestro Mold",
+    "count": 1
+   },
+   {
+    "item_id": 4131,
+    "name": "Recipe: Necklace of Black Ore",
+    "count": 1
+   },
+   {
+    "item_id": 4155,
+    "name": "Recipe: Blue Wolf Breastplate",
+    "count": 1
+   },
+   {
+    "item_id": 4181,
+    "name": "Recipe: Pata",
+    "count": 1
+   },
+   {
+    "item_id": 4975,
+    "name": "Recipe: Necklace of Black Ore (70%)",
+    "count": 3
+   },
+   {
+    "item_id": 4981,
+    "name": "Recipe: Blue Wolf Breastplate (60%)",
+    "count": 3
+   },
+   {
+    "item_id": 5008,
+    "name": "Recipe: Pata (60%)",
+    "count": 3
+   }
+  ],
+  "sold_by_others": [
+   {
+    "item_id": 4054,
+    "name": "Necklace of Black Ore Beads",
+    "count": 26
+   },
+   {
+    "item_id": 4044,
+    "name": "Thons",
+    "count": 16
+   }
+  ],
+  "weight": 30080
+ },
+ {
+  "grade": "A",
+  "dwarf": 1,
+  "level": 64,
+  "class_id": 57,
+  "recipes": [
+   {
+    "recipe": 575,
+    "item_id": 5438,
+    "makes": "Meteor Shower",
+    "success": 60
+   },
+   {
+    "recipe": 576,
+    "item_id": 5439,
+    "makes": "Meteor Shower",
+    "success": 100
+   },
+   {
+    "recipe": 517,
+    "item_id": 5336,
+    "makes": "Sealed Leather Armor of Nightmare",
+    "success": 60
+   },
+   {
+    "recipe": 518,
+    "item_id": 5337,
+    "makes": "Sealed Leather Armor of Nightmare",
+    "success": 100
+   },
+   {
+    "recipe": 619,
+    "item_id": 6335,
+    "makes": "Sealed Majestic Necklace",
+    "success": 70
+   },
+   {
+    "recipe": 620,
+    "item_id": 6336,
+    "makes": "Sealed Majestic Necklace",
+    "success": 100
+   },
+   {
+    "recipe": 23,
+    "item_id": 1807,
+    "makes": "Soulshot: A-grade",
+    "success": 100
+   },
+   {
+    "recipe": 326,
+    "item_id": 3956,
+    "makes": "Blessed Spiritshot: A-Grade",
+    "success": 100
+   },
+   {
+    "recipe": 474,
+    "item_id": 4122,
+    "makes": "Maestro Holder",
+    "success": 100
+   },
+   {
+    "recipe": 38,
+    "item_id": 2145,
+    "makes": "Mithril Alloy",
+    "success": 100
+   },
+   {
+    "recipe": 36,
+    "item_id": 2143,
+    "makes": "Synthetic Cokes",
+    "success": 100
+   },
+   {
+    "recipe": 33,
+    "item_id": 2140,
+    "makes": "High Grade Suede",
+    "success": 100
+   },
+   {
+    "recipe": 608,
+    "item_id": 5473,
+    "makes": "Durable Metal Plate",
+    "success": 100
+   },
+   {
+    "recipe": 612,
+    "item_id": 5477,
+    "makes": "Warsmith's Holder",
+    "success": 100
+   },
+   {
+    "recipe": 475,
+    "item_id": 4123,
+    "makes": "Maestro Anvil Lock",
+    "success": 100
+   },
+   {
+    "recipe": 41,
+    "item_id": 2148,
+    "makes": "Crafted Leather",
+    "success": 100
+   },
+   {
+    "recipe": 42,
+    "item_id": 2149,
+    "makes": "Metallic Fiber",
+    "success": 100
+   },
+   {
+    "recipe": 37,
+    "item_id": 2144,
+    "makes": "Compound Braid",
+    "success": 100
+   },
+   {
+    "recipe": 611,
+    "item_id": 5476,
+    "makes": "Arcsmith's Anvil",
+    "success": 100
+   },
+   {
+    "recipe": 477,
+    "item_id": 4125,
+    "makes": "Maestro Mold",
+    "success": 100
+   },
+   {
+    "recipe": 35,
+    "item_id": 2142,
+    "makes": "Varnish of Purity",
+    "success": 100
+   },
+   {
+    "recipe": 610,
+    "item_id": 5475,
+    "makes": "Warsmith's Mold",
+    "success": 100
+   }
+  ],
+  "items": [
+   {
+    "item_id": 1460,
+    "name": "Crystal: B-Grade",
+    "count": 845
+   },
+   {
+    "item_id": 1461,
+    "name": "Crystal: A-Grade",
+    "count": 363
+   },
+   {
+    "item_id": 1785,
+    "name": "Soul Ore",
+    "count": 1440
+   },
+   {
+    "item_id": 1807,
+    "name": "Recipe: Soulshot: A-Grade",
+    "count": 1
+   },
+   {
+    "item_id": 1885,
+    "name": "High Grade Suede",
+    "count": 121
+   },
+   {
+    "item_id": 1887,
+    "name": "Varnish of Purity",
+    "count": 192
+   },
+   {
+    "item_id": 1888,
+    "name": "Synthetic Cokes",
+    "count": 242
+   },
+   {
+    "item_id": 1889,
+    "name": "Compound Braid",
+    "count": 210
+   },
+   {
+    "item_id": 1890,
+    "name": "Mithril Alloy",
+    "count": 242
+   },
+   {
+    "item_id": 1894,
+    "name": "Crafted Leather",
+    "count": 840
+   },
+   {
+    "item_id": 1895,
+    "name": "Metallic Fiber",
+    "count": 740
+   },
+   {
+    "item_id": 2132,
+    "name": "Gemstone B",
+    "count": 429
+   },
+   {
+    "item_id": 2133,
+    "name": "Gemstone A",
+    "count": 69
+   },
+   {
+    "item_id": 2140,
+    "name": "Recipe: High Grade Suede",
+    "count": 1
+   },
+   {
+    "item_id": 2142,
+    "name": "Recipe: Varnish of Purity",
+    "count": 1
+   },
+   {
+    "item_id": 2143,
+    "name": "Recipe: Synthetic Cokes",
+    "count": 1
+   },
+   {
+    "item_id": 2144,
+    "name": "Recipe: Compound Braid",
+    "count": 1
+   },
+   {
+    "item_id": 2145,
+    "name": "Recipe: Mithril Alloy",
+    "count": 1
+   },
+   {
+    "item_id": 2148,
+    "name": "Recipe: Crafted Leather",
+    "count": 1
+   },
+   {
+    "item_id": 2149,
+    "name": "Recipe: Metallic Fiber",
+    "count": 1
+   },
+   {
+    "item_id": 3031,
+    "name": "Spirit Ore",
+    "count": 2800
+   },
+   {
+    "item_id": 3956,
+    "name": "Recipe: Blessed Spiritshot A",
+    "count": 1
+   },
+   {
+    "item_id": 4042,
+    "name": "Enria",
+    "count": 121
+   },
+   {
+    "item_id": 4043,
+    "name": "Asofe",
+    "count": 210
+   },
+   {
+    "item_id": 4045,
+    "name": "Maestro Holder",
+    "count": 6
+   },
+   {
+    "item_id": 4046,
+    "name": "Maestro Anvil Lock",
+    "count": 2
+   },
+   {
+    "item_id": 4048,
+    "name": "Maestro Mold",
+    "count": 2
+   },
+   {
+    "item_id": 4122,
+    "name": "Recipe: Maestro Holder",
+    "count": 1
+   },
+   {
+    "item_id": 4123,
+    "name": "Recipe: Maestro Anvil Lock",
+    "count": 1
+   },
+   {
+    "item_id": 4125,
+    "name": "Recipe: Maestro Mold",
+    "count": 1
+   },
+   {
+    "item_id": 5336,
+    "name": "Recipe: Sealed Leather Armor of Nightmare(60%)",
+    "count": 3
+   },
+   {
+    "item_id": 5337,
+    "name": "Recipe: Sealed Leather Armor of Nightmare(100%)",
+    "count": 2
+   },
+   {
+    "item_id": 5438,
+    "name": "Recipe: Meteor Shower(60%)",
+    "count": 3
+   },
+   {
+    "item_id": 5439,
+    "name": "Recipe: Meteor Shower(100%)",
+    "count": 2
+   },
+   {
+    "item_id": 5473,
+    "name": "Recipe: Durable Metal Plate(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5475,
+    "name": "Recipe: Warsmith's Mold(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5476,
+    "name": "Recipe: Arcsmith's Anvil(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5477,
+    "name": "Recipe: Warsmith's Holder(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5480,
+    "name": "Sealed Leather Armor of Nightmare Fabric",
+    "count": 42
+   },
+   {
+    "item_id": 5532,
+    "name": "Meteor Shower Head",
+    "count": 39
+   },
+   {
+    "item_id": 5550,
+    "name": "Durable Metal Plate",
+    "count": 484
+   },
+   {
+    "item_id": 5552,
+    "name": "Warsmith's Mold",
+    "count": 1
+   },
+   {
+    "item_id": 5553,
+    "name": "Arcsmith's Anvil",
+    "count": 1
+   },
+   {
+    "item_id": 5554,
+    "name": "Warsmith's Holder",
+    "count": 2
+   },
+   {
+    "item_id": 6335,
+    "name": "Recipe: Sealed Majestic Necklace(70%)",
+    "count": 3
+   },
+   {
+    "item_id": 6336,
+    "name": "Recipe: Sealed Majestic Necklace(100%)",
+    "count": 2
+   }
+  ],
+  "sold_by_others": [
+   {
+    "item_id": 6344,
+    "name": "Sealed Majestic Necklace Beads",
+    "count": 28
+   },
+   {
+    "item_id": 4044,
+    "name": "Thons",
+    "count": 40
+   }
+  ],
+  "weight": 42018
+ },
+ {
+  "grade": "A",
+  "dwarf": 2,
+  "level": 64,
+  "class_id": 57,
+  "recipes": [
+   {
+    "recipe": 575,
+    "item_id": 5438,
+    "makes": "Meteor Shower",
+    "success": 60
+   },
+   {
+    "recipe": 576,
+    "item_id": 5439,
+    "makes": "Meteor Shower",
+    "success": 100
+   },
+   {
+    "recipe": 517,
+    "item_id": 5336,
+    "makes": "Sealed Leather Armor of Nightmare",
+    "success": 60
+   },
+   {
+    "recipe": 518,
+    "item_id": 5337,
+    "makes": "Sealed Leather Armor of Nightmare",
+    "success": 100
+   },
+   {
+    "recipe": 619,
+    "item_id": 6335,
+    "makes": "Sealed Majestic Necklace",
+    "success": 70
+   },
+   {
+    "recipe": 620,
+    "item_id": 6336,
+    "makes": "Sealed Majestic Necklace",
+    "success": 100
+   },
+   {
+    "recipe": 23,
+    "item_id": 1807,
+    "makes": "Soulshot: A-grade",
+    "success": 100
+   },
+   {
+    "recipe": 326,
+    "item_id": 3956,
+    "makes": "Blessed Spiritshot: A-Grade",
+    "success": 100
+   },
+   {
+    "recipe": 474,
+    "item_id": 4122,
+    "makes": "Maestro Holder",
+    "success": 100
+   },
+   {
+    "recipe": 38,
+    "item_id": 2145,
+    "makes": "Mithril Alloy",
+    "success": 100
+   },
+   {
+    "recipe": 36,
+    "item_id": 2143,
+    "makes": "Synthetic Cokes",
+    "success": 100
+   },
+   {
+    "recipe": 33,
+    "item_id": 2140,
+    "makes": "High Grade Suede",
+    "success": 100
+   },
+   {
+    "recipe": 608,
+    "item_id": 5473,
+    "makes": "Durable Metal Plate",
+    "success": 100
+   },
+   {
+    "recipe": 612,
+    "item_id": 5477,
+    "makes": "Warsmith's Holder",
+    "success": 100
+   },
+   {
+    "recipe": 475,
+    "item_id": 4123,
+    "makes": "Maestro Anvil Lock",
+    "success": 100
+   },
+   {
+    "recipe": 41,
+    "item_id": 2148,
+    "makes": "Crafted Leather",
+    "success": 100
+   },
+   {
+    "recipe": 42,
+    "item_id": 2149,
+    "makes": "Metallic Fiber",
+    "success": 100
+   },
+   {
+    "recipe": 37,
+    "item_id": 2144,
+    "makes": "Compound Braid",
+    "success": 100
+   },
+   {
+    "recipe": 611,
+    "item_id": 5476,
+    "makes": "Arcsmith's Anvil",
+    "success": 100
+   },
+   {
+    "recipe": 477,
+    "item_id": 4125,
+    "makes": "Maestro Mold",
+    "success": 100
+   },
+   {
+    "recipe": 35,
+    "item_id": 2142,
+    "makes": "Varnish of Purity",
+    "success": 100
+   },
+   {
+    "recipe": 610,
+    "item_id": 5475,
+    "makes": "Warsmith's Mold",
+    "success": 100
+   }
+  ],
+  "items": [
+   {
+    "item_id": 1460,
+    "name": "Crystal: B-Grade",
+    "count": 430
+   },
+   {
+    "item_id": 1461,
+    "name": "Crystal: A-Grade",
+    "count": 242
+   },
+   {
+    "item_id": 1785,
+    "name": "Soul Ore",
+    "count": 1440
+   },
+   {
+    "item_id": 1807,
+    "name": "Recipe: Soulshot: A-Grade",
+    "count": 1
+   },
+   {
+    "item_id": 1885,
+    "name": "High Grade Suede",
+    "count": 60
+   },
+   {
+    "item_id": 1887,
+    "name": "Varnish of Purity",
+    "count": 120
+   },
+   {
+    "item_id": 1888,
+    "name": "Synthetic Cokes",
+    "count": 120
+   },
+   {
+    "item_id": 1889,
+    "name": "Compound Braid",
+    "count": 110
+   },
+   {
+    "item_id": 1890,
+    "name": "Mithril Alloy",
+    "count": 120
+   },
+   {
+    "item_id": 1894,
+    "name": "Crafted Leather",
+    "count": 440
+   },
+   {
+    "item_id": 1895,
+    "name": "Metallic Fiber",
+    "count": 420
+   },
+   {
+    "item_id": 2132,
+    "name": "Gemstone B",
+    "count": 286
+   },
+   {
+    "item_id": 2133,
+    "name": "Gemstone A",
+    "count": 46
+   },
+   {
+    "item_id": 2140,
+    "name": "Recipe: High Grade Suede",
+    "count": 1
+   },
+   {
+    "item_id": 2142,
+    "name": "Recipe: Varnish of Purity",
+    "count": 1
+   },
+   {
+    "item_id": 2143,
+    "name": "Recipe: Synthetic Cokes",
+    "count": 1
+   },
+   {
+    "item_id": 2144,
+    "name": "Recipe: Compound Braid",
+    "count": 1
+   },
+   {
+    "item_id": 2145,
+    "name": "Recipe: Mithril Alloy",
+    "count": 1
+   },
+   {
+    "item_id": 2148,
+    "name": "Recipe: Crafted Leather",
+    "count": 1
+   },
+   {
+    "item_id": 2149,
+    "name": "Recipe: Metallic Fiber",
+    "count": 1
+   },
+   {
+    "item_id": 3031,
+    "name": "Spirit Ore",
+    "count": 2800
+   },
+   {
+    "item_id": 3956,
+    "name": "Recipe: Blessed Spiritshot A",
+    "count": 1
+   },
+   {
+    "item_id": 4042,
+    "name": "Enria",
+    "count": 60
+   },
+   {
+    "item_id": 4043,
+    "name": "Asofe",
+    "count": 110
+   },
+   {
+    "item_id": 4045,
+    "name": "Maestro Holder",
+    "count": 6
+   },
+   {
+    "item_id": 4046,
+    "name": "Maestro Anvil Lock",
+    "count": 2
+   },
+   {
+    "item_id": 4048,
+    "name": "Maestro Mold",
+    "count": 2
+   },
+   {
+    "item_id": 4122,
+    "name": "Recipe: Maestro Holder",
+    "count": 1
+   },
+   {
+    "item_id": 4123,
+    "name": "Recipe: Maestro Anvil Lock",
+    "count": 1
+   },
+   {
+    "item_id": 4125,
+    "name": "Recipe: Maestro Mold",
+    "count": 1
+   },
+   {
+    "item_id": 5336,
+    "name": "Recipe: Sealed Leather Armor of Nightmare(60%)",
+    "count": 3
+   },
+   {
+    "item_id": 5337,
+    "name": "Recipe: Sealed Leather Armor of Nightmare(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5438,
+    "name": "Recipe: Meteor Shower(60%)",
+    "count": 3
+   },
+   {
+    "item_id": 5439,
+    "name": "Recipe: Meteor Shower(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5473,
+    "name": "Recipe: Durable Metal Plate(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5475,
+    "name": "Recipe: Warsmith's Mold(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5476,
+    "name": "Recipe: Arcsmith's Anvil(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5477,
+    "name": "Recipe: Warsmith's Holder(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5480,
+    "name": "Sealed Leather Armor of Nightmare Fabric",
+    "count": 28
+   },
+   {
+    "item_id": 5532,
+    "name": "Meteor Shower Head",
+    "count": 26
+   },
+   {
+    "item_id": 5550,
+    "name": "Durable Metal Plate",
+    "count": 240
+   },
+   {
+    "item_id": 6335,
+    "name": "Recipe: Sealed Majestic Necklace(70%)",
+    "count": 3
+   },
+   {
+    "item_id": 6336,
+    "name": "Recipe: Sealed Majestic Necklace(100%)",
+    "count": 1
+   }
+  ],
+  "sold_by_others": [
+   {
+    "item_id": 6344,
+    "name": "Sealed Majestic Necklace Beads",
+    "count": 28
+   },
+   {
+    "item_id": 4044,
+    "name": "Thons",
+    "count": 40
+   }
+  ],
+  "weight": 36764
+ },
+ {
+  "grade": "S",
+  "dwarf": 1,
+  "level": 77,
+  "class_id": 118,
+  "recipes": [
+   {
+    "recipe": 626,
+    "item_id": 6881,
+    "makes": "Forgotten Blade",
+    "success": 60
+   },
+   {
+    "recipe": 627,
+    "item_id": 6882,
+    "makes": "Forgotten Blade",
+    "success": 100
+   },
+   {
+    "recipe": 664,
+    "item_id": 6865,
+    "makes": "Sealed Draconic Leather Armor",
+    "success": 60
+   },
+   {
+    "recipe": 665,
+    "item_id": 6866,
+    "makes": "Sealed Draconic Leather Armor",
+    "success": 100
+   },
+   {
+    "recipe": 650,
+    "item_id": 6851,
+    "makes": "Sealed Tateossian Necklace",
+    "success": 70
+   },
+   {
+    "recipe": 651,
+    "item_id": 6852,
+    "makes": "Sealed Tateossian Necklace",
+    "success": 100
+   },
+   {
+    "recipe": 24,
+    "item_id": 1808,
+    "makes": "Soulshot: S-grade",
+    "success": 100
+   },
+   {
+    "recipe": 327,
+    "item_id": 3957,
+    "makes": "Blessed Spiritshot: S Grade",
+    "success": 100
+   },
+   {
+    "recipe": 612,
+    "item_id": 5477,
+    "makes": "Warsmith's Holder",
+    "success": 100
+   },
+   {
+    "recipe": 38,
+    "item_id": 2145,
+    "makes": "Mithril Alloy",
+    "success": 100
+   },
+   {
+    "recipe": 36,
+    "item_id": 2143,
+    "makes": "Synthetic Cokes",
+    "success": 100
+   },
+   {
+    "recipe": 608,
+    "item_id": 5473,
+    "makes": "Durable Metal Plate",
+    "success": 100
+   },
+   {
+    "recipe": 611,
+    "item_id": 5476,
+    "makes": "Arcsmith's Anvil",
+    "success": 100
+   },
+   {
+    "recipe": 41,
+    "item_id": 2148,
+    "makes": "Crafted Leather",
+    "success": 100
+   },
+   {
+    "recipe": 42,
+    "item_id": 2149,
+    "makes": "Metallic Fiber",
+    "success": 100
+   },
+   {
+    "recipe": 37,
+    "item_id": 2144,
+    "makes": "Compound Braid",
+    "success": 100
+   },
+   {
+    "recipe": 610,
+    "item_id": 5475,
+    "makes": "Warsmith's Mold",
+    "success": 100
+   },
+   {
+    "recipe": 35,
+    "item_id": 2142,
+    "makes": "Varnish of Purity",
+    "success": 100
+   }
+  ],
+  "items": [
+   {
+    "item_id": 1462,
+    "name": "Crystal: S Grade",
+    "count": 1322
+   },
+   {
+    "item_id": 1785,
+    "name": "Soul Ore",
+    "count": 1600
+   },
+   {
+    "item_id": 1808,
+    "name": "Recipe: Soulshot: S Grade",
+    "count": 1
+   },
+   {
+    "item_id": 1887,
+    "name": "Varnish of Purity",
+    "count": 360
+   },
+   {
+    "item_id": 1888,
+    "name": "Synthetic Cokes",
+    "count": 1014
+   },
+   {
+    "item_id": 1889,
+    "name": "Compound Braid",
+    "count": 320
+   },
+   {
+    "item_id": 1890,
+    "name": "Mithril Alloy",
+    "count": 1014
+   },
+   {
+    "item_id": 1894,
+    "name": "Crafted Leather",
+    "count": 1280
+   },
+   {
+    "item_id": 1895,
+    "name": "Metallic Fiber",
+    "count": 1240
+   },
+   {
+    "item_id": 2134,
+    "name": "Gemstone S",
+    "count": 183
+   },
+   {
+    "item_id": 2142,
+    "name": "Recipe: Varnish of Purity",
+    "count": 1
+   },
+   {
+    "item_id": 2143,
+    "name": "Recipe: Synthetic Cokes",
+    "count": 1
+   },
+   {
+    "item_id": 2144,
+    "name": "Recipe: Compound Braid",
+    "count": 1
+   },
+   {
+    "item_id": 2145,
+    "name": "Recipe: Mithril Alloy",
+    "count": 1
+   },
+   {
+    "item_id": 2148,
+    "name": "Recipe: Crafted Leather",
+    "count": 1
+   },
+   {
+    "item_id": 2149,
+    "name": "Recipe: Metallic Fiber",
+    "count": 1
+   },
+   {
+    "item_id": 3031,
+    "name": "Spirit Ore",
+    "count": 2000
+   },
+   {
+    "item_id": 3957,
+    "name": "Recipe: Blessed Spiritshot S",
+    "count": 1
+   },
+   {
+    "item_id": 4042,
+    "name": "Enria",
+    "count": 507
+   },
+   {
+    "item_id": 4043,
+    "name": "Asofe",
+    "count": 320
+   },
+   {
+    "item_id": 5473,
+    "name": "Recipe: Durable Metal Plate(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5475,
+    "name": "Recipe: Warsmith's Mold(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5476,
+    "name": "Recipe: Arcsmith's Anvil(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5477,
+    "name": "Recipe: Warsmith's Holder(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5550,
+    "name": "Durable Metal Plate",
+    "count": 507
+   },
+   {
+    "item_id": 5552,
+    "name": "Warsmith's Mold",
+    "count": 3
+   },
+   {
+    "item_id": 5553,
+    "name": "Arcsmith's Anvil",
+    "count": 12
+   },
+   {
+    "item_id": 5554,
+    "name": "Warsmith's Holder",
+    "count": 16
+   },
+   {
+    "item_id": 6688,
+    "name": "Forgotten Blade Edge",
+    "count": 51
+   },
+   {
+    "item_id": 6707,
+    "name": "Sealed Draconic Leather Armor Part",
+    "count": 51
+   },
+   {
+    "item_id": 6851,
+    "name": "Recipe: Sealed Tateossian Necklace(70%)",
+    "count": 3
+   },
+   {
+    "item_id": 6852,
+    "name": "Recipe: Sealed Tateossian Necklace(100%)",
+    "count": 2
+   },
+   {
+    "item_id": 6865,
+    "name": "Recipe: Sealed Draconic Leather Armor (60%)",
+    "count": 3
+   },
+   {
+    "item_id": 6866,
+    "name": "Recipe: Sealed Draconic Leather Armor (100%)",
+    "count": 2
+   },
+   {
+    "item_id": 6881,
+    "name": "Recipe: Forgotten Blade (60%)",
+    "count": 3
+   },
+   {
+    "item_id": 6882,
+    "name": "Recipe: Forgotten Blade (100%)",
+    "count": 2
+   }
+  ],
+  "sold_by_others": [
+   {
+    "item_id": 6700,
+    "name": "Sealed Tateossian Necklace Chain",
+    "count": 34
+   },
+   {
+    "item_id": 4044,
+    "name": "Thons",
+    "count": 64
+   }
+  ],
+  "weight": 46482
+ },
+ {
+  "grade": "S",
+  "dwarf": 2,
+  "level": 77,
+  "class_id": 118,
+  "recipes": [
+   {
+    "recipe": 626,
+    "item_id": 6881,
+    "makes": "Forgotten Blade",
+    "success": 60
+   },
+   {
+    "recipe": 627,
+    "item_id": 6882,
+    "makes": "Forgotten Blade",
+    "success": 100
+   },
+   {
+    "recipe": 664,
+    "item_id": 6865,
+    "makes": "Sealed Draconic Leather Armor",
+    "success": 60
+   },
+   {
+    "recipe": 665,
+    "item_id": 6866,
+    "makes": "Sealed Draconic Leather Armor",
+    "success": 100
+   },
+   {
+    "recipe": 650,
+    "item_id": 6851,
+    "makes": "Sealed Tateossian Necklace",
+    "success": 70
+   },
+   {
+    "recipe": 651,
+    "item_id": 6852,
+    "makes": "Sealed Tateossian Necklace",
+    "success": 100
+   },
+   {
+    "recipe": 24,
+    "item_id": 1808,
+    "makes": "Soulshot: S-grade",
+    "success": 100
+   },
+   {
+    "recipe": 327,
+    "item_id": 3957,
+    "makes": "Blessed Spiritshot: S Grade",
+    "success": 100
+   },
+   {
+    "recipe": 612,
+    "item_id": 5477,
+    "makes": "Warsmith's Holder",
+    "success": 100
+   },
+   {
+    "recipe": 38,
+    "item_id": 2145,
+    "makes": "Mithril Alloy",
+    "success": 100
+   },
+   {
+    "recipe": 36,
+    "item_id": 2143,
+    "makes": "Synthetic Cokes",
+    "success": 100
+   },
+   {
+    "recipe": 608,
+    "item_id": 5473,
+    "makes": "Durable Metal Plate",
+    "success": 100
+   },
+   {
+    "recipe": 611,
+    "item_id": 5476,
+    "makes": "Arcsmith's Anvil",
+    "success": 100
+   },
+   {
+    "recipe": 41,
+    "item_id": 2148,
+    "makes": "Crafted Leather",
+    "success": 100
+   },
+   {
+    "recipe": 42,
+    "item_id": 2149,
+    "makes": "Metallic Fiber",
+    "success": 100
+   },
+   {
+    "recipe": 37,
+    "item_id": 2144,
+    "makes": "Compound Braid",
+    "success": 100
+   },
+   {
+    "recipe": 610,
+    "item_id": 5475,
+    "makes": "Warsmith's Mold",
+    "success": 100
+   },
+   {
+    "recipe": 35,
+    "item_id": 2142,
+    "makes": "Varnish of Purity",
+    "success": 100
+   }
+  ],
+  "items": [
+   {
+    "item_id": 1462,
+    "name": "Crystal: S Grade",
+    "count": 740
+   },
+   {
+    "item_id": 1785,
+    "name": "Soul Ore",
+    "count": 1600
+   },
+   {
+    "item_id": 1808,
+    "name": "Recipe: Soulshot: S Grade",
+    "count": 1
+   },
+   {
+    "item_id": 1887,
+    "name": "Varnish of Purity",
+    "count": 192
+   },
+   {
+    "item_id": 1888,
+    "name": "Synthetic Cokes",
+    "count": 528
+   },
+   {
+    "item_id": 1889,
+    "name": "Compound Braid",
+    "count": 168
+   },
+   {
+    "item_id": 1890,
+    "name": "Mithril Alloy",
+    "count": 528
+   },
+   {
+    "item_id": 1894,
+    "name": "Crafted Leather",
+    "count": 672
+   },
+   {
+    "item_id": 1895,
+    "name": "Metallic Fiber",
+    "count": 656
+   },
+   {
+    "item_id": 2134,
+    "name": "Gemstone S",
+    "count": 122
+   },
+   {
+    "item_id": 2142,
+    "name": "Recipe: Varnish of Purity",
+    "count": 1
+   },
+   {
+    "item_id": 2143,
+    "name": "Recipe: Synthetic Cokes",
+    "count": 1
+   },
+   {
+    "item_id": 2144,
+    "name": "Recipe: Compound Braid",
+    "count": 1
+   },
+   {
+    "item_id": 2145,
+    "name": "Recipe: Mithril Alloy",
+    "count": 1
+   },
+   {
+    "item_id": 2148,
+    "name": "Recipe: Crafted Leather",
+    "count": 1
+   },
+   {
+    "item_id": 2149,
+    "name": "Recipe: Metallic Fiber",
+    "count": 1
+   },
+   {
+    "item_id": 3031,
+    "name": "Spirit Ore",
+    "count": 2000
+   },
+   {
+    "item_id": 3957,
+    "name": "Recipe: Blessed Spiritshot S",
+    "count": 1
+   },
+   {
+    "item_id": 4042,
+    "name": "Enria",
+    "count": 264
+   },
+   {
+    "item_id": 4043,
+    "name": "Asofe",
+    "count": 168
+   },
+   {
+    "item_id": 5473,
+    "name": "Recipe: Durable Metal Plate(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5475,
+    "name": "Recipe: Warsmith's Mold(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5476,
+    "name": "Recipe: Arcsmith's Anvil(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5477,
+    "name": "Recipe: Warsmith's Holder(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 5550,
+    "name": "Durable Metal Plate",
+    "count": 264
+   },
+   {
+    "item_id": 5552,
+    "name": "Warsmith's Mold",
+    "count": 2
+   },
+   {
+    "item_id": 5553,
+    "name": "Arcsmith's Anvil",
+    "count": 6
+   },
+   {
+    "item_id": 5554,
+    "name": "Warsmith's Holder",
+    "count": 8
+   },
+   {
+    "item_id": 6688,
+    "name": "Forgotten Blade Edge",
+    "count": 34
+   },
+   {
+    "item_id": 6707,
+    "name": "Sealed Draconic Leather Armor Part",
+    "count": 34
+   },
+   {
+    "item_id": 6851,
+    "name": "Recipe: Sealed Tateossian Necklace(70%)",
+    "count": 3
+   },
+   {
+    "item_id": 6852,
+    "name": "Recipe: Sealed Tateossian Necklace(100%)",
+    "count": 1
+   },
+   {
+    "item_id": 6865,
+    "name": "Recipe: Sealed Draconic Leather Armor (60%)",
+    "count": 3
+   },
+   {
+    "item_id": 6866,
+    "name": "Recipe: Sealed Draconic Leather Armor (100%)",
+    "count": 1
+   },
+   {
+    "item_id": 6881,
+    "name": "Recipe: Forgotten Blade (60%)",
+    "count": 3
+   },
+   {
+    "item_id": 6882,
+    "name": "Recipe: Forgotten Blade (100%)",
+    "count": 1
+   }
+  ],
+  "sold_by_others": [
+   {
+    "item_id": 6700,
+    "name": "Sealed Tateossian Necklace Chain",
+    "count": 34
+   },
+   {
+    "item_id": 4044,
+    "name": "Thons",
+    "count": 64
+   }
+  ],
+  "weight": 37956
+ }
+]

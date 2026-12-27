@@ -196,7 +196,7 @@ class PartyTest(unittest.TestCase):
             f = finder(party=[{"name": n, "distance": 100} for n in "ABCD"[:size - 1]], places=[
                 {"place": "Rich", "count": 900, "distance": 0, "crowd": 5, "fierce": 6},
                 {"place": "Calm", "count": 20, "distance": 0, "crowd": 5, "fierce": 1}])
-            f.size, f.organizes, f.place, f.state, f.since, f._asked_ready = 5, True, "Rich", GATHERING, 0.0, 1.0
+            f.size, f.organizes, f.place, f.state, f.since, f._asked_ready = 5, True, "Rich", GATHERING, 4000.0, 1.0
             f._gather(5000.0, True)
             self.assertEqual(f.place, there)
             f.place = "Elsewhere"  # agreed on by name, its monsters are not known
