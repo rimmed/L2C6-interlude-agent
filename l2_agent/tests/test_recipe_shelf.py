@@ -14,7 +14,7 @@ from l2_agent.craft import Recipe, RecipeBook
 from l2_agent.craft.shelf import SPARE
 from l2_client import packets
 from tests.test_crafter import _row
-from tests.test_gear_craft import DEVOTION, ENCHANTED, PARTS, RECIPES, GearCase, JewelWorld
+from tests.test_gear_craft import DEVOTION, ENCHANTED, HEMP, PARTS, RECIPES, STEM, GearCase, JewelWorld
 
 NECKLACE, OTHER = 44, 45
 
@@ -85,6 +85,24 @@ class ChoiceTest(ShelfCase):
             c = craft.places._choose(craft.book.known(), offered)
             self.assertEqual(([r.id for r in c.learn], c.spare), ([NECKLACE], {9944}))
         self.assertGreater(craft.cost(unsure), 1.6 * craft.cost(sure))
+
+    def test_the_one_whose_copies_are_to_be_had(self):
+        """Each run uses a copy up: the cheaper work is no good when monsters give only the other recipe."""
+        cheap, dear = 9944, 9945
+        papers = {i: _row(i, f"Recipe {i}", etc="RECIPE", price=100) for i in (cheap, dear)}
+        necklace = Recipe.of(RECIPES[NECKLACE])
+        both = [replace(necklace, id=number, item_id=i, ingredients=((HEMP, 15), (STEM, stems), (i, 1)))
+                for number, i, stems in ((944, cheap, 1), (945, dear, 3))]
+        for given, seen, learned in (([dear], False, 945), ([dear], True, 944), ([cheap, dear], False, 944),
+                                     ([], False, 944)):
+            craft = self.shelf((), PARTS).craft
+            world = craft.session.knowledge
+            world.item_price = lambda i, usual=world.item_price: 100 if i in papers else usual(i)
+            world.papers = {**Shop.papers, **papers}
+            world.givers = lambda ids, given=given: [{"item_id": i} for i in ids if i in given]
+            if seen:
+                craft.sources.prices.see(cheap, 100, "ask", "Ann", now=time.time())
+            self.assertEqual([r.id for r in craft.places._choose(craft.book.known(), both).learn], [learned], (given, seen))
 
     def test_rivals_lower_the_value(self):
         craft = self.shelf((), (NECKLACE, *PARTS)).craft

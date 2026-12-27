@@ -23,8 +23,10 @@ if TYPE_CHECKING:
 SHELVES_A_DAY = 2.0
 #: a crafter spends this many full bars of MP a day on one thing (estimate)
 BARS_A_DAY = 6.0
-#: a part no monster and no merchant gives, only another crafter, or a recipe: it is found this often (estimate)
+#: a part no monster and no merchant gives, only another crafter: it is found this often (estimate)
 PART_FOUND = 0.5
+#: a recipe that is used up by each run, when no monster gives it and nobody was seen to trade it (estimate)
+PAPER_RARE = 0.1
 #: stores that sold it are rivals this long
 RIVALS_S = 24 * 3600.0
 #: a recipe of the book gives way only to one worth this much more ...
@@ -49,13 +51,29 @@ class RecipeValue:
     def __init__(self, planner: CraftPlanner, clock: Callable[[], float] = time.time):
         self.planner = planner
         self.clock = clock
+        #: recipe item -> whether a monster gives it
+        self._given: dict[int, bool] = {}
 
     def usable(self, recipe: Recipe) -> bool:
         p = self.planner
         return not p.book.refusal(recipe) and recipe.mp <= (p.session.char.max_mp or 0) and p._can_supply(recipe)
 
     def of(self, recipes: Iterable[Recipe]) -> "Books":
-        return Books(self, [r for r in recipes if self.usable(r)])
+        recipes = [r for r in recipes if self.usable(r)]
+        self._look_up({r.item_id for r in recipes if any(i == r.item_id for i, _ in r.ingredients)})
+        return Books(self, recipes)
+
+    def _look_up(self, papers: set[int]) -> None:
+        """Which of the ``papers`` monsters give."""
+        if papers := papers - self._given.keys():
+            given = {row["item_id"] for row in self.planner.session.knowledge.givers(sorted(papers))}
+            if given:  # none at all: the reference may be unavailable, asked again next time
+                self._given.update({i: i in given for i in papers})
+
+    def paper_found(self, item_id: int) -> float:
+        """The chance to get one more copy of a recipe: most pieces of the grades B, A and S use one up."""
+        rare = not self._given.get(item_id, True) and self.planner.sources.prices.market(item_id) is None
+        return PAPER_RARE if rare else PART_FOUND
 
     def rivals(self, item_id: int) -> int:
         """How many others were seen to sell it."""
@@ -174,8 +192,11 @@ class Books:
         if item_id not in self._got:
             planner = self.value.planner
             row = planner.session.knowledge.item(item_id)
-            paper = row is not None and row["etcitem_type"] == "RECIPE"  # most B, A and S pieces use one up
-            if planner.sources.merchant(item_id) is None and (paper or planner.book.making(item_id)):
+            if planner.sources.merchant(item_id) is not None:
+                self._got[item_id] = (planner._got(item_id), 0.0, 1.0)
+            elif row is not None and row["etcitem_type"] == "RECIPE":
+                self._got[item_id] = (planner._got(item_id), 0.0, self.value.paper_found(item_id))
+            elif planner.book.making(item_id):
                 self._got[item_id] = (planner.sources.prices.value(item_id), 0.0, PART_FOUND)
             else:
                 self._got[item_id] = (planner._got(item_id), 0.0, 1.0)

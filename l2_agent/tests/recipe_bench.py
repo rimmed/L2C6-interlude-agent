@@ -105,6 +105,13 @@ class Datapack:
         return out
 
     @cached_property
+    def _given(self) -> set[int]:
+        """What the monsters drop or are spoiled for."""
+        return {int(i.get("id")) for path in (DATA / "stats/npcs").glob("*.xml")
+                for npc in ET.parse(path).getroot().iter("npc") if npc.get("type") == "Monster"
+                for lists in npc.iter("dropLists") for i in lists.iter("item")}
+
+    @cached_property
     def _spawns(self) -> list[tuple[int, int, int]]:
         found = re.compile(r'<npc id="(\d+)" x="(-?\d+)" y="(-?\d+)"')
         return [(int(n), int(x), int(y)) for path in (DATA / "spawns").rglob("*.xml")
@@ -129,6 +136,9 @@ class Datapack:
 
     def sellers_of(self, item_id, _area=None):
         return [n for n, rows in self._merchants.items() if any(r["item_id"] == item_id for r in rows)]
+
+    def givers(self, item_ids, _level_min=0, _level_max=100):
+        return [{"item_id": i} for i in item_ids if i in self._given]
 
     def recipes(self, ids=None, item_ids=None, products=None):
         return [r for key, wanted in (("id", ids), ("item_id", item_ids), ("product_id", products))
