@@ -255,7 +255,7 @@ class DoCraftTest(GearCase):
         player = SimpleNamespace(
             market=desk, session=s, _market_stop=lambda: False,
             equipment=SimpleNamespace(stock=lambda buy: [add(i, n) for i, n in buy.items()]),
-            workshop=SimpleNamespace(work=lambda steps, _stop: done.extend(steps) or Made(1, 1, 1)))
+            workshop=SimpleNamespace(waited=0.0, work=lambda steps, _stop: done.extend(steps) or Made(1, 1, 1)))
         self.assertTrue(Character._do_craft(player))
         self.assertEqual([(step.recipe.product_id, step.runs) for step in done],
                          [(HEMP, 20), (COKES, 5), (MOLD, 1), (DEVOTION, 1)])

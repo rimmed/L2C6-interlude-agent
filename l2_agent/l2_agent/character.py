@@ -369,9 +369,11 @@ class Character:
         s = self.session
         if self.mind is not None:
             return False  # the mind decides when it is over
+        grown = s.char.level >= (self.cfg.goal_level or GOAL_LEVEL)
         if self.career is not None:
-            return s.char.class_id == self.career.profession.class_id
-        return s.char.level >= GOAL_LEVEL
+            changed = s.char.class_id == self.career.profession.class_id
+            return changed and (grown or not self.cfg.goal_level)
+        return grown
 
     # ------------------------------------------------------------------
     # Choosing
@@ -726,7 +728,11 @@ class Character:
         if bill is None:
             log.info("Not all goods for %s are there", order.recipe.name)
             return False
+        waited = self.workshop.waited
         made = self.workshop.work(bill.steps, self._market_stop)
+        if self.workshop.waited > waited:
+            self.state.mana_waited += self.workshop.waited - waited
+            self._save()
         self.market.log.write("craft", item_id=order.recipe.product_id, runs=made.runs, count=made.pieces,
                               cost=round(order.cost, 1), price=order.price, own=order.own, stopped=made.stopped)
         return made.runs > 0
