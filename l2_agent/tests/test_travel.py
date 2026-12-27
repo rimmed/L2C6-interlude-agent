@@ -233,7 +233,7 @@ class JourneyTest(unittest.TestCase):
         t = self.start(Point(0, 0, 0))
         del t.walk
         t.nav.move_to, t.nav.interrupted = lambda *a: False, False
-        t._shut_in, t.no_way = lambda: False, lambda: True
+        t._shut_in, t.no_way = lambda: False, lambda *_: True
         t.session.journal = Journal(None)
         self.assertFalse(t.walk(self.GOAL))
         t._no_scroll_until, t._ignored_at = time.time() + 300, Point(10, 0, 0)

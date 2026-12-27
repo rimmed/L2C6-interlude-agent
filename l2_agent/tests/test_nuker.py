@@ -10,7 +10,7 @@ STAFF, SPELLSINGER, GLADIATOR = 200, 27, 2
 
 
 def session(class_id, *bag):
-    items = [{"item_id": STAFF, "equipped": True}, *({"item_id": i, "equipped": False} for i in bag)]
+    items = [{"item_id": STAFF, "equipped": True}, *({"item_id": i, "count": 100, "equipped": False} for i in bag)]
     knowledge = SimpleNamespace(item=lambda i: {"type": "Weapon", "crystal_type": "C"} if i == STAFF else {"type": "EtcItem"})
     return SimpleNamespace(char=SimpleNamespace(class_id=class_id, items=items), knowledge=knowledge)
 
@@ -20,6 +20,9 @@ class NukerTest(unittest.TestCase):
         self.assertEqual(shot_of(session(SPELLSINGER, 2511, 3949)), 3949)
         self.assertEqual(shot_of(session(SPELLSINGER, 2511)), 2511)
         self.assertEqual(shot_of(session(SPELLSINGER, 3948)), 2511)  # those of another grade do not fit
+        few = session(SPELLSINGER, 2511, 3949)
+        few.char.items[2]["count"] = 2
+        self.assertEqual(shot_of(few), 2511, "two blessed ones do not keep it from the plain it has")
 
     def test_a_fighter_keeps_its_soulshots(self):
         self.assertEqual(shot_of(session(GLADIATOR, 3949, 1464)), 1464)

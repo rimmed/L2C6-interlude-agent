@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ..knowledge import GRADED_SHOTS
 from .disposition import UNDER_MERCHANT
 from .places import MARKETS
 from .prices import NPC_TAX, PriceBook
@@ -14,6 +15,8 @@ from .town_shops import TownShops
 
 #: the crystals and the grades of the gear they come from
 CRYSTALS = {1458: "D", 1459: "C", 1460: "B", 1461: "A", 1462: "S"}
+#: shots no merchant sells are worth this much more than the merchants' price would be
+SHOTS_SCARCE = 1.25
 
 
 class ItemSources:
@@ -45,8 +48,12 @@ class ItemSources:
     def worth(self, item_id: int) -> float:
         """
         The most a player pays who needs the thing: a little under the merchant, whether one stands here or it would
-        have to be fetched from another town.
+        have to be fetched from another town. For shots no merchant has a little over what one would take, and everybody
+        knows that price: 2026-12-27 two of seven crafters took it for 9 instead of 10, would not ask over 10 for what
+        costs 11 with the margin, and made none.
         """
+        if item_id in GRADED_SHOTS and not self.knowledge.sellers_of(item_id):
+            return self.knowledge.item_price(item_id) * NPC_TAX * SHOTS_SCARCE
         return (self.merchant(item_id) or self.prices.npc_sells(item_id)) * UNDER_MERCHANT
 
     def gear(self) -> set[int]:
