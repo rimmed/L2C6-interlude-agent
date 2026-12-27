@@ -25,6 +25,7 @@ from .combat import Fighter
 from .dialog import Talker
 from .journal import INTERRUPTED, REFUSED, recorded
 from .knowledge import TALKING_ISLAND, Area, Point
+from .mind.servitor import ServitorKeeper
 from .navigation import FAR_OFF, Navigator, describe_walk, judge_walk, other_level
 from .regions import StartRegion, is_mage, region_of, town_areas
 from .session import Dialog, Npc, Session
@@ -319,6 +320,7 @@ class Traveller:
                 self.fighter.defend(timeout=UNSTUCK_FIGHT_S)
             if s.world.dead:
                 break
+            self.nav.stand_up()
             teleports, asked_at = s.world.teleports, time.time()
             s.idle(0.6)
             if self.observer is not None:
@@ -376,6 +378,8 @@ class Traveller:
                 self._fights.append(spot)
             elif fighter.strike_first():
                 self._fights.append(spot)
+            if not s.world.dead and not fighter.attackers():
+                ServitorKeeper.of(s).bring(self.nav.stand_up)  # it may have fallen in the fight: not on without it
         if s.world.dead:
             fighter.revive()
             fighter.recover()
@@ -642,6 +646,7 @@ class Traveller:
         if scroll is None or s.world.dead:
             return False
         teleports, deaths = s.world.teleports, s.world.events.deaths
+        self.nav.stand_up()  # 2026-12-27: one sat for 16 minutes, scroll and /unstuck refused
         s.idle(0.6)  # it is not read on the run
         if self.observer is not None:
             self.observer.leaving("escape")

@@ -23,7 +23,9 @@ from .mind.servitor import ServitorKeeper
 from .regions import FAR_LEVEL, FIRST_TOWNS, TOWNS
 from .roles import SUPPORTS
 from .rooms.keeper import FIGHTS_S
+from .rooms.table import dungeon_at
 from .session import Session
+from .spells import reach
 from .travel import Traveller, hops_effort
 
 log = logging.getLogger(__name__)
@@ -40,6 +42,9 @@ FARE_SHARE = 3
 FAR = 8000.0
 #: grounds this near to one without a way to it are left out
 NO_WAY_AROUND = 1500.0
+#: from FAR_LEVEL on the way to a new ground is looked for on the geodata first, for so many of them at most: a search
+#: takes up to a second
+WAYS_CHECKED = 8
 #: a ground not jumped to because the windows could not follow is kept off this long
 HELD_S = 600.0
 #: grounds this near to one that killed the character are left to others: the way there is mostly the same
@@ -109,6 +114,7 @@ class Hunter:
         level; ``None`` when there is none or no way to it. ``keep=False``: the old one is boring by now.
         """
         s = self.session
+        ServitorKeeper.of(s).bring(self._stand_up)
         ground = self._choose_ground(wanted, keep)
         if ground is None:
             log.warning("No hunting ground for level %d", s.char.level)
@@ -148,38 +154,83 @@ class Hunter:
         if s.char.class_id in SUPPORTS and self.alone:
             below, above, ways = SUPPORT_BELOW[0], -SUPPORT_BELOW[1], (True, False)
             wanted = min(wanted, level - sum(SUPPORT_BELOW) / 2)
+        most = None if ServitorKeeper.of(s).pet() is not None else reach(s.char)
+        if self.alone and most is not None and most < level + above:
+            # its spells are too old for the monsters of its level, and no servitor fights for it
+            below, above = max(below, level - most + GROUND_BELOW), min(above, most - level)
+            wanted = min(wanted, most - 1.0)
         here = self.traveller.here
         if keep and self.ground is not None and not self.avoids(self.ground["cx"], self.ground["cy"]) \
                 and level - below <= self.ground["level"] <= level + (above if above < 0 else GROUND_ABOVE) \
                 and here.contains(self.ground["cx"], self.ground["cy"]):  # not the one on the island it has left
             return self.ground
-        grounds = []
-        areas = (here, *self._elsewhere())
+        areas, checks, last = (here, *self._elsewhere()), WAYS_CHECKED if level >= FAR_LEVEL else 0, None
         for passive, area in ((passive, area) for passive in ways for area in areas):
             grounds = s.knowledge.hunting_grounds(area, level, below=below, above=above, passive_only=passive)
-            grounds = [g for g in grounds if not self.avoids(g["cx"], g["cy"]) and not self._killed_it(g)]
+            grounds = [g for g in grounds if not self.avoids(g["cx"], g["cy"]) and not self._killed_it(g)
+                       and self._outside(g)]
             packed = self.too_much([(g["cx"], g["cy"], g["cz"]) for g in grounds])
             grounds = [g for g, much in zip(grounds, packed) if not much]
-            if grounds:
-                break
-        if not grounds:
-            return None
-        rows = grounds
+            last = last or grounds
+            free = [g for g in grounds if not self._shut(g)]
+            while free:
+                ground = self._draw(free, wanted)
+                if checks <= 0 or self._has_way(ground):
+                    return self._take(ground)
+                checks -= 1
+                self._unreachable.add(self._middle(ground))
+                free = [g for g in free if not self._shut(g)]
+        # nothing with a way to it: what there is, as a try
+        return self._take(self._draw(last, wanted)) if last else None
+
+    def _take(self, ground: dict) -> dict:
+        self.ground = ground
+        log.info("New hunting ground: %s (level %d, %d of them)", ground["name"], ground["level"], ground["count"])
+        return ground
+
+    def _draw(self, rows: list[dict], wanted: float) -> dict:
+        """One of ``rows`` by chance: near ones with many monsters of about the ``wanted`` level mostly."""
         worth = [math.exp(-((g["level"] - wanted) ** 2) / 4.0) * max(float(g["count"]), 1.0)
                  * (self.gather.liking(g["npc_id"]) if self.gather is not None else 1.0) for g in rows]
         weights = []
         for g in rows:
             # a place is worth all the fitting monsters around it, not only those of the one spawn
             company = sum(w for w, q in zip(worth, rows) if math.hypot(q["cx"] - g["cx"], q["cy"] - g["cy"]) < COMPANY)
-            if any(p.distance(g["cx"], g["cy"]) < NO_WAY_AROUND for p in self._unreachable) \
-                    or any(p.distance(g["cx"], g["cy"]) < NO_WAY_AROUND and time.time() - t < HELD_S
-                           for p, t in self._held.items()):
-                company = 0.0
             weights.append(company / (1.0 + self._way(g) / FAR) ** 1.5 + 1e-9)
-        self.ground = self.rng.choices(rows, weights=weights)[0]
-        log.info("New hunting ground: %s (level %d, %d of them)", self.ground["name"], self.ground["level"],
-                 self.ground["count"])
-        return self.ground
+        return self.rng.choices(rows, weights=weights)[0]
+
+    def _middle(self, ground: dict) -> Point:
+        z = ground["cz"]
+        return Point(int(ground["cx"]), int(ground["cy"]), int(z if z == z else self.session.position[2]))
+
+    def _shut(self, ground: dict) -> bool:
+        """Whether no way was found to a place near ``ground``, or it was not to be jumped to lately."""
+        x, y, now = ground["cx"], ground["cy"], time.time()
+        return any(p.distance(x, y) < NO_WAY_AROUND for p in self._unreachable) \
+            or any(p.distance(x, y) < NO_WAY_AROUND and now - at < HELD_S for p, at in self._held.items())
+
+    def _outside(self, ground: dict) -> bool:
+        """
+        Not in a catacomb or necropolis, unless the character is in it: only their gatekeeper lets in who takes part in
+        the Seven Signs (:mod:`.signs`). From level 66 on most of the spawns of the level are there.
+        """
+        spot = self._middle(ground)
+        found = dungeon_at(spot.x, spot.y, spot.z)
+        return found is None or found == dungeon_at(*self.session.position)
+
+    def _has_way(self, ground: dict) -> bool:
+        """Whether feet lead to ``ground`` from where the last gatekeeper puts the character: asked before the fare is paid."""
+        geomap = getattr(getattr(self.traveller, "nav", None), "geomap", None)
+        if geomap is None:
+            return True
+        goal = self._middle(ground)
+        hops = self.traveller.plan(goal, adena=self.session.adena // FARE_SHARE)
+        if hops is None:
+            return False
+        return geomap.find_path(hops[-1].arrival if hops else Point(*map(int, self.session.position)), goal) is not None
+
+    def _stand_up(self) -> None:
+        self.traveller.nav.stand_up()
 
     def _elsewhere(self) -> list[Area]:
         """
@@ -218,7 +269,7 @@ class Hunter:
     def _way(self, ground: dict) -> float:
         """The effort to get to ``ground``, in units walked: over the gatekeepers for a part of the purse, or on foot."""
         x, y, z = self.session.position
-        goal = Point(int(ground["cx"]), int(ground["cy"]), int(ground["cz"]) if ground["cz"] == ground["cz"] else z)
+        goal = self._middle(ground)
         hops = self.traveller.plan(goal, adena=self.session.adena // FARE_SHARE)
         if hops is None:
             return float("inf")
@@ -226,6 +277,7 @@ class Hunter:
 
     def go_to_monsters(self, monsters) -> Area | None:
         """Travel to a place where ``monsters`` live; the area around it to hunt them in, ``None``: not reached."""
+        ServitorKeeper.of(self.session).bring(self._stand_up)
         for _ in range(SPOTS_TRIED):
             spot = self._monster_spot(monsters)
             if spot is None:

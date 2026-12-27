@@ -57,6 +57,9 @@ class State:
     failed: dict[str, int] = field(default_factory=dict)
     #: quest id -> kills of its monsters since the last quest item (:class:`~.questneeds.Harvest`)
     fruitless: dict[str, int] = field(default_factory=dict)
+    #: quest id -> [seconds hunted for it, quest items got]; the quests left as too slow -> at which level
+    quest_pace: dict[str, list[float]] = field(default_factory=dict)
+    quest_slow: dict[str, int] = field(default_factory=dict)
     #: quest id -> {item id: how many} its NPC waits for: not gone on with before they are there or affordable
     quest_lacks: dict[str, dict[str, int]] = field(default_factory=dict)
     deaths: int = 0

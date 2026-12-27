@@ -24,7 +24,7 @@ from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
 from .craft.planner import GRADES
 from .dialog import Talker
-from .equipment import KEEP, LESSER_HEALING_POTION, MUST_SHOP, Equipment
+from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions
 from .errands import Errands
 from .geomap import GeoMap
 from .huntcheck import SHOTS, HuntCheck
@@ -33,6 +33,7 @@ from .market.desk import MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
+from .questneeds import SLOW_LEVELS
 from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
@@ -92,7 +93,7 @@ SELL_LIKED, TRIP_LIKED = 0.5, 0.4
 WARES_LIKED = 0.25
 #: ... and how much less anybody likes it after each stay that sold nothing: 129 of 143 stays of 2026-12-27 did not,
 #: and the next one began a minute or two later: 41 % of the time alone went by in stores
-VAIN_FACTOR = 0.6
+VAIN_FACTOR = 0.45
 #: how much a crafter likes to sit in a buy store for the goods it lacks, and how long after one it does something else
 BUY_LIKED, BUY_AGAIN_S = 0.45, 1200.0
 #: without shots it takes monsters so many levels lower. Four characters of level 28-31 (2026-12-26) killed 7-46 %
@@ -190,7 +191,7 @@ class Character:
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
         self.hunt_check = HuntCheck(s, self.equipment, self.persona.conscientiousness)
         self.quests = QuestRunner(s, self.traveller, self.talker, self.hunter)
-        self.quests.fruitless = self.state.fruitless
+        self.quests.fruitless, self.quests.pace = self.state.fruitless, self.state.quest_pace
         self.errands = Errands(s, self.traveller, self.talker, self.trader, self.hunter, self.cfg, self.state)
         self.career = self._choose_career()
         if self.cfg.market:
@@ -342,7 +343,7 @@ class Character:
             return False
         step = self._choose()
         log.info("=== %s (level %d, %d adena, %d potions, %s, at %s)", step, s.char.level, s.adena,
-                 s.item_count(LESSER_HEALING_POTION), self.traveller.here.name, s.position)
+                 healing_potions(s), self.traveller.here.name, s.position)
         self._step = step
         self._status(step)
         if self.mind is not None and step[0] != "mind":
@@ -494,7 +495,7 @@ class Character:
             sold = town in self.market.where.known(shot, time.time())
             out.append(Option(("shots",), SHOTS_KNOWN if sold else 0.5 + 0.2 * p.conscientiousness))
         if shop > 0.15:
-            low = career and s.item_count(LESSER_HEALING_POTION) < self.cfg.potions_min and s.adena >= 3000
+            low = career and healing_potions(s) < self.cfg.potions_min and s.adena >= 3000
             out.append(Option(("shop", level), max(shop, 0.86) if low else shop))
         # no new gear while the fare to the next one of the test quest is missing
         upgrade = None if saving else self.equipment.upgrade()
@@ -524,7 +525,8 @@ class Character:
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
             if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
-                    or self.quests.too_hard(quest_id):
+                    or self.quests.too_hard(quest_id) \
+                    or s.char.level < self.state.quest_slow.get(str(quest_id), -SLOW_LEVELS) + SLOW_LEVELS:
                 continue
             started = quest_id in s.quests
             facts = self.quests.book.facts(quest_id)
@@ -906,7 +908,10 @@ class Character:
             self.state.done_quests.append(quest_id)
         elif result in ("refused", "fruitless"):  # not for this character: never again
             self.state.failed[f"quest/{quest_id}"] = 99
-        return result in ("done", "paused")
+        elif result == "slow":  # some levels later its monsters fall faster
+            self.state.quest_slow[str(quest_id)] = self.session.char.level
+            self.state.quest_pace.pop(str(quest_id), None)
+        return result in ("done", "paused", "slow")
 
 
 def _key(step: tuple) -> str:

@@ -30,6 +30,7 @@ from .navigation import Navigator
 from .roles import RESURRECTION, heals
 from .rooms.keeper import RoomKeeper
 from .session import FIT_HP, Session
+from .spells import Resists, reach
 from .support import SupportAlone
 
 log = logging.getLogger(__name__)
@@ -76,6 +77,8 @@ MOVE_EVERY_S = 4.0
 STRIKE_RANGE = 800.0
 #: a monster more than this many levels above the character is no match: on the way it runs past, it does not fight
 TOO_STRONG = 6
+#: ... nor one this far over what its spells are for (:func:`.spells.reach`): half of the casts fail there
+SPELL_SPARE = 5
 #: nothing is begun this close to a raid boss or its guards; who is hit by them runs off so far at a time
 RAID_CLEAR, RAID_FLEE, RAID_FLEE_S = 800.0, 1500.0, 10.0
 #: the dwarves' Spoil, the system messages that a monster is spoiled, the casts at one monster at most
@@ -165,6 +168,8 @@ class Fighter:
         #: the target and the least distance to it so far
         self._nearest: tuple[int, float] = (0, 0.0)
         self._hands_at = 0.0
+        #: which spells which monsters resist time after time
+        self.resists = Resists.of(session)
         #: the last monster the model spoiled: (object id, casts, when the last was)
         self._spoiled: tuple[int, int, float] = (0, 0, 0.0)
         self._moved_at = 0.0
@@ -298,7 +303,9 @@ class Fighter:
             obs.valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
         if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1):
             obs.valid["used_item"] = False
-        useful = tuple(i for i in obs.usable_slots if not self._vain_heal(obs.panel[i]))
+        npc_id = self.resists.kind(world.target_id)
+        useful = tuple(i for i in obs.usable_slots if not self._vain_heal(obs.panel[i])
+                       and not self.resists.vain(obs.panel[i], npc_id))
         if len(useful) < len(obs.usable_slots):
             obs = replace(obs, usable_slots=useful, valid={**obs.valid, "used_skill": obs.valid["used_skill"] and bool(useful)})
         return obs
@@ -538,10 +545,16 @@ class Fighter:
         now = time.time() if now is None else now
         return [m for m in self.session.world.char.radar.entries.values() if m.get("attacking_me_until", 0.0) > now]
 
+    def fights_well(self, level: int) -> bool:
+        """Whether a monster of ``level`` is one for the character: its spells land, or a servitor fights for it."""
+        char = self.session.char
+        pet, most = getattr(char, "pet", None), reach(char)
+        return most is None or level <= most + SPELL_SPARE or bool(pet and not pet.get("dead"))
+
     def outclassed(self) -> bool:
         """Something attacks that the character cannot beat: to run on is the better chance."""
         return any((m.get("level") or 0) - self.session.char.level > TOO_STRONG or npc_data.is_raid(m.get("npc_id") or 0)
-                   for m in self.attackers())
+                   or not self.fights_well(m.get("level") or 0) for m in self.attackers())
 
     def leave_raid(self, now: float, stop: Callable[[], bool] = lambda: False) -> bool:
         """
@@ -598,6 +611,8 @@ class Fighter:
             npc = s.knowledge.npc(npc_id) if npc_id is not None else None
             if far > STRIKE_RANGE or abs(entry["z"] - z) > 250 or npc is None or npc_data.is_raid(npc_id):
                 continue
+            if not self.fights_well(entry["level"]):
+                continue  # to cast first is of no use: past it, as a fighter would
             if npc["is_aggressive"] and -5 <= entry["level"] - s.char.level <= TOO_STRONG \
                     and self.nav.geomap.straight(Point(x, y, z), Point(int(entry["x"]), int(entry["y"]), int(entry["z"])), False):
                 threats.append((far, npc_id, entry.get("name")))

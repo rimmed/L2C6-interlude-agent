@@ -243,7 +243,7 @@ class ObserverTest(unittest.TestCase):
 
         s.wait_until = wait_until
         t = Traveller.__new__(Traveller)
-        t.session = s
+        t.session, t.nav = s, SimpleNamespace(stand_up=lambda: None)
         t.observer = SimpleNamespace(leaving=lambda kind, **k: told.append(("leaving", kind)),
                                      after_jump=lambda: told.append(("after", None)))
         self.assertTrue(t.escape())
@@ -273,9 +273,10 @@ class HoleTest(unittest.TestCase):
         """``happens(cast, seconds into it, clock, state)`` at every half second of an /unstuck; (worked, state)."""
         from l2_agent.journal import Journal  # noqa: PLC0415
 
-        t, state = self.traveller(), SimpleNamespace(now=1000.0, casts=0, attackers=[], fights=0, sent=[])
+        t, state = self.traveller(), SimpleNamespace(now=1000.0, casts=0, attackers=[], fights=0, sent=[], stood=[])
         s = t.session
         t.frozen, t.observer = False, None
+        t.nav = SimpleNamespace(stand_up=lambda: state.stood.append(state.now))
 
         def defend(timeout):
             state.fights, state.attackers = state.fights + 1, []
