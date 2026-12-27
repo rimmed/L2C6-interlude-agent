@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 from ..density import most_fierce
 from ..mind.directives import BIASES, MODES
+from ..mind.rally import NOBODY, WITH
 from .ads import GATHERS, SEEKS, Ad, AdMemory, AdReader
 from .party_contract import ROLE_WORDS, PartyContract
 from .party_life import PartyLife
@@ -159,6 +160,8 @@ class PartyFinder:
         self._asked_ready = 0.0
         #: how often it shopped for shots before leaving with its party
         self._shopped = 0
+        #: it died so often on the way to the place, alone
+        self._way_deaths = 0
         self._told_shopping = False
         self._went = False
         self._asked: dict[str, float] = {}
@@ -247,6 +250,7 @@ class PartyFinder:
             self.life.died(now)
             if self.trip is not None and self.trip.what == "travel":
                 self.life.died(now)  # alone on the way: the next try leads past the same monsters
+                self._way_deaths += 1
         elif kind == "invite_answer" and e.get("name") == self.invited[0]:
             if not e.get("accepted"):
                 self.ads.forget(self.invited[0])
@@ -604,7 +608,7 @@ class PartyFinder:
         if self.state not in (GATHERING, PLAYING):
             self.state, self.since, self.talk, self.expected = GATHERING, now, None, ("", 0.0)
             self._ready, self._asked_ready, self._went, self._told_shopping = set(), 0.0, False, False
-            self._shopped = 0
+            self._shopped = self._way_deaths = 0
             self.life.begin(now)
             self._seen = set()
             if not self.organizes:
@@ -778,6 +782,7 @@ class PartyFinder:
         self._bad[self.place] = now
         place = self._choose_place(now, len(self._status.get("party") or []) + 1)
         self.life.moved()
+        self._way_deaths = 0
         if not place or place == self.place:
             return False
         self.place, self.place_level, self._calls = place, self._level, 0
@@ -814,7 +819,11 @@ class PartyFinder:
 
     def _travel(self, now: float) -> None:
         self._went = True
-        self._start("travel", now, "to the party's place", place=self.place, level=self.place_level or self._level)
+        puller = self.contract.puller
+        args = {"leader": puller} if puller and puller not in ("me", self._status.get("name")) else {}
+        if self._way_deaths:
+            args["alone"] = False  # it died there by itself once: not again without the others
+        self._start("travel", now, "to the party's place", place=self.place, level=self.place_level or self._level, **args)
 
     def _arrived(self, ok: bool, note: str, now: float) -> None:
         """The end of a command that took a while."""
@@ -837,6 +846,13 @@ class PartyFinder:
             if not ok:
                 self.life.goes_back(now)
             self.state = PLAYING
+            if ok and note.startswith(WITH):  # they set out from the gatekeeper together: no call to the place meanwhile
+                self._calls, self._called_at = max(self._calls, 1), now
+            elif note == NOBODY and not (self._status.get("party_leader") == "me" and self._move(now)):
+                self._out.append(Say("party", self.talk_words.say("farewell_lost"),
+                                     then=(self._command("leave_party", "died on the way there, nobody to go with"),)))
+                self._leave(now)
+                self._gone_until = now + GONE_S
 
     def _mode_now(self) -> dict:
         """The mode of play the status shows."""

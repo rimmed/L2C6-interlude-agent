@@ -289,6 +289,40 @@ class FinderTest(unittest.TestCase):
                 self.finder.event({"kind": "died"}, self.now)
             self.assertEqual(self.finder.life.too_hard(self.now), hard)
 
+    def test_who_died_on_the_way_does_not_go_there_alone_again(self):
+        from l2_agent.mind.rally import NOBODY
+        party = [{"name": "Lead", "class_id": 4, "level": 26, "leader": True, "distance": 30000}]
+        self.turn(party=party, party_leader="Lead")
+        self.finder.state, self.finder.place = PLAYING, PLACES[0]["place"]
+
+        def travel():
+            self.finder._out = []
+            self.finder._travel(self.now)
+            return self.finder._out[-1]
+
+        first = travel()
+        self.assertEqual((first["args"]["leader"], first["args"].get("alone", True)), ("Lead", True))
+        self.finder.event({"kind": "died"}, self.now)
+        again = travel()
+        self.assertFalse(again["args"]["alone"])
+        self.finder.event({"kind": "directive_failed", "id": again["id"], "note": NOBODY}, self.now)
+        self.assertEqual([c["kind"] for c in self.says(self.finder._out)[0].then], ["leave_party"])
+        self.assertEqual(self.finder.state, ALONE)
+
+    def test_the_leader_without_company_looks_elsewhere(self):
+        from l2_agent.mind.rally import NOBODY, WITH
+        party = [{"name": "Tank", "class_id": 4, "level": 26, "distance": 100}]
+        for note, kind, place in ((NOBODY, "directive_failed", False), (f"{WITH} Tank", "directive_done", True)):
+            self.setUp()
+            self.turn(party=party, party_leader="me")
+            self.finder.state, self.finder.place = PLAYING, PLACES[0]["place"]
+            self.finder._travel(self.now)
+            self.finder.event({"kind": kind, "id": self.finder.trip.id, "note": note}, self.now)
+            self.assertEqual(self.finder.place == PLACES[0]["place"], place)
+            if place:  # behind the tank, still far from the place: it does not call them there at once
+                far = [{**p, "distance": 12000} for p in PLACES]
+                self.assertNotIn("prepare", self.kinds(self.turn(party=party, party_leader="me", places=far)))
+
     def test_the_leader_takes_its_party_back_to_the_place(self):
         near = [{**PLACES[0], "distance": 500}, {**PLACES[1], "distance": 20000}]
         far = [{**PLACES[0], "distance": 40000}, {**PLACES[1], "distance": 20000}]

@@ -29,7 +29,7 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
     """
     ``place``, ``x``, ``y``, ``z``, ``count`` (fitting monsters), ``crowd`` (monsters around the spot),
     ``fierce`` (the aggressive ones of them, or those on the way from the gatekeeper's exit, if they are more) of the
-    places for ``level``, the richest first; ``way``: those on the way alone, where each goes by itself; ``npcs``: npc id (a string) -> how many. 2026-12-26: a
+    places for ``level``, the richest first; ``way``: those on the way alone, from ``exit`` (x, y, z) of the gatekeeper; ``npcs``: npc id (a string) -> how many. 2026-12-26: a
     party of two went to a spot with one aggressive monster around it and died five times among the eight on the way
     there, 9,000 long.
     """
@@ -61,6 +61,7 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
                 out.append({"place": str(name), "x": int(row.cx), "y": int(row.cy), "z": int(row.cz), "count": total,
                             "crowd": _crowd(tables, row.cx, row.cy, row.cz, level),
                             "fierce": max(tables.fierce_at([spot], level)[0], way), "way": way,
+                            "exit": [int(v) for v in exits[name]],
                             "npcs": {str(i): int(n) for i, n in group.groupby("npc_id")["n"].sum().items()}})
                 break
     out.sort(key=lambda p: (-p["count"], p["place"]))

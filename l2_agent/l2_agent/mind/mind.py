@@ -41,6 +41,7 @@ from .events import EventFeed
 from .hot import HotReload
 from .party_play import PartyPlay
 from .port import MindPort, write_json
+from .rally import NOBODY, WITH, Rally
 from .tuning import Tuning
 
 if TYPE_CHECKING:
@@ -817,7 +818,7 @@ class Mind:
             return self._prepare(bool(a.get("dungeon", False)), float(a.get("minutes", HUNT_MIN)),
                                  bool(a.get("trip", False)))
         if k == "travel":
-            return self._travel(a["place"], a.get("level"))
+            return self._travel(a["place"], a.get("level"), str(a.get("leader") or ""), bool(a.get("alone", True)))
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
             done = c.equipment.supply(1.0, gear=False, **c.supply_market())
@@ -876,13 +877,24 @@ class Mind:
         short = ", ".join(f"{lack['what']} {lack['have']}/{lack['need']}" for lack in brief["lacks"])
         return brief["ready"], "ready" if not short else f"short of {short}"
 
-    def _travel(self, name: str, level: int | None) -> tuple[bool, str]:
-        """To the hunting place of that name, by gatekeeper and on foot."""
+    def _travel(self, name: str, level: int | None, leader: str = "", alone: bool = True) -> tuple[bool, str]:
+        """
+        To the hunting place of that name, by gatekeeper and on foot; past many monsters together with the party
+        (:class:`Rally`), behind ``leader`` when that one is there.
+        """
         place = find_place(name, self.session.knowledge.hunting_places(level or self.session.char.level))
         if place is None:
             return False, f"no place {name!r} for this level"
         spot = Point(place["x"], place["y"], place["z"])
         self._went = (place["place"], place["x"], place["y"])
+        c = self.character
+        rally = Rally(self.session, c.traveller, lambda oid: PartyPlay(self.session, c.fighter, c.fighter.nav).where(oid))
+        if rally.needed(place):
+            met = rally.meet(place, leader, alone)
+            if met in ("", NOBODY):
+                return False, met or f"did not get to {place['place']}"
+            if met == WITH:
+                return True, f"{WITH} {leader}"
         ok = self.character.traveller.reach(spot, arrive=600)
         return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
 

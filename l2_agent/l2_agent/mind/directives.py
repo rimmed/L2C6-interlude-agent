@@ -54,7 +54,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     # before a hunt: look the bag over and buy what is short (l2_agent.huntcheck); trip: go to a town for it
     "prepare": {"dungeon": (bool, False), "minutes": ((int, float), False), "trip": (bool, False)},
     # to a hunting place by its name ("Ruins of Agony"), as the party's leader wrote it; level: whose monsters
-    "travel": {"place": (str, True), "level": (int, False)},
+    # leader: who is followed past the monsters on the way; alone: whether it may pass them by itself
+    "travel": {"place": (str, True), "level": (int, False), "leader": (str, False), "alone": (bool, False)},
     "log_out": {},
     "say": {"channel": (str, True), "text": (str, True), "to": (str, False),
             "missing": (dict, False)},  # effect -> seconds: dropped if every one has more left by the time it is typed
