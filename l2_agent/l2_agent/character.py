@@ -26,7 +26,7 @@ from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
 from .craft.planner import GRADES
 from .dialog import Talker
-from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions
+from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shots_left
 from .errands import Errands
 from .geomap import GeoMap
 from .huntcheck import SHOTS, HuntCheck
@@ -768,7 +768,8 @@ class Character:
         if not shot or not town or not self.market.go_to(town):
             return False  # no way there from here: from the next place perhaps
         self._shots_trip_at = time.time()
-        if not self._shots_of_players(shot, self.hunt_check.norms()[SHOTS].full) and not self.in_fight:
+        count = self.hunt_check.norms()[SHOTS].full - shots_left(self.session, shot)
+        if count > 0 and not self._shots_of_players(shot, count) and not self.in_fight:
             self.market.where.in_vain(shot, town, time.time())
         return True
 

@@ -69,6 +69,8 @@ HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_
                                      0xFE00 | sub for sub in CLAN_EX_PACKETS}
 
 
+#: seconds after goods were given away until the bag is asked for: one purchase takes several stacks
+BAG_AFTER_S = 0.5
 #: SystemMessages of a private store deal, from the side that gets them: "$s1 purchased ..." = I sold to $s1,
 #: "You have purchased ... from $s1" = I bought from $s1 (stackable items carry the count as $s3)
 SOLD_TO = (378, 380)
@@ -356,9 +358,32 @@ class Session:
             for listener in self.listeners:
                 listener(body, now)
         self._take_raise(time.time())
+        self._count_bag(time.time())
         self.tracker.sync(time.time())
         for ticker in self.tickers:
             ticker(time.time())
+
+    #: when to ask for the bag anew, 0: not needed, and when its whole list came last
+    _bag_due = bag_at = 0.0
+
+    def goods_gone(self, now: float) -> None:
+        """
+        It gave goods to a player. The server then tells it of the partner's new stack as if it were its own
+        (``PlayerInventory.addItem`` writes to the giver): a dwarf that had sold all believed in 2742 soulshots
+        (2026-12-27). Only the whole list of the bag puts that right.
+        """
+        self._bag_due = now + BAG_AFTER_S
+
+    def _count_bag(self, now: float) -> None:
+        if self._bag_due and now >= self._bag_due:
+            self._bag_due = 0.0
+            self.send(packets.build_request_item_list())
+
+    def settle_bag(self, timeout: float = 3.0) -> None:
+        """Wait for the true bag after goods were given away."""
+        since = time.time()
+        if self._bag_due:
+            self.wait_until(lambda: not self._bag_due and self.bag_at >= since, timeout)
 
     def wait_until(self, predicate: Callable[[], bool], timeout: float, step: float = 0.1) -> bool:
         deadline = time.time() + timeout
@@ -550,6 +575,8 @@ class Session:
         elif pid in (G.SEND_TRADE_REQUEST, G.TRADE_START, G.TRADE_OWN_ADD, G.TRADE_OTHER_ADD, G.TRADE_PRESS_OWN_OK,
                      G.TRADE_PRESS_OTHER_OK, G.TRADE_DONE):
             self._handle_trade(pid, body, now)
+        elif pid == G.ITEM_LIST:
+            self.bag_at = now
         elif pid == G.SYSTEM_MESSAGE:
             msg = packets.parse_system_message(body)
             if msg:
@@ -593,6 +620,8 @@ class Session:
         count = params[2] if len(params) > 2 and isinstance(params[2], int) else 1
         self.store_deals.append({"time": now, "side": "sold" if msg_id in SOLD_TO else "bought", "with": params[0],
                                  "item_id": params[1], "count": count})
+        if msg_id in SOLD_TO:
+            self.goods_gone(now)
 
     def _handle_party(self, pid: int, body: bytes, now: float) -> None:
         if pid == G.ASK_JOIN_PARTY:
@@ -632,6 +661,8 @@ class Session:
         elif pid == G.TRADE_START:
             self.trade = Trade(packets.parse_int(body))
         elif pid == G.TRADE_DONE:
+            if self.trade is not None and self.trade.own:
+                self.goods_gone(now)
             self.trade, self.trade_result = None, (packets.parse_int(body), now)
         elif self.trade is None:
             return
