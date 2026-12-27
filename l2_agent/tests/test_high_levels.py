@@ -172,11 +172,12 @@ class LoadTest(unittest.TestCase):
     def test_a_crafter_is_under_half_of_its_load(self):
         for p in (p for p in people.plan()[0] if getattr(p, "dwarf", 0)):
             load, bag = Load(self.LIMIT), p.things()
-            shot, most = p.kit.shots()
+            shot = p.kit.shots()[0]
             for item_id in load.to_store(bag, p.grant.materials, {shot: CRAFTER_SHOTS}):
                 del bag[item_id]
-            shots = load.room(bag, shot, most)
-            self.assertGreaterEqual(shots, CRAFTER_SHOTS, p)
+            self.assertNotIn(shot, bag, "none to sell from the start")
+            shots = load.room(bag, shot, CRAFTER_SHOTS)
+            self.assertEqual(shots, CRAFTER_SHOTS, p)
             self.assertLessEqual(load.weight({**bag, shot: bag.get(shot, 0) + shots}), 0.5 * self.LIMIT)
             self.assertIn(ADENA, bag)
 
@@ -295,6 +296,10 @@ class MakeTest(unittest.TestCase):
                 self.assertRaises(crowd.NotOurs):
             make.create(p, "")
         self.assertFalse([q for q in sql if not q.startswith("SELECT")])
+
+    def test_the_check_of_a_plan_without_novices(self):
+        with mock.patch.object(make.server, "sql", side_effect=AssertionError("nothing to ask")):
+            self.assertEqual(make.crowd.check([]), [])
 
     def test_what_the_check_finds(self):
         everybody = people.plan()[0][:3]
