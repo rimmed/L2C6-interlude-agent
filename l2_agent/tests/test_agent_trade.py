@@ -106,7 +106,7 @@ class MarketEveningTest(unittest.TestCase):
         self.assertEqual(told[0], 0)
         self.assertTrue(3 <= len(told) <= 7, told)
         shots["count"] = 100
-        self.assertNotIn("сс д", talk.shout(link, 9000.0) or "")
+        self.assertIsNone(talk._shots_ad(link, 9000.0), "a handful waits its turn among the other goods")
 
     def test_shots_of_every_grade_are_understood(self):
         """The ad for soulshots of B grade said "B-grade": nobody knew what was for sale."""
