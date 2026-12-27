@@ -725,6 +725,10 @@ class Mind:
         """For the utility AI's long steps in ``free`` mode: stop for a new command."""
         return bool(self.book.actions) or self.book.mode.kind != "free"
 
+    def deal_waits(self) -> bool:
+        """A deal agreed on in the chat is to be done: the partner is on its way or waits."""
+        return any(d.kind == "deal" for d in self.book.actions)
+
     def run_actions(self) -> None:
         """Do the actions that wait, in their order."""
         self.hot_reload()

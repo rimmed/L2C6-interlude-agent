@@ -27,7 +27,7 @@ from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
 from .craft.planner import GRADES
 from .dialog import Talker
-from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shots_left
+from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
 from .errands import Errands
 from .geomap import GeoMap
 from .huntcheck import SHOTS, HuntCheck
@@ -844,7 +844,11 @@ class Character:
     def _shots_of_players(self, shot: int, count: int) -> int:
         # half a minute at the stores: only a monster ends it. The mind orders it too, and it is at the head of a party
         # or behind its leader then, which :meth:`_market_stop` takes for another command
-        got = self.market.buy_shots(shot, count, stop=lambda: self.in_fight)
+        # by itself; and a partner who waits with the shots agreed on
+        got = 0
+        for kind in shot_kinds(shot):  # a mage found no blessed ones in three towns, and somebody had the plain
+            if got < count:
+                got += self.market.buy_shots(kind, count - got, stop=lambda: self.in_fight or self._deal_waits())
         if got:
             self.equipment.auto_shots()
         return got
@@ -859,9 +863,13 @@ class Character:
             return False  # no way there from here: from the next place perhaps
         self._shots_trip_at = time.time()
         count = self.hunt_check.norms()[SHOTS].full - shots_left(self.session, shot)
-        if count > 0 and not self._shots_of_players(shot, count) and not self.in_fight:
-            self.market.where.in_vain(shot, town, time.time())
+        if count > 0 and not self._shots_of_players(shot, count) and not self.in_fight and not self._deal_waits():
+            for kind in shot_kinds(shot):
+                self.market.where.in_vain(kind, town, time.time())
         return True
+
+    def _deal_waits(self) -> bool:
+        return self.mind is not None and self.mind.deal_waits()
 
     def _may_look_for_shots(self) -> bool:
         return self.market is not None and self.hunt_check.only_players_have_shots() \
@@ -873,12 +881,15 @@ class Character:
         if not self._may_look_for_shots():
             return ""
         town = self._shots_town()
-        return town if town in self.market.where.known(self.equipment._shot_item(), time.time()) else ""
+        now = time.time()
+        return town if any(town in self.market.where.known(i, now) for i in shot_kinds(self.equipment._shot_item())) else ""
 
     def _shots_town(self) -> str:
         """Where to look for the shots it needs, ``""``: nowhere for now."""
         self.market.hear()
-        return self.market.where.pick(self.equipment._shot_item() or 0, *self.session.position[:2], time.time())
+        where, now, at = self.market.where, time.time(), self.session.position[:2]
+        kinds = shot_kinds(self.equipment._shot_item() or 0)
+        return where.pick(next((i for i in kinds if where.known(i, now)), kinds[0]), *at, now)
 
     def _own_shots(self) -> dict[int, int]:
         shot = self.equipment._shot_item()

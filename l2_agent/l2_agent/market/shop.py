@@ -150,7 +150,7 @@ class PrivateShop:
             for deal in deals[seen:]:
                 log.info("Store deal: %s", deal)
                 if self.log:
-                    self.log.write("store_deal", store=kind, **deal, price=self._price(deal["item_id"]))
+                    self.log.write("store_deal", store=kind, **deal, price=self.price(deal["item_id"]))
             seen = len(deals)
         emptied = self.kind is None
         if not emptied:
@@ -160,5 +160,6 @@ class PrivateShop:
                            deals=self.sales(self.opened_at), reason="empty")
         return self.sales(since)
 
-    def _price(self, item_id: int) -> int:
+    def price(self, item_id: int) -> int:
+        """What the store asks, or pays, for one."""
         return next((i["price"] for i in self.listed if i.get("item_id") == item_id), 0)
