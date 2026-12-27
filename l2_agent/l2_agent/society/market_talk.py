@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from ..market.deal import MEET_S, OFF, TRIP_WORTH
 from ..market.places import TOWN_REACH, Landmark, beside, landmark_for, landmark_in, nearest_market, town_in
-from .haggle import Haggle, adena_text, numbers, parse_offer, side_of
+from .haggle import Haggle, adena_text, item_of, numbers, parse_offer, side_of
 from .router import skeleton
 
 ADENA = 57
@@ -44,6 +44,8 @@ SLY_BELOW, INFLATE_MOST = 0.35, 0.3
 UA_NAMES = {1864: "стебла", 1865: "лак", 1866: "замша", 1867: "шкури", 1868: "нитки", 1869: "руда", 1870: "вугілля",
             1871: "деревне вугілля", 1872: "кістки", 1873: "срібло", 1880: "сталь", 1882: "шкіра", 1884: "мотузки",
             1463: "сс д", 2510: "спс д", 3948: "бспс д", 1835: "сс нг", 1458: "кристали д", 736: "соє"}
+#: the seller offers another thing than the one asked for
+NOT_THAT = ("та ні, мені {name}", "не те, я про {name}", "мені {name} треба, це не то")
 #: the partner of a deal asks where the agent is, and what it answers ({place}: "біля гк")
 WHERE = re.compile(r"\bде\s+(?:ти|ви|стоїш|чекаєш|зустр\w*|тебе|саме)\b|\b(?:ти|ви)\s+де\b|\bкуди\s+(?:йти|іти|піді\w+|підходи\w*)"
                    r"|\bwhere\b|\bde\s+ti\b|\bti\s+de\b", re.IGNORECASE)
@@ -322,6 +324,9 @@ class MarketTalk:
                 return h.gone()  # sold to a merchant or to somebody else while they haggled
             h.have = min(h.have, left)  # it shot some of them meanwhile
             h.count = min(h.count, left)
+        if not h.sells and numbers(text)[:2] != (None, None) and self._another(link, h, text):
+            del self.talks[(link.name, player)]  # the price is of something else: no deal over it
+            return self.rng.choice(NOT_THAT).format(name=h.name)
         answer = h.hear(text)
         if not h.sells and (named := landmark_in(text, talk.town or self._town(link))) is not None:
             talk.town, talk.place = named.town, named
@@ -337,6 +342,11 @@ class MarketTalk:
         """The market town the agent is in, or the nearest one."""
         x, y = (link.status.get("position") or (None, None))[:2]
         return str(MarketTalk._market(link).get("town") or "") if x is None else nearest_market(x, y)[0]
+
+    def _another(self, link, h: Haggle, text: str) -> bool:
+        """Whether the seller's line names another thing than the one the agent buys."""
+        named = item_of(text, {**self._names([link]), **({} if h.item_id in UA_NAMES else {h.item_id: h.name})})
+        return named is not None and named != h.item_id
 
     def names_place(self, link, player: str, text: str) -> str:
         """
