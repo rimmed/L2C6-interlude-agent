@@ -683,6 +683,7 @@ class DeskTest(unittest.TestCase):
         s = FakeSession(name="Mira", level=52)
         s.quests = {}
         in_clan(s, leader="Aldric")
+        s.clan.level = 3
         member = self.desk(s)
         member.memory.joined("Wolves")
         herb = {"quest": 501, "part": "herb", "monster": 20685}
@@ -698,6 +699,10 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(member.memory.current["errand"]["part"], "herb")
         member.run("errand")
         self.assertNotIn("errand", member.memory.current)
+        self.assertTrue(member.sent({"quest": 501, "part": "herb", "monster": 20644}))
+        self.assertIsNotNone(member.errand())
+        s.clan.level = 4  # the quest is over: nobody waits for the leader at its places
+        self.assertIsNone(member.errand())
 
     def test_the_clans_quest_is_a_step_of_the_leader_and_an_errand_of_a_member(self):
         s = FakeSession(level=52, adena=50000, sp=1500000)
