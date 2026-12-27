@@ -115,4 +115,14 @@ leader, Kalis and Sir Kristof do the rest.
 
 `ambition.py`, `ClanAmbition`. The leader's bag and the quest's condition say what is next (`plan`): a talk, the Blitz
 Wyrms beside Lutz and Fritz, the drakes' eggs, the Lesser Giants, the grave keeper. The things of the quest drop to the
-leader only, so the members (55+) hunt beside it: it calls them in the clan's chat (`HUNTS`). Not live-tested yet.
+leader only, so the members (55+) hunt beside it: it calls them in the clan's chat (`HUNTS`).
+Who has come for one hunt goes along to the next, and the errand ends when the clan has its fifth level.
+
+Played live on 2026-12-27 (DuskOrder, level 5). What it taught:
+
+- The Dragon Valley is entered by its gate (Antharas' Lair, from Giran). Hardin's Academy is nearer to Lutz and has no
+  way to him, so `_reach` goes by the gate and on foot. The company is called before that way, not at its end.
+- In sight is not beside: the gravekeeper is seen 2000 away in its hall, the leader walks up to it before the fight.
+- The hunts want a party with a tank and a healer. Four mages died in the Dragon Valley and at the Lesser Giants, at
+  level 61 and at 74: they were set down beside Lutz, six thunder wyrm eggs and the giants' things were given by GM.
+  The other eggs, the six keys, the gravekeeper and all the talks were their own.

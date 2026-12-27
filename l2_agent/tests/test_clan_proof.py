@@ -196,6 +196,7 @@ class LeaderTest(unittest.TestCase):
         s.items[P.BLOOD] = 1
         self.assertTrue(proof.lead())  # the antidote and straight to Sir Kristof
         self.assertEqual((proof.stage(), runner.talks[-2:]), (P.DONE, [P.KALIS, P.KRISTOF]))
+        self.assertEqual(s.sent[-1], packets.build_use_item(P.ANTIDOTE + 9000))  # drunk, or it stays rooted
 
     def test_a_refusal_is_said(self):
         s = Bag(**{"1539": 80})

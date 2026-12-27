@@ -19,6 +19,7 @@ SEEKS, GATHERS = "seeks", "gathers"
 ROLES: dict[str, str] = {
     "healer": r"\b(hil\w*|heal\w*|bish\w*|bp|cleric\w*|kleri[ck]\w*|ee|se)\b",
     "tank": r"\b(tank\w*|knait\w*|knight\w*)\b",
+    "support": r"\b(sap?ort\w*|sup?ort\w*|bafer\w*|bufer\w*|bard\w*|vark\w*|svs|bd|dansr\w*|singer\w*)\b",
     "spoiler": r"\b(spoil\w*|gnom\w*|dvorf\w*|scav\w*|bh)\b",
     "dps": r"\b(d+|dps|damag\w*|mag\w*|luk\w*|arcer\w*|nuker\w*|dager\w*|voin\w*|orb?)\b",
 }
@@ -58,7 +59,7 @@ class Ad:
 
     def fits(self, level: int, role: str, spread: int) -> bool:
         """Whether a character of ``level`` and ``role`` is asked for."""
-        if self.wanted and role not in self.wanted:
+        if self.wanted and role not in self.wanted and not (role == "support" and "dps" in self.wanted):
             return False
         low = self.low if self.low is not None else (self.level - spread if self.level else 1)
         high = self.high if self.high is not None else (self.level + spread if self.level else 99)

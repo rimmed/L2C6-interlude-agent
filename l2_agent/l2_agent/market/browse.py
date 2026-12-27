@@ -143,7 +143,11 @@ class ShopBrowser:
         before = {i: s.item_count(i) for _, i, _, _ in order}
         name = self._name(object_id)
         s.transact(packets.build_private_store_sell(object_id, order))
-        s.wait_until(lambda: any(s.item_count(i) < before[i] for i in before), 4.0)
+        since = time.time()
+        s.wait_until(lambda: any(d["time"] >= since and d["side"] == "sold" for d in s.store_deals)
+                     or any(s.item_count(i) < before[i] for i in before), 4.0)
+        s.goods_gone(time.time())
+        s.settle_bag()
         sold = {i: before[i] - s.item_count(i) for i in before if s.item_count(i) < before[i]}
         self._deals("sold", name, sold, {i: p for _, i, _, p in order})
         return sold

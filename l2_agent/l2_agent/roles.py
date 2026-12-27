@@ -25,6 +25,10 @@ LEARNT: dict[int, dict[int, int]] = {
 #: healers, buffers and the orc shamans, from the first class change on. The combat model was not trained on them: in a
 #: run of 100 agents for ten hours each of them died 14.1 times, each of the others 5.4 times
 SUPPORTS = frozenset((15, 16, 17, 29, 30, 42, 43, 50, 51, 52, 97, 98, 105, 112, 115, 116))
+#: from this level on a support does not hunt without a party. In the eight hours of 2026-12-27 those of level 20-29 killed
+#: as many alone as the others (150-310 an hour) and died 1-2.3 times an hour, those of 30-39 died 4-6 times (the orc
+#: shamans once, with half the kills) against 0.3 of the others; at 58 a bishop killed none in half an hour and died four times
+SUPPORT_ALONE_TO = 29
 
 
 def learns(class_id: int | None, skill: int, level: int | None = None) -> bool:
@@ -41,6 +45,11 @@ def heals(member: dict) -> bool:
     return learns(member.get("class_id"), RESURRECTION, member.get("level"))
 
 
+def hunts_alone(class_id: int, level: int) -> bool:
+    """Whether the character can fight monsters without a party: the combat model was not trained on the supports."""
+    return class_id not in SUPPORTS or level <= SUPPORT_ALONE_TO
+
+
 def role_of(class_id: int) -> str:
     """The party role: ``healer`` (raises the dead), ``tank`` (Aggression, no dances or songs), ``spoiler`` or ``dps``."""
     if learns(class_id, RESURRECTION):
@@ -48,6 +57,17 @@ def role_of(class_id: int) -> str:
     if learns(class_id, AGGRESSION) and not learns(class_id, DANCE) and not learns(class_id, SONG):
         return "tank"
     return "spoiler" if learns(class_id, SPOIL) else "dps"
+
+
+def party_role(class_id: int) -> str:
+    """
+    What the character calls itself when it looks for a party: as :func:`role_of`, and ``support`` for who raises nobody
+    but makes the others stronger - the orc shamans, the singers and the dancers with what becomes of them. In the fight
+    itself they play as any other who hits.
+    """
+    supports = class_id in SUPPORTS or learns(class_id, DANCE) or learns(class_id, SONG)
+    role = role_of(class_id)
+    return "support" if supports and role != "healer" else role
 
 
 #: what a tank's skills do (the effects of the skill data): the monsters go for it, or stand still

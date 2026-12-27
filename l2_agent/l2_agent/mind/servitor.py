@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from typing import Callable
 
 from l2_client import packets
@@ -27,6 +28,8 @@ RETRY_S, RETRIES, RETRY_LONG_S = 2.0, 3, 60.0
 LOGIN_S = 8.0
 #: a corpse lies for 7 s (NPC.ini DefaultCorpseTime): the way there must fit into it. Running, units a second
 CORPSE_S, RUN = 6.0, 120.0
+#: at most so long before a way (the cast takes 15 s)
+BRING_S = 40.0
 #: the shots of the servitor are asked for again this often while they are not on
 SHOTS_EVERY_S = 60.0
 #: says that the crystals last less than this many minutes, and that there are none, at the soonest after so long again
@@ -119,6 +122,27 @@ class ServitorKeeper:
                 or self.session.world.sitting:
             return False
         return self._call(now)
+
+    def bring(self, stand_up: Callable[[], None], timeout: float = BRING_S) -> bool:
+        """
+        Before a way with monsters on it: stand and call the servitor, when there is one to call. ``True``: it is out.
+        One that needs a corpse waits for the first kill.
+        """
+        s = self.session
+        if getattr(getattr(s, "char", None), "class_id", None) not in CLASSES:
+            return False
+        deadline = time.time() + timeout
+        while self.pet() is None and time.time() < deadline and not s.world.dead:
+            now = time.time()
+            if s.world.sitting:
+                stand_up()
+                if s.world.sitting:
+                    break
+            calls = self.tick(now, calm=not self._hit(now))
+            if not calls and now - self._began >= LOGIN_S and now >= self._retry_at:
+                break  # no crystals, no MP, or only a corpse would do
+            s.pump(0.1)
+        return self.pet() is not None
 
     def _hit(self, now: float) -> bool:
         return any(e.get("attacking_me_until", 0.0) > now for e in self.session.char.radar.entries.values())

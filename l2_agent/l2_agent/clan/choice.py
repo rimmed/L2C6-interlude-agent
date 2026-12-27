@@ -28,6 +28,9 @@ SETTLES_S = 2 * 3600.0
 QUIET_HOURS = 20.0
 #: adena below which nothing is given, and the share of what is above the reserve a typical member gives
 GIVES_FROM, GIVES_SHARE = 30000, 0.05
+#: ... and never more than about an hour's hunt brings: so much by the square of the level (measured on 2026-12-27: 140 000
+#: an hour at 40, 270 000 at 76). One with 67 million gave 3.8 in a go
+GIVES_MOST = 80
 #: at most one gift in this long
 GIVES_EVERY_S = 6 * 3600.0
 
@@ -88,7 +91,7 @@ class ClanChoice:
             return "quiet"
         return None
 
-    def gift(self, adena: int, reserve: int, now: float) -> int:
+    def gift(self, adena: int, reserve: int, now: float, level: int = 0) -> int:
         """Adena the member puts into the clan's warehouse now (0: nothing)."""
         m = self.memory
         if not m.current or now - float(m.current.get("gave_at", 0.0)) < GIVES_EVERY_S:
@@ -97,5 +100,5 @@ class ClanChoice:
         if spare <= 0:
             return 0
         share = GIVES_SHARE * (0.4 + 1.2 * self.leaning.loyalty) * (0.6 + 0.8 * self.leaning.affinity)
-        amount = int(spare * share)
+        amount = min(int(spare * share), GIVES_MOST * level ** 2 or spare)
         return amount - amount % 1000 if amount >= 5000 else 0

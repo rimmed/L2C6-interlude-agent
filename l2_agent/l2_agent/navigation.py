@@ -273,13 +273,18 @@ class Navigator:
         behind = [p for p in reversed(self.trail) if p.distance(x, y) >= TRAIL_STEP]
         return behind[min((detours - 1) // 2, len(behind) - 1)] if behind else None
 
-    def _send_leg(self, target: Point) -> None:
+    def stand_up(self) -> None:
+        """A sitting character does not walk, and the server refuses its casts, a scroll's too: up, once it has sat down."""
         s = self.session
-        if s.world.sitting:  # a sitting character does not walk: stand up first, once it has sat down
+        if s.world.sitting:
             self._wait_stance()
             s.send(packets.build_request_action_use(0))
             s.wait_until(lambda: not s.world.sitting, 3.0)
         self._wait_stance()
+
+    def _send_leg(self, target: Point) -> None:
+        s = self.session
+        self.stand_up()
         self._leg_at = time.time()
         if s.world.teleports != self._teleports:  # respawned or teleported: the old trail leads nowhere from here
             self._teleports = s.world.teleports

@@ -97,12 +97,14 @@ class ClanDesk:
     """One character's clan business."""
 
     def __init__(self, session: Session, agent: str, persona, traveller: Traveller, talker: Talker, trader: Trader,
-                 state_dir: Path, reserve: int = 0, rng: random.Random | None = None):
+                 state_dir: Path, reserve: int = 0, rng: random.Random | None = None, plan=None):
         self.session = session
         self.persona = persona
         self.rng = rng or random.Random()
         self.reserve = reserve
         self.leaning = ClanLeaning.of(persona)
+        if plan is not None:  # what the player wants tonight (``l2_agent.aims``)
+            self.leaning = self.leaning.lifted(plan.lift("clan"), plan.lift("lead"))
         self.memory = ClanMemory(agent, Path(state_dir) / "clan" / f"{agent}.json")
         self.choice = ClanChoice(self.leaning, self.memory, self.rng)
         self.leader = ClanLeader(self.leaning, self.memory, rng=self.rng)
@@ -250,8 +252,9 @@ class ClanDesk:
         if not self.state.in_clan or self.is_leader:
             return None
         errand = self.memory.current.get("errand")
-        if errand and now - float(errand.get("at") or 0.0) <= ERRAND_S and self.quest(int(errand["quest"])) is not None:
-            return errand
+        if errand and now - float(errand.get("at") or 0.0) <= ERRAND_S \
+                and (quest := self.quest(int(errand["quest"]))) is not None and quest is self.quest_of(self.state.level):
+            return errand  # until the clan has the level the quest is for
         if self.proof is not None and self.proof.holds():
             return {"quest": PROOF_QUEST, "part": DELIVER, "monster": 0, "at": now}
         return None
@@ -281,6 +284,8 @@ class ClanDesk:
         if not self.is_leader:
             return "errand" if self.errand(now) is not None else ""
         quest = self.quest_of(self.state.level)
+        if quest is not None and quest.stage() == DONE and not self.missing() and self._open("level_up", now):
+            return "level_up"  # the clan got the thing together: it is not carried round the market first
         if quest is None or not self._under_way(quest, now):
             return ""
         mark = str(quest.brief(True))
@@ -370,7 +375,7 @@ class ClanDesk:
             return out
         if not state.listed_at:
             return out
-        gift = self.choice.gift(s.adena, self.reserve, now) if state.level >= WAREHOUSE_LEVEL else 0
+        gift = self.choice.gift(s.adena, self.reserve, now, s.char.level) if state.level >= WAREHOUSE_LEVEL else 0
         need = None if self.is_leader else self.call(now)
         if need is not None and state.level >= WAREHOUSE_LEVEL:
             if need.kind == ADENA and now - float(self.memory.current.get("gave_at", 0.0)) >= CALL_GIFT_EVERY_S \
@@ -533,8 +538,8 @@ class ClanDesk:
         sent = self.memory.current.get("errand")
 
         def called_off() -> bool:
-            """The leader sent it on something else meanwhile."""
-            return self.memory.current.get("errand") is not sent
+            """The leader sent it on something else meanwhile, or the clan has the level already."""
+            return self.memory.current.get("errand") is not sent or sent is not None and self.errand() is None
 
         quest.called_off = called_off
         following = quest.errand(errand["part"], errand.get("monster", 0))
@@ -564,7 +569,7 @@ class ClanDesk:
             return False
         need = None if self.is_leader else self.call()
         called = self.duty.gift(need, self.session.adena, self.reserve) if need is not None else 0
-        amount = int(adena) or called or self.choice.gift(self.session.adena, self.reserve, time.time())
+        amount = int(adena) or called or self.choice.gift(self.session.adena, self.reserve, time.time(), self.session.char.level)
         given = self.bank.give(amount) if amount > 0 else 0
         if given:
             self.memory.gave(given)

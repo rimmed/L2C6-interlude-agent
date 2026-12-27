@@ -304,6 +304,9 @@ class GeoMap:
             if status > 0:
                 picks = pathfinder.turns(regs, water, threats, way, MAX_CLIMB, MAX_STEP, LONGEST) if len(way) > 1 else [0]
                 return [Point(*self.centre(int(way[i, 0]), int(way[i, 1])), int(way[i, 2])) for i in picks]
+        if status < 0 and danger:
+            # the monsters' ground takes so many cells to go round that the table is full before the goal: not "no way"
+            return self._search(start, goal, s, g, [])
         return None
 
     def spread(self, start: Point, radius: int) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:

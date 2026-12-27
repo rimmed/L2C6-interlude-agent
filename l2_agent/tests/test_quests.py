@@ -29,7 +29,8 @@ class Runner:
         self.lacks = {}
 
     def harvest(self, facts):
-        return SimpleNamespace(bag=dict, barren=0, look=lambda: None, reset=lambda: None, wanted=lambda targets: {1})
+        return SimpleNamespace(bag=dict, barren=0, look=lambda: None, reset=lambda: None, wanted=lambda targets: {1},
+                               slow=lambda targets: False)
 
     def stop(self):
         self.left -= 1
@@ -191,6 +192,43 @@ class HarvestTest(unittest.TestCase):
         self.assertEqual(self.h.barren, 3)
         self.s.fight(self.h, MAILLE, 1)
         self.assertEqual(self.h.barren, 0)
+
+    def hunts(self, minutes, item_every_s, start=1000.0):
+        """A hunt looked at every second that gives an item now and then."""
+        for i in range(int(minutes * 60)):
+            if item_every_s and i % item_every_s == item_every_s - 1:
+                self.s.bag[1] = self.s.bag.get(1, 0) + 1
+            self.h.look(start + i)
+        return start + minutes * 60
+
+    def test_a_pace_too_slow_for_a_hundred(self):
+        """2026-12-27: an archer of level 40 at "O'Fulle's Special Bait"."""
+        self.hunts(10, 120)
+        self.assertFalse(self.h.slow({1: 100}), "too early to tell")
+        self.hunts(6, 120, 2000.0)
+        self.assertTrue(self.h.slow({1: 100}), "eight in a quarter of an hour: three hours more")
+        self.assertFalse(self.h.slow({1: 30}))
+        self.assertFalse(self.h.slow({}), "nobody counts them")
+
+    def test_a_good_pace(self):
+        self.hunts(20, 30)
+        self.assertFalse(self.h.slow({1: 100}))
+
+    def test_only_the_hunt_counts(self):
+        now = self.hunts(5, 120)
+        self.hunts(5, 120, now + 3600.0)  # the way there, a shop
+        self.assertLess(self.h.pace["379"][0], 601.0)
+
+    def test_the_pace_is_kept_with_the_state(self):
+        kept = {}
+        Harvest(self.s, 379, [1], [MAILLE], {}, kept).look(1.0)
+        self.assertEqual(list(kept), ["379"])
+
+    def test_left_for_some_levels(self):
+        r = Son(World())
+        r.session.bag[HAMMER] = 1
+        r.pace["44"] = [3600.0, 5.0]
+        self.assertEqual(run_generic(r, 44), "slow")
 
     def test_the_ground_changes_with_the_monsters(self):
         s, homes = self.s, []

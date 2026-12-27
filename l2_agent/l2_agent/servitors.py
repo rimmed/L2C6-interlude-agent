@@ -70,6 +70,15 @@ OWN = {v.skill: v for v in (
 SUPPLIES = frozenset({v.item for v in OWN.values()}) | frozenset(BEAST_SHOTS)
 
 
+def crystals(session, hours: float) -> dict[int, int]:
+    """What keeps the best servitor of the character out for ``hours`` (item id -> count), ``{}``: it calls none."""
+    if getattr(session.char, "class_id", None) not in CLASSES:
+        return {}
+    levels = {sk.get("id", sk.get("skill_id")): int(sk.get("level", 1)) for sk in getattr(session.char, "skills", ())}
+    best = next((v for v in OWN.values() if v.skill in levels), None)
+    return {best.item: round(best.hourly(levels[best.skill]) * hours)} if best is not None else {}
+
+
 def owners(session) -> dict[int, int]:
     """The servitors and pets of us in sight -> whose they are: the character's own and those of its party."""
     out = {}

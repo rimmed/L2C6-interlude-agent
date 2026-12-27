@@ -28,7 +28,7 @@ class NukerTest(unittest.TestCase):
         self.assertIn(3949, KEEP)
 
     def test_nukers_are_mystics_and_no_healers(self):
-        self.assertTrue(all(is_mage(c) for c in NUKERS if c < 88))
+        self.assertTrue(all(is_mage(c) for c in NUKERS))
         self.assertFalse(NUKERS & (BASE_MYSTICS | {15, 16, 17, 29, 30, 42, 43, 97, 98, 105, 112}))
 
 

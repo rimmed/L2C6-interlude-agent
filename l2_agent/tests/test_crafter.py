@@ -79,7 +79,7 @@ class CrafterCase(unittest.TestCase):
         spot = MARKETS["Gludin"]
         items = [{"object_id": n, "item_id": i, "count": c, "equipped": 0} for n, (i, c) in enumerate(bag.items(), 1)]
         s = SimpleNamespace(
-            knowledge=world or World(), adena=adena, position=(spot.x, spot.y, spot.z), shops={}, chat=[], players={}, npcs={},
+            settle_bag=lambda: None, bag_at=0.0, knowledge=world or World(), adena=adena, position=(spot.x, spot.y, spot.z), shops={}, chat=[], players={}, npcs={},
             players_sitting=set(), players_seated=set(),
             recipe_books={True: {20} if known else set()}, distance=lambda x, y: 0.0,
             item_count=lambda i: sum(x["count"] for x in items if x["item_id"] == i),
@@ -239,6 +239,52 @@ class MarketTest(CrafterCase):
         self.assertEqual(len(opened), 3)
         for n, at in enumerate(opened):  # none where one sits, none where it was refused
             self.assertGreater(min(math.dist(at, t) for t in taken + opened[:n]), 69.0)
+
+    def test_the_store_after_a_sale_has_what_is_left(self):
+        """2026-12-27: a dwarf sat 16 minutes with 2676 soulshots it had just sold; the server showed an empty store."""
+        desk, offered = self.crafter({SHOT: 1600}), []
+        desk._walk_to = lambda *_a, **_k: True
+        desk.shop.open_sell = lambda order, _title: offered.append(order) or True
+        desk.plan()
+
+        def settle():
+            desk.session.char.items[0]["count"], desk.session.bag_at = 900, time.time() + 1.0
+        desk.session.settle_bag = settle
+        self.assertTrue(desk.open_sell())
+        self.assertEqual([count for _object, count, _price in offered[0]], [900])
+
+    def test_a_crafter_does_not_buy_what_it_makes(self):
+        self.assertEqual(self.crafter({}, own=1000).may_buy(SHOT, 3000), 0)
+        self.assertEqual(self.crafter({}, known=False).may_buy(SHOT, 3000), 3000)
+        # no adena for the materials, no crystals to be had: for its own use only, nothing to sell again
+        self.assertEqual(self.crafter({SHOT: 200}, own=1000, adena=1000).may_buy(SHOT, 3000), 800)
+        self.assertEqual(self.crafter({}, own=1000, world=World(gear=False)).may_buy(SHOT, 3000), 1000)
+        full = self.crafter({SHOT: 20 * 156}, own=1000)  # nothing to make as its shelf is full
+        self.assertEqual(full.may_buy(SHOT, 3000), 0)
+        self.assertEqual([w for w in full.wants(SHOT, 9000) if w["item_id"] == SHOT], [])
+
+    def test_the_seller_it_heard_of_first(self):
+        """2026-12-27: a seller stood in the same town, but not among the nearest six stores."""
+        desk, looked = self.crafter({}, known=False), []
+        x, y, _ = desk.session.position
+        desk.session.shops = {n: {"name": f"P{n}", "store": 1, "x": x + 10 * n, "y": y} for n in range(1, 31)}
+
+        def look(object_id):
+            looked.append(object_id)
+            items = [{"item_id": SHOT, "count": 2640, "price": 10}] if object_id == 20 else []
+            desk.browser.offers[object_id] = (time.time(), items)
+            return {"kind": "sell", "items": items}
+        desk.browser.look = look
+        desk.session.idle = lambda _s: None
+        desk.buy_from = lambda _who, _item, count, _price: count
+        self.assertEqual(desk.buy_shots(SHOT, 1000), 1000)
+        self.assertEqual(looked, list(range(1, 21)), "nobody was heard of: one after the other, no further than needed")
+        looked.clear()
+        desk.browser.looked.clear()
+        desk.browser.offers.clear()
+        desk.where.seen(SHOT, "Gludin", time.time(), "P20")
+        self.assertEqual(desk.buy_shots(SHOT, 1000), 1000)
+        self.assertEqual(looked, [20])
 
     def test_no_room_no_store(self):
         desk = self.crafter({SHOT: 100})

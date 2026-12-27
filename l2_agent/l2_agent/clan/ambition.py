@@ -40,6 +40,11 @@ BLITZ_WYRM, GRAVE_GUARD, KEYMASTER, SLAVE, GRAVEKEEPER = 27178, 20668, 27179, 27
 EGGS, KEYS = 10, 6
 #: NPCs whose place the knowledge does not have
 PLACES = {CLEO: Point(160611, 21236, -3714)}
+#: the Dragon Valley is entered where the gatekeepers of Giran send one (Antharas' Lair); Hardin's Academy lies nearer to
+#: it, but behind the mountains
+VALLEY_GATE = Point(131557, 114509, -3712)
+#: so near to the gravekeeper the fight with it begins
+BESIDE = 700
 #: who takes part in the hunts: the monsters are level 54 to 65
 HUNTER_LEVEL = 55
 #: the parts a member can come to, as the leader calls them in the clan's chat
@@ -91,6 +96,8 @@ Step = Talk | Wyrms | Gather | Keeper
 DRAGONS = Gather(((DRAKE_EGG, (20137, 20285)), (THUNDER_EGG, (20243, 20282))), EGGS, EGGS_PART)
 GIANTS = Gather(((CRYSTAL, (20654, 20656)), (POWER_STONE, (20654, 20656))), EGGS, GIANTS_PART)
 GUARDS = Gather(((KEY, (GRAVE_GUARD,)),), KEYS, GRAVES_PART, called=(KEYMASTER,))
+#: a member looks for the leader for so long
+LOOK_S = 1500.0
 #: the part a member comes to -> the monsters it hunts there
 PART_MONSTERS = {WYRMS_PART: {BLITZ_WYRM}, EGGS_PART: DRAGONS.wanted(lambda item: 0),
                  GIANTS_PART: GIANTS.wanted(lambda item: 0), GRAVES_PART: {GRAVE_GUARD, KEYMASTER, SLAVE, GRAVEKEEPER}}
@@ -155,6 +162,10 @@ class ClanAmbition:
         self.anew_at = 0.0
         self.traveller = traveller
         self.refusal = ""
+        #: a member: the leader has called it to the next hunt meanwhile
+        self.called_off = lambda: False
+        #: a member: the part whose leader it did not find, since when
+        self._missed = ("", 0.0)
 
     # ------------------------------------------------------------------
     # What is
@@ -170,7 +181,10 @@ class ClanAmbition:
             return DONE
         if QUEST not in s.quests:
             return START
-        return getattr(self.step(), "part", TALK)
+        step = self.step()
+        if isinstance(step, Talk) and step.npc_id in (LUTZ, FRITZ):
+            return WYRMS_PART  # the way to them leads through the drakes: the company is called before it, not at its end
+        return getattr(step, "part", TALK)
 
     def may_start(self) -> bool:
         """The leader is a match for the monsters of the quest (with its clan around it)."""
@@ -228,8 +242,26 @@ class ClanAmbition:
             return
         self.quests.advance(step.npc_id, facts, prefer=step.prefer)
 
+    def _reach(self, place: Point, arrive: float, interrupt=None) -> bool:
+        """
+        To ``place``; into the Dragon Valley by its gate and on foot from there: over the gatekeepers the way seems
+        shorter, and they send one to the wrong side of the mountains.
+        """
+        s, t = self.session, self.traveller
+        t.scope = None
+        if not in_valley(place.x, place.y):
+            return t.reach(place, arrive=arrive, interrupt=interrupt)
+        if not in_valley(*s.position[:2]) and not t.reach(VALLEY_GATE, arrive=1500, interrupt=interrupt):
+            return False
+        return s.distance(place.x, place.y) <= arrive or t.walk(place, arrive=arrive, timeout=1800.0, interrupt=interrupt)
+
     def _go_to(self, npc_id: int) -> bool:
         place = PLACES.get(npc_id)
+        if npc_id in (KURTZ, LUTZ, FRITZ):
+            place = self.session.knowledge.nearest_spawn(npc_id, *self.session.position[:2])
+            if place is not None and not self._reach(place, 600):
+                return False
+            return self.traveller.go_to_npc(npc_id)
         if place is None:
             return self.traveller.go_to_npc(npc_id)
         self.traveller.scope = None
@@ -237,6 +269,15 @@ class ClanAmbition:
 
     def _sees(self, *npc_ids: int) -> bool:
         return any(npc.npc_id in npc_ids and not npc.dead for npc in self.session.npcs.values())
+
+    def _seen(self, npc_id: int):
+        s = self.session
+        return min((npc for npc in s.npcs.values() if npc.npc_id == npc_id and not npc.dead),
+                   key=lambda npc: s.distance(npc.x, npc.y), default=None)
+
+    def _beside(self, npc_id: int) -> bool:
+        npc = self._seen(npc_id)
+        return npc is not None and self.session.distance(npc.x, npc.y) <= BESIDE
 
     def _wyrms(self, step: Wyrms) -> None:
         s = self.session
@@ -257,6 +298,9 @@ class ClanAmbition:
     def _gather(self, step: Gather, facts) -> None:
         s = self.session
         self.traveller.scope, self.quests.area = None, None
+        if step.part == EGGS_PART and not in_valley(*s.position[:2]) and not self._reach(VALLEY_GATE, 1500):
+            self.refusal = "no way into the Dragon Valley"
+            return
         monsters = sorted(step.wanted(lambda item: 0))
         result = self.quests.hunt_spread(replace(facts, kill_npcs=monsters), until=lambda: step.full(s.item_count),
                                          timeout=HUNT_S, wanted=lambda: step.wanted(s.item_count))
@@ -268,13 +312,18 @@ class ClanAmbition:
         for turn in range(KEEPER_TRIES):
             if self._sees(COFFER):
                 break
-            if not self._sees(GRAVEKEEPER):
+            keeper = self._seen(GRAVEKEEPER)
+            if keeper is not None:  # in sight is not beside: it may stand in its hall, 2000 away behind a wall
+                self.traveller.reach(Point(int(keeper.x), int(keeper.y), int(keeper.z)), arrive=BESIDE,
+                                     interrupt=lambda: self._sees(COFFER))
+            else:
                 spots = sorted(s.knowledge.spawn_points(GRAVEKEEPER), key=lambda p: s.distance(p.x, p.y))
                 if not spots:
                     self.refusal = "no place of the gravekeeper known"
                     return
                 if not self.traveller.reach(spots[turn % len(spots)], arrive=500,
-                                            interrupt=lambda: self._sees(GRAVEKEEPER, COFFER)) and s.world.dead:
+                                            interrupt=lambda: self._sees(COFFER) or self._beside(GRAVEKEEPER)) \
+                        and s.world.dead:
                     self.refusal = "died on the way to the gravekeeper"
                     return
             self.hunter.hunt(Point(*map(int, s.position)), monsters={GRAVEKEEPER, SLAVE}, timeout=240.0, max_deaths=1,
@@ -297,12 +346,23 @@ class ClanAmbition:
             self.refusal = f"no part {part} in the quest"
             return ""
         if not self._to_leader(part):
+            if self.called_off():
+                return part
+            # it may still be on its way: it is looked for again, but not for ever
+            now = time.time()
+            if self._missed[0] != part:
+                self._missed = (part, now)
             self.refusal = "the leader was not found"
+            if now - self._missed[1] <= LOOK_S:
+                return part
+            self._missed = ("", 0.0)
             return ""
+        self._missed = ("", 0.0)
         until = time.time() + COMPANY_S
-        while time.time() < until and not s.world.dead:
+        while time.time() < until and not s.world.dead and not self.called_off():
             here = self._leader_at() or Point(*map(int, s.position))
-            self.hunter.hunt(here, monsters=monsters, timeout=60.0, max_deaths=1, until=lambda: self._leader_moved(here))
+            self.hunter.hunt(here, monsters=monsters, timeout=60.0, max_deaths=1,
+                             until=lambda: self.called_off() or self._leader_moved(here))
             leader = self._leader_at()
             if leader is None:
                 break  # it went on, or left
@@ -333,11 +393,15 @@ class ClanAmbition:
         for place in places:
             if place is None:
                 continue
-            if found():
+            if found() or self.called_off():
                 break
-            self.traveller.scope = None
-            self.traveller.reach(place, arrive=600, interrupt=found)
+            self._reach(place, 600, lambda: found() or self.called_off())
         return found()
+
+
+def in_valley(x: float, y: float) -> bool:
+    """In the Dragon Valley, from Fritz in the west to its gate in the east (Hardin's Academy lies in its corner)."""
+    return 101000 < x < 135000 and 107000 < y < 124000 and not (x < 108500 and y < 113000)
 
 
 def camps(spots: list[Point], most: int = 4, apart: float = 3500.0) -> list[Point]:

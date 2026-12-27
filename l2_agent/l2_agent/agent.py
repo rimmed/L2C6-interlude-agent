@@ -13,6 +13,7 @@ import random
 import time
 from pathlib import Path
 
+from .aims import PlayerPlan
 from .character import Character
 from .config import STATE_DIR, CharacterConfig
 from .craft.handover import Handover
@@ -70,11 +71,16 @@ class Agent:
             self.pilot = pilot = Pilot(windows, role=RechargePlay, geo=GeoMap() if GEODATA.exists() else None)
         if geomap is None:  # one map for the process: the pilot's windows search on it too (pilot.geo)
             geomap = pilot.geo if pilot is not None and pilot.geo is not None else (GeoMap() if GEODATA.exists() else None)
-        self.characters = [Character(login, self.persona, self.mood, geomap, cfg, agent=name) for login in logins]
+        self.plan = None
+        if (cfg or CharacterConfig()).aims:
+            self.plan = PlayerPlan.load(state_dir / "aims" / f"{name}.json", self.persona, name, self.rng)
+            log.info("Aims of %s: %s", name, ", ".join(f"{w.aim} {w.weight:.2f}" for w in self.plan.aims.wanted))
+        self.characters = [Character(login, self.persona, self.mood, geomap, cfg, agent=name, plan=self.plan)
+                           for login in logins]
         if twink is not None:
             log.info("%s plays %s this time", name, twink.account)
             self.characters = [Character(twink.login(), self.persona, self.mood, geomap,
-                                         twink.cfg(cfg or CharacterConfig()), agent=name)]
+                                         twink.cfg(cfg or CharacterConfig()), agent=name, plan=self.plan)]
         self.playing: Character | None = None
         self._since = 0.0
         log.info("Persona of %s: %s", name, json.dumps({**self.persona.traits, **self.persona.motives}))

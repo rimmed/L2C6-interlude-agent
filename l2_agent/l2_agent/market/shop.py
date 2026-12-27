@@ -97,11 +97,14 @@ class PrivateShop:
                            reason=self.refusal, at=list(self.session.position))
 
     def open_sell(self, items: list[tuple[int, int, int]], title: str) -> bool:
-        """Put up (object id, count, price per piece) of the inventory, at most the store's slots."""
+        """
+        Put up (object id, count, price per piece) of the inventory, at most the store's slots; what left the bag on the
+        way to the market (sold in the chat, put on) is not put up.
+        """
         s = self.session
-        items = items[:self.slots(True)]
-        names = {i["object_id"]: i.get("item_id") for i in s.char.items}
-        listed = [{"item_id": names.get(oid), "object_id": oid, "count": n, "price": p} for oid, n, p in items]
+        names = {i["object_id"]: i.get("item_id") for i in s.char.items if not i.get("equipped")}
+        items = [i for i in items if i[0] in names][:self.slots(True)]
+        listed = [{"item_id": names[oid], "object_id": oid, "count": n, "price": p} for oid, n, p in items]
         return bool(items) and self._open(True, title, packets.build_private_store_list_sell(items), listed)
 
     def open_buy(self, wanted: list[tuple[int, int, int]], title: str) -> bool:

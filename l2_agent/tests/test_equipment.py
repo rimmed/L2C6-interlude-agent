@@ -62,6 +62,29 @@ class WearTest(unittest.TestCase):
         self.assertEqual(equipment(WARRIOR, [SQUIRES], worn=[SWORD]).gear.to_wear(), set())
         self.assertEqual(equipment(CLERIC, [SWORD], worn=[STAFF]).gear.to_wear(), set())  # not its weapon
 
+    def test_gear_of_a_lost_level_is_taken_off_and_kept(self):
+        """
+        2026-12-27: a warlock died from level 61 to 60, bought 40 earrings, each in the place of the last one, and put its
+        staff and robe up for sale. With one piece over its grade it plays at 22 % of the speed.
+        """
+        old, new = 862, 850
+        ITEMS[old] = {**_item("Armor", "rear;lear", grade="A", mDef=60.0), "item_id": old}
+        ITEMS[new] = {**_item("Armor", "rear;lear", grade="C", mDef=40.0), "item_id": new}
+        for level, off in ((60, 1), (61, None)):
+            e = equipment(WARRIOR, [new], worn=[old])
+            e.session.char.level = level
+            e.session.char.items.insert(1, {"item_id": new, "object_id": 9, "equipped": True})
+            taken = []
+            e._take_off = lambda item: (item.update(equipped=False), taken.append(item["object_id"]))
+            e.wear_best()
+            self.assertEqual(taken, [off] if off else [], level)
+            self.assertEqual(e.gear.waiting(), {"ear": {old}} if off else {})
+            self.assertEqual(old in e.gear.to_wear(), bool(off), "not for sale")
+            self.assertGreater(e.gear.better(ITEMS[new], {}), 0, "a weaker one meanwhile")
+            self.assertEqual(e.gear.stopgap(ITEMS[new], 1_000_000), 40_000 if off else None, "and no dear one")
+        e.session.char.level = 55
+        self.assertEqual(e.gear.waiting(), {}, "loot of a far grade is for sale")
+
     def test_a_shield_beside_a_one_handed_weapon(self):
         self.assertGreater(_strength(ITEMS[SHIELD], False), 0.0)
         for class_id, worn, skills, puts in ((KNIGHT, [SWORD], [SHIELD_MASTERY], True), (WARRIOR, [SWORD], [], True),
@@ -88,7 +111,7 @@ class WearTest(unittest.TestCase):
         ITEMS[290] = {**_item("Weapon", "lrhand", "BOW", "D", pAtk=300.0), "item_id": 290}
         ITEMS[225] = {**_item("Weapon", "rhand", "DAGGER", "D", pAtk=90.0), "item_id": 225}
         for favourite, arrows, puts in (("BOW", 200, 290), ("BOW", 0, 225), ("", 200, 225)):
-            e = equipment(7, [225, 290], skills=[209], counts={1341: arrows})
+            e = equipment(7, [225, 290, *([1341] if arrows else [])], skills=[209])
             e.gear.favourite = favourite
             e.wear_best()
             self.assertEqual(e.put_on, [(puts, "weapon")])
@@ -119,8 +142,8 @@ class WearTest(unittest.TestCase):
         ITEMS[3028] = {**_item("Weapon", "lrhand", "BOW", None, pAtk=80.0), "item_id": 3028}
         for favourite, counts, arrow, out in (("BOW", {17: 210}, 1342, True), ("BOW", {1342: 500}, 1342, False),
                                               ("", {17: 210}, 17, False)):
-            e = equipment(7, [286], worn=[3028], counts=counts)
-            e.gear.favourite, e.gear.allowed = favourite, lambda _: True
+            e = equipment(7, [286, *counts], worn=[3028], counts=counts)
+            e.gear.favourite, e.gear.allowed = favourite, lambda *_: True
             self.assertEqual((e._arrow_item(), e.out_of_arrows()), (arrow, out))
             self.assertEqual(286 in e._own_weapons(), favourite == "BOW")
         self.assertFalse(equipment(WARRIOR, [], worn=[SWORD]).out_of_arrows())

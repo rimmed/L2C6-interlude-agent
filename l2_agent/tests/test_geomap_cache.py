@@ -2,8 +2,11 @@
 
 import threading
 import unittest
+from unittest import mock
 
-from l2_agent import geomap
+import numpy as np
+
+from l2_agent import geomap, pathfinder
 from l2_agent.knowledge import Point
 
 
@@ -72,6 +75,36 @@ class NoWayCacheTest(unittest.TestCase):
         stats = g.stats()
         self.assertEqual(stats["MainThread"][:1] + stats["MainThread"][2:3], [1, 1])
         self.assertEqual(stats["worker"][0], 1)
+
+
+class ThreatsTest(unittest.TestCase):
+    """The way round the aggressive monsters where there is one, and through them where there is none."""
+
+    def ways(self, statuses: dict[bool, int]) -> tuple[list[Point] | None, list[bool]]:
+        """The answer when a search with / without threats ends with ``statuses``, and which ones were asked."""
+        g = geomap.GeoMap.__new__(geomap.GeoMap)
+        g._compiled = lambda *box: (None, None)
+        asked = []
+
+        def search(regs, water, threats, *a):
+            asked.append(threats.count > 0)
+            return np.array([[5, 5, 0]]), statuses[threats.count > 0]
+
+        with mock.patch.object(pathfinder, "search", search):
+            way = g._search(Point(0, 0, 0), Point(80, 80, 0), g.cell(0, 0), g.cell(80, 80), [(40, 40, 0, 300)])
+        return way, asked
+
+    def test_a_full_table_is_not_no_way(self):
+        """2026-12-27: 94 monsters round the way into the Giants' Cave, and it was said to have none."""
+        way, asked = self.ways({True: -1, False: 1})
+        self.assertEqual(len(way), 1)
+        self.assertEqual(asked[-1], False)
+
+    def test_no_way_is_searched_once(self):
+        way, asked = self.ways({True: 0, False: 1})
+        self.assertIsNone(way)
+        self.assertNotIn(False, asked)
+
 
 
 if __name__ == "__main__":

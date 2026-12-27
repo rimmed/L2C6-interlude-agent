@@ -12,7 +12,7 @@ from unittest import mock
 from l2_agent import escort, huntcheck
 from l2_agent.character import Character
 from l2_agent.equipment import BLESSED_SPIRITSHOTS, SOULSHOTS, SPIRITSHOTS, Equipment, shots_left
-from l2_agent.huntcheck import ESCAPE, HEALING, MANA, RAISE, SHOTS, HuntCheck
+from l2_agent.huntcheck import ARROW, ESCAPE, HEALING, MANA, RAISE, SHOTS, HuntCheck
 from l2_agent.knowledge import GRADED_SHOTS, Knowledge
 from l2_agent.mind.mind import Mind
 
@@ -66,6 +66,34 @@ def check(bag, care=0.5, **shop):
     return HuntCheck(bag, Shop(bag, **shop), care)
 
 
+class ArrowsTest(unittest.TestCase):
+    """An archer runs out of arrows and stands there: nobody else sees to them."""
+
+    BOW, ARROWS = 286, 1342
+
+    def archer(self, **shop):
+        bag = Bag(class_id=9, level=45)
+        bag.char.items = [{"item_id": self.BOW, "equipped": True}]
+        bag.knowledge.item = lambda i: {"type": "Weapon", "weapon_type": "BOW", "bodypart": "lrhand", "crystal_type": "C"}
+        return bag, check(bag, **shop)
+
+    def test_they_are_bought(self):
+        with mock.patch.dict(PRICES, {self.ARROWS: 5}):
+            bag, look = self.archer(sells=(*PRICES, self.ARROWS))
+            self.assertIn(ARROW, [x.what for x in look.lacks()])
+            self.assertTrue(look.prepare(0.0))
+        self.assertGreaterEqual(bag.item_count(self.ARROWS), 900)
+        self.assertGreater(bag.item_count(SHOT), 3000, "a bow takes several shots at once")
+
+    def test_no_reason_to_stay_where_nobody_sells_them(self):
+        bag, look = self.archer(sells=(SOE, LESSER, POTION, SHOT))
+        self.assertTrue(look.prepare(0.0))
+        self.assertEqual([(x.what, x.stops) for x in look.lacks()], [(ARROW, False)])
+
+    def test_nobody_else_wants_any(self):
+        self.assertNotIn(ARROW, check(Bag()).norms())
+
+
 class ShotsTest(unittest.TestCase):
     """The beginner's shots fit only a weapon without a grade."""
 
@@ -89,6 +117,26 @@ class ShotsTest(unittest.TestCase):
         self.assertEqual(shots_left(self.equipment(SHOT).session, SHOT), 0)
 
 
+    def test_strong_potions_count_as_well_as_weak_ones(self):
+        e = self.equipment(self.NO_GRADE)
+        e.session.items = {self.BEGINNER: 3902, 1539: 50}
+        self.assertEqual(e.need_of_shop(0.55), 0.0, "2026-12-27: with 50 greater ones a character of level 76 went for 20 lesser ones")
+        e.session.items = {self.BEGINNER: 3902}
+        self.assertGreater(e.need_of_shop(0.55), 0.5)
+
+    def test_which_potion_is_bought(self):
+        e = self.equipment(self.NO_GRADE)
+        e.cfg.potions_buy = 20
+        e.traveller = SimpleNamespace(merchant=lambda item: 7)
+        e.session.char.level = 76
+        self.assertEqual(e._potion(7), POTION)
+        self.assertEqual(e._potion(8), LESSER, "this grocer has no better ones")
+        e.session.adena = 5000
+        self.assertEqual(e._potion(7), LESSER)
+        e.session.adena, e.session.char.level = 1_000_000, 20
+        self.assertEqual(e._potion(7), LESSER)
+
+
 class PlayersShotsTest(unittest.TestCase):
     """Shots no merchant has, and shots of players before a merchant's."""
 
@@ -110,15 +158,24 @@ class PlayersShotsTest(unittest.TestCase):
         self.assertFalse(c.only_players_have_shots())
         self.assertNotIn(SHOT, c.from_players())
 
+    def test_a_summoner_asks_for_its_crystals(self):
+        bag = Bag(class_id=14, level=61)
+        bag.items = {SOE: 3, POTION: 100, SHOT: 5000}
+        bag.char.skills = [{"id": 1331, "level": 4}]
+        self.assertEqual(check(bag).from_players()[1459], 51)
+        bag.items[1459] = 60
+        self.assertNotIn(1459, check(bag).from_players())
+
     def test_in_a_party_it_looks_at_the_stores_too(self):
         """The mind has another mode than ``free`` in a party, which stops the steps of the character itself."""
         stops, trips = [], []
         where = SimpleNamespace(in_vain=lambda *_: self.fail("it got some"))
         market = SimpleNamespace(buy_shots=lambda shot, count, stop: stops.append(stop()) or 300, where=where,
                                  go_to=lambda town: trips.append(town) or len(trips) > 1)
-        me = SimpleNamespace(market=market, in_fight=False, mind=SimpleNamespace(interrupt=lambda: True), _shots_trip_at=0.0,
+        bag = self.bag()
+        me = SimpleNamespace(session=bag, market=market, in_fight=False, mind=SimpleNamespace(interrupt=lambda: True), _shots_trip_at=0.0,
                              equipment=SimpleNamespace(auto_shots=lambda: None, _shot_item=lambda: SHOT),
-                             hunt_check=check(self.bag()))
+                             hunt_check=check(bag))
         me._shots_town = lambda: "Dion"
         me._shots_of_players = lambda shot, count: Character._shots_of_players(me, shot, count)
         self.assertEqual(me._shots_of_players(SHOT, 300), 300)
@@ -133,7 +190,7 @@ class PlayersShotsTest(unittest.TestCase):
         for kind in ("resupply", "shop"):
             done = []
             me = SimpleNamespace(
-                supply_market=dict, traveller=SimpleNamespace(reach=lambda *_a, **_k: True),
+                shots_sold_in=lambda: "", supply_market=dict, traveller=SimpleNamespace(reach=lambda *_a, **_k: True),
                 hunt_check=SimpleNamespace(shots_of_players=lambda _now, party: done.append(("players", party)),
                                            order=lambda **_: {SHOT: 10}),
                 equipment=SimpleNamespace(supply=lambda *_a, **_k: done.append("merchant") or True, stock=lambda _order: None))
@@ -143,6 +200,24 @@ class PlayersShotsTest(unittest.TestCase):
             me.fighter = SimpleNamespace(rooms=SimpleNamespace(asked_rest=0.0))
             self.assertTrue(Mind._act(mind, SimpleNamespace(kind=kind, args={}))[0])
             self.assertEqual(done, [("players", True), "merchant"], kind)
+
+    def test_no_merchant_has_shots_it_goes_to_the_players_and_back(self):
+        """2026-12-27: five of the seven without shots were in a party, and none of them ever went for any."""
+        done = []
+        me = SimpleNamespace(
+            shots_sold_in=lambda: "Dion", _do_shots=lambda: done.append("players") or True, in_town=True, supply_market=dict,
+            traveller=SimpleNamespace(reach=lambda spot, arrive: done.append((spot.x, spot.y, spot.z)) or True),
+            hunt_check=SimpleNamespace(order=lambda **_: {}),
+            equipment=SimpleNamespace(supply=lambda *_a, **_k: done.append("merchant") or True, stock=lambda _order: None))
+        session = SimpleNamespace(world=SimpleNamespace(dead=False), party={1: {}}, position=(1, 2, 3), adena=0,
+                                  char=SimpleNamespace(items=[]), knowledge=None)
+        mind = SimpleNamespace(character=me, social=None, play=None, session=session)
+        me.fighter = SimpleNamespace(rooms=SimpleNamespace(asked_rest=0.0))
+        with mock.patch("l2_agent.mind.mind.shots_in_bag", lambda _s: 900):
+            ok, note = Mind._act(mind, SimpleNamespace(kind="resupply", args={}))
+        self.assertTrue(ok)
+        self.assertIn("Dion", note)
+        self.assertEqual(done, ["players", "merchant", (1, 2, 3)])
 
     def test_players_come_before_the_merchant(self):
         bag, asked = self.bag(), []
@@ -231,6 +306,22 @@ class LeaveTest(unittest.TestCase):
         self.assertTrue(c.prepare(1001.0, dungeon=True, party=True))
         self.assertEqual(len(c.equipment.orders), orders, "nothing more to buy")
 
+    def test_its_own_heavy_things_do_not_keep_it_in_town(self):
+        """2026-12-27: a warlock with the gear and the shots of its lost level in the bag found no way out of Giran."""
+        for load, leaves in ((55_000, True), (70_000, False)):
+            bag = Bag()
+            c = check(bag)
+            bag.char.cur_load = load
+            c.equipment.supply = lambda *a, **k: True  # nothing of it is for sale
+            self.assertEqual(c.prepare(1000.0), leaves, load)
+        bag = Bag()
+        c = check(bag)
+        bag.char.cur_load = 55_000
+        c.equipment.supply = lambda *a, **k: True
+        c.prepare(1000.0)
+        bag.char.cur_load = 62_000
+        self.assertTrue(c.burdened(), "loot on top of it")
+
     def test_the_least_of_everything_comes_before_the_full_stock(self):
         bag = Bag(adena=16_000)
         c = check(bag)
@@ -262,7 +353,7 @@ class LeaveTest(unittest.TestCase):
 
     def test_a_heavy_bag_is_emptied_first(self):
         bag = Bag()
-        bag.char.cur_load = 60_000
+        bag.char.cur_load = 62_000
         c = check(bag)
         self.assertTrue(c.prepare(1000.0))
         self.assertEqual(c.equipment.sold, 1)
@@ -279,7 +370,7 @@ class LeaveTest(unittest.TestCase):
         c = check(bag)
         norms = c.norms()
         bag.items.update({POTION: norms[HEALING].back, SHOT: norms[SHOTS].back})
-        bag.char.cur_load = 60_000
+        bag.char.cur_load = 62_000
         self.assertTrue(c.ready(in_town=False))
         self.assertFalse(c.ready())
         bag.items[SHOT] = 0

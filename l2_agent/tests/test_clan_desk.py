@@ -342,6 +342,33 @@ class BankTest(unittest.TestCase):
         self.assertEqual(bank.take(650000), 650000)
         self.assertEqual((s.adena, bank.adena), (651000, 50000))
 
+    def test_things_and_adena_in_one_go(self):
+        s = FakeSession(adena=50000, items={8175: 10, 1870: 5})
+        trader = FakeTrader(s, 0, True)
+
+        def warehouse(_npc, _kind, clan=False):
+            def on_send(packet: bytes):
+                for n in range(struct.unpack_from("<i", packet, 3)[0]):
+                    oid, count = struct.unpack_from("<ii", packet, 7 + 8 * n)
+                    item = next(i for i in s.char.items if i["object_id"] == oid)
+                    item["count"] -= count
+                s.pay(2 * DEPOSIT_FEE)
+
+            s.on_send = on_send
+            return {"items": [dict(i) for i in s.char.items], "kind": "deposit", "received": time.time()}
+
+        trader._warehouse = warehouse
+        bank = ClanBank(s, Walk(None), trader)
+        self.assertEqual(bank.put({ADENA: 30000, 8175: 4, 999: 1}), {ADENA: 30000, 8175: 4})
+        self.assertEqual((s.adena, s.item_count(8175), s.item_count(1870)), (20000 - 2 * DEPOSIT_FEE, 6, 5))
+        self.assertEqual(bank.put({999: 1}), {})
+        self.assertIn("nothing of it", bank.refusal)
+
+    def test_what_lies_there(self):
+        bank, _, _ = self.bank(1000, stored=5000)
+        self.assertEqual((bank.stock(), bank.adena), ({ADENA: 5000}, 5000))
+        self.assertEqual(self.bank(1000)[0].stock(), {})
+
     def test_things_for_the_clans_level(self):
         """A member puts a Blood Mark in; the leader sees it and takes it out."""
         s = FakeSession(adena=1000, items={BLOOD_MARK: 1})
@@ -683,6 +710,7 @@ class DeskTest(unittest.TestCase):
         s = FakeSession(name="Mira", level=52)
         s.quests = {}
         in_clan(s, leader="Aldric")
+        s.clan.level = 3
         member = self.desk(s)
         member.memory.joined("Wolves")
         herb = {"quest": 501, "part": "herb", "monster": 20685}
@@ -698,6 +726,10 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(member.memory.current["errand"]["part"], "herb")
         member.run("errand")
         self.assertNotIn("errand", member.memory.current)
+        self.assertTrue(member.sent({"quest": 501, "part": "herb", "monster": 20644}))
+        self.assertIsNotNone(member.errand())
+        s.clan.level = 4  # the quest is over: nobody waits for the leader at its places
+        self.assertIsNone(member.errand())
 
     def test_the_clans_quest_is_a_step_of_the_leader_and_an_errand_of_a_member(self):
         s = FakeSession(level=52, adena=50000, sp=1500000)
@@ -725,6 +757,12 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(boss.pressing(now + 7000), "")  # nobody came: it goes on with its life
         s.quests[501] = 3
         self.assertEqual(boss.pressing(now + 7001), "quest")
+        s.quests = {}
+        s.char.items.append({"item_id": 3874, "count": 1, "object_id": 9874})  # the proof: the level before the market
+        self.assertEqual(boss.missing(), {})
+        self.assertEqual(boss.pressing(), "level_up")
+        boss._failed["level_up"] = time.time()
+        self.assertEqual(boss.pressing(), "")
         s.clan.level = 4
         self.assertNotIn("quest", self.steps(boss))
         # a member takes the part it is sent on, and one that carries a symbol is on its way without being told

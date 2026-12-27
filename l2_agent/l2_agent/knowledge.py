@@ -94,6 +94,10 @@ REF_RETRY_S = 30.0
 UNAVAILABLE = "The game reference is unavailable right now."
 
 
+#: the answer to a journey to a place no feet reach
+NO_WAY = "no way"
+
+
 def find_place(name: str, places: list[dict]) -> dict | None:
     """The place of ``places`` meant by ``name`` as a player writes it: exact, or a part of it either way."""
     def plain(text: str) -> str:
