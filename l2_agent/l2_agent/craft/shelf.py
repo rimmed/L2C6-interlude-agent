@@ -93,7 +93,7 @@ class Books:
         for r in recipes:
             self._makes.setdefault(r.product_id, []).append(r.id)
         self._trees: dict[int, set[int]] = {}
-        self._earnings: dict[tuple[int, frozenset[int]], float] = {}
+        self._earnings: dict[tuple[int, frozenset[int]], tuple[float, float]] = {}
         self._got: dict[int, tuple[float, float, float]] = {}
         #: the same for what goes into the parts another dwarf of the circle makes
         self._lent: dict[int, tuple[float, float, float]] = {}
@@ -104,15 +104,25 @@ class Books:
         """Adena a day of the book with ``ids``: each of its whole things, the parts made where that is cheaper."""
         known = self.recipes.keys() & ids
         parts = set().union(*(self._eats[i] for i in known))
-        best: dict[int, float] = {}  # two recipes of one thing (with 60 % and 100 % success) share its buyers
+        things: dict[int, list[tuple[float, float]]] = {}
         for i in known:
-            product = self.recipes[i].product_id
-            if product not in parts:
-                best[product] = max(best.get(product, 0.0), self._earned(i, known))
-        return sum(best.values())
+            if self.recipes[i].product_id not in parts:
+                things.setdefault(self.recipes[i].product_id, []).append(self._earned(i, known))
+        # two recipes of one thing (with 60 % and 100 % success) share its buyers, and each uses copies of its own up:
+        # the second one works when there are none for the first
+        whole = 0.0
+        for ways in things.values():
+            without = 1.0
+            for earns, found in sorted(ways, reverse=True):
+                whole += earns * without
+                without *= 1.0 - found
+        return whole
 
-    def _earned(self, recipe_id: int, known: set[int]) -> float:
-        """What the thing earns when it is made with the recipes ``known``: only those of its own parts matter."""
+    def _earned(self, recipe_id: int, known: set[int]) -> tuple[float, float]:
+        """
+        What the thing earns when it is made with the recipes ``known`` (only those of its own parts matter), and the
+        chance to get what it takes, which is in the first number already.
+        """
         with_these = frozenset(self._tree(recipe_id) & known)
         if (recipe_id, with_these) not in self._earnings:
             makers = {self.recipes[i].product_id: self.recipes[i] for i in sorted(with_these)}
@@ -146,7 +156,7 @@ class Books:
             out |= more
         return out
 
-    def _earns(self, recipe: Recipe, makers: dict[int, Recipe], costs: dict) -> float:
+    def _earns(self, recipe: Recipe, makers: dict[int, Recipe], costs: dict) -> tuple[float, float]:
         planner, product = self.value.planner, recipe.product_id
         pieces = recipe.product_count * recipe.success_rate / 100.0
         cost, mp, found = self._made(recipe, makers, costs, frozenset({product}))
@@ -160,7 +170,7 @@ class Books:
         runs = min(planner.shelf(recipe) * SHELVES_A_DAY * chance,
                    BARS_A_DAY * (planner.session.char.max_mp or 0) / max(mp * pieces, 1.0))
         saved = max(planner.sources.worth(product) - cost, 0.0) * own if own else 0.0
-        return (max(planner.sale(product, cost) - cost, 0.0) * runs * pieces + saved) * found
+        return (max(planner.sale(product, cost) - cost, 0.0) * runs * pieces + saved) * found, found
 
     def _made(self, recipe: Recipe, makers: dict[int, Recipe], costs: dict,
               inside: frozenset) -> tuple[float, float, float]:
