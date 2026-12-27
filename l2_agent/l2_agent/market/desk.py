@@ -26,6 +26,7 @@ from ..gear import GearRater, _slot, grade_of
 from ..knowledge import GRADED_SHOTS, Point
 from ..roles import SPOIL
 from .browse import ShopBrowser
+from .clientele import Clientele
 from .deal import DealResult, DirectDeal
 from .demand import DemandMemory
 from .disposition import Decision, LootDisposition, MarketView
@@ -130,6 +131,8 @@ class MarketDesk:
         self.stock = StockPolicy(k.item, traits.get("conscientiousness", 0.5), keep, self._craft_level)
         #: what it has seen the players buy, its own as the prices
         self.demand = DemandMemory(self._kind, root / "demand" / f"{agent}.json")
+        #: the players it has seen, by what they wear: who could buy a piece at all
+        self.clientele = Clientele(k.item, k.item_price, root / "clientele" / f"{agent}.json")
         self._heard_at = time.time()
         #: what the merchants of the market towns sell, and what a thing costs altogether
         self.town_shops = TownShops(k)
@@ -142,6 +145,8 @@ class MarketDesk:
         self.gather = GatherWish(k, self.prices, self._spoils, lambda: int(session.char.level), self._own_order)
         self.disposition.gather = self.gather
         self._made_of: dict[int, str] | None = None
+        #: the craft level and what a crafter of it can make, by name
+        self._made_by: tuple[int, dict[int, str]] = 0, {}
         self.shop = PrivateShop(session, self.log)
         #: where the server let it open no store
         self._no_store: deque[tuple[float, float]] = deque(maxlen=20)
@@ -176,13 +181,23 @@ class MarketDesk:
             self._made_of = {i: k.item_name(i) for i in ids if k.item(i) is not None}
         return self._made_of
 
+    def _makeable(self) -> dict[int, str]:
+        """All a crafter of its skill can make, by name, whether it has the recipe or not."""
+        level = self.craft.book.skill() if self.craft is not None else 0
+        if self._made_by[0] != level or level and not self._made_by[1]:
+            k = self.session.knowledge
+            ids = {int(r["product_id"]) for r in k.recipes() if r["dwarven"] and r["level"] <= level} if level else ()
+            self._made_by = level, {i: k.item_name(i) for i in ids if k.item(i) is not None}
+        return self._made_by[1]
+
     def _craft_level(self) -> int:
         return next((int(s["level"]) for s in getattr(self.session.char, "skills", ()) if s["id"] == CREATE_ITEM), 0)
 
     def take_up(self, book: RecipeBook, own: Callable[[], dict[int, int]]) -> CraftPlanner:
         """Let it craft: ``book`` holds its recipes, ``own`` what it uses itself (item id -> how much it wants)."""
         self.stockroom = Stockroom(self.trader, self.traveller, self.root / "stockroom" / f"{self.agent}.json")
-        self.craft = CraftPlanner(book, self.sources, self.demand, own, GRADED_SHOTS, self.stockroom.count)
+        self.craft = CraftPlanner(book, self.sources, self.demand, own, GRADED_SHOTS, self.stockroom.count,
+                                  self.clientele.interest)
         self.stock.products, self.stock.held_back = self.craft.products, self.craft.keeps
         self.stock.spare_recipes = self.craft.spare_recipes
         return self.craft
@@ -392,6 +407,7 @@ class MarketDesk:
                 d.price = self.craft.price(d.batch.item_id)
         self.decided_at = time.time()
         if write:
+            self.clientele.save()
             for d in self.decisions:
                 self.log.write("decision", **d.line(), on_market=view.on_market, offline=offline, level=s.char.level,
                                carried=s.adena)
@@ -399,13 +415,14 @@ class MarketDesk:
 
     def hear(self) -> None:
         """
-        What the players asked for in the chat since the last time, of the things it has in its bag, and in which town
-        they sell shots.
+        What the players asked for in the chat since the last time, of the things it has in its bag or could make with
+        the recipe, in which town they sell shots, and who is about.
         """
         # the society knows the market, not the other way
         from ..society.haggle import parse_offer, side_of  # noqa: PLC0415
         from ..society.router import skeleton  # noqa: PLC0415
 
+        self.clientele.look(getattr(self.session, "player_info", {}))
         lines = [c for c in list(getattr(self.session, "chat", ())) if c["time"] > self._heard_at and not c["own"]]
         if not lines:
             return
@@ -417,13 +434,14 @@ class MarketDesk:
             called = known
             if side_of(line["text"]) == "wtb":
                 words = skeleton(line["text"])
-                called = {**{i: n for i, n in self._ingredients().items() if skeleton(n) in words}, **known}
+                called = {**{i: n for i, n in (self._ingredients() | self._makeable()).items() if skeleton(n) in words},
+                          **known}
             for offer in parse_offer(line["text"], called, self.prices.value):
                 if offer.side == "wtb" and offer.item_id in self._ingredients():
                     self.gather.seen(offer.item_id, offer.price, town_in(skeleton(line["text"])), line["time"])
                 if offer.side == "wts" and offer.item_id in GRADED_SHOTS:
                     self.where.seen(offer.item_id, town_in(skeleton(line["text"])), line["time"])
-                if offer.side == "wtb" and offer.item_id in names:
+                if offer.side == "wtb" and (offer.item_id in names or offer.item_id in self._makeable()):
                     self.demand.note(offer.item_id, "asked", line["name"])
                     if offer.price:
                         self.prices.see(offer.item_id, offer.price, WANTED, line["name"], now=line["time"])
