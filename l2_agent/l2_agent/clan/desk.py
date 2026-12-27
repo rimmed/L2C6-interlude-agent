@@ -264,6 +264,12 @@ class ClanDesk:
         """The quest a clan of this level needs for the next one."""
         return {PROOF_LEVEL: self.proof, AMBITION_LEVEL: self.ambition}.get(level)
 
+    @staticmethod
+    def _under_way(quest: AllianceProof | ClanAmbition, now: float) -> bool:
+        """The clan is at it: begun and not done, or just given up to be begun anew."""
+        stage = quest.stage()
+        return stage != DONE and (stage != START or now - quest.anew_at <= QUEST_PATIENCE_S)
+
     def pressing(self, now: float | None = None) -> str:
         """
         The step the clan waits for now, ``""``: none. The character does nothing else before it: a member sent on a
@@ -275,7 +281,7 @@ class ClanDesk:
         if not self.is_leader:
             return "errand" if self.errand(now) is not None else ""
         quest = self.quest_of(self.state.level)
-        if quest is None or quest.stage() in (START, DONE):
+        if quest is None or not self._under_way(quest, now):
             return ""
         mark = str(quest.brief(True))
         kept = self.memory.current.get("quest_mark") or ["", 0.0]
@@ -383,7 +389,7 @@ class ClanDesk:
             return out
         quest = self.quest_of(state.level)
         if quest is not None and (stage := quest.stage()) != DONE:
-            if stage != START:
+            if self._under_way(quest, now):
                 offer("quest", UNDER_WAY)  # the members wait for it, and the poison does not
             elif quest.may_start():
                 offer("quest", 0.55)

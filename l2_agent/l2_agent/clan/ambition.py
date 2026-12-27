@@ -151,6 +151,8 @@ class ClanAmbition:
         self.session = session
         self.quests = quests
         self.hunter = hunter
+        #: when the quest was given up to be taken anew
+        self.anew_at = 0.0
         self.traveller = traveller
         self.refusal = ""
 
@@ -246,6 +248,7 @@ class ClanAmbition:
             log.info("Pursuit of Clan Ambition: %d Blitz Wyrm eggs and no wyrm left: the quest is given up and taken anew",
                      s.item_count(BLITZ_EGG))
             s.send(packets.build_quest_abort(QUEST))
+            self.anew_at = time.time()
             s.idle(2.0)
             return
         self.hunter.hunt(Point(*map(int, s.position)), monsters={BLITZ_WYRM}, timeout=WYRMS_S, max_deaths=2,

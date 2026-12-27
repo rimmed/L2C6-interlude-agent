@@ -712,6 +712,11 @@ class DeskTest(unittest.TestCase):
         s.clan.members["bran"] = ClanMember("Bran", 44, 0, packets.PLEDGE_MAIN, True, grade=5)
         self.assertAlmostEqual(self.steps(boss)["quest"], 0.55)
         self.assertEqual(boss.brief()["quest"], {"id": 501, "stage": "start", "symbols": 0, "anew_at": 0.0})
+        boss.proof.anew_at = time.time() - 60  # given up after a death, to be begun anew: the clan waits
+        self.assertAlmostEqual(self.steps(boss)["quest"], UNDER_WAY)
+        self.assertEqual(boss.pressing(), "quest")
+        boss.proof.anew_at = 0.0
+        self.assertEqual(boss.pressing(), "")
         s.quests[501] = 2  # under way: nothing else comes first
         self.assertAlmostEqual(self.steps(boss)["quest"], UNDER_WAY)
         self.assertEqual(boss.brief()["quest"]["stage"], "symbols")
