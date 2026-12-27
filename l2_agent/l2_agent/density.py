@@ -77,3 +77,7 @@ class Density:
         """Whether each of ``points`` has more of them than the character with its party can take (or ``fewer`` than that)."""
         most = max(most_fierce(self.members) - fewer, 0)
         return [n > most for n in self.fierce(points)]
+
+    def closed_to_one(self, spot: tuple[float, float, float]) -> bool:
+        """Whether one alone has too many aggressive monsters or too big packs around ``spot``."""
+        return self.fierce([spot])[0] > most_fierce(1) or self.packs([spot])[0] > PACK

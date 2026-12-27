@@ -861,6 +861,7 @@ class Mind:
             done = c.equipment.supply(1.0, gear=False, **c.supply_market())
             return done, f"adena {before} -> {s.adena}, shots {self._stock_shots()}"
         if k == "log_out":
+            c.leave_for_the_night()
             self.logout = True
             return True, ""
         if k == "to_market":

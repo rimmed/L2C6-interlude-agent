@@ -65,6 +65,11 @@ class DensityTest(unittest.TestCase):
         d.session.knowledge.fierce_at = answer
         self.assertEqual(d.too_much([(0, 0, 0)]), [True])
 
+    def test_a_spot_closed_to_one(self):
+        self.assertTrue(density(members=5).closed_to_one((0, 0, 0)), "whoever else is in the party")
+        self.assertFalse(density().closed_to_one((50000, 0, 0)))
+        self.assertTrue(density(packs=lambda x: 3).closed_to_one((50000, 0, 0)))
+
     def test_the_tables_count_the_aggressive_ones_on_the_floor(self):
         with tempfile.TemporaryDirectory() as folder:
             world(Path(folder))
