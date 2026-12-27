@@ -117,15 +117,15 @@ public class Q00379_FantasyWine extends Quest
 			{
 				final int leaf = getQuestItemsCount(player, LEAF);
 				final int stone = getQuestItemsCount(player, STONE);
-				if ((leaf == 80) && (stone == 100))
+				if ((leaf >= 80) && (stone >= 100))
 				{
 					htmltext = "30074-5.htm";
 				}
-				else if (leaf == 80)
+				else if (leaf >= 80)
 				{
 					htmltext = "30074-4a.htm";
 				}
-				else if (stone == 100)
+				else if (stone >= 100)
 				{
 					htmltext = "30074-4b.htm";
 				}
