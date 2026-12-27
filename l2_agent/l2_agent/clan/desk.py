@@ -281,6 +281,8 @@ class ClanDesk:
         if not self.is_leader:
             return "errand" if self.errand(now) is not None else ""
         quest = self.quest_of(self.state.level)
+        if quest is not None and quest.stage() == DONE and not self.missing() and self._open("level_up", now):
+            return "level_up"  # the clan got the thing together: it is not carried round the market first
         if quest is None or not self._under_way(quest, now):
             return ""
         mark = str(quest.brief(True))

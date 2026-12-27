@@ -725,6 +725,12 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(boss.pressing(now + 7000), "")  # nobody came: it goes on with its life
         s.quests[501] = 3
         self.assertEqual(boss.pressing(now + 7001), "quest")
+        s.quests = {}
+        s.char.items.append({"item_id": 3874, "count": 1, "object_id": 9874})  # the proof: the level before the market
+        self.assertEqual(boss.missing(), {})
+        self.assertEqual(boss.pressing(), "level_up")
+        boss._failed["level_up"] = time.time()
+        self.assertEqual(boss.pressing(), "")
         s.clan.level = 4
         self.assertNotIn("quest", self.steps(boss))
         # a member takes the part it is sent on, and one that carries a symbol is on its way without being told
