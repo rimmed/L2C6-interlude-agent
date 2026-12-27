@@ -55,6 +55,20 @@ class AdTest(unittest.TestCase):
         for text in ("WTS шкури", "всім привіт", "треба соски", "де краще качатись на 24?"):
             self.assertIsNone(self.read(text), text)
 
+    def test_the_clan_hears_the_ad_too(self):
+        """2026-12-27: a shout reaches one region: a healer's clanmates hunted alone in others."""
+        for clan, channels in (({}, ["shout"]), ({"name": "DawnRiders"}, ["shout", "clan"])):
+            finder = PartyFinder(persona(), random.Random(1))
+            finder.told({"level": 59, "class_id": 16, "party": [], "clan": clan}, "healer")
+            finder._ask_in(-1.0)
+            finder._advertise("LFP 59 хіл")
+            self.assertEqual([o.channel for o in finder._out if isinstance(o, Say)][-len(channels):], channels)
+        finder = PartyFinder(persona(), random.Random(1))
+        finder.told({"name": "Me", "level": 58, "party": []}, "dps")
+        self.assertTrue(finder.event({"kind": "chat", "channel": "clan", "name": "Kora",
+                                      "text": "паті в Forsaken Plains, потрібен танк і дд, 54-64, пм"}, 10.0))
+        self.assertEqual([ad.author for ad in finder._fitting(20.0)], ["Kora"])
+
     def test_its_own_ads_are_understood(self):
         finder = PartyFinder(persona(), random.Random(1))
         for i in range(40):

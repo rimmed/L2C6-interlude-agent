@@ -61,6 +61,8 @@ MUST_SHOP = 0.6
 SAVE_FOR, SAVING_SHARE = 3.0, 0.1
 #: at most this share of the adena goes to one piece of a grade
 GRADED_SHARE = 0.6
+#: ... and at most this much for what it wears until its level allows its own gear again
+STOPGAP_SHARE = 0.01
 
 
 def weapon_of(session):
@@ -148,14 +150,17 @@ class Equipment:
             return
         s, k = self.session, self.session.knowledge
         mage = is_mage(s.char.class_id)
+        for item in [i for i in s.char.items if i.get("equipped")]:  # a death took the level: worse than nothing on
+            row = k.item(item["item_id"])
+            if row is not None and row["type"] in ("Weapon", "Armor") and not self.gear.allowed(row):
+                self._take_off(item)
         for slot, item in self.gear.best_in_bag().items():
             if slot in PAIRS:  # the server would swap always the same one of the two: make room for it
                 worn_here = [i for i in s.char.items if i.get("equipped") and (row := k.item(i["item_id"])) is not None
                              and _slot(row) == slot]
-                if len(worn_here) >= 2:  # first one its level does not allow any more: a death took the level
+                if len(worn_here) >= 2:
                     rows = {i["object_id"]: k.item(i["item_id"]) for i in worn_here}
-                    self._take_off(min(worn_here, key=lambda i: (self.gear.suits(rows[i["object_id"]]),
-                                                                 _strength(rows[i["object_id"]], mage))))
+                    self._take_off(min(worn_here, key=lambda i: _strength(rows[i["object_id"]], mage)))
             self.wear(item, slot)
 
     def _take_off(self, item: dict) -> bool:
@@ -210,6 +215,7 @@ class Equipment:
         s, k = self.session, self.session.knowledge
         mage = is_mage(s.char.class_id)
         merchants = {int(n["npc_id"]) for n in k.npcs_in(self.traveller.town, ("Merchant",))}
+        waits = self.gear.waiting()  # it has better for the level it lost: only something cheap until then
         offer = [row for row in (k.buylist_rows(npc_ids=sorted(merchants)) if merchants else [])
                  if (item := k.item(row["item_id"])) is not None and item["type"] in ("Weapon", "Armor")
                  and self.gear.suits(item)
@@ -236,6 +242,8 @@ class Equipment:
             purse = budget * SAVING_SHARE if dream and _slot(item) != "weapon" else budget
             if grade_of(item):  # the shots and the potions of the next hunts come out of the same purse
                 purse = min(purse, GRADED_SHARE * s.adena)
+            if _slot(item) in waits:
+                purse = min(purse, STOPGAP_SHARE * s.adena)
             worth = better(item, gain, worn) / math.sqrt(max(price, 1)) if gain > 0 else 0.0
             if 0 < price <= purse and worth > 0 and (best is None or worth > best["worth"]):
                 best = {"worth": worth, "item": int(row["item_id"]), "price": price, "gain": gain, "worn": strength,

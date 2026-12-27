@@ -47,6 +47,9 @@ NO_WAY_AROUND = 1500.0
 WAYS_CHECKED = 8
 #: a ground not jumped to because the windows could not follow is kept off this long
 HELD_S = 600.0
+#: a whole hunt with fewer kills than this was against too strong ones: the next is so many levels lower, up to so many.
+#: 2026-12-27: a bishop of level 59 fought one orc of level 55 for a quarter of an hour, two kills in 31 minutes
+FEW_KILLS, EASIER, EASIEST, ENOUGH_KILLS = 2, 4, 16, 6
 #: grounds this near to one that killed the character are left to others: the way there is mostly the same
 DEADLY_AROUND = 6000.0
 #: put farther than this from the hunting ground alive (not a respawn): the hunt there is over
@@ -89,6 +92,8 @@ class Hunter:
         self.ground: dict | None = None
         #: spawns of quest monsters and hunting grounds without a way to them
         self._unreachable: set[Point] = set()
+        #: so many levels lower it hunts since the last hunts brought nearly nothing
+        self._eased = 0
         #: grounds the character did not jump to because its windows could not follow: when (kept off a while)
         self._held: dict[Point, float] = {}
         #: hunting grounds where or on the way to which the character died, and when: forgotten as the deaths are
@@ -144,6 +149,11 @@ class Hunter:
             self._deadly[home] = time.time()
         elif result.reason == "teleported":
             self._unreachable.add(home)
+        elif result.reason == "timeout" and result.kills < FEW_KILLS:
+            self.ground, self._eased = None, min(self._eased + EASIER, EASIEST)
+            log.info("%d kills in %.0f s: monsters %d levels lower next", result.kills, timeout, self._eased)
+        elif result.kills >= ENOUGH_KILLS:
+            self._eased = max(self._eased - 1, 0)
         return result
 
     def _choose_ground(self, wanted: float, keep: bool) -> dict | None:
@@ -154,6 +164,7 @@ class Hunter:
         if s.char.class_id in SUPPORTS and self.alone:
             below, above, ways = SUPPORT_BELOW[0], -SUPPORT_BELOW[1], (True, False)
             wanted = min(wanted, level - sum(SUPPORT_BELOW) / 2)
+        below, wanted = below + self._eased, wanted - self._eased
         most = None if ServitorKeeper.of(s).pet() is not None else reach(s.char)
         if self.alone and most is not None and most < level + above:
             # its spells are too old for the monsters of its level, and no servitor fights for it

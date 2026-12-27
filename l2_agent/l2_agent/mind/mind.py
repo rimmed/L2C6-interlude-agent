@@ -26,7 +26,7 @@ from ..clan.leader import RANK_PRIVILEGES
 from ..clan.state import Privilege
 from ..equipment import shots_in_bag, shots_left
 from ..huntcheck import HUNT_MIN
-from ..knowledge import Point, find_place
+from ..knowledge import NO_WAY, Point, find_place
 from ..market.deal import OFF, OK_RANGE
 from ..market.places import Landmark, landmark_in, nearest_market
 from ..roles import role_of
@@ -166,6 +166,7 @@ class Mind:
         self._market_at, self._market_cache = 0.0, None
         self._supplies_at, self._supplies_cache = 0.0, {}
         self._places_of: tuple[int, list[dict]] = (0, [])  # the level the places were looked up for
+        self._ways: dict[tuple[str, int], dict | None] = {}  # (place, level) -> it at the spot feet reach, None: at none
         if character.market is not None and character.market.offline.returned:
             self.feed.emit("offline_back", **character.market.offline.returned)  # what the offline store did
         self.options: list = []
@@ -904,9 +905,13 @@ class Mind:
         To the hunting place of that name, by gatekeeper and on foot; past many monsters together with the party
         (:class:`Rally`), behind ``leader`` when that one is there.
         """
-        place = find_place(name, self.session.knowledge.hunting_places(level or self.session.char.level))
+        level = level or self.session.char.level
+        place = find_place(name, self.session.knowledge.hunting_places(level))
         if place is None:
             return False, f"no place {name!r} for this level"
+        named, place = place["place"], self._with_way(place, level)
+        if place is None:
+            return False, f"{NO_WAY} to {named}"
         spot = Point(place["x"], place["y"], place["z"])
         self._went = (place["place"], place["x"], place["y"])
         c = self.character
@@ -920,11 +925,35 @@ class Mind:
         ok = self.character.traveller.reach(spot, arrive=600)
         return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
 
+    def _with_way(self, place: dict, level: int) -> dict | None:
+        """
+        ``place`` at its first spot that feet reach from the gatekeeper's exit, ``None``: at none. 2026-12-27: two of
+        level 40 jumped to the Enchanted Valley five times in nine minutes, its spot lay behind rocks.
+        """
+        geomap = getattr(getattr(self.character.traveller, "nav", None), "geomap", None)
+        if geomap is None or not place.get("exit"):
+            return place
+        key = (place["place"], level)
+        if key not in self._ways:
+            spots = [place, *({**place, **other} for other in place.get("others") or ())]
+            self._ways[key] = next((p for p in spots if geomap.find_path(
+                Point(*map(int, place["exit"])), Point(p["x"], p["y"], p["z"])) is not None), None)
+        return self._ways[key]
+
     def _places(self) -> list[dict]:
-        """The hunting places of the character's level, for the status (looked up once a level)."""
+        """
+        The hunting places of the character's level, for the status (looked up once a level). The ways to them are
+        looked for one at a call: that takes up to a second each.
+        """
         level = self.session.char.level
         if self._places_of[0] != level or not self._places_of[1]:
             self._places_of = (level, self.session.knowledge.hunting_places(level))
+            self._ways = {}
+        found = self._places_of[1]
+        unknown = next((p for p in found if (p["place"], level) not in self._ways), None)
+        if unknown is not None:
+            self._with_way(unknown, level)
+        found = [way for p in found if (way := self._ways.get((p["place"], level), p)) is not None]
         x, y, _ = self.session.position
         deadly, now = self.character.fighter.deadly, time.time()
         gather = getattr(self.character, "hunter", None) and self.character.hunter.gather
@@ -936,7 +965,7 @@ class Mind:
         return [{"place": p["place"], "count": p["count"], "crowd": p.get("crowd", 0), "fierce": p.get("fierce", 0),
                  "way": p.get("way", 0),
                  "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
-                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}), **ordered(p)} for p in self._places_of[1]]
+                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}), **ordered(p)} for p in found]
 
     def _went_to(self) -> dict | None:
         """The place of the last journey and how far its middle is, for the status."""

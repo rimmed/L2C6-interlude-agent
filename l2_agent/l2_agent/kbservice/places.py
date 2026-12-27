@@ -22,6 +22,8 @@ SURFACE = r"^[0-9]+_[0-9]+$"
 #: many spawns of the fields for high levels have no name (Hot Springs, Blazing Swamp, Varka): with fewer places than
 #: this for the level they count too, but none so far over or under the gatekeeper's exit: a tower, a cave
 FEW, STEEP = 3, 1500.0
+#: spots of a place: when no way leads to the richest one, the next is taken
+SPOTS = 3
 #: a place's crowd: the monsters no more than CROWD_BELOW under the level this near to its spot, on its floor. They
 #: help each other and come along: the more there are, the bigger a party has to be
 CROWD_REACH, CROWD_FLOOR, CROWD_BELOW = 1500.0, 300.0, 4
@@ -70,16 +72,18 @@ def _places(tables: KbTables, s: pd.DataFrame, named: pd.DataFrame, level: int, 
         total = int(group["n"].sum())
         if total < LEAST:
             continue
+        spots = []
         for row in group.sort_values("n", ascending=False).head(5).itertuples():
-            if not tables.dangerous(float(row.cx), float(row.cy), level):
+            if len(spots) < SPOTS and not tables.dangerous(float(row.cx), float(row.cy), level):
                 spot = (float(row.cx), float(row.cy), float(row.cz))
                 way = tables.fierce_along(exits[name], spot, level)
-                out.append({"place": str(name), "x": int(row.cx), "y": int(row.cy), "z": int(row.cz), "count": total,
-                            "crowd": _crowd(tables, row.cx, row.cy, row.cz, level),
-                            "fierce": max(tables.fierce_at([spot], level)[0], way), "way": way,
-                            "exit": [int(v) for v in exits[name]],
-                            "npcs": {str(i): int(n) for i, n in group.groupby("npc_id")["n"].sum().items()}})
-                break
+                spots.append({"x": int(row.cx), "y": int(row.cy), "z": int(row.cz),
+                              "crowd": _crowd(tables, row.cx, row.cy, row.cz, level),
+                              "fierce": max(tables.fierce_at([spot], level)[0], way), "way": way})
+        if spots:
+            out.append({"place": str(name), "count": total, **spots[0], "exit": [int(v) for v in exits[name]],
+                        "npcs": {str(i): int(n) for i, n in group.groupby("npc_id")["n"].sum().items()},
+                        "others": spots[1:]})
     return out
 
 

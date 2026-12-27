@@ -60,8 +60,11 @@ class WearTest(unittest.TestCase):
         self.assertEqual(equipment(WARRIOR, [SQUIRES], worn=[SWORD]).gear.to_wear(), set())
         self.assertEqual(equipment(CLERIC, [SWORD], worn=[STAFF]).gear.to_wear(), set())  # not its weapon
 
-    def test_an_earring_its_level_lost_makes_room_first(self):
-        """2026-12-27: a warlock died from level 61 to 60 and bought 30 earrings: each took the place of the last one."""
+    def test_gear_of_a_lost_level_is_taken_off_and_kept(self):
+        """
+        2026-12-27: a warlock died from level 61 to 60, bought 40 earrings, each in the place of the last one, and put its
+        staff and robe up for sale. With one piece over its grade it plays at 22 % of the speed.
+        """
         old, new = 862, 850
         ITEMS[old] = {**_item("Armor", "rear;lear", grade="A", mDef=60.0), "item_id": old}
         ITEMS[new] = {**_item("Armor", "rear;lear", grade="C", mDef=40.0), "item_id": new}
@@ -70,9 +73,14 @@ class WearTest(unittest.TestCase):
             e.session.char.level = level
             e.session.char.items.insert(1, {"item_id": new, "object_id": 9, "equipped": True})
             taken = []
-            e._take_off = lambda item: taken.append(item["object_id"])
+            e._take_off = lambda item: (item.update(equipped=False), taken.append(item["object_id"]))
             e.wear_best()
             self.assertEqual(taken, [off] if off else [], level)
+            self.assertEqual(e.gear.waiting(), {"ear": {old}} if off else {})
+            self.assertEqual(old in e.gear.to_wear(), bool(off), "not for sale")
+            self.assertEqual(e.gear.better(ITEMS[new], {}) > 0, not off, "no dear one instead")
+        e.session.char.level = 55
+        self.assertEqual(e.gear.waiting(), {}, "loot of a far grade is for sale")
 
     def test_a_shield_beside_a_one_handed_weapon(self):
         self.assertGreater(_strength(ITEMS[SHIELD], False), 0.0)

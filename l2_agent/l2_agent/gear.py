@@ -34,6 +34,10 @@ def grade_of(item) -> str:
     return grade if isinstance(grade, str) and grade in GRADE_LEVEL else ""
 
 
+#: gear a grade above the level that so few levels more allow is kept: it was worn until a death took the level
+SOON = 2
+
+
 class GearRater:
     """Rates gear for one character."""
 
@@ -55,10 +59,29 @@ class GearRater:
             strength *= FOREIGN
         return strength
 
-    def allowed(self, item) -> bool:
-        """Whether the level is enough for the item's grade: over it the server takes speed and accuracy away."""
+    def allowed(self, item, ahead: int = 0) -> bool:
+        """
+        Whether the level is enough for the item's grade: with one piece over it the server
+        leaves 22 % of the speed of blows, spells and feet and of the experience. ``ahead``: with so many levels more.
+        """
         level = getattr(self.session.char, "level", None)
-        return level is None or int(level) >= GRADE_LEVEL[grade_of(item)]
+        return level is None or int(level) + ahead >= GRADE_LEVEL[grade_of(item)]
+
+    def _waits(self, item) -> bool:
+        """Whether it is a piece to be worn again at the next levels, not now."""
+        return not self.allowed(item) and self.suits(item, SOON)
+
+    def waiting(self) -> dict[str, set[int]]:
+        """
+        Slot -> the items it has for it and may wear again some levels later: not sold, and only something cheap bought
+        until then. 2026-12-27: a warlock died from level 61 to 60 and put its staff and robe up for sale.
+        """
+        out: dict[str, set[int]] = {}
+        for i in self.session.char.items:
+            row = self.session.knowledge.item(i["item_id"])
+            if row is not None and row["type"] in ("Weapon", "Armor") and self._waits(row):
+                out.setdefault(_slot(row), set()).add(i["item_id"])
+        return out
 
     def gain(self, item, worn: dict[str, float] | None = None) -> float:
         """How much stronger ``item`` is than what it would replace (:func:`_strength`)."""
@@ -70,8 +93,10 @@ class GearRater:
 
     def better(self, item, worn: dict[str, float] | None = None) -> float:
         """:func:`better` over the worn piece; 0 for what it would not wear or what is not stronger."""
+        if not self.suits(item) or _slot(item) in self.waiting():
+            return 0.0
         worn = self.worn() if worn is None else worn
-        gain = self.gain(item, worn) if self.suits(item) else 0.0
+        gain = self.gain(item, worn)
         return better(item, gain, worn) if gain > 0 else 0.0
 
     def best_in_bag(self) -> dict[str, dict]:
@@ -89,20 +114,20 @@ class GearRater:
 
     def to_wear(self) -> set[int]:
         """
-        The items of :meth:`best_in_bag`: not for sale. They are still in the bag when a quest wants another weapon in
-        hand, or when the server did not let them be put on.
+        The items of :meth:`best_in_bag` and those of :meth:`waiting`: not for sale. They are still in the bag when a
+        quest wants another weapon in hand, or when the server did not let them be put on.
         """
-        return {item["item_id"] for item in self.best_in_bag().values()}
+        return {item["item_id"] for item in self.best_in_bag().values()}.union(*self.waiting().values())
 
     def _one_piece_worn(self) -> bool:
         k = self.session.knowledge
         return any((row := k.item(i["item_id"])) is not None and row["bodypart"] == "onepiece"
                    for i in self.session.char.items if i.get("equipped"))
 
-    def suits(self, item) -> bool:
-        """:func:`_fits`, of a grade the level allows; the weapon of who knows dances is a pair of dual swords only."""
+    def suits(self, item, ahead: int = 0) -> bool:
+        """:func:`_fits`, of a grade the level (or one ``ahead``) allows; the weapon of who knows dances is a pair of dual swords only."""
         mage = self.mage
-        if not self.allowed(item):
+        if not self.allowed(item, ahead):
             return False
         dances = any(sk.get("id") in buffsets.DANCES for sk in self.session.char.skills)  # none without dual swords
         if dances and item["type"] == "Weapon":

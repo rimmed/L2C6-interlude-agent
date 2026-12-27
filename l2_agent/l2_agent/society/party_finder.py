@@ -19,6 +19,7 @@ import time
 from dataclasses import dataclass, field
 
 from ..density import most_fierce
+from ..knowledge import NO_WAY
 from ..mind.directives import BIASES, MODES
 from ..mind.rally import NOBODY, WITH
 from .ads import GATHERS, SEEKS, Ad, AdMemory, AdReader
@@ -272,7 +273,7 @@ class PartyFinder:
     def _line(self, channel: str, name: str, text: str, now: float) -> bool:
         if not name or name == self._status.get("name"):
             return False
-        if channel in ("all", "shout", "trade"):
+        if channel in ("all", "shout", "trade", "clan"):
             ad = self.reader.read(name, text, now)
             if ad is None:
                 return False
@@ -563,9 +564,17 @@ class PartyFinder:
             self._whisper_to(ad.author, "offer", now, level=self._level, role=self._role,
                              place=self.place or "поля")
             return
-        text = self.gather_line(self._status, wanted, self.place, now)
+        self._advertise(self.gather_line(self._status, wanted, self.place, now))
+
+    def _advertise(self, text: str | None) -> None:
+        """
+        To everybody around, and to the clan: a shout is heard in one region only. 2026-12-27 a healer of level 59
+        called three times by itself while two of its clan with levels that fit hunted alone in other regions.
+        """
         if text:
             self._out.append(Say("shout", text, kind="party_ad"))
+            if (self._status.get("clan") or {}).get("name"):
+                self._out.append(Say("clan", text, kind="party_ad"))
 
     def _ask_in(self, now: float) -> None:
         """Who looks for a place: an ad that wants it is answered, else its own ad; and it does not wait for ever."""
@@ -574,9 +583,7 @@ class PartyFinder:
         if now >= self._waits_until:
             self._begin_party(now)
             return
-        text = self.lfp_line(self._status, self._role, now)
-        if text:
-            self._out.append(Say("shout", text, kind="party_ad"))
+        self._advertise(self.lfp_line(self._status, self._role, now))
 
     def _fitting(self, now: float) -> list[Ad]:
         """The ads of others who gather a party and want one like it."""
@@ -874,6 +881,11 @@ class PartyFinder:
             self.state = PLAYING
             if ok and note.startswith(WITH):  # they set out from the gatekeeper together: no call to the place meanwhile
                 self._calls, self._called_at = max(self._calls, 1), now
+            elif note.startswith(NO_WAY) and self._status.get("party_leader") == "me" and not self._move(now):
+                self._out.append(Say("party", self.talk_words.say("farewell_wait"),
+                                     then=(self._command("leave_party", "no place to go to"),)))
+                self._leave(now)
+                self._gone_until = now + GONE_S
             elif note == NOBODY and not (self._status.get("party_leader") == "me" and self._move(now)):
                 self._out.append(Say("party", self.talk_words.say("farewell_lost"),
                                      then=(self._command("leave_party", "died on the way there, nobody to go with"),)))

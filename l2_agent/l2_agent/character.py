@@ -124,6 +124,8 @@ class Character:
         self.status_path = self.cfg.state_dir / "status" / f"{login.account}.json"
         self.state = State.load(self.state_path)
         self.done = False
+        #: the level its gear was put on for
+        self._dressed_at = 0
         #: the character left the game with an offline store: the session is over, the store stays
         self.left_offline = False
         #: step -> (failures, when the last was)
@@ -221,6 +223,7 @@ class Character:
                 self.recipes.open()
                 self._tell_circle()
         self.equipment.wear_best()
+        self._dressed_at = s.char.level
         self.equipment.auto_shots()
         if self.cfg.mind:
             from .mind.mind import Mind  # noqa: PLC0415
@@ -349,6 +352,9 @@ class Character:
         log.info("=== %s (level %d, %d adena, %d potions, %s, at %s)", step, s.char.level, s.adena,
                  healing_potions(s), self.traveller.here.name, s.position)
         self._step = step
+        if s.char.level != self._dressed_at:  # a level lost or won back: other gear may be worn
+            self._dressed_at = s.char.level
+            self.equipment.wear_best()
         self._status(step)
         if self.mind is not None and step[0] != "mind":
             self.mind.feed.emit("step_started", step=list(step))

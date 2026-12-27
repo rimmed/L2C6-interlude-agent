@@ -13,7 +13,7 @@ from unittest import mock
 
 from l2_agent import servitors
 from l2_agent.combat import Fighter
-from l2_agent.hunting import Hunter
+from l2_agent.hunting import Hunter, HuntResult
 from l2_agent.knowledge import Area
 from l2_agent.mind import servitor
 from l2_agent.mind.servitor import ServitorKeeper
@@ -161,6 +161,30 @@ class WayTest(unittest.TestCase):
         spot = (room.x, room.y, room.z, 5)
         self.assertIsNone(self.choose([spot]))
         self.assertIsNotNone(self.choose([spot], at=(room.x, room.y, room.z)))
+
+
+class EasierTest(unittest.TestCase):
+    """2026-12-27: a bishop of level 59 killed two orcs of level 55 in 31 minutes."""
+
+    def test_lower_monsters_after_a_hunt_that_brought_nothing(self):
+        asked, results = [], []
+
+        def grounds(_area, level, below, above, passive_only):
+            asked.append((level - below, level + above))
+            return [{"cx": 0, "cy": 0, "cz": 0, "level": level - below, "count": 3, "npc_id": 1, "name": "x"}]
+
+        char = SimpleNamespace(class_id=GLADIATOR, level=59, skills=[], pet=None)
+        s = SimpleNamespace(char=char, position=(0, 0, 0), adena=0, knowledge=SimpleNamespace(hunting_grounds=grounds),
+                            party=SimpleNamespace(members=()), players_near=lambda *a: 0, distance=lambda *a: 0)
+        h = Hunter(s, SimpleNamespace(here=Area("here", -1, 1, -1, 1), plan=lambda *a, **k: [], reach=lambda *a, **k: True),
+                   SimpleNamespace(deaths=0), SimpleNamespace(crowd_radius=1, crowd_share=1.0))
+        h.hunt = lambda *a, **k: results.pop(0)
+        with mock.patch.object(ServitorKeeper, "of", lambda _s: SimpleNamespace(bring=lambda *a: None, pet=lambda: None)):
+            for kills, reason, eased in ((1, "timeout", 4), (0, "timeout", 8), (9, "timeout", 7), (0, "done", 7)):
+                results.append(HuntResult(kills=kills, deaths=0, reason=reason))
+                h.hunt_ground(58.0, True, lambda: False, 600.0)
+                self.assertEqual(h._eased, eased)
+        self.assertEqual([low for low, _ in asked][:3], [55, 51, 47])
 
 
 class BringTest(unittest.TestCase):

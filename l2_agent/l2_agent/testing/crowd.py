@@ -39,6 +39,8 @@ EXP = dict(enumerate((
     45524865, 51262204, 57383682, 63907585, 70852742, 80700339, 91162131, 102265326, 114038008, 126509030,  # 51-60
     146307211, 167243291, 189363788, 212716741, 237351413, 271973532, 308441375, 346825235, 387197529, 429632402,  # 61-70
     474205751, 532692055, 606319094, 696376867, 804219972, 931275828, 1151275834, 1511275834), 15))  # 71-78
+#: a new character has this part of its level already: the first death would take a level off, and the grade with it
+EXP_SHARE = 0.4
 RACES = {"human": 0, "elf": 1, "darkelf": 2, "orc": 3, "dwarf": 4}
 HEAVY = {351: 1, 2378: 1, 2411: 1, 2425: 1}  # Blast Plate, Brigandine Gaiters, Helmet and Boots
 LIGHT = {391: 1, 413: 1, 2411: 1, 2425: 1}  # Puma Skin Shirt and Gaiters
@@ -227,8 +229,9 @@ def raised(r, login: dict):
     from ..session import Session, SessionConfig  # noqa: PLC0415
     from .llm_load import all_skills  # noqa: PLC0415
 
+    exp = EXP[r.level] + int(EXP_SHARE * (EXP.get(r.level + 1, EXP[r.level]) - EXP[r.level]))
     try:
-        server.sql(f"UPDATE characters SET level={r.level}, exp={EXP[r.level]}, sp=0, classid={r.class_id}, "
+        server.sql(f"UPDATE characters SET level={r.level}, exp={exp}, sp=0, classid={r.class_id}, "
                    f"base_class={r.class_id} WHERE {_ours(r)} AND online=0")
         if not server.set_access(r.name, MASTER, account=r.account):
             raise RuntimeError("online or unknown")

@@ -16,13 +16,14 @@ from l2_agent.combat import HuntResult
 from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, LAST_S, DeadlyPlaces
 from l2_agent.hunting import Hunter
 from l2_agent.kbservice.places import hunting_places
+from l2_agent.knowledge import NO_WAY
 from l2_agent.knowledge import Point
 from l2_agent.market.deal import DealResult
 from l2_agent.mind.directives import Directive
 from l2_agent.mind.mind import CLOSES, GOODBYES, STAND_IN_S, Mind
 from l2_agent.quests import QuestRunner
 from l2_agent.society.ads import GATHERS, Ad
-from l2_agent.society.party_finder import CALLS, PLAYING, PartyFinder, Say
+from l2_agent.society.party_finder import CALLS, GATHERING, PLAYING, PartyFinder, Say
 from l2_agent.society.party_life import PARTY_DEATHS, PartyLife
 from l2_agent.society.style import ukrainian
 
@@ -236,7 +237,46 @@ class CallTest(unittest.TestCase):
         self.assertIsNone(m._went_to())
         self.assertTrue(m._travel("Fortress", 25)[0])
         self.assertEqual(m._went_to(), {"place": "Fortress", "distance": 0})
+        m._ways = {}
         self.assertEqual(m._places(), [{"place": "Fortress", "count": 50, "crowd": 4, "fierce": 0, "way": 0, "distance": 14000, "deadly": True}])
+
+
+class WayToThePlaceTest(unittest.TestCase):
+    """2026-12-27: two of level 40 jumped to the Enchanted Valley for nine minutes, its spot lay behind rocks."""
+
+    def mind(self, *closed):
+        spot = {"y": 0, "z": 0, "crowd": 1, "fierce": 0, "way": 0}
+        places = [{"place": n, "count": 50, "exit": [0, 0, 0], "x": x, **spot, "others": [{"x": x + 1, **spot}]}
+                  for n, x in (("Valley", 100), ("Hill", 200))]
+        m = Mind.__new__(Mind)
+        m.session = SimpleNamespace(char=SimpleNamespace(level=40), position=(0, 0, 0), party=None,
+                                    knowledge=SimpleNamespace(hunting_places=lambda level: places))
+        geomap = SimpleNamespace(find_path=lambda a, b: None if b.x in closed else [b])
+        self.went = []
+        m.character = SimpleNamespace(traveller=SimpleNamespace(
+            nav=SimpleNamespace(geomap=geomap), reach=lambda spot, **k: self.went.append(spot.x) or True),
+            fighter=SimpleNamespace(deadly=deadly(9e6, 0, level=40)))
+        m._places_of, m._ways = (0, []), {}
+        return m
+
+    def test_the_next_spot_when_the_first_is_shut(self):
+        m = self.mind(100)
+        self.assertTrue(m._travel("Valley", 40)[0])
+        self.assertEqual(self.went, [101])
+
+    def test_no_journey_to_where_no_way_leads(self):
+        m = self.mind(100, 101)
+        ok, note = m._travel("Valley", 40)
+        self.assertEqual((ok, note.startswith(NO_WAY), self.went), (False, True, []))
+        self.assertEqual([p["place"] for p in m._places()], ["Hill"])
+
+    def test_the_leader_takes_another_place(self):
+        f = finder(party=[{"name": "A", "distance": 100}], party_leader="me",
+                   places=[{"place": n, "count": 50, "distance": 0} for n in ("Valley", "Hill")])
+        f.state, f.place, f.organizes = GATHERING, "Valley", True
+        f._travel(1000.0)
+        f._arrived(False, f"{NO_WAY} to Valley", 1001.0)
+        self.assertEqual((f.place, f.trip.args["place"]), ("Hill", "Hill"))
 
 
 class DealCommandTest(unittest.TestCase):
