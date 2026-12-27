@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import random
 
+from .charter import ACADEMY_BELOW
 from .leaning import OPEN, SEEKER, SOLO, ClanLeaning
 from .memory import ClanMemory
 
@@ -66,7 +67,7 @@ class ClanChoice:
         floor = 0.0 if self.leaning.kind == SEEKER else 0.1
         ads = [(known.opinion, name) for name, known in m.clans.items()
                if known.recruiter and now - known.heard < 1800.0 and now - known.asked > SAME_CLAN_S
-               and known.opinion >= floor and level >= known.min_level]
+               and known.opinion >= floor and (level >= known.min_level or known.academy and level < ACADEMY_BELOW)]
         if not ads:
             return None
         self._asked_at = now

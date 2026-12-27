@@ -176,7 +176,7 @@ class IntentMapper:
             # the party moves with the one who leads the way (the healer: the tank goes after it); a room not cleared
             # yet is finished first
             busy = (status.get("play") or "") in ("fight", "spoil") or any(
-                (m.get("distance") or 1e9) <= ROOM_S for m in status.get("monsters") or [])
+                m.get("distance", 1e9) <= ROOM_S for m in status.get("monsters") or [])
             return Plan(answer="deeper_finish" if busy else "deeper_go")
         if n == "to_town":
             return Plan([cmd("town")], "to_town")

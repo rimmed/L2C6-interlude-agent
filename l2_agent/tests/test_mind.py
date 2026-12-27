@@ -190,6 +190,35 @@ class DeadTest(unittest.TestCase):
         mind._take({"kind": "stand", "why": "x"})
         self.assertEqual((len(sent), rooms.asked_rest), (2, 0.0))
 
+    def test_ok_for_a_trade_waits_for_the_thing_that_goes_in(self):
+        """2026-12-27: OK overtook the thing, the trade closed empty, and the clan's leader never got its symbol."""
+        from types import SimpleNamespace
+
+        from l2_agent.mind.mind import Mind
+
+        mind, order = Mind.__new__(Mind), []
+        mind.session = SimpleNamespace(world=SimpleNamespace(dead=False), trade=SimpleNamespace(own=[], other=[]),
+                                       send=lambda packet: order.append("at once"), items_of=lambda i: [{"object_id": 7}],
+                                       transact=lambda packet: order.append("ok"))
+        mind.character, mind.hot_reload, mind.logout = SimpleNamespace(), lambda: [], False
+
+        def put(object_id, count):
+            order.append("thing")
+            mind._take({"kind": "trade_confirm", "why": "another, while the thing goes in"})
+            mind.session.trade.own.append(object_id)
+            return True
+
+        mind.social = SimpleNamespace(put_in_trade=put)
+        mind.book, mind._declined = DirectiveBook(), set()
+        mind.feed = SimpleNamespace(emit=lambda kind, **a: None)
+        mind._take({"kind": "trade_add", "args": {"item_id": 3837, "count": 1}, "why": "x"})
+        mind._take({"kind": "trade_confirm", "why": "x"})
+        self.assertEqual(order, [])
+        mind.run_actions()
+        self.assertEqual(order, ["thing", "ok", "ok"])
+        mind._take({"kind": "trade_confirm", "why": "x"})
+        self.assertEqual(order[-1], "at once")
+
 
 if __name__ == "__main__":
     unittest.main()

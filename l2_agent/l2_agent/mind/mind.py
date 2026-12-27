@@ -61,7 +61,7 @@ ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
 FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
         "gesture", "choose_room", "clan_invite", "clan_answer", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
-        "clan_steer")
+        "clan_steer", "clan_call", "clan_put", "clan_errand")
 #: what a dead character cannot do: refused, not put off until it is raised
 LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
@@ -443,7 +443,9 @@ class Mind:
         """Whether the player is of the party or a friend."""
         s = self.session
         name = (self.feed.name_of(oid) or "").lower()
-        return bool(name) and bool(s.party and oid in s.party.members or name in self.friends)
+        clan = getattr(s, "clan", None)  # a clanmate hands over what the clan's quest needs
+        return bool(name) and bool(s.party and oid in s.party.members or name in self.friends
+                                   or clan is not None and clan.in_clan and clan.member(name) is not None)
 
     def _beside(self, oid: int) -> bool:
         at = getattr(self.session, "players", {}).get(oid)
@@ -540,6 +542,12 @@ class Mind:
             s.send(packets.build_answer_join_ally(a["accept"]))
             clan.ally_invite = None
             return True, ""
+        if k == "clan_call":  # the leader's call for a need, heard in the clan's chat
+            return (True, "") if desk.called(a) else (False, "no call a member of a clan takes")
+        if k == "clan_put":  # a member says that it put something into the clan's warehouse
+            return (True, "") if desk.told_of_gift() else (False, "not the leader of a clan")
+        if k == "clan_errand":  # a part of the clan's quest, agreed in the clan's chat
+            return (True, "") if desk.sent(a) else (False, "no part of a clan's quest for this character")
         if k == "clan_steer":
             if not desk.is_leader:
                 return False, "not the leader of a clan"
@@ -613,7 +621,7 @@ class Mind:
             self.chatter.say(a["channel"], a["text"], a.get("to", ""), directive.id,
                              holds=(lambda: self._misses(missing, time.time())) if missing else None)
             self.book.finish(directive, True)
-        elif directive.kind in FAST:
+        elif directive.kind in FAST and not self._behind_a_thing(directive):
             ok, note = self._fast(directive)
             self.book.finish(directive, ok, note)
             self.feed.emit("ack", command_id=directive.id, ok=True, what=directive.kind)
@@ -627,6 +635,11 @@ class Mind:
                                what=gone.kind)
         self.feed.emit("ack", command_id=directive.id, ok=True, what=directive.kind)
         log.info("Mind: %s %s (%s)", directive.kind, directive.args, directive.why)
+
+    def _behind_a_thing(self, directive: Directive) -> bool:
+        """OK for a trade a thing still goes into waits for it: pressed at once, it closed the trade empty."""
+        return directive.kind == "trade_confirm" and (
+            getattr(self, "_doing", "") == "trade_add" or any(d.kind == "trade_add" for d in self.book.actions))
 
     def _said(self, line: Line) -> None:
         self.feed.emit("said", channel=line.channel, text=line.text, to=line.to, directive=line.directive)
@@ -710,11 +723,14 @@ class Mind:
             directive = self.book.next_action()
             if directive is None:
                 return
+            self._doing = directive.kind
             try:
                 ok, note = self._act(directive)
             except Exception as exc:  # noqa: BLE001 - reported to the mind, the game goes on
                 log.exception("Mind action %s", directive.kind)
                 ok, note = False, f"{type(exc).__name__}: {exc}"
+            finally:
+                self._doing = ""
             self.book.finish(directive, ok, note)
             self.feed.emit("directive_done" if ok else "directive_failed", id=directive.id, what=directive.kind,
                            note=note)
@@ -781,6 +797,8 @@ class Mind:
         if k in ("trade_confirm", "trade_cancel"):
             if s.trade is None:
                 return False, "no trade open"
+            if k == "trade_confirm" and not s.trade.own and not s.trade.other:
+                return False, "nothing in the trade"
             s.transact(packets.build_trade_done(k == "trade_confirm"))
             return True, "pressed; trade_done follows when the other side is ready"
         if k in ("sit", "stand"):

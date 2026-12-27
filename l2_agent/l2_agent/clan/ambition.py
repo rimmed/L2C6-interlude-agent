@@ -1,0 +1,352 @@
+"""
+Pursuit of Clan Ambition (quest 503): the leader of a clan of level 4 gets the Seal of Aspiration its fifth level takes.
+All of it is the leader's own quest, but its monsters (level 54 to 65) are not for one player, and a kill counts for it
+whoever of the clan made it, as long as the leader stands near. So the clan comes along:
+
+    eggs       10 eggs of each of four dragons: Lutz, Fritz and Kurtz of the Dragon Valley give most of two kinds and
+               call Blitz Wyrms, two and two (four eggs, not one more in the world: with one lost the quest is taken
+               anew, so these come first); the rest from the drakes and thunder wyrms of the valley
+    giants     10 Nebulite Crystals and 10 Power Stones from the lesser giants
+    graves     6 Imperial Keys: a killed Grave Guard calls a Grave Keymaster, which has one mostly; then the Imperial
+               Gravekeeper, whose death leaves a coffer for three minutes (it throws who hits it with a plain weapon
+               out of the cemetery once it is half dead)
+
+:func:`plan` names the step for the quest's condition and the bag, without a game; :class:`ClanAmbition` does it: the
+leader's :meth:`~ClanAmbition.lead` and a member's :meth:`~ClanAmbition.errand` (to hunt beside the leader).
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+
+from l2_client import packets
+
+from ..knowledge import Point
+from ..profession import Talk
+
+log = logging.getLogger(__name__)
+
+QUEST = 503
+#: the clan level the quest is for
+CLAN_LEVEL = 4
+MARTIEN, GUSTAF, FRITZ, LUTZ, KURTZ = 30645, 30760, 30761, 30762, 30763
+BALTHAZAR, RODEMAI, CLEO, COFFER = 30764, 30868, 30766, 30765
+MIST_EGG, BLITZ_EGG, DRAKE_EGG, THUNDER_EGG, BROOCH = 3839, 3840, 3841, 3842, 3843
+CRYSTAL, POWER_STONE, KEY, SCEPTER, SEAL = 3844, 3846, 3847, 3869, 3870
+BLITZ_WYRM, GRAVE_GUARD, KEYMASTER, SLAVE, GRAVEKEEPER = 27178, 20668, 27179, 27180, 27181
+EGGS, KEYS = 10, 6
+#: NPCs whose place the knowledge does not have
+PLACES = {CLEO: Point(160611, 21236, -3714)}
+#: who takes part in the hunts: the monsters are level 54 to 65
+HUNTER_LEVEL = 55
+#: the parts a member can come to, as the leader calls them in the clan's chat
+WYRMS_PART, EGGS_PART, GIANTS_PART, GRAVES_PART = "wyrms", "eggs", "giants", "graves"
+#: one step of the leader hunts so long, a member stays with it so long, the two wyrms beside their caller take
+HUNT_S, COMPANY_S, WYRMS_S = 1800.0, 1800.0, 600.0
+#: a called monster is in sight after so long, or it is not there (any more)
+CALLED_S = 12.0
+#: the gravekeeper is tried so often in one step (it throws the leader out, or walks its territory elsewhere)
+KEEPER_TRIES = 6
+START, TALK, DONE = "start", "talk", "done"
+
+
+@dataclass(frozen=True)
+class Wyrms:
+    """The two Blitz Wyrms ``npc_id`` called, until ``count`` of their eggs are carried."""
+
+    npc_id: int
+    count: int
+    part: str = WYRMS_PART
+
+
+@dataclass(frozen=True)
+class Gather:
+    """Kill monsters until ``count`` of each item is carried: item -> the monsters that give it."""
+
+    givers: tuple[tuple[int, tuple[int, ...]], ...]
+    count: int
+    part: str
+    #: monsters that count too but have no place of their own (a kill of the others calls them)
+    called: tuple[int, ...] = ()
+
+    def wanted(self, has: Callable[[int], int]) -> set[int]:
+        """The monsters still worth it."""
+        return {m for item, monsters in self.givers if has(item) < self.count for m in monsters} | set(self.called)
+
+    def full(self, has: Callable[[int], int]) -> bool:
+        return all(has(item) >= self.count for item, _ in self.givers)
+
+
+@dataclass(frozen=True)
+class Keeper:
+    """The Imperial Gravekeeper and the coffer it leaves."""
+
+    part: str = GRAVES_PART
+
+
+Step = Talk | Wyrms | Gather | Keeper
+DRAGONS = Gather(((DRAKE_EGG, (20137, 20285)), (THUNDER_EGG, (20243, 20282))), EGGS, EGGS_PART)
+GIANTS = Gather(((CRYSTAL, (20654, 20656)), (POWER_STONE, (20654, 20656))), EGGS, GIANTS_PART)
+GUARDS = Gather(((KEY, (GRAVE_GUARD,)),), KEYS, GRAVES_PART, called=(KEYMASTER,))
+#: the part a member comes to -> the monsters it hunts there
+PART_MONSTERS = {WYRMS_PART: {BLITZ_WYRM}, EGGS_PART: DRAGONS.wanted(lambda item: 0),
+                 GIANTS_PART: GIANTS.wanted(lambda item: 0), GRAVES_PART: {GRAVE_GUARD, KEYMASTER, SLAVE, GRAVEKEEPER}}
+
+
+def plan(cond: int | None, has: Callable[[int], int]) -> Step:
+    """What the quest wants from the leader now."""
+    if cond is None:
+        return Talk(GUSTAF, ("30760-05.htm", "30760-06.htm", "30760-08.htm"))
+    if cond == 1:
+        return Talk(MARTIEN, ("30645-03.htm",))
+    if cond == 2:
+        return _eggs(has)
+    if cond == 3:
+        return Talk(GUSTAF, ("30760-12.htm",))
+    if cond == 4:
+        return Talk(BALTHAZAR, ("30764-03.htm", "30764-05.htm", "30764-06.htm"))
+    if cond == 5:
+        return Talk(BALTHAZAR) if GIANTS.full(has) else GIANTS
+    if cond == 6:
+        return Talk(GUSTAF, ("30760-16.htm",))
+    if cond == 7:
+        return Talk(RODEMAI, ("30868-03.htm", "30868-04.htm"))
+    if cond == 8:
+        return Talk(CLEO, ("30766-03.htm", "30766-04.htm"))
+    if cond == 9:
+        return Talk(RODEMAI, ("30868-06a.htm",))
+    if cond == 10:
+        return Keeper() if GUARDS.full(has) else GUARDS
+    if cond == 11:
+        return Talk(RODEMAI, ("30868-10.htm",))
+    return Talk(GUSTAF, ("30760-20.htm",))
+
+
+def _eggs(has: Callable[[int], int]) -> Step:
+    """
+    The four kinds of eggs. Kurtz gives six of the mist drake and a brooch; Lutz four and three of the blitz wyrm, and
+    calls two of them; Fritz three of the blitz wyrm, and two more: in this order the bag tells who has given.
+    """
+    if has(MIST_EGG) < 6:
+        return Talk(KURTZ, ("30763-02.htm",))
+    if has(MIST_EGG) < EGGS:
+        return Talk(LUTZ, ("30762-02.htm",))
+    blitz = has(BLITZ_EGG)
+    if blitz < 5:
+        return Wyrms(LUTZ, 5)
+    if blitz == 5:
+        return Talk(FRITZ, ("30761-02.htm",))
+    if blitz < EGGS:
+        return Wyrms(FRITZ, EGGS)
+    return Talk(MARTIEN) if DRAGONS.full(has) else DRAGONS
+
+
+class ClanAmbition:
+    """One character in the clan's quest for the fifth level."""
+
+    def __init__(self, session, quests, hunter, traveller):
+        self.session = session
+        self.quests = quests
+        self.hunter = hunter
+        #: when the quest was given up to be taken anew
+        self.anew_at = 0.0
+        self.traveller = traveller
+        self.refusal = ""
+
+    # ------------------------------------------------------------------
+    # What is
+    # ------------------------------------------------------------------
+
+    def step(self) -> Step:
+        return plan(self.session.quests.get(QUEST), self.session.item_count)
+
+    def stage(self) -> str:
+        """Where the leader stands: ``start``, ``done``, ``talk``, or the part it wants company for."""
+        s = self.session
+        if s.item_count(SEAL) > 0:
+            return DONE
+        if QUEST not in s.quests:
+            return START
+        return getattr(self.step(), "part", TALK)
+
+    def may_start(self) -> bool:
+        """The leader is a match for the monsters of the quest (with its clan around it)."""
+        return int(self.session.char.level) >= HUNTER_LEVEL
+
+    def holds(self) -> int:
+        """Nothing changes hands in this quest (the interface of :class:`~.proof.AllianceProof`)."""
+        return 0
+
+    def brief(self, leader: bool) -> dict:
+        s = self.session
+        if not leader:
+            return {"id": QUEST, "holds": 0}
+        out = {"id": QUEST, "stage": self.stage(), "cond": s.quests.get(QUEST, 0)}
+        step = self.step() if QUEST in s.quests else None
+        if isinstance(step, Gather):
+            out["have"] = {str(item): s.item_count(item) for item, _ in step.givers}
+        return out
+
+    # ------------------------------------------------------------------
+    # The leader
+    # ------------------------------------------------------------------
+
+    def lead(self) -> bool:
+        """The leader's next step; false with :attr:`refusal` when it did not get on."""
+        s, q = self.session, self.quests
+        self.refusal = ""
+        q.refresh()
+        if self.stage() == DONE:
+            return True
+        facts, step = q.book.facts(QUEST), self.step()
+        before = self._mark(facts)
+        log.info("Pursuit of Clan Ambition: cond %s, %s", s.quests.get(QUEST), step)
+        if isinstance(step, Talk):
+            self._talk(step, facts)
+        elif isinstance(step, Wyrms):
+            self._wyrms(step)
+        elif isinstance(step, Gather):
+            self._gather(step, facts)
+        else:
+            self._keeper(facts)
+        q.refresh()
+        moved = self._mark(facts) != before
+        if not moved and not self.refusal:
+            self.refusal = getattr(q, "refusal", "") or f"no progress at condition {s.quests.get(QUEST)}"
+        return moved
+
+    def _mark(self, facts) -> tuple:
+        s = self.session
+        return s.quests.get(QUEST), s.item_count(SEAL), tuple(s.item_count(i) for i in facts.quest_items)
+
+    def _talk(self, step: Talk, facts) -> None:
+        if not self._go_to(step.npc_id):
+            self.refusal = f"no way to {self.session.knowledge.npc_name(step.npc_id)}"
+            return
+        self.quests.advance(step.npc_id, facts, prefer=step.prefer)
+
+    def _go_to(self, npc_id: int) -> bool:
+        place = PLACES.get(npc_id)
+        if place is None:
+            return self.traveller.go_to_npc(npc_id)
+        self.traveller.scope = None
+        return self.session.distance(place.x, place.y) < 1500 or self.traveller.reach(place, arrive=900)
+
+    def _sees(self, *npc_ids: int) -> bool:
+        return any(npc.npc_id in npc_ids and not npc.dead for npc in self.session.npcs.values())
+
+    def _wyrms(self, step: Wyrms) -> None:
+        s = self.session
+        if not self._go_to(step.npc_id):
+            self.refusal = "no way to the wyrms"
+            return
+        if not s.wait_until(lambda: self._sees(BLITZ_WYRM), CALLED_S):
+            # killed far from the leader, or gone: no other gives these eggs, so the quest is taken anew
+            log.info("Pursuit of Clan Ambition: %d Blitz Wyrm eggs and no wyrm left: the quest is given up and taken anew",
+                     s.item_count(BLITZ_EGG))
+            s.send(packets.build_quest_abort(QUEST))
+            self.anew_at = time.time()
+            s.idle(2.0)
+            return
+        self.hunter.hunt(Point(*map(int, s.position)), monsters={BLITZ_WYRM}, timeout=WYRMS_S, max_deaths=2,
+                         until=lambda: s.item_count(BLITZ_EGG) >= step.count)
+
+    def _gather(self, step: Gather, facts) -> None:
+        s = self.session
+        self.traveller.scope, self.quests.area = None, None
+        monsters = sorted(step.wanted(lambda item: 0))
+        result = self.quests.hunt_spread(replace(facts, kill_npcs=monsters), until=lambda: step.full(s.item_count),
+                                         timeout=HUNT_S, wanted=lambda: step.wanted(s.item_count))
+        log.info("Pursuit of Clan Ambition: %s: %s", {item: s.item_count(item) for item, _ in step.givers}, result)
+
+    def _keeper(self, facts) -> None:
+        """Kill the gravekeeper, and open the coffer it leaves within three minutes."""
+        s = self.session
+        for turn in range(KEEPER_TRIES):
+            if self._sees(COFFER):
+                break
+            if not self._sees(GRAVEKEEPER):
+                spots = sorted(s.knowledge.spawn_points(GRAVEKEEPER), key=lambda p: s.distance(p.x, p.y))
+                if not spots:
+                    self.refusal = "no place of the gravekeeper known"
+                    return
+                if not self.traveller.reach(spots[turn % len(spots)], arrive=500,
+                                            interrupt=lambda: self._sees(GRAVEKEEPER, COFFER)) and s.world.dead:
+                    self.refusal = "died on the way to the gravekeeper"
+                    return
+            self.hunter.hunt(Point(*map(int, s.position)), monsters={GRAVEKEEPER, SLAVE}, timeout=240.0, max_deaths=1,
+                             until=lambda: self._sees(COFFER))
+        if not self._sees(COFFER):
+            self.refusal = "the gravekeeper is not killed yet"
+            return
+        self.quests.advance(COFFER, facts, prefer=("Open",))
+
+    # ------------------------------------------------------------------
+    # A member
+    # ------------------------------------------------------------------
+
+    def errand(self, part: str, monster: int = 0) -> str:
+        """To where the leader hunts, and its monsters beside it for a while; then the leader calls again (``""``)."""
+        s = self.session
+        self.refusal = ""
+        monsters = PART_MONSTERS.get(part)
+        if monsters is None:
+            self.refusal = f"no part {part} in the quest"
+            return ""
+        if not self._to_leader(part):
+            self.refusal = "the leader was not found"
+            return ""
+        until = time.time() + COMPANY_S
+        while time.time() < until and not s.world.dead:
+            here = self._leader_at() or Point(*map(int, s.position))
+            self.hunter.hunt(here, monsters=monsters, timeout=60.0, max_deaths=1, until=lambda: self._leader_moved(here))
+            leader = self._leader_at()
+            if leader is None:
+                break  # it went on, or left
+            if s.distance(leader.x, leader.y) > 600:
+                self.traveller.reach(leader, arrive=300)
+        return ""
+
+    def _leader_at(self) -> Point | None:
+        """Where the clan's leader stands, when it is in sight."""
+        s = self.session
+        name = str(s.clan.leader or "").lower()
+        at = next((s.players[oid] for oid, info in list(s.player_info.items())
+                   if oid in s.players and str(info.get("name") or "").lower() == name), None)
+        return None if at is None else Point(int(at[0]), int(at[1]), int(s.position[2]))
+
+    def _leader_moved(self, here: Point) -> bool:
+        at = self._leader_at()
+        return at is not None and at.distance(here.x, here.y) > 1200
+
+    def _to_leader(self, part: str) -> bool:
+        """Look for the leader where the part is played: beside the wyrms' callers, or at the monsters' camps."""
+        s, found = self.session, lambda: self._leader_at() is not None
+        k = s.knowledge
+        if part == WYRMS_PART:
+            places = [k.nearest_spawn(npc, *s.position[:2]) for npc in (LUTZ, FRITZ)]
+        else:
+            places = camps([p for m in sorted(PART_MONSTERS[part]) for p in k.spawn_points(m)])
+        for place in places:
+            if place is None:
+                continue
+            if found():
+                break
+            self.traveller.scope = None
+            self.traveller.reach(place, arrive=600, interrupt=found)
+        return found()
+
+
+def camps(spots: list[Point], most: int = 4, apart: float = 3500.0) -> list[Point]:
+    """The places with the most monsters round them, ``apart`` from each other: where the leader likely hunts."""
+    crowd = sorted(spots, key=lambda p: -sum(1 for q in spots if q.distance(p.x, p.y) <= 1500))
+    out: list[Point] = []
+    for p in crowd:
+        if all(p.distance(q.x, q.y) > apart for q in out):
+            out.append(p)
+        if len(out) == most:
+            break
+    return out
