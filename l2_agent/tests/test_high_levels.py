@@ -142,6 +142,17 @@ class PlanTest(unittest.TestCase):
         self.assertEqual([s.level for s in self.clans], [2, 3, 4, 5])
         self.assertTrue(all(by[a].grade == "A" for a in (self.clans[2].leader, *self.clans[2].members)))
 
+    def test_a_few_to_try_it_with(self):
+        few, (clan,) = people.trial(self.people, self.clans)
+        self.assertTrue(8 <= len(few) <= 10, len(few))
+        self.assertTrue(all(p in self.people for p in few))
+        self.assertEqual({p.grade for p in few}, set(GRADES))
+        self.assertLessEqual({"healer", "archer", "caster"}, {people._kind(p) for p in few})
+        self.assertEqual([(p.grade, p.dwarf) for p in few if p.dwarf], [("B", 1)])
+        self.assertEqual((clan.name, clan.level, clan.leader), (self.clans[0].name, 2, self.clans[0].leader))
+        self.assertLess(set(clan.members), set(self.clans[0].members))
+        self.assertLessEqual({clan.leader, *clan.members}, {p.account for p in few})
+
     def test_the_file_and_back(self):
         written = json.loads(json.dumps(people.dump(self.people, self.clans)))
         self.assertEqual(people.load(*written), (self.people, self.clans))

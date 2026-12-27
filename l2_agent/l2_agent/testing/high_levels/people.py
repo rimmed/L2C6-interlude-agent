@@ -6,16 +6,16 @@ the clans of the buyers. Only planned here; :mod:`.make` and :mod:`.clans` do it
 from __future__ import annotations
 
 import random
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 from ...clan.charter import clan_name
 from ...fleet import RACE_CLASSES
 from ...market.places import MARKETS
 from ...nicks import nick
-from ...regions import race_of, trait_of
+from ...regions import BOW, race_of, trait_of
 from .. import crowd
 from .grants import Grant, grants
-from .kit import ADENA, GRADES, PURSE, Kit, grade_for
+from .kit import ADENA, GRADES, PURSE, Kit, grade_for, weapon_of
 
 #: accounts of this run only: the others (ptlr, pty, pt2c ...) are not touched
 PREFIX = "pthl"
@@ -218,6 +218,39 @@ def clans(people: list[Veteran], rng: random.Random, taken: set[str]) -> list[Cl
         out.append(ClanSeed(name, c.level, leader.account, [m.account for m in members], c.sp, c.reputation,
                             dict(c.bank), dict(c.leader_has)))
     return out
+
+
+def trial(people, seeds: list[ClanSeed]) -> tuple[list[Veteran], list[ClanSeed]]:
+    """
+    A few of the plan to try it with, who stay a part of it: the first clan's leader and three of its members, two buyers
+    each of C and S, one more of B and A where the clan has none, and the first crafter of B. The clan is the same one, with
+    fewer members: the whole plan goes on from there.
+    """
+    by = {p.account: p for p in people}
+    seed = seeds[0]
+    chosen = [by[seed.leader]]
+
+    def wanted(p: Veteran) -> tuple:
+        """First a kind nobody of the chosen is (healer, archer, caster), then a grade with fewer."""
+        kinds = {_kind(q) for q in chosen}
+        return _kind(p) in kinds, sum(q.grade == p.grade for q in chosen), p.account
+
+    members = [by[a] for a in seed.members]
+    for _ in range(3):
+        chosen.append(min((p for p in members if p not in chosen), key=wanted))
+    inside = [p.account for p in chosen[1:]]
+    clanless = [p for p in people if isinstance(p, Veteran) and not p.dwarf
+                and not any(p.account in (s.leader, *s.members) for s in seeds)]
+    for grade in "CSBA":
+        while sum(p.grade == grade for p in chosen) < (2 if grade in "CS" else 1):
+            chosen.append(min((p for p in clanless if p.grade == grade and p not in chosen), key=wanted))
+    chosen.append(next(p for p in people if getattr(p, "dwarf", 0) == 1 and p.grade == "B"))
+    return sorted(chosen, key=lambda p: p.account), [replace(seed, members=inside)]
+
+
+def _kind(p: Veteran) -> str:
+    second = {v: k for k, v in THIRD.items()}.get(p.class_id, p.class_id)
+    return "healer" if second in HEALERS else "archer" if weapon_of(second) == BOW else "caster" if p.mage else "fighter"
 
 
 def dump(people, seeds) -> tuple[list[dict], list[dict]]:

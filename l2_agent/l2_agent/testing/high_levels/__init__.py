@@ -4,6 +4,7 @@ The characters of a run on the levels 40-78 (``README.md``): who they are (:mod:
 they begin with (:mod:`.clans`)::
 
     python -m l2_agent.testing.high_levels plan   high.json      # who, which class, where, in which clan (reads the names)
+    python -m l2_agent.testing.high_levels trial  high.json      # a few of them with one clan: high-trial.json
     python -m l2_agent.testing.high_levels names  high.json      # new names for those taken since (reads)
     python -m l2_agent.testing.high_levels create high.json [--limit 2] [--only pthl001 ...] [--shard 0/4]   # the server
     python -m l2_agent.testing.high_levels clans  high.json [--only NAME]                       # the server

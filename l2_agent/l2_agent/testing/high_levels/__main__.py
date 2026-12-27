@@ -42,7 +42,7 @@ def _each(what, work) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m l2_agent.testing.high_levels", description=about,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("plan", "names", "create", "clans", "check"))
+    p.add_argument("cmd", choices=("plan", "trial", "names", "create", "clans", "check"))
     p.add_argument("file", type=Path)
     p.add_argument("--limit", type=int, default=0, help="create: only the first so many")
     p.add_argument("--only", nargs="*", default=[], help="create: these accounts; clans: these names")
@@ -60,6 +60,13 @@ def main(argv: list[str] | None = None) -> int:
                                        taken_clans=set(server.sql("SELECT clan_name FROM clan_data").split())))
         return 0
     everybody, seeds = _read(args.file)
+    if args.cmd == "trial":
+        few = args.file.with_name(f"{args.file.stem}-trial.json")
+        if few.exists():
+            p.error(f"{few} is there already")
+        _write(few, *people.trial(everybody, seeds))
+        print(few)
+        return 0
     if args.cmd == "names":
         for old, new in (changed := crowd.rename(everybody)):
             print(f"{old} -> {new}")
