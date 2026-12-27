@@ -697,9 +697,11 @@ class Character:
     def _do_shop(self, _level: int) -> bool:
         if self.in_town:
             self.hunt_check.shots_of_players(time.time())
+        adena = self.session.adena
         done = self.equipment.supply(self.persona.conscientiousness, gear=not self._saving(), **self.supply_market())
         self.equipment.stock(self.hunt_check.order(dungeon=self._to_dungeon()))
-        return done
+        # no merchant was reached: something else then, not the same shop again (ptlr401 on 2026-12-27: 18 times)
+        return done and (self.in_town or self.session.adena != adena)
 
     def supply_market(self) -> dict:
         """The market's say in a shop visit: what the merchant must not get and what goes to the warehouse."""

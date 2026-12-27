@@ -867,10 +867,9 @@ class Mind:
                 return True, "ready"
             if not trip:
                 return False, "not in a town"
-            teleports = self.session.world.teleports
-            ok, note = self._use(SCROLL_OF_ESCAPE)
-            if not ok or not self.session.wait_until(lambda: self.session.world.teleports > teleports, 30.0):
-                return False, note or "did not get to a town"
+            ok, note = self._to_town()
+            if not ok:
+                return False, note
         c.hunt_check.prepare(time.time(), **place, **c.supply_market())
         self._supplies_at = 0.0  # the status shows it at once
         brief = c.hunt_check.brief(**place)
@@ -1062,17 +1061,17 @@ class Mind:
 
     def _to_town(self) -> tuple[bool, str]:
         """
-        To the nearest town with a Scroll of Escape; who is in one stays there. It waits for the 20 s cast: the server
-        lets nobody walk meanwhile, and the next step (a store to look at, the way to the hunt) stood still through it
-        and then found itself somewhere else.
+        To the nearest town with a Scroll of Escape, without one on foot; who is in one stays there. It waits for the
+        20 s cast: the server lets nobody walk meanwhile, and the next step (a store to look at, the way to the hunt)
+        stood still through it and then found itself somewhere else.
         """
         c = self.character
         if c.in_town:
             return True, "in the town already"
-        if not self.session.items_of(SCROLL_OF_ESCAPE):
-            return False, "no such item"
-        ok = c.traveller.escape()
-        return ok, f"at {self.session.position}" if ok else "the cast was broken"
+        if not self.session.items_of(SCROLL_OF_ESCAPE) and self.session.position[2] < NO_WAY_BACK_Z:
+            return False, "no scroll, and no way back into the dungeon"
+        ok = c.traveller.go_home()
+        return ok, f"at {self.session.position}" if ok else "did not get to a town"
 
     def _use(self, item_id: int) -> tuple[bool, str]:
         s = self.session

@@ -390,6 +390,48 @@ class FinderTest(unittest.TestCase):
         self.finder.event({"kind": "directive_failed", "id": prepare["id"], "note": "short of healing 2/11"}, self.now)
         self.assertIn("банки", self.says(self.turn())[0].text)
 
+    def lacking(self, in_town, *what):
+        return {"in_town": in_town, "ready": not what, "lacks": [{"what": w, "have": 0, "need": 100, "stops": True} for w in what]}
+
+    def test_the_leader_buys_shots_before_it_hunts(self):
+        """2026-12-27: two leaders without shots and with 150 000-280 000 adena led their parties on for an hour."""
+        party = [{"name": "Heal", "class_id": 15, "level": 26, "distance": 100}]
+
+        def begin():
+            self.setUp()
+            self.now = 100000.0
+            self.turn(party=party, party_leader="me")
+            self.finder.state, self.finder.place, self.finder.trip = PLAYING, PLACES[0]["place"], None
+
+        begin()
+        out = self.turn(supplies=self.lacking(False, "shots"))
+        self.assertEqual(self.kinds(out), ["resupply"])
+        self.assertRegex(self.says(out)[0].text, "соск|сосок")
+        trip = self.finder.trip.id
+        self.finder.event({"kind": "directive_failed", "id": trip, "note": "did not get to a town"}, self.now)
+        self.assertNotIn("resupply", self.kinds(self.turn(100.0)))
+        self.finder.trip = None
+        self.assertIn("resupply", self.kinds(self.turn(200.0)), "a trip in vain is soon tried again")
+        begin()  # a death took it to a town
+        self.assertEqual(self.kinds(self.turn(supplies=self.lacking(True, "shots"))), ["prepare"])
+        self.finder.event({"kind": "directive_done", "id": self.finder.trip.id, "note": "ready"}, self.now)
+        self.assertEqual(self.kinds(self.turn(supplies=self.lacking(True))), ["travel"])
+        begin()
+        fight = [{"attacks_me": True}]
+        self.assertNotIn("resupply", self.kinds(self.turn(supplies=self.lacking(False, "shots"), monsters=fight)))
+
+    def test_no_party_leaves_without_the_leaders_shots(self):
+        self.turn(party=[{"name": "Heal", "class_id": 15, "level": 26, "distance": 100}], party_leader="me",
+                  supplies=self.lacking(True, "shots"))
+        self.finder.size, self.finder.place = 2, PLACES[0]["place"]
+        done = []
+        for _ in range(8):
+            done += self.kinds(self.turn())
+            if self.finder.trip is not None and self.finder.trip.what != "travel":
+                self.finder.event({"kind": "directive_done", "id": self.finder.trip.id, "note": "ready"}, self.now)
+            self.finder._ready = {"Heal"}
+        self.assertEqual([k for k in done if k != "hold"], ["prepare", "prepare", "prepare", "travel"], "no shop for ever")
+
     def test_who_lost_the_party_goes_back_to_it(self):
         party = [{"name": "Lead", "class_id": 15, "level": 26, "leader": True, "distance": None}]
         self.turn(party=party, party_leader="Lead")

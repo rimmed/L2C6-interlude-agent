@@ -469,6 +469,7 @@ class Session:
         elif pid == MAGIC_SKILL_CANCELED and len(body) >= 5:
             if struct.unpack_from("<i", body, 1)[0] == char.object_id:
                 self.cast_broken_at = now
+                self.world.cast_until = min(self.world.cast_until, now)  # free to fight at once
         elif pid == G.CHANGE_WAIT_TYPE and len(body) >= 9:
             oid, wait_type = struct.unpack_from("<ii", body, 1)
             if oid == char.object_id:

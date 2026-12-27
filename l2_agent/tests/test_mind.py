@@ -401,7 +401,7 @@ class ToTownTest(unittest.TestCase):
         m = Mind.__new__(Mind)
         m.session = SimpleNamespace(world=SimpleNamespace(dead=False), position=(0, 0, 0), items_of=lambda _i: [{}] * scrolls)
         m.character = SimpleNamespace(in_town=in_town, fighter=SimpleNamespace(rooms=SimpleNamespace(asked_rest=0.0)),
-                                      traveller=SimpleNamespace(escape=lambda: read.append(1) or arrives))
+                                      traveller=SimpleNamespace(go_home=lambda: read.append(1) or arrives))
         m.social = m.play = None
         return m, read
 
@@ -418,8 +418,13 @@ class ToTownTest(unittest.TestCase):
         self.assertEqual(read, [])
 
     def test_without_a_scroll(self):
+        """2026-12-27: 38 of 57 trips for supplies ended with "no such item": it goes on foot then."""
         m, read = self.mind(in_town=False, scrolls=0)
-        self.assertEqual(m._act(Directive("d", "town", {})), (False, "no such item"))
+        self.assertTrue(m._act(Directive("d", "town", {}))[0])
+        self.assertEqual(read, [1])
+        m.session.position = (0, 0, -7900)  # a catacomb: no way back into it
+        self.assertFalse(m._act(Directive("d", "town", {}))[0])
+        self.assertEqual(read, [1])
 
 
 class InviteTest(unittest.TestCase):

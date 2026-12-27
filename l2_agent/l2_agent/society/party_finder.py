@@ -61,6 +61,8 @@ SILENT_S = 120.0
 GONE_S = 30.0
 #: "банки закінчились" at most this often
 RESUPPLY_S = 1500.0
+#: ... after a trip that brought nothing so soon again; so many looks into the shop before a party leaves without shots
+RESUPPLY_AGAIN_S, SHOPS_BEFORE = 240.0, 2
 #: this far from the middle of the party's place its people are not there (they came to life in a town); nearer than
 #: this the leader has looked there
 AT_PLACE, IN_PLACE = 8000.0, 1200.0
@@ -155,6 +157,8 @@ class PartyFinder:
         self._out: list = []
         self._ready: set[str] = set()
         self._asked_ready = 0.0
+        #: how often it shopped for shots before leaving with its party
+        self._shopped = 0
         self._told_shopping = False
         self._went = False
         self._asked: dict[str, float] = {}
@@ -600,6 +604,7 @@ class PartyFinder:
         if self.state not in (GATHERING, PLAYING):
             self.state, self.since, self.talk, self.expected = GATHERING, now, None, ("", 0.0)
             self._ready, self._asked_ready, self._went, self._told_shopping = set(), 0.0, False, False
+            self._shopped = 0
             self.life.begin(now)
             self._seen = set()
             if not self.organizes:
@@ -652,6 +657,11 @@ class PartyFinder:
             self._prepare(now)
             return
         if members <= self._ready or now - self._asked_ready > READY_S:
+            if "shots" in self._short() and self._shopped < SHOPS_BEFORE:  # nobody leads a party out without them
+                self._shopped += 1
+                self._out.append(Say("party", self.talk_words.say("shopping")))
+                self._prepare(now, "shopping")
+                return
             known = {p["place"] for p in self._status.get("places") or []}
             if not self.place or self.place in known - {p["place"] for p in self._open_places(size)}:
                 self.place = self._choose_place(now, size) or self.place  # chosen for more than have come
@@ -666,6 +676,8 @@ class PartyFinder:
     def _play(self, now: float, leads: bool) -> None:
         status = self._status
         members = {m["name"] for m in status["party"] if m.get("name")}
+        if self._shops(now):
+            return
         if leads:
             if members - self._seen and self.place:
                 self._out.append(Say("party", self.talk_words.say("here", place=self.place)))
@@ -683,14 +695,6 @@ class PartyFinder:
             self._behind_since = 0.0
             self._travel(now)
             return
-        supplies = status.get("supplies") or {}
-        out_of = next((lack["what"] for lack in supplies.get("lacks") or [] if lack.get("stops")), None)
-        if out_of and not supplies.get("in_town") and now - self._resupply_at > RESUPPLY_S \
-                and not any(m.get("attacks_me") for m in status.get("monsters") or []):
-            self._resupply_at = now
-            self._out.append(Say("party", self.talk_words.say("resupply", lack=LACK_WORDS.get(out_of, out_of))))
-            self._start("resupply", now, "out of supplies")
-            return
         puller = self.contract.puller
         healers = [n for n, r in self.contract.roles.items() if r == "healer" and n != status.get("name")]
         named = (self._mode_now().get("args") or {}).get("healer")
@@ -699,6 +703,28 @@ class PartyFinder:
             self._mode("lead", now, **({"healer": healer} if healer else {}))
         else:
             self._mode("party_play", now, leader=puller, role=self._role, **({"healer": healer} if healer else {}))
+
+    def _short(self) -> list[str]:
+        """What it has the adena for and too little of, the most needed first."""
+        return [lack["what"] for lack in (self._status.get("supplies") or {}).get("lacks") or [] if lack.get("stops")]
+
+    def _shops(self, now: float) -> bool:
+        """
+        Something ran out: to a town for it, or into the shops of the one it stands in (a death took it there), before
+        the hunt goes on. The leader too: 2026-12-27 two led their parties for an hour and more without a shot.
+        """
+        short = self._short()
+        if not short or now - self._resupply_at <= RESUPPLY_S \
+                or any(m.get("attacks_me") for m in self._status.get("monsters") or []):
+            return False
+        self._resupply_at = now
+        if self._status["supplies"].get("in_town"):
+            self._out.append(Say("party", self.talk_words.say("shopping")))
+            self._prepare(now, "return" if self.place else "shopping")
+        else:
+            self._out.append(Say("party", self.talk_words.say("resupply", lack=LACK_WORDS.get(short[0], short[0]))))
+            self._start("resupply", now, "out of supplies")
+        return True
 
     def _off_place(self) -> float:
         """
@@ -800,6 +826,9 @@ class PartyFinder:
             key, words = ("ready_less", {"lack": short[0]}) if short else ("ready", {})
             if self._status.get("party_leader") != "me":
                 self._out.append(Say("party", self.talk_words.say(key, **words)))
+        elif trip.what == "resupply":
+            if not ok:
+                self._resupply_at = now - RESUPPLY_S + RESUPPLY_AGAIN_S
         elif trip.what == "return":
             self._travel(now)
         elif trip.what == "travel":
