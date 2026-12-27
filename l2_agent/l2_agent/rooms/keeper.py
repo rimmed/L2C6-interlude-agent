@@ -84,6 +84,8 @@ STAY_S, OVERDUE_S = 1200.0, 60.0
 RETREAT_S, RETREAT_AGAIN_S, COVER_S = 25.0, 40.0, 3.0
 #: two monsters on a member this far from all the others: it runs to them, again only after so long
 CUT_OFF, CUT_OFF_AGAIN_S = 500.0, 10.0
+#: one of us that set off so lately counts as near where it stood
+SET_OFF_S = 2.0
 #: nobody withdraws with more HP than this
 RUNS_FROM = 0.85
 #: a retreat must save at least this share of HP; the monsters behind a runner hit it this much of the time (estimate)
@@ -198,6 +200,8 @@ class RoomKeeper:
         self._behind_since = 0.0
         #: member -> (where it stands, since when)
         self._stood: dict[int, tuple[tuple[float, float], float]] = {}
+        #: member -> where it stood before that: the place we know of another is the one it walks to
+        self._stood_before: dict[int, tuple[float, float]] = {}
         self.acting = False
         #: whom we follow and when that was last so; when it said something, may be begun for, and waits until, how many times
         self._follows: tuple[int, float] = (0, 0.0)
@@ -559,6 +563,8 @@ class RoomKeeper:
             if m.at is not None:
                 old = self._stood.get(m.member.object_id)
                 if old is None or m.sits or math.dist(old[0], m.at) > 60:  # who sits rests: it is not idle
+                    if old is not None and old[0] != m.at:
+                        self._stood_before[m.member.object_id] = old[0]
                     self._stood[m.member.object_id] = (m.at, now)
         if now - self._seen_at >= 1.0:
             self._seen_at = now
@@ -1210,7 +1216,13 @@ class RoomKeeper:
         others = self.near(mates)[1:]
         if on_me < 2 or not others or now - self._withdrew_at < CUT_OFF_AGAIN_S:
             return None
-        far = lambda m: self.session.distance(*m.at)
+
+        def far(m: Mate) -> float:
+            """One that set off a moment ago is near still (2026-12-27: an archer beside a tank, the tank ran where it was to go)."""
+            oid = m.member.object_id
+            before = self._stood_before.get(oid) if now - self._stood.get(oid, (m.at, 0.0))[1] < SET_OFF_S else None
+            return min(self.session.distance(*at) for at in (m.at, before) if at is not None)
+
         nearest = min(others, key=far)
         return nearest.at if far(nearest) > CUT_OFF else None
 

@@ -62,8 +62,11 @@ class PartyAccord:
         self.plan: Plan | None = None
         self._heard_at = 0.0
 
-    def listen(self, now: float, where) -> None:
-        """The lines of the party since the last time. ``where``: object id -> the place of a member."""
+    def listen(self, now: float, where, outside=lambda spot: spot) -> None:
+        """
+        The lines of the party since the last time. ``where``: object id -> the place of a member; ``outside``: a place ->
+        where one waits outside when a plan was told there.
+        """
         for line in list(getattr(self.session, "chat", ())):
             if line["time"] <= self._heard_at:
                 continue
@@ -73,8 +76,12 @@ class PartyAccord:
             said = heard(str(line["text"]))
             if said is None:
                 continue
-            at = where(line.get("object_id"))
+            # where it stood when it said so: by the time we read it, it may be on its way into the room
+            now_at, said_at = where(line.get("object_id")), line.get("at")
+            at = (*said_at, now_at[2] if now_at is not None else self.session.position[2]) if said_at else now_at
             spot = Point(*map(int, at)) if at is not None else None
+            if said[0] and spot is not None:
+                spot = outside(spot)
             # outside without a place to be at is no plan
             self.plan = Plan(said[0], said[1], spot, now) if spot is not None or not said[0] else None
         if self.plan is not None and now - self.plan.at > HOLDS_S:
