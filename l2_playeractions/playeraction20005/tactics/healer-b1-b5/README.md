@@ -15,7 +15,7 @@ Agents only, all level 48, `tactics` 1, from the corridor of room 7, soulshots a
 | Aldwena's MP, lowest / mean | 78 / 86 % | 83 / 96 % | 31 / 86 % |
 | Heals (Heal, Battle Heal, Group Heal) | 0 | 45, 0, 1 | 74, 2, 2 |
 | Rest: Gardric / Theliand | 14 % / - | 35 % / - | 3 % / 4 % |
-| Greater Healing Potions Gardric had at the start | 18 | 2 | 0 |
+| Greater Healing Potions Gardric had at the start | 23 | 2 | 0 |
 | Plans said for one / two / three | 2 / 15 / 0 | 0 / 10 / 0 | 3 / 15 / 2 |
 | ... no safe plan, the most careful one | 3 | 0 | 0 |
 | Fights planned for two: one / two / three came | 7 / 5 / 0 | 3 / 5 / 1 | 2 / 4 / 2 |
