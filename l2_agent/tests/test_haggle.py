@@ -234,6 +234,28 @@ class DealTest(unittest.TestCase):
         self.assertEqual(result.status, "done")
         self.assertFalse(result.trick)
 
+    def test_the_window_closes_while_it_goes_after_the_partner(self):
+        """2026-12-27: the partner walked off and closed the window: an error instead of a cancelled deal."""
+        s = FakeSession([{"object_id": 99, "item_id": 57, "count": 1500}])
+        dd, said = self.deal(s)
+        looks = []
+
+        def beside(_oid, reach):
+            if s.trade is not None and reach == deal_module.OK_RANGE:
+                looks.append(reach)
+                return False
+            return True
+
+        def walk(_x, _y):
+            s.trade, s.trade_result = None, (0, time.time())
+
+        import l2_agent.market.deal as deal_module
+        dd._beside, dd.walk = beside, walk
+        result = dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=2)
+        self.assertTrue(looks)
+        self.assertEqual(result.status, "cancelled")
+        self.assertFalse([t for t in said if "не вистачає" in t])
+
     def test_partner_short_is_not_ok(self):
         s = FakeSession([{"object_id": 99, "item_id": 57, "count": 1500}])
         dd, said = self.deal(s)

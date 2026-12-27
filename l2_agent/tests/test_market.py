@@ -19,6 +19,7 @@ import pandas as pd
 from l2_agent.market.browse import ShopBrowser
 from l2_agent.market.disposition import LootDisposition, MarketView
 from l2_agent.market.journal import MarketLog
+from l2_agent.market.shop import PrivateShop
 from l2_agent.market.prices import PriceBook
 from l2_agent.market.stock import Batch, StockPolicy
 from l2_agent.mind.directives import CommandError, parse_command
@@ -194,6 +195,19 @@ class SessionStoreTest(unittest.TestCase):
         s._handle(bytes(bought.b), 2.0)
         self.assertEqual([(d["side"], d["with"], d["item_id"], d["count"]) for d in s.store_deals],
                          [("sold", "Kavron", 1868, 4), ("bought", "Borvik", 2370, 1)])
+
+
+class StoreListTest(unittest.TestCase):
+    def test_what_was_sold_on_the_way_is_not_put_up(self):
+        """2026-12-27: an earring sold in the chat on the way to the market stood in the list and ended the agent."""
+        items = [{"object_id": 1, "item_id": 5437}, {"object_id": 2, "item_id": 5158, "equipped": True}]
+        shop = PrivateShop(SimpleNamespace(char=SimpleNamespace(items=items)))
+        shop.slots = lambda _sell: 1
+        opened = []
+        shop._open = lambda sell, title, packet, listed: opened.append(listed) or True
+        self.assertTrue(shop.open_sell([(268599771, 1, 7802), (1, 1, 6810), (2, 1, 4564)], "t"))
+        self.assertEqual([[i["item_id"] for i in listed] for listed in opened], [[5437]])
+        self.assertFalse(shop.open_sell([(268599771, 1, 7802)], "t"))
 
 
 class Items:
