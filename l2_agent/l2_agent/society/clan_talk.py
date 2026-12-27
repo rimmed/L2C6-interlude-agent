@@ -62,6 +62,8 @@ IN_TOWN = 6000.0
 FRESH_S = 60.0
 
 
+#: after somebody has joined the leader says again what the clan needs, this much later
+TELLS_NEW_S = (240.0, 900.0)
 #: the clan's quest: the leader calls for the symbols and names the herbs at most this often
 Q_SYMBOLS_EVERY_S, Q_HERBS_EVERY_S = 600.0, 900.0
 #: a thing of the quest is handed to the leader from this near, and tried again after so long
@@ -91,7 +93,7 @@ class ClanTalk:
         self.leader = ClanLeader(self.leaning, self.memory, rng=self.rng)
         self.duty = ClanDuty(self.leaning, self.rng)
         self.words = Recruiter(self.rng)
-        #: the leader: the need it called the clan for last, (kind, level, item) -> when
+        #: the leader: the needs it called the clan for, (kind, level, item) -> when it does again
         self._needed: dict[tuple, float] = {}
         #: the leader: the members that said they come to the statue, in that order; when it spoke of the quest last
         self._helpers: list[str] = []
@@ -207,6 +209,9 @@ class ClanTalk:
             if e.get("leader") != self.name:
                 self._say("clan", self.words.line("hello"))
         elif kind == "clan_changed":
+            if e.get("joined") and self.me.get("leader"):  # the new one has not heard what the clan saves for
+                again = now + self.rng.uniform(*TELLS_NEW_S)
+                self._needed = {need: min(at, again) for need, at in self._needed.items()}
             for joined in e.get("joined") or []:
                 self.promised.pop(joined, None)
                 self.first_seen.setdefault(joined, now)
@@ -515,9 +520,9 @@ class ClanTalk:
         if not need or int(self.clan.get("online") or 0) < 2:
             return
         key = (need.get("kind"), int(need.get("level") or 0), int(need.get("item") or 0))
-        if now - self._needed.get(key, 0.0) < NEED_EVERY_S * self.rng.uniform(0.8, 1.3):
+        if now < self._needed.get(key, 0.0):
             return
-        self._needed[key] = now
+        self._needed[key] = now + NEED_EVERY_S * self.rng.uniform(0.8, 1.3)
         if need.get("kind") == ADENA:
             text = self.words.line("needs_adena", level=need["level"], amount=amount_words(int(need["amount"])))
         else:

@@ -269,6 +269,11 @@ class TalkTest(unittest.TestCase):
         self.tell(boss, status("Aldric", 40, wolves, leader_self(call=item, recruits=False), at=NOW + 10))
         line = next(s for s in self.split(boss.step(NOW + 10))[0] if s.channel == "clan")
         self.assertEqual(read_need(line.text), item)
+        # who joins after the call hears it too, before the three hours are over
+        boss.event({"kind": "clan_changed", "joined": ["Newt"], "left": []}, NOW + 20)
+        self.split(boss.step(NOW + 21))
+        self.tell(boss, {**boss._status, "time": NOW + 1000})
+        self.assertTrue([s for s in self.split(boss.step(NOW + 1000))[0] if read_need(s.text)])
         # nobody else online: the leader does not talk to itself
         alone = self.talk("Bran", BOSS)
         self.tell(alone, status("Bran", 40, {**WOLVES, "leader": "Bran", "online": 1}, leader_self(call=call, recruits=False)))
