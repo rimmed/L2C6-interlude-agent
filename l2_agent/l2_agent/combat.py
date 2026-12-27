@@ -19,7 +19,7 @@ import numpy as np
 
 from l2_actor.executor import find_healing_potion
 from l2_client import packets
-from l2_client.tools.data import npc_data
+from l2_client.tools.data import npc_data, skill_data
 
 from .approach import Approach, Step
 from .deadly import DeadlyPlaces
@@ -33,6 +33,11 @@ from .session import FIT_HP, Session
 from .support import SupportAlone
 
 log = logging.getLogger(__name__)
+
+#: skills that do nothing but give HP, or MP, back; cures
+HP_EFFECTS = frozenset({"Heal", "HealOverTime", "HealPercent"})
+MP_EFFECTS = frozenset({"ManaHeal", "ManaHealByLevel", "ManaHealOverTime", "ManaHealPercent"})
+CURES = frozenset({"DispelBySlot"})
 
 
 @dataclass
@@ -51,6 +56,9 @@ class CombatConfig:
     buff_potions: bool = True
     #: no healing potion above this share of HP: the model drank three of four in full health
     potion_hp: float = 0.7
+    #: no heal above this share of HP (of MP for a recharge) of whom it would heal: a summoner spent all its MP on a
+    #: servitor in full health, 26 heals of 28 (2026-12-26)
+    heal_hp: float = 0.75
     #: items on the ground within this distance are picked up between fights (the model loots only now and then)
     pickup_range: float = 900.0
     #: a monster another player fights is left to it for this long (not the character's target, not one attacking
@@ -160,6 +168,8 @@ class Fighter:
         #: the last monster the model spoiled: (object id, casts, when the last was)
         self._spoiled: tuple[int, int, float] = (0, 0, 0.0)
         self._moved_at = 0.0
+        #: when the model was last asked for a potion in the middle of a cast
+        self._cast_asked = 0.0
         self._looked_at = 0.0
         #: what :meth:`threat_ahead` found: (npc id, name)
         self._threat: tuple[int, str] | None = None
@@ -240,7 +250,10 @@ class Fighter:
             return False
         if self.needs_rest() and not self.attackers(now) and not world.target_alive():
             return False  # the sit on its way is not answered yet: no new fight on the last of the HP
-        if now - self._last_decision < self.cfg.decision_interval or executor.busy(now):
+        if now - self._last_decision < self.cfg.decision_interval:
+            return False
+        if executor.busy(now):
+            self.drink_in_cast(now)
             return False
         return not self._come_closer(now)
 
@@ -251,17 +264,8 @@ class Fighter:
             self._last_decision = now
             self.did.append((round(now % 1000, 1), "sleep"))
             return
-        obs = s.encoder.observe(world.char, world.target_id, world.xy, has_loot=any(i.get("mine") for i in world.pending_loot),
-                                has_potion=find_healing_potion(world.char) is not None, now=now)
+        obs = self._observe(now)
         fighting = world.target_alive() or bool(self.attackers(now))
-        if fighting and now - self._moved_at < MOVE_EVERY_S \
-                and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
-            # the model at times steps around its target forever instead of hitting it (a mystic of level 20 did)
-            obs.valid["moved"] = False
-        if self.attackers(now) and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
-            obs.valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
-        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1):
-            obs.valid["used_item"] = False
         decision = s.encoder.act(obs, sample=not self.cfg.greedy, rng=self.rng)
         if fighting and decision.action == "moved":
             self._moved_at = now
@@ -279,6 +283,81 @@ class Fighter:
                               len(self.attackers(now)), len(world.char.radar.entries)))
         self._last_decision = now
         self._hands_on(now)
+
+    def _observe(self, now: float):
+        """What the model sees now and may do."""
+        s, world = self.session, self.session.world
+        obs = s.encoder.observe(world.char, world.target_id, world.xy, has_loot=any(i.get("mine") for i in world.pending_loot),
+                                has_potion=find_healing_potion(world.char) is not None, now=now)
+        fighting = world.target_alive() or bool(self.attackers(now))
+        if fighting and now - self._moved_at < MOVE_EVERY_S \
+                and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
+            # the model at times steps around its target forever instead of hitting it (a mystic of level 20 did)
+            obs.valid["moved"] = False
+        if self.attackers(now) and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
+            obs.valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
+        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1):
+            obs.valid["used_item"] = False
+        useful = tuple(i for i in obs.usable_slots if not self._vain_heal(obs.panel[i]))
+        if len(useful) < len(obs.usable_slots):
+            obs = replace(obs, usable_slots=useful, valid={**obs.valid, "used_skill": obs.valid["used_skill"] and bool(useful)})
+        return obs
+
+    def _vain_heal(self, skill_id: int) -> bool:
+        """
+        A heal or recharge nobody it reaches needs. One for a single target goes to the selected one: with a monster selected
+        the server refuses it, and a cure too.
+        """
+        attrs = skill_data.skill_attrs(skill_id)
+        if attrs is None or not attrs.effects or not attrs.effects <= HP_EFFECTS | MP_EFFECTS | CURES:
+            return False
+        s, world = self.session, self.session.world
+        party = getattr(getattr(s, "party", None), "members", None) or {}
+        pet = getattr(s.char, "pet", None) or {}
+        me = {k: getattr(s.char, k, 0) for k in ("cur_hp", "max_hp", "cur_mp", "max_mp")}
+        if skill_data.needs_summon(skill_id):
+            whom = [pet]
+        elif attrs.target_type == "SELF":
+            whom = [me]
+        elif skill_data.targets_self(skill_id):  # the party, the clan
+            whom = [me, *party.values()]
+        elif world.target_id in party:
+            whom = [party[world.target_id]]
+        elif world.target_id == getattr(s.char, "object_id", None):
+            whom = [me]
+        elif pet and world.target_id == pet.get("object_id"):
+            whom = [pet]
+        else:
+            return True
+        if attrs.effects <= CURES:
+            return False
+        kinds = [k for k, effects in (("hp", HP_EFFECTS), ("mp", MP_EFFECTS)) if attrs.effects & effects]
+        # numbers that did not come yet stand for a need
+        return all(m.get(f"max_{k}") and m.get(f"cur_{k}", 0) > self.cfg.heal_hp * m[f"max_{k}"] for m in whom for k in kinds)
+
+    def drink_in_cast(self, now: float) -> bool:
+        """
+        A cast runs: the model is asked as ever, and of all it may answer only a healing potion is done. The server takes
+        a potion in the middle of a cast and the cast goes on; any other command would break it. (2026-12-26: a warlock
+        of level 48 was asked twice in its last 14 seconds, between casts of 2-6 s, and died with 95 potions in the bag; the
+        model wanted one at 25 % of its HP.) ``True`` when it drank.
+        """
+        s, world, executor = self.session, self.session.world, self.session.executor
+        if now >= world.cast_until or now - self._cast_asked < self.cfg.decision_interval:
+            return False
+        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1) or find_healing_potion(world.char) is None:
+            return False
+        self._cast_asked = now
+        history = s.encoder.history()
+        obs = self._observe(now)
+        decision = s.encoder.act(obs, sample=not self.cfg.greedy, rng=self.rng) if obs.valid["used_item"] else None
+        if decision is None or decision.action != "used_item":
+            s.encoder.restore(history)  # nothing was done: the next decision sees no step here
+            return False
+        did = executor.execute(decision, now)
+        self.did.append((round(now % 1000, 1), did, int(world.char.cur_hp), int(world.char.cur_mp), "in a cast", None,
+                         len(self.attackers(now)), len(world.char.radar.entries)))
+        return True
 
     def engage(self, mob: int) -> None:
         """Take a monster as the target and go for it: the model alone does not walk to a passive one far off."""

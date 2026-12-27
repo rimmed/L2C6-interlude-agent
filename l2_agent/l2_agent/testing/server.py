@@ -46,16 +46,23 @@ def sql(statement: str) -> str:
     return done.stdout
 
 
-def set_position(name: str, x: int, y: int, z: int, access_level: int | None = None) -> bool:
-    """Move an offline character (and set its access level); ``False`` when it is online or unknown."""
+def _whose(name: str, account: str | None) -> str:
+    """The condition that picks a character: names are one to the database in any case, so better with the account."""
+    return f"char_name='{name}'" + (f" AND account_name='{account}'" if account else "")
+
+
+def set_position(name: str, x: int, y: int, z: int, access_level: int | None = None, account: str | None = None) -> bool:
+    """
+    Move an offline character (and set its access level); ``False`` when it is online, unknown or not of ``account``.
+    """
     access = f", accesslevel={int(access_level)}" if access_level is not None else ""
     out = sql(f"UPDATE characters SET x={int(x)}, y={int(y)}, z={int(z)}{access} "
-              f"WHERE char_name='{name}' AND online=0; SELECT ROW_COUNT();")
+              f"WHERE {_whose(name, account)} AND online=0; SELECT ROW_COUNT();")
     return out.strip().endswith("1")
 
 
-def set_access(name: str, access_level: int) -> bool:
+def set_access(name: str, access_level: int, account: str | None = None) -> bool:
     """Set an offline character's access level (0 player, 30 General GM, 100 master); ``False`` when online."""
-    out = sql(f"UPDATE characters SET accesslevel={int(access_level)} WHERE char_name='{name}' AND online=0; "
+    out = sql(f"UPDATE characters SET accesslevel={int(access_level)} WHERE {_whose(name, account)} AND online=0; "
               "SELECT ROW_COUNT();")
     return out.strip().endswith("1")

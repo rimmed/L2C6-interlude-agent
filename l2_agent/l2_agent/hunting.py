@@ -19,7 +19,7 @@ from .deadly import DEATHS_S
 from .journal import recorded
 from .knowledge import Area, Point
 from .mind.servitor import ServitorKeeper
-from .regions import DION, GIRAN, GLUDIO
+from .regions import DION, GIRAN, GLUDIN, GLUDIO
 from .roles import SUPPORTS
 from .rooms.keeper import FIGHTS_S
 from .session import Session
@@ -51,8 +51,10 @@ SPOIL, SPOILED, SPOIL_TRIES = 254, (612, 357), 8
 GROUND_BELOW, GROUND_ABOVE = 4, 2
 #: a support alone hunts monsters so many levels under its own, those that attack nobody first
 SUPPORT_BELOW = (5, 3)
-#: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level on
-ELSEWHERE, ELSEWHERE_LEVEL = (DION, GLUDIO, GIRAN), 18
+#: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level
+#: on: the one the gatekeepers of the villages take on at. The fields of Dion begin at 18, those of Giran at 28; with 18
+#: here whoever stood there at 15-17 found nothing and asked again every half a minute (2026-12-26)
+ELSEWHERE, ELSEWHERE_LEVEL = (DION, GLUDIO, GLUDIN, GIRAN), 15
 #: classes without an attack spell until this level (the Orc Mystic's first is Life Drain at 7): they fight with
 #: the staff in a robe and died 400 times in an evening against 18 deaths of the Orc Fighters
 WEAK_UNTIL = {49: 7}
@@ -142,7 +144,7 @@ class Hunter:
                 and here.contains(self.ground["cx"], self.ground["cy"]):  # not the one on the island it has left
             return self.ground
         grounds = []
-        areas = (here, *(ELSEWHERE if level >= ELSEWHERE_LEVEL else ()))  # around Giran nothing suits level 20
+        areas = (here, *(ELSEWHERE if level >= ELSEWHERE_LEVEL else ()))  # around Giran nothing suits under 28
         for passive, area in ((passive, area) for passive in ways for area in areas):
             grounds = s.knowledge.hunting_grounds(area, level, below=below, above=above, passive_only=passive)
             grounds = [g for g in grounds if not self.avoids(g["cx"], g["cy"]) and not self._killed_it(g)]

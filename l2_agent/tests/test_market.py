@@ -5,6 +5,7 @@ state of the session, prices, the bag's batches and the loot decisions.
 Run from ``l2_agent/``: ``python -m unittest tests.test_market``.
 """
 
+import math
 import random
 import struct
 import tempfile
@@ -15,6 +16,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
+from l2_agent.market.browse import ShopBrowser
 from l2_agent.market.disposition import LootDisposition, MarketView
 from l2_agent.market.journal import MarketLog
 from l2_agent.market.prices import PriceBook
@@ -163,7 +165,7 @@ class SessionStoreTest(unittest.TestCase):
 
         s = Session.__new__(Session)
         s.world = SimpleNamespace(char=SimpleNamespace(object_id=1))
-        s.players, s.player_info, s.players_sitting, s.npcs = {}, {}, set(), {}
+        s.players, s.player_info, s.players_sitting, s.players_seated, s.npcs = {}, {}, set(), set(), {}
         s.shops, s.store_list, s.store_manage, s.own_store_title = {}, None, None, ""
         s.store_deals, s.system_messages = __import__("collections").deque(maxlen=10), []
         s.player_targets, s.chat = {}, []
@@ -270,6 +272,38 @@ class PriceBookTest(unittest.TestCase):
         for _ in range(5):
             book.see(1060, 500, "ask", "X")
         self.assertLessEqual(book.most(1060), book.npc_sells(1060))
+
+
+class BrowserTest(unittest.TestCase):
+    def test_a_store_that_sold_out_keeps_its_name_in_the_deal(self):
+        """The server closes the store with the last piece, so the owner is no longer among the stores after the deal."""
+        shots, seen, bag = 1463, [], {}
+        s = SimpleNamespace(shops={7: {"name": "Borvik", "x": 0, "y": 0}}, adena=100_000,
+                            item_count=lambda i: bag.get(i, 0), wait_until=lambda ready, _s: ready())
+
+        def deal(_body):
+            bag[shots] = 859
+            s.shops.clear()
+
+        s.transact = deal
+        prices = SimpleNamespace(see=lambda *a: seen.append(a))
+        browser = ShopBrowser(s, lambda *_: True, prices)
+        browser.look = lambda _o: {"kind": "sell", "package": False,
+                                   "items": [{"object_id": 1, "item_id": shots, "count": 859, "price": 11}]}
+        self.assertEqual(browser.buy(7, {shots: 2000}, {shots: 11}), {shots: 859})
+        self.assertEqual(seen, [(shots, 11, "deal", "Borvik", 859)])
+
+
+    def test_a_store_it_did_not_get_to_is_not_clicked(self):
+        """2026-12-26: 8 of 107 looks ended in "did not open": the click came from a thousand units off."""
+        sent = []
+        s = SimpleNamespace(shops={7: {"name": "vosaigal", "x": 2000, "y": 0}}, position=(0, 0, 0), store_list=None,
+                            distance=lambda x, y: math.hypot(x, y), send=sent.append, wait_until=lambda ready, _s: ready())
+        self.assertIsNone(ShopBrowser(s, lambda *_: False, SimpleNamespace()).look(7))
+        self.assertEqual(sent, [])
+        s.shops[7]["x"] = 200  # beside a store in a crowd
+        ShopBrowser(s, lambda *_: False, SimpleNamespace()).look(7)
+        self.assertEqual(len(sent), 2)
 
 
 class StockTest(unittest.TestCase):

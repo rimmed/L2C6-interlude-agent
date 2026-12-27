@@ -1,8 +1,11 @@
 """
 The characters of a long run (:mod:`l2_agent.longrun`): players of level 20-32 of every race and first class, with
-D-grade gear and supplies, spread over the four market towns::
+D-grade gear and supplies, spread over the four market towns; below level 20 still of the race's starting class, with
+no-grade gear::
 
     python -m l2_agent.testing.crowd plan   crowd.json --count 100       # who, which class, where (reads the names)
+    python -m l2_agent.testing.crowd plan   more.json --count 150 --first 101 --levels 15-32       # more of them
+    python -m l2_agent.testing.crowd names  crowd.json                   # new names for those taken since (reads)
     python -m l2_agent.testing.crowd create crowd.json [--limit 2] [--shard 0/4]    # the server
     python -m l2_agent.testing.crowd check  crowd.json                   # what the server's database holds (reads)
 
@@ -28,7 +31,7 @@ from .gm import MASTER, command
 
 LEVELS = (20, 32)
 #: experience at the start of the levels (``stats/players/experience.xml``)
-EXP = {20: 835854, 21: 1023775, 22: 1242536, 23: 1495531, 24: 1786365, 25: 2118860, 26: 2497059, 27: 2925229,
+EXP = {15: 254327, 16: 331864, 17: 426284, 18: 539995, 19: 675590, 20: 835854, 21: 1023775, 22: 1242536, 23: 1495531, 24: 1786365, 25: 2118860, 26: 2497059, 27: 2925229,
        28: 3407873, 29: 3949727, 30: 4555766, 31: 5231213, 32: 5981539}
 RACES = {"human": 0, "elf": 1, "darkelf": 2, "orc": 3, "dwarf": 4}
 HEAVY = {351: 1, 2378: 1, 2411: 1, 2425: 1}  # Blast Plate, Brigandine Gaiters, Helmet and Boots
@@ -38,6 +41,11 @@ SHIELD, REVOLUTION, BONEBREAKER, DAGGER, FISTS, STAFF = 2493, 129, 159, 225, 262
 SOULSHOTS, SPIRITSHOTS = {1463: 3000}, {3948: 2000}  # D grade
 SUPPLIES = {57: 150_000, 1539: 30, 736: 3}  # adena, Greater Healing Potions, Scrolls of Escape
 MANA = {728: 15}
+#: the first class is chosen at this level; whoever is below it wears no-grade gear instead: what stands for what
+FIRST_CLASS = 20
+NO_GRADE = {351: 26, 2378: 34, 391: 27, 413: 33, 437: 431, 470: None, 2411: 44, 2425: 39,  # Bronze, Hard Leather, robe
+            SHIELD: 625, REVOLUTION: 68, BONEBREAKER: 155, DAGGER: 219, FISTS: 257, STAFF: 177,
+            1463: 1835, 3948: 3947}
 
 
 @dataclass(frozen=True)
@@ -84,6 +92,12 @@ class Resident:
     x: int
     y: int
     z: int
+    #: below FIRST_CLASS: the first class it is going to choose, which says what it wears
+    path: int = 0
+
+    @property
+    def kind(self) -> Kind:
+        return KINDS[self.path or self.class_id]
 
 
 def _place(spot, rng: random.Random, ground) -> tuple[int, int, int]:
@@ -96,10 +110,15 @@ def _place(spot, rng: random.Random, ground) -> tuple[int, int, int]:
     return int(spot.x), int(spot.y), int(spot.z)
 
 
-def plan(count: int, prefix: str = "ptlr", seed: int = 25, taken: set[str] | None = None, ground=None) -> list[Resident]:
+#: the fields around Dion and Giran have nothing to hunt under this level
+OUTER_FIELDS = 18
+
+
+def plan(count: int, prefix: str = "ptlr", seed: int = 25, taken: set[str] | None = None, ground=None,
+         levels: tuple[int, int] = LEVELS, first: int = 1) -> list[Resident]:
     """
     ``count`` characters, the classes in their shares; no name twice nor one of ``taken`` (in any case). ``ground``:
-    the height of the ground at x, y near z (``GeoMap.height_near``).
+    the height of the ground at x, y near z (``GeoMap.height_near``). ``first``: the number of the first account.
     """
     rng = random.Random(seed)
     total = sum(k.share for k in KINDS.values())
@@ -109,28 +128,72 @@ def plan(count: int, prefix: str = "ptlr", seed: int = 25, taken: set[str] | Non
     rng.shuffle(classes)
     used = {t.lower() for t in taken or ()}
     out = []
-    for i, class_id in enumerate(classes, 1):
+    for i, class_id in enumerate(classes, first):
         account = f"{prefix}{i:03d}"
         name, tries = nick(account), 0
         while name.lower() in used:
             tries += 1
             name = nick(f"{account}/{tries}")
         used.add(name.lower())
-        town = list(MARKETS)[i % len(MARKETS)]
+        level, path = rng.randint(*levels), 0
+        towns = [t for t in MARKETS if level >= OUTER_FIELDS or t not in ("Dion", "Giran")]
+        town = towns[i % len(towns)]
         spot = MARKETS[town]
-        out.append(Resident(account, name, class_id, rng.randint(*LEVELS), town, *_place(spot, rng, ground)))
+        if level < FIRST_CLASS:
+            fighter, mystic, _, _ = RACE_CLASSES[KINDS[class_id].race]
+            class_id, path = mystic if KINDS[class_id].mage else fighter, class_id
+        out.append(Resident(account, name, class_id, level, town, *_place(spot, rng, ground), path))
     return out
 
 
 def items(r: Resident) -> dict[int, int]:
     """What the character gets."""
-    kind = KINDS[r.class_id]
-    return {**kind.gear, **SUPPLIES, **(SPIRITSHOTS if kind.mage else SOULSHOTS), **(MANA if kind.mage else {})}
+    kind = r.kind
+    gear = {**kind.gear, **(SPIRITSHOTS if kind.mage else SOULSHOTS)}
+    if r.level < FIRST_CLASS:
+        gear = {NO_GRADE[i]: n for i, n in gear.items() if NO_GRADE[i]}
+    return {**gear, **SUPPLIES, **(MANA if kind.mage else {})}
 
 
-def _row(name: str) -> list[str]:
-    """Level, class, access level and online of a character; empty when there is none."""
-    return server.sql(f"SELECT level, classid, accesslevel, online FROM characters WHERE char_name='{name}'").split()
+class NotOurs(RuntimeError):
+    """The name belongs to a character of another account: nothing of it is touched."""
+
+
+def _row(r: Resident) -> list[str]:
+    """
+    Level, class, access level and online of the character; empty when there is none. A character of this name (the
+    database does not tell cases apart) on another account is an error: 2026-12-26 "MadSmith" of a plan was written over
+    the "madsmith" somebody had made in the meantime.
+    """
+    account, *row = server.sql("SELECT account_name, level, classid, accesslevel, online FROM characters "
+                               f"WHERE char_name='{r.name}'").split() or [r.account]
+    if account.lower() != r.account.lower():
+        raise NotOurs(f"{r.name} belongs to the account {account}")
+    return row
+
+
+def _ours(r: Resident) -> str:
+    """The condition of every write: the name alone is not enough."""
+    return f"char_name='{r.name}' AND account_name='{r.account}'"
+
+
+def rename(people: list[Resident]) -> list[tuple[str, str]]:
+    """Another name for everybody whose name a character of another account has; (old, new) of them."""
+    owner = {}
+    for line in server.sql("SELECT char_name, account_name FROM characters").splitlines():
+        name, account = line.split()
+        owner[name.lower()] = account.lower()
+    used, out = set(owner) | {r.name.lower() for r in people}, []
+    for r in people:
+        if owner.get(r.name.lower(), r.account.lower()) == r.account.lower():
+            continue
+        old, tries = r.name, 0
+        while r.name.lower() in used:
+            tries += 1
+            r.name = nick(f"{r.account}/{tries}")
+        used.add(r.name.lower())
+        out.append((old, r.name))
+    return out
 
 
 def create(r: Resident, model: str) -> str:
@@ -138,9 +201,9 @@ def create(r: Resident, model: str) -> str:
     from ..session import Session, SessionConfig  # noqa: PLC0415
     from .llm_load import all_skills  # noqa: PLC0415
 
-    kind = KINDS[r.class_id]
+    kind = r.kind
     fighter, mystic, _, _ = RACE_CLASSES[kind.race]
-    row = _row(r.name)
+    row = _row(r)
     if row and row[0] == str(r.level) and row[1] == str(r.class_id) and row[2] == "0":
         return "there already"
     login = dict(account=r.account, password=r.account + "pw", model=model)
@@ -151,10 +214,12 @@ def create(r: Resident, model: str) -> str:
         s.connect()
         s.close()
         time.sleep(4.0)
+        if not _row(r):
+            raise RuntimeError("not made")
     try:
         server.sql(f"UPDATE characters SET level={r.level}, exp={EXP[r.level]}, sp=0, classid={r.class_id}, "
-                   f"base_class={r.class_id} WHERE char_name='{r.name}' AND online=0")
-        if not server.set_access(r.name, MASTER):
+                   f"base_class={r.class_id} WHERE {_ours(r)} AND online=0")
+        if not server.set_access(r.name, MASTER, account=r.account):
             raise RuntimeError("online or unknown")
         s = Session(SessionConfig(**login))
         s.connect()
@@ -169,12 +234,12 @@ def create(r: Resident, model: str) -> str:
             s.close()
             time.sleep(4.0)
     except BaseException:  # nobody stays a GM; its level tells the next run that it is not finished
-        server.sql(f"UPDATE characters SET accesslevel=0, level=1 WHERE char_name='{r.name}'")
+        server.sql(f"UPDATE characters SET accesslevel=0, level=1 WHERE {_ours(r)}")
         raise
     if short:
-        server.sql(f"UPDATE characters SET accesslevel=0, level=1 WHERE char_name='{r.name}'")
+        server.sql(f"UPDATE characters SET accesslevel=0, level=1 WHERE {_ours(r)}")
         raise RuntimeError(f"items not there: {short}")
-    if not server.set_position(r.name, r.x, r.y, r.z, access_level=0):
+    if not server.set_position(r.name, r.x, r.y, r.z, access_level=0, account=r.account):
         raise RuntimeError("still online, access level not taken back")
     return f"class {r.class_id} level {r.level} in {r.town}"
 
@@ -202,9 +267,11 @@ def check(people: list[Resident]) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m l2_agent.testing.crowd", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("plan", "create", "check"))
+    p.add_argument("cmd", choices=("plan", "names", "create", "check"))
     p.add_argument("file", type=Path)
     p.add_argument("--count", type=int, default=100)
+    p.add_argument("--first", type=int, default=1, help="plan: the number of the first account")
+    p.add_argument("--levels", default="{}-{}".format(*LEVELS), help="plan: from-to")
     p.add_argument("--limit", type=int, default=0, help="only the first so many")
     p.add_argument("--shard", default="0/1", help="K/N: every N-th from the K-th on (several at once)")
     p.add_argument("--model", default="checkpoints/agent/combat_policy.onnx")
@@ -215,10 +282,17 @@ def main(argv: list[str] | None = None) -> int:
         from ..geomap import GeoMap  # noqa: PLC0415
 
         taken = set(server.sql("SELECT char_name FROM characters").split())
-        people = plan(args.count, taken=taken, ground=GeoMap().height_near)
+        people = plan(args.count, taken=taken, ground=GeoMap().height_near, first=args.first,
+                      levels=tuple(map(int, args.levels.split("-"))))
         args.file.write_text(json.dumps([asdict(r) for r in people], indent=1), encoding="utf-8")
         return 0
     people = [Resident(**r) for r in json.loads(args.file.read_text(encoding="utf-8"))]
+    if args.cmd == "names":  # names taken since the plan was made
+        for old, new in (changed := rename(people)):
+            print(f"{old} -> {new}")
+        if changed:
+            args.file.write_text(json.dumps([asdict(r) for r in people], indent=1), encoding="utf-8")
+        return 0
     people = people[:args.limit] if args.limit else people
     if args.cmd == "check":
         wrong = check(people)

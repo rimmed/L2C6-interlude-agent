@@ -37,6 +37,8 @@ class Trader:
         self.talker = talker
         #: NPCs of the Warehouse type without a private warehouse (a freightman)
         self.no_warehouse: set[int] = set()
+        #: a crafter's memory of its warehouse (:class:`~.craft.stockroom.Stockroom`), told what goes in and out
+        self.stockroom = None
         #: merchant -> its prices over the reference ones (the castle's tax), as its lists showed
         self.markup: dict[int, float] = {}
 
@@ -182,6 +184,9 @@ class Trader:
         s.transact(packets.build_warehouse_deposit(order))
         s.wait_until(lambda: any(s.item_count(i) < before[i] for i in ids), 4.0)
         stored = [i for i in ids if s.item_count(i) < before[i]]
+        if self.stockroom is not None:
+            for i in dict.fromkeys(stored):
+                self.stockroom.moved(i, before[i] - s.item_count(i))
         log.info("Deposited at %s: %s", s.knowledge.npc_name(npc_id), [s.knowledge.item_name(i) for i in stored])
         return stored
 
@@ -215,6 +220,8 @@ class Trader:
         wh = self._warehouse(npc_id, "withdraw")
         if wh is None:
             return []
+        if self.stockroom is not None:
+            self.stockroom.seen(wh["items"])
         order = [(i["object_id"], i["count"]) for i in wh["items"] if i["item_id"] in item_ids]
         if not order:
             s.journal.hint(REFUSED, "none of the items there")
@@ -224,6 +231,9 @@ class Trader:
         s.transact(packets.build_warehouse_withdraw(order))
         s.wait_until(lambda: any(s.item_count(i) > before[i] for i in ids), 4.0)
         taken = [i for i in ids if s.item_count(i) > before[i]]
+        if self.stockroom is not None:
+            for i in dict.fromkeys(taken):
+                self.stockroom.moved(i, before[i] - s.item_count(i))
         log.info("Withdrew at %s: %s", s.knowledge.npc_name(npc_id), [s.knowledge.item_name(i) for i in taken])
         return taken
 

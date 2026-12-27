@@ -28,7 +28,10 @@ BUYSHOP_NEAR_MIN = 0.3
 BUY_BACK, LATER = 1.15, 0.5
 SIT_MIN = (10.0, 30.0)
 #: a minute in a store is worth this share of a minute of play: the player can be away from the keyboard meanwhile
-SITTING_COST = 0.4
+SITTING_COST = 0.3
+#: selling to players is a pleasure of its own: worth this share of the goods' value over the plain adena, as long as
+#: somebody may buy them; less for what it needs itself
+SELLING_LIKED = 0.08
 #: chance the goods of a store sell in the time it sits (an estimate until the market data tells): on a market spot
 #: with players walking by, elsewhere
 SELLS_ON_MARKET, SELLS_ELSEWHERE = 0.7, 0.35
@@ -135,7 +138,8 @@ class LootDisposition:
         price, target = 0, ""
 
         npc = p.npc_buys(batch.item_id)
-        if npc > 0:
+        made = batch.kind == "product"  # its own work: the merchant pays less than half of what it cost
+        if npc > 0 and not made:
             adena["npc_sell"], minutes["npc_sell"] = npc * n, NPC_MIN
 
         bid = p.best_bid(batch.item_id, now)
@@ -153,7 +157,7 @@ class LootDisposition:
             here = self.merchant(batch.item_id)
             if here is not None:
                 ask = max(min(ask, int(here * NPC_TAX * UNDER_MERCHANT)), 1)
-            sells = SELLS_OFFLINE if view.offline else SELLS_ON_MARKET if view.on_market else SELLS_ELSEWHERE
+            sells = SELLS_OFFLINE if view.offline else SELLS_ON_MARKET if view.on_market or made else SELLS_ELSEWHERE
             if self.common(batch.item_id):
                 sells = SELLS_COMMON
             if self.demand is not None:
@@ -161,7 +165,7 @@ class LootDisposition:
             sit = SIT_MIN[0] + (SIT_MIN[1] - SIT_MIN[0]) * self.patience
             adena["market_sell"] = ask * n * sells + npc * n * (1.0 - sells)  # what does not sell goes to the merchant
             minutes["market_sell"] = 0.0 if view.offline else sit * SITTING_COST
-            bonus["market_sell"] = ((self.economy - 0.5) * 0.4 + (self.patience - 0.5) * 0.3) * value
+            bonus["market_sell"] = (SELLING_LIKED * (1.0 - batch.need) + (self.economy - 0.5) * 0.4 + (self.patience - 0.5) * 0.3) * value
             price = ask
             if sells < NO_BUYER:  # it would stand there for nothing, even while the player is away
                 del adena["market_sell"], minutes["market_sell"], bonus["market_sell"]
@@ -172,6 +176,9 @@ class LootDisposition:
         # a low market now: one who waits keeps it for a better day
         best_now = max(adena.get("sell_to_buyshop", 0.0), adena.get("npc_sell", 0.0))
         bonus["keep"] += max(value - best_now, 0.0) * 0.15 * self.patience
+
+        if made and "market_sell" in adena:  # made to be sold: the warehouse is no choice for it
+            del adena["keep"], minutes["keep"], bonus["keep"]
 
         shares = shares or {}
         for path in minutes:

@@ -10,11 +10,12 @@ import time
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from l2_agent.mind import cli
 from l2_agent.mind.chat import RATE_LINES, Chatter
-from l2_agent.mind.directives import CommandError, DirectiveBook, parse_command
+from l2_agent.mind.directives import CommandError, Directive, DirectiveBook, parse_command
 from l2_agent.mind.port import MindPort, append_line
 from l2_agent.mind.recorder import MindRecorder
 
@@ -355,7 +356,7 @@ class StandInTest(unittest.TestCase):
 
 
 class SelfSupplyTest(unittest.TestCase):
-    def _mind(self, z):
+    def _mind(self, z, sold=True):
         from types import SimpleNamespace
 
         from l2_agent.mind.mind import Mind
@@ -366,7 +367,8 @@ class SelfSupplyTest(unittest.TestCase):
             book=SimpleNamespace(actions=[], mode=SimpleNamespace(kind="party_play"), add=added.append),
             session=SimpleNamespace(world=SimpleNamespace(dead=False), position=(0, 0, z), adena=50000, party=True,
                                     item_count=lambda item: 3),
-            character=SimpleNamespace(market=None, equipment=SimpleNamespace(_shot_item=lambda: 1463)),
+            character=SimpleNamespace(market=None, equipment=SimpleNamespace(
+                _shot_item=lambda: 1463, has_merchant=lambda _: sold)),
             chatter=SimpleNamespace(say=lambda channel, text, now=None: said.append(text)),
             feed=SimpleNamespace(emit=lambda kind, **data: emitted.append((kind, data))))
         Mind._self_supply(me, 10000.0)
@@ -377,11 +379,47 @@ class SelfSupplyTest(unittest.TestCase):
         self.assertEqual([d.kind for d in added], ["resupply"])
         self.assertIn("збігаю в місто", said[0])
 
+    def test_no_way_to_town_for_what_nobody_sells(self):
+        said, added, emitted = self._mind(-3000, sold=False)
+        self.assertEqual((said, added), ([], []))
+        self.assertIn("no merchant", emitted[0][1]["note"])
+
     def test_stays_in_a_catacomb(self):
         said, added, emitted = self._mind(-7904)  # the Catacomb of the Heretic: no way back past the Ziggurat
         self.assertEqual(added, [])
         self.assertIn("не пройду", said[0])
         self.assertEqual(emitted[0][0], "self_supply")
+
+
+class ToTownTest(unittest.TestCase):
+    """"town" and "go_to town" of the LLM read a scroll and went on: the next step stood still for the 20 s of the cast."""
+
+    def mind(self, in_town, scrolls=1, arrives=True):
+        from l2_agent.mind.mind import Mind
+
+        read = []
+        m = Mind.__new__(Mind)
+        m.session = SimpleNamespace(world=SimpleNamespace(dead=False), position=(0, 0, 0), items_of=lambda _i: [{}] * scrolls)
+        m.character = SimpleNamespace(in_town=in_town, fighter=SimpleNamespace(rooms=SimpleNamespace(asked_rest=0.0)),
+                                      traveller=SimpleNamespace(escape=lambda: read.append(1) or arrives))
+        m.social = m.play = None
+        return m, read
+
+    def test_waits_for_the_town(self):
+        for kind, args in (("town", {}), ("go_to", {"town": True})):
+            m, read = self.mind(in_town=False)
+            self.assertTrue(m._act(Directive("d", kind, args))[0])
+            self.assertEqual(read, [1])
+            self.assertFalse(self.mind(in_town=False, arrives=False)[0]._act(Directive("d", kind, args))[0])
+
+    def test_no_scroll_in_town(self):
+        m, read = self.mind(in_town=True)
+        self.assertEqual(m._act(Directive("d", "town", {})), (True, "in the town already"))
+        self.assertEqual(read, [])
+
+    def test_without_a_scroll(self):
+        m, read = self.mind(in_town=False, scrolls=0)
+        self.assertEqual(m._act(Directive("d", "town", {})), (False, "no such item"))
 
 
 class InviteTest(unittest.TestCase):

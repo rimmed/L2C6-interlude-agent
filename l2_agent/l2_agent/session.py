@@ -50,6 +50,8 @@ TRANSACTION_INTERVAL_S = 1.2
 #: the private store packets the session reads
 STORE_PACKETS = (G.PRIVATE_STORE_MSG_SELL, G.PRIVATE_STORE_MSG_BUY, G.PRIVATE_STORE_LIST_SELL, G.PRIVATE_STORE_LIST_BUY,
                  G.PRIVATE_STORE_MANAGE_LIST_SELL, G.PRIVATE_STORE_MANAGE_LIST_BUY)
+#: a cast was broken off (MagicSkillCanceled)
+MAGIC_SKILL_CANCELED = 0x49
 #: the party window's packets: from PartySmallWindowAll to PartySmallWindowUpdate
 PARTY_PACKETS = (0x4E, 0x52)
 #: ExPackets the session reads
@@ -180,6 +182,13 @@ class Session:
         self.player_targets: dict[int, tuple[int, float]] = {}
         #: the other players that sit (ChangeWaitType)
         self.players_sitting: set[int] = set()
+        #: those the CharInfo showed sitting: also who sat down before it came into sight, but for a moment longer
+        #: than it sits (the server says so 2.5 s after it began to stand up)
+        self.players_seated: set[int] = set()
+        #: when a cast of the character was broken off last
+        self.cast_broken_at = 0.0
+        #: when the character sat down or stood up last (``navigation.STANCE_S``)
+        self.stance_at = 0.0
         #: the chat as the character sees it, its own lines too: {time, channel, object_id, name, text, own}
         self.chat: deque[dict] = deque(maxlen=CHAT_KEPT)
         #: where everybody in sight is now, the character too (:attr:`position`, :attr:`motion`)
@@ -457,10 +466,17 @@ class Session:
             chosen = packets.parse_target_selected(body)
             if chosen:
                 self.player_targets[chosen["object_id"]] = (chosen["target_id"], now)
+        elif pid == MAGIC_SKILL_CANCELED and len(body) >= 5:
+            if struct.unpack_from("<i", body, 1)[0] == char.object_id:
+                self.cast_broken_at = now
         elif pid == G.CHANGE_WAIT_TYPE and len(body) >= 9:
             oid, wait_type = struct.unpack_from("<ii", body, 1)
-            if oid != char.object_id and wait_type in (0, 1):
+            if oid == char.object_id:
+                self.stance_at = now
+            elif wait_type in (0, 1):
                 (self.players_sitting.add if wait_type == 0 else self.players_sitting.discard)(oid)
+                if wait_type == 1:
+                    self.players_seated.discard(oid)
         elif pid == G.DELETE_OBJECT:
             gone = packets.parse_delete_object(body)
             if gone:
@@ -468,6 +484,7 @@ class Session:
                 self.servitors.pop(gone["object_id"], None)
                 self.players.pop(gone["object_id"], None)
                 self.players_sitting.discard(gone["object_id"])
+                self.players_seated.discard(gone["object_id"])
                 self.shops.pop(gone["object_id"], None)
         elif pid == G.DIE:
             die = packets.parse_die(body)
@@ -503,8 +520,9 @@ class Session:
         elif pid == G.ETC_STATUS_UPDATE:
             char.apply_etc_status_update(packets.parse_etc_status_update(body))
         elif pid == G.QUEST_LIST:
-            self.quests = packets.parse_quest_list(body)["quests"]
+            known, self.quests = self.quests if self.quests_at else None, packets.parse_quest_list(body)["quests"]
             self.quests_at = now
+            self.journal.quests(known, self.quests)
         elif pid == G.MULTI_SELL_LIST:
             page = packets.parse_multisell_list(body)
             if page.get("page", 1) > 1 and self.multisell and self.multisell["list_id"] == page["list_id"]:
@@ -541,6 +559,7 @@ class Session:
     def _note_store(self, oid: int, name: str, x: int, y: int, info: dict, now: float) -> None:
         """A player in sight with or without a private store (CharInfo)."""
         store = info.get("store", 0)
+        (self.players_seated.add if info.get("sits") else self.players_seated.discard)(oid)
         if store in (packets.STORE_SELL, packets.STORE_BUY, packets.STORE_PACKAGE_SELL, packets.STORE_MANUFACTURE):
             shop = self.shops.setdefault(oid, {"title": ""})
             shop.update({"store": store, "name": name, "x": x, "y": y, "seen": now})
