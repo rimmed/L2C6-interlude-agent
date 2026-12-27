@@ -20,6 +20,9 @@ SLEEP_CAST_MS = 5000.0
 SLEEP_RANGE, SLEEP_AGAIN_S = 600.0, 25.0
 #: below this share of HP it heals itself in a fight: Battle Heal (2 s) before Heal (5 s)
 HEAL_BELOW, HEALS = 0.55, (1015, 1011)
+#: what puts the only enemy out of the fight is not the model's to cast: a Shillien Oracle rooted its monster, sent it to
+#: sleep twice and walked off while it got its HP back (2026-12-27: four fights of three minutes, no kill)
+HOLDS = frozenset({"Sleep", "Root", "Fear", "Confuse"})
 
 
 class SupportAlone:
@@ -33,6 +36,8 @@ class SupportAlone:
         self._slept: dict[int, float] = {}
         self._back = 0
         self._casters: tuple[frozenset, frozenset] | None = None
+        #: the skills the model may not cast in any case
+        self._excluded: frozenset[int] = frozenset()
 
     def update(self) -> bool:
         """Turn the casters' rule on or off as the character stands now; whether it is on."""
@@ -45,8 +50,11 @@ class SupportAlone:
                 self._casters = s.encoder.caster_classes, cfg.caster_classes
                 s.encoder.caster_classes = self._casters[0] | {class_id}
                 cfg.caster_classes = self._casters[1] | {class_id}
+                self._excluded = s.encoder.excluded_skills
+                s.encoder.excluded_skills = self._excluded | self._holds()
             else:
                 s.encoder.caster_classes, cfg.caster_classes = self._casters
+                s.encoder.excluded_skills = self._excluded
                 self._slept.clear()
                 self._back = 0
             self.approach.casts = self.on = on
@@ -98,6 +106,11 @@ class SupportAlone:
         self._back = target if target != char.object_id else 0
         s.journal.write({"kind": "heal", "status": "note", "skill": skill, "hp": int(char.cur_hp), "mp": int(char.cur_mp)})
         return True
+
+    def _holds(self) -> frozenset[int]:
+        skill_data.load_skill_data()
+        known = (int(sk.get("id", sk.get("skill_id"))) for sk in self.session.char.skills)
+        return frozenset(k for k in known if (attrs := skill_data.skill_attrs(k)) is not None and HOLDS & attrs.effects)
 
     def _select(self, mob: int) -> None:
         self.session.send(packets.build_action(mob, *self.session.position))

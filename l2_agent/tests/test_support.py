@@ -17,7 +17,7 @@ from l2_client import packets
 from l2_client.tools.data import skill_data
 
 SHAMAN, CLERIC, GLADIATOR = 50, 15, 2
-DREAMING_SPIRIT, SLEEP, LIFE_DRAIN, AURA_SINK = 1097, 1069, 1090, 1102
+DREAMING_SPIRIT, SLEEP, LIFE_DRAIN, AURA_SINK, DRYAD_ROOT, DISRUPT_UNDEAD = 1097, 1069, 1090, 1102, 1201, 1031
 
 
 class Session:
@@ -30,7 +30,7 @@ class Session:
         self.world = SimpleNamespace(char=self.char, target_id=0, sitting=False)
         self.position, self.party = (0, 0, 0), SimpleNamespace(members={})
         self.sent, self.notes = [], []
-        self.encoder = SimpleNamespace(caster_classes=frozenset({10}), _cooldown_until={}, _equipment=("BLUNT", "MAGIC"))
+        self.encoder = SimpleNamespace(caster_classes=frozenset({10}), excluded_skills=frozenset({1}), _cooldown_until={}, _equipment=("BLUNT", "MAGIC"))
         self.encoder.note_skill_used = lambda skill, now: self.encoder._cooldown_until.update({skill: now + 6.0})
         self.executor = SimpleNamespace(cfg=ExecutorConfig(caster_classes=frozenset({10}), rest_hp=FIT_HP, rest_hp_dagger=FIT_HP))
         self.journal = SimpleNamespace(write=self.notes.append)
@@ -58,6 +58,14 @@ class SupportAloneTest(unittest.TestCase):
         self.assertFalse(sup.update())
         self.assertEqual((s.encoder.caster_classes, s.executor.cfg.caster_classes), ({10},) * 2)
         self.assertEqual(sup.approach.reach, REACH)
+
+    def test_the_model_does_not_put_its_only_enemy_to_sleep(self):
+        s = Session(CLERIC, skills=(DRYAD_ROOT, SLEEP, DISRUPT_UNDEAD))
+        sup = support(s)
+        self.assertEqual(s.encoder.excluded_skills, {1, DRYAD_ROOT, SLEEP})
+        s.party.members[7] = {}
+        sup.update()
+        self.assertEqual(s.encoder.excluded_skills, {1})
 
     def test_not_for_the_others(self):
         s = Session(GLADIATOR, mobs={1: 50, 2: 60})
