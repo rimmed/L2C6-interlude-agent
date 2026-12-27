@@ -19,6 +19,7 @@ import pandas as pd
 from l2_agent.market.browse import ShopBrowser
 from l2_agent.market.disposition import LootDisposition, MarketView
 from l2_agent.market.journal import MarketLog
+from l2_agent.market.shop import PrivateShop
 from l2_agent.market.prices import PriceBook
 from l2_agent.market.stock import Batch, StockPolicy
 from l2_agent.mind.directives import CommandError, parse_command
@@ -194,6 +195,43 @@ class SessionStoreTest(unittest.TestCase):
         s._handle(bytes(bought.b), 2.0)
         self.assertEqual([(d["side"], d["with"], d["item_id"], d["count"]) for d in s.store_deals],
                          [("sold", "Kavron", 1868, 4), ("bought", "Borvik", 2370, 1)])
+
+    def test_the_bag_is_counted_anew_after_a_sale(self):
+        """The server shows the seller the buyer's new stack as its own (2742 soulshots that were gone, 2026-12-27)."""
+        s, sent = self.s, []
+        s.send = sent.append
+        s._handle(bytes(Writer(0x64).i(559, 2).i(0).s("Borvik").i(3).i(2370).b), 1.0)
+        s._count_bag(9.0)
+        self.assertEqual(sent, [], "a purchase needs no look")
+        for at in (10.0, 10.3):
+            s._handle(bytes(Writer(0x64).i(380, 3).i(0).s("Kavron").i(3).i(1463).i(1).i(4).b), at)
+        s._count_bag(10.6)
+        self.assertEqual(sent, [], "the purchase may not be over yet")
+        s._count_bag(10.9)
+        s._count_bag(12.0)
+        self.assertEqual(sent, [packets.build_request_item_list()])
+        s._handle(bytes([packets.GameServerPacket.ITEM_LIST, 0, 0, 0, 0]), 13.0)
+        self.assertEqual(s.bag_at, 13.0)
+
+    def test_goods_given_in_a_trade_too(self):
+        s, G = self.s, packets.GameServerPacket
+        for own, due in (([], 0.0), ([{"item_id": 1463}], 5.5)):
+            s.trade = SimpleNamespace(own=own, other=[])
+            s._handle(bytes(Writer(int(G.TRADE_DONE)).i(1).b), 5.0)
+            self.assertEqual(s._bag_due, due)
+
+
+class StoreListTest(unittest.TestCase):
+    def test_what_was_sold_on_the_way_is_not_put_up(self):
+        """2026-12-27: an earring sold in the chat on the way to the market stood in the list and ended the agent."""
+        items = [{"object_id": 1, "item_id": 5437}, {"object_id": 2, "item_id": 5158, "equipped": True}]
+        shop = PrivateShop(SimpleNamespace(char=SimpleNamespace(items=items)))
+        shop.slots = lambda _sell: 1
+        opened = []
+        shop._open = lambda sell, title, packet, listed: opened.append(listed) or True
+        self.assertTrue(shop.open_sell([(268599771, 1, 7802), (1, 1, 6810), (2, 1, 4564)], "t"))
+        self.assertEqual([[i["item_id"] for i in listed] for listed in opened], [[5437]])
+        self.assertFalse(shop.open_sell([(268599771, 1, 7802)], "t"))
 
 
 class Items:

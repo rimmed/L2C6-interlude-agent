@@ -108,6 +108,12 @@ def units() -> str:
             f"tank_keep {d['tank_keep']:.0f}. Shares (mp_free, sit_below, heal_below ...) are 0-1.")
 
 
+def wants(status: dict) -> str:
+    """What the player wants of the game now (:meth:`l2_agent.aims.PlayerPlan.brief`), "" without a plan."""
+    brief = (status.get("aims") or {}).get("brief")
+    return f"What you want of the game now (never recite it): {brief}." if brief else ""
+
+
 def plan_rules(kinds: tuple[str, ...] | list[str] = PLAY_KINDS) -> str:
     """
     The part of a plan's system prompt that is the same for every agent (byte for byte): it comes first, so the
@@ -138,7 +144,7 @@ def plan_system(status: dict, persona: dict | None = None, role: str = "", notes
     """The shared rules (:func:`plan_rules`) first, then the agent: who, its persona, its notes."""
     persona = persona if persona is not None else status.get("persona") or {}
     own = "\n".join(x for x in (f"Character: {character_line(status)}{f', {role}' if role else ''}.",
-                                f"Personality: {persona_words(persona)}.", notes) if x)
+                                f"Personality: {persona_words(persona)}.", wants(status), notes) if x)
     return f"{plan_rules(kinds)}\n\nAbout you:\n{own}\n{LANGUAGE_END}"
 
 
@@ -186,7 +192,7 @@ def chat_system(status: dict, persona: dict | None = None, role: str = "", notes
     items = status.get("items") or {}
     own = "\n".join(x for x in (
         f"You are {character_line(status)}{f', {role}' if role else ''}.",
-        f"Personality: {persona_words(persona)}.", notes,
+        f"Personality: {persona_words(persona)}.", wants(status), notes,
         f"Right now: {status.get('area', '?')}, HP {_pct(status.get('hp'))}, MP {_pct(status.get('mp'))}, shots "
         f"{items.get('shots', items.get('soulshot_d', '?'))}, adena {status.get('adena', '?')}, party: {party}. You are {_doing(status)}.") if x)
     return f"{CHAT_RULES}\n\nAbout you:\n{own}\n{LANGUAGE_END}"

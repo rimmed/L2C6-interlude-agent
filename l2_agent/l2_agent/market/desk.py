@@ -77,8 +77,12 @@ SPENDS = 0.4
 SHOTS_BID = 0.85
 #: what no merchant sells is worth this much more than the merchants' price would be
 SHOTS_SCARCE = 1.25
+#: a stay in the store this long without a sale was in vain; after this long half of it is forgotten
+VAIN_FROM_S, VAIN_HALF_S = 600.0, 3600.0
 #: so far it walks to look for shots in the players' stores when a merchant has them too
 SHOTS_WALK = 4000.0
+#: who came for shots looks into so many stores for them
+SHOTS_LOOKS = 25
 #: a store's list looked at this long ago is looked at again
 LOOK_AGAIN_S = 600.0
 #: what the character has, wants and hunts is looked at again this often (for what its price memory keeps)
@@ -142,12 +146,16 @@ class MarketDesk:
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng, self.demand, self._common,
                                            lambda i: self.town_shops.price(i, self.town) if self._is_gear(i) else None)
         #: what the players buy of the loot, and which monsters give it
+        #: things the character's clan needs that it would hunt for: item id -> worth (``ClanDesk.wanted``)
+        self.clan_wants: Callable[[], dict[int, int]] = dict
         self.gather = GatherWish(k, self.prices, self._spoils, lambda: int(session.char.level), self._own_order)
         self.disposition.gather = self.gather
         self._made_of: dict[int, str] | None = None
         #: the craft level and what a crafter of it can make, by name
         self._made_by: tuple[int, dict[int, str]] = 0, {}
         self.shop = PrivateShop(session, self.log)
+        #: the stays in the store without a sale, and when the last one ended (:meth:`vain`)
+        self._vain = (0.0, 0.0)
         #: where the server let it open no store
         self._no_store: deque[tuple[float, float]] = deque(maxlen=20)
         self.browser = ShopBrowser(session, self._walk_to, self.prices, self.log)
@@ -169,9 +177,11 @@ class MarketDesk:
 
     def _own_order(self) -> dict[int, int]:
         """What it would pay for the goods of its own next piece and for a recipe: got by itself they are not bought."""
+        clan = dict(self.clan_wants())  # a thing its clan needs for a level
         if self.craft is None:
-            return {}
-        return {**{i: price for i, (_, price) in self.craft.gear_goods().items()}, **self.craft.places.lacking()}
+            return clan
+        return {**{i: price for i, (_, price) in self.craft.gear_goods().items()}, **self.craft.places.lacking(),
+                **clan}
 
     def _ingredients(self) -> dict[int, str]:
         """What things are made of, by name: the crafters ask for it in the chat."""
@@ -443,7 +453,7 @@ class MarketDesk:
                 if offer.side == "wtb" and offer.item_id in self._ingredients():
                     self.gather.seen(offer.item_id, offer.price, town_in(skeleton(line["text"])), line["time"])
                 if offer.side == "wts" and offer.item_id in GRADED_SHOTS:
-                    self.where.seen(offer.item_id, town_in(skeleton(line["text"])), line["time"])
+                    self.where.seen(offer.item_id, town_in(skeleton(line["text"])), line["time"], line["name"])
                 if offer.side == "wtb" and (offer.item_id in names or offer.item_id in self._makeable()):
                     self.demand.note(offer.item_id, "asked", line["name"])
                     if offer.price:
@@ -496,6 +506,7 @@ class MarketDesk:
         shots = shots_left(s, shot_item) if shot_item else 0
         if shot_item and shots < shot_target / 2:
             wanted[shot_item] = shot_target - shots
+        wanted = {i: may for i, n in wanted.items() if (may := self.may_buy(i, n)) > 0}
         if economy >= TRADER_ECONOMY:
             for item_id in TRADE_MATERIALS:
                 wanted.setdefault(item_id, TRADER_WANTS)
@@ -552,6 +563,7 @@ class MarketDesk:
                     self.demand.note(item_id, "sold", player)
             self.prices.save()
             self.demand.save()
+            self.session.settle_bag()  # what comes next is planned with the true bag
             if 57 in give and self.wear is not None and any(self._slot_of(i) for i in goods):
                 self.wear()
         return result
@@ -585,7 +597,11 @@ class MarketDesk:
     def open_sell(self, items: list[tuple[int, int, int]] | None = None, title: str | None = None) -> bool:
         """Go to the market and open a sell store with ``items`` (item id, count, price) or the decided batches."""
         s = self.session
-        items = self.sell_items() if items is None else items
+        s.settle_bag()
+        if items is None:
+            if s.bag_at > self.decided_at:  # sold since then: 2026-12-27 two dwarves sat 16 and 20 minutes with a store
+                self.plan()  # of shots that were gone or their own
+            items = self.sell_items()
         if not items:
             return False
         order, names = [], []
@@ -618,9 +634,19 @@ class MarketDesk:
         sit = minutes if minutes is not None else 10.0 + 20.0 * self.disposition.patience
         listed, since = list(self.shop.listed), time.time()
         deals = self.shop.sit(sit, stop)
+        self.session.settle_bag()
         self.shelved(listed, (time.time() - since) / 3600.0, {d["item_id"] for d in deals})
         self.prices.save()
+        if deals:
+            self._vain = (0.0, 0.0)
+        elif time.time() - since >= VAIN_FROM_S:
+            self._vain = (self.vain() + 1.0, time.time())
         return True
+
+    def vain(self) -> float:
+        """How many stays in its store sold nothing since the last sale, the older ones fading."""
+        count, at = self._vain
+        return count * 0.5 ** ((time.time() - at) / VAIN_HALF_S)
 
     def shelved(self, listed: list[dict], hours: float, sold: set[int]) -> None:
         """The shelf clock of each item that sat ``hours`` in its sell store (:meth:`PriceBook.on_shelf`)."""
@@ -696,10 +722,11 @@ class MarketDesk:
         return [shop for shop in self.browser.shops_near(kind)
                 if now - self.browser.looked.get(shop["object_id"], 0) > LOOK_AGAIN_S]
 
-    def browse(self, kind: str | None = None, limit: int = 6, stop: Callable[[], bool] | None = None) -> int:
-        """Look into the stores in sight not looked into of late, until ``stop()``; how many."""
+    def browse(self, kind: str | None = None, limit: int = 6, stop: Callable[[], bool] | None = None,
+               first: set[str] = frozenset()) -> int:
+        """Look into the stores in sight not looked into of late, those of ``first`` before others, until ``stop()``; how many."""
         looked = 0
-        for shop in self.unseen(kind)[:limit]:
+        for shop in sorted(self.unseen(kind), key=lambda shop: shop.get("name") not in first)[:limit]:
             if stop is not None and stop():
                 break
             got = self.browser.look(shop["object_id"])
@@ -711,7 +738,7 @@ class MarketDesk:
                         self.demand.note(item["item_id"], "bid", shop.get("name", ""))
                         self.gather.seen(item["item_id"], item["price"], self.town)
                     elif item["item_id"] in GRADED_SHOTS:
-                        self.where.seen(item["item_id"], self.town, time.time())
+                        self.where.seen(item["item_id"], self.town, time.time(), shop.get("name", ""))
             self.session.idle(self.rng.uniform(1.0, 3.0))  # reads the list as a player does
         self.prices.save()
         return looked
@@ -766,12 +793,32 @@ class MarketDesk:
             worth = max(worth, round(self.session.knowledge.item_price(shot) * NPC_TAX * SHOTS_SCARCE))
         return max(self.prices.most(shot), worth)
 
+    def may_buy(self, item_id: int, count: int) -> int:
+        """
+        How many of ``count`` it buys of players. A crafter buys none of what it can make now, and no more than its own
+        use of what it has the recipe for: two dwarves sold one another the same 2000 soulshots to and fro, and one
+        bought 5800 at 11-12 that it then sold at 10 (2026-12-27).
+        """
+        craft = self.craft
+        if craft is None or not craft.knows(item_id):
+            return count
+        if craft.can_make(item_id):
+            return 0
+        return max(min(count, craft.supply().get(item_id, 0) - self.session.item_count(item_id)), 0)
+
+    def _offered(self, item_id: int, most: int) -> int:
+        """How many the stores in sight, as far as it looked into them of late, have at ``most`` or less."""
+        now, offers = time.time(), self.browser.offers
+        near = (offers.get(shop["object_id"], (0.0, [])) for shop in self.browser.shops_near("sell"))
+        return sum(i["count"] for at, items in near if now - at <= LOOK_AGAIN_S
+                   for i in items if i["item_id"] == item_id and i["price"] <= most)
+
     def buy_shots(self, shot: int, count: int, stop: Callable[[], bool] | None = None) -> int:
         """
         Buy up to ``count`` of ``shot`` in the players' stores of the market here, the cheapest first, each under what
         a merchant asks; how many. A market farther off than :data:`SHOTS_WALK` is left when a merchant has them.
         """
-        spot = self.market_spot()
+        spot, count = self.market_spot(), self.may_buy(shot, count)
         if spot is None or count <= 0:
             return 0
         if not self.on_market:
@@ -779,7 +826,10 @@ class MarketDesk:
             if far and self.session.knowledge.sellers_of(shot) or not self.go_to():
                 return 0
         most, bought = self._most_for_shots(shot), 0
-        self.browse("sell", stop=stop)
+        # 2026-12-27: three stood in the town of a seller and left without shots, its store was not among the nearest six
+        self.hear()
+        self.browse("sell", SHOTS_LOOKS, lambda: stop is not None and stop() or self._offered(shot, most) >= count,
+                    self.where.sellers(shot, time.time()))
         # only now: while it looks around the list of its wants is made anew, without the shots it still has enough of
         self.wanting[shot] = {"item_id": shot, "count": count, "most": most}
         for seller, item_id, pieces, price in self.bargains():

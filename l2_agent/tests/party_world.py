@@ -17,7 +17,7 @@ PLACES = [{"place": "Ruins of Agony", "count": 60, "distance": 20000}, {"place":
           {"place": "Evil Hunting Grounds", "count": 50, "distance": 30000}]
 #: tank, healer, spoiler and who hits
 CLASSES = (4, 15, 54, 1, 7, 11, 45)
-LONG = {"travel": 120.0, "prepare": 20.0, "resupply": 180.0, "to_market": 90.0}
+LONG = {"travel": 120.0, "prepare": 20.0, "resupply": 180.0, "to_market": 90.0, "town": 30.0}
 
 
 class World:
@@ -158,7 +158,7 @@ class World:
             for job in [j for j in self.jobs if j[0] <= self.now]:
                 self.jobs.remove(job)
                 _, name, c = job
-                self.people[name]["at"] = self.place(c["args"].get("place")) or c["args"].get("town") or ("town" if c["kind"] == "prepare" else self.people[name]["at"])
+                self.people[name]["at"] = self.place(c["args"].get("place")) or c["args"].get("town") or ("town" if c["kind"] in ("prepare", "town") else self.people[name]["at"])
                 self.event(name, "directive_done", id=c["id"], what=c["kind"], note="ready")
             self._statuses()
             with mock.patch("time.time", lambda: self.now):

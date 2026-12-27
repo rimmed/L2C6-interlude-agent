@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from l2_agent.clan.memory import ClanMemory
-from l2_agent.clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, read
+from l2_agent.clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, read, read_need, read_put
 from l2_agent.market.places import MARKETS
 from l2_agent.mind.port import append_line
 from l2_agent.persona import MOTIVES, TRAITS, Persona
@@ -78,7 +78,7 @@ class WordsTest(unittest.TestCase):
     def test_answers(self):
         for kind in ("TAKES", "TAKES_AT", "TAKES_ACADEMY", "GLAD"):
             for template in getattr(Recruiter, kind):
-                said = read(template.format(town="Giran", level=20), whisper=True, answer=True)
+                said = read(template.format(town="Giran", level=20, role="хіл"), whisper=True, answer=True)
                 self.assertEqual(said and said.kind, YES, template)
         for kind in ("NO_LEVEL", "NO_ROOM", "NO_THANKS"):
             for template in getattr(Recruiter, kind):
@@ -221,6 +221,45 @@ class TalkTest(unittest.TestCase):
         boss.step(NOW + 1)
         self.assertEqual(boss.promised["Pip"][0], packets.PLEDGE_ACADEMY)
 
+    def test_who_says_yes_to_a_call_goes_by_its_level(self):
+        """Nobody's level is seen from outside: a yes names it, or the recruiter asks."""
+        def boss_calling(units):
+            boss = self.talk("Aldric", BOSS)
+            me = leader_self(units=units)
+            self.tell(boss, status("Aldric", 60, {**WOLVES, "level": 5}, me, players=[("Pip", False)]))
+            boss._call("Pip", NOW)
+            boss.step(NOW)
+            return boss
+
+        academy = {str(packets.PLEDGE_ACADEMY): 20}
+        boss = boss_calling(academy)
+        boss.event(self.chat("Pip", "о, давай! я 32 дд", "whisper"), NOW + 5)
+        self.assertEqual(boss.promised["Pip"][0], packets.PLEDGE_ACADEMY)
+        boss = boss_calling(academy)
+        boss.event(self.chat("Pip", "так, хочу. 45 дд", "whisper"), NOW + 5)
+        self.assertEqual(boss.promised["Pip"][0], packets.PLEDGE_MAIN)
+        boss = boss_calling(academy)
+        boss.event(self.chat("Pip", "давай", "whisper"), NOW + 5)
+        self.assertNotIn("Pip", boss.promised)
+        self.assertIn("рівень", self.split(boss.step(NOW + 6))[0][-1].text)
+        self.assertTrue(boss.event(self.chat("Pip", "33", "whisper"), NOW + 15))
+        self.assertEqual(boss.promised["Pip"][0], packets.PLEDGE_ACADEMY)
+        boss = boss_calling({})  # no academy: a yes is enough
+        boss.event(self.chat("Pip", "давай", "whisper"), NOW + 5)
+        self.assertEqual(boss.promised["Pip"][0], packets.PLEDGE_MAIN)
+
+    def test_leader_of_an_alliance_invites_a_clan_it_knows(self):
+        boss = self.talk("Aldric", BOSS)
+        me = leader_self(ally_leads=True, recruits=False)
+        allied = {**WOLVES, "level": 5, "ally": "Dawn"}
+        self.tell(boss, status("Aldric", 60, allied, me, players=[("Bran", True)]))
+        self.assertNotIn("ally_invite", [c["kind"] for c in self.split(boss.step(NOW))[1]])
+        boss.event(self.chat("Bran", "Набір у клан Hawks, 20+, пм", "shout"), NOW + 1)
+        says, commands = self.split(boss.step(NOW + 2))
+        self.assertIn(("ally_invite", {"player": "Bran"}), [(c["kind"], c["args"]) for c in commands])
+        self.assertTrue(any(s.to == "Bran" and "Dawn" in s.text for s in says))
+        self.assertNotIn("ally_invite", [c["kind"] for c in self.split(boss.step(NOW + 30))[1]])
+
     def test_member_without_the_right_does_not_recruit(self):
         member = self.talk("Kael", BOSS)
         self.tell(member, status("Kael", 30, WOLVES, {"leader": False, "may_invite": False, "room": 5}))
@@ -247,6 +286,56 @@ class TalkTest(unittest.TestCase):
         self.assertTrue(ads)
         self.assertEqual({read(s.text).level for s in ads}, {29})
 
+    def test_leader_calls_the_clan_and_a_member_takes_the_call(self):
+        boss, member = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)
+        wolves = {**WOLVES, "online": 3}
+        call = {"kind": "adena", "amount": 1850000, "level": 2, "item": 0}
+        self.tell(boss, status("Aldric", 40, wolves, leader_self(call=call, recruits=False)))
+        says, _ = self.split(boss.step(NOW))
+        line = next(s for s in says if s.channel == "clan")
+        self.assertEqual(read_need(line.text), {**call, "amount": 1900000})  # as players write it: 1.9кк
+        self.assertEqual([s for s in self.split(boss.step(NOW + 600))[0] if s.channel == "clan"], [])  # not again soon
+        self.tell(member, status("Mira", 30, wolves, {"leader": False}))
+        self.assertTrue(member.event(self.chat("Aldric", line.text, "clan"), NOW + 1))
+        says, commands = self.split(member.step(NOW + 2))
+        self.assertEqual([(c["kind"], c["args"]) for c in commands], [("clan_call", {**call, "amount": 1900000})])
+        self.assertTrue(all(s.channel == "clan" for s in says))
+        # a call of somebody who is not the leader, and other words of the leader, are no call
+        self.assertFalse(member.event(self.chat("Kael", line.text, "clan"), NOW + 3))
+        self.assertFalse(member.event(self.chat("Aldric", "всім привіт", "clan"), NOW + 4))
+        # the thing for the third level
+        item = {"kind": "item", "amount": 1, "level": 3, "item": 1419}
+        self.tell(boss, status("Aldric", 40, wolves, leader_self(call=item, recruits=False), at=NOW + 10))
+        line = next(s for s in self.split(boss.step(NOW + 10))[0] if s.channel == "clan")
+        self.assertEqual(read_need(line.text), item)
+        # who joins after the call hears it too, before the three hours are over
+        boss.event({"kind": "clan_changed", "joined": ["Newt"], "left": []}, NOW + 20)
+        self.split(boss.step(NOW + 21))
+        self.tell(boss, {**boss._status, "time": NOW + 1000})
+        self.assertTrue([s for s in self.split(boss.step(NOW + 1000))[0] if read_need(s.text)])
+        # nobody else online: the leader does not talk to itself
+        alone = self.talk("Bran", BOSS)
+        self.tell(alone, status("Bran", 40, {**WOLVES, "leader": "Bran", "online": 1}, leader_self(call=call, recruits=False)))
+        self.assertEqual([s for s in self.split(alone.step(NOW))[0] if s.channel == "clan"], [])
+
+    def test_member_tells_of_its_gift_and_the_leader_goes_to_look(self):
+        boss, member = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)
+        wolves = {**WOLVES, "online": 3}
+        for gift, words in (({"adena": 541000, "item": 0, "at": NOW - 5}, "541к"),
+                            ({"adena": 0, "item": 1419, "at": NOW + 5}, "Blood Mark")):
+            self.tell(member, status("Mira", 30, wolves, {"leader": False, "gift": gift}, at=NOW + 10))
+            line = next(s for s in self.split(member.step(NOW + 10))[0] if s.channel == "clan")
+            self.assertIn(words, line.text)
+            self.assertIsNone(read_need(line.text))
+            self.assertEqual(self.split(member.step(NOW + 11))[0], [])  # once
+            self.tell(boss, status("Aldric", 40, wolves, leader_self(recruits=False), at=NOW + 10))
+            self.assertTrue(boss.event(self.chat("Mira", line.text, "clan"), NOW + 12))
+            says, commands = self.split(boss.step(NOW + 13))
+            self.assertIn("clan_put", [c["kind"] for c in commands])
+            self.assertTrue(any("Mira" in s.text for s in says))
+        for text in (*Recruiter.WILL_GIVE, *Recruiter.WILL_HUNT, *Recruiter.THANKS):
+            self.assertFalse(read_put(text), text)
+
     def test_friend_without_a_clan_is_called(self):
         boss = self.talk("Aldric", BOSS)
         self.attitudes["Aldric"] = {"Seliora": 0.6, "Stranger": 0.0}
@@ -258,6 +347,29 @@ class TalkTest(unittest.TestCase):
         # the same goes for a real player: "давай" promises it a place
         self.assertTrue(boss.event(self.chat("Seliora", "о, давай!", "whisper"), NOW + 5))
         self.assertIn("Seliora", boss.promised)
+
+    def test_stranger_in_town_is_called_by_one_of_the_clan(self):
+        boss = self.talk("Aldric", BOSS)
+        near = [("Stranger", False), ("Trader", False), ("Rival", True)]
+        self.tell(boss, status("Aldric", 40, WOLVES, leader_self(), players=near, shops=[{"name": "Trader"}]))
+        calls = [s.to for t in range(0, 1300, 20) for s in self.steps(boss, near, NOW + t) if s.channel == "whisper"]
+        self.assertEqual(calls, ["Stranger"])  # once, and nobody that sits in a store
+        self.tell(boss, status("Aldric", 40, WOLVES, leader_self(), players=near, position=[0, 0, 0]))
+        self.assertEqual([s for s in self.split(boss.step(NOW + 5000))[0] if s.channel == "whisper"], [])  # no town
+
+    def steps(self, talk, near, now) -> list:
+        self.tell(talk, status("Aldric", 40, WOLVES, leader_self(), players=near, shops=[{"name": "Trader"}], at=now))
+        return self.split(talk.step(now))[0]
+
+    def test_a_seeker_is_called_by_the_leader_not_by_the_whole_clan(self):
+        me = {**leader_self(leader=False), "members": [{"name": "Aldric", "online": True}]}
+        heard = self.chat("Seeker", "шукаю клан, 30 хіл", "shout")
+        for online, calls in ((True, 0), (False, 1)):
+            me["members"][0]["online"] = online
+            officer = self.talk("Bran", BOSS, seed=3)
+            self.tell(officer, status("Bran", 40, WOLVES, me))
+            officer.event(heard, NOW)
+            self.assertEqual(len([s for s in self.split(officer.step(NOW + 1))[0] if s.to == "Seeker"]), calls)
 
     def test_called_player_answers_by_its_nature(self):
         joiner, loner = self.talk("Mira", JOINER), self.talk("Odo", LONER, seed=4)
@@ -363,6 +475,16 @@ class SocietyTest(unittest.TestCase):
         kinds = [c["kind"] for c in self.commands("Aldric")]
         self.assertEqual(kinds.count("say"), 2)  # the ad and "беремо"
         self.assertIn("Mira", self.society.links[0].clan_talk.promised)
+
+    def test_a_word_of_several_lines_is_said_to_the_end(self):
+        """2026-12-27: of the leader's four lines about the herbs the clan read three."""
+        self.run_for(1)
+        talk = self.society.links[0].clan_talk
+        for i in range(6):
+            talk._say("clan", f"line {i}")
+        self.run_for(40)
+        said = [c["args"]["text"] for c in self.commands("Aldric") if c["kind"] == "say" and c["args"]["channel"] == "clan"]
+        self.assertEqual([text for text in said if text.startswith("line")], [f"line {i}" for i in range(6)])
 
     def test_clan_chat_reaches_only_the_clan(self):
         self.assertTrue(_same_clan(*self.fellows(WOLVES, WOLVES)))

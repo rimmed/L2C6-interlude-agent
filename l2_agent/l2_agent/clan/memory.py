@@ -19,7 +19,7 @@ from ..config import STATE_DIR
 CLAN_DIR = STATE_DIR / "clan"
 #: how much an event moves the opinion of a clan
 NUDGES = {"ad": 0.01, "invited": 0.05, "friend_inside": 0.15, "good_party": 0.05, "helped": 0.1, "refused_me": -0.15,
-          "expelled_me": -0.5, "left_quiet": -0.2, "left_angry": -0.5, "rude": -0.2, "gift": 0.1}
+          "expelled_me": -0.5, "left_quiet": -0.2, "left_angry": -0.5, "graduated": 0.4, "rude": -0.2, "gift": 0.1}
 #: the server's waiting times, as the agent expects them (Player.ini); a refusal of the server corrects the agent
 JOIN_WAIT_S, CREATE_WAIT_S = 86400.0, 10 * 86400.0
 #: a test server may count them in minutes (Player.ini ClanPenaltiesInMinutesForTests): the same number here
@@ -41,6 +41,8 @@ class KnownClan:
     #: who recruits for it, the level it asks for, when its ad was heard last
     recruiter: str = ""
     min_level: int = 0
+    #: its ad says that it takes the younger ones into an academy
+    academy: bool = False
     heard: float = 0.0
     #: when the player asked to join, and when it was invited
     asked: float = 0.0
@@ -103,11 +105,13 @@ class ClanMemory:
             del known.facts[:-FACTS_KEPT]
         return known.opinion
 
-    def heard_ad(self, name: str, recruiter: str, min_level: int, now: float) -> None:
+    def heard_ad(self, name: str, recruiter: str, min_level: int, now: float,
+                 academy: bool = False) -> None:
         known = self.clan(name)
         if now - known.heard > 3600.0:
             self.note(name, "ad")
         known.recruiter, known.min_level, known.heard = recruiter, min_level, now
+        known.academy = academy
 
     def was_in(self, name: str) -> bool:
         return any(h["clan"] == name for h in self.history)
@@ -118,25 +122,41 @@ class ClanMemory:
     def can_create(self, now: float | None = None) -> bool:
         return (time.time() if now is None else now) >= self.create_after
 
+    def takes_new(self, now: float | None = None) -> bool:
+        """The server lets its clan take new members."""
+        return (time.time() if now is None else now) >= self.current.get("closed_until", 0.0)
+
+    def closed(self, at: float) -> bool:
+        """The server said at ``at`` that the clan takes nobody for a day after an expulsion; whether that is news."""
+        if not self.current or not self.takes_new(at):
+            return False  # known already: a refused invitation doesn't start the day again
+        self.current["closed_until"] = at + JOIN_WAIT_S
+        return True
+
     def joined(self, name: str, now: float | None = None) -> None:
         now = time.time() if now is None else now
         if self.current.get("clan") != name:
-            self.current = {"clan": name, "joined": now, "given": 0, "gave_at": 0.0}
+            # what it was told before the list of members came (the leader's call) belongs to this clan
+            told = {} if "clan" in self.current else self.current
+            self.current = {**told, "clan": name, "joined": now, "given": 0, "gave_at": 0.0}
             self.quiet_since = 0.0
 
     def left(self, why: str, now: float | None = None, leader: bool = False) -> None:
-        """The player is in no clan any more: it left (``quiet``, ``angry``, ``own``), was ``expelled``, ``dissolved``."""
+        """The player is in no clan any more: it left (``quiet``, ``angry``, ``own``), was ``expelled``, ``dissolved``;
+        ``graduated`` from its academy: no quarrel and no waiting time, it may come back as a full member at once."""
         now = time.time() if now is None else now
-        if not self.current:
+        name = self.current.get("clan")
+        if not name:
+            self.current = {}
             return
-        name = self.current["clan"]
         self.history.append({"clan": name, "joined": self.current.get("joined", 0.0), "left": now, "why": why})
         del self.history[:-HISTORY_KEPT]
-        event = {"quiet": "left_quiet", "angry": "left_angry", "expelled": "expelled_me"}.get(why)
+        event = {"quiet": "left_quiet", "angry": "left_angry", "expelled": "expelled_me", "graduated": "graduated"}.get(why)
         if event:
             self.note(name, event)
         self.current, self.quiet_since = {}, 0.0
-        self.join_after = max(self.join_after, now + JOIN_WAIT_S)
+        if why != "graduated":
+            self.join_after = max(self.join_after, now + JOIN_WAIT_S)
         if leader:
             self.create_after = max(self.create_after, now + CREATE_WAIT_S)
             self.charter, self.members_seen = {}, {}

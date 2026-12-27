@@ -13,16 +13,17 @@ from types import SimpleNamespace
 import pandas as pd
 
 from l2_agent.combat import HuntResult
-from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, LAST_S, DeadlyPlaces
+from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, HUMBLE_S, LAST_S, DeadlyPlaces
 from l2_agent.hunting import Hunter
 from l2_agent.kbservice.places import hunting_places
+from l2_agent.knowledge import NO_WAY
 from l2_agent.knowledge import Point
 from l2_agent.market.deal import DealResult
 from l2_agent.mind.directives import Directive
 from l2_agent.mind.mind import CLOSES, GOODBYES, STAND_IN_S, Mind
 from l2_agent.quests import QuestRunner
 from l2_agent.society.ads import GATHERS, Ad
-from l2_agent.society.party_finder import CALLS, PLAYING, PartyFinder, Say
+from l2_agent.society.party_finder import CALLS, GATHERING, PLAYING, PartyFinder, Say
 from l2_agent.society.party_life import PARTY_DEATHS, PartyLife
 from l2_agent.society.style import ukrainian
 
@@ -61,6 +62,58 @@ class DeadlyTest(unittest.TestCase):
         self.assertEqual({hunter._choose_ground(25.0, False)["name"] for _ in range(10)}, {"Far"})
         hunter._deadly[Point(0, 0, 0)] = time.time() - DEATHS_S
         self.assertEqual(hunter._choose_ground(25.0, False)["name"], "Near")
+
+    def test_deaths_at_many_places(self):
+        """2026-12-27: a warlock of level 67 died five times in half an hour, each time thousands away from the last one."""
+        places = DeadlyPlaces()
+        places.died(107346, -996, 67, 0.0, alone=True, by=(64, 62, 60))
+        self.assertIsNone(places.ceiling(67, 10.0), "one is bad luck")
+        places.died(186417, 22613, 67, 155.0, alone=True, by=(61, 61, 62))
+        self.assertEqual(places.ceiling(67, 160.0), 59)
+        places.died(174196, -8764, 67, 900.0, alone=True, by=(72, 70))
+        self.assertEqual(places.ceiling(67, 901.0), 58)
+        self.assertIsNone(places.ceiling(67 + GROWN, 901.0), "it has grown")
+        places.proved()
+        places.proved()
+        self.assertIsNone(places.ceiling(67, 902.0), "it goes well again")
+        for alone, now in ((False, 10.0), (True, HUMBLE_S + 1.0)):
+            places = DeadlyPlaces()
+            for x in (0, 90000):
+                places.died(x, 0, 67, 0.0, alone=alone, by=(62,))
+            self.assertIsNone(places.ceiling(67, now))
+
+    def test_weaker_monsters_after_them(self):
+        places = DeadlyPlaces()
+        for x in (-90000, -50000):
+            places.died(x, 0, 25, time.time(), alone=True, by=(25,))
+        hunter, asked = self.hunter(places), []
+        hunter.session.knowledge.hunting_grounds = lambda area, level, below, above, **k: asked.append((below, above)) or []
+        hunter._elsewhere = lambda: []
+        hunter._choose_ground(24.0, False)
+        self.assertEqual(asked, [(7, -3)])
+        q = QuestRunner.__new__(QuestRunner)
+        q.session, q.hunter, q.area, q._unreachable = hunter.session, hunter, None, set()
+        k = hunter.session.knowledge
+        k.npc, k.spawns_of = lambda m: {"level": m}, lambda ids: [{"cx": 9000 * m, "cy": 0, "cz": 0, "count": 1} for m in ids]
+        facts = SimpleNamespace(kill_npcs=[20, 24])
+        self.assertEqual([p.x for p, _ in q._spawns(facts)], [180000], "the quest's weaker ones")
+        hunter.session.party = SimpleNamespace(members={7: {}})
+        self.assertEqual(len(q._spawns(facts)), 2, "with a party it is another matter")
+
+    def test_the_way_to_the_ground_ends_when_a_party_calls(self):
+        """2026-12-27: one joined a party on its way to a ground and walked on for twelve minutes; the leader waited five."""
+        hunter, called = self.hunter(DeadlyPlaces()), []
+        hunter.fighter.deaths = 0
+        hunter.session.distance = lambda x, y: 9000.0
+        hunter.traveller.held_back = False
+
+        def reach(home, arrive, interrupt=None):
+            called.append(True)
+            return not interrupt()
+        hunter.traveller.reach = reach
+        result = hunter.hunt_ground(24.0, False, until=lambda: bool(called), timeout=60.0)
+        self.assertEqual((result.reason, result.kills), ("done", 0))
+        self.assertEqual(hunter._unreachable, set(), "nothing is wrong with the ground")
 
     def hunter(self, places):
         grounds = [{"name": n, "level": 25, "count": 5, "cx": x, "cy": 0, "cz": 0} for n, x in (("Bad", 0), ("Good", 50000))]
@@ -133,6 +186,26 @@ class PlaceTest(unittest.TestCase):
         place, = hunting_places(tables, 28)
         self.assertEqual(place["fierce"], 7, "the way there counts")
         self.assertEqual((place["count"], place["crowd"]), (16, 12), "not the weak, those a floor lower or far away")
+
+    def test_spawns_without_a_name_count_where_few_have_one(self):
+        """2026-12-27: Hot Springs and Varka were left out: at level 78 there was no place at all."""
+        npcs = pd.DataFrame([{"id": 1, "type": "Monster", "level": 76}])
+        teleports = pd.DataFrame([{"name": n, "type": "NORMAL", "x": x, "y": 0, "z": 0}
+                                  for x, n in enumerate(("Springs", "Tower", "Woods", "Fields", "Hills"))])
+        teleports["x"] *= 50_000
+        rows = [("Springs", 0, None), ("Tower", 6000, None), ("Woods", 0, "18_23")]
+
+        def places(rows):
+            at = dict(zip(teleports["name"], teleports["x"]))
+            spawns = pd.DataFrame([{"npc_id": 1, "cx": at[n], "cy": 0, "cz": z, "count": 20, "spawn_name": name}
+                                   for n, z, name in rows])
+            tables = SimpleNamespace(npcs=npcs, spawns=spawns, teleports=teleports, dangerous=lambda *a: False,
+                                     fierce_at=lambda p, lv: [0] * len(p), fierce_along=lambda a, b, lv: 0)
+            return {p["place"] for p in hunting_places(tables, 77)}
+
+        self.assertEqual(places(rows), {"Springs", "Woods"}, "not what lives high over the exit")
+        named = [(n, 0, "18_23") for n in ("Woods", "Fields", "Hills")]
+        self.assertEqual(places(rows[:1] + named), {"Woods", "Fields", "Hills"}, "enough with a name")
 
     def test_a_small_party_keeps_out_of_the_crowd(self):
         places = [{"place": "Crowded", "count": 900, "distance": 0, "crowd": 15}, {"place": "Loose", "count": 20, "distance": 0, "crowd": 5}]
@@ -208,7 +281,7 @@ class CallTest(unittest.TestCase):
     def test_the_mind_shows_where_it_went(self):
         m = Mind.__new__(Mind)
         at = {25: 0, 27: 14000}
-        m.session = SimpleNamespace(char=SimpleNamespace(level=27), position=(0, 0, 0), knowledge=SimpleNamespace(
+        m.session = SimpleNamespace(char=SimpleNamespace(level=27), position=(0, 0, 0), party=None, knowledge=SimpleNamespace(
             hunting_places=lambda level: [{"place": "Fortress", "x": at[level], "y": 0, "z": 0, "count": 50, "crowd": 4}]))
         m.character = SimpleNamespace(traveller=SimpleNamespace(reach=lambda *a, **k: True),
                                       fighter=SimpleNamespace(deadly=deadly(14000, 0, level=27)))
@@ -216,7 +289,46 @@ class CallTest(unittest.TestCase):
         self.assertIsNone(m._went_to())
         self.assertTrue(m._travel("Fortress", 25)[0])
         self.assertEqual(m._went_to(), {"place": "Fortress", "distance": 0})
+        m._ways = {}
         self.assertEqual(m._places(), [{"place": "Fortress", "count": 50, "crowd": 4, "fierce": 0, "way": 0, "distance": 14000, "deadly": True}])
+
+
+class WayToThePlaceTest(unittest.TestCase):
+    """2026-12-27: two of level 40 jumped to the Enchanted Valley for nine minutes, its spot lay behind rocks."""
+
+    def mind(self, *closed):
+        spot = {"y": 0, "z": 0, "crowd": 1, "fierce": 0, "way": 0}
+        places = [{"place": n, "count": 50, "exit": [0, 0, 0], "x": x, **spot, "others": [{"x": x + 1, **spot}]}
+                  for n, x in (("Valley", 100), ("Hill", 200))]
+        m = Mind.__new__(Mind)
+        m.session = SimpleNamespace(char=SimpleNamespace(level=40), position=(0, 0, 0), party=None,
+                                    knowledge=SimpleNamespace(hunting_places=lambda level: places))
+        geomap = SimpleNamespace(find_path=lambda a, b: None if b.x in closed else [b])
+        self.went = []
+        m.character = SimpleNamespace(traveller=SimpleNamespace(
+            nav=SimpleNamespace(geomap=geomap), reach=lambda spot, **k: self.went.append(spot.x) or True),
+            fighter=SimpleNamespace(deadly=deadly(9e6, 0, level=40)))
+        m._places_of, m._ways = (0, []), {}
+        return m
+
+    def test_the_next_spot_when_the_first_is_shut(self):
+        m = self.mind(100)
+        self.assertTrue(m._travel("Valley", 40)[0])
+        self.assertEqual(self.went, [101])
+
+    def test_no_journey_to_where_no_way_leads(self):
+        m = self.mind(100, 101)
+        ok, note = m._travel("Valley", 40)
+        self.assertEqual((ok, note.startswith(NO_WAY), self.went), (False, True, []))
+        self.assertEqual([p["place"] for p in m._places()], ["Hill"])
+
+    def test_the_leader_takes_another_place(self):
+        f = finder(party=[{"name": "A", "distance": 100}], party_leader="me",
+                   places=[{"place": n, "count": 50, "distance": 0} for n in ("Valley", "Hill")])
+        f.state, f.place, f.organizes = GATHERING, "Valley", True
+        f._travel(1000.0)
+        f._arrived(False, f"{NO_WAY} to Valley", 1001.0)
+        self.assertEqual((f.place, f.trip.args["place"]), ("Hill", "Hill"))
 
 
 class DealCommandTest(unittest.TestCase):

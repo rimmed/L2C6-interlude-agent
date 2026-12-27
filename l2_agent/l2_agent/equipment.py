@@ -13,10 +13,10 @@ from l2_client import packets
 
 from . import servitors
 from .config import CharacterConfig
-from .gear import PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of  # noqa: F401
+from .gear import ARROWS, PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of  # noqa: F401
 from .journal import recorded
 from .persona import clamp
-from .regions import RECOMMENDATIONS, is_mage
+from .regions import BOW, RECOMMENDATIONS, is_mage
 from .session import Session
 from .trade import TAX, Trader
 from .travel import SCROLL_OF_ESCAPE, Traveller
@@ -24,7 +24,9 @@ from .travel import SCROLL_OF_ESCAPE, Traveller
 log = logging.getLogger(__name__)
 
 BLUE_GEM = 6353
-LESSER_HEALING_POTION = 1060
+LESSER_HEALING_POTION, HEALING_POTION = 1060, 1061
+#: from this level on the Healing Potion is worth its price
+HEALING_LEVEL = 30
 SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER = 5789, 5790
 #: shots by the grade of the weapon ("": none); every grocer that has shots sells all grades
 SOULSHOTS = {"": 1835, "D": 1463, "C": 1464, "B": 1465, "A": 1466, "S": 1467}
@@ -59,6 +61,16 @@ MUST_SHOP = 0.6
 SAVE_FOR, SAVING_SHARE = 3.0, 0.1
 #: at most this share of the adena goes to one piece of a grade
 GRADED_SHARE = 0.6
+#: under this share of the adena the price is no matter: the strongest piece. 2026-12-27 one with 67 million bought itself
+#: up through six cheap earrings, one after the other
+TRIFLE = 0.005
+
+
+def weapon_of(session):
+    """The row of the weapon in hand (``None``: none, or the bag is not known)."""
+    items, knowledge = getattr(session.char, "items", None) or [], getattr(session, "knowledge", None)
+    return next((row for i in items if i.get("equipped") and knowledge is not None
+                 and (row := knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"), None)
 
 
 def shot_of(session) -> int | None:
@@ -66,16 +78,20 @@ def shot_of(session) -> int | None:
     The shot the weapon in hand takes (``None``: no weapon, or the bag is not known). A mystic's is the blessed one while
     it has some: a Spellsinger with 4000 of them in the bag cast without any.
     """
-    items, knowledge = getattr(session.char, "items", None) or [], getattr(session, "knowledge", None)
-    weapon = next((row for i in items if i.get("equipped") and knowledge is not None
-                   and (row := knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"), None)
+    weapon = weapon_of(session)
     if weapon is None:
         return None
     grade = weapon["crystal_type"] if isinstance(weapon["crystal_type"], str) else ""
     if not is_mage(session.char.class_id):
         return SOULSHOTS.get(grade)
     blessed = BLESSED_SPIRITSHOTS.get(grade)
-    return blessed if any(i["item_id"] == blessed for i in items) else SPIRITSHOTS.get(grade)
+    return blessed if any(i["item_id"] == blessed for i in session.char.items) else SPIRITSHOTS.get(grade)
+
+
+def arrows_of(session) -> int | None:
+    """The arrows the bow in hand shoots, ``None``: no bow."""
+    weapon = weapon_of(session)
+    return ARROWS[grade_of(weapon)] if weapon is not None and weapon["weapon_type"] == BOW else None
 
 
 def shots_left(session, shot: int | None) -> int:
@@ -97,6 +113,11 @@ def shots_in_bag(session) -> int:
     mage = is_mage(getattr(session.char, "class_id", 0))
     kinds = (*SPIRITSHOTS.values(), *BLESSED_SPIRITSHOTS.values()) if mage else SOULSHOTS.values()
     return sum(session.item_count(i) for i in kinds)
+
+
+def healing_potions(session) -> int:
+    """The healing potions in the bag, of every strength: who carries greater ones needs no lesser ones."""
+    return sum(session.item_count(i) for i in HEALING_POTION_IDS)
 
 
 class Equipment:
@@ -130,12 +151,17 @@ class Equipment:
             return
         s, k = self.session, self.session.knowledge
         mage = is_mage(s.char.class_id)
+        for item in [i for i in s.char.items if i.get("equipped")]:  # a death took the level: worse than nothing on
+            row = k.item(item["item_id"])
+            if row is not None and row["type"] in ("Weapon", "Armor") and not self.gear.allowed(row):
+                self._take_off(item)
         for slot, item in self.gear.best_in_bag().items():
             if slot in PAIRS:  # the server would swap always the same one of the two: make room for it
                 worn_here = [i for i in s.char.items if i.get("equipped") and (row := k.item(i["item_id"])) is not None
                              and _slot(row) == slot]
                 if len(worn_here) >= 2:
-                    self._take_off(min(worn_here, key=lambda i: _strength(k.item(i["item_id"]), mage)))
+                    rows = {i["object_id"]: k.item(i["item_id"]) for i in worn_here}
+                    self._take_off(min(worn_here, key=lambda i: _strength(rows[i["object_id"]], mage)))
             self.wear(item, slot)
 
     def _take_off(self, item: dict) -> bool:
@@ -193,7 +219,8 @@ class Equipment:
         offer = [row for row in (k.buylist_rows(npc_ids=sorted(merchants)) if merchants else [])
                  if (item := k.item(row["item_id"])) is not None and item["type"] in ("Weapon", "Armor")
                  and self.gear.suits(item)
-                 and (not grade_of(item) or self.wish is None or self.wish.from_merchant(item))]
+                 and (not grade_of(item) or self.wish is None or self.wish.from_merchant(item)
+                      or self.gear.stopgap(item, s.adena) is not None)]  # half dressed it does not wait for a player's
         # from the travelling age on some adena stays for the gatekeepers
         budget = s.adena - self.kept - (self.cfg.reserve if s.char.level < 14 else max(self.cfg.reserve, 10000))
         worn = self._worn(mage)
@@ -202,13 +229,11 @@ class Equipment:
         dream = 0.0
         for row in offer:
             item = k.item(row["item_id"])
-            if _slot(item) == "weapon" and _fits(item, mage) and _strength(item, mage) > 1.5 * worn.get("weapon", 0.0) \
+            if _slot(item) == "weapon" and self.gear.strength(item) > 1.5 * worn.get("weapon", 0.0) \
                     and budget < TAX * float(item["price"]) <= SAVE_FOR * s.adena:
                 dream = max(dream, float(item["price"]))
         for row in offer:
             item = k.item(row["item_id"])
-            if not _fits(item, mage):
-                continue
             sellers = [int(n) for n in row["npc_ids"] if int(n) in merchants]
             listed = row["price"] if not math.isnan(row["price"]) else item["price"]
             price = max(self.trader.price(n, listed) for n in sellers)
@@ -218,7 +243,10 @@ class Equipment:
             purse = budget * SAVING_SHARE if dream and _slot(item) != "weapon" else budget
             if grade_of(item):  # the shots and the potions of the next hunts come out of the same purse
                 purse = min(purse, GRADED_SHARE * s.adena)
-            worth = better(item, gain, worn) / math.sqrt(max(price, 1)) if gain > 0 else 0.0
+            stopgap = self.gear.stopgap(item, s.adena)
+            if stopgap is not None:  # it has better for the level it lost
+                purse = min(purse, stopgap)
+            worth = better(item, gain, worn) / math.sqrt(max(price, TRIFLE * s.adena, 1)) if gain > 0 else 0.0
             if 0 < price <= purse and worth > 0 and (best is None or worth > best["worth"]):
                 best = {"worth": worth, "item": int(row["item_id"]), "price": price, "gain": gain, "worn": strength,
                         "list": int(row["list_id"]), "npcs": sellers}
@@ -296,7 +324,7 @@ class Equipment:
         bag = clamp((slots - 0.25) / 0.45) ** 1.5
         weight = clamp((load - 0.35) / 0.25)  # from half of the limit on a character regenerates and moves worse
         potions = 0.0
-        if s.adena >= 500 and s.item_count(LESSER_HEALING_POTION) < self.cfg.potions_min:
+        if s.adena >= 500 and healing_potions(s) < self.cfg.potions_min:
             potions = 0.4 + 0.5 * care + (0.1 if char.level >= POTIONS_LEVEL else 0.0)
         shot = self._shot_item()
         shots = 0.0
@@ -359,6 +387,13 @@ class Equipment:
             self.auto_shots()
         return bought
 
+    def _potion(self, grocer: int) -> int:
+        """The healing potion to buy at ``grocer``: the better one from its level on, when the purse is no matter."""
+        s = self.session
+        price = s.knowledge.item_price(HEALING_POTION) * TAX * self.cfg.potions_buy
+        good = s.char.level >= HEALING_LEVEL and s.adena - self.cfg.reserve - self.kept >= 3 * price
+        return HEALING_POTION if good and self.traveller.merchant(HEALING_POTION) == grocer else LESSER_HEALING_POTION
+
     def supply(self, care: float, gear: bool = True, hold: set[int] | None = None, stash: set[int] | None = None) -> bool:
         """
         Sell the loot, stow the materials, buy potions, shots, scrolls and (``gear``) a better piece of gear.
@@ -381,8 +416,8 @@ class Equipment:
                     break
         self.trader.sell(grocer, KEEP | stash | (hold or set()) | self._skill_items() | self.gear.to_wear())
         wanted = {}
-        if s.item_count(LESSER_HEALING_POTION) < cfg.potions_min:
-            wanted[LESSER_HEALING_POTION] = cfg.potions_buy
+        if healing_potions(s) < cfg.potions_min:
+            wanted[self._potion(grocer)] = cfg.potions_buy
         penalty = s.char.death_penalty_buff_level - s.item_count(self._recovery())
         if penalty > 0:
             wanted[self._recovery()] = penalty
@@ -406,5 +441,5 @@ class Equipment:
         if best is not None and self.trader.buy(best["merchant"], {best["item"]: 1}, best["list"]).get(best["item"]):
             self.wear_best()
         self.auto_shots()
-        no_potions = s.item_count(LESSER_HEALING_POTION) < cfg.potions_min and s.adena >= 500
+        no_potions = healing_potions(s) < cfg.potions_min and s.adena >= 500
         return not no_potions and self.need_of_shop(care) <= MUST_SHOP

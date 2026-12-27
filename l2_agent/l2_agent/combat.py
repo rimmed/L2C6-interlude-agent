@@ -30,6 +30,7 @@ from .navigation import Navigator
 from .roles import RESURRECTION, heals
 from .rooms.keeper import RoomKeeper
 from .session import FIT_HP, Session
+from .spells import Resists, reach
 from .support import SupportAlone
 
 log = logging.getLogger(__name__)
@@ -72,10 +73,14 @@ HANDS_ON_S = 5.0
 
 #: in a fight the model may step aside this often at most
 MOVE_EVERY_S = 4.0
+#: the actions every model knows: one of them is always left to it
+ACTIONS = ("moved", "selected_target", "attacked", "used_skill", "picked_up", "used_item")
 #: a mystic casts first at an aggressive monster this close
 STRIKE_RANGE = 800.0
 #: a monster more than this many levels above the character is no match: on the way it runs past, it does not fight
 TOO_STRONG = 6
+#: ... nor one this far over what its spells are for (:func:`.spells.reach`): half of the casts fail there
+SPELL_SPARE = 5
 #: nothing is begun this close to a raid boss or its guards; who is hit by them runs off so far at a time
 RAID_CLEAR, RAID_FLEE, RAID_FLEE_S = 800.0, 1500.0, 10.0
 #: the dwarves' Spoil, the system messages that a monster is spoiled, the casts at one monster at most
@@ -143,6 +148,11 @@ def by_raid(entry: dict, spots: list[tuple[float, float]]) -> bool:
         or any(math.dist((entry["x"], entry["y"]), spot) < RAID_CLEAR for spot in spots)
 
 
+def _strikes(skill_id: int) -> bool:
+    info = skill_data.get_skill_info(skill_id, 1)
+    return info is not None and info.category == "attack"
+
+
 class Fighter:
     """The combat model's decision loop: a fight, the loot and the rest after it, defence and the respawn."""
 
@@ -165,6 +175,8 @@ class Fighter:
         #: the target and the least distance to it so far
         self._nearest: tuple[int, float] = (0, 0.0)
         self._hands_at = 0.0
+        #: which spells which monsters resist time after time
+        self.resists = Resists.of(session)
         #: the last monster the model spoiled: (object id, casts, when the last was)
         self._spoiled: tuple[int, int, float] = (0, 0, 0.0)
         self._moved_at = 0.0
@@ -289,19 +301,32 @@ class Fighter:
         s, world = self.session, self.session.world
         obs = s.encoder.observe(world.char, world.target_id, world.xy, has_loot=any(i.get("mine") for i in world.pending_loot),
                                 has_potion=find_healing_potion(world.char) is not None, now=now)
-        fighting = world.target_alive() or bool(self.attackers(now))
-        if fighting and now - self._moved_at < MOVE_EVERY_S \
-                and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
-            # the model at times steps around its target forever instead of hitting it (a mystic of level 20 did)
-            obs.valid["moved"] = False
-        if self.attackers(now) and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
-            obs.valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
-        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1):
-            obs.valid["used_item"] = False
-        useful = tuple(i for i in obs.usable_slots if not self._vain_heal(obs.panel[i]))
+        attackers, valid = self.attackers(now), dict(obs.valid)
+        npc_id = self.resists.kind(world.target_id)
+        useful = tuple(i for i in obs.usable_slots if not self._vain_heal(obs.panel[i])
+                       and not self.resists.vain(obs.panel[i], npc_id))
         if len(useful) < len(obs.usable_slots):
-            obs = replace(obs, usable_slots=useful, valid={**obs.valid, "used_skill": obs.valid["used_skill"] and bool(useful)})
-        return obs
+            valid["used_skill"] = valid["used_skill"] and bool(useful)
+            if not any(_strikes(obs.panel[i]) for i in useful):
+                # who had a spell for it was to cast, not to hit or to look for another one: now it may
+                alive = world.target_alive()
+                valid["attacked"] = valid["attacked"] or alive and (
+                    not attackers or any(a is world.char.radar.entries.get(world.target_id) for a in attackers))
+                valid["selected_target"] = valid["selected_target"] or alive and bool(obs.mob_ids)
+        # what the rest is weighed against is settled by now: the last spell was taken away after the step had been, and
+        # three mystics of 2026-12-27 ended with no action left to choose from
+        if any(valid[a] for a in ("attacked", "used_skill", "selected_target")):
+            if (world.target_alive() or attackers) and now - self._moved_at < MOVE_EVERY_S:
+                # the model at times steps around its target forever instead of hitting it (a mystic of level 20 did)
+                valid["moved"] = False
+            if attackers:
+                valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
+        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1):
+            valid["used_item"] = False
+        if not any(valid.get(a) for a in ACTIONS):
+            valid["moved"] = True
+        obs.valid.update(valid)
+        return replace(obs, usable_slots=useful) if len(useful) < len(obs.usable_slots) else obs
 
     def _vain_heal(self, skill_id: int) -> bool:
         """
@@ -538,10 +563,16 @@ class Fighter:
         now = time.time() if now is None else now
         return [m for m in self.session.world.char.radar.entries.values() if m.get("attacking_me_until", 0.0) > now]
 
+    def fights_well(self, level: int) -> bool:
+        """Whether a monster of ``level`` is one for the character: its spells land, or a servitor fights for it."""
+        char = self.session.char
+        pet, most = getattr(char, "pet", None), reach(char)
+        return most is None or level <= most + SPELL_SPARE or bool(pet and not pet.get("dead"))
+
     def outclassed(self) -> bool:
         """Something attacks that the character cannot beat: to run on is the better chance."""
         return any((m.get("level") or 0) - self.session.char.level > TOO_STRONG or npc_data.is_raid(m.get("npc_id") or 0)
-                   for m in self.attackers())
+                   or not self.fights_well(m.get("level") or 0) for m in self.attackers())
 
     def leave_raid(self, now: float, stop: Callable[[], bool] = lambda: False) -> bool:
         """
@@ -598,6 +629,8 @@ class Fighter:
             npc = s.knowledge.npc(npc_id) if npc_id is not None else None
             if far > STRIKE_RANGE or abs(entry["z"] - z) > 250 or npc is None or npc_data.is_raid(npc_id):
                 continue
+            if not self.fights_well(entry["level"]):
+                continue  # to cast first is of no use: past it, as a fighter would
             if npc["is_aggressive"] and -5 <= entry["level"] - s.char.level <= TOO_STRONG \
                     and self.nav.geomap.straight(Point(x, y, z), Point(int(entry["x"]), int(entry["y"]), int(entry["z"])), False):
                 threats.append((far, npc_id, entry.get("name")))
@@ -677,7 +710,10 @@ class Fighter:
         if world.dead_since != self._death_at:
             self._death_at = world.dead_since
             self.deaths += 1
-            self.deadly.died(*self.session.position[:2], self.session.char.level, now)
+            party = getattr(self.session, "party", None)
+            self.deadly.died(*self.session.position[:2], self.session.char.level, now,
+                             alone=party is None or not party.members,
+                             by=[int(m["level"]) for m in self.attackers(now) if m.get("level")])
             log.warning("Died at %s", world.pos)
             self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did),
                                         "attackers": [m.get("name") for m in self.attackers(now)]})

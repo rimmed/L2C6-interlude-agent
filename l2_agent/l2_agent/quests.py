@@ -39,6 +39,9 @@ LEAST_HUNT_S = 30.0
 #: players within this radius of a spawn count as hunting there
 CROWD_RADIUS = 1500.0
 
+#: the server's answer to a quest's link when the bag is too full: under 80 % of the weight and the slots it wants
+BAG_TOO_FULL = 1118
+
 #: links that only close a dialog or go back
 _WAYS_OUT = re.compile(r"^\W*(close|go back|back|return|quit|cancel|no)\W*$|\b(refuse|decline|quit)\b", re.I)
 _DEAD_ENDS = re.compile(r"\b(close|back|return|quit|cancel|no\b|later)", re.I)
@@ -94,15 +97,19 @@ class QuestRunner:
         self.book = QuestBook(session)
         #: {quest id: kills since the last quest item}: the character puts the one it keeps between runs here
         self.fruitless: dict[str, int] = {}
+        #: {quest id: [seconds hunted, quest items got]}, kept as well
+        self.pace: dict[str, list[float]] = {}
         #: quest id -> the items (and how many) its NPC asked for that the character has not got
         self.lacks: dict[int, dict[int, int]] = {}
         self._harvests: dict[int, Harvest] = {}
+        #: why an NPC did not talk of the quest, when the server said it (``open`` sets it)
+        self.refusal = ""
 
     def harvest(self, facts: QuestFacts) -> Harvest:
         """What the quest's monsters gave so far."""
         if facts.id not in self._harvests:
             self._harvests[facts.id] = Harvest(self.session, facts.id, facts.quest_items, facts.kill_npcs,
-                                               self.fruitless)
+                                               self.fruitless, self.pace)
         return self._harvests[facts.id]
 
     # ------------------------------------------------------------------
@@ -126,7 +133,8 @@ class QuestRunner:
 
     def open(self, npc_id: int, facts: QuestFacts | None = None) -> Dialog | None:
         """Talk to ``npc_id`` and open its quest dialog (of ``facts`` when it offers several)."""
-        t = self.talker
+        t, asked = self.talker, time.time()
+        self.refusal = ""
         dialog = self.traveller.visit(npc_id)
         for _ in range(3):
             if dialog is None:
@@ -137,6 +145,9 @@ class QuestRunner:
             if link is None:
                 return dialog
             dialog = t.follow(link)
+            if dialog is None and any(at >= asked and msg == BAG_TOO_FULL for at, msg in self.session.system_messages):
+                self.refusal = "the bag is too full or too heavy for a quest"
+                log.info("%s: %s", self.session.knowledge.npc_name(npc_id), self.refusal)
         return dialog
 
     def advance(self, npc_id: int, facts: QuestFacts, max_links: int = 6, prefer: tuple[str, ...] = ()) -> Dialog | None:
@@ -291,7 +302,10 @@ class QuestRunner:
         """
         k, level = self.session.knowledge, self.session.char.level
         # only monsters the character can take (up to QUEST_LEVELS above it), in no aggressive stronger company
-        fit = [m for m in facts.kill_npcs if (npc := k.npc(m)) is not None and int(npc["level"]) <= level + QUEST_LEVELS]
+        most, ceiling = level + QUEST_LEVELS, getattr(self.hunter, "ceiling", None)
+        if ceiling is not None:  # it died alone again and again: this quest waits, or its weaker monsters
+            most = min(most, ceiling)
+        fit = [m for m in facts.kill_npcs if (npc := k.npc(m)) is not None and int(npc["level"]) <= most]
         found: list[tuple[Point, int]] = []
         for r in k.spawns_of(fit) if fit else ():
             if r["cx"] != r["cx"]:
@@ -411,7 +425,8 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
     ``done`` when it left the quest list, ``refused`` when it did not start (level, race, class), ``paused`` when
     ``pause()`` broke a hunt off (the character needs a shop; the quest goes on later) or ``stop()`` the hunt or the
     round of talks (its party waits), ``lacks`` when its NPC asks for something from outside that is not in the bag
-    (``runner.lacks``), ``fruitless`` when its monsters gave nothing for too long, ``stuck`` else.
+    (``runner.lacks``), ``fruitless`` when its monsters gave nothing for too long, ``slow`` when they
+    give too little, ``stuck`` else.
     """
     s = runner.session
     facts = runner.book.facts(quest_id)
@@ -494,7 +509,7 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
 
             def over() -> bool:
                 harvest.look()
-                return until() or harvest.barren >= enough or pause() or stop()
+                return until() or harvest.barren >= enough or harvest.slow(targets) or pause() or stop()
             result = runner.hunt_spread(facts, until=over, timeout=1200, max_deaths=3,
                                         wanted=lambda: harvest.wanted(targets))
             _note_items(s, quest_id, bag, harvest.bag(), "hunt")
@@ -502,6 +517,10 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
                      result)
             if result.reason == "no way":
                 return "stuck"
+            if harvest.slow(targets) and not until():
+                hunted, got = harvest.pace[harvest.key]
+                log.info("[%s] %d quest items in %.0f min: it would take too long", facts.name, got, hunted / 60.0)
+                return "slow"
             if (pause() or stop()) and not until():
                 return "paused"
     log.info("[%s] no progress after %d rounds", facts.name, stale)

@@ -19,7 +19,8 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .equipment import BAG_SLOTS, ESCAPE_LEVEL, Equipment, shots_left
+from . import servitors
+from .equipment import BAG_SLOTS, ESCAPE_LEVEL, HEALING_LEVEL, HEALING_POTION, Equipment, arrows_of, shots_left
 from .regions import is_mage
 from .roles import role_of
 from .trade import TAX
@@ -27,14 +28,14 @@ from .travel import SCROLL_OF_ESCAPE
 
 log = logging.getLogger(__name__)
 
-SHOTS, HEALING, ESCAPE, RAISE, MANA = "shots", "healing", "escape", "raise", "mana"
-LESSER_HEALING, HEALING_POTION, GREATER_HEALING = 1060, 1061, 1539
+SHOTS, ARROW, HEALING, ESCAPE, RAISE, MANA = "shots", "arrows", "healing", "escape", "raise", "mana"
+LESSER_HEALING, GREATER_HEALING = 1060, 1539
 #: Scroll of Resurrection (sold), the event's and the Blessed one
 RAISE_SCROLLS = (737, 9157, 3936)
 #: Mana Drug and Mana Potion: no merchant has them, only players
 MANA_POTIONS = (728, 726)
-#: from this level on the Healing Potion is worth its price
-HEALING_LEVEL = 30
+#: a summoner asks the players for the crystals of so many hours when it has less than half of them
+CRYSTAL_HOURS = 3.0
 #: a scroll that raises others is of use from this level on (and in a party)
 RAISE_LEVEL = 20
 #: shots a minute by role until the character's own rate is known
@@ -42,6 +43,8 @@ SHOTS_A_MIN = {"tank": 25.0, "dps": 30.0, "spoiler": 30.0, "healer": 8.0}
 MAGE_SHOTS_A_MIN = 12.0
 #: a counted rate over this is a burst, not an hour of play
 RATE_MOST = 100.0
+#: an archer's arrows a minute; one takes 8-10 soulshots of the grades D and C, 1-3 of the better ones
+ARROWS_A_MIN = 15.0
 #: healing potions a minute by role
 POTIONS_A_MIN = {"tank": 0.4, "dps": 0.35, "spoiler": 0.4, "healer": 0.15}
 #: a hunt lasts about this long, and a dungeon asks for this much more
@@ -54,6 +57,9 @@ LOAD_MOST = 0.48
 NO_SHOTS = 50
 #: this heavy, or with this share of the slots taken, the loot is to be sold before leaving
 LOAD_LEAVE, SLOTS_LEAVE = 0.5, 0.7
+#: what is left after the shops have taken all they could is carried along, up to this (from two thirds on one walks slowly).
+#: 2026-12-27: a warlock with the shots and the gear of its lost level in the bag did not leave the town for it
+LOAD_BORNE, LOAD_MORE = 0.64, 0.05
 #: at most this share of the spare adena goes to shots, the rest is for the others
 SHOTS_SHARE = 0.6
 #: purchases that may fail one after another, and how long it then goes without
@@ -106,6 +112,8 @@ class HuntCheck:
         self._players_at = -1e9
         self._failed_at = -1e9
         self._fails = 0
+        #: the load it had after the last visit to the shops, when that was too much: its own things
+        self._borne = 0.0
         self._windows_at = -1e9  # when it last bought for its windows
 
     # -- how much ----------------------------------------------------------------------------------------------------
@@ -130,8 +138,12 @@ class HuntCheck:
         shots = MAGE_SHOTS_A_MIN if mage and role != "healer" else SHOTS_A_MIN[role]
         if self.rate:
             shots = min(self.rate, RATE_MOST)
+        elif arrows_of(s) is not None:
+            shots = RATE_MOST
         out = {SHOTS: norm(shots, 100), HEALING: norm(POTIONS_A_MIN[role], 5),
                ESCAPE: Norm(0, 2 if dungeon else 1, 3)}
+        if arrows_of(s) is not None:
+            out[ARROW] = norm(ARROWS_A_MIN, 200)
         if party and level >= RAISE_LEVEL:
             out[RAISE] = Norm(0, 1, 2 if role == "healer" else 1 + round(self.care))
         if dungeon and (role == "healer" or mage):
@@ -142,6 +154,8 @@ class HuntCheck:
         count = self.session.item_count
         if what == SHOTS:
             return shots_left(self.session, self.equipment._shot_item())
+        if what == ARROW:
+            return count(arrows_of(self.session))
         items = {HEALING: (LESSER_HEALING, HEALING_POTION, GREATER_HEALING), ESCAPE: (SCROLL_OF_ESCAPE,),
                  RAISE: RAISE_SCROLLS, MANA: MANA_POTIONS}[what]
         return sum(count(i) for i in items)
@@ -151,6 +165,9 @@ class HuntCheck:
         if what == SHOTS:
             shot = self.equipment._shot_item()
             return shot if shot and self.equipment.has_merchant(shot) else 0
+        if what == ARROW:
+            arrows = arrows_of(self.session)
+            return arrows if self.equipment.has_merchant(arrows) else 0
         if what == HEALING:
             return HEALING_POTION if self.session.char.level >= HEALING_LEVEL else LESSER_HEALING
         return {ESCAPE: SCROLL_OF_ESCAPE, RAISE: RAISE_SCROLLS[0]}.get(what, 0)
@@ -163,7 +180,7 @@ class HuntCheck:
         s, out = self.session, []
         spare = max(s.adena - self.equipment.cfg.reserve - self.equipment.kept, 0)
         norms = self.norms(dungeon, party, minutes)
-        for what in (HEALING, SHOTS, ESCAPE, RAISE, MANA):
+        for what in (HEALING, ARROW, SHOTS, ESCAPE, RAISE, MANA):
             norm = norms.get(what)
             if norm is None:
                 continue
@@ -183,10 +200,18 @@ class HuntCheck:
     def burdened(self) -> bool:
         """Whether the bag is too heavy or too full to leave with."""
         char = self.session.char
-        load = float(getattr(char, "cur_load", 0) or 0) / max(float(getattr(char, "max_load", 0) or 0), 1.0)
+        load = self._load()
         storage = getattr(self.session, "storage", None) or {}
         slots = sum(1 for i in char.items if not i.get("equipped")) / (storage.get("inventory") or BAG_SLOTS)
-        return load > LOAD_LEAVE or slots > SLOTS_LEAVE
+        return load > self._most() or slots > SLOTS_LEAVE
+
+    def _most(self) -> float:
+        """The load it leaves the town with."""
+        return max(LOAD_LEAVE, min(self._borne + LOAD_MORE, LOAD_BORNE))
+
+    def _load(self) -> float:
+        char = self.session.char
+        return float(getattr(char, "cur_load", 0) or 0) / max(float(getattr(char, "max_load", 0) or 0), 1.0)
 
     def ready(self, **place) -> bool:
         """Nothing keeps the character in town (what it has no adena for, or no merchant sells, does not)."""
@@ -197,8 +222,13 @@ class HuntCheck:
     def from_players(self, **place) -> dict[int, int]:
         """What it is short of and no merchant sells (item id -> count): to be had from other players only."""
         items = {MANA: MANA_POTIONS[0], SHOTS: self.equipment._shot_item()}
-        return {items[lack.what]: lack.full - lack.have for lack in self.lacks(dungeon=True, **place)
-                if lack.what in items and not lack.item}
+        out = {items[lack.what]: lack.full - lack.have for lack in self.lacks(dungeon=True, **place)
+               if lack.what in items and not lack.item}
+        for item, need in servitors.crystals(self.session, CRYSTAL_HOURS).items():
+            have = self.session.item_count(item)
+            if have < need / 2 and not self.equipment.has_merchant(item):
+                out[item] = need - have
+        return out
 
     @property
     def unshot(self) -> bool:
@@ -226,7 +256,7 @@ class HuntCheck:
         spare = max(s.adena - self.equipment.cfg.reserve - self.equipment.kept, 0)
         char = s.char
         top = float(getattr(char, "max_load", 0) or 0)
-        room = LOAD_MOST * top - float(getattr(char, "cur_load", 0) or 0) if top else math.inf
+        room = max(LOAD_MOST, self._most() if self._borne else 0.0) * top - float(getattr(char, "cur_load", 0) or 0) if top else math.inf
         wanted: dict[int, int] = {}
         lacks = [lack for lack in self.lacks(**place) if lack.item]
 
@@ -272,6 +302,7 @@ class HuntCheck:
             self._windows_at = now
         if self.burdened():
             self.equipment.supply(self.care, gear=False, hold=hold, stash=stash)
+            self._borne = load if (load := self._load()) > LOAD_LEAVE else 0.0
         self.equipment.stock(self.order(**place))
         if self.escort is not None:  # the scrolls and potions it has just bought for them
             self.escort.supply()
@@ -294,6 +325,6 @@ def lacks_nothing_vital(lacks: list[Lack], wanted: dict[int, int]) -> bool:
 
 
 def _weight(item_id: int) -> float:
-    """What one of the bought things weighs (the item data): scrolls 120, potions 5, shots about 3."""
+    """What one of the bought things weighs (the item data): scrolls 120, potions 5, shots and arrows about 3."""
     return 120.0 if item_id in (SCROLL_OF_ESCAPE, *RAISE_SCROLLS) else \
         5.0 if item_id in (LESSER_HEALING, HEALING_POTION, GREATER_HEALING) else 3.0

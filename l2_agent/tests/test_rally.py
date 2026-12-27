@@ -1,0 +1,72 @@
+"""The meeting at the gatekeeper's exit before a way past many monsters (``l2_agent.mind.rally``)."""
+
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from l2_agent.mind import rally
+from l2_agent.mind.rally import GOES, NOBODY, RALLY_S, WITH, Rally
+
+PLACE = {"place": "Fortress", "x": 12000, "y": 0, "z": 0, "way": 7, "exit": [0, 0, 0]}
+TOWN, EXIT, CAMP = (-30000, 0, 0), (100, 0, 0), (12000, 0, 0)
+
+
+class RallyTest(unittest.TestCase):
+    def setUp(self):
+        self.now, self.spots, self.moves = 1000.0, {1: TOWN, 2: TOWN}, []
+        self.attackers = []
+        self.session = SimpleNamespace(
+            position=TOWN, world=SimpleNamespace(dead=False), idle=self.idle,
+            party=SimpleNamespace(members={1: {"name": "Tank"}, 2: {"name": "Heal"}}),
+            distance=lambda x, y: ((self.session.position[0] - x) ** 2 + (self.session.position[1] - y) ** 2) ** 0.5)
+        fighter = SimpleNamespace(attackers=lambda: self.attackers, defend=self.attackers.clear)
+        self.rally = Rally(self.session, SimpleNamespace(reach=self.reach, fighter=fighter), self.spots.get)
+        clock = mock.patch.object(rally.time, "time", lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def reach(self, spot, arrive):
+        self.session.position = (spot.x, spot.y, spot.z)
+        return True
+
+    def idle(self, seconds):
+        self.now += seconds
+        for at, oid, spot in self.moves:
+            if self.now >= 1000.0 + at:
+                self.spots[oid] = spot
+
+    def test_only_for_a_way_too_hard_for_one(self):
+        self.assertTrue(self.rally.needed(PLACE))
+        self.assertFalse(self.rally.needed({**PLACE, "way": 2}))
+        self.assertFalse(self.rally.needed({k: v for k, v in PLACE.items() if k != "exit"}), "an older service")
+        self.session.position = (9000, 0, 0)
+        self.assertFalse(self.rally.needed(PLACE), "past them already")
+        self.session.position, self.session.party = TOWN, None
+        self.assertFalse(self.rally.needed(PLACE))
+
+    def test_waits_for_everybody(self):
+        self.moves = [(20, 1, EXIT), (90, 2, EXIT)]
+        self.assertEqual(self.rally.meet(PLACE, "Tank"), WITH)
+        self.assertEqual(self.now, 1090.0)
+        self.assertEqual(self.rally.meet(PLACE), GOES, "who goes first walks on")
+
+    def test_not_for_ever(self):
+        self.moves = [(20, 1, EXIT)]
+        self.assertEqual(self.rally.meet(PLACE, "Tank"), WITH)
+        self.assertLess(self.now - 1000.0, RALLY_S + 5)
+
+    def test_the_others_are_there_already(self):
+        self.spots.update({1: CAMP, 2: CAMP})
+        self.assertEqual(self.rally.meet(PLACE, "Tank"), GOES)
+        self.assertLess(self.now, 1030.0)
+        self.assertEqual(self.rally.meet(PLACE, "Tank", alone=False), NOBODY)
+
+    def test_fights_back_while_it_waits(self):
+        self.attackers.append(1)
+        self.moves = [(5, 1, EXIT), (5, 2, EXIT)]
+        self.assertEqual(self.rally.meet(PLACE, "Tank"), WITH)
+        self.assertEqual(self.attackers, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
