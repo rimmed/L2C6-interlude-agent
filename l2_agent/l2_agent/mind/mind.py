@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
+from ..clan.leader import RANK_PRIVILEGES
 from ..clan.state import Privilege
 from ..equipment import shots_in_bag, shots_left
 from ..huntcheck import HUNT_MIN
@@ -512,6 +513,15 @@ class Mind:
             return self._clan_fast(k, a)
         return False, f"not a fast action: {k}"
 
+    def _clan_status(self) -> dict:
+        """The clan for the status; while its member list is sent anew, as it was: the character has not left."""
+        clan, desk = self.session.clan, self.character.clan_desk
+        shown = getattr(self, "_clan_shown", None)
+        if shown is None or not clan.settling(time.time()):
+            shown = self._clan_shown = {
+                "clan": clan.summary() or None, "clan_self": desk.brief() if desk is not None else None}
+        return shown
+
     def _clan_fast(self, k: str, a: dict) -> tuple[bool, str]:
         """The clan's actions of one packet: invite, answer, expel, give a rank, the leader's wishes."""
         s, desk = self.session, self.character.clan_desk
@@ -565,6 +575,9 @@ class Mind:
             if not desk.is_leader or not 1 <= int(a["grade"]) <= 9:
                 return False, "only the leader gives ranks (1-9)"
             s.send(packets.build_pledge_set_member_power_grade(member.name, int(a["grade"])))
+            if int(a["grade"]) in RANK_PRIVILEGES:
+                # the server gives an online member the rights of its new rank only when they are set again
+                s.send(packets.build_pledge_power(int(a["grade"]), int(RANK_PRIVILEGES[int(a["grade"])])))
             member.grade = int(a["grade"])
             return True, ""
         return False, f"not a clan action: {k}"
@@ -1125,8 +1138,7 @@ class Mind:
             "companions": self.companions() if self.companions is not None else [],
             "party_leader": None if not s.party or not party else ("me" if s.party.leader_id == char.object_id else next(
                 (m["name"] for m in party if m["leader"]), None)),
-            "clan": s.clan.summary() or None,
-            "clan_self": c.clan_desk.brief() if c.clan_desk is not None else None,
+            **self._clan_status(),
             "invited_by": self.social.invited_by, "trade": None if s.trade is None else {
                 "partner": (s.player_info.get(s.trade.partner_id) or {}).get("name"), "own": s.trade.own,
                 "other": s.trade.other, "own_ok": s.trade.own_ok, "other_ok": s.trade.other_ok},
