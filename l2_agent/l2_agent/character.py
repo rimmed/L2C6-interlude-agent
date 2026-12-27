@@ -323,6 +323,9 @@ class Character:
         if self._finished():
             self.done = True
             log.info("Level %d reached: done", s.char.level)
+            if self.cfg.goal_level:
+                self.state.raised = s.char.level
+                self._save()
             s.journal.write({"kind": "finished", "status": "ok"})
             self._status(("finished",))
             return False
@@ -391,8 +394,11 @@ class Character:
         grown = s.char.level >= (self.cfg.goal_level or GOAL_LEVEL)
         if self.career is not None:
             changed = s.char.class_id == self.career.profession.class_id
-            return changed and (grown or not self.cfg.goal_level)
+            return changed and (grown and self._knows_goal() or not self.cfg.goal_level)
         return grown
+
+    def _knows_goal(self) -> bool:
+        return not self.cfg.goal_skill or any(int(k["id"]) == self.cfg.goal_skill for k in self.session.char.skills)
 
     # ------------------------------------------------------------------
     # Choosing

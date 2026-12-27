@@ -198,6 +198,8 @@ class Pilot:
         #: cancels a trade of characters more than 150 apart)
         self.trading: str | None = None
         self._requests = 0
+        #: the MP the craft of the main character still takes (``l2_agent.craft.mana.ManaNeed``), while it is at work
+        self.mana = None
         if role is not None:
             for w in windows:
                 w.make_role = lambda window, role=role: role(window, self)

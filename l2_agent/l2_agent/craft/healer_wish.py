@@ -11,14 +11,19 @@ from dataclasses import replace
 from pathlib import Path
 
 from ..config import CharacterConfig, State
+from ..knowledge import Point
 from ..nicks import nick
 from ..regions import RACES
 from ..session import SessionConfig
+from .mana import RECHARGE
 
 #: the mystic to begin with -> the first class that learns Recharge
 HEALERS = {25: 29, 38: 42}
 #: the level Recharge is learned at
 RECHARGE_LEVEL = 30
+#: raised, it is so many levels behind the crafter; it is played again when it falls back farther than the second
+#: number. Over the last level it would need its second class, which it does not go for yet
+BEHIND, TOO_FAR, LAST_LEVEL = 4, 8, 39
 #: hours spent sitting for MP over the work from which on a player thinks of a healer: the keenest on money and the least
 WAITED_H = (1.0, 4.0)
 #: who cares less than this for money or for a long plan never does
@@ -48,7 +53,9 @@ class HealerWish:
         return waited >= WAITED_H[1] - (WAITED_H[1] - WAITED_H[0]) * self._keen()
 
     def grown(self) -> bool:
-        return self._level() >= RECHARGE_LEVEL
+        """It can recharge the crafter as that one is now."""
+        raised = State.load(self._state_path(self.account)).raised
+        return raised > 0 and raised >= min(self._level() - TOO_FAR, LAST_LEVEL)
 
     def plays_healer(self) -> bool:
         """The healer this session, not the crafter?"""
@@ -70,7 +77,13 @@ class HealerWish:
         if state.profession != HEALERS[self._base()]:
             state.profession = HEALERS[self._base()]
             state.save(path)
-        return replace(main, mind=False, goal_level=RECHARGE_LEVEL)
+        level = min(max(self._level() - BEHIND, RECHARGE_LEVEL), LAST_LEVEL)
+        return replace(main, mind=False, goal_level=level, goal_skill=RECHARGE)
+
+    def meeting(self) -> Point | None:
+        """Where the crafter left the game: the healer goes there before it is only a window beside it."""
+        spot = self._status().get("position")
+        return Point(*(int(v) for v in spot)) if spot else None
 
     def _base(self) -> int:
         return sorted(HEALERS)[self._drawn("race") < 0.5]
@@ -83,10 +96,14 @@ class HealerWish:
         return min(max((float(self.persona.economy) - ECONOMY_LEAST) / (1.0 - ECONOMY_LEAST), 0.0), 1.0)
 
     def _level(self) -> int:
+        """The crafter's."""
+        return int(self._status().get("level") or 0)
+
+    def _status(self) -> dict:
         try:
-            return int(json.loads((self.state_dir / "status" / f"{self.account}.json").read_text())["level"])
-        except (OSError, ValueError, KeyError):
-            return 0
+            return json.loads((self.state_dir / "status" / f"{self.main.account}.json").read_text())
+        except (OSError, ValueError):
+            return {}
 
     def _state_path(self, account: str) -> Path:
         return self.state_dir / f"state_{account}.json"

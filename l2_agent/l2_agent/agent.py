@@ -16,10 +16,13 @@ from pathlib import Path
 from .character import Character
 from .config import STATE_DIR, CharacterConfig
 from .craft.healer_wish import HealerWish
+from .craft.mana import ManaNeed, RechargePlay
 from .geomap import GeoMap
 from .knowledge import DATA_DIR
 from .persona import Mood, Persona
+from .pilot import Pilot
 from .session import SessionConfig
+from .window import Window
 
 log = logging.getLogger(__name__)
 
@@ -45,11 +48,15 @@ class Agent:
         self.persona = Persona.load(state_dir / "persona" / f"{name}.json", name)
         self.mood = Mood(self.persona)
         self.rng = random.Random(f"{name}/{time.time()}")
+        #: a crafter's own healer (``healer``: it may raise one): the character of some sessions until it can recharge,
+        #: a window beside the crafter from then on
+        self.wish = HealerWish(logins[0], self.persona, state_dir, self.rng) if healer else None
+        if self.wish is not None and self.wish.grown() and self.pilot is None:
+            self.pilot = pilot = Pilot([Window(self.wish.login(), pilot=logins[0].account, state_dir=state_dir)],
+                                       role=RechargePlay, geo=GeoMap() if GEODATA.exists() else None)
         if geomap is None:  # one map for the process: the pilot's windows search on it too (pilot.geo)
             geomap = pilot.geo if pilot is not None and pilot.geo is not None else (GeoMap() if GEODATA.exists() else None)
         self.characters = [Character(login, self.persona, self.mood, geomap, cfg, agent=name) for login in logins]
-        #: a crafter's own healer (``healer``: it may raise one), the character of some sessions until it can recharge
-        self.wish = HealerWish(logins[0], self.persona, state_dir, self.rng) if healer else None
         if self.wish is not None and self.wish.plays_healer():
             log.info("%s plays its healer %s this time", name, self.wish.account)
             self.characters = [Character(self.wish.login(), self.persona, self.mood, geomap,
@@ -69,6 +76,7 @@ class Agent:
                     left = self._others()
                     if not left:
                         over = True
+                        self._to_the_crafter()
                         return
                     self._play(self.rng.choice(left))
                 elif self.playing.traveller.frozen:
@@ -107,11 +115,24 @@ class Agent:
             character.hunt_check.escort = escort
             buff_run = BuffRun(character, self.pilot, self.rng, escort)
             character.hunter.between = buff_run.between
+            if character.cfg.market:
+                character.workshop.tell_mana = self._mana_wanted
             if character.clan_desk is not None:
                 character.clan_desk.windows = self.pilot.clanless
             if character.mind is not None:
                 character.mind.companions = self.pilot.companions
                 character.mind.buff_run = buff_run  # in a party play as well
+
+    def _mana_wanted(self, mp: float) -> None:
+        self.pilot.mana = ManaNeed(mp) if mp > 0.0 else None
+
+    def _to_the_crafter(self) -> None:
+        """The healer is raised: it goes to the crafter, whose window beside it is from the next session on."""
+        if self.wish is None or self.playing is None or self.playing.account != self.wish.account:
+            return
+        spot = self.wish.meeting()
+        if spot is not None and not self.playing.traveller.reach(spot):
+            log.warning("The healer did not get to the crafter at %s", spot)
 
     def _others(self) -> list[Character]:
         return [c for c in self.characters if c is not self.playing and not c.done]

@@ -10,6 +10,8 @@ from types import SimpleNamespace
 from l2_agent.character import Character
 from l2_agent.config import CharacterConfig, State
 from l2_agent.craft.healer_wish import HEALERS, SHARE, HealerWish
+from l2_agent.craft.mana import RECHARGE
+from l2_agent.knowledge import Point
 from l2_agent.session import SessionConfig
 
 
@@ -45,17 +47,42 @@ class HealerWishTest(unittest.TestCase):
         wish = self.wish()
         share = sum(wish.plays_healer() for _ in range(2000)) / 2000
         self.assertTrue(SHARE[0] < share < SHARE[1])
-        (self.dir / "status").mkdir()
-        (self.dir / "status" / "smithh.json").write_text(json.dumps({"level": 30}))
+        self.raise_to(30)
         self.assertTrue(wish.grown())
         self.assertFalse(any(wish.plays_healer() for _ in range(50)))
 
+    def raise_to(self, level):
+        State(raised=level).save(self.dir / "state_smithh.json")
+
+    def crafter(self, level, **status):
+        (self.dir / "status").mkdir(exist_ok=True)
+        (self.dir / "status" / "smith.json").write_text(json.dumps({"level": level, **status}))
+
+    def test_it_is_raised_after_the_crafter(self):
+        wish = self.wish()
+        self.crafter(36)
+        self.assertEqual((wish.cfg(CharacterConfig()).goal_level, wish.cfg(CharacterConfig()).goal_skill), (32, RECHARGE))
+        self.raise_to(32)
+        self.assertTrue(wish.grown())
+        self.crafter(41)
+        self.assertFalse(wish.grown())
+        self.assertEqual(wish.cfg(CharacterConfig()).goal_level, 37)
+        self.crafter(70)
+        self.assertEqual(wish.cfg(CharacterConfig()).goal_level, 39)
+
+    def test_where_they_meet(self):
+        self.assertIsNone(self.wish().meeting())
+        self.crafter(30, position=[100.0, 200, -30])
+        self.assertEqual(self.wish().meeting(), Point(100, 200, -30))
+
 
 class GoalTest(unittest.TestCase):
-    def finished(self, level, class_id, goal):
-        me = SimpleNamespace(mind=None, cfg=CharacterConfig(goal_level=goal),
-                             session=SimpleNamespace(char=SimpleNamespace(level=level, class_id=class_id)),
+    def finished(self, level, class_id, goal, skill=0, knows=()):
+        char = SimpleNamespace(level=level, class_id=class_id, skills=[{"id": i, "level": 1} for i in knows])
+        me = SimpleNamespace(mind=None, cfg=CharacterConfig(goal_level=goal, goal_skill=skill),
+                             session=SimpleNamespace(char=char),
                              career=SimpleNamespace(profession=SimpleNamespace(class_id=29)))
+        me._knows_goal = lambda: Character._knows_goal(me)
         return Character._finished(me)
 
     def test_the_healer_goes_on_after_its_class(self):
@@ -63,6 +90,8 @@ class GoalTest(unittest.TestCase):
         self.assertFalse(self.finished(20, 29, 30))
         self.assertFalse(self.finished(30, 25, 30))
         self.assertTrue(self.finished(30, 29, 30))
+        self.assertFalse(self.finished(31, 29, 30, RECHARGE))
+        self.assertTrue(self.finished(31, 29, 30, RECHARGE, (RECHARGE,)))
 
 
 if __name__ == "__main__":
