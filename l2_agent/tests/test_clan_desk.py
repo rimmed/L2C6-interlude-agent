@@ -56,7 +56,7 @@ class FakeSession:
     """What the clan code uses of a Session."""
 
     def __init__(self, name="Aldric", level=40, adena=0, sp=0, items=None):
-        self.char = SimpleNamespace(name=name, level=level, sp=sp, object_id=1001, clan_privileges=0,
+        self.char = SimpleNamespace(name=name, level=level, sp=sp, object_id=1001, clan_privileges=0, ally_id=0,
                                     items=[{"item_id": ADENA, "count": adena, "object_id": 5001}])
         for item_id, count in (items or {}).items():
             self.char.items.append({"item_id": item_id, "count": count, "object_id": 6000 + item_id})
@@ -214,12 +214,18 @@ class OfficeTest(unittest.TestCase):
             elif what == "create_royal":
                 s.clan.units[packets.PLEDGE_ROYAL_GUARDS[0]] = {"name": rest.split()[0], "leader": rest.split()[1]}
             elif what == "create_ally":
-                s.clan.ally_id = 3
+                s.char.ally_id = 3  # the UserInfo: the server sends nothing else
 
+        def member_list(packet: bytes):
+            if s.char.ally_id:
+                s.clan.ally_id, s.clan.ally_name = 3, "Dawn"
+
+        s.on_send = member_list
         office = ClanOffice(s, Walk(village_master()), Master(s, server))
         self.assertTrue(office.found_academy("WolvesAcad"))
         self.assertTrue(office.found_unit("WolvesGd1", "Mira"))
         self.assertTrue(office.found_alliance("Dawn"))
+        self.assertEqual((s.clan.ally_id, s.clan.ally_name), (3, "Dawn"))
         self.assertEqual(asked, ["create_academy WolvesAcad", "create_royal WolvesGd1 Mira", "create_ally Dawn"])
 
     def test_clan_skills_follow_the_servers_tree(self):
@@ -550,6 +556,22 @@ class DeskTest(unittest.TestCase):
         # the clan has the level: the call is over
         m.clan.level = 2
         self.assertNotIn("call", member.brief())
+
+    def test_the_clans_data_are_asked_for_when_the_alliance_changes(self):
+        """A clan taken into an alliance: the members see its id on themselves only."""
+        s = FakeSession(name="Mira")
+        in_clan(s, leader="Aldric")
+        member = self.desk(s)
+        now = time.time()
+        member.watch(now)
+        self.assertEqual(s.sent, [])
+        s.char.ally_id = 3
+        member.watch(now + 10)
+        member.watch(now + 20)
+        self.assertEqual(s.sent, [packets.build_request_pledge_member_list()])
+        s.clan.ally_id = 3
+        member.watch(now + 200)
+        self.assertEqual(len(s.sent), 1)
 
     def test_a_call_heard_before_the_member_list(self):
         """The leader calls the moment somebody joins: the list of members comes later, and nobody was thrown out."""

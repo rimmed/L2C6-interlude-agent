@@ -78,7 +78,7 @@ class WordsTest(unittest.TestCase):
     def test_answers(self):
         for kind in ("TAKES", "TAKES_AT", "TAKES_ACADEMY", "GLAD"):
             for template in getattr(Recruiter, kind):
-                said = read(template.format(town="Giran", level=20), whisper=True, answer=True)
+                said = read(template.format(town="Giran", level=20, role="хіл"), whisper=True, answer=True)
                 self.assertEqual(said and said.kind, YES, template)
         for kind in ("NO_LEVEL", "NO_ROOM", "NO_THANKS"):
             for template in getattr(Recruiter, kind):
@@ -220,6 +220,45 @@ class TalkTest(unittest.TestCase):
         boss.event(self.chat("Pip", "візьміть в клан, 12 маг", "whisper"), NOW)
         boss.step(NOW + 1)
         self.assertEqual(boss.promised["Pip"][0], packets.PLEDGE_ACADEMY)
+
+    def test_who_says_yes_to_a_call_goes_by_its_level(self):
+        """Nobody's level is seen from outside: a yes names it, or the recruiter asks."""
+        def boss_calling(units):
+            boss = self.talk("Aldric", BOSS)
+            me = leader_self(units=units)
+            self.tell(boss, status("Aldric", 60, {**WOLVES, "level": 5}, me, players=[("Pip", False)]))
+            boss._call("Pip", NOW)
+            boss.step(NOW)
+            return boss
+
+        academy = {str(packets.PLEDGE_ACADEMY): 20}
+        boss = boss_calling(academy)
+        boss.event(self.chat("Pip", "о, давай! я 32 дд", "whisper"), NOW + 5)
+        self.assertEqual(boss.promised["Pip"][0], packets.PLEDGE_ACADEMY)
+        boss = boss_calling(academy)
+        boss.event(self.chat("Pip", "так, хочу. 45 дд", "whisper"), NOW + 5)
+        self.assertEqual(boss.promised["Pip"][0], packets.PLEDGE_MAIN)
+        boss = boss_calling(academy)
+        boss.event(self.chat("Pip", "давай", "whisper"), NOW + 5)
+        self.assertNotIn("Pip", boss.promised)
+        self.assertIn("рівень", self.split(boss.step(NOW + 6))[0][-1].text)
+        self.assertTrue(boss.event(self.chat("Pip", "33", "whisper"), NOW + 15))
+        self.assertEqual(boss.promised["Pip"][0], packets.PLEDGE_ACADEMY)
+        boss = boss_calling({})  # no academy: a yes is enough
+        boss.event(self.chat("Pip", "давай", "whisper"), NOW + 5)
+        self.assertEqual(boss.promised["Pip"][0], packets.PLEDGE_MAIN)
+
+    def test_leader_of_an_alliance_invites_a_clan_it_knows(self):
+        boss = self.talk("Aldric", BOSS)
+        me = leader_self(ally_leads=True, recruits=False)
+        allied = {**WOLVES, "level": 5, "ally": "Dawn"}
+        self.tell(boss, status("Aldric", 60, allied, me, players=[("Bran", True)]))
+        self.assertNotIn("ally_invite", [c["kind"] for c in self.split(boss.step(NOW))[1]])
+        boss.event(self.chat("Bran", "Набір у клан Hawks, 20+, пм", "shout"), NOW + 1)
+        says, commands = self.split(boss.step(NOW + 2))
+        self.assertIn(("ally_invite", {"player": "Bran"}), [(c["kind"], c["args"]) for c in commands])
+        self.assertTrue(any(s.to == "Bran" and "Dawn" in s.text for s in says))
+        self.assertNotIn("ally_invite", [c["kind"] for c in self.split(boss.step(NOW + 30))[1]])
 
     def test_member_without_the_right_does_not_recruit(self):
         member = self.talk("Kael", BOSS)

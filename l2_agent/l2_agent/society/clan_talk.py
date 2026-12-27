@@ -27,7 +27,7 @@ from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
 from ..clan.proof import DELIVER, MEMBER_LEVEL, POISONED, SYMBOL_PART, WAIT_SYMBOLS
 from ..clan.proof import QUEST as PROOF_QUEST
-from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_need, read_put, read_quest
+from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_level, read_need, read_put, read_quest
 from ..clan.state import ClanMember, ClanState
 from ..market.places import nearest_market, town_in
 from ..roles import role_of
@@ -57,6 +57,8 @@ CALL_EVERY_S, RANK_EVERY_S, EXPEL_EVERY_S = 900.0, 600.0, 3600.0
 STRANGER_EVERY_S = 300.0
 #: a test run beside others: only these players are called and invited (``L2_CLAN_ONLY``, names by comma; empty: all)
 ONLY = frozenset(name for name in os.environ.get("L2_CLAN_ONLY", "").split(",") if name)
+#: the leader of an alliance invites a clan at most this often, the same one again after so long
+ALLY_EVERY_S, ALLY_AGAIN_S = 600.0, 6 * 3600.0
 #: the wish to leave is weighed this often
 LEAVE_WEIGH_S = 600.0
 #: a player standing in a market town is "there" within this distance of its market
@@ -79,7 +81,10 @@ ITEM_NAMES = {1419: "Blood Mark"}
 
 @dataclass
 class Waiting:
-    """A whisper the agent waits an answer to: ``what`` it asked (``ask``: to be taken, ``offer``: it called)."""
+    """
+    A whisper the agent waits an answer to: ``what`` it asked (``ask``: to be taken, ``offer``: it called, ``level``:
+    of what level the one is that said yes).
+    """
 
     what: str
     until: float
@@ -107,6 +112,8 @@ class ClanTalk:
         self._handing, self._handed_at = 0, 0.0
         #: a member: the gift to the warehouse it spoke of last
         self._gift_at = 0.0
+        #: the leader of an alliance: when it invited a clan last, and each clan
+        self._ally_at, self._allies_asked = 0.0, {}
         self._status: dict = {}
         self._attitude = lambda name: 0.0
         self.waiting: dict[str, Waiting] = {}
@@ -248,12 +255,15 @@ class ClanTalk:
             del self.waiting[speaker]
             waited = None
         if channel == "whisper":
+            if waited is not None and waited.what == "level" and read_level(text):
+                del self.waiting[speaker]
+                return self._asked(speaker, read_level(text), now)
             said = read(text, whisper=True, answer=waited is not None)
             if said is None:
                 return False
             if waited is not None and said.kind in (YES, NO):
                 del self.waiting[speaker]
-                return self._answered(speaker, waited, said.kind == YES, now, text)
+                return self._answered(speaker, waited, said.kind == YES, now, text, said.level)
             if said.kind == ASK:
                 return self._asked(speaker, said.level, now)
             if said.kind == OFFER:
@@ -271,7 +281,7 @@ class ClanTalk:
                 self._ad_at = now  # a clanmate has just called: not twice in a row
                 if said.level and not self.me.get("leader"):
                     self._ad_level = said.level  # the level the clan takes from, as its ad says
-            if not self.clan:
+            elif not self.clan or self.me.get("leader"):  # a leader remembers whom to ask into its alliance
                 self.memory.heard_ad(said.clan, speaker, said.level, now, academy=said.academy)
             return True
         if said.kind == SEEK:
@@ -279,7 +289,8 @@ class ClanTalk:
             return True
         return False
 
-    def _answered(self, speaker: str, waited: Waiting, yes: bool, now: float, text: str = "") -> bool:
+    def _answered(self, speaker: str, waited: Waiting, yes: bool, now: float, text: str = "",
+                  level: int = 0) -> bool:
         """The answer to its request (``ask``) or its call (``offer``)."""
         if waited.what == "ask":
             if yes:
@@ -293,8 +304,17 @@ class ClanTalk:
                     self._say("whisper", self.words.line("later", town=town or "місті"), speaker)
             else:
                 self.memory.note(waited.clan, "refused_me")
-        elif yes:
-            self._promise(speaker, packets.PLEDGE_MAIN, now)
+        elif yes and waited.what == "offer":
+            academy = int((self.me.get("units") or {}).get(str(packets.PLEDGE_ACADEMY), 0)) > 0
+            if not level and academy and self._attitude(speaker) < FRIEND_FROM:
+                # who is below 40 goes into the academy, and nobody's level is seen from outside
+                self.waiting[speaker] = Waiting("level", now + ANSWER_S, waited.clan)
+                self._say("whisper", self.words.line("what_level"), speaker)
+            elif level and self._unit_for(level, speaker) is None:
+                return self._asked(speaker, level, now)  # too low after all, or no room by now: it is told so
+            else:
+                unit = self._unit_for(level or None, speaker)
+                self._promise(speaker, packets.PLEDGE_MAIN if unit is None else unit, now)
         return True
 
     def _leader_online(self) -> bool:
@@ -370,7 +390,7 @@ class ClanTalk:
         clan = clan or speaker
         if self.choice.accepts(clan, self._attitude(speaker)):
             self.expected[speaker] = self.expected[clan] = now + PROMISE_S
-            self._say("whisper", self.words.line("glad"), speaker)
+            self._say("whisper", self.words.line("glad", **self._own_words()), speaker)
         else:
             self._say("whisper", self.words.line("no_thanks"), speaker)
         return True
@@ -534,6 +554,21 @@ class ClanTalk:
         self._handing, self._handed_at = item, now
         self._out.append(self._command("trade_open", "a thing of the clan's quest for the leader", player=leader))
 
+    def _call_allies(self, now: float) -> None:
+        """The leader of an alliance invites the clan of a recruiter it meets (its ad was heard) and thinks well of."""
+        if not self.me.get("ally_leads") or now - self._ally_at < ALLY_EVERY_S:
+            return
+        near = self._near()
+        for clan, known in self.memory.clans.items():
+            name = known.recruiter
+            if name not in near or clan == self.clan.get("name") or known.opinion < 0.0 or ONLY and name not in ONLY \
+                    or self._attitude(name) < 0.0 or now - self._allies_asked.get(clan, 0.0) < ALLY_AGAIN_S:
+                continue
+            self._ally_at = self._allies_asked[clan] = now
+            self._say("whisper", self.words.line("allies", clan=self.clan.get("name"), ally=self.clan.get("ally")), name,
+                      then=(self._command("ally_invite", f"wants the clan {clan} in the alliance", player=name),))
+            return
+
     def _call_clan(self, now: float) -> None:
         """The leader says in the clan's chat what the next level lacks, now and then, with somebody there to hear."""
         need = self.me.get("call")
@@ -617,6 +652,7 @@ class ClanTalk:
         own = self.name
         self._call_clan(now)
         self._quest_lead(now)
+        self._call_allies(now)
         if now - self._rank_at > RANK_EVERY_S:
             deputy_free = not any(int(m.get("grade") or 0) == 1 for m in members)
             for m in members:

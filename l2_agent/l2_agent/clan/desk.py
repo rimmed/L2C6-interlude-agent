@@ -60,6 +60,8 @@ BANK_EVERY_S = 4 * 3600.0
 CALLED_BANK_EVERY_S = 1800.0
 #: the status brings the memory up to the game this often
 WATCH_EVERY_S = 10.0
+#: the clan's data are asked for this often while the character's alliance is not the one they name
+ALLY_ASK_S = 60.0
 #: members listed in the brief at most
 MEMBERS_SHOWN = 60
 #: a member does the part of the clan's quest it was sent on for so long
@@ -107,6 +109,7 @@ class ClanDesk:
         self._invited_own: dict[str, float] = {}
         self._rank_asked: set[str] = set()
         self._watched_at = 0.0
+        self._ally_asked_at = 0.0
         #: a leader: when a member said last that it put something into the warehouse
         self._put_at = 0.0
 
@@ -139,6 +142,10 @@ class ClanDesk:
             others = [member.name for member in state.online() if member.name != s.char.name]
             m.watch(len(others), now)
             m.saw_members([*others, s.char.name], now)
+            if int(getattr(s.char, "ally_id", 0) or 0) != state.ally_id and now - self._ally_asked_at > ALLY_ASK_S:
+                # into an alliance or out of it: only the UserInfo says so, the clan's data are asked for
+                self._ally_asked_at = now
+                s.send(packets.build_request_pledge_member_list())
             self._ask_rank()
         elif not state.in_clan and m.current and (self.leaving or not state.settling(now)):
             was_leader = bool(m.charter)
@@ -271,6 +278,7 @@ class ClanDesk:
         if leads:
             out.update({"charter": self.leader.charter.dump(), "needs": self.missing(), "bank": self.bank.adena,
                         "next": self.growth.step(state.level, self.missing()),
+                        "ally_leads": bool(state.ally_id) and state.ally_id == state.clan_id,
                         "recruits": self.leader.recruits, "bid": self.hall.bid_on or None})
         return out
 

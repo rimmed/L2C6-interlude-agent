@@ -112,13 +112,19 @@ class ClanLine:
     kind: str
     #: the clan named, as the game spells it ("" when none)
     clan: str = ""
-    #: an ad: the lowest level taken (0: any); a request: the author's level (0: not said)
+    #: an ad: the lowest level taken (0: any); a request or a yes: the author's level (0: not said)
     level: int = 0
     academy: bool = False
 
 
 def _any(patterns, text: str) -> bool:
     return any(re.search(p, text) for p in patterns)
+
+
+def read_level(text: str) -> int:
+    """The level a player names in its answer (0: none)."""
+    level = re.search(_LEVEL, skeleton(text))
+    return int(level.group(1)) if level and 1 <= int(level.group(1)) <= 80 else 0
 
 
 def read(text: str, whisper: bool = False, answer: bool = False) -> ClanLine | None:
@@ -133,7 +139,7 @@ def read(text: str, whisper: bool = False, answer: bool = False) -> ClanLine | N
         if re.search(_NO, low):
             return ClanLine(NO, clan)
         if re.search(_YES, low):
-            return ClanLine(YES, clan)
+            return ClanLine(YES, clan, read_level(text))
     if not re.search(rf"\b({_CLAN})\b", low):
         return None
     if _any(_ADS, low) and not _any(_SEEKS, low):
@@ -175,7 +181,10 @@ class Recruiter:
     NO_ROOM = ("вибач, зараз місць нема", "зараз клан повний, напиши пізніше", "місць нема поки що, сорі")
     NO_THANKS = ("дякую, але я поки сам", "дякую, не зараз", "дякую за запрошення, але ні",
                  "я поки без клану побігаю, дякую")
-    GLAD = ("о, давай!", "так, хочу", "давай, чому ні", "+ кидай")
+    GLAD = ("о, давай! я {level} {role}", "так, хочу. {level} {role}", "давай, чому ні, я {level} {role}", "+ кидай, {level} {role}")
+    WHAT_LEVEL = ("а який в тебе рівень?", "супер, який рівень?", "добре! який ти рівень?")
+    ALLIES = ("привіт! {clan} збирає альянс {ally}, кидаю запрошення", "привіт, приєднуйтесь до альянсу {ally}, зараз запрошу",
+              "привіт! хочемо вас в альянс {ally}, дивись запрошення")
     COMING = ("йду", "ок, зараз буду", "біжу", "добре, підходжу")
     LATER = ("ок, побачимось", "добре, чекаю", "ок, я в {town}", "домовились")
     HELLO = ("всім привіт!", "привіт, клан", "вітаю всіх, дякую що взяли", "привіт усім :)")

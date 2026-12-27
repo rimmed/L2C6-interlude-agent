@@ -282,7 +282,12 @@ class ClanOffice:
                 self.refusal = f"no alliance page ({pattern})"
                 return False
             dialog = self.talker.follow(link)
-        ok = self._press(dialog, r"create_ally", lambda: s.clan.ally_id != 0, {"name": name})
+        # the server tells of it in the UserInfo alone: the clan's own data are asked for after it
+        ok = self._press(dialog, r"create_ally", lambda: bool(s.char.ally_id or s.clan.ally_id), {"name": name})
+        if ok and not s.clan.ally_name:
+            s.send(packets.build_request_pledge_member_list())
+            s.wait_until(lambda: bool(s.clan.ally_name), 4.0)
+        log.info("Alliance %s: %s", name, "founded" if ok else "not founded")
         if not ok:
             self.refusal = self.refusal or "the server did not found the alliance"
         return ok
