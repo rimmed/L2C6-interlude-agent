@@ -163,8 +163,10 @@ class MarketDesk:
         return any(s["id"] == SPOIL for s in getattr(self.session.char, "skills", ()))
 
     def _own_order(self) -> dict[int, int]:
-        """What it would pay for the goods of its own next piece: gathered by itself they are not bought."""
-        return {i: price for i, (_, price) in self.craft.gear_goods().items()} if self.craft is not None else {}
+        """What it would pay for the goods of its own next piece and for a recipe: got by itself they are not bought."""
+        if self.craft is None:
+            return {}
+        return {**{i: price for i, (_, price) in self.craft.gear_goods().items()}, **self.craft.places.lacking()}
 
     def _ingredients(self) -> dict[int, str]:
         """What things are made of, by name: the crafters ask for it in the chat."""
@@ -182,6 +184,7 @@ class MarketDesk:
         self.stockroom = Stockroom(self.trader, self.traveller, self.root / "stockroom" / f"{self.agent}.json")
         self.craft = CraftPlanner(book, self.sources, self.demand, own, GRADED_SHOTS, self.stockroom.count)
         self.stock.products, self.stock.held_back = self.craft.products, self.craft.keeps
+        self.stock.spare_recipes = self.craft.spare_recipes
         return self.craft
 
     # -- what its price memory keeps (:mod:`.relevance`) ----------------------

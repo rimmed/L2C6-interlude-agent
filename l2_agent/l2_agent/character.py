@@ -734,8 +734,12 @@ class Character:
         return {shot: OWN_SHOTS} if shot else {}
 
     def _do_recipe(self) -> bool:
-        """Learn the recipes in the bag."""
-        return any([self.recipes.learn(recipe) for recipe in self.market.craft.to_learn()])
+        """Learn the recipes in the bag that are worth it; the weakest of a full book give way, one for one."""
+        choice = self.market.craft.recipe_choice()
+        learned = sum(self.recipes.learn(recipe) for recipe in choice.learn)
+        for recipe in choice.forget[:learned]:
+            self.recipes.forget(recipe)
+        return learned > 0
 
     def _do_stockroom(self) -> bool:
         """See what the warehouse holds from before it was a crafter, and take the recipes it can learn out of it."""

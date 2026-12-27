@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from .bill import Bill
 from .recipes import Recipe, RecipeBook
+from .shelf import Choice, RecipeShelf
 from .workshop import CRYSTALLIZE, CRYSTALS
 
 if TYPE_CHECKING:
@@ -27,6 +28,8 @@ SEEN_PRICE = 1.15
 STOCK_RUNS = 20
 #: ... and pieces of one kind of gear
 GEAR_STOCK = 2
+#: ... and of a material or a part made for sale, which only crafters buy; the chance that one sells (estimates)
+PART_STOCK, PART_SELLS = 5, 0.3
 #: the chance that a thing it knows nothing about sells (as in :mod:`l2_agent.market.disposition`)
 SELLS = 0.7
 #: gear with more crystals in it than this is not asked for: its owner sells it whole for more
@@ -76,6 +79,9 @@ class CraftPlanner:
         self.shots = shots
         #: how many of a thing lie in its warehouse
         self.stowed = stowed
+        self.recipe_worth = RECIPE_WORTH
+        #: which recipes are worth a place in the book
+        self.places = RecipeShelf(self)
 
     # -- the bag ---------------------------------------------------------------------------------------------------------
 
@@ -105,16 +111,24 @@ class CraftPlanner:
         return out
 
     def to_learn(self) -> list[Recipe]:
-        """The recipes in the bag the character does not know yet and could."""
-        return self._new_recipes(item["item_id"] for item in self.session.char.items)
+        """The recipes in the bag that are worth a place in the book."""
+        return self.recipe_choice().learn
+
+    def recipe_choice(self) -> Choice:
+        """What to do with the recipes in the bag that it does not know yet and could."""
+        return self.places.choose(self._new_recipes(item["item_id"] for item in self.session.char.items))
+
+    def spare_recipes(self) -> set[int]:
+        """The recipe items in the bag that are of no use to it."""
+        return self.recipe_choice().spare
 
     def stowed_recipes(self, item_ids) -> set[int]:
-        """Those of ``item_ids`` that are recipes it could learn."""
-        return {recipe.item_id for recipe in self._new_recipes(item_ids)}
+        """Those of ``item_ids`` that are recipes it would learn."""
+        return {recipe.item_id for recipe in self.places.choose(self._new_recipes(item_ids)).learn}
 
     def _new_recipes(self, item_ids) -> list[Recipe]:
         found = []
-        for item_id in item_ids:
+        for item_id in dict.fromkeys(item_ids):
             row = self.session.knowledge.item(item_id)
             if row is not None and row["etcitem_type"] == "RECIPE":
                 recipe = self.book.by_item(item_id)
@@ -180,7 +194,13 @@ class CraftPlanner:
 
     def shelf(self, recipe: Recipe) -> int:
         """The runs of a full shelf."""
-        return GEAR_STOCK if self.is_gear(recipe.product_id) else STOCK_RUNS
+        if self.is_gear(recipe.product_id):
+            return GEAR_STOCK
+        return STOCK_RUNS if recipe.product_id in self.shots else PART_STOCK
+
+    def sells_unseen(self, item_id: int) -> float:
+        """The chance that a thing nobody was seen to buy sells: a part is for the other crafters only."""
+        return SELLS if item_id in self.shots or self.is_gear(item_id) else PART_SELLS
 
     def _margin(self, item_id: int) -> float:
         return GEAR_MARGIN if self.is_gear(item_id) else MARGIN
@@ -206,6 +226,17 @@ class CraftPlanner:
         most = min(self._ask(item_id), self.sources.worth(item_id))
         return most if seen is None else min(most, seen * SEEN_PRICE)
 
+    def _seen(self, item_id: int, price: float) -> float:
+        """``price``, or what the players were seen to pay when that is less."""
+        seen = self.sources.prices.market(item_id)
+        return price if seen is None else min(price, seen * SEEN_PRICE)
+
+    def sale(self, item_id: int, cost: float) -> float:
+        """What one piece made for ``cost`` is sold for; 0: not worth making."""
+        least = cost * self._margin(item_id)
+        price = self._seen(item_id, min(max(self._ask(item_id), least), self.sources.worth(item_id)))
+        return price if least <= price + 0.5 else 0.0
+
     def least(self, item_id: int) -> int:
         """The least it takes for one: what it cost."""
         return round(min((self.cost(r) for r in self.book.known() if r.product_id == item_id), default=0.0))
@@ -221,7 +252,7 @@ class CraftPlanner:
             if recipe.mp > (s.char.max_mp or 0) or self.book.refusal(recipe):
                 continue
             have, need = s.item_count(product), own.get(product, 0)
-            sells = self.demand.chance(product, SELLS)
+            sells = self.demand.chance(product, self.sells_unseen(product))
             most = self.shelf(recipe)
             shelf = round(most * sells)
             for mine in (True, False):
@@ -249,10 +280,7 @@ class CraftPlanner:
         cost = (paid + sum(self.unit(i) * n for i, n in bill.taken.items())) / (pieces * runs)
         product = recipe.product_id
         # its own: cheaper than bought; for sale: a margin, and at the price the players were seen to pay
-        price = self.sources.worth(product) if own else self.price(product)
-        seen = self.sources.prices.market(product)
-        if seen is not None and not own:
-            price = min(price, seen * SEEN_PRICE)
+        price = self.sources.worth(product) if own else self._seen(product, self.price(product))
         if cost * (1.0 if own else self._margin(product)) > price + 0.5:
             return None
         return Order(recipe, runs, cost, price, buy, own)
@@ -345,11 +373,8 @@ class CraftPlanner:
         for item_id, (lacks, most) in self.gear_goods().items():
             had = out.get(item_id, (0, 0))
             out[item_id] = (had[0] + lacks, max(had[1], most))
-        for product in self.shots:
-            for recipe in self.book.making(product):
-                if not self.book.refusal(recipe) and not self.book.knows(recipe) \
-                        and not self.session.item_count(recipe.item_id) and self._can_supply(recipe):
-                    out[recipe.item_id] = (1, int(self.sources.prices.reference(recipe.item_id) * RECIPE_WORTH))
+        for item_id, most in self.places.lacking().items():
+            out[item_id] = (1, most)
         return out
 
     def next_gear(self) -> tuple[Recipe, float] | None:

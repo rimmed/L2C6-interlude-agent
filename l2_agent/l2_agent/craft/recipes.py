@@ -95,6 +95,27 @@ class RecipeBook:
         have = self.skill(recipe.dwarven)
         return f"craft level {have}, needs {recipe.level}" if have < recipe.level else ""
 
+    def full(self, dwarven: bool = True) -> bool:
+        """Whether the server takes no more recipes into the book."""
+        most = getattr(self.session, "storage", {}).get("dwarf_recipes" if dwarven else "recipes", 0)
+        return bool(most) and len(self.session.recipe_books.get(dwarven, ())) >= most
+
+    @recorded("recipe_forget", lambda self, recipe: {"recipe": recipe.id, "item": recipe.item_id})
+    def forget(self, recipe: Recipe) -> bool:
+        """Strike ``recipe`` out of the book, for good."""
+        s = self.session
+        if not self.open(recipe.dwarven):
+            return False
+        if self.knows(recipe):
+            s.recipe_books.pop(recipe.dwarven, None)
+            s.send(packets.build_recipe_book_destroy(recipe.id))
+            if not s.wait_until(lambda: recipe.dwarven in s.recipe_books, ANSWER_S):
+                self.open(recipe.dwarven)
+        gone = recipe.dwarven in s.recipe_books and not self.knows(recipe)
+        if gone:
+            log.info("Forgot recipe %s (%d)", recipe.name, recipe.id)
+        return gone
+
     @recorded("recipe", lambda self, recipe: {"recipe": recipe.id, "item": recipe.item_id})
     def learn(self, recipe: Recipe) -> bool:
         """Learn ``recipe`` from its item in the bag; ``True`` as well when it is known already."""
@@ -106,6 +127,9 @@ class RecipeBook:
         why, scroll = self.refusal(recipe), next(iter(s.items_of(recipe.item_id)), None)
         if why or scroll is None:
             s.journal.hint(REFUSED, why or "no recipe in the bag")
+            return False
+        if self.full(recipe.dwarven):
+            s.journal.hint(REFUSED, "the recipe book is full")
             return False
         before = s.item_count(recipe.item_id)
         s.send(packets.build_use_item(scroll["object_id"]))
