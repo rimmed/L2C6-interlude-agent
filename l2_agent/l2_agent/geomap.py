@@ -52,6 +52,8 @@ LONG_SEARCH_S, BACK_TO_WAY = 1.0, 2500.0
 LONGEST = 150
 #: a goal cell may be wrong (a roof): the reachable cell nearest to it within this many cells will do
 GOAL_CELLS = 14
+#: a short way back goes no farther than so many cells round the two places (:meth:`GeoMap.comes_back`)
+BACK_CELLS = 48
 NO_WAY_S = 600.0
 #: ... from the same square of so many cells
 NO_WAY_CELLS = 64
@@ -283,6 +285,33 @@ class GeoMap:
         home = self.cell(start.x, start.y)
         # not find_path: its memory of ways not found knows only squares of 256
         return next((p for p in reversed(route) if self._search(p, start, self.cell(p.x, p.y), home, ())), None)
+
+    def comes_back(self, spot: Point, home: Point) -> bool:
+        """
+        Whether a step to ``spot`` can be taken back: a short way leads from there to ``home``. The rim of a crater lets
+        the character down and not up again (2026-12-27, the crater of the Ivory Tower: 24 units back, 25,000 on foot).
+        Off the map everything counts as open.
+        """
+        a, b = self.cell(spot.x, spot.y), self.cell(home.x, home.y)
+        there, here = self.layer(*a, spot.z), self.layer(*b, home.z)
+        if a == b or there is None or here is None:
+            return True
+        if max(abs(a[0] - b[0]), abs(a[1] - b[1])) > MAX_SIDE:
+            return False
+        box = (min(a[0], b[0]) - BACK_CELLS, min(a[1], b[1]) - BACK_CELLS,
+               max(a[0], b[0]) + BACK_CELLS + 1, max(a[1], b[1]) + BACK_CELLS + 1)
+        regs, water = self._compiled(box[0], box[1], box[2] - 1, box[3] - 1)
+        # the line's end is a height: the same cell on another floor is not home
+        end = pathfinder.line(regs, water, *a, there[0], *b, MAX_CLIMB, MAX_STEP, False)
+        if end != pathfinder.BLOCKED and abs(end - here[0]) <= MAX_STEP:
+            return True
+        for bits in self.node_bits:
+            # no nearest cell instead of the goal's own: below the rim that one is still in the hole
+            way, status = pathfinder.search(regs, water, pathfinder.NO_DANGER, *a, there[0], *b, here[0], box, 0,
+                                            MAX_CLIMB, MAX_STEP, bits)
+            if status >= 0:
+                break
+        return status > 0 and abs(int(way[-1, 2]) - here[0]) <= MAX_STEP
 
     def stats(self) -> dict[str, list]:
         """Searches by thread name: [calls, seconds, failed, failed seconds] since the start."""
