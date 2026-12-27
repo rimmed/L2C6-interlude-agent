@@ -14,6 +14,7 @@ import logging
 import math
 import random
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from l2_client import packets
@@ -571,17 +572,29 @@ class Character:
             ready = self.hunt_check.prepare(time.time(), dungeon=self._to_dungeon(), **self.supply_market())
             if not ready:
                 return False  # nobody leaves town without the least for the hunt
-        level, deaths = s.char.level, self.fighter.deaths
+        level, deaths, called = s.char.level, self.fighter.deaths, self._called_away()
         # short of adena it takes easy monsters: they cost fewer potions than they bring
         easy = SAVING_BELOW if self._saving() else 0.0
         result = self.hunter.hunt_ground(
             wanted=level - 1.0 - easy + 3.0 * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
-            until=lambda: s.char.level > level or self._must_shop() or (self.mind is not None and self.mind.interrupt()),
+            until=lambda: s.char.level > level or self._must_shop() or called()
+            or (self.mind is not None and self.mind.interrupt()),
             timeout=self.rng.uniform(0.5, 1.5) * self.cfg.hunt_round_s)
         for _ in range(self.fighter.deaths - deaths):
             mood.died()
         # "done" without a kill: the way there took the potions, or brought the next level
         return result is not None and result.deaths < 2 and (result.kills > 0 or result.reason == "done")
+
+    def _career_calls(self) -> bool:
+        """A quest of the second class that was set aside may be tried again."""
+        return bool(self.cfg.second_class) and self.career is not None and self.career.due()
+
+    def _called_away(self) -> Callable[[], bool]:
+        """
+        Whether the career calls the character from the work it begins now. One that was due already does not: the
+        character chose the work over it (deaths there, short of the fare).
+        """
+        return (lambda: False) if self._career_calls() else self._career_calls
 
     def _must_shop(self) -> bool:
         """The hunt cannot go on without a shop, and the last visit to one was no failure."""
@@ -727,8 +740,9 @@ class Character:
         if quest_id in PLANS:
             result = "done" if run_plan(self.quests, quest_id) else "stuck"
         else:
+            called = self._called_away()
             result = run_generic(self.quests, quest_id, pause=self._must_shop,
-                                 stop=lambda: self.mind is not None and self.mind.interrupt())
+                                 stop=lambda: self.mind is not None and self.mind.interrupt() or called())
         log.info("Quest %d %s: %s", quest_id, (self.session.knowledge.quest(quest_id) or {}).get("name"), result)
         if result == "done":
             self.state.done_quests.append(quest_id)
