@@ -177,6 +177,9 @@ class LootDisposition:
         best_now = max(adena.get("sell_to_buyshop", 0.0), adena.get("npc_sell", 0.0))
         bonus["keep"] += max(value - best_now, 0.0) * 0.15 * self.patience
 
+        if made and "market_sell" in adena:  # made to be sold: the warehouse is no choice for it
+            del adena["keep"], minutes["keep"], bonus["keep"]
+
         shares = shares or {}
         for path in minutes:
             minutes[path] /= max(shares.get(path, 1), 1)

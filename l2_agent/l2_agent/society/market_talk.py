@@ -422,17 +422,23 @@ class MarketTalk:
         if scrap and self.rng.random() < ASKS_FOR_GEAR:
             self.advertised[link.name] = ("wtb", town, now)
             return self.rng.choice(SHOUT_SCRAP).format(grade=scrap[0]["scrap"]) + where
+        crafts = [w for w in market.get("wants", []) if w.get("craft")]  # a crafter buys materials whatever it is like
+        if crafts and self.rng.random() < ASKS_FOR_GEAR:
+            return self._buys(link, crafts, town, now)
         if goods and worth >= SHOUT_WORTH:
             names = ", ".join(UA_NAMES.get(int(g["item_id"])) or str(g["name"]).split(":")[-1].strip() for g in goods[:3])
             self.advertised[link.name] = ("wts", town, now)
             return self.rng.choice(SHOUT_SELL).format(names=names) + where
         wants = [w for w in market.get("wants", []) if w.get("count", 0) >= 10]
         if wants and _traits(link).get("economy", 0.5) >= 0.8:
-            names = ", ".join(UA_NAMES.get(int(w["item_id"])) or str(w["name"]).split(":")[-1].strip()
-                              for w in self.rng.sample(wants, min(3, len(wants))))
-            self.advertised[link.name] = ("wtb", town, now)
-            return self.rng.choice(SHOUT_BUY).format(names=names) + where
+            return self._buys(link, wants, town, now)
         return None
+
+    def _buys(self, link, wants: list[dict], town: str, now: float) -> str:
+        names = ", ".join(UA_NAMES.get(int(w["item_id"])) or str(w["name"]).split(":")[-1].strip()
+                          for w in self.rng.sample(wants, min(3, len(wants))))
+        self.advertised[link.name] = ("wtb", town, now)
+        return f"{self.rng.choice(SHOUT_BUY).format(names=names)}, {town}"
 
 
 def deal_words(result: dict, rng: random.Random) -> str | None:
