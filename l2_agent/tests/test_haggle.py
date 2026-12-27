@@ -59,6 +59,16 @@ class ParseTest(unittest.TestCase):
                            ("Crystal: D-Grade", 1458), ("wtb iron ore", 1869), ("WTS Mithril Ore", 1876)):
             self.assertEqual(item_of(text, {}), item, text)
 
+    def test_crystals_of_every_grade(self):
+        for item, texts in {1458: ("кріс д", "WTS crystal d 700", "кристали D"), 1459: ("кристали с", "Crystal: C-Grade", "кристали C"),
+                            1460: ("куплю кристали в 5к", "WTB crystals b", "B-grade crystals", "кристали б"),
+                            1461: ("продам кристали А по 8к", "crystal: a-grade"),
+                            1462: ("Crystal: S Grade", "WTS S кристали, пм", "кристали s x20")}.items():
+            for text in texts:
+                self.assertEqual(item_of(text, {}), item, text)
+        for text in ("кристали в Діоні", "куплю кристали", "Crystal Dagger", "куплю B-речі на кристали, пм"):
+            self.assertIsNone(item_of(text, {}), text)
+
     def test_the_goods_by_their_whole_name(self):
         goods = {45: "Bone Helmet", 33: "Hard Leather Shirt", 22: "Leather Shirt", 1882: "Leather", 1872: "Animal Bone"}
         for text, item in (("WTB Bone Helmet", 45), ("wtb hard leather shirt", 33), ("wtb leather shirt", 22),

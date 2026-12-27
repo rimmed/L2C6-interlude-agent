@@ -19,6 +19,13 @@ from .router import skeleton
 SOULSHOTS = {"": 1835, "d": 1463, "c": 1464, "b": 1465, "a": 1466, "s": 1467}
 SPIRITSHOTS = {"": 2509, "d": 2510, "c": 2511, "b": 2512, "a": 2513, "s": 2514}
 BLESSED = {"": 3947, "d": 3948, "c": 3949, "b": 3950, "a": 3951, "s": 3952}
+CRYSTALS = {"d": 1458, "c": 1459, "b": 1460, "a": 1461, "s": 1462}
+#: the grade of crystals as it is typed, before their word or after it; the Cyrillic "с" is C, as with the gear. "а", "в"
+#: and "с" are words too ("кристали в Діоні"): a grade only where the line goes on with a number or ends
+CRYSTAL = r"(?:крист\w*|кріст\w*|кріс|крис|cr[yi]st?\w*|kr[yi]st?\w*)"
+CRYSTAL_GRADE = re.compile(rf"\b{CRYSTAL}[: -]*(?:([dcbasдб])(?!\w)|([авс])(?=\s*(?:$|[-\d,.!?;*]|[xх]\d|по\b|за\b|пм\b|грейд|grade|шт)))"
+                           rf"|\b([dcbasдсбва])[- ]?(?:(?:grade|грейд\w*)[- ]?)?{CRYSTAL}")
+CYRILLIC = str.maketrans("дсбва", "dcbba")
 #: the players' words for items, on the skeleton; the more special first ("кісткове борошно" before "кістки")
 WORDS: list[tuple[str, int]] = [
     (r"kistkov\w* boro\w*|coarse bone( powder)?|cbp", 1881),
@@ -48,8 +55,6 @@ WORDS: list[tuple[str, int]] = [
     (r"(mold )?glue|klei", 4039),
     (r"(mold )?lubricant|mastil\w*", 4040),
     (r"(mold )?hardener|zatverd\w*", 4041),
-    (r"(kris\w*|cristal\w*):? d\b", 1458),
-    (r"(kris\w*|cristal\w*):? c\b", 1459),
     (r"(hems\w*|gem\w*):? d\b", 2130),
     (r"\b(hast\w*|haste)\b", 734),
     (r"\bmana\b|mana pot\w*|man\w* bank\w*", 728),
@@ -146,6 +151,9 @@ def item_of(text: str, names: dict[int, str] | None = None) -> int | None:
         full = skeleton(name)
         if full and any(_by_itself(s, *m.span()) for m in re.finditer(rf"\b{re.escape(full)}(?:e?s)?\b", s)):
             return name_id
+    crystal = CRYSTAL_GRADE.search(text.lower())
+    if crystal:
+        return CRYSTALS[next(filter(None, crystal.groups())).translate(CYRILLIC)]
     for pattern, item_id in WORDS:
         if any(_by_itself(s, *m.span()) for m in re.finditer(rf"\b(?:{pattern})(?![a-z])", s)):
             return item_id
