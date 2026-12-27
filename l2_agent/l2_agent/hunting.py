@@ -20,7 +20,7 @@ from .journal import recorded
 from .knowledge import Area, Point
 from .market.gather_wish import GatherWish
 from .mind.servitor import ServitorKeeper
-from .regions import DION, GIRAN, GLUDIN, GLUDIO
+from .regions import FAR_LEVEL, FIRST_TOWNS, TOWNS
 from .roles import SUPPORTS
 from .rooms.keeper import FIGHTS_S
 from .session import Session
@@ -57,7 +57,9 @@ SUPPORT_BELOW = (5, 3)
 #: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level
 #: on: the one the gatekeepers of the villages take on at. The fields of Dion begin at 18, those of Giran at 28; with 18
 #: here whoever stood there at 15-17 found nothing and asked again every half a minute (2026-12-26)
-ELSEWHERE, ELSEWHERE_LEVEL = (DION, GLUDIO, GLUDIN, GIRAN), 15
+ELSEWHERE_LEVEL = 15
+#: a town this far off is looked through first about a third as often as one near by
+FAR_TOWN = 60000.0
 #: classes without an attack spell until this level (the Orc Mystic's first is Life Drain at 7): they fight with
 #: the staff in a robe and died 400 times in an evening against 18 deaths of the Orc Fighters
 WEAK_UNTIL = {49: 7}
@@ -152,7 +154,7 @@ class Hunter:
                 and here.contains(self.ground["cx"], self.ground["cy"]):  # not the one on the island it has left
             return self.ground
         grounds = []
-        areas = (here, *(ELSEWHERE if level >= ELSEWHERE_LEVEL else ()))  # around Giran nothing suits under 28
+        areas = (here, *self._elsewhere())
         for passive, area in ((passive, area) for passive in ways for area in areas):
             grounds = s.knowledge.hunting_grounds(area, level, below=below, above=above, passive_only=passive)
             grounds = [g for g in grounds if not self.avoids(g["cx"], g["cy"]) and not self._killed_it(g)]
@@ -178,6 +180,17 @@ class Hunter:
         log.info("New hunting ground: %s (level %d, %d of them)", self.ground["name"], self.ground["level"],
                  self.ground["count"])
         return self.ground
+
+    def _elsewhere(self) -> list[Area]:
+        """
+        The surroundings of the other towns, in the order to look for a ground in them: from :data:`.regions.FAR_LEVEL` on
+        those that suit the level, the near ones mostly first (else everybody of a level would stand in the same fields).
+        """
+        level, (x, y, _) = self.session.char.level, self.session.position
+        if level < FAR_LEVEL:
+            return [town.area for town in FIRST_TOWNS] if level >= ELSEWHERE_LEVEL else []
+        towns = [town.area for town in TOWNS if town.suits(level)]
+        return sorted(towns, key=lambda a: self.rng.random() ** ((1.0 + a.away(x, y) / FAR_TOWN) ** 1.5), reverse=True)
 
     def avoids(self, x: float, y: float) -> bool:
         """Whether the character died too often at (x, y) lately (:class:`~.deadly.DeadlyPlaces`)."""

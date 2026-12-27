@@ -63,7 +63,7 @@ WORDS: dict[str, tuple[str, ...]] = {
 NOBODY = re.compile(r"\b(поруч нікого|пусто|моб(ів|и) (тут )?нема|немає? (мобів|кого бити)|(чекаю|чекаємо) респ\w*)\b")
 NOBODY_WORDS = frozenset(("поруч", "нікого", "пусто", "мобів", "чекаю", "чекаємо"))
 #: what the bag lacks, in the plural of the chat
-LACK_WORDS = {"shots": "соски", "healing": "банки", "mana": "мана банки", "escape": "сое", "raise": "реси"}
+LACK_WORDS = {"shots": "соски", "arrows": "стріли", "healing": "банки", "mana": "мана банки", "escape": "сое", "raise": "реси"}
 #: the words of these lines, for one typed with a slip of the finger
 KNOWN = frozenset(w for lines in WORDS.values() for line in lines for w in re.findall(r"[^\W\d_]{5,}", line.lower()))
 

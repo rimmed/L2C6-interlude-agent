@@ -13,10 +13,10 @@ from l2_client import packets
 
 from . import servitors
 from .config import CharacterConfig
-from .gear import PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of  # noqa: F401
+from .gear import ARROWS, PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of  # noqa: F401
 from .journal import recorded
 from .persona import clamp
-from .regions import RECOMMENDATIONS, is_mage
+from .regions import BOW, RECOMMENDATIONS, is_mage
 from .session import Session
 from .trade import TAX, Trader
 from .travel import SCROLL_OF_ESCAPE, Traveller
@@ -61,21 +61,32 @@ SAVE_FOR, SAVING_SHARE = 3.0, 0.1
 GRADED_SHARE = 0.6
 
 
+def weapon_of(session):
+    """The row of the weapon in hand (``None``: none, or the bag is not known)."""
+    items, knowledge = getattr(session.char, "items", None) or [], getattr(session, "knowledge", None)
+    return next((row for i in items if i.get("equipped") and knowledge is not None
+                 and (row := knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"), None)
+
+
 def shot_of(session) -> int | None:
     """
     The shot the weapon in hand takes (``None``: no weapon, or the bag is not known). A mystic's is the blessed one while
     it has some: a Spellsinger with 4000 of them in the bag cast without any.
     """
-    items, knowledge = getattr(session.char, "items", None) or [], getattr(session, "knowledge", None)
-    weapon = next((row for i in items if i.get("equipped") and knowledge is not None
-                   and (row := knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"), None)
+    weapon = weapon_of(session)
     if weapon is None:
         return None
     grade = weapon["crystal_type"] if isinstance(weapon["crystal_type"], str) else ""
     if not is_mage(session.char.class_id):
         return SOULSHOTS.get(grade)
     blessed = BLESSED_SPIRITSHOTS.get(grade)
-    return blessed if any(i["item_id"] == blessed for i in items) else SPIRITSHOTS.get(grade)
+    return blessed if any(i["item_id"] == blessed for i in session.char.items) else SPIRITSHOTS.get(grade)
+
+
+def arrows_of(session) -> int | None:
+    """The arrows the bow in hand shoots, ``None``: no bow."""
+    weapon = weapon_of(session)
+    return ARROWS[grade_of(weapon)] if weapon is not None and weapon["weapon_type"] == BOW else None
 
 
 def shots_left(session, shot: int | None) -> int:
@@ -202,13 +213,11 @@ class Equipment:
         dream = 0.0
         for row in offer:
             item = k.item(row["item_id"])
-            if _slot(item) == "weapon" and _fits(item, mage) and _strength(item, mage) > 1.5 * worn.get("weapon", 0.0) \
+            if _slot(item) == "weapon" and self.gear.strength(item) > 1.5 * worn.get("weapon", 0.0) \
                     and budget < TAX * float(item["price"]) <= SAVE_FOR * s.adena:
                 dream = max(dream, float(item["price"]))
         for row in offer:
             item = k.item(row["item_id"])
-            if not _fits(item, mage):
-                continue
             sellers = [int(n) for n in row["npc_ids"] if int(n) in merchants]
             listed = row["price"] if not math.isnan(row["price"]) else item["price"]
             price = max(self.trader.price(n, listed) for n in sellers)
