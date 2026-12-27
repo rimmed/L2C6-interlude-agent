@@ -13,7 +13,6 @@ from types import SimpleNamespace
 from l2_agent.equipment import arrows_of
 from l2_agent.gear import ARROWS, GearRater
 from l2_agent.hunting import Hunter
-from l2_agent.knowledge import Point
 from l2_agent.regions import (BOW, CLASS_TRAITS, DAGGER, DAGGER_MASTERY, DUAL, FAR_TOWNS, FISTS, ONE_HANDED, POLE, TOWNS,
                               TWO_HANDED, is_mage, race_of, trait_of)
 from l2_agent.travel import Traveller

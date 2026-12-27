@@ -20,6 +20,7 @@ import argparse
 import json
 import random
 import time
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -31,8 +32,13 @@ from .gm import MASTER, command
 
 LEVELS = (20, 32)
 #: experience at the start of the levels (``stats/players/experience.xml``)
-EXP = {15: 254327, 16: 331864, 17: 426284, 18: 539995, 19: 675590, 20: 835854, 21: 1023775, 22: 1242536, 23: 1495531, 24: 1786365, 25: 2118860, 26: 2497059, 27: 2925229,
-       28: 3407873, 29: 3949727, 30: 4555766, 31: 5231213, 32: 5981539}
+EXP = dict(enumerate((
+    254327, 331864, 426284, 539995, 675590, 835854, 1023775, 1242536, 1495531, 1786365, 2118860, 2497059, 2925229,  # 15-27
+    3407873, 3949727, 4555766, 5231213, 5981539, 6812472, 7729999, 8740372, 9850111, 11066012, 12395149, 13844879,  # 28-39
+    15422851, 17137002, 18995573, 21007103, 23180442, 25524751, 28049509, 30764519, 33679907, 36806133, 40153995,  # 40-50
+    45524865, 51262204, 57383682, 63907585, 70852742, 80700339, 91162131, 102265326, 114038008, 126509030,  # 51-60
+    146307211, 167243291, 189363788, 212716741, 237351413, 271973532, 308441375, 346825235, 387197529, 429632402,  # 61-70
+    474205751, 532692055, 606319094, 696376867, 804219972, 931275828, 1151275834, 1511275834), 15))  # 71-78
 RACES = {"human": 0, "elf": 1, "darkelf": 2, "orc": 3, "dwarf": 4}
 HEAVY = {351: 1, 2378: 1, 2411: 1, 2425: 1}  # Blast Plate, Brigandine Gaiters, Helmet and Boots
 LIGHT = {391: 1, 413: 1, 2411: 1, 2425: 1}  # Puma Skin Shirt and Gaiters
@@ -100,10 +106,10 @@ class Resident:
         return KINDS[self.path or self.class_id]
 
 
-def _place(spot, rng: random.Random, ground) -> tuple[int, int, int]:
+def _place(spot, rng: random.Random, ground, around: int = 150) -> tuple[int, int, int]:
     """A spot of the market square at its own height (beside the square of Gludin the ground lies 80 lower)."""
     for _ in range(50):
-        x, y = int(spot.x) + rng.randint(-150, 150), int(spot.y) + rng.randint(-150, 150)
+        x, y = int(spot.x) + rng.randint(-around, around), int(spot.y) + rng.randint(-around, around)
         z = ground(x, y, spot.z) if ground is not None else spot.z
         if z is not None and abs(z - spot.z) <= 24:
             return x, y, int(z)
@@ -196,26 +202,31 @@ def rename(people: list[Resident]) -> list[tuple[str, str]]:
     return out
 
 
-def create(r: Resident, model: str) -> str:
-    """Makes one character; what it did."""
+def born(r, login: dict, race: str, mage: bool) -> None:
+    """The character on its account, as a player makes it."""
+    from ..session import Session, SessionConfig  # noqa: PLC0415
+
+    fighter, mystic, _, _ = RACE_CLASSES[race]
+    look = dict(name=r.name, race=RACES[race], female=len(r.name) % 2 == 0, class_id=mystic if mage else fighter,
+                hair_style=1, hair_color=1, face=0)
+    s = Session(SessionConfig(**login, create=look))
+    s.connect()
+    s.close()
+    time.sleep(4.0)
+    if not _row(r):
+        raise RuntimeError("not made")
+
+
+@contextmanager
+def raised(r, login: dict):
+    """
+    The character at its level and class, in the game as a master GM for the moment, its skills learned: a session. When
+    anything goes wrong it is no GM any more, and its level tells the next run that it is not finished; when all went well
+    :func:`settle` takes the access back.
+    """
     from ..session import Session, SessionConfig  # noqa: PLC0415
     from .llm_load import all_skills  # noqa: PLC0415
 
-    kind = r.kind
-    fighter, mystic, _, _ = RACE_CLASSES[kind.race]
-    row = _row(r)
-    if row and row[0] == str(r.level) and row[1] == str(r.class_id) and row[2] == "0":
-        return "there already"
-    login = dict(account=r.account, password=r.account + "pw", model=model)
-    if not row:
-        look = dict(name=r.name, race=RACES[kind.race], female=len(r.name) % 2 == 0,
-                    class_id=mystic if kind.mage else fighter, hair_style=1, hair_color=1, face=0)
-        s = Session(SessionConfig(**login, create=look))
-        s.connect()
-        s.close()
-        time.sleep(4.0)
-        if not _row(r):
-            raise RuntimeError("not made")
     try:
         server.sql(f"UPDATE characters SET level={r.level}, exp={EXP[r.level]}, sp=0, classid={r.class_id}, "
                    f"base_class={r.class_id} WHERE {_ours(r)} AND online=0")
@@ -226,21 +237,49 @@ def create(r: Resident, model: str) -> str:
         try:
             s.idle(1.5)
             all_skills(s, command)
-            for item_id, count in items(r).items():
-                if s.item_count(item_id) < count:  # broken off in the middle: not twice
-                    command(s, f"create_item {item_id} {count - s.item_count(item_id)}", 1.2)
-            short = [i for i, n in items(r).items() if s.item_count(i) < n]
+            yield s
         finally:
             s.close()
             time.sleep(4.0)
-    except BaseException:  # nobody stays a GM; its level tells the next run that it is not finished
+    except BaseException:
         server.sql(f"UPDATE characters SET accesslevel=0, level=1 WHERE {_ours(r)}")
         raise
+
+
+def handed(s, things: dict[int, int]) -> None:
+    """The GM makes itself what it lacks of ``things``; broken off in the middle it does not get them twice."""
+    for item_id, count in things.items():
+        if s.item_count(item_id) < count:
+            command(s, f"create_item {item_id} {count - s.item_count(item_id)}", 1.2)
+    short = [i for i, n in things.items() if s.item_count(i) < n]
     if short:
-        server.sql(f"UPDATE characters SET accesslevel=0, level=1 WHERE {_ours(r)}")
         raise RuntimeError(f"items not there: {short}")
-    if not server.set_position(r.name, r.x, r.y, r.z, access_level=0, account=r.account):
-        raise RuntimeError("still online, access level not taken back")
+
+
+def settle(r) -> None:
+    """A player again, in its town."""
+    for _ in range(10):  # refused while the server still has it in the game
+        if server.set_position(r.name, r.x, r.y, r.z, access_level=0, account=r.account):
+            return
+        time.sleep(3.0)
+    raise RuntimeError("still online, access level not taken back")
+
+
+def finished(r, row: list[str]) -> bool:
+    return bool(row) and row[0] == str(r.level) and row[1] == str(r.class_id) and row[2] == "0"
+
+
+def create(r: Resident, model: str) -> str:
+    """Makes one character; what it did."""
+    row = _row(r)
+    if finished(r, row):
+        return "there already"
+    login = dict(account=r.account, password=r.account + "pw", model=model)
+    if not row:
+        born(r, login, r.kind.race, r.kind.mage)
+    with raised(r, login) as s:
+        handed(s, items(r))
+    settle(r)
     return f"class {r.class_id} level {r.level} in {r.town}"
 
 
