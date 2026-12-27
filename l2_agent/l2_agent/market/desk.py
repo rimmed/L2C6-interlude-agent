@@ -38,7 +38,7 @@ from .places import MARKETS, REACH, TOWN_REACH, nearest_market, town_in
 from .prices import DEAR_FROM, WANTED, PriceBook
 from .relevance import Context, Relevance
 from .shop import NO_STORE_HERE, PrivateShop
-from .sources import NPC_TAX, ItemSources
+from .sources import ItemSources
 from .stock import StockPolicy
 from .town_shops import TownShops
 from .where_sold import WhereSold
@@ -75,8 +75,6 @@ TRADER_BUYS_TO, TRADER_SELLS_FROM = 0.85, 0.95
 SPENDS = 0.4
 #: it begins to haggle for the shots it needs at this share of the most it pays
 SHOTS_BID = 0.85
-#: what no merchant sells is worth this much more than the merchants' price would be
-SHOTS_SCARCE = 1.25
 #: a stay in the store this long without a sale was in vain; after this long half of it is forgotten
 VAIN_FROM_S, VAIN_HALF_S = 600.0, 3600.0
 #: so far it walks to look for shots in the players' stores when a merchant has them too
@@ -821,10 +819,7 @@ class MarketDesk:
         It needs them: any player's under the merchant's price will do, and where no merchant has them more than that
         price as well.
         """
-        worth = round(self.sources.worth(shot))
-        if not self.session.knowledge.sellers_of(shot):
-            worth = max(worth, round(self.session.knowledge.item_price(shot) * NPC_TAX * SHOTS_SCARCE))
-        return max(self.prices.most(shot), worth)
+        return max(self.prices.most(shot), round(self.sources.worth(shot)))
 
     def may_buy(self, item_id: int, count: int) -> int:
         """

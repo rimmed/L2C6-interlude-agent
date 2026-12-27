@@ -140,6 +140,14 @@ class OrderTest(CrafterCase):
         self.assertLess(order.price, 12)
 
 
+    def test_a_poor_memory_of_the_price_stops_no_work(self):
+        """2026-12-27: two who took the merchants' 10 for 9 found no shots worth making for an hour."""
+        for seed in range(12):
+            desk = self.crafter({}, world=World(shots=False))
+            desk.prices.memory, desk.prices.seed = 0.0, f"P{seed}"
+            self.assertIsNotNone(desk.craft.order(), desk.prices.reference(SHOT))
+
+
 class CrystalsTest(CrafterCase):
     def test_a_big_sword_is_sold_whole(self):
         desk = self.crafter({SWORD: 1, BOOTS: 1})
