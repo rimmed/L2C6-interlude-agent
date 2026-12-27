@@ -29,7 +29,7 @@ from .second_quests import MARK_QUESTS, Ambush, Craft, Duel, LastBlow, MarkQuest
 from .servitors import BEAST_SHOTS, CRYSTAL_D
 from .session import Session
 from .tactics.view import roots
-from .travel import IN_TOWN, SCROLL_OF_ESCAPE, Traveller
+from .travel import IN_TOWN, LONG_FIGHT_S, SCROLL_OF_ESCAPE, Traveller
 from .trial_report import TrialReport
 
 log = logging.getLogger(__name__)
@@ -245,6 +245,8 @@ class SecondCareer(Career):
             self._reset()
         elif moved:
             self._reset()
+        elif self._aside.get(quest_id, 0.0) > time.time():
+            self._under_way = 0  # it waits for something: no failure, and its time does not count
         else:
             self._no_progress(facts, cond, advice.step if advice else step, died)
         return moved
@@ -496,18 +498,33 @@ class SecondCareer(Career):
         finally:
             keeper.duty = False
 
+    def _without_servitor(self, facts, keeper: ServitorKeeper) -> bool:
+        """The servitor fell and cannot be called for long: the quest is set aside until it can."""
+        now = time.time()
+        wait = keeper.ready_in(now)
+        if wait <= REST_S:
+            return False
+        log.info("[%s] set aside: no servitor for %.0f min", facts.name, wait / 60.0)
+        self._aside[facts.id] = now + wait
+        self._got_there = False
+        return True
+
     def _fight_duel(self, step: Duel, facts, over, keeper: ServitorKeeper) -> None:
         s = self.session
+        if self._without_servitor(facts, keeper):
+            return
         if step.under_way:  # lost, or broken off: the summoner allows another one when it was lost
             self._talk(Talk(step.npc_id, step.prefer), facts)
             if over():
                 return
-        if self.hunter.go_to_monsters((step.monster,)) is None:
+        if self.hunter.go_to_monsters((step.monster,)) is None or self._without_servitor(facts, keeper):
             return
         ready = lambda: (pet := keeper.pet()) is not None and (  # noqa: E731
             not pet.get("max_hp") or pet.get("cur_hp", 0) >= FRESH * pet["max_hp"])
         until = time.time() + REST_S
         while not ready() and time.time() < until and not s.world.dead:
+            if self.hunter.fighter.attackers():
+                self.hunter.fighter.defend(LONG_FIGHT_S)
             keeper.tick(time.time(), calm=True)
             s.pump(0.05)
         if s.find_npc(step.monster) is None and ready():  # another summoner has just won here

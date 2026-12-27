@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from l2_agent import second_career
+from l2_agent.mind.servitor import ServitorKeeper
 from l2_agent.second_career import SecondCareer
 from l2_agent.second_quests import Duel
 
@@ -30,6 +31,7 @@ class Rival(unittest.TestCase):
             item_count=lambda _: len(bag), world=SimpleNamespace(dead=False, target_id=0),
             knowledge=SimpleNamespace(npc_name=str))
         career = SimpleNamespace(session=s, hunter=SimpleNamespace(go_to_monsters=lambda _: 1),
+                                 _without_servitor=lambda *_: False,
                                  traveller=SimpleNamespace(walk=lambda *a, **k: None))
         keeper = SimpleNamespace(pet=lambda: {"max_hp": 10, "cur_hp": 10}, tick=lambda *a, **k: None)
         with mock.patch.object(second_career.packets, "build_request_action_use", lambda _: "attack"):
@@ -47,6 +49,36 @@ class Rival(unittest.TestCase):
     def test_never(self):
         """No duel without the rival."""
         self.assertEqual(self.fight(1000)[1], 0)
+
+
+class NoServitor(unittest.TestCase):
+    """The servitor fell on the way."""
+
+    def aside(self, wait: float) -> tuple[bool, dict]:
+        """Whether the duel is put off when a call takes ``wait`` seconds to come back, and until when."""
+        career = SimpleNamespace(_aside={}, _got_there=True)
+        with mock.patch.object(second_career.time, "time", lambda: 1000.0):
+            off = SecondCareer._without_servitor(career, SimpleNamespace(name="Q230", id=230),
+                                                 SimpleNamespace(ready_in=lambda _: wait))
+        return off, career._aside
+
+    def test_put_off(self):
+        """Hours: the quest waits, the character does something else."""
+        self.assertEqual(self.aside(7200.0), (True, {230: 8200.0}))
+
+    def test_soon(self):
+        """Seconds are waited out on the spot."""
+        self.assertEqual(self.aside(20.0), (False, {}))
+
+    def test_ready_in(self):
+        """The keeper counts from the servitor that is out or the call that comes back first."""
+        session = SimpleNamespace(char=SimpleNamespace(pet=None, skills=[{"id": 1111, "level": 4}]),
+                                  encoder=SimpleNamespace(_cooldown_until={1111: 500.0}))
+        keeper = ServitorKeeper(session)
+        self.assertEqual(keeper.ready_in(100.0), 400.0)
+        self.assertEqual(keeper.ready_in(600.0), 0.0)
+        session.char.pet = {"object_id": 3}
+        self.assertEqual(keeper.ready_in(100.0), 0.0)
 
 
 if __name__ == "__main__":

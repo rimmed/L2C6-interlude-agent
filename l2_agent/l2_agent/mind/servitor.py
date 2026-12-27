@@ -78,6 +78,13 @@ class ServitorKeeper:
         once = next((v.hourly(level) for v, level in self.own() if v.item == item), 0)
         return self.session.item_count(item) / once * 60.0 if once else None
 
+    def ready_in(self, now: float) -> float:
+        """Seconds until one is out or can be called: up to level 40 the call comes back after six hours only."""
+        if self.pet() is not None:
+            return 0.0
+        cool = self.session.encoder._cooldown_until
+        return max(0.0, min((cool.get(v.skill, 0.0) - now for v, _ in self.own()), default=0.0))
+
     # -- the upkeep -------------------------------------------------------------------------------------------------
 
     def tick(self, now: float, calm: bool) -> bool:
