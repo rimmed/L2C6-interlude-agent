@@ -89,6 +89,7 @@ class ClanDesk:
         self.refusal = ""
         self._failed: dict[str, float] = {}
         self._invited_own: dict[str, float] = {}
+        self._rank_asked: set[str] = set()
 
     # ------------------------------------------------------------------
     # What is
@@ -118,11 +119,23 @@ class ClanDesk:
             others = [member.name for member in state.online() if member.name != s.char.name]
             m.watch(len(others), now)
             m.saw_members([*others, s.char.name], now)
+            self._ask_rank()
         elif not state.in_clan and m.current:
             was_leader = bool(m.charter)
             m.left(self.leaving or "expelled", now, leader=was_leader and self.leaving == "dissolved")
             self.leaving = ""
             m.save()
+
+    def _ask_rank(self) -> None:
+        """The member list has no ranks: the leader asks for one member's at a time."""
+        if not self.is_leader:
+            return
+        name = next((member.name for member in self.state.members.values()
+                     if not member.grade and member.name not in self._rank_asked
+                     and not self.state.is_leader(member.name)), None)
+        if name is not None:
+            self._rank_asked.add(name)
+            self.session.send(packets.build_request_pledge_member_power_info(name))
 
     def missing(self) -> dict:
         """What the clan's next level still needs, with the adena of the clan's warehouse counted in."""
