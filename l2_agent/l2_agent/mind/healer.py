@@ -1,7 +1,7 @@
 """
 A healer by rules, without the combat model: the party's cleric for tests (and a first healer of the living world).
 
-It follows the leader at ``healer_keep``, and in this order each tick:
+It follows the leader at ``healer_keep``, waits with the others at the place of a tactic, and in this order each tick:
 
 1. raises a dead member (Resurrection);
 2. heals: Group Heal when two or more are below ``group_heal_below``, Battle Heal on one below ``battle_heal_below``,
@@ -172,6 +172,10 @@ class HealerPlay(PartyPlay):
 
     def _follow_leader(self, now: float, stop: Callable[[], bool]) -> None:
         s = self.session
+        # it waits at the place as the others do (trial of 2026-12-27: it ran after the tank into the room at every lure)
+        if self.in_rooms and self.way == "follow" and self.tactics.follow(self, now, lambda: stop() or self._someone_hurt()):
+            self.note = self.tactics.note
+            return
         spot = self.where(self.member_id(self.leader))
         if spot is None:
             self.note = "leader not in sight"
