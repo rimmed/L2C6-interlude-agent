@@ -443,8 +443,9 @@ def reformer(cond: int, has: Has) -> Step:
     if cond in (14, 15):
         return Ambush(nyakuri, (27132,), (126019, -179983, -1781), prefer=("30670-03.htm",))
     if cond == 18:
-        hunt = gather(has, ((20404,), 2834, 1), ((20104,), 2835, 1), ((20102,), 2836, 1), ((20022,), 2837, 1),
-                      ((20100,), 2838, 1))
+        # Misery Skeleton last: the other four live together in the ruins of Talking Island
+        hunt = gather(has, ((20404,), 2834, 1), ((20104,), 2835, 1), ((20102,), 2836, 1), ((20100,), 2838, 1),
+                      ((20022,), 2837, 1))
         if hunt:
             return hunt
     return _by_cond({4: sla, 9: katari, 10: sla, 13: kakan, 16: nyakuri, 17: ramus, 18: ramus, 19: ramus, 20: sla},
