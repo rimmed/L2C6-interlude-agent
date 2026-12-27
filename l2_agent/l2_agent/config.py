@@ -40,6 +40,10 @@ class CharacterConfig:
     market: bool = True
     #: the character plays the Seven Signs from level 20 on (:mod:`l2_agent.signs`): a side, the stones, the dungeons
     signs: bool = True
+    #: the second class the character goes for (``second_career.SECOND_PROFESSIONS``), 0: none
+    second_class: int = 0
+    #: the language model is asked when a quest of the second class change does not get on
+    quest_llm: bool = False
     #: without a mind the character has reached its goal at this level and with its first class, 0: with either
     goal_level: int = 0
     #: ... and knows this skill, 0: none

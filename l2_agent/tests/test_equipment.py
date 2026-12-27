@@ -7,7 +7,9 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_equipment``.
 import unittest
 from types import SimpleNamespace
 
-from l2_agent.equipment import KEEP, SHIELD_MASTERY, Equipment, _strength, shots_in_bag, shots_left
+from l2_agent.dialog import Talker
+from l2_agent.equipment import KEEP, SHIELD_MASTERY, Equipment, _strength, shots_in_bag, shots_left, staff_shot
+from l2_client import packets
 
 WARRIOR, KNIGHT, MONK, WIZARD, CLERIC = 1, 4, 47, 11, 15
 SWORD, FISTS, STAFF, SHIELD, SQUIRES = 129, 262, 189, 2493, 2369
@@ -91,6 +93,65 @@ class WearTest(unittest.TestCase):
             e.wear_best()
             self.assertEqual(e.put_on, [(SHIELD, "lhand")] if puts else [], class_id)
 
+    def test_a_two_handed_weapon_of_its_own(self):
+        """2026-12-26: a Warrior took a Squire's Sword and offered its Berserker Blade for sale."""
+        ITEMS[5286] = {**_item("Weapon", "lrhand", "SWORD", "D", pAtk=190.0), "item_id": 5286}
+        for bag, skills, puts in (([5286], [], [(5286, "weapon")]), ([SWORD, 5286], [], [(5286, "weapon")]),
+                                  ([SWORD, 5286], [SHIELD_MASTERY], [(SWORD, "weapon")])):
+            e = equipment(WARRIOR, bag, skills=skills)
+            e.wear_best()
+            self.assertEqual(e.put_on, puts)
+        self.assertFalse(equipment(WARRIOR, [])._suits(ITEMS[5286]))  # it would not buy one
+        e = equipment(WARRIOR, [SQUIRES], worn=[5286])
+        e.wear_best()
+        self.assertEqual(e.put_on, [])
+
+    def test_the_favourite_kind_of_weapon(self):
+        """2026-12-26: a Hawkeye took its dagger and sold 2000 arrows."""
+        ITEMS[290] = {**_item("Weapon", "lrhand", "BOW", "D", pAtk=300.0), "item_id": 290}
+        ITEMS[225] = {**_item("Weapon", "rhand", "DAGGER", "D", pAtk=90.0), "item_id": 225}
+        for favourite, arrows, puts in (("BOW", 200, 290), ("BOW", 0, 225), ("", 200, 225)):
+            e = equipment(7, [225, 290, *([1341] if arrows else [])], skills=[209])
+            e.gear.favourite = favourite
+            e.wear_best()
+            self.assertEqual(e.put_on, [(puts, "weapon")])
+            self.assertEqual(e.gear._favourite(ITEMS[290]), puts == 290)
+
+    def test_a_lost_level(self):
+        """2026-12-27: at level 39 one ring of grade C in the second place kept a Warcryer slow and weak for hours."""
+        ITEMS[881] = {**_item("Armor", "rfinger;lfinger", None, "C", mDef=30.0), "item_id": 881}
+        ITEMS[882] = {**_item("Armor", "rfinger;lfinger", None, "D", mDef=20.0), "item_id": 882}
+        ITEMS[70] = {**_item("Weapon", "rhand", "SWORD", "C", pAtk=200.0), "item_id": 70}
+        for bag, off in (([882, 882, SWORD], [70, 881]), ([882], [881])):  # a weapon too strong is better than none
+            e, taken = equipment(WARRIOR, bag, worn=[70, 881]), []
+            e.session.char.level, e.session.knowledge.item_name = 40, str
+            e._take_off = lambda item, t=taken: (item.update(equipped=False), t.append(item["item_id"]))
+            e.follow_level()
+            self.assertEqual(taken, [])
+            e.session.char.level = 39
+            e.follow_level()
+            self.assertEqual(taken, off)
+            self.assertIn(882, [i for i, _ in e.put_on])
+            self.assertLessEqual({881, 70}, e.gear.to_wear())  # for level 40 again
+            e.session.char.level = 37
+            self.assertNotIn(881, e.gear.to_wear())
+
+    def test_arrows_of_the_best_bow(self):
+        """2026-12-27: without arrows for its bow a Phantom Ranger went on with a quest's bow and never bought any."""
+        ITEMS[286] = {**_item("Weapon", "lrhand", "BOW", "C", pAtk=400.0), "item_id": 286}
+        ITEMS[3028] = {**_item("Weapon", "lrhand", "BOW", None, pAtk=80.0), "item_id": 3028}
+        for favourite, counts, arrow, out in (("BOW", {17: 210}, 1342, True), ("BOW", {1342: 500}, 1342, False),
+                                              ("", {17: 210}, 17, False)):
+            e = equipment(7, [286, *counts], worn=[3028], counts=counts)
+            e.gear.favourite, e.gear.allowed = favourite, lambda *_: True
+            self.assertEqual((e._arrow_item(), e.out_of_arrows()), (arrow, out))
+            self.assertEqual(286 in e._own_weapons(), favourite == "BOW")
+        self.assertFalse(equipment(WARRIOR, [], worn=[SWORD]).out_of_arrows())
+
+    def test_keeps_its_weapon_beside_the_one_of_a_quest(self):
+        """2026-12-27: with a quest's bow in hand a Phantom Ranger sold its own one."""
+        self.assertEqual(equipment(WARRIOR, [SWORD], worn=[SQUIRES])._own_weapons(), {SWORD})
+
     def test_a_rogue_keeps_its_light_armor(self):
         ITEMS[391] = {**_item("Armor", "chest", pDef=60.0), "armor_type": "LIGHT", "item_id": 391}
         ITEMS[26] = {**_item("Armor", "chest", grade=None, pDef=90.0), "armor_type": "HEAVY", "item_id": 26}
@@ -102,6 +163,37 @@ class WearTest(unittest.TestCase):
     def test_only_who_knows_shields_would_buy_one(self):
         self.assertTrue(equipment(KNIGHT, [], [SWORD], [SHIELD_MASTERY])._suits(ITEMS[SHIELD], False))
         self.assertFalse(equipment(WARRIOR, [], [SWORD])._suits(ITEMS[SHIELD], False))
+
+
+class StaffTest(unittest.TestCase):
+    """2026-12-27: healers alone, hitting with a staff, died with a thousand spiritshots and not one soulshot."""
+
+    def test_soulshots_for_the_staff_of_a_support(self):
+        self.assertEqual(staff_shot(equipment(CLERIC, [], worn=[STAFF]).session), 1463)
+        self.assertIsNone(staff_shot(equipment(WIZARD, [], worn=[STAFF]).session))
+        self.assertIsNone(staff_shot(equipment(CLERIC, []).session))
+        e = equipment(CLERIC, [], worn=[STAFF], counts={1463: 500, 2510: 500})
+        sent = []
+        e.session.send = sent.append
+        e.auto_shots()
+        self.assertEqual(len(sent), 2)
+
+
+class TalkTest(unittest.TestCase):
+    def test_stands_up_to_talk(self):
+        """2026-12-26: fifteen clicks at Voltar, sitting."""
+        world, sent = SimpleNamespace(sitting=True), []
+
+        def send(packet):
+            sent.append(packet)
+            if packet == packets.build_request_action_use(0):
+                world.sitting = False
+
+        s = SimpleNamespace(world=world, send=send, position=(0, 0, 0), dialog=None, distance=lambda x, y: 0.0,
+                            wait_until=lambda done, timeout: done())
+        self.assertIsNone(Talker(s).open(SimpleNamespace(object_id=7, npc_id=30615, x=0, y=0)))
+        self.assertEqual(sent[0], packets.build_request_action_use(0))
+        self.assertEqual(len(sent), 3)
 
 
 class ShotsTest(unittest.TestCase):

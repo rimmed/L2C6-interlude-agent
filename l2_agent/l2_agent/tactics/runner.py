@@ -34,9 +34,9 @@ PLACES_S = 120.0
 NO_PLACE_S = 10.0
 #: the members are at the place within this distance; nobody is waited for longer than this
 GATHERED, WAITS_S = 400.0, 15.0
-#: from the word to the first step: they have to read it; a line that does not show in the chat is waited for so long; the
-#: same line not again for so long
-READS_S, TYPES_S, SAY_AGAIN_S = 3.0, 12.0, 600.0
+#: from the word to the first step: they have to read it; a line that does not show in the chat is waited for so long (other
+#: lines may go before it, and only so many go out in a minute); the same line not again for so long
+READS_S, TYPES_S, SAY_AGAIN_S = 3.0, 60.0, 600.0
 #: who leads is out of sight in the room for so long before the others go after it: the way there, the blow and the way back
 AWAY_S = 40.0
 #: a leader hit on the way back is helped at once below this share of HP, else at the place
@@ -121,7 +121,7 @@ class TacticRunner:
             self.accord.forget()
             self.choice = None
             return
-        self.accord.listen(now, play.where)
+        self.accord.listen(now, play.where, self._out_of_the_room)
         room = self.rooms.room.id if self.rooms.room is not None else 0
         if play.way == "lead" and room != self._room:
             self._room, self.choice, self._fails, self._without = room, None, 0, 0.0
@@ -131,6 +131,13 @@ class TacticRunner:
         if fight is not None and fight is not self._fight and self.choice is not None \
                 and self.choice.played[0] is not None:
             self.director.learn(fight.low + 1.0 - fight.start, fight.lost, fight.together)
+
+    def _out_of_the_room(self, spot: Point) -> Point:
+        """The place in the corridor for a plan told from inside a room: nobody waits among the monsters."""
+        room_map = self.rooms.map if self.rooms is not None else None
+        if room_map is None or room_map.room_of(spot.x, spot.y) is None:
+            return spot
+        return next((s.point for s in room_map.safe_spots(spot) if room_map.room_of(s.point.x, s.point.y) is None), spot)
 
     def frame(self, play, now: float) -> Hold | None:
         """The place we hold now, ``None``: everybody fights where the monsters are."""
@@ -385,7 +392,10 @@ class TacticRunner:
         return True
 
     def _read(self, now: float) -> bool:
-        """Whether the others had time to read our last word: it is typed first, some seconds after it was thought of."""
+        """
+        Whether the others had time to read our last word: it is typed first, some seconds after it was thought of. Before
+        it shows they know no plan and go after us (trial of 2026-12-27: two followed the tank into the room, one died).
+        """
         if now - self._said_at >= TYPES_S:
             return True
         shown = next((line["time"] for line in reversed(list(getattr(self.session, "chat", ())))

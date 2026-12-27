@@ -17,6 +17,7 @@ from .gear import ARROWS, PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _stren
 from .journal import recorded
 from .persona import clamp
 from .regions import BOW, RECOMMENDATIONS, is_mage
+from .roles import SUPPORTS
 from .session import Session
 from .trade import TAX, Trader
 from .travel import SCROLL_OF_ESCAPE, Traveller
@@ -55,6 +56,10 @@ POTIONS_LEVEL = 12
 BAG_SLOTS = 80
 #: Beast Soulshots of a summoner: bought when fewer are left, so many at once
 BEAST_SHOTS_MIN, BEAST_SHOTS_BUY = 300, 1000
+#: arrows of who shoots: bought when fewer are left, so many at once
+ARROWS_MIN, ARROWS_BUY = 500, 1500
+#: fewer arrows than this send it to a shop, that much it needs one then
+ARROWS_OUT, NEED_ARROWS = 100, 0.9
 #: the need for a shop (0-1) above which a hunt is broken off for it
 MUST_SHOP = 0.6
 #: a better weapon up to this many times the purse is worth saving for; meanwhile a piece of armor may cost this share
@@ -107,6 +112,15 @@ def shot_kinds(shot: int) -> tuple[int, ...]:
     return shot, *sorted(other)
 
 
+def staff_shot(session) -> int | None:
+    """
+    The soulshot of a support's staff: alone it hits its monsters with it, and spiritshots do nothing for a blow.
+    ``None``: no support, or no weapon.
+    """
+    shot = shot_of(session) if session.char.class_id in SUPPORTS else None
+    return next((SOULSHOTS[g] for kinds in (SPIRITSHOTS, BLESSED_SPIRITSHOTS) for g, i in kinds.items() if i == shot), None)
+
+
 def shots_left(session, shot: int | None) -> int:
     """
     How many of ``shot`` are in the bag, with what does as well: the beginner's in a weapon without a grade, the
@@ -140,8 +154,12 @@ class Equipment:
         self.traveller = traveller
         self.trader = trader
         self.cfg = cfg
+        #: what the quests of the class change want: kept, not sold
+        self.wanted: set[int] = set()
         #: a weapon a quest wants in hand whatever else is better, 0: none
         self._held = 0
+        #: the level the gear was chosen at
+        self._geared_at: int | None = None
         #: what a piece of gear is worth to this character
         self.gear = GearRater(session)
         #: when it waits for a player's offer instead of paying the merchant (``market.gear_wish.GearWish``)
@@ -163,10 +181,10 @@ class Equipment:
             return
         s, k = self.session, self.session.knowledge
         mage = is_mage(s.char.class_id)
-        for item in [i for i in s.char.items if i.get("equipped")]:  # a death took the level: worse than nothing on
-            row = k.item(item["item_id"])
-            if row is not None and row["type"] in ("Weapon", "Armor") and not self.gear.allowed(row):
-                self._take_off(item)
+        self._geared_at = getattr(s.char, "level", None)
+        for item in self.gear.above_level():
+            log.info("Item %d is above level %s: off", item["item_id"], self._geared_at)
+            self._take_off(item)
         for slot, item in self.gear.best_in_bag().items():
             if slot in PAIRS:  # the server would swap always the same one of the two: make room for it
                 worn_here = [i for i in s.char.items if i.get("equipped") and (row := k.item(i["item_id"])) is not None
@@ -175,6 +193,11 @@ class Equipment:
                     rows = {i["object_id"]: k.item(i["item_id"]) for i in worn_here}
                     self._take_off(min(worn_here, key=lambda i: _strength(rows[i["object_id"]], mage)))
             self.wear(item, slot)
+
+    def follow_level(self) -> None:
+        """After a level won, or lost by a death: another grade may be allowed now, or no longer."""
+        if self._geared_at != self.session.char.level:
+            self.wear_best()
 
     def _take_off(self, item: dict) -> bool:
         s, oid = self.session, item["object_id"]
@@ -298,6 +321,39 @@ class Equipment:
     def _shot_item(self) -> int | None:
         return shot_of(self.session)
 
+    def _arrow_item(self) -> int | None:
+        """
+        The arrows of the bow in hand; an archer's are those of its best bow, which it puts away without arrows and
+        while a quest wants another one in hand.
+        """
+        bow = self._bow()
+        return ARROWS[grade_of(bow)] if bow is not None else None
+
+    def _bow(self) -> dict | None:
+        """The bow in hand, an archer's best one."""
+        mine = self.gear.favourite == "BOW"
+        rows = [row for i in self.session.char.items if (i.get("equipped") or mine)
+                and (row := self.session.knowledge.item(i["item_id"])) is not None and row["weapon_type"] == "BOW"
+                and (i.get("equipped") or row["for_npc"] is not True and self.gear.allowed(row))]
+        return max(rows, key=lambda r: _strength(r, False), default=None)
+
+    def not_for_sale(self) -> set[int]:
+        """What no merchant gets now, beside :data:`KEEP`."""
+        return self._skill_items() | self._own_weapons()
+
+    def _own_weapons(self) -> set[int]:
+        """
+        What it takes in hand again later: the best weapon while a quest wants another one in hand, and an archer's bow
+        that waits for arrows.
+        """
+        bow = self._bow()
+        return self.gear.to_wear() | ({int(bow["item_id"])} if bow is not None else set())
+
+    def out_of_arrows(self) -> bool:
+        """The bow has next to none left: the character would stand there, or shoot with a much worse one."""
+        arrow = self._arrow_item()
+        return arrow is not None and self.session.item_count(arrow) < ARROWS_OUT
+
     def has_merchant(self, item_id: int) -> bool:
         """Whether a merchant of the area sells it; what none has is no reason to go to a shop."""
         return self.traveller is None or self.traveller.sold_here(item_id)
@@ -305,7 +361,7 @@ class Equipment:
     def _buy_beast_shots(self) -> None:
         """Soulshots for the servitor of who fights with one: for a tenth of the spare adena."""
         s, item = self.session, servitors.BEAST_SOULSHOT
-        if s.char.class_id not in servitors.CLASSES or s.item_count(item) >= BEAST_SHOTS_MIN:
+        if s.char.class_id not in servitors.CLASSES and item not in self.wanted or s.item_count(item) >= BEAST_SHOTS_MIN:
             return
         price = max(int(self.session.knowledge.item_price(item) * 1.2), 1)
         count = min(BEAST_SHOTS_BUY, max(s.adena - self.cfg.reserve - self.kept, 0) // 10 // price)
@@ -316,7 +372,7 @@ class Equipment:
     def auto_shots(self) -> None:
         """Let the server load the shots of the weapon by itself."""
         s = self.session
-        for shot in {SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER, self._shot_item()} - {None}:
+        for shot in {SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER, self._shot_item(), staff_shot(s)} - {None}:
             if s.item_count(shot):
                 s.send(packets.build_auto_soulshot(shot, True))
 
@@ -342,6 +398,8 @@ class Equipment:
         shots = 0.0
         if shot and s.adena >= 5000 and shots_left(s, shot) < 100 and self.has_merchant(shot):  # without shots it hits much softer
             shots = 0.4 + 0.4 * care
+        if s.adena >= 5000 and self.out_of_arrows() and self.has_merchant(self._arrow_item()):
+            shots = NEED_ARROWS
         penalty = s.char.death_penalty_buff_level
         if penalty and s.adena - self.cfg.reserve >= self._recovery_price():
             penalty = 0.45 + 0.1 * penalty
@@ -378,9 +436,10 @@ class Equipment:
         return not char.death_penalty_buff_level
 
     def _skill_items(self) -> set[int]:
-        """What the class's skills consume when learned (spellbooks): kept, not sold."""
+        """What the class's skills consume when learned (spellbooks) and what its quests want: kept, not sold."""
         rows = [r["items"] for r in self.session.knowledge.skill_tree(self.session.char.class_id)]
         books = {int(i["item_id"]) for items in rows if items is not None for i in items}
+        books |= self.wanted | (set(ARROWS.values()) if self.gear.favourite == "BOW" else set())
         return books | servitors.SUPPLIES if self.session.char.class_id in servitors.CLASSES else books
 
     def stock(self, wanted: dict[int, int]) -> dict[int, int]:
@@ -421,25 +480,35 @@ class Equipment:
         if stash is None:
             stash = {i["item_id"] for i in s.char.items if (row := k.item(i["item_id"])) is not None
                      and row["etcitem_type"] in ("MATERIAL", "RECIPE")} if gear else set()
+        stash = stash - self.wanted
         if stash:  # crafting materials and recipes are kept, as a player would, not sold (but when short of adena)
             for _ in range(2):  # the nearest may be a freightman: then the next one
                 warehouse = self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse)
                 if warehouse is None or self.trader.deposit(warehouse, stash) or warehouse not in self.trader.no_warehouse:
                     break
-        self.trader.sell(grocer, KEEP | stash | (hold or set()) | self._skill_items() | self.gear.to_wear())
+        self.trader.sell(grocer, KEEP | stash | (hold or set()) | self.not_for_sale())
         wanted = {}
         if healing_potions(s) < cfg.potions_min:
             wanted[self._potion(grocer)] = cfg.potions_buy
         penalty = s.char.death_penalty_buff_level - s.item_count(self._recovery())
         if penalty > 0:
             wanted[self._recovery()] = penalty
-        shot = self._shot_item()
-        if shot and shots_left(s, shot) < 100 and self.has_merchant(shot):
+        # who goes for its second class goes alone
+        for shot in {self._shot_item(), staff_shot(s) if cfg.second_class else None} - {None}:
+            if shots_left(s, shot) >= 100 or not self.has_merchant(shot):
+                continue
             # at most a third of the spare adena: books, gear and the teleport need the rest
             price = max(int(k.item_price(shot) * 1.2), 1)  # with the tax
             count = min(cfg.shots_buy, max(s.adena - cfg.reserve - self.kept, 0) // 3 // price)
             if count >= 50:
                 wanted[shot] = count
+        arrow = self._arrow_item()
+        if arrow and s.item_count(arrow) < ARROWS_MIN:
+            count = min(ARROWS_BUY, max(s.adena - cfg.reserve - self.kept, 0) // 3 // max(int(k.item_price(arrow) * 1.2), 1))
+            seller = self.traveller.merchant(arrow) if count >= 50 else None
+            if seller is not None:
+                self.trader.buy(seller, {arrow: count})
+                self.wear_best()  # the bow comes back into the hand
         # and the scrolls its windows lack: it hands them over (``l2_agent.escort``)
         extra = self.scrolls_for_windows() if self.scrolls_for_windows is not None else 0
         if s.char.level >= ESCAPE_LEVEL and s.adena > 5000 + 500 * extra and s.item_count(SCROLL_OF_ESCAPE) < 2 + extra:

@@ -12,6 +12,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from l2_agent.knowledge import Point
+from l2_agent.mind.healer import HEAL, HealerPlay
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
 from l2_agent.rooms.comfort import BETWEEN_S, Comfort, Member, Verdict
@@ -217,6 +218,29 @@ class LeaderTest(RunnerCase):
             self.assertLess(s.distance(SPOT.x, SPOT.y), 200, t)
         self.assertEqual((len(play.said), play.pull), (1, 0))
         self.go(play, 6, start=now + 8)
+        self.assertEqual(play.pull, 100)
+
+    def test_it_does_not_go_before_the_plan_shows_in_the_chat(self):
+        """
+        Trial of 2026-12-27: another line went first, the plan showed 13 s after it was thought of. The tank had left after
+        12 s, the two who knew no plan went after it into the room, seven came, one of us died.
+        """
+        self.types_s = 13.5
+        s, play, _ = self.make()
+        now = time.time()
+        for t in range(0, 16):
+            play.tick(now + t)
+            self.assertLess(s.distance(SPOT.x, SPOT.y), 200, t)
+            self.assertEqual((play.pull, play.note), (0, "waits for the party in the corridor"), t)
+        self.go(play, 6, start=now + 17)
+        self.assertEqual(play.pull, 100)
+
+    def test_a_line_that_never_shows_does_not_hold_it_for_ever(self):
+        self.types_s = 1e6
+        s, play, _ = self.make()
+        now = time.time()
+        play.tick(now)
+        self.go(play, 6, start=now + 61)
         self.assertEqual(play.pull, 100)
 
     def test_in_the_room_too_the_one_that_stands_apart_comes_first(self):
@@ -589,6 +613,59 @@ class OthersTest(RunnerCase):
         self.assertEqual(play.note, "holds the corridor")
         play.tick(now + 45)
         self.assertTrue(play.walked, "the tank does not come back: after it")
+
+    def test_the_place_is_the_one_where_the_plan_was_said(self):
+        """Trial of 2026-12-27: read with the tank on its way into the room, that spot was held among the monsters."""
+        s, play, _ = self.make(me=DANCER)
+        self.told(s)
+        s.chat[-1]["at"] = (-600, 0)
+        s.players[TANK] = (300, 0)
+        now = time.time()
+        play.tick(now)
+        self.assertEqual(play.tactics.accord.plan.spot, SPOT)
+        play.tick(now + 1)
+        self.assertEqual((s.position[:2], play.note), ((-600, 0), "holds the corridor"))
+
+    def test_nobody_waits_in_the_room_for_a_plan_told_there(self):
+        """A player types on the way in: the corridor is where the corridor is."""
+        s, play, _ = self.make(me=DANCER)
+        self.told(s)
+        s.chat[-1]["at"] = s.players[TANK] = (300, 0)
+        play.tick(time.time())
+        self.assertEqual(play.tactics.accord.plan.spot, SPOT)
+
+    def test_the_healer_waits_with_the_others(self):
+        """Trial of 2026-12-27: it ran after the tank into the room at every lure; hurt members it still goes to."""
+        for hp, waits in ((1.0, True), (0.4, False)):
+            s, other, _ = self.make(me=CRYER)
+            s.char.skills = [{"id": HEAL}]
+            play = HealerPlay(s, other.fighter, other.nav, way="hold", auto=True, tuning={**DEFAULTS, "tactics": 1.0})
+            play.say = lambda *a, **k: None
+            self.told(s)
+            now = time.time()
+            play.tick(now)
+            s.players[TANK] = (900, 0)
+            s.party.members[TANK]["cur_hp"] = int(hp * HP[TANK])
+            for t in range(1, 6):
+                play.tick(now + t)
+            self.assertEqual(s.distance(SPOT.x, SPOT.y) <= 200, waits, play.note)
+            if waits:
+                self.assertEqual(play.note, "holds the corridor")
+                for t in range(6, 60):
+                    play.tick(now + t)
+                self.assertGreater(s.distance(SPOT.x, SPOT.y), 200, "the tank does not come back: after it")
+
+    def test_with_the_plan_known_late_it_goes_back_out(self):
+        """The same trial: two were in the door of the room already when they read it."""
+        s, play, _ = self.make(me=DANCER, at=(200, 0))
+        self.told(s)
+        s.chat[-1]["at"] = (-600, 0)
+        s.players[TANK] = (400, 0)
+        now = time.time()
+        for t in range(3):
+            play.tick(now + t)
+        self.assertLessEqual(s.distance(SPOT.x, SPOT.y), 200)
+        self.assertEqual(play.note, "holds the corridor")
 
     def test_without_a_word_it_goes_after_the_tank(self):
         s, play, _ = self.make(me=DANCER)

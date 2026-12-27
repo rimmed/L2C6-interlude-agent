@@ -100,7 +100,7 @@ class AloneTest(unittest.TestCase):
         k.hunting_grounds, k.spawn_points = lambda *a, **kw: grounds, lambda m: [Point(x, 0, 0) for x in xs]
         k.dangerous_at, k.npc = lambda points, level: [False] * len(points), lambda m: {"level": 30}
         k.spawns_of = lambda ids: [{"cx": x, "cy": 0, "cz": 0, "count": 3} for x in xs]
-        traveller = SimpleNamespace(here=SimpleNamespace(contains=lambda x, y: True), plan=lambda *a, **kw: [])
+        traveller = SimpleNamespace(here=SimpleNamespace(contains=lambda x, y: True), plan=lambda *a, **kw: [], plan_from_town=lambda *a, **kw: [])
         return Hunter(s, traveller, SimpleNamespace(density=d), None)
 
     def quests(self, hunter):
@@ -108,6 +108,22 @@ class AloneTest(unittest.TestCase):
         q.session, q.hunter, q.area, q._unreachable = hunter.session, hunter, None, set()
         q.book = SimpleNamespace(facts=lambda _id: SimpleNamespace(name="Q", kill_npcs=[1]))
         return q
+
+    def test_the_rim_of_an_ant_hill(self):
+        hunter = self.hunter()
+        points = [Point(x, 0, 0) for x in range(6)]
+        around = [19, 15, 30, 12, 5, 40]
+        hunter.session.knowledge.threats = lambda a, b, *_, company: [(a.x, 0, 0, 600)] * around[a.x]
+        self.assertEqual([p.x for p in hunter.least_packed(points)], [3, 4])
+        self.assertEqual({p.x for p in hunter.least_packed([*points, *[points[5]] * 40, *[points[2]] * 30])}, {3, 4})
+        around[:] = [6, 1, 5, 12, 0, 40]
+        self.assertEqual([p.x for p in hunter.least_packed(points)], [0, 1, 2, 4], "few enough")
+
+    def test_away_from_a_raid_boss(self):
+        hunter = self.hunter()  # Nameless Revenant around Evil Spirit Tempest, and those on the slope above
+        here, far = Point(53112, 143483, -3907), Point(57732, 142739, -2391)
+        self.assertEqual(hunter.clear_of_raids([here, far]), [far])
+        self.assertEqual(hunter.clear_of_raids([here]), [here])
 
     def test_hunts_out_of_the_camp(self):
         hunter = self.hunter()

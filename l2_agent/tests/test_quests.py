@@ -263,7 +263,7 @@ class BringTest(unittest.TestCase):
         a.state = SimpleNamespace(quest_lacks={}, failed={}, done_quests=[])
         a.traveller = SimpleNamespace(merchant=lambda i: 5 if sold else None)
         a.equipment = SimpleNamespace(stock=lambda wanted: s.bag.update(wanted))
-        a.shops, a.heavy = 0, False
+        a.shops, a.heavy, a.cfg = 0, False, SimpleNamespace(second_class=0)
         a._must_shop = lambda: a.heavy
         s.char = SimpleNamespace(level=25)
 

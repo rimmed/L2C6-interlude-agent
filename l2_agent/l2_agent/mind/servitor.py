@@ -46,6 +46,8 @@ class ServitorKeeper:
         self.say: Callable[[str], None] | None = None
         #: the call under way: (skill, when it was asked for, it needs a corpse)
         self._asked: tuple[int, float, bool] = (0, 0.0, False)
+        #: a quest wants a servitor now, also of a class that goes without one as a rule
+        self.duty = False
         self._failed = 0
         self._began = self._retry_at = self._shots_at = 0.0
         #: the servitor the shots were asked for, and which
@@ -79,6 +81,13 @@ class ServitorKeeper:
         once = next((v.hourly(level) for v, level in self.own() if v.item == item), 0)
         return self.session.item_count(item) / once * 60.0 if once else None
 
+    def ready_in(self, now: float) -> float:
+        """Seconds until one is out or can be called: up to level 40 the call comes back after six hours only."""
+        if self.pet() is not None:
+            return 0.0
+        cool = self.session.encoder._cooldown_until
+        return max(0.0, min((cool.get(v.skill, 0.0) - now for v, _ in self.own()), default=0.0))
+
     # -- the upkeep -------------------------------------------------------------------------------------------------
 
     def tick(self, now: float, calm: bool) -> bool:
@@ -87,7 +96,7 @@ class ServitorKeeper:
         a fight of the others does not break the cast off (it takes 15 s, the party does not stand so long), a monster
         on the character does.
         """
-        if getattr(getattr(self.session, "char", None), "class_id", None) not in CLASSES:
+        if getattr(getattr(self.session, "char", None), "class_id", None) not in CLASSES and not self.duty:
             return False
         self._note_the_dead(now)
         pet = self.pet()
