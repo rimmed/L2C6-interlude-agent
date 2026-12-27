@@ -83,6 +83,12 @@ class AllianceProof:
             return POISON if s.item_count(SYMBOL) >= SYMBOLS else WAIT_SYMBOLS
         return KALIS_FIRST
 
+    def may_start(self) -> bool:
+        """The clan has the members the statue takes."""
+        s = self.session
+        return sum(1 for m in s.clan.members.values()
+                   if m.level >= MEMBER_LEVEL and not s.clan.is_leader(m.name)) >= SYMBOLS
+
     def holds(self) -> int:
         """The thing of the quest a member carries for its leader (0: none)."""
         return next((item for item in HANDED if self._has(item)), 0)

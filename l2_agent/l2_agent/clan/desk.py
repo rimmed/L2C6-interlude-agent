@@ -21,6 +21,9 @@ from ..dialog import Talker
 from ..session import Session
 from ..trade import Trader
 from ..travel import Traveller
+from .ambition import CLAN_LEVEL as AMBITION_LEVEL
+from .ambition import QUEST as AMBITION_QUEST
+from .ambition import ClanAmbition
 from .bank import ClanBank
 from .calendar import ClanCalendar
 from .charter import ClanCharter, clan_name
@@ -45,7 +48,8 @@ from .office import (
     ClanOffice,
 )
 from .proof import CLAN_LEVEL as PROOF_LEVEL
-from .proof import DELIVER, DONE, MEMBER_LEVEL, START, SYMBOLS, AllianceProof
+from .proof import DELIVER, DONE, START, AllianceProof
+from .proof import QUEST as PROOF_QUEST
 from .state import Privilege
 
 log = logging.getLogger(__name__)
@@ -54,6 +58,8 @@ log = logging.getLogger(__name__)
 AGAIN_S = 3600.0
 #: ... but one that only found no village master (a late answer of the knowledge service) is tried again soon
 NO_MASTER_AGAIN_S = 300.0
+#: a part of the clan's quest that did not get on is tried again soon: others wait for it, and a poison runs
+QUEST_AGAIN_S = 90.0
 #: the leader looks into the clan's warehouse this often
 BANK_EVERY_S = 4 * 3600.0
 #: ... and this often while it waits for a thing it called the clan for
@@ -102,6 +108,8 @@ class ClanDesk:
         self.hall = HallDesk(session, traveller, talker)
         #: the clan's quest for its fourth level (the character gives it its quest runner and hunter)
         self.proof: AllianceProof | None = None
+        #: ... and the one for its fifth
+        self.ambition: ClanAmbition | None = None
         #: the player's other characters beside this one that are in no clan: [(name, object id)] (``Pilot.clanless``)
         self.windows = lambda: []
         #: why the character leaves its clan (set before the request, read when the server lets it go)
@@ -213,7 +221,8 @@ class ClanDesk:
 
     def sent(self, errand: dict, now: float | None = None) -> bool:
         """The leader sent the member on a part of the clan's quest (agreed in the clan's chat)."""
-        if self.proof is None or not self.state.in_clan or self.is_leader or not errand.get("part"):
+        if self.quest(int(errand.get("quest") or 0)) is None or not self.state.in_clan or self.is_leader \
+                or not errand.get("part"):
             return False
         self.memory.current["errand"] = {"quest": int(errand.get("quest") or 0), "part": str(errand["part"]),
                                          "monster": int(errand.get("monster") or 0),
@@ -224,19 +233,22 @@ class ClanDesk:
     def errand(self, now: float | None = None) -> dict | None:
         """The part of the clan's quest the member is on; one that carries a thing of it is on its way to the leader."""
         now = time.time() if now is None else now
-        if self.proof is None or not self.state.in_clan or self.is_leader:
+        if not self.state.in_clan or self.is_leader:
             return None
         errand = self.memory.current.get("errand")
-        if errand and now - float(errand.get("at") or 0.0) <= ERRAND_S:
+        if errand and now - float(errand.get("at") or 0.0) <= ERRAND_S and self.quest(int(errand["quest"])) is not None:
             return errand
-        if self.proof.holds():
-            return {"quest": 501, "part": DELIVER, "monster": 0, "at": now}
+        if self.proof is not None and self.proof.holds():
+            return {"quest": PROOF_QUEST, "part": DELIVER, "monster": 0, "at": now}
         return None
 
-    def helpers(self) -> int:
-        """Members beside the leader that the statue would take (level 40+)."""
-        return sum(1 for member in self.state.members.values()
-                   if member.level >= MEMBER_LEVEL and not self.state.is_leader(member.name))
+    def quest(self, quest_id: int) -> AllianceProof | ClanAmbition | None:
+        """The clan's quest ``quest_id`` as this character plays it."""
+        return {PROOF_QUEST: self.proof, AMBITION_QUEST: self.ambition}.get(quest_id)
+
+    def quest_of(self, level: int) -> AllianceProof | ClanAmbition | None:
+        """The quest a clan of this level needs for the next one."""
+        return {PROOF_LEVEL: self.proof, AMBITION_LEVEL: self.ambition}.get(level)
 
     def wanted(self) -> dict[int, int]:
         """Things the clan needs that this character would hunt for: item id -> what one is worth to it."""
@@ -272,10 +284,10 @@ class ClanDesk:
             out["call"] = need.dump()
         if m.current.get("gift"):
             out["gift"] = m.current["gift"]
-        if self.proof is not None and leads and state.level == PROOF_LEVEL:
-            out["quest"] = self.proof.brief(True)
+        if leads and (quest := self.quest_of(state.level)) is not None:
+            out["quest"] = quest.brief(True)
         elif (errand := self.errand(now)) is not None:
-            out["errand"] = {**errand, **self.proof.brief(False)}
+            out["errand"] = {**errand, **self.quest(int(errand["quest"])).brief(False)}
         if leads or out["may_invite"]:
             members = sorted(state.members.values(), key=lambda member: (not member.online, member.name))
             out["members"] = [{"name": member.name, "level": member.level, "online": member.online,
@@ -334,10 +346,11 @@ class ClanDesk:
             if self.errand(now) is not None:
                 offer("errand", 0.8)
             return out
-        if self.proof is not None and state.level == PROOF_LEVEL and (stage := self.proof.stage()) != DONE:
+        quest = self.quest_of(state.level)
+        if quest is not None and (stage := quest.stage()) != DONE:
             if stage != START:
                 offer("quest", 0.9)  # under way: the members wait for it, and the poison does not
-            elif self.helpers() >= SYMBOLS:
+            elif quest.may_start():
                 offer("quest", 0.55)
         if not self.memory.charter:  # a clan made for it (by a GM, or before this code): it writes its charter now
             self.leader.charter = ClanCharter.draw(self.persona, s.char.level, self.rng)
@@ -402,8 +415,9 @@ class ClanDesk:
         ok = bool(step(**args))
         if not ok:
             self.refusal = self.refusal or self.office.refusal or self.bank.refusal or self.hall.refusal
-            soon = AGAIN_S - NO_MASTER_AGAIN_S if self.refusal == NO_MASTER else 0.0
-            self._failed[what] = time.time() - soon
+            again = QUEST_AGAIN_S if what in ("quest", "errand") else NO_MASTER_AGAIN_S if self.refusal == NO_MASTER \
+                else AGAIN_S
+            self._failed[what] = time.time() - (AGAIN_S - again)
             log.info("Clan step %s failed: %s", what, self.refusal)
         self.watch()
         self.memory.save()
@@ -456,11 +470,12 @@ class ClanDesk:
 
     def _quest(self) -> bool:
         """The leader's next step of the clan's quest."""
-        if self.proof is None or not self.is_leader or self.state.level != PROOF_LEVEL:
+        quest = self.quest_of(self.state.level)
+        if quest is None or not self.is_leader:
             self.refusal = "no quest of the clan to lead now"
             return False
-        ok = self.proof.lead()
-        self.refusal = self.proof.refusal
+        ok = quest.lead()
+        self.refusal = quest.refusal
         return ok
 
     def _errand(self) -> bool:
@@ -469,8 +484,9 @@ class ClanDesk:
         if errand is None:
             self.refusal = "sent on no part of the clan's quest"
             return False
-        following = self.proof.errand(errand["part"], errand.get("monster", 0))
-        self.refusal = self.proof.refusal
+        quest = self.quest(int(errand["quest"]))
+        following = quest.errand(errand["part"], errand.get("monster", 0))
+        self.refusal = quest.refusal
         if following:
             self.memory.current["errand"] = {**errand, "part": following,
                                              "at": errand["at"] if following == errand["part"] else time.time()}

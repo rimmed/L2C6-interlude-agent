@@ -25,6 +25,8 @@ from ..clan.growth import CALL_EVERY_S as NEED_EVERY_S
 from ..clan.leader import ACADEMY, MEMBER, REFUSES_BELOW, ClanLeader
 from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
+from ..clan.ambition import HUNTER_LEVEL, PART_MONSTERS
+from ..clan.ambition import QUEST as AMBITION_QUEST
 from ..clan.proof import DELIVER, MEMBER_LEVEL, POISONED, SYMBOL_PART, WAIT_SYMBOLS
 from ..clan.proof import QUEST as PROOF_QUEST
 from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_level, read_need, read_put, read_quest
@@ -73,6 +75,7 @@ GIFT_NEWS_S = 90.0
 TELLS_NEW_S = (240.0, 900.0)
 #: the clan's quest: the leader calls for the symbols and names the herbs at most this often
 Q_SYMBOLS_EVERY_S, Q_HERBS_EVERY_S = 600.0, 900.0
+Q_HUNT_EVERY_S = 1500.0
 #: a thing of the quest is handed to the leader from this near, and tried again after so long
 HAND_RANGE, HAND_EVERY_S = 140.0, 40.0
 #: the things a clan's level takes, as the leader names them
@@ -503,6 +506,13 @@ class ClanTalk:
                 {"kind": "clan_errand", "args": {"quest": PROOF_QUEST, "part": SYMBOL_PART},
                  "why": f"{speaker} needs three members at the statue"},))
             return True
+        if quest["part"] in PART_MONSTERS:
+            if int(self._status.get("level") or 0) < HUNTER_LEVEL or self.rng.random() > 0.4 + 0.6 * self.leaning.loyalty:
+                return False
+            self._say("clan", self.words.line("q_coming"), then=(
+                {"kind": "clan_errand", "args": {"quest": AMBITION_QUEST, "part": quest["part"]},
+                 "why": f"{speaker} needs company in the clan's quest"},))
+            return True
         monster = (quest.get("who") or {}).get(self.name.lower())
         if quest["part"] == "herb" and monster:
             self._say("clan", self.words.line("q_ok"), then=(
@@ -515,6 +525,11 @@ class ClanTalk:
         """The leader in the clan's quest: calls three members to the statue, then sends them for the herbs."""
         quest = self.me.get("quest") or {}
         stage = quest.get("stage")
+        if stage in PART_MONSTERS and int(self.clan.get("online") or 0) >= 2:
+            if now - self._quest_said.get(stage, 0.0) >= Q_HUNT_EVERY_S:
+                self._quest_said[stage] = now
+                self._say("clan", self.rng.choice(self.words.Q_HUNT[stage]))
+            return
         if stage not in (WAIT_SYMBOLS, POISONED) or int(self.clan.get("online") or 0) < 2:
             return
         every = Q_SYMBOLS_EVERY_S if stage == WAIT_SYMBOLS else Q_HERBS_EVERY_S

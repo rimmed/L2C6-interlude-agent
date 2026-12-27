@@ -82,6 +82,8 @@ def read_put(text: str) -> bool:
 
 #: the clan's quest for its fourth level (501), as its leader and members speak of it in the clan's chat
 SHAMANS = {"Vanor Silenos Shaman": 20685, "Harit Lizardman Shaman": 20644, "Oel Mahum Witch Doctor": 20576}
+#: ... and the hunts of the one for its fifth (503): a name in the line -> the part
+HUNTS = {"blitz wyrm": "wyrms", "яйця": "eggs", "lesser giant": "giants", "grave ": "graves"}
 _STATUE = r"\bstatu\w*"
 _GOING = r"\b(idu|bizu|vze idu|zaraz budu)\b"
 _SENT = re.compile(r"([A-Za-z0-9]{2,16}) (?:з|на|from) (" + "|".join(SHAMANS) + ")", re.I)
@@ -91,7 +93,8 @@ def read_quest(text: str) -> dict | None:
     """
     A line of the clan's quest: ``{"part": "symbol"}`` (the leader calls three members to the statue),
     ``{"part": "herb", "who": {name: shaman id}}`` (it sends them for the herbs), ``{"part": "going"}`` (a member
-    answers that it comes), or ``None``.
+    answers that it comes), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
+    of the quest for the fifth level), or ``None``.
     """
     sent = {name.lower(): next(i for shaman, i in SHAMANS.items() if shaman.lower() == which.lower())
             for name, which in _SENT.findall(text)}
@@ -99,6 +102,8 @@ def read_quest(text: str) -> dict | None:
         return {"part": "herb", "who": sent}
     low = skeleton(text)
     if not re.search(_STATUE, low):
+        if re.search(r"\bkvest\w*|\b5\b", low) and re.search(r"\b55\b", low):
+            return next(({"part": part} for name, part in HUNTS.items() if name in text.lower()), None)
         return None
     if re.search(_GOING, low):
         return {"part": "going"}
@@ -214,6 +219,16 @@ class Recruiter:
                "я під отрутою. {a} з Vanor Silenos Shaman, {b} з Harit Lizardman Shaman, {c} з Oel Mahum Witch Doctor: "
                "по траві з кожного, далі Атрея і скрині, кров несіть мені")
     Q_OK = ("ок, пішов", "+ зрозумів", "ок, зроблю")
+    Q_HUNT = {
+        "wyrms": ("квест на 5 рівень клану: іду до Lutz і Fritz в Долину Драконів, там по два Blitz Wyrm. хто 55+, ходімо",
+                  "треба поміч з Blitz Wyrm біля Lutz у Долині Драконів (квест на 5 лвл клану), хто 55+?"),
+        "eggs": ("збираю яйця дрейків у Долині Драконів на 5 рівень клану, хто 55+ ходімо зі мною",
+                 "Долина Драконів, яйця для квесту на 5 лвл клану. хто 55+, підходьте"),
+        "giants": ("іду на Lesser Giant у Печеру Гігантів, квест на 5 рівень клану. хто 55+ зі мною?",
+                   "Печера Гігантів, Lesser Giant для квесту клану, потрібна поміч 55+"),
+        "graves": ("іду на Grave Guard на цвинтар Адена, квест на 5 рівень клану. хто 55+ зі мною?",
+                   "цвинтар біля Адена: ключі з Grave Keymaster для квесту клану, хто 55+ ходімо")}
+    Q_COMING = ("+ йду до тебе", "йду допомогти, зараз буду", "+ біжу допоможу")
     Q_DONE = ("квест зроблено, дякую всім! беру 4 рівень", "є Proof of Alliance. дякую, без вас ніяк")
     LEVEL_UP = ("клан тепер {level} рівня, вітаю всіх!", "є {level} рівень клану! дякую всім, хто скидався",
                 "апнули клан до {level}, молодці")

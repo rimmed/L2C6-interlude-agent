@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from l2_client import packets
 
+from .clan.ambition import ClanAmbition
 from .clan.desk import ClanDesk
 from .combat import Fighter
 from .config import CharacterConfig, State
@@ -206,6 +207,7 @@ class Character:
             self.clan_desk = ClanDesk(s, self.agent, self.persona, self.traveller, self.talker, self.trader,
                                       self.cfg.state_dir, reserve=self.cfg.reserve, rng=self.rng)
             self.clan_desk.proof = AllianceProof(s, self.quests, self.hunter, self.traveller)
+            self.clan_desk.ambition = ClanAmbition(s, self.quests, self.hunter, self.traveller)
             if self.market is not None:
                 self.market.clan_wants = self.clan_desk.wanted  # e.g. a Blood Mark for the clan's third level
         s.listeners.append(self._refresh_status)
