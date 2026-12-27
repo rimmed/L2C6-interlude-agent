@@ -56,6 +56,8 @@ BAG_SLOTS = 80
 BEAST_SHOTS_MIN, BEAST_SHOTS_BUY = 300, 1000
 #: arrows of who shoots: bought when fewer are left, so many at once
 ARROWS_MIN, ARROWS_BUY = 500, 1500
+#: fewer arrows than this send it to a shop, that much it needs one then
+ARROWS_OUT, NEED_ARROWS = 100, 0.9
 #: the need for a shop (0-1) above which a hunt is broken off for it
 MUST_SHOP = 0.6
 #: a better weapon up to this many times the purse is worth saving for; meanwhile a piece of armor may cost this share
@@ -282,9 +284,20 @@ class Equipment:
         return shot_of(self.session)
 
     def _arrow_item(self) -> int | None:
-        """The arrows of the bow in hand."""
-        rows = [self.session.knowledge.item(i["item_id"]) for i in self.session.char.items if i.get("equipped")]
-        return next((ARROWS[grade_of(r)] for r in rows if r is not None and r["weapon_type"] == "BOW"), None)
+        """
+        The arrows of the bow in hand; an archer's are those of its best bow, which it puts away without arrows and
+        while a quest wants another one in hand.
+        """
+        mine = self.gear.favourite == "BOW"
+        rows = [row for i in self.session.char.items if (i.get("equipped") or mine)
+                and (row := self.session.knowledge.item(i["item_id"])) is not None and row["weapon_type"] == "BOW"
+                and (i.get("equipped") or row["for_npc"] is not True and self.gear.allowed(row))]
+        return ARROWS[grade_of(max(rows, key=lambda r: _strength(r, False)))] if rows else None
+
+    def out_of_arrows(self) -> bool:
+        """The bow has next to none left: the character would stand there, or shoot with a much worse one."""
+        arrow = self._arrow_item()
+        return arrow is not None and self.session.item_count(arrow) < ARROWS_OUT
 
     def _buy_beast_shots(self) -> None:
         """Soulshots for the servitor of who fights with one: for a tenth of the spare adena."""
@@ -326,6 +339,8 @@ class Equipment:
         shots = 0.0
         if shot and s.adena >= 5000 and shots_left(s, shot) < 100:  # a fighter without shots hits much softer
             shots = 0.4 + 0.4 * care
+        if s.adena >= 5000 and self.out_of_arrows():
+            shots = NEED_ARROWS
         penalty = s.char.death_penalty_buff_level
         if penalty and s.adena - self.cfg.reserve >= self._recovery_price():
             penalty = 0.45 + 0.1 * penalty
@@ -427,6 +442,7 @@ class Equipment:
             seller = self.traveller.merchant(arrow) if count >= 50 else None
             if seller is not None:
                 self.trader.buy(seller, {arrow: count})
+                self.wear_best()  # the bow comes back into the hand
         # and the scrolls its windows lack: it hands them over (``l2_agent.escort``)
         extra = self.scrolls_for_windows() if self.scrolls_for_windows is not None else 0
         if s.char.level >= ESCAPE_LEVEL and s.adena > 5000 + 500 * extra and s.item_count(SCROLL_OF_ESCAPE) < 2 + extra:

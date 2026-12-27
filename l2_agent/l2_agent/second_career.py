@@ -364,6 +364,9 @@ class SecondCareer(Career):
 
     def _hunt(self, step: Hunt, facts, over=lambda: False) -> None:
         s, hunter = self.session, self.hunter
+        if not self.equipment.out_of_arrows():  # when they run out on the hunt, the shop comes first
+            done = over
+            over = lambda: done() or self.equipment.out_of_arrows()  # noqa: E731
         until = self._armed(step, over) if isinstance(step, LastBlow) else over
         try:
             raised = {m for m in step.monsters if not s.knowledge.spawn_points(m)}

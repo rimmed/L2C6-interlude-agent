@@ -85,6 +85,17 @@ class WearTest(unittest.TestCase):
             self.assertEqual(e.put_on, [(puts, "weapon")])
             self.assertEqual(e.gear._favourite(ITEMS[290]), puts == 290)
 
+    def test_arrows_of_the_best_bow(self):
+        """2026-12-27: without arrows for its bow a Phantom Ranger went on with a quest's bow and never bought any."""
+        ITEMS[286] = {**_item("Weapon", "lrhand", "BOW", "C", pAtk=400.0), "item_id": 286}
+        ITEMS[3028] = {**_item("Weapon", "lrhand", "BOW", None, pAtk=80.0), "item_id": 3028}
+        for favourite, counts, arrow, out in (("BOW", {17: 210}, 1342, True), ("BOW", {1342: 500}, 1342, False),
+                                              ("", {17: 210}, 17, False)):
+            e = equipment(7, [286], worn=[3028], counts=counts)
+            e.gear.favourite, e.gear.allowed = favourite, lambda _: True
+            self.assertEqual((e._arrow_item(), e.out_of_arrows()), (arrow, out))
+        self.assertFalse(equipment(WARRIOR, [], worn=[SWORD]).out_of_arrows())
+
     def test_a_rogue_keeps_its_light_armor(self):
         ITEMS[391] = {**_item("Armor", "chest", pDef=60.0), "armor_type": "LIGHT", "item_id": 391}
         ITEMS[26] = {**_item("Armor", "chest", grade=None, pDef=90.0), "armor_type": "HEAVY", "item_id": 26}

@@ -175,6 +175,11 @@ class Hands:
         self.game.player.weapon = item_id
         return True
 
+    @staticmethod
+    def out_of_arrows() -> bool:
+        """Never: the simulation counts no arrows."""
+        return False
+
 
 class Bench:
     """Recipes learned and used, with the ingredients the server's table asks for."""
