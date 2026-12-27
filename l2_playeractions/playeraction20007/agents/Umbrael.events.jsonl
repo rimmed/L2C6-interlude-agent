@@ -1,0 +1,79 @@
+{"id": 1, "time": 1798396807.39, "kind": "agent_started", "account": "ptyps01", "name": "Umbrael"}
+{"id": 2, "time": 1798396811.58, "kind": "ack", "command_id": "c1798396811-7d2371", "ok": true, "what": "hold"}
+{"id": 3, "time": 1798396897.72, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85304, 23000, -3512], "level": 48, "exp": 36608329, "adena": 846006, "shots": 2854, "potions": 92, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 4, "time": 1798396987.88, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85304, 23000, -3512], "level": 48, "exp": 36608329, "adena": 846006, "shots": 2854, "potions": 92, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 5, "time": 1798397078.38, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [85304, 23000, -3512], "level": 48, "exp": 36608329, "adena": 846006, "shots": 2854, "potions": 92, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 6, "time": 1798397100.16, "kind": "player_near", "name": "Nerissha", "object_id": 268486829, "base_class": 43, "distance": 1132}
+{"id": 7, "time": 1798397107.06, "kind": "ack", "command_id": "c1798397107-94c46f", "ok": true, "what": "invite"}
+{"id": "c1798397107-94c46f", "time": 1798397107.06, "kind": "directive_done", "what": "invite", "note": "asked"}
+{"id": 9, "time": 1798397112.91, "kind": "invite_answer", "name": "Nerissha", "accepted": true, "directive": "c1798397107-94c46f"}
+{"id": 10, "time": 1798397113.08, "kind": "party_joined", "members": ["Nerissha"], "leader": "me"}
+{"id": 11, "time": 1798397152.73, "kind": "chat", "channel": "all", "name": "Nerissha", "text": "№веди", "own": false}
+{"id": "c1798396811-7d2371", "time": 1798397153.39, "kind": "directive_replaced", "what": "hold"}
+{"id": 13, "time": 1798397153.39, "kind": "ack", "command_id": "c1798397153-cfbddf", "ok": true, "what": "lead"}
+{"id": 14, "time": 1798397168.55, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [86387, 25043, -3592], "level": 48, "exp": 36608329, "adena": 846006, "shots": 2848, "potions": 92, "kills": 0, "hits": 0, "casts": 2, "dealt": 0, "taken": 0}
+{"id": 15, "time": 1798397259.06, "kind": "heartbeat", "hp": 100, "mp": 85, "at": [87873, 25221, -3580], "level": 48, "exp": 36681980, "adena": 856979, "shots": 2776, "potions": 92, "kills": 9, "hits": 1, "casts": 29, "dealt": 25112, "taken": 877}
+{"id": 16, "time": 1798397349.13, "kind": "heartbeat", "hp": 100, "mp": 94, "at": [88816, 25074, -3568], "level": 48, "exp": 36763163, "adena": 868374, "shots": 2701, "potions": 92, "kills": 19, "hits": 2, "casts": 54, "dealt": 49083, "taken": 942}
+{"id": 17, "time": 1798397393.56, "kind": "level_up", "level": 49}
+{"id": 18, "time": 1798397439.19, "kind": "heartbeat", "hp": 100, "mp": 97, "at": [89891, 25166, -3624], "level": 49, "exp": 36842199, "adena": 875006, "shots": 2629, "potions": 92, "kills": 28, "hits": 4, "casts": 77, "dealt": 74612, "taken": 1440}
+{"id": 19, "time": 1798397529.66, "kind": "heartbeat", "hp": 100, "mp": 97, "at": [91319, 24284, -3545], "level": 49, "exp": 36901170, "adena": 883115, "shots": 2563, "potions": 92, "kills": 35, "hits": 4, "casts": 100, "dealt": 93517, "taken": 1724}
+{"id": 20, "time": 1798397619.91, "kind": "heartbeat", "hp": 96, "mp": 99, "at": [91877, 22291, -3624], "level": 49, "exp": 36973922, "adena": 893708, "shots": 2497, "potions": 92, "kills": 43, "hits": 4, "casts": 123, "dealt": 115424, "taken": 2083}
+{"id": 21, "time": 1798397709.97, "kind": "heartbeat", "hp": 86, "mp": 83, "at": [92477, 21380, -3600], "level": 49, "exp": 37068800, "adena": 905078, "shots": 2413, "potions": 92, "kills": 54, "hits": 8, "casts": 153, "dealt": 142796, "taken": 2790}
+{"id": 22, "time": 1798397800.28, "kind": "heartbeat", "hp": 100, "mp": 89, "at": [92337, 21533, -3600], "level": 49, "exp": 37131533, "adena": 913076, "shots": 2341, "potions": 92, "kills": 61, "hits": 9, "casts": 180, "dealt": 161290, "taken": 3388}
+{"id": 23, "time": 1798397890.81, "kind": "heartbeat", "hp": 100, "mp": 83, "at": [91946, 21806, -3574], "level": 49, "exp": 37201548, "adena": 921283, "shots": 2272, "potions": 92, "kills": 68, "hits": 11, "casts": 204, "dealt": 183013, "taken": 3970}
+{"id": 24, "time": 1798397934.47, "kind": "said", "channel": "party", "text": "набирай ману, чекаю", "to": "", "directive": "c1798397153-cfbddf"}
+{"id": 25, "time": 1798397934.48, "kind": "chat", "channel": "party", "name": "Umbrael", "text": "набирай ману, чекаю", "own": true}
+{"id": 26, "time": 1798397956.66, "kind": "chat", "channel": "party", "name": "Nerissha", "text": "не чекай.", "own": false}
+{"id": 27, "time": 1798397980.98, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [93025, 21469, -3424], "level": 49, "exp": 37218961, "adena": 923350, "shots": 2245, "potions": 92, "kills": 69, "hits": 11, "casts": 213, "dealt": 188294, "taken": 4039}
+{"id": 28, "time": 1798398026.64, "kind": "tuned", "values": {"mp_free": 0.8, "emergency_hp": 0.4, "tank_role_only": 1.0, "tank_mp_reserve": 0.5, "sit_below": 0.8, "rest_until": 0.95, "emergency_rest_hp": 0.3, "room_radius": 1800.0, "pull_radius": 1100.0, "pull_hp": 0.5, "healer_near": 1200.0, "healer_mp": 0.0, "tank_keep": 300.0, "tank_stop": 180.0, "dps_keep": 600.0, "dps_stop": 400.0, "support_keep": 700.0, "support_stop": 450.0, "healer_keep": 400.0, "healer_stop": 250.0, "heal_below": 0.6, "battle_heal_below": 0.4, "group_heal_below": 0.7, "calm_heal_below": 0.85, "calm_heal_mp": 0.5, "healer_sit_mp": 0.3, "dances": 1.0, "dancer_mp_potion": 0.35, "ask_heal_hp": 0.35, "potion_hp_healer": 0.4, "aggression_every_s": 4, "relieve_tank_hp": 0.35, "guard_s": 3.0, "guard_range": 900.0, "pull_timeout_s": 40.0, "unreachable_s": 120.0, "detour_max": 2.0, "pull_back": 450.0, "tactics": 1.0, "loot_distribution": 1.0, "ss_buy_target": 3000, "adena_reserve": 30000, "auto_invite": 0.0, "self_supply_s": 0.0, "tracking": 1.0, "chat_cyrillic": 1.0}}
+{"id": "c1798397153-cfbddf", "time": 1798398028.72, "kind": "directive_replaced", "what": "lead"}
+{"id": 30, "time": 1798398028.72, "kind": "ack", "command_id": "c1798398028-666440", "ok": true, "what": "lead"}
+{"id": 31, "time": 1798398060.01, "kind": "chat", "channel": "announce", "name": "", "text": "Lottery tickets are now available for Lucky Lottery #30.", "own": false}
+{"id": 32, "time": 1798398071.08, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [88054, 25906, -3568], "level": 49, "exp": 37218961, "adena": 923350, "shots": 2239, "potions": 92, "kills": 69, "hits": 11, "casts": 215, "dealt": 188294, "taken": 4039}
+{"id": 33, "time": 1798398161.59, "kind": "heartbeat", "hp": 91, "mp": 89, "at": [87977, 25061, -3592], "level": 49, "exp": 37304737, "adena": 937110, "shots": 2137, "potions": 92, "kills": 79, "hits": 16, "casts": 251, "dealt": 215328, "taken": 5114}
+{"id": 34, "time": 1798398251.8, "kind": "heartbeat", "hp": 100, "mp": 77, "at": [89090, 25462, -3560], "level": 49, "exp": 37380844, "adena": 949526, "shots": 2056, "potions": 92, "kills": 88, "hits": 16, "casts": 281, "dealt": 238375, "taken": 5777}
+{"id": 35, "time": 1798398342.21, "kind": "heartbeat", "hp": 82, "mp": 77, "at": [88523, 24913, -3584], "level": 49, "exp": 37462610, "adena": 958304, "shots": 1975, "potions": 92, "kills": 98, "hits": 17, "casts": 308, "dealt": 263619, "taken": 6584}
+{"id": 36, "time": 1798398432.64, "kind": "heartbeat", "hp": 100, "mp": 76, "at": [89595, 24844, -3616], "level": 49, "exp": 37517856, "adena": 971801, "shots": 1915, "potions": 92, "kills": 105, "hits": 17, "casts": 330, "dealt": 281435, "taken": 6785}
+{"id": 37, "time": 1798398476.82, "kind": "said", "channel": "party", "text": "поруч нікого", "to": "", "directive": "c1798398028-666440"}
+{"id": 38, "time": 1798398476.82, "kind": "chat", "channel": "party", "name": "Umbrael", "text": "поруч нікого", "own": true}
+{"id": 39, "time": 1798398522.75, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [88696, 23544, -3664], "level": 49, "exp": 37535572, "adena": 972886, "shots": 1894, "potions": 92, "kills": 107, "hits": 18, "casts": 337, "dealt": 286376, "taken": 6944}
+{"id": 40, "time": 1798398564.47, "kind": "ack", "command_id": "c1798398564-d0ee94", "ok": true, "what": "go_to"}
+{"id": 41, "time": 1798398613.08, "kind": "heartbeat", "hp": 100, "mp": 97, "at": [89332, 17313, -5288], "level": 49, "exp": 37546790, "adena": 974871, "shots": 1888, "potions": 92, "kills": 108, "hits": 18, "casts": 339, "dealt": 288749, "taken": 7062}
+{"id": 42, "time": 1798398703.54, "kind": "heartbeat", "hp": 100, "mp": 98, "at": [92583, 19260, -3608], "level": 49, "exp": 37572031, "adena": 977151, "shots": 1876, "potions": 92, "kills": 110, "hits": 18, "casts": 344, "dealt": 295373, "taken": 7117}
+{"id": "c1798398564-d0ee94", "time": 1798398741.98, "kind": "directive_done", "what": "go_to", "note": "at (88890, 23862, -3600)"}
+{"id": "c1798398028-666440", "time": 1798398746.86, "kind": "directive_replaced", "what": "lead"}
+{"id": 45, "time": 1798398746.86, "kind": "ack", "command_id": "c1798398746-b1f895", "ok": true, "what": "lead"}
+{"id": 46, "time": 1798398793.59, "kind": "heartbeat", "hp": 100, "mp": 92, "at": [89445, 25480, -3626], "level": 49, "exp": 37580140, "adena": 977151, "shots": 1861, "potions": 92, "kills": 111, "hits": 18, "casts": 350, "dealt": 297417, "taken": 7117}
+{"id": 47, "time": 1798398883.61, "kind": "heartbeat", "hp": 100, "mp": 96, "at": [91488, 24168, -3501], "level": 49, "exp": 37644150, "adena": 986796, "shots": 1795, "potions": 92, "kills": 119, "hits": 19, "casts": 371, "dealt": 316988, "taken": 7707}
+{"id": 48, "time": 1798398973.79, "kind": "heartbeat", "hp": 100, "mp": 97, "at": [91842, 23040, -3512], "level": 49, "exp": 37686329, "adena": 989801, "shots": 1729, "potions": 92, "kills": 124, "hits": 20, "casts": 394, "dealt": 329277, "taken": 8451}
+{"id": 49, "time": 1798399034.59, "kind": "shots_on", "item_id": 3949, "left": 1693}
+{"id": 50, "time": 1798399063.81, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [92204, 22757, -3440], "level": 49, "exp": 37717435, "adena": 991458, "shots": 1693, "potions": 92, "kills": 127, "hits": 45, "casts": 409, "dealt": 338289, "taken": 9809}
+{"id": 51, "time": 1798399064.61, "kind": "shots_on", "item_id": 3949, "left": 1693}
+{"id": 52, "time": 1798399105.84, "kind": "said", "channel": "party", "text": "нема кого бити", "to": "", "directive": "c1798398746-b1f895"}
+{"id": 53, "time": 1798399105.84, "kind": "chat", "channel": "party", "name": "Umbrael", "text": "нема кого бити", "own": true}
+{"id": 54, "time": 1798399154.27, "kind": "heartbeat", "hp": 100, "mp": 87, "at": [93672, 22632, -3240], "level": 49, "exp": 37760809, "adena": 994569, "shots": 1654, "potions": 92, "kills": 132, "hits": 45, "casts": 422, "dealt": 350552, "taken": 9874}
+{"id": 55, "time": 1798399244.45, "kind": "heartbeat", "hp": 100, "mp": 92, "at": [92639, 20969, -3576], "level": 49, "exp": 37808745, "adena": 999503, "shots": 1621, "potions": 92, "kills": 137, "hits": 46, "casts": 433, "dealt": 362262, "taken": 9960}
+{"id": 56, "time": 1798399334.52, "kind": "heartbeat", "hp": 100, "mp": 88, "at": [92144, 21443, -3601], "level": 49, "exp": 37867512, "adena": 1009604, "shots": 1564, "potions": 92, "kills": 144, "hits": 46, "casts": 455, "dealt": 381108, "taken": 10267}
+{"id": 57, "time": 1798399424.64, "kind": "heartbeat", "hp": 100, "mp": 97, "at": [92845, 21759, -3408], "level": 49, "exp": 37929921, "adena": 1012822, "shots": 1522, "potions": 92, "kills": 150, "hits": 46, "casts": 468, "dealt": 396429, "taken": 10419}
+{"id": 58, "time": 1798399514.68, "kind": "heartbeat", "hp": 87, "mp": 89, "at": [92999, 20846, -3544], "level": 49, "exp": 38002353, "adena": 1020207, "shots": 1453, "potions": 92, "kills": 158, "hits": 48, "casts": 491, "dealt": 417034, "taken": 10842}
+{"id": 59, "time": 1798399604.72, "kind": "heartbeat", "hp": 96, "mp": 100, "at": [92973, 20891, -3536], "level": 49, "exp": 38078878, "adena": 1026757, "shots": 1384, "potions": 92, "kills": 166, "hits": 49, "casts": 515, "dealt": 438895, "taken": 11043}
+{"id": 60, "time": 1798399695.16, "kind": "heartbeat", "hp": 100, "mp": 86, "at": [92772, 21318, -3528], "level": 49, "exp": 38149264, "adena": 1031919, "shots": 1327, "potions": 92, "kills": 173, "hits": 49, "casts": 535, "dealt": 458176, "taken": 11185}
+{"id": 61, "time": 1798399785.26, "kind": "heartbeat", "hp": 100, "mp": 96, "at": [92827, 21867, -3392], "level": 49, "exp": 38196454, "adena": 1045188, "shots": 1279, "potions": 92, "kills": 179, "hits": 49, "casts": 551, "dealt": 474063, "taken": 11890}
+{"id": 62, "time": 1798399875.45, "kind": "heartbeat", "hp": 100, "mp": 91, "at": [92755, 21628, -3448], "level": 49, "exp": 38238877, "adena": 1046573, "shots": 1237, "potions": 92, "kills": 184, "hits": 49, "casts": 567, "dealt": 486134, "taken": 11959}
+{"id": 63, "time": 1798399965.95, "kind": "heartbeat", "hp": 100, "mp": 85, "at": [92398, 21669, -3533], "level": 49, "exp": 38288724, "adena": 1054259, "shots": 1180, "potions": 92, "kills": 190, "hits": 50, "casts": 587, "dealt": 501558, "taken": 12478}
+{"id": 64, "time": 1798400056.45, "kind": "heartbeat", "hp": 100, "mp": 77, "at": [91485, 22738, -3624], "level": 49, "exp": 38351481, "adena": 1059192, "shots": 1129, "potions": 92, "kills": 197, "hits": 50, "casts": 604, "dealt": 520846, "taken": 12538}
+{"id": 65, "time": 1798400146.77, "kind": "heartbeat", "hp": 100, "mp": 69, "at": [92532, 22761, -3354], "level": 49, "exp": 38409219, "adena": 1064217, "shots": 1066, "potions": 92, "kills": 204, "hits": 51, "casts": 628, "dealt": 539707, "taken": 12765}
+{"id": 66, "time": 1798400180.61, "kind": "said", "channel": "party", "text": "сиджу, поки респ", "to": "", "directive": "c1798398746-b1f895"}
+{"id": 67, "time": 1798400180.61, "kind": "chat", "channel": "party", "name": "Umbrael", "text": "сиджу, поки респ", "own": true}
+{"id": 68, "time": 1798400236.87, "kind": "heartbeat", "hp": 98, "mp": 89, "at": [92104, 21546, -3617], "level": 49, "exp": 38458762, "adena": 1071660, "shots": 1012, "potions": 92, "kills": 210, "hits": 51, "casts": 647, "dealt": 555167, "taken": 12924}
+{"id": 69, "time": 1798400287.51, "kind": "said", "channel": "party", "text": "нема кого бити", "to": "", "directive": "c1798398746-b1f895"}
+{"id": 70, "time": 1798400287.51, "kind": "chat", "channel": "party", "name": "Umbrael", "text": "нема кого бити", "own": true}
+{"id": 71, "time": 1798400326.97, "kind": "heartbeat", "hp": 100, "mp": 97, "at": [91950, 21543, -3624], "level": 49, "exp": 38506842, "adena": 1078618, "shots": 952, "potions": 92, "kills": 216, "hits": 52, "casts": 667, "dealt": 568753, "taken": 13051}
+{"id": 72, "time": 1798400417.08, "kind": "heartbeat", "hp": 100, "mp": 93, "at": [92458, 22088, -3464], "level": 49, "exp": 38551066, "adena": 1084560, "shots": 907, "potions": 92, "kills": 221, "hits": 53, "casts": 683, "dealt": 584479, "taken": 13051}
+{"id": 73, "time": 1798400507.27, "kind": "heartbeat", "hp": 100, "mp": 95, "at": [92864, 21893, -3376], "level": 49, "exp": 38618251, "adena": 1092620, "shots": 841, "potions": 92, "kills": 229, "hits": 54, "casts": 705, "dealt": 605573, "taken": 13314}
+{"id": 74, "time": 1798400597.48, "kind": "heartbeat", "hp": 86, "mp": 96, "at": [92116, 22612, -3518], "level": 49, "exp": 38659399, "adena": 1098431, "shots": 781, "potions": 92, "kills": 234, "hits": 57, "casts": 727, "dealt": 620005, "taken": 13853}
+{"id": 75, "time": 1798400617.14, "kind": "chat", "channel": "party", "name": "Nerissha", "text": "дякую₴! я все на сьогодні", "own": false}
+{"id": 76, "time": 1798400626.45, "kind": "party_left"}
+{"id": 77, "time": 1798400638.95, "kind": "ack", "command_id": "c1798400638-84c184", "ok": true, "what": "log_out"}
+{"id": "c1798400638-84c184", "time": 1798400638.95, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 79, "time": 1798400638.95, "kind": "agent_stopped"}
