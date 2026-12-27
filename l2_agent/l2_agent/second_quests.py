@@ -41,7 +41,7 @@ class Meet:
 class Ambush:
     """
     Talk to ``npc_id``: that makes ``monsters`` appear at ``spot`` (none: around the character) for a few minutes. They
-    are fought until the quest moves on: its cond, or an item of it.
+    are fought until the quest moves on: its cond, or an item of it. ``flees``: they run off at once and are soon gone.
     """
 
     npc_id: int
@@ -49,6 +49,7 @@ class Ambush:
     spot: tuple[int, int, int] = ()
     prefer: tuple[str, ...] = ()
     weapon: int = 0
+    flees: bool = False
 
 
 @dataclass(frozen=True)
@@ -436,7 +437,7 @@ def reformer(cond: int, has: Has) -> Step:
     if cond == 7:
         return Meet(pilgrim_, by=Talk(katari))
     if cond == 8:  # runs away and is gone after 40 s
-        return Ambush(katari, (27130,), (-4106, 40174, -3660))
+        return Ambush(katari, (27130,), (-4106, 40174, -3660), flees=True)
     if cond in (11, 12):
         return Ambush(kakan, (27131,), (-9382, -89852, -2333), prefer=("30669-03.htm",))
     if cond in (14, 15):

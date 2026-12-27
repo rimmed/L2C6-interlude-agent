@@ -145,6 +145,12 @@ def puts_to_sleep(skill: int) -> bool:
     return attrs is not None and "Sleep" in attrs.effects
 
 
+def roots(skill: int) -> bool:
+    skill_data.load_skill_data()
+    attrs = skill_data.skill_attrs(skill)
+    return attrs is not None and "Root" in attrs.effects
+
+
 class FightView:
     """What a session tells of the fight."""
 

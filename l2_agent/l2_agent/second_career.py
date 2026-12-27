@@ -28,6 +28,7 @@ from .quests import QuestRunner
 from .second_quests import MARK_QUESTS, Ambush, Craft, Duel, LastBlow, MarkQuest, Meet, Step, Tour
 from .servitors import BEAST_SHOTS, CRYSTAL_D
 from .session import Session
+from .tactics.view import roots
 from .travel import IN_TOWN, SCROLL_OF_ESCAPE, Traveller
 from .trial_report import TrialReport
 
@@ -54,6 +55,8 @@ NEST_WARY = 15
 #: a duel of the servitors: this long at most, the servitor this healthy before, the order to attack again so often
 DUEL_S, FRESH, REST_S, ORDER_S = 240.0, 0.8, 120.0, 4.0
 SERVITOR_ATTACK = 22
+#: the cast of a root takes this long at most
+ROOT_CAST_S = 4.0
 #: what a quest wants beside its own items: materials, arrows for its bow, and its weapons, which can be sold
 SUPPLIES = {212: {3027}, 216: {1458}, 218: {3026}, 221: {1458, 1867}, 224: {3028, 17}, 229: {3029}, 230: {CRYSTAL_D, *BEAST_SHOTS}, 232: {1341}}
 
@@ -406,6 +409,12 @@ class SecondCareer(Career):
         if s.distance(home.x, home.y) > 600 and not self.traveller.reach(home, arrive=300, interrupt=over):
             return
         self.traveller.scope = None
+        seen = lambda: next((npc for m in step.monsters if (npc := s.find_npc(m)) is not None), None)  # noqa: E731
+        s.wait_until(lambda: seen() is not None, 2.0)
+        if (mob := seen()) is not None:  # at once: some run away from the first moment
+            if step.flees:
+                self._root(mob.object_id)
+            self.hunter.fighter.engage(mob.object_id)
         try:
             result = self.hunter.hunt(home, until=self._armed(step, over) if step.weapon else over, timeout=AMBUSH_S,
                                       monsters=set(step.monsters))
@@ -413,6 +422,21 @@ class SecondCareer(Career):
             if step.weapon:
                 self.equipment.hold(0)
         log.info("[%s] %s: %s", facts.name, self._words(step), result)
+
+    def _root(self, mob: int) -> None:
+        """Hold a monster that runs as fast as the character, with a root when it has one."""
+        s, now = self.session, time.time()
+        skill = next((k for sk in s.char.skills if (k := int(sk.get("id", sk.get("skill_id")))) and roots(k)
+                      and s.encoder._cooldown_until.get(k, 0.0) <= now), 0)
+        if not skill:
+            return
+        s.send(packets.build_action(mob, *map(int, s.position)))
+        s.world.target_id = mob
+        s.send(packets.build_use_skill(skill))
+        s.encoder.note_skill_used(skill, now)
+        log.info("Roots %s", mob)
+        s.wait_until(lambda: s.world.cast_until > now, 1.0)
+        s.wait_until(lambda: s.world.cast_until <= time.time(), ROOT_CAST_S)
 
     def _craft(self, step: Craft, quest: MarkQuest) -> None:
         """In town, beside who gave the quest: nobody disturbs the work there."""

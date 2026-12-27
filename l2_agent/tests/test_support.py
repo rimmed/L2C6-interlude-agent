@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from l2_actor.executor import ExecutorConfig
 from l2_agent.approach import CAST_RANGE, REACH, Approach
 from l2_agent.combat import Fighter
+from l2_agent.second_career import SecondCareer
 from l2_agent.session import FIT_HP
 from l2_agent.support import SupportAlone
 from l2_client import packets
@@ -66,6 +67,17 @@ class SupportAloneTest(unittest.TestCase):
         s.party.members[7] = {}
         sup.update()
         self.assertEqual(s.encoder.excluded_skills, {1})
+
+    def test_a_monster_that_runs_off_is_rooted(self):
+        """Ol Mahum Betrayer runs as fast as the character and is gone after forty seconds."""
+        s = Session(CLERIC, skills=(SLEEP, DRYAD_ROOT))
+        s.world.cast_until, s.wait_until = 0.0, lambda done, timeout: done()
+        career = SecondCareer.__new__(SecondCareer)
+        career.session = s
+        career._root(9)
+        self.assertEqual(s.sent, [packets.build_action(9, 0, 0, 0), packets.build_use_skill(DRYAD_ROOT)])
+        career._root(9)  # not ready yet
+        self.assertEqual(len(s.sent), 2)
 
     def test_not_for_the_others(self):
         s = Session(GLADIATOR, mobs={1: 50, 2: 60})

@@ -68,7 +68,7 @@ class Game:
 
     @property
     def char(self):
-        return SimpleNamespace(class_id=self.player.player_class.class_id, level=self.player.level)
+        return SimpleNamespace(class_id=self.player.player_class.class_id, level=self.player.level, skills=[])
 
     @property
     def position(self):
@@ -234,7 +234,7 @@ def career(game: Game, profession, folder: str, advisor=None) -> SecondCareer:
         return True
 
     traveller.reach = reach
-    fighter = SimpleNamespace(deaths=0)
+    fighter = SimpleNamespace(deaths=0, engage=lambda mob: None)
     hunter = SimpleNamespace(fighter=fighter, hunt=game.hunt, go_to_monsters=lambda monsters: object())
     talker = SimpleNamespace(follow=game.follow, choose=game.choose)
     quests = QuestRunner(game, traveller, talker, hunter)
