@@ -476,6 +476,16 @@ class SocietyTest(unittest.TestCase):
         self.assertEqual(kinds.count("say"), 2)  # the ad and "беремо"
         self.assertIn("Mira", self.society.links[0].clan_talk.promised)
 
+    def test_a_word_of_several_lines_is_said_to_the_end(self):
+        """2026-12-27: of the leader's four lines about the herbs the clan read three."""
+        self.run_for(1)
+        talk = self.society.links[0].clan_talk
+        for i in range(6):
+            talk._say("clan", f"line {i}")
+        self.run_for(40)
+        said = [c["args"]["text"] for c in self.commands("Aldric") if c["kind"] == "say" and c["args"]["channel"] == "clan"]
+        self.assertEqual([text for text in said if text.startswith("line")], [f"line {i}" for i in range(6)])
+
     def test_clan_chat_reaches_only_the_clan(self):
         self.assertTrue(_same_clan(*self.fellows(WOLVES, WOLVES)))
         self.assertFalse(_same_clan(*self.fellows(WOLVES, {**WOLVES, "name": "Hawks"})))
