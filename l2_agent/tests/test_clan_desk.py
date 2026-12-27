@@ -279,6 +279,7 @@ class FakeTrader:
         self.session, self.stored, self.leader, self.opened = session, stored, leader, []
         self.things: dict[int, int] = dict(things or {})
         self.no_clan_warehouse: set[int] = set()
+        self.warehouse_asked = True
 
     def _warehouse(self, npc_id: int, kind: str, clan: bool = False):
         self.opened.append((kind, clan))
@@ -395,6 +396,7 @@ class BankTest(unittest.TestCase):
 
         def warehouse(npc_id, kind, clan=False):
             asked.append(npc_id)
+            trader.warehouse_asked = npc_id != aldo
             if npc_id == aldo:
                 trader.no_clan_warehouse.add(aldo)
                 return None
@@ -409,6 +411,15 @@ class BankTest(unittest.TestCase):
         self.assertIsNone(bank.look())
         self.assertIsNone(bank.stock())
         self.assertEqual(bank.adena, 5500)
+
+    def test_a_keeper_that_was_not_reached_is_no_empty_warehouse(self):
+        """2026-12-27: the leader looked from the Dragon Valley, did not get to Valkon and took 1.1M adena for none."""
+        bank, _, trader = self.bank(1000, stored=5000)
+        self.assertEqual(bank.look(), 5000)
+        trader._warehouse, trader.warehouse_asked = lambda *a, **k: None, False
+        self.assertIsNone(bank.look())
+        self.assertEqual(bank.give(500), 0)
+        self.assertEqual(bank.adena, 5000)
 
     def test_empty_warehouse_and_a_member_that_may_not_take(self):
         bank, _, _ = self.bank(1000)

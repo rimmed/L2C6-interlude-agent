@@ -42,14 +42,16 @@ class ClanBank:
         return self.traveller.nearest_type("Warehouse", exclude=self.trader.no_clan_warehouse)
 
     def _open(self, kind: str) -> tuple[dict | None, bool]:
-        """The list of the clan's warehouse for ``kind``, and whether any keeper near has one (an empty one opens no list)."""
+        """The list of the clan's warehouse for ``kind``, and whether a keeper was asked for it (an empty one opens no list)."""
         for _ in range(KEEPERS_TRIED):
             npc_id = self.keeper()
             if npc_id is None:
                 break
             wh = self.trader._warehouse(npc_id, kind, clan=True)
-            if wh is not None or npc_id not in self.trader.no_clan_warehouse:
+            if wh is not None or self.trader.warehouse_asked:
                 return wh, True
+            if npc_id not in self.trader.no_clan_warehouse:
+                break  # not reached
         return None, False
 
     def give(self, amount: int) -> int:
