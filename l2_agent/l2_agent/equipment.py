@@ -325,7 +325,7 @@ class Equipment:
     def _buy_beast_shots(self) -> None:
         """Soulshots for the servitor of who fights with one: for a tenth of the spare adena."""
         s, item = self.session, servitors.BEAST_SOULSHOT
-        if s.char.class_id not in servitors.CLASSES or s.item_count(item) >= BEAST_SHOTS_MIN:
+        if s.char.class_id not in servitors.CLASSES and item not in self.wanted or s.item_count(item) >= BEAST_SHOTS_MIN:
             return
         price = max(int(self.session.knowledge.item_price(item) * 1.2), 1)
         count = min(BEAST_SHOTS_BUY, max(s.adena - self.cfg.reserve - self.kept, 0) // 10 // price)

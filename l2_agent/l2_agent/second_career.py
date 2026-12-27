@@ -25,6 +25,7 @@ from .navigation import WARY
 from .profession import Career, Hunt, Talk
 from .quest_advisor import QuestAdvisor
 from .quests import QuestRunner
+from .roles import mp_cost
 from .second_quests import MARK_QUESTS, Ambush, Craft, Duel, LastBlow, MarkQuest, Meet, Step, Tour
 from .servitors import BEAST_SHOTS, CRYSTAL_D
 from .session import Session
@@ -55,7 +56,9 @@ KILL_SEEN_S = 5.0
 #: 30 is nothing at 40, the passage full of them killed fifteen characters in an hour
 NEST_WARY = 15
 #: a duel of the servitors: this long at most, the servitor this healthy before, the order to attack again so often
-DUEL_S, FRESH, REST_S, ORDER_S = 240.0, 0.8, 120.0, 4.0
+DUEL_S, FRESH, REST_S, ORDER_S = 240.0, 0.97, 120.0, 4.0
+#: ... it gets so long for that, and fights with this much after it; the summoner's skill that heals it
+MEND_S, FIT, SERVITOR_HEAL = 300.0, 0.8, 1127
 SERVITOR_ATTACK = 22
 #: the other servitor of a duel is one for everybody and comes back 180 s after it lost
 RIVAL_BACK_S = 190.0
@@ -521,6 +524,15 @@ class SecondCareer(Career):
         finally:
             keeper.duty = False
 
+    def _heal_servitor(self) -> None:
+        """Mend the servitor with the skill for it, when the character has it and the MP."""
+        s, now = self.session, time.time()
+        level = next((int(sk.get("level", 1)) for sk in s.char.skills if sk.get("id", sk.get("skill_id")) == SERVITOR_HEAL), 0)
+        if level and now >= s.world.cast_until and s.encoder._cooldown_until.get(SERVITOR_HEAL, 0.0) <= now \
+                and s.char.cur_mp >= mp_cost(SERVITOR_HEAL, level):
+            s.send(packets.build_use_skill(SERVITOR_HEAL))
+            s.encoder.note_skill_used(SERVITOR_HEAL, now)
+
     def _without_servitor(self, facts, keeper: ServitorKeeper) -> bool:
         """The servitor fell and cannot be called for long: the quest is set aside until it can."""
         now = time.time()
@@ -542,13 +554,18 @@ class SecondCareer(Career):
                 return
         if self.hunter.go_to_monsters((step.monster,)) is None or self._without_servitor(facts, keeper):
             return
-        ready = lambda: (pet := keeper.pet()) is not None and (  # noqa: E731
-            not pet.get("max_hp") or pet.get("cur_hp", 0) >= FRESH * pet["max_hp"])
-        until = time.time() + REST_S
-        while not ready() and time.time() < until and not s.world.dead:
+
+        def ready(share: float = FIT) -> bool:
+            pet = keeper.pet()
+            return pet is not None and (not pet.get("max_hp") or pet.get("cur_hp", 0) >= share * pet["max_hp"])
+
+        # 2026-12-27: begun with 80 % the duel with Silhouette Tilfo was lost, and with it a card
+        until = time.time() + MEND_S
+        while not ready(FRESH) and time.time() < until and not s.world.dead:
             if self.hunter.fighter.attackers():
                 self.hunter.fighter.defend(LONG_FIGHT_S)
-            keeper.tick(time.time(), calm=True)
+            if not keeper.tick(time.time(), calm=True) and keeper.pet() is not None:
+                self._heal_servitor()
             s.pump(0.05)
         if s.find_npc(step.monster) is None and ready():  # another summoner has just won here
             log.info("[%s] waits for %s", facts.name, s.knowledge.npc_name(step.monster))
@@ -568,6 +585,7 @@ class SecondCareer(Career):
             if time.time() - ordered > ORDER_S:
                 s.send(packets.build_request_action_use(SERVITOR_ATTACK))
                 ordered = time.time()
+            keeper.tick(time.time(), calm=False)  # its shots
             s.pump(0.05)
         s.wait_until(lambda: s.item_count(step.won) > 0, 2.0)
         log.info("[%s] duel with %s: %s", facts.name, s.knowledge.npc_name(step.monster),

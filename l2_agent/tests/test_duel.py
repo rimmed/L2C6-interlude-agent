@@ -50,6 +50,30 @@ class Rival(unittest.TestCase):
         """No duel without the rival."""
         self.assertEqual(self.fight(1000)[1], 0)
 
+    def test_mended_first(self):
+        """2026-12-27: the last duel was begun with 80 % and lost: the servitor is healed until it is whole."""
+        sent, pet = [], {"max_hp": 100, "cur_hp": 80}
+        s = SimpleNamespace(char=SimpleNamespace(skills=[{"id": 1127, "level": 9}], cur_mp=500), send=sent.append,
+                            world=SimpleNamespace(cast_until=0.0),
+                            encoder=SimpleNamespace(_cooldown_until={}, note_skill_used=lambda k, now: pet.update(cur_hp=100)))
+        fights = []
+
+        class Over(Exception):
+            """The duel would begin."""
+
+        def find_npc(_):
+            fights.append(pet["cur_hp"])
+            raise Over
+
+        s.find_npc, s.pump, s.world.dead = find_npc, lambda _: None, False
+        career = SimpleNamespace(session=s, _without_servitor=lambda *_: False, hunter=SimpleNamespace(
+            go_to_monsters=lambda *_: 1, fighter=SimpleNamespace(attackers=list)))
+        career._heal_servitor = lambda: SecondCareer._heal_servitor(career)
+        keeper = SimpleNamespace(pet=lambda: pet, tick=lambda *a, **k: False)
+        with self.assertRaises(Over), mock.patch.object(second_career, "mp_cost", lambda *_: 50):
+            SecondCareer._fight_duel(career, STEP, SimpleNamespace(name="Q230"), lambda: False, keeper)
+        self.assertEqual((len(sent), fights), (1, [100]))
+
 
 class NoServitor(unittest.TestCase):
     """The servitor fell on the way."""
