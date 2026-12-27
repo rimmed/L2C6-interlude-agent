@@ -744,7 +744,11 @@ class PartyFinder:
 
     def _short(self) -> list[str]:
         """What it has the adena for and too little of, the most needed first."""
-        return [lack["what"] for lack in (self._status.get("supplies") or {}).get("lacks") or [] if lack.get("stops")]
+        supplies = self._status.get("supplies") or {}
+        short = [lack["what"] for lack in supplies.get("lacks") or [] if lack.get("stops")]
+        if supplies.get("sold_in") and "shots" not in short:  # no merchant has them, but it heard where players do
+            short.append("shots")
+        return short
 
     def _shops(self, now: float) -> bool:
         """
@@ -756,7 +760,7 @@ class PartyFinder:
                 or any(m.get("attacks_me") for m in self._status.get("monsters") or []):
             return False
         self._resupply_at = now
-        if self._status["supplies"].get("in_town"):
+        if self._status["supplies"].get("in_town") and not self._status["supplies"].get("sold_in"):
             self._out.append(Say("party", self.talk_words.say("shopping")))
             self._prepare(now, "return" if self.place else "shopping")
         else:

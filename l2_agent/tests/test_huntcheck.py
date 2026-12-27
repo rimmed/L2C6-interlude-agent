@@ -190,7 +190,7 @@ class PlayersShotsTest(unittest.TestCase):
         for kind in ("resupply", "shop"):
             done = []
             me = SimpleNamespace(
-                supply_market=dict, traveller=SimpleNamespace(reach=lambda *_a, **_k: True),
+                shots_sold_in=lambda: "", supply_market=dict, traveller=SimpleNamespace(reach=lambda *_a, **_k: True),
                 hunt_check=SimpleNamespace(shots_of_players=lambda _now, party: done.append(("players", party)),
                                            order=lambda **_: {SHOT: 10}),
                 equipment=SimpleNamespace(supply=lambda *_a, **_k: done.append("merchant") or True, stock=lambda _order: None))
@@ -200,6 +200,24 @@ class PlayersShotsTest(unittest.TestCase):
             me.fighter = SimpleNamespace(rooms=SimpleNamespace(asked_rest=0.0))
             self.assertTrue(Mind._act(mind, SimpleNamespace(kind=kind, args={}))[0])
             self.assertEqual(done, [("players", True), "merchant"], kind)
+
+    def test_no_merchant_has_shots_it_goes_to_the_players_and_back(self):
+        """2026-12-27: five of the seven without shots were in a party, and none of them ever went for any."""
+        done = []
+        me = SimpleNamespace(
+            shots_sold_in=lambda: "Dion", _do_shots=lambda: done.append("players") or True, in_town=True, supply_market=dict,
+            traveller=SimpleNamespace(reach=lambda spot, arrive: done.append((spot.x, spot.y, spot.z)) or True),
+            hunt_check=SimpleNamespace(order=lambda **_: {}),
+            equipment=SimpleNamespace(supply=lambda *_a, **_k: done.append("merchant") or True, stock=lambda _order: None))
+        session = SimpleNamespace(world=SimpleNamespace(dead=False), party={1: {}}, position=(1, 2, 3), adena=0,
+                                  char=SimpleNamespace(items=[]), knowledge=None)
+        mind = SimpleNamespace(character=me, social=None, play=None, session=session)
+        me.fighter = SimpleNamespace(rooms=SimpleNamespace(asked_rest=0.0))
+        with mock.patch("l2_agent.mind.mind.shots_in_bag", lambda _s: 900):
+            ok, note = Mind._act(mind, SimpleNamespace(kind="resupply", args={}))
+        self.assertTrue(ok)
+        self.assertIn("Dion", note)
+        self.assertEqual(done, ["players", "merchant", (1, 2, 3)])
 
     def test_players_come_before_the_merchant(self):
         bag, asked = self.bag(), []

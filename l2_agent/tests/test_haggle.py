@@ -183,6 +183,9 @@ class FakeSession:
         self.sent = []
         self.opened = None
 
+    def settle_bag(self):
+        pass
+
     def items_of(self, item_id):
         return [i for i in self.char.items if i["item_id"] == item_id]
 

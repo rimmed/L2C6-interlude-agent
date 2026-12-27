@@ -499,6 +499,11 @@ class FinderTest(unittest.TestCase):
         self.assertEqual(self.kinds(self.turn(supplies=self.lacking(True, "shots"))), ["prepare"])
         self.finder.event({"kind": "directive_done", "id": self.finder.trip.id, "note": "ready"}, self.now)
         self.assertEqual(self.kinds(self.turn(supplies=self.lacking(True))), ["travel"])
+        begin()  # no merchant has shots, but it heard where players sell them
+        nowhere = {"in_town": False, "ready": False, "lacks": [{"what": "shots", "have": 0, "need": 100, "stops": False}]}
+        self.assertNotIn("resupply", self.kinds(self.turn(supplies={**nowhere, "sold_in": ""})))
+        begin()
+        self.assertEqual(self.kinds(self.turn(supplies={**nowhere, "sold_in": "Dion"})), ["resupply"])
         begin()
         fight = [{"attacks_me": True}]
         self.assertNotIn("resupply", self.kinds(self.turn(supplies=self.lacking(False, "shots"), monsters=fight)))

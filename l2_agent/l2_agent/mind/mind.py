@@ -827,6 +827,13 @@ class Mind:
             return self._to_town()
         if k == "resupply":  # to a town and back to this spot: scroll, shop, the way back over the gatekeepers
             spot = Point(*map(int, s.position))
+            if town := c.shots_sold_in():  # no merchant has them: to the players' market, as the step alone does
+                ok = c._do_shots()
+                if c.in_town:  # and what a merchant does have
+                    c.equipment.supply(1.0, gear=False, **c.supply_market())
+                    c.equipment.stock(c.hunt_check.order(party=bool(s.party)))
+                back = c.traveller.reach(spot, arrive=300)
+                return ok and bool(back), f"shots of players in {town}: {shots_in_bag(s)}, back {'ok' if back else 'failed'}"
             ok, note = self._to_town()
             if not ok:
                 return False, note
@@ -982,7 +989,7 @@ class Mind:
             used = supplies.used() if supplies is not None else None
             if used:
                 c.hunt_check.rate = supplies.rate(used)
-            self._supplies_at, self._supplies_cache = now, {"in_town": town, **c.hunt_check.brief(
+            self._supplies_at, self._supplies_cache = now, {"in_town": town, "sold_in": c.shots_sold_in(), **c.hunt_check.brief(
                 dungeon=dungeon_at(*self.session.position) is not None, party=bool(self.session.party), in_town=town)}
         return self._supplies_cache
 
