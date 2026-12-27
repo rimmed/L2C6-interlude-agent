@@ -252,8 +252,9 @@ class ClanDesk:
         if not self.state.in_clan or self.is_leader:
             return None
         errand = self.memory.current.get("errand")
-        if errand and now - float(errand.get("at") or 0.0) <= ERRAND_S and self.quest(int(errand["quest"])) is not None:
-            return errand
+        if errand and now - float(errand.get("at") or 0.0) <= ERRAND_S \
+                and (quest := self.quest(int(errand["quest"]))) is not None and quest is self.quest_of(self.state.level):
+            return errand  # until the clan has the level the quest is for
         if self.proof is not None and self.proof.holds():
             return {"quest": PROOF_QUEST, "part": DELIVER, "monster": 0, "at": now}
         return None
@@ -283,6 +284,8 @@ class ClanDesk:
         if not self.is_leader:
             return "errand" if self.errand(now) is not None else ""
         quest = self.quest_of(self.state.level)
+        if quest is not None and quest.stage() == DONE and not self.missing() and self._open("level_up", now):
+            return "level_up"  # the clan got the thing together: it is not carried round the market first
         if quest is None or not self._under_way(quest, now):
             return ""
         mark = str(quest.brief(True))
@@ -535,8 +538,8 @@ class ClanDesk:
         sent = self.memory.current.get("errand")
 
         def called_off() -> bool:
-            """The leader sent it on something else meanwhile."""
-            return self.memory.current.get("errand") is not sent
+            """The leader sent it on something else meanwhile, or the clan has the level already."""
+            return self.memory.current.get("errand") is not sent or sent is not None and self.errand() is None
 
         quest.called_off = called_off
         following = quest.errand(errand["part"], errand.get("monster", 0))

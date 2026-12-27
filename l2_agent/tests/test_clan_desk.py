@@ -710,6 +710,7 @@ class DeskTest(unittest.TestCase):
         s = FakeSession(name="Mira", level=52)
         s.quests = {}
         in_clan(s, leader="Aldric")
+        s.clan.level = 3
         member = self.desk(s)
         member.memory.joined("Wolves")
         herb = {"quest": 501, "part": "herb", "monster": 20685}
@@ -725,6 +726,10 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(member.memory.current["errand"]["part"], "herb")
         member.run("errand")
         self.assertNotIn("errand", member.memory.current)
+        self.assertTrue(member.sent({"quest": 501, "part": "herb", "monster": 20644}))
+        self.assertIsNotNone(member.errand())
+        s.clan.level = 4  # the quest is over: nobody waits for the leader at its places
+        self.assertIsNone(member.errand())
 
     def test_the_clans_quest_is_a_step_of_the_leader_and_an_errand_of_a_member(self):
         s = FakeSession(level=52, adena=50000, sp=1500000)
@@ -752,6 +757,12 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(boss.pressing(now + 7000), "")  # nobody came: it goes on with its life
         s.quests[501] = 3
         self.assertEqual(boss.pressing(now + 7001), "quest")
+        s.quests = {}
+        s.char.items.append({"item_id": 3874, "count": 1, "object_id": 9874})  # the proof: the level before the market
+        self.assertEqual(boss.missing(), {})
+        self.assertEqual(boss.pressing(), "level_up")
+        boss._failed["level_up"] = time.time()
+        self.assertEqual(boss.pressing(), "")
         s.clan.level = 4
         self.assertNotIn("quest", self.steps(boss))
         # a member takes the part it is sent on, and one that carries a symbol is on its way without being told

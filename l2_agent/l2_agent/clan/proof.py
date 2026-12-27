@@ -171,6 +171,7 @@ class AllianceProof:
                 return False
             stage = REPORT
         if stage == REPORT:
+            self._cured()
             self._talk(KRISTOF, facts)
             if not self._has(PROOF):
                 self.refusal = "Sir Kristof Rodemai gave no proof"
@@ -198,6 +199,14 @@ class AllianceProof:
             self.refusal = f"too few healing potions for the poison ({count} more wanted)"
             return False
         return True
+
+    def _cured(self) -> None:
+        """The antidote ends the poison only when it is drunk: until then the leader cannot walk a step."""
+        s = self.session
+        for item in s.items_of(ANTIDOTE)[:1]:
+            log.info("Proof of Clan Alliance: drinks the antidote")
+            s.send(packets.build_use_item(item["object_id"]))
+            s.wait_until(lambda: not self.poisoned(), 5.0)
 
     def _wait(self, seconds: float) -> None:
         """Stand and wait; under the poison a potion is drunk whenever the HP want one."""
