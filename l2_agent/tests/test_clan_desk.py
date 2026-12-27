@@ -278,6 +278,7 @@ class FakeTrader:
     def __init__(self, session: FakeSession, stored: int = 0, leader: bool = True, things: dict | None = None):
         self.session, self.stored, self.leader, self.opened = session, stored, leader, []
         self.things: dict[int, int] = dict(things or {})
+        self.no_clan_warehouse: set[int] = set()
 
     def _warehouse(self, npc_id: int, kind: str, clan: bool = False):
         self.opened.append((kind, clan))
@@ -385,6 +386,29 @@ class BankTest(unittest.TestCase):
         self.assertEqual(bank.take_item(BLOOD_MARK), 1)
         self.assertEqual((boss.item_count(BLOOD_MARK), bank.items[BLOOD_MARK]), (1, 0))
         self.assertEqual(bank.take_item(BLOOD_MARK), 0)
+
+    def test_a_freightman_keeps_nothing_for_a_clan(self):
+        """2026-12-27: gifts in Dion and Gludio failed at Aldo and Ballin, freightmen; the next keeper has the warehouse."""
+        aldo, keeper = 30057, 30058
+        bank, s, trader = self.bank(1000, stored=5000)
+        real, asked = trader._warehouse, []
+
+        def warehouse(npc_id, kind, clan=False):
+            asked.append(npc_id)
+            if npc_id == aldo:
+                trader.no_clan_warehouse.add(aldo)
+                return None
+            return real(npc_id, kind, clan)
+
+        trader._warehouse = warehouse
+        town = [aldo, keeper]
+        bank.traveller.nearest_type = lambda _type, exclude=frozenset(): next((n for n in town if n not in exclude), None)
+        self.assertEqual((bank.look(), asked), (5000, [aldo, keeper]))
+        self.assertEqual((bank.give(500), asked[2:]), (500, [keeper]))
+        town.remove(keeper)  # a town with a freightman only: not an empty warehouse
+        self.assertIsNone(bank.look())
+        self.assertIsNone(bank.stock())
+        self.assertEqual(bank.adena, 5500)
 
     def test_empty_warehouse_and_a_member_that_may_not_take(self):
         bank, _, _ = self.bank(1000)
