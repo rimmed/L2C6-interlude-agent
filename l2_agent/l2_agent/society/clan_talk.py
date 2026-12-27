@@ -564,7 +564,7 @@ class ClanTalk:
             return
         leader = str(self.clan.get("leader") or "")
         beside = self._near().get(leader)
-        if beside is None or float(beside.get("distance") or 1e9) > HAND_RANGE:
+        if beside is None or float(beside.get("distance", 1e9)) > HAND_RANGE:
             return
         self._handing, self._handed_at = item, now
         self._out.append(self._command("trade_open", "a thing of the clan's quest for the leader", player=leader))

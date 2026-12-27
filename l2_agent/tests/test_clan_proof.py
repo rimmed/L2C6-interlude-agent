@@ -263,7 +263,7 @@ class TalkTest(unittest.TestCase):
                               players=[("Aldric", 900)], at=NOW + 300))
         self.assertEqual(self.commands(mira.step(NOW + 300)), [])  # not near enough yet
         mira.told(self.status("Mira", {"leader": False, "errand": {"quest": 501, "part": "deliver", "holds": P.SYMBOL}},
-                              players=[("Aldric", 90)], at=NOW + 320))
+                              players=[("Aldric", 0)], at=NOW + 320))  # on the very same spot, too
         self.assertEqual([c["kind"] for c in self.commands(mira.step(NOW + 320))], ["trade_open"])
         self.assertEqual(self.commands(mira.step(NOW + 325)), [])  # one trade at a time
         mira.event({"kind": "trade_changed", "player": "Aldric", "own": [], "other": []}, NOW + 326)
