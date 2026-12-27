@@ -97,6 +97,7 @@ public class Q00229_TestOfWitchcraft extends Quest
 	private static final int DIMENSIONAL_DIAMOND = 7562;
 	
 	// Misc
+	private static Npc _firstZeruel; // The one that appears near Orim, used to avoid to spawn multiple instances.
 	private static boolean _drevanulPrinceZeruel = false;
 	private static boolean _swordOfBinding = false;
 	
@@ -146,7 +147,7 @@ public class Q00229_TestOfWitchcraft extends Quest
 				takeItems(player, AKLANTOTH_GEM_6, 1);
 				takeItems(player, ALEXANDRIA_BOOK, 1);
 				giveItems(player, BRIMSTONE_1, 1);
-				addSpawn(DREVANUL_PRINCE_ZERUEL, 70381, 109638, -3726, 0, false, 120000);
+				spawnFirstZeruel();
 				break;
 			}
 			case "30630-16.htm":
@@ -318,6 +319,7 @@ public class Q00229_TestOfWitchcraft extends Quest
 						else if (cond == 4)
 						{
 							htmltext = "30630-14.htm";
+							spawnFirstZeruel();
 						}
 						else if (cond == 5)
 						{
@@ -792,6 +794,17 @@ public class Q00229_TestOfWitchcraft extends Quest
 				}
 				break;
 			}
+		}
+	}
+	
+	/**
+	 * Zeruel leaves after 2 minutes when nobody attacks him: whoever asks Orim again must be able to meet him.
+	 */
+	private void spawnFirstZeruel()
+	{
+		if ((_firstZeruel == null) || _firstZeruel.isDead() || _firstZeruel.isDecayed() || !_firstZeruel.isSpawned())
+		{
+			_firstZeruel = addSpawn(DREVANUL_PRINCE_ZERUEL, 70381, 109638, -3726, 0, false, 120000);
 		}
 	}
 }

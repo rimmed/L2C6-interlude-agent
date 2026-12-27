@@ -179,10 +179,7 @@ public class Q00232_TestOfTheLord extends Quest
 			}
 			case "30649-07.htm":
 			{
-				if (_firstOrc == null)
-				{
-					_firstOrc = addSpawn(FIRST_ORC, 21036, -107690, -3038, 200000, false, 0);
-				}
+				spawnFirstOrc();
 				break;
 			}
 			case "f_orc_despawn":
@@ -556,6 +553,7 @@ public class Q00232_TestOfTheLord extends Quest
 						else if (cond == 6)
 						{
 							htmltext = "30649-07.htm";
+							spawnFirstOrc();
 						}
 						else if (cond == 7)
 						{
@@ -691,6 +689,14 @@ public class Q00232_TestOfTheLord extends Quest
 				}
 				break;
 			}
+		}
+	}
+	
+	private void spawnFirstOrc()
+	{
+		if (_firstOrc == null)
+		{
+			_firstOrc = addSpawn(FIRST_ORC, 21036, -107690, -3038, 200000, false, 0);
 		}
 	}
 }

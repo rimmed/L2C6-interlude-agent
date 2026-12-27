@@ -13,13 +13,14 @@ from typing import Callable
 
 from l2_client import packets
 
-from .combat import Fighter, HuntResult, Tally, judge_hunt
+from .combat import RAID_CLEAR, Fighter, HuntResult, Tally, judge_hunt
 from .config import CharacterConfig
 from .deadly import DEATHS_S
 from .journal import recorded
 from .knowledge import Area, Point
 from .market.gather_wish import GatherWish
 from .mind.servitor import ServitorKeeper
+from .raids import RAID_SPAWNS
 from .regions import FAR_LEVEL, FIRST_TOWNS, TOWNS
 from .roles import SUPPORTS
 from .rooms.keeper import FIGHTS_S
@@ -73,6 +74,12 @@ FAR_TOWN = 60000.0
 WEAK_UNTIL = {49: 7}
 #: in a dungeon: a monster gone for and not in the fight after this long is left alone for so long
 REACHED_S, LEFT_ALONE_S = 40.0, 120.0
+#: a nest is counted so far around a spot, with monsters down to so many levels below the character
+RIM_REACH, RIM_BELOW = 1000.0, 15
+#: a spot with no more than so many is good enough
+RIM_FEW = 6
+#: a raid boss farther up or down than this lives on another floor
+RAID_FLOOR = 1000.0
 
 
 class Hunter:
@@ -92,6 +99,8 @@ class Hunter:
         self.ground: dict | None = None
         #: spawns of quest monsters and hunting grounds without a way to them
         self._unreachable: set[Point] = set()
+        #: the monsters live nowhere else and are wanted: back to where the character died, then
+        self.must = False
         #: so many levels lower it hunts since the last hunts brought nearly nothing
         self._eased = 0
         #: grounds the character did not jump to because its windows could not follow: when (kept off a while)
@@ -293,6 +302,23 @@ class Hunter:
         return density.too_much([(px, py, pz if pz == pz else z) for px, py, pz in points],
                                 **({"fewer": 1} if self.ceiling is not None else {}))
 
+    def least_packed(self, points: list[Point]) -> list[Point]:
+        """The third of ``points`` with the fewest monsters around, peaceful ones of a nest too: the rim of an ant hill, not its middle."""
+        s = self.session
+        if getattr(self.fighter, "density", None) is None or len(points) < 3:
+            return points
+        # a place is listed once for every monster of it: the full ones would raise the limit
+        around = {p: sum(1 for _, _, z, _ in s.knowledge.threats(p, p, s.char.level - RIM_BELOW, RIM_REACH, company=True)
+                         if abs(z - p.z) < RIM_REACH / 2) for p in dict.fromkeys(points)}
+        limit = max(sorted(around.values())[(len(around) - 1) // 3], RIM_FEW)
+        return [p for p in points if around[p] <= limit]
+
+    def clear_of_raids(self, points: list[Point]) -> list[Point]:
+        """Those of ``points`` with no raid boss near, where the fighter begins no fight; all of them when there are no others."""
+        clear = [p for p in points if not any(p.distance(x, y) < RAID_CLEAR and abs(p.z - z) < RAID_FLOOR
+                                              for x, y, z in RAID_SPAWNS)]
+        return clear or points
+
     def _way(self, ground: dict) -> float:
         """The effort to get to ``ground``, in units walked: over the gatekeepers for a part of the purse, or on foot."""
         x, y, z = self.session.position
@@ -302,17 +328,23 @@ class Hunter:
             return float("inf")
         return hops_effort(hops) + (hops[-1].arrival if hops else Point(x, y, z)).distance(goal.x, goal.y)
 
-    def go_to_monsters(self, monsters) -> Area | None:
-        """Travel to a place where ``monsters`` live; the area around it to hunt them in, ``None``: not reached."""
+    def go_to_monsters(self, monsters, interrupt: Callable[[], bool] | None = None) -> Area | None:
+        """
+        Travel to a place where ``monsters`` live; the area around it to hunt them in, ``None``: not reached, or
+        ``interrupt()`` ended the way.
+        """
         ServitorKeeper.of(self.session).bring(self._stand_up)
         for _ in range(SPOTS_TRIED):
             spot = self._monster_spot(monsters)
             if spot is None:
                 return None
-            if self.traveller.reach(spot, arrive=900):
+            if self.traveller.reach(spot, arrive=900, interrupt=interrupt):
                 return Area("quest hunt", spot.x - 7000, spot.x + 7000, spot.y - 7000, spot.y + 7000)
             if self.traveller.interrupted or self.session.world.dead:
                 return None
+            if not any(p != spot and p not in self._unreachable for m in monsters
+                       for p in self.session.knowledge.spawn_points(m)):
+                return None  # there is no other: the next try may start from a better place
             self._unreachable.add(spot)  # the middle of a territory may lie in a rock: another one then
         return None
 
@@ -320,11 +352,14 @@ class Hunter:
         """A spawn of ``monsters`` to go to: one of the near ones, else the one with company that is cheap to reach."""
         s, k = self.session, self.session.knowledge
         x, y, _ = s.position
-        spots = [p for m in monsters for p in k.spawn_points(m) if p not in self._unreachable
-                 and not self.avoids(p.x, p.y)]
+        spots = [p for m in monsters for p in k.spawn_points(m) if p not in self._unreachable]
+        safe = [p for p in spots if not self.avoids(p.x, p.y)]
+        spots = self.clear_of_raids(safe or (spots if self.must else []))
         spots = [p for p, danger in zip(spots, k.dangerous_at(spots, s.char.level)) if not danger] or spots
         packed = self.too_much([(p.x, p.y, p.z) for p in spots])
         spots = [p for p, much in zip(spots, packed) if not much] or spots
+        if self.must or all(packed):  # what is not fierce comes to the help of the others all the same
+            spots = self.least_packed(spots)
         if not spots:
             return None
         here = [p for p in spots if p.distance(x, y) < 6000]
@@ -332,7 +367,7 @@ class Hunter:
             return self.rng.choice(here)
 
         def effort(p: Point) -> float:
-            hops = self.traveller.plan(p)
+            hops = self.traveller.plan_from_town(p)
             if hops is None:
                 return float("inf")
             last = hops[-1].arrival if hops else Point(x, y, 0)

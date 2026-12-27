@@ -40,6 +40,7 @@ class Encoder:
 
 def fighter(says="used_item", hp=400, potions=95, cast_until=105.0):
     f, sent = Fighter.__new__(Fighter), []
+    f.each_round = None
     entries = {7: {"object_id": 7, "x": 50, "y": 0, "attacking_me_until": 1e12}}
     char = SimpleNamespace(cur_hp=hp, max_hp=1398, cur_mp=300, radar=SimpleNamespace(entries=entries, prune=Mock()),
                            items=[{"item_id": GREATER, "object_id": 5, "count": potions}])

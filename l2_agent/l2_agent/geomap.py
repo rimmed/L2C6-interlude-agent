@@ -44,6 +44,10 @@ MAX_CLIMB = 40
 MARGINS = (256, 1024)
 #: sizes (powers of two) of the search's node table, the next when one is full (the last one full: no way)
 NODE_BITS = (18, 21)
+#: ... for a character sent deep into mines and lairs: 160 MB (340 MB) and seconds of search, for a way of 100000 units
+FAR_NODE_BITS = (*NODE_BITS, 23, 24)
+#: a way that took so long to find (s) is kept: from a spot within so many units of it the character gets back to it
+LONG_SEARCH_S, BACK_TO_WAY = 1.0, 2500.0
 #: the longest straight walk between two turns (cells)
 LONGEST = 150
 #: a goal cell may be wrong (a roof): the reachable cell nearest to it within this many cells will do
@@ -67,6 +71,10 @@ CACHE_DIR = Path(os.environ.get("L2_GEO_CACHE", "/dev/shm/l2_geocache"))
 
 class GeoMap:
     """The cell grid of the regions in the geodata table."""
+
+    node_bits = NODE_BITS
+    #: the last way that took long to find: (cell of its goal, its turns, whether it keeps away from monsters)
+    _long_way: tuple[tuple[int, int], list[Point], bool] | None = None
 
     def __init__(self, path: Path | str = DATA_DIR / "l2jc6_geodata.parquet",
                  zones: Path | str | None = DATA_DIR / "l2jc6_zones.parquet"):
@@ -226,8 +234,10 @@ class GeoMap:
                 or now < self._no_way.get(quick, 0.0):
             return None
         started = time.time()
-        route = self._search(start, goal, s, g, danger)
+        route = self._back_to_way(start, g, danger) or self._search(start, goal, s, g, danger)
         spent = time.time() - started
+        if route is not None and spent > LONG_SEARCH_S:
+            self._long_way = (g, route, bool(danger))
         with self._lock:
             st = self._stats.setdefault(threading.current_thread().name, [0, 0.0, 0, 0.0])
             st[0] += 1
@@ -244,6 +254,26 @@ class GeoMap:
         if route is None:
             log.info("Geodata: no way from %s to %s", start, goal)
         return route
+
+    def _back_to_way(self, start: Point, goal: tuple[int, int], danger: list[tuple]) -> list[Point] | None:
+        """The rest of the long way to the same goal, when ``start`` is beside it (a fight on the way)."""
+        if self._long_way is None or self._long_way[0] != goal or danger and not self._long_way[2]:
+            return None
+        way = self._long_way[1]
+
+        def off(i: int) -> float:
+            """How far the start is from the part of the way between turns ``i`` and ``i + 1``."""
+            a, b, p = (np.array((q.x, q.y, q.z), float) for q in (way[i], way[i + 1], start))
+            along = b - a
+            t = np.clip((p - a) @ along / max(along @ along, 1.0), 0.0, 1.0)
+            return float(np.linalg.norm(p - a - t * along))
+
+        near = min(range(len(way) - 1), key=off, default=None)
+        if near is None or off(near) > BACK_TO_WAY:
+            return None
+        turn = way[near + 1]
+        back = self._search(start, turn, self.cell(start.x, start.y), self.cell(turn.x, turn.y), danger)
+        return None if back is None else [*back, *way[near + 2:]]
 
     def last_both_ways(self, start: Point, route: list[Point]) -> Point | None:
         """
@@ -266,7 +296,7 @@ class GeoMap:
             box = (min(s[0], g[0]) - margin, min(s[1], g[1]) - margin,
                    max(s[0], g[0]) + margin + 1, max(s[1], g[1]) + margin + 1)
             regs, water = self._compiled(box[0], box[1], box[2] - 1, box[3] - 1)
-            for bits in NODE_BITS:
+            for bits in self.node_bits:
                 way, status = pathfinder.search(regs, water, threats, *s, int(start.z), *g, int(goal.z), box, GOAL_CELLS,
                                                 MAX_CLIMB, MAX_STEP, bits)
                 if status >= 0:

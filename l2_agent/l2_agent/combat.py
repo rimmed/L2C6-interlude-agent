@@ -196,6 +196,8 @@ class Fighter:
         self.density = Density(session)
         #: the target the party play chose, 0: the model's choice. It decides how to hit it, not whom
         self.keeps = 0
+        #: called each round of every fight, those on the way as well (a quest's weapon for the last blow)
+        self.each_round: Callable[[], object] | None = None
 
     @recorded("hunt", lambda self, *a, monsters=None, **k: {"home": list(self.session.position),
                                                           "monsters": sorted(monsters or [])}, judge_hunt)
@@ -233,6 +235,8 @@ class Fighter:
             self._on_dead(now)
             return False
         self._restart_sent = 0.0
+        if self.each_round is not None:
+            self.each_round()
         if self.leave_raid(now):
             return False
         self.support.update()
@@ -275,6 +279,10 @@ class Fighter:
         if self.support.sleeps(self.attackers(now), now):
             self._last_decision = now
             self.did.append((round(now % 1000, 1), "sleep"))
+            return
+        if self.support.heals(now):
+            self._last_decision = now
+            self.did.append((round(now % 1000, 1), "heal"))
             return
         obs = self._observe(now)
         fighting = world.target_alive() or bool(self.attackers(now))
