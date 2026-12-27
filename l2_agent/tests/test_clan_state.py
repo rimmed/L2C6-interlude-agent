@@ -227,6 +227,8 @@ class EventTest(unittest.TestCase):
         self.clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_ALL, member_list(WOLVES), self.now)
         (kind, data), = self.kinds()
         self.assertEqual((kind, data["name"], data["members"], data["online"]), ("clan_joined", "Wolves", 3, 2))
+        self.assertEqual(data["clan_id"], 7)
+        self.assertNotIn("id", data)  # that is the event's own number
 
         self.clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_ADD,
                          bytes([G.PLEDGE_SHOW_MEMBER_LIST_ADD]) + text("Seliora") + ints(25, 30, 0, 1, 1, 0), self.now)

@@ -163,6 +163,36 @@ class TalkTest(unittest.TestCase):
         _, commands = self.split(seeker.step(NOW + 71))
         self.assertEqual((commands[0]["kind"], commands[0]["args"]), ("clan_answer", {"accept": True}))
 
+    def test_invitation_before_the_words(self):
+        """It asked, and the invitation comes before "беремо" is typed: yes (seen live 2026-12-27)."""
+        seeker = self.talk("Mira", JOINER)
+        self.tell(seeker, status("Mira", 25))
+        seeker.event(self.chat("Aldric", "Клан Wolves набирає людей 10+, пишіть в пм"), NOW)
+        seeker.step(NOW + 1)
+        self.assertEqual(seeker.waiting["Aldric"].what, "ask")
+        seeker.choice.accepts = lambda clan, attitude, expected=False: expected
+        self.tell(seeker, status("Mira", 25, clan_self={"invite": {"clan": "Wolves", "by": 1}}, at=NOW + 3))
+        seeker.event({"kind": "clan_invite", "name": "Aldric", "clan": "Wolves"}, NOW + 3)
+        _, commands = self.split(seeker.step(NOW + 13))
+        self.assertEqual((commands[0]["kind"], commands[0]["args"]), ("clan_answer", {"accept": True}))
+
+    def test_one_invitation_at_a_time_after_the_words(self):
+        """The server drops an invitation while another is open: one after the other, and not before the promise."""
+        boss = self.talk("Aldric", BOSS)
+        self.tell(boss, status("Aldric", 40, WOLVES, leader_self(), players=[("Mira", False), ("Pip", False)]))
+        for name in ("Mira", "Pip"):
+            boss.event(self.chat(name, "візьміть в клан, 30 маг", "whisper"), NOW)
+        when = {}
+        for t in range(1, 40):
+            self.tell(boss, status("Aldric", 40, WOLVES, leader_self(), players=[("Mira", False), ("Pip", False)],
+                                   at=NOW + t))
+            for c in self.split(boss.step(NOW + t))[1]:
+                if c["kind"] == "clan_invite":
+                    when.setdefault(c["args"]["player"], t)
+        self.assertEqual(sorted(when), ["Mira", "Pip"])
+        self.assertGreaterEqual(min(when.values()), 10)
+        self.assertGreaterEqual(abs(when["Mira"] - when["Pip"]), 17)
+
     def test_loner_declines_a_stranger_politely(self):
         loner = self.talk("Odo", LONER)
         self.tell(loner, status("Odo", clan_self={"invite": {"clan": "Wolves", "by": 1}}))
