@@ -14,8 +14,12 @@ import time
 
 from ..roles import role_of
 
-GO = re.compile(r"\b(веди|ведіть|го далі|пішли далі|йдем(о)? далі)\b")
-STOP = re.compile(r"\b(стій|стійте|стоп|чекай|зачекай|почекай|не веди|сідаємо|сідаєм|сядьмо|на реген)\b")
+#: «не чекай», «не стій»: the words of a stop, denied
+DENIED = r"не (?:за|по)?чекай(?:те)?|не стій(?:те)?"
+GO = re.compile(rf"\b(веди|ведіть|го далі|пішли далі|йдем(о)? далі|{DENIED})\b")
+#: ... of these two the first also ends the waits for the healer's MP, until the next «стій»
+NO_WAIT = re.compile(r"\bне (?:за|по)?чекай(?:те)?\b")
+STOP = re.compile(r"(?<!\bне )\b(стій|стійте|стоп|(?:за|по)?чекай(?:те)?|сідаємо|сідаєм|сядьмо|на реген)\b|\bне веди\b")
 #: "збігаю в місто, чекай тут": the wait is for that member, and ends by itself when it is back (gone farther than
 #: the first, near again within the second), out of the party or this long away
 AWAY = re.compile(r"\b(збігаю|збігаємо|в місто|в магазин)\b")
@@ -57,6 +61,8 @@ class Waiting:
         #: who went away and asked to be waited for (small letters), since when, and whether it has gone already
         self._waits_for, self._away_since, self._gone = "", 0.0, False
         self._go_until = self._further_until = 0.0
+        #: «не чекай»: the healer minds its MP itself
+        self._mp_is_its_own = False
         #: when somebody last said to go on
         self._told_go = 0.0
         #: shots are about to change hands (:class:`supplies.Supplies`) until then
@@ -79,10 +85,12 @@ class Waiting:
                 continue  # a question, or a word to another member
             if STOP.search(text):
                 self.stopped, self._go_until, self._further_until = True, 0.0, 0.0
+                self._mp_is_its_own = False
                 self._waits_for = (line.get("name") or "").lower() if AWAY.search(text) else ""
                 self._away_since, self._gone = line["time"], False
             elif GO.search(text):
                 self.stopped, self._go_until, self._told_go = False, line["time"] + OVERRIDE_S, line["time"]
+                self._mp_is_its_own = self._mp_is_its_own or NO_WAIT.search(text) is not None
                 self._further_until = self._go_until if FURTHER.search(text) else 0.0
                 self._said.clear()
         if self.stopped and self._waits_for and self._is_back(time.time()):
@@ -144,7 +152,7 @@ class Waiting:
             return "healer_far"
         # a tank does not wait for the MP of its healer: who runs dry says so
         tank = play.role == "tank" and role_of(getattr(play.session.char, "class_id", 0)) == "tank"
-        if not tank and m.get("max_mp") and m.get("cur_mp", 0) / m["max_mp"] < t["healer_mp"]:
+        if not tank and not self._mp_is_its_own and m.get("max_mp") and m.get("cur_mp", 0) / m["max_mp"] < t["healer_mp"]:
             return "healer_mp"
         return None
 

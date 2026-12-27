@@ -8,6 +8,7 @@ import time
 import unittest
 
 from l2_agent.mind.supplies import NAMES
+from l2_agent.mind.waiting import stops
 from tests.test_party_play import HEALER, attack, make
 
 SHOT = 1464
@@ -93,6 +94,27 @@ class WaitingTest(unittest.TestCase):
         self.assertEqual(play.waiting.why(now + 401), "stop")
         says(s, "веди", now + 402)
         self.assertIsNone(play.waiting.why(now + 402))
+
+    def test_do_not_wait_is_no_wait(self):
+        """2026-12-27: the healer wrote «не чекай.» to a leader that waited for its MP, and it stood for good."""
+        now = time.time()
+        s, play = lead(class_id=2)
+        s.party.members[HEALER]["cur_mp"] = 10
+        self.assertEqual(play.waiting.why(now), "healer_mp")
+        says(s, "Не чекай.", now)
+        self.assertIsNone(play.waiting.why(now + 1))
+        self.assertIsNone(play.waiting.why(now + 1000), "nor for the MP later")
+        says(s, "чекай, мало мани", now + 1001)
+        self.assertEqual(play.waiting.why(now + 1002), "stop")
+        says(s, "веди", now + 1003)
+        self.assertIsNone(play.waiting.why(now + 1004))
+        self.assertEqual(play.waiting.why(now + 1200), "healer_mp", "the stop has ended the leave")
+
+    def test_which_words_stop(self):
+        for text in ("чекай", "чекайте", "зачекай трохи", "стій", "не веди", "не чекай, стій", "ой не, чекай"):
+            self.assertTrue(stops(text), text)
+        for text in ("не чекай", "не чекайте на ману", "не стій", "не зачекай", "веди", "чекай?"):
+            self.assertFalse(stops(text), text)
 
     def test_the_go_makes_it_pull(self):
         now = time.time()
