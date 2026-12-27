@@ -32,7 +32,7 @@ from .gear_wish import GearWish, market_fare
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
 from .places import MARKETS, REACH, TOWN_REACH, nearest_market
-from .prices import DEAR_FROM, PriceBook
+from .prices import DEAR_FROM, WANTED, PriceBook
 from .relevance import Context, Relevance
 from .shop import NO_STORE_HERE, PrivateShop
 from .sources import ItemSources
@@ -118,7 +118,7 @@ class MarketDesk:
                                 root / "prices" / f"{agent}.json", sold_by_npc=lambda i: bool(k.sellers_of(i)),
                                 memory=memory, seed=agent, relevance=self._relevance,
                                 importance_mode=importance_mode or os.environ.get("L2_PRICE_IMPORTANCE", "relevance"),
-                                rare=self._rare)
+                                rare=self._rare, gear=self._is_gear)
         self.stock = StockPolicy(k.item, traits.get("conscientiousness", 0.5), keep, self._craft_level)
         #: what it has seen the players buy, its own as the prices
         self.demand = DemandMemory(self._kind, root / "demand" / f"{agent}.json")
@@ -375,9 +375,11 @@ class MarketDesk:
         self._heard_at = lines[-1]["time"]
         names = {b.item_id: b.name for b in self.stock.batches(self.session.char.items)}
         for line in lines:
-            for offer in parse_offer(line["text"], names):
+            for offer in parse_offer(line["text"], names, self.prices.value):
                 if offer.side == "wtb" and offer.item_id in names:
                     self.demand.note(offer.item_id, "asked", line["name"])
+                    if offer.price:
+                        self.prices.see(offer.item_id, offer.price, WANTED, line["name"], now=line["time"])
 
     def chosen(self, path: str) -> list[Decision]:
         return [d for d in self.decisions if d.path == path]

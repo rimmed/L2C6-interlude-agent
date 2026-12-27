@@ -164,7 +164,7 @@ class SessionStoreTest(unittest.TestCase):
 
         s = Session.__new__(Session)
         s.world = SimpleNamespace(char=SimpleNamespace(object_id=1))
-        s.players, s.player_info, s.players_sitting, s.npcs = {}, {}, set(), {}
+        s.players, s.player_info, s.players_sitting, s.players_seated, s.npcs = {}, {}, set(), set(), {}
         s.shops, s.store_list, s.store_manage, s.own_store_title = {}, None, None, ""
         s.store_deals, s.system_messages = __import__("collections").deque(maxlen=10), []
         s.player_targets, s.chat = {}, []
