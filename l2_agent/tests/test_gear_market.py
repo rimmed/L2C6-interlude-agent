@@ -65,6 +65,9 @@ class World:
     def item_price(self, item_id):
         return int(ITEMS[item_id]["price"]) if item_id in ITEMS else 0
 
+    def recipes(self, **_kw):
+        return []
+
     def sellers_of(self, item_id, _area=None):
         return [self.ids[t] for t, items in SELLS.items() if item_id in items]
 

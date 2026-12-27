@@ -48,6 +48,7 @@ class KbStore:
 
     def __init__(self, tables: KbTables | None = None):
         self.t = tables or KbTables()
+        self._loot = None
 
     # -- what the agent keeps locally -------------------------------------------------------------------------------
 
@@ -152,6 +153,14 @@ class KbStore:
 
         return spot_items(self.t.npcs, self.t.spawns, x, y, SPOT_RADIUS if radius is None else radius)
 
+    def givers(self, item_ids: list[int], level_min: int = 0, level_max: int = 100) -> list[dict]:
+        """The monsters of these levels that give one of the items (:class:`.loot.Loot`)."""
+        if self._loot is None:
+            from .loot import Loot  # noqa: PLC0415
+
+            self._loot = Loot(self.t)
+        return self._loot.givers(item_ids, int(level_min), int(level_max))
+
     # -- trade -----------------------------------------------------------------------------------------------------
 
     def buylists_of(self, npc_id: int) -> list[dict]:
@@ -248,7 +257,7 @@ class KbStore:
 METHODS = frozenset({
     "localref", "npc_name", "item_name", "item_price", "spawn_points", "nearest_spawn", "threats", "dangerous", "dangerous_at",
     "fierce_at",
-    "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "buylists_of", "buylist_rows", "sellers_of",
+    "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "givers", "buylists_of", "buylist_rows", "sellers_of",
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
     "signs_dungeons", "tool", "recipes",
 })

@@ -189,6 +189,7 @@ class Character:
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
             self.equipment.wish = self.market.dress(self.equipment.gear, self.equipment.wear_best)
+            self.hunter.gather = self.market.gather
             self.hunt_check.players = self._shots_of_players
             self.recipes = RecipeBook(s.knowledge, s)
             self.workshop = Workshop(self.recipes, s)
@@ -782,7 +783,7 @@ class Character:
 
     def _do_sell_to_buyshop(self) -> bool:
         self.market.plan(write=True)
-        return self.market.sell_to_buyshops() > 0
+        return self.market.sell_to_buyshops(travel=True) > 0
 
     def _do_browse_shops(self) -> bool:
         return self.market.browse(stop=self._market_stop) > 0

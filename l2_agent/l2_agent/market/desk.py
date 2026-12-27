@@ -24,10 +24,12 @@ from ..craft.recipes import CREATE_ITEM
 from ..equipment import shots_left
 from ..gear import GearRater, _slot, grade_of
 from ..knowledge import GRADED_SHOTS, Point
+from ..roles import SPOIL
 from .browse import ShopBrowser
 from .deal import DealResult, DirectDeal
 from .demand import DemandMemory
 from .disposition import Decision, LootDisposition, MarketView
+from .gather_wish import GatherWish
 from .gear_wish import GearWish, market_fare
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
@@ -136,6 +138,10 @@ class MarketDesk:
         self.sources = ItemSources(k, self.prices, self.town_shops, lambda: self.town)
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng, self.demand, self._common,
                                            lambda i: self.town_shops.price(i, self.town) if self._is_gear(i) else None)
+        #: what the players buy of the loot, and which monsters give it
+        self.gather = GatherWish(k, self.prices, self._spoils, lambda: int(session.char.level), self._own_order)
+        self.disposition.gather = self.gather
+        self._made_of: dict[int, str] | None = None
         self.shop = PrivateShop(session, self.log)
         #: where the server let it open no store
         self._no_store: deque[tuple[float, float]] = deque(maxlen=20)
@@ -152,6 +158,21 @@ class MarketDesk:
         self.wear = wear
         self.stock.to_wear = rater.to_wear
         return self.gear
+
+    def _spoils(self) -> bool:
+        return any(s["id"] == SPOIL for s in getattr(self.session.char, "skills", ()))
+
+    def _own_order(self) -> dict[int, int]:
+        """What it would pay for the goods of its own next piece: gathered by itself they are not bought."""
+        return {i: price for i, (_, price) in self.craft.gear_goods().items()} if self.craft is not None else {}
+
+    def _ingredients(self) -> dict[int, str]:
+        """What things are made of, by name: the crafters ask for it in the chat."""
+        if not self._made_of:  # no answer is asked for again
+            k = self.session.knowledge
+            ids = {int(i["item_id"]) for r in k.recipes() for i in r["ingredients"]}
+            self._made_of = {i: k.item_name(i) for i in ids if k.item(i) is not None}
+        return self._made_of
 
     def _craft_level(self) -> int:
         return next((int(s["level"]) for s in getattr(self.session.char, "skills", ()) if s["id"] == CREATE_ITEM), 0)
@@ -350,7 +371,7 @@ class MarketDesk:
         unseen = len(self.unseen("buy"))
         return MarketView(self.on_market, unseen, self.minutes_left(),
                           ADENA_PER_LEVEL_MIN * max(int(getattr(s.char, "level", 1) or 1), 1),
-                          frozenset(shop.get("name", "") for shop in buyers))
+                          frozenset(shop.get("name", "") for shop in buyers), town=self.town)
 
     def plan(self, write: bool = False, offline: bool = False) -> list[Decision]:
         """
@@ -379,7 +400,7 @@ class MarketDesk:
         they sell shots.
         """
         # the society knows the market, not the other way
-        from ..society.haggle import parse_offer  # noqa: PLC0415
+        from ..society.haggle import parse_offer, side_of  # noqa: PLC0415
         from ..society.router import skeleton  # noqa: PLC0415
 
         lines = [c for c in list(getattr(self.session, "chat", ())) if c["time"] > self._heard_at and not c["own"]]
@@ -390,7 +411,13 @@ class MarketDesk:
         k = self.session.knowledge
         known = {**{i: k.item_name(i) for i in GRADED_SHOTS if k.item(i) is not None}, **names}
         for line in lines:
-            for offer in parse_offer(line["text"], known, self.prices.value):
+            called = known
+            if side_of(line["text"]) == "wtb":
+                words = skeleton(line["text"])
+                called = {**{i: n for i, n in self._ingredients().items() if skeleton(n) in words}, **known}
+            for offer in parse_offer(line["text"], called, self.prices.value):
+                if offer.side == "wtb" and offer.item_id in self._ingredients():
+                    self.gather.seen(offer.item_id, offer.price, town_in(skeleton(line["text"])), line["time"])
                 if offer.side == "wts" and offer.item_id in GRADED_SHOTS:
                     self.where.seen(offer.item_id, town_in(skeleton(line["text"])), line["time"])
                 if offer.side == "wtb" and offer.item_id in names:
@@ -658,17 +685,36 @@ class MarketDesk:
                 for item in got["items"]:
                     if got["kind"] == "buy":
                         self.demand.note(item["item_id"], "bid", shop.get("name", ""))
+                        self.gather.seen(item["item_id"], item["price"], self.town)
                     elif item["item_id"] in GRADED_SHOTS:
                         self.where.seen(item["item_id"], self.town, time.time())
             self.session.idle(self.rng.uniform(1.0, 3.0))  # reads the list as a player does
         self.prices.save()
         return looked
 
-    def sell_to_buyshops(self) -> int:
-        """Sell the batches decided for it to the buy store that pays most; the adena earned."""
+    def _to_buyer(self) -> None:
+        """To the town where the dearest of the goods chosen for a buyer was ordered, when that is another one."""
+        orders = [(o.price * d.batch.count, o.town) for d in self.chosen("sell_to_buyshop")
+                  if not d.target and (o := self.gather.order(d.batch.item_id)) is not None]
+        town = max(orders)[1] if orders else ""
+        if town and town != self.town:
+            self.go_to(town)
+
+    def sell_to_buyshops(self, travel: bool = False) -> int:
+        """
+        Sell the batches decided for it to the buy store that pays most; the adena earned. ``travel``: also in another
+        town, where somebody ordered them.
+        """
         s, before = self.session, self.session.adena
-        if any(d.target == "" for d in self.chosen("sell_to_buyshop")):
+        if travel:
+            self._to_buyer()
+        looked_for = [d.batch.item_id for d in self.chosen("sell_to_buyshop") if d.target == ""]
+        if looked_for:
             self.browse("buy")
+            for item_id in looked_for:
+                order = self.gather.order(item_id)
+                if order is not None and order.town in ("", self.town) and self.prices.best_bid(item_id) is None:
+                    self.gather.in_vain(item_id)
             self.plan(write=True)
         for d in self.chosen("sell_to_buyshop"):
             owner = next((o for o, shop in s.shops.items() if shop.get("name") == d.target), None)

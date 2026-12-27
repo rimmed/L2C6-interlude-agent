@@ -517,6 +517,7 @@ class PartyFinder:
         taken = {ad.place for ad in self.ads.recent(GATHERS, now)}
         # a party does not walk in step, and who died comes back alone: the way is weighed as for one
         weights = [p["count"] / (1.0 + p.get("distance", 0) / 30000.0) * (0.3 if p["place"] in taken else 1.0)
+                   * p.get("ordered", 1.0)  # players buy what falls there
                    * WAY_EACH ** max(p.get("way", 0) - most_fierce(1), 0) for p in places]
         return self.rng.choices(places, weights)[0]["place"]
 
