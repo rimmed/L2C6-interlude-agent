@@ -42,7 +42,7 @@ from .session import Session, SessionConfig
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
 from .trade import Trader
-from .travel import Traveller
+from .travel import Frozen, Traveller
 from .trial_report import TrialReport
 
 log = logging.getLogger(__name__)
@@ -290,6 +290,8 @@ class Character:
         s = self.session
         if s.world.dead:
             self.fighter.revive()
+        if self.traveller.observer is None and self.traveller.drowns_ashore():
+            raise Frozen("it drowns in a town")
         if self.mind is not None:
             self.mind.run_actions()
             if self.mind.logout:

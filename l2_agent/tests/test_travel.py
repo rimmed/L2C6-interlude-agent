@@ -62,7 +62,7 @@ class JourneyTest(unittest.TestCase):
                             item_count=lambda i: 1, journal=SimpleNamespace(_stack=[SimpleNamespace(kind="journey")],
                                                                             hint=lambda *a: None))
         t = Traveller.__new__(Traveller)
-        t.session, t.scope, t._dead_ends, t.observer, t.interrupted = s, None, {}, None, False
+        t.session, t.scope, t._dead_ends, t._lost, t.observer, t.interrupted = s, None, {}, {}, None, False
         t.nav = SimpleNamespace(geomap=None)
         t.fighter = SimpleNamespace(deaths=0)
         t._network = lambda: [(1, self.GATE, [Hop(1, "Shore", 100, self.SHORE), Hop(1, "Mines", 5000, self.MINES)])]
@@ -179,6 +179,11 @@ class JourneyTest(unittest.TestCase):
         t.nav = SimpleNamespace(geomap=object(), way=lambda a, b: [b])
         self.assertFalse(t.reach(self.GOAL))
         self.assertFalse(t._dead_ends)
+        t.escape()
+        self.assertFalse(t.reach(self.GOAL))  # lost at the same spot again
+        t.escape()
+        self.assertTrue(t.reach(self.GOAL))
+        self.assertEqual(t.jumps, ["Shore", "Shore", "Mines"])
 
     def test_the_way_it_died_on_is_taken_again_when_there_is_no_other(self):
         porta, marsh = Point(11598, 120256, -12085), Point(20000, 110000, -3400)
@@ -247,6 +252,16 @@ class JourneyTest(unittest.TestCase):
             self.assertFalse(t._disturbed())  # runs on
             s.char.cur_hp = 30
             self.assertTrue(t._disturbed())  # no longer: too little HP
+
+    def test_drowns_in_a_town(self):
+        t, now = self.start(self.GATE), time.time()
+        t.session.journal = SimpleNamespace(messages=[(now - n, 297, []) for n in range(9)])
+        self.assertTrue(t.drowns_ashore())
+        t.session.journal.messages = [(now - 30 - n, 297, []) for n in range(9)]
+        self.assertFalse(t.drowns_ashore())  # out of the water since
+        t = self.start(self.GOAL)
+        t.session.journal = SimpleNamespace(messages=[(now - n, 297, []) for n in range(9)])
+        self.assertFalse(t.drowns_ashore())  # perhaps a lake
 
     def test_the_whole_island(self):
         self.assertEqual(realm(Point(-118618, 224000, 0)), "island")

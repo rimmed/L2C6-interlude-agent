@@ -51,8 +51,12 @@ ESCAPE_TRIES = 3
 SILENT_S, MUTE_S = 5.0, 300.0
 #: a walk after them that got no farther than this: the character does not walk either
 FROZEN = 60.0
+#: the message of a second without breath, and it is looked for in the last so many seconds
+DROWNS, DROWNS_S = 297, 10
 #: a destination no way leads on from, or that the character died on the way from, is not taken for so long
 DEAD_END_S = 3600.0
+#: ... nor one from which the walk was lost so many times
+LOST_TIMES = 2
 #: ... after a death nor for any other goal so near: the same monsters stand on the way
 DEADLY_ROUND = 12000.0
 #: ... and nobody walks that way from so near the place where the walk began: it comes to life in that very town
@@ -191,6 +195,8 @@ class Traveller:
         self.held_back = False
         #: (where a gatekeeper sends, the goal) it turned out not to be walkable between
         self._dead_ends: dict[tuple[Point, Point], tuple[float, float]] = {}
+        #: how often a walk between them was lost though the map knows a way
+        self._lost: dict[tuple[Point, Point], int] = {}
 
     # ------------------------------------------------------------------
     # Where the character is, what is near
@@ -308,6 +314,16 @@ class Traveller:
                 return False
             if s.world.teleports != teleports and s.distance(target.x, target.y) > FAR_OFF:
                 return False  # respawned in a town: whoever sent the character may know a better way back than on foot
+
+    def drowns_ashore(self) -> bool:
+        """
+        In a town, and still short of breath: the server began the drowning twice (``Player.startWaterTask``) and ends it
+        once, so it goes on wherever the character is, past its deaths too (2026-12-27: thirty of them in two hours).
+        """
+        s, now = self.session, time.time()
+        x, y, _ = s.position
+        return sum(1 for at, message, _ in s.journal.messages if message == DROWNS and now - at < DROWNS_S) >= DROWNS_S // 2 \
+            and any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._towns())
 
     def _shut_in(self) -> bool:
         """The character is in a hole: nowhere around it is there a way to a spot a little farther off."""
@@ -776,7 +792,13 @@ class Traveller:
                     if self.interrupted or s.distance(goal.x, goal.y) < GATEKEEPER_FROM:
                         return False
                     if jumped and arrival is not None and self._leads_on(arrival, goal, near=0.0) and self.nav.geomap is not None:
-                        return False  # there is a way, it was lost: on from here the next time
+                        # there is a way, it was lost: on from here the next time. Lost again: something stands in it that
+                        # the map does not know (2026-12-27: six times at one spot of the Plains of Dion)
+                        self._lost[arrival, goal] = self._lost.get((arrival, goal), 0) + 1
+                        if self._lost[arrival, goal] >= LOST_TIMES:
+                            del self._lost[arrival, goal]
+                            self._dead_end(arrival, goal, "lost on the way")
+                        return False
                     if jumped and arrival is not None:  # another destination of the gatekeepers then
                         self._dead_end(arrival, goal, "no way")
                         on_foot, jumped, arrival = False, False, None
