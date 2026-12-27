@@ -813,6 +813,7 @@ class QuestWorld:
 
     def attacked(self, npc: Body, by_servitor: bool = False) -> None:
         if npc.npc_id in self.attack_npcs:
+            npc.hp -= 10.0  # the server tells the script on another thread: mostly after the blow
             self.script.call("onAttack", npc, self.player, 10, by_servitor)
 
     def killed(self, npc: Body, by_servitor: bool = False) -> None:
