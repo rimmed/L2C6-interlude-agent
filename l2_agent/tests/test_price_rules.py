@@ -76,6 +76,53 @@ class AskCeiling(unittest.TestCase):
         self.assertAlmostEqual(b.ceiling(COAL, now), 440)
 
 
+class Gear(unittest.TestCase):
+    """2026-12-26: gear was offered at 0.96 of the reference price to buyers who pay 0.7 of it, all night long."""
+
+    def book(self, **kw):
+        return book(gear=lambda i: i == GLOVES, **kw)
+
+    def test_unsold_gear_gets_cheaper_each_hour(self):
+        b, now = self.book(), 1_000_000.0
+        first = b.ask(GLOVES, now)
+        self.assertFalse(b.on_shelf(GLOVES, 0.9, sold=False))
+        self.assertTrue(b.on_shelf(GLOVES, 0.2, sold=False))
+        self.assertAlmostEqual(b.ask(GLOVES, now) / first, 0.9, places=3)  # also with no price of it seen
+        self.assertTrue(b.on_shelf(GLOVES, 2.5, sold=False))  # an offline store: two clocks at once
+        self.assertEqual(b.shelf[GLOVES]["marks"], 3)
+        b.on_shelf(GLOVES, 0.1, sold=True)
+        self.assertEqual(b.ask(GLOVES, now), first)
+
+    def test_never_under_the_merchant(self):
+        b = self.book()
+        b.on_shelf(GLOVES, 100.0, sold=False)
+        self.assertEqual(b.shelf[GLOVES]["marks"], P.GEAR_MARKDOWN_MOST)
+        self.assertGreater(b.ask(GLOVES), b.npc_buys(GLOVES))
+
+    def test_a_trader_waits_longer(self):
+        self.assertGreater(self.book(economy=0.9).shelf_hours(GLOVES), self.book(economy=0.1).shelf_hours(GLOVES))
+
+    def test_materials_keep_their_day(self):
+        self.assertEqual(self.book().shelf_hours(COAL), P.SHELF_MIN_H)
+
+    def test_what_players_want_to_pay(self):
+        b, now = self.book(), 1_000_000.0
+        first, target = b.ask(GLOVES, now), 500_000 * P.WANTED_OVER
+        b.see(GLOVES, 450_000, P.WANTED, "Anna", now=now)
+        b.see(GLOVES, 500_000, P.WANTED, "Anna", now=now + 1)
+        one = b.ask(GLOVES, now + 2)
+        self.assertAlmostEqual(one, (first + target) / 2, delta=2)
+        b.see(GLOVES, 420_000, P.WANTED, "Bob", now=now + 1000)
+        self.assertAlmostEqual(b.ask(GLOVES, now + 1001), first + (target - first) * 2 / 3, delta=2)
+        self.assertIsNone(b.best_bid(GLOVES, now + 1001))  # a line is no buy store to sell to
+
+    def test_an_offer_under_the_merchant_is_nobodys_price(self):
+        b, now = self.book(), 1_000_000.0
+        first = b.ask(GLOVES, now)
+        b.see(GLOVES, 100_000, P.WANTED, "Anna", now=now)
+        self.assertEqual(b.ask(GLOVES, now + 1), first)
+
+
 class Shelf(unittest.TestCase):
     def test_a_material_unsold_a_day_is_marked_down(self):
         b, now = book(), 1_000_000.0

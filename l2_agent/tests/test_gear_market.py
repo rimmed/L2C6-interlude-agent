@@ -273,6 +273,15 @@ class DemandTest(MarketCase):
                 view = MarketView(on_market=True, offline=offline, minute_value=100.0)
                 self.assertEqual(book.decide(batch, view).path, path)
 
+    def test_a_wish_with_a_price_brings_the_ask_down(self):
+        session = character(worn=(FINE_PLATE, SWORD), bag=(PLATE,))
+        desk = self.desk(session)
+        before = desk.prices.ask(PLATE)
+        session.chat = [{"time": time.time() + 1.0, "own": False, "name": "Tetera", "text": "куплю Plate по 11к"}]
+        desk.hear()
+        self.assertGreater(before, desk.prices.ask(PLATE))
+        self.assertGreater(desk.prices.ask(PLATE), 11_000)
+
     def test_the_desk_hears_and_sells(self):
         session = character(worn=(FINE_PLATE, SWORD), bag=(PLATE,))
         desk = self.desk(session)

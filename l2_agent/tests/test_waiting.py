@@ -41,6 +41,19 @@ class WaitingTest(unittest.TestCase):
         s.char.cur_hp = 300
         self.assertEqual(play.waiting.why(now), "hp")
 
+    def test_a_healer_that_left_for_good_is_not_waited_for(self):
+        """2026-12-26: leaders stood up to 106 minutes for a healer that had left the party."""
+        now = time.time()
+        s, play = lead()
+        healer = s.party.members.pop(HEALER)
+        self.assertEqual(play.waiting.why(now), "healer_missing", "it may come in a moment")
+        self.assertEqual(play.waiting.why(now + 290), "healer_missing")
+        self.assertIsNone(play.waiting.why(now + 310))
+        s.party.members[HEALER] = healer
+        self.assertIsNone(play.waiting.why(now + 320))
+        s.party.members.pop(HEALER)
+        self.assertEqual(play.waiting.why(now + 330), "healer_missing", "counted anew")
+
     def test_who_went_to_the_town_is_waited_for_until_it_is_back(self):
         # "чекай тут" of a member that went for shots stopped the tank for good: nobody said «веди» afterwards
         now = time.time()

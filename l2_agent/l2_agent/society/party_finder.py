@@ -691,7 +691,9 @@ class PartyFinder:
             self._start("resupply", now, "out of supplies")
             return
         puller = self.contract.puller
-        healer = next((n for n, r in self.contract.roles.items() if r == "healer" and n != status.get("name")), "")
+        healers = [n for n, r in self.contract.roles.items() if r == "healer" and n != status.get("name")]
+        named = (self._mode_now().get("args") or {}).get("healer")
+        healer = named if named in healers else next(iter(healers), "")  # two of them: the one it has already
         if puller == status.get("name"):
             self._mode("lead", now, **({"healer": healer} if healer else {}))
         else:
@@ -806,17 +808,26 @@ class PartyFinder:
                 self.life.goes_back(now)
             self.state = PLAYING
 
-    def _mode(self, kind: str, now: float, **args) -> None:
-        """The mode of play, sent when the status shows another one."""
-        mode = next((d for d in self._status.get("directives") or [] if d.get("kind") in
+    def _mode_now(self) -> dict:
+        """The mode of play the status shows."""
+        return next((d for d in self._status.get("directives") or [] if d.get("kind") in
                      ("hold", "free", "lead", "party_play")), {"kind": "hold", "id": "default"})
-        same = mode.get("kind") == kind and (kind != "party_play" or (mode.get("args") or {}).get("leader") == args["leader"])
-        if same or now - self._mode_at < MODE_S and self._mode_sent == (kind, args.get("leader")):
+
+    def _mode(self, kind: str, now: float, **args) -> None:
+        """
+        The mode of play, sent when the status shows another one. Who leads hears of another healer too: 2026-12-26
+        leaders waited up to 106 minutes for one that had left the party.
+        """
+        mode = self._mode_now()
+        has, sent = mode.get("args") or {}, (kind, args.get("leader"), args.get("healer"))
+        same = mode.get("kind") == kind and (kind != "party_play" or has.get("leader") == args["leader"]) \
+            and (kind != "lead" or (has.get("healer") or "") == (args.get("healer") or ""))
+        if same or now - self._mode_at < MODE_S and self._mode_sent == sent:
             return
         if kind == "free" and mode.get("kind") == "hold" and mode.get("id") != "default" and self.state == ALONE \
                 and not str(mode.get("id")).startswith("p"):
             return  # a player told it to wait
-        self._mode_at, self._mode_sent = now, (kind, args.get("leader"))
+        self._mode_at, self._mode_sent = now, sent
         self._out.append(self._command(kind, "alone again" if kind == "free" else f"{self.state} with the party", **args))
 
 

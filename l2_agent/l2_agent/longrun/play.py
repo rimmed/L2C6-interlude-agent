@@ -59,6 +59,9 @@ class Quest:
     #: it left the quest list otherwise: finished (a quest that repeats: each time)
     done: Counter = field(default_factory=Counter)
     advanced: int = 0
+    #: quest items its monsters gave and its NPCs took: many quests go on without a new cond
+    got: int = 0
+    handed: int = 0
     tries: Counter = field(default_factory=Counter)
     seconds: float = 0.0
 
@@ -140,6 +143,10 @@ class PlayReport:
             elif kind == "quest_abort" and e.get("status") == "ok":
                 given_up.add(int(e["quest"]))
                 self.quests[int(e["quest"])].gave_up.add(a.name)
+            elif kind == "quest_items":
+                q = self.quests[int(e["quest"])]
+                q.got += sum((e.get("got") or {}).values())
+                q.handed += sum((e.get("handed") or {}).values())
             elif kind == "quest_log":
                 for q in e.get("has") or ():
                     self.quests[int(q)].had.add(a.name)
@@ -175,8 +182,8 @@ class PlayReport:
         _table(folder / "places.csv", "place,hours,agents,kills,deaths", (
             (p, round(s / 3600.0, 2), len(self.who_in[p]), self.kills_in[p], self.deaths_in[p])
             for p, s in self.time_in.most_common()))
-        _table(folder / "quests.csv", "quest,name,took,had,done,gave_up,advanced,step_ok,step_failed,hours", (
-            (n, quest_name(n), len(q.took), len(q.had), sum(q.done.values()), len(q.gave_up), q.advanced, q.tries["ok"],
+        _table(folder / "quests.csv", "quest,name,took,had,done,gave_up,advanced,got,handed,step_ok,step_failed,hours", (
+            (n, quest_name(n), len(q.took), len(q.had), sum(q.done.values()), len(q.gave_up), q.advanced, q.got, q.handed, q.tries["ok"],
              q.tries["failed"], round(q.seconds / 3600.0, 2)) for n, q in sorted(self.quests.items())))
         _table(folder / "chat.csv", "time,name,channel,text", sorted(self.chat, key=lambda c: c[0]))
         return self.text(quest_name)
@@ -196,7 +203,7 @@ class PlayReport:
         out += ["", "## Квести", ""]
         ranked = sorted(self.quests.items(), key=lambda i: (-len(i[1].took), -i[1].tries["ok"], i[0]))
         out += [f"- {quest_name(n)} ({n}): взяли {len(q.took)}, мали раніше {len(q.had)}, завершено "
-                f"{sum(q.done.values())}, кинули {len(q.gave_up)}, кроків вперед {q.advanced}; спроб вдалих "
+                f"{sum(q.done.values())}, кинули {len(q.gave_up)}, кроків вперед {q.advanced}, зібрано речей {q.got}, здано {q.handed}; спроб вдалих "
                 f"{q.tries['ok']}, невдалих {q.tries['failed']}" for n, q in ranked[:TOP]] or ["- немає"]
         out += ["", "## Чим займалися", "",
                 "- " + (", ".join(f"{k} {100.0 * v / all_steps:.0f} %" for k, v in steps.most_common(12)) or "немає даних"),

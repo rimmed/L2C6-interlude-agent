@@ -29,7 +29,7 @@ UNSEEN_MARKET = 0.8
 #: remembered longer (estimates until the market data tells)
 HALF_LIFE_S = 24 * 3600.0
 #: an own deal and a chat line, against a store seen
-KIND_MEMORY = {"deal": 3.0, "ask": 1.0, "bid": 1.0, "chat": 0.5}
+KIND_MEMORY = {"deal": 3.0, "ask": 1.0, "bid": 1.0, "chat": 0.5, "wtb": 0.5}
 #: each earlier sighting of the item lengthens the half-life by this share (up to REPEATS_MOST of them)
 REPEAT_GAIN, REPEATS_MOST = 0.25, 8
 #: a sighting weighing less than this is gone
@@ -57,6 +57,14 @@ ASK_CEILING = 1.1
 #: one (no deals remembered and dear or of a high grade) waits SHELF_RARE_H. Estimates, a week of market logs will tell
 SHELF_MIN_H, SHELF_DEALS, SHELF_RARE_H = 24.0, 3.0, 168.0
 MARKDOWN, MARKDOWN_MOST = 0.05, 4
+#: gear: one piece among hundreds, for the few it fits, who pay about 0.7 of the reference price (at most 0.8-1.0) while
+#: it is offered at 0.96: of 59 offers in the run of 2026-12-26 none was within the usual buyer's limit, 20 within the
+#: most eager one's. So it is marked down by more after an hour in the store (a trader waits longer, an indifferent one
+#: less), down to what the merchant pays: 37 of the 59 are within somebody's limit after one step, 50 after two
+GEAR_SHELF_H, GEAR_MARKDOWN, GEAR_MARKDOWN_MOST = 1.0, 0.1, 6
+#: what "wanted" lines with a price do to the own ask for gear: it comes down towards this over the best of them (they
+#: begin low), one player's line half of the way, two players' two thirds
+WANTED, WANTED_OVER = "wtb", 1.1
 #: an item this dear (reference price) is rare on the market
 DEAR_FROM = 100_000
 #: kinds of sightings: a sell store asks, a buy store pays, a deal was made, a chat line offered
@@ -71,7 +79,7 @@ class Knows(Protocol):
 
 @dataclass
 class Seen:
-    """A price seen: in a sell store (``ask``), a buy store (``bid``), a deal, a chat line."""
+    """A price seen: in a sell store (``ask``), a buy store (``bid``), a deal, a chat line (``wtb``: a wish to buy)."""
 
     price: int
     kind: str
@@ -86,10 +94,12 @@ class PriceBook:
     def __init__(self, knowledge: Knows, economy: float = 0.5, honesty: float = 0.5, path: Path | None = None,
                  sold_by_npc: Callable[[int], bool] | None = None, memory: float = 0.5, seed: str = "",
                  relevance: Callable[[int, bool], float] | None = None, importance_mode: str = "relevance",
-                 rare: Callable[[int], bool] | None = None):
+                 rare: Callable[[int], bool] | None = None, gear: Callable[[int], bool] | None = None):
         self.knowledge = knowledge
         #: a rare item (dear or of a high grade): it waits longer on the shelf
         self.rare = rare or (lambda item_id: self.knowledge.item_price(item_id) >= DEAR_FROM)
+        #: a piece of gear: its price comes down sooner
+        self.gear = gear or (lambda _item_id: False)
         #: item id -> {"hours": on the shelf unsold since the last sale or markdown, "marks": markdowns so far}
         self.shelf: dict[int, dict] = {}
         #: (item id, own deal) -> 0-1, what the item means to the character (:mod:`.relevance`); none: all alike
@@ -135,11 +145,14 @@ class PriceBook:
         A price seen. One far from what the character remembered puts the old memory out (the market moved), it is not
         averaged with it; the memory forgets what weighs too little and holds only so many items.
         """
-        if kind not in KINDS or price <= 0:
+        if kind not in KINDS and kind != WANTED or price <= 0:
             return
         now = time.time() if now is None else now
         rows = self.seen.setdefault(int(item_id), [])
         side = ("bid",) if kind == "bid" else ("ask", "deal", "chat")
+        if kind == WANTED:  # each player has a price of its own: only its newer line replaces the older
+            side = ()
+            rows[:] = [r for r in rows if r.kind != WANTED or r.who != who]
         rows[:] = [r for r in rows if not (r.kind in side and now - r.time > CONTRADICT_AFTER_S
                                            and abs(r.price - price) > CONTRADICT * price)]
         rows.append(Seen(int(price), kind, who, now, int(count)))
@@ -226,9 +239,11 @@ class PriceBook:
         """
         now = time.time() if now is None else now
         guess = max(self.reference(item_id) * UNSEEN_MARKET, self.npc_buys(item_id))
+        cut = GEAR_MARKDOWN if self.gear(int(item_id)) else MARKDOWN
+        marked = (1.0 - cut) ** self.shelf.get(int(item_id), {}).get("marks", 0)
         seen = self.market(item_id, now=now)
         if seen is None:
-            return guess
+            return max(guess * marked, self.npc_buys(item_id))
         agreed = self.consensus(item_id, now)
         if agreed is not None:
             value = CONSENSUS_TRUST * agreed + (1.0 - CONSENSUS_TRUST) * guess
@@ -236,8 +251,7 @@ class PriceBook:
             trust = self.confidence(item_id, now)
             value = trust * seen + (1.0 - trust) * guess
         value = min(value, self.ceiling(item_id, now))
-        value *= (1.0 - MARKDOWN) ** self.shelf.get(int(item_id), {}).get("marks", 0)
-        return max(value, self.npc_buys(item_id))
+        return max(value * marked, self.npc_buys(item_id))
 
     def consensus(self, item_id: int, now: float) -> float | None:
         """The mean of the prices of the last CONSENSUS_H hours that agree, when two or more do (asks discounted)."""
@@ -264,6 +278,8 @@ class PriceBook:
 
     def shelf_hours(self, item_id: int) -> float:
         """How long the item waits on the shelf unsold before the character believes its price is too high."""
+        if self.gear(int(item_id)):
+            return GEAR_SHELF_H * (0.6 + 0.8 * self.economy)
         deals = sorted(r.time for r in self.seen.get(int(item_id), []) if r.kind == "deal")
         if len(deals) >= 2:
             every_h = (deals[-1] - deals[0]) / (len(deals) - 1) / 3600.0
@@ -274,7 +290,7 @@ class PriceBook:
         """
         The item sat ``hours`` in the character's store (online or offline); ``sold``: some of it went. A sale starts
         the clock again and takes the markdowns back (the deal is the price now); a full clock unsold marks it down.
-        True when it was marked down.
+        True when it was marked down (gear once for each full clock: a night offline is several).
         """
         item_id = int(item_id)
         if sold:
@@ -282,7 +298,15 @@ class PriceBook:
             return False
         clock = self.shelf.setdefault(item_id, {"hours": 0.0, "marks": 0})
         clock["hours"] += max(hours, 0.0)
-        if clock["hours"] < self.shelf_hours(item_id) or clock["marks"] >= MARKDOWN_MOST:
+        wait = self.shelf_hours(item_id)
+        if self.gear(item_id):
+            steps = min(int(clock["hours"] / wait), GEAR_MARKDOWN_MOST - clock["marks"])
+            if steps <= 0:
+                return False
+            clock["hours"] %= wait
+            clock["marks"] += steps
+            return True
+        if clock["hours"] < wait or clock["marks"] >= MARKDOWN_MOST:
             return False
         clock["hours"] = 0.0
         clock["marks"] += 1
@@ -298,7 +322,17 @@ class PriceBook:
     def ask(self, item_id: int, now: float | None = None) -> int:
         """The price per piece it puts on its own sell store: never below what a merchant pays."""
         price = self.value(item_id, now) * (1.0 + self.greed)
+        if self.gear(int(item_id)):
+            price = self._towards_wanted(item_id, price, time.time() if now is None else now)
         return max(int(round(price)), self.npc_buys(item_id) + 1)
+
+    def _towards_wanted(self, item_id: int, price: float, now: float) -> float:
+        """``price`` nearer to what players wrote they pay; an offer under the merchant's is nobody's price."""
+        wanted = {r.who: r.price for r, _ in self._fresh(item_id, (WANTED,), now) if r.price > self.npc_buys(item_id)}
+        if not wanted:
+            return price
+        target = max(wanted.values()) * WANTED_OVER
+        return price + min(target - price, 0.0) * len(wanted) / (len(wanted) + 1.0)
 
     def bid(self, item_id: int, now: float | None = None) -> int:
         """The price per piece it pays in its own buy store: under the value, over what a merchant pays."""
