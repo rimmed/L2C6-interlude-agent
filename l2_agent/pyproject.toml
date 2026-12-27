@@ -23,6 +23,10 @@ dependencies = [
 dev = [
     "ruff>=0.15.22",
 ]
+# the video of a party's game (l2_NN/tools/party_video), never in an agent; it needs ffmpeg as well
+video = [
+    "skia-python>=144.0",
+]
 # the former numba A*, only as the reference of the parity test (l2_agent/testing/astar_parity.py, tests/test_astar.py)
 parity = [
     "numba>=0.68.1",
