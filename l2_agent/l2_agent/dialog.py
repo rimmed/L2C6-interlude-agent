@@ -44,6 +44,9 @@ class Talker:
     def open(self, npc: Npc) -> Dialog | None:
         """Click ``npc``, which stands within reach, and return its first dialog; ``None`` when it does not answer."""
         s = self.session
+        if s.world.sitting:  # an NPC has no word for who sits (it rested beside it after a fight)
+            s.send(packets.build_request_action_use(0))
+            s.wait_until(lambda: not s.world.sitting, 3.0)
         asked = time.time()
         x, y, z = s.position
         s.send(packets.build_action(npc.object_id, x, y, z))  # selects the NPC (talks to it when it already is)

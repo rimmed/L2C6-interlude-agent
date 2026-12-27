@@ -17,6 +17,7 @@ from .gear import ARROWS, PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _stren
 from .journal import recorded
 from .persona import clamp
 from .regions import RECOMMENDATIONS, is_mage
+from .roles import SUPPORTS
 from .session import Session
 from .trade import TAX, Trader
 from .travel import SCROLL_OF_ESCAPE, Traveller
@@ -78,6 +79,15 @@ def shot_of(session) -> int | None:
         return SOULSHOTS.get(grade)
     blessed = BLESSED_SPIRITSHOTS.get(grade)
     return blessed if any(i["item_id"] == blessed for i in items) else SPIRITSHOTS.get(grade)
+
+
+def staff_shot(session) -> int | None:
+    """
+    The soulshot of a support's staff: alone it hits its monsters with it, and spiritshots do nothing for a blow.
+    ``None``: no support, or no weapon.
+    """
+    shot = shot_of(session) if session.char.class_id in SUPPORTS else None
+    return next((SOULSHOTS[g] for kinds in (SPIRITSHOTS, BLESSED_SPIRITSHOTS) for g, i in kinds.items() if i == shot), None)
 
 
 def shots_left(session, shot: int | None) -> int:
@@ -290,7 +300,7 @@ class Equipment:
     def auto_shots(self) -> None:
         """Let the server load the shots of the weapon by itself."""
         s = self.session
-        for shot in {SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER, self._shot_item()} - {None}:
+        for shot in {SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER, self._shot_item(), staff_shot(s)} - {None}:
             if s.item_count(shot):
                 s.send(packets.build_auto_soulshot(shot, True))
 
@@ -402,8 +412,10 @@ class Equipment:
         penalty = s.char.death_penalty_buff_level - s.item_count(self._recovery())
         if penalty > 0:
             wanted[self._recovery()] = penalty
-        shot = self._shot_item()
-        if shot and shots_left(s, shot) < 100:
+        # who goes for its second class goes alone
+        for shot in {self._shot_item(), staff_shot(s) if cfg.second_class else None} - {None}:
+            if shots_left(s, shot) >= 100:
+                continue
             # at most a third of the spare adena: books, gear and the teleport need the rest
             price = max(int(k.item_price(shot) * 1.2), 1)  # with the tax
             count = min(cfg.shots_buy, max(s.adena - cfg.reserve - self.kept, 0) // 3 // price)

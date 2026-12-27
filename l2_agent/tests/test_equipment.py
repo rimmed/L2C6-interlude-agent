@@ -7,7 +7,9 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_equipment``.
 import unittest
 from types import SimpleNamespace
 
-from l2_agent.equipment import KEEP, SHIELD_MASTERY, Equipment, _strength, shots_in_bag, shots_left
+from l2_agent.dialog import Talker
+from l2_agent.equipment import KEEP, SHIELD_MASTERY, Equipment, _strength, shots_in_bag, shots_left, staff_shot
+from l2_client import packets
 
 WARRIOR, KNIGHT, MONK, WIZARD, CLERIC = 1, 4, 47, 11, 15
 SWORD, FISTS, STAFF, SHIELD, SQUIRES = 129, 262, 189, 2493, 2369
@@ -94,6 +96,37 @@ class WearTest(unittest.TestCase):
     def test_only_who_knows_shields_would_buy_one(self):
         self.assertTrue(equipment(KNIGHT, [], [SWORD], [SHIELD_MASTERY])._suits(ITEMS[SHIELD], False))
         self.assertFalse(equipment(WARRIOR, [], [SWORD])._suits(ITEMS[SHIELD], False))
+
+
+class StaffTest(unittest.TestCase):
+    """2026-12-27: healers alone, hitting with a staff, died with a thousand spiritshots and not one soulshot."""
+
+    def test_soulshots_for_the_staff_of_a_support(self):
+        self.assertEqual(staff_shot(equipment(CLERIC, [], worn=[STAFF]).session), 1463)
+        self.assertIsNone(staff_shot(equipment(WIZARD, [], worn=[STAFF]).session))
+        self.assertIsNone(staff_shot(equipment(CLERIC, []).session))
+        e = equipment(CLERIC, [], worn=[STAFF], counts={1463: 500, 2510: 500})
+        sent = []
+        e.session.send = sent.append
+        e.auto_shots()
+        self.assertEqual(len(sent), 2)
+
+
+class TalkTest(unittest.TestCase):
+    def test_stands_up_to_talk(self):
+        """2026-12-26: fifteen clicks at Voltar, sitting."""
+        world, sent = SimpleNamespace(sitting=True), []
+
+        def send(packet):
+            sent.append(packet)
+            if packet == packets.build_request_action_use(0):
+                world.sitting = False
+
+        s = SimpleNamespace(world=world, send=send, position=(0, 0, 0), dialog=None, distance=lambda x, y: 0.0,
+                            wait_until=lambda done, timeout: done())
+        self.assertIsNone(Talker(s).open(SimpleNamespace(object_id=7, npc_id=30615, x=0, y=0)))
+        self.assertEqual(sent[0], packets.build_request_action_use(0))
+        self.assertEqual(len(sent), 3)
 
 
 class ShotsTest(unittest.TestCase):
