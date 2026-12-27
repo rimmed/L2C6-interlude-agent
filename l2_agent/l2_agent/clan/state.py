@@ -80,6 +80,8 @@ class ClanMember:
 
 #: the server takes the member list away and sends it anew at once (within this time) when a rank or a unit changes
 RELIST_S = 10.0
+#: a list taken away for less than this may be on its way back: the character has not left yet
+SETTLES_S = 2.0
 #: what the new list does not tell and stays as it was
 KEPT = ("members", "units", "skills", "grades", "grade_privileges", "wars", "attackers")
 
@@ -136,6 +138,10 @@ class ClanState:
     @property
     def in_clan(self) -> bool:
         return self.clan_id != 0
+
+    def settling(self, now: float) -> bool:
+        """The member list was taken away a moment ago: gone, or sent anew at once (:data:`RELIST_S`)."""
+        return not self.in_clan and self._cleared is not None and now - self.left_at < SETTLES_S
 
     def member(self, name: str) -> ClanMember | None:
         return self.members.get(name.lower())

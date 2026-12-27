@@ -190,6 +190,8 @@ class EventFeed:
             self._ally_invite_at = asked["received"]
             self.emit("ally_invite", name=self.name_of(asked["requester_id"]), ally=asked["ally"])
         before = self._clan
+        if clan.settling(now):
+            return
         if not clan.in_clan or not clan.listed_at:  # no clan, or its member list has not come yet
             if before is not None:
                 self.emit("clan_left", clan=clan.name_of(before[0]))
