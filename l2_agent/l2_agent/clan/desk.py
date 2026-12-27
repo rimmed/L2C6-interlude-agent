@@ -58,8 +58,10 @@ log = logging.getLogger(__name__)
 AGAIN_S = 3600.0
 #: ... but one that only found no village master (a late answer of the knowledge service) is tried again soon
 NO_MASTER_AGAIN_S = 300.0
-#: a part of the clan's quest that did not get on is tried again soon: others wait for it, and a poison runs
-QUEST_AGAIN_S = 90.0
+#: a part of the clan's quest that did not get on is tried again after so long: others wait for it, and a poison runs
+QUEST_PAUSE_S = 20.0
+#: a leader leaves everything else for the quest this long after it got on last (a clan that does not come ...)
+QUEST_PATIENCE_S = 5400.0
 #: how much a part of it under way is wanted: before a shop of its own, after the potions for the way
 UNDER_WAY = 0.98
 #: the leader looks into the clan's warehouse this often
@@ -253,6 +255,26 @@ class ClanDesk:
         """The quest a clan of this level needs for the next one."""
         return {PROOF_LEVEL: self.proof, AMBITION_LEVEL: self.ambition}.get(level)
 
+    def pressing(self, now: float | None = None) -> str:
+        """
+        The step the clan waits for now, ``""``: none. The character does nothing else before it: a member sent on a
+        part of the clan's quest, a leader whose quest is under way and got on lately.
+        """
+        now = time.time() if now is None else now
+        if not self.state.in_clan or not self.state.listed_at:
+            return ""
+        if not self.is_leader:
+            return "errand" if self.errand(now) is not None else ""
+        quest = self.quest_of(self.state.level)
+        if quest is None or quest.stage() in (START, DONE):
+            return ""
+        mark = str(quest.brief(True))
+        kept = self.memory.current.get("quest_mark") or ["", 0.0]
+        if kept[0] != mark:
+            kept = self.memory.current["quest_mark"] = [mark, now]
+            self.memory.save()
+        return "quest" if now - kept[1] <= QUEST_PATIENCE_S else ""
+
     def wanted(self) -> dict[int, int]:
         """Things the clan needs that this character would hunt for: item id -> what one is worth to it."""
         need = self.call()
@@ -418,9 +440,11 @@ class ClanDesk:
         ok = bool(step(**args))
         if not ok:
             self.refusal = self.refusal or self.office.refusal or self.bank.refusal or self.hall.refusal
-            again = QUEST_AGAIN_S if what in ("quest", "errand") else NO_MASTER_AGAIN_S if self.refusal == NO_MASTER \
-                else AGAIN_S
-            self._failed[what] = time.time() - (AGAIN_S - again)
+            if what in ("quest", "errand"):
+                self.session.idle(QUEST_PAUSE_S)
+            else:
+                soon = AGAIN_S - NO_MASTER_AGAIN_S if self.refusal == NO_MASTER else 0.0
+                self._failed[what] = time.time() - soon
             log.info("Clan step %s failed: %s", what, self.refusal)
         self.watch()
         self.memory.save()
