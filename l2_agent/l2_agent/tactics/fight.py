@@ -161,8 +161,8 @@ class PartyFight:
 
     def threats(self, now: float) -> list[int]:
         """
-        The monsters that hit others of us and are ours to take: all of them for a tank, those nobody nearer or abler
-        takes for the others. First the one hate was not cast on for the longest, then the latest hit.
+        The monsters that hit others of us and are ours to take: for a tank those that no other tank holds or has just
+        turned, those nobody nearer or abler takes for the others. First the one hate was not cast on for the longest, then the latest hit.
         """
         self.think(now)
         view, play, s = self.view, self.play, self.session
@@ -175,6 +175,8 @@ class PartyFight:
                 continue  # where they should be
             if play.role != "tank" and rescuer(view, mob) != view.me:
                 continue
+            if play.role == "tank" and self._held(foe, now):
+                continue
             if foe.far.get(view.me, math.inf) > play.tuning["guard_range"] or play._unhide(mob) is None:
                 continue
             track = s.tracker.tracks.get(mob)
@@ -182,6 +184,17 @@ class PartyFight:
                 continue  # it has turned to the character already and is on its way
             out.append((self._aggro_at.get(mob, 0.0), -at, mob))
         return [mob for *_, mob in sorted(out)]
+
+    def _held(self, foe, now: float) -> bool:
+        """Another tank has the monster: it hits that tank, who can bear it, or that one's hate was cast on it just now."""
+        view, tuning = self.view, self.play.tuning
+        who, at = self.seen.turned.get(foe.object_id, (0, 0.0))
+        if who not in (0, view.me) and who in view.allies and now - at < tuning["aggression_every_s"] / 2:
+            return True
+        holder = view.allies.get(foe.on)
+        if holder is None or holder.member.role != "tank":
+            return False
+        return holder.share >= tuning["relieve_tank_hp"] or view.allies[view.me].share <= holder.share
 
     def wanted(self, now: float) -> set[int]:
         """The monster the character fights now, back on the radar when it was kept off it."""
