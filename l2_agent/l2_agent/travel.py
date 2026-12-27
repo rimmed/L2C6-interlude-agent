@@ -75,6 +75,8 @@ LEVEL_EFFORT = 20000.0
 #: a gatekeeper's list of another name (``_showTeleports <name>``) takes part in the journeys when its destinations lie
 #: this close to the gatekeeper: the floors of the Ivory Tower (Verona's ``ivory_inside``)
 LIFT_RANGE = 3000.0
+#: a journey has so many legs at most: Gludio - Dion - Giran - Oren - Ivory Tower and the way on foot are five
+LEGS = 8
 #: an NPC a dialog or a quest wants is visited outside of the scope too, up to this far
 OUT_OF_AREA = 45000.0
 
@@ -676,7 +678,7 @@ class Traveller:
         if self.observer is not None:
             self.observer.before_journey()
         may_jump = self.observer is None or self.observer.may_leave()
-        for _ in range(4):
+        for _ in range(LEGS):
             hops = self.plan(goal, on_foot=on_foot)
             may_jump = may_jump and (self.observer is None or self.observer.may_leave())  # a jump may have left one
             if not may_jump and (hops or on_foot is False):

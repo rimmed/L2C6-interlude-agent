@@ -14,6 +14,7 @@ from l2_agent.character import Character
 from l2_agent.equipment import BLESSED_SPIRITSHOTS, SOULSHOTS, SPIRITSHOTS, Equipment, shots_left
 from l2_agent.huntcheck import ARROW, ESCAPE, HEALING, MANA, RAISE, SHOTS, HuntCheck
 from l2_agent.knowledge import GRADED_SHOTS, Knowledge
+from l2_agent.mind.mind import Mind
 
 SOE, RAISER, LESSER, POTION, SHOT = 736, 737, 1060, 1061, 1463
 PRICES = {SOE: 400, RAISER: 2000, LESSER: 90, POTION: 330, SHOT: 10}
@@ -154,6 +155,22 @@ class PlayersShotsTest(unittest.TestCase):
         self.assertEqual(me._shots_trip_at, 0.0)  # that was no trip: from the next place
         self.assertTrue(Character._do_shots(me))
         self.assertGreater(me._shots_trip_at, 0.0)
+
+    def test_out_of_shots_in_the_field_it_looks_at_the_stores_first(self):
+        """``resupply`` (a party's member without shots) and ``shop`` bought of the merchant before they looked."""
+        for kind in ("resupply", "shop"):
+            done = []
+            me = SimpleNamespace(
+                supply_market=dict, traveller=SimpleNamespace(reach=lambda *_a, **_k: True),
+                hunt_check=SimpleNamespace(shots_of_players=lambda _now, party: done.append(("players", party)),
+                                           order=lambda **_: {SHOT: 10}),
+                equipment=SimpleNamespace(supply=lambda *_a, **_k: done.append("merchant") or True, stock=lambda _order: None))
+            mind = SimpleNamespace(character=me, social=None, _to_town=lambda: (True, ""), _stock_shots=lambda: 0, play=None,
+                                   session=SimpleNamespace(world=SimpleNamespace(dead=False), party={1: {}},
+                                                           position=(0, 0, 0), adena=0))
+            me.fighter = SimpleNamespace(rooms=SimpleNamespace(asked_rest=0.0))
+            self.assertTrue(Mind._act(mind, SimpleNamespace(kind=kind, args={}))[0])
+            self.assertEqual(done, [("players", True), "merchant"], kind)
 
     def test_players_come_before_the_merchant(self):
         bag, asked = self.bag(), []
