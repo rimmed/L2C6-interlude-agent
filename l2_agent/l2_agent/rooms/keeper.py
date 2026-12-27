@@ -115,6 +115,8 @@ WITHDRAW = re.compile(r"^(?!я\b).*\b(виходимо|відходимо|від
 KEEP = re.compile(r"\b(ц(я|ю|ій|ієї) кімнат\w*|(будемо|стоїмо|стаємо|лишаємо?сь?|залишаємо?ся?|качаємо?ся?|фармимо?) тут"
                   r"|тут (будемо|стоїмо|стаємо|лишаємо?сь?|залишаємо?ся?|качаємо?ся?|фармимо?))\b")
 NOT_KEEP = re.compile(r"\?|\bне\b")
+#: ... an answer: who agrees may stand elsewhere than the one who named the room
+AGREES = re.compile(r"^\s*(ок|ага|добре|домовились|так)\b")
 MOVE_ON = re.compile(r"\b(за мною|(го|пішли|йдемо?|ходімо?) далі|наступн\w+ кімнат\w*|інш\w+ кімнат\w*)\b")
 WORDS = {"keep": "ок, тримаємо цю кімнату", "retreat": "виходимо в коридор", "go": "йдемо далі", "rest": "відпочинемо в коридорі", "leave": "тут заважко, йдемо звідси",
          "ask": "йдемо?", "wait": "чекаємо поки", "begin": "так, починайте"}
@@ -587,7 +589,6 @@ class RoomKeeper:
             self._heard_at = line["time"]
             if line["channel"] == "party":
                 self._told_to_wait(line, now, mates)
-            if not line["own"] and line["channel"] == "party":
                 self._told_a_room(line, now, mates)
             if line["own"] or line["channel"] != "party" or not self.fight or not WITHDRAW.search(str(line["text"]).lower()):
                 continue
@@ -607,11 +608,11 @@ class RoomKeeper:
         if MOVE_ON.search(text):
             self.kept, self.stays = 0, None
             return
-        if not KEEP.search(text) or NOT_KEEP.search(text):
+        if not KEEP.search(text) or NOT_KEEP.search(text) or self.kept and AGREES.search(text):
             return
-        at = next((m.at for m in mates if m.member.object_id == line.get("object_id") and m.at is not None), None)
-        if at is None:
-            return
+        # the place where it was said: we may read the line much later, after a fight. One we do not see is beside us most likely
+        at = line.get("at") or (mates[0].at if line["own"] else next(
+            (m.at for m in mates if m.member.object_id == line.get("object_id") and m.at is not None), mates[0].at))
         room = self.map.room_of(*at)
         if room is None:  # in the door of it
             ways = self.map.ways(Point(*map(int, at), int(self.session.position[2])))
@@ -625,7 +626,7 @@ class RoomKeeper:
         self._bad.pop(room.id, None)
         self._hold(room, now)
         self._chosen, self.acting = (0.0, None), False
-        if self.lead_id(mates) == mates[0].member.object_id:
+        if self.lead_id(mates) == mates[0].member.object_id and not line["own"]:
             self.said.append(WORDS["keep"])
 
     def _record(self, now: float, mates: list[Mate]) -> None:
@@ -808,8 +809,8 @@ class RoomKeeper:
             return False
         if room not in self.choice:
             self.survey(time.time())  # the last look may be from before the party was together
-        if room not in self.choice or self.theirs(self.map.rooms[room], time.time()):
-            return False
+        if room not in self.choice or self.theirs(self.map.rooms[room], time.time()) or self.fixed not in (0, room):
+            return False  # the room a member asked for comes before it
         self._wish, self._chosen = room, (0.0, None)
         return True
 
@@ -895,7 +896,7 @@ class RoomKeeper:
         if s.world.sitting and self.room is not None and self._nearest(now, skip):
             self.sit(False, now)
             return self._set(Order("stand", "gets up"), now)
-        if self.room is not None and not further:
+        if self.room is not None and not further and not self._goes_as_wished():
             mob = self._nearest(now, skip)
             if mob:
                 self._empty.pop(self.room.id, None)
@@ -912,6 +913,12 @@ class RoomKeeper:
     def fixed(self) -> int:
         """The room that is not ours to change: a member asked for it, or stays in it. 0: none."""
         return self.kept or (self.stays.room if self.stays is not None else 0)
+
+    def _goes_as_wished(self) -> bool:
+        """Whether we are to leave our room for one that was chosen for us: the monsters here do not hold us."""
+        order = self._chosen[1]
+        wish = self._wish or (order.room if order is not None and order.kind == "go" and order.why == "wish" else 0)
+        return wish not in (0, self.room.id) and self.stays is None
 
     def _stay_with(self, mate: Mate, now: float) -> None:
         """
@@ -994,7 +1001,7 @@ class RoomKeeper:
             others = len(self.near(mates)) > 1
             if self._notice[0] != order.room:
                 self._notice = (order.room, now)
-                if others:
+                if others and order.room != self.fixed:  # back to the room we keep: «йдемо далі» would give it up
                     self.said.append(WORDS["go"])
             if others and not further and now - self._notice[1] < NOTICE_S:
                 return Order("stand", "goes on", room=order.room)
