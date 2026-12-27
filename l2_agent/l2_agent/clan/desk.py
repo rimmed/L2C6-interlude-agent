@@ -150,8 +150,9 @@ class ClanDesk:
                 m.joined(state.name, now)
                 m.save()
             own = state.member(s.char.name)
-            if own is not None:
+            if own is not None and m.current.get("unit") != own.pledge_type:
                 m.current["unit"] = own.pledge_type
+                m.save()
             others = [member.name for member in state.online() if member.name != s.char.name]
             m.watch(len(others), now)
             m.saw_members([*others, s.char.name], now)
