@@ -37,6 +37,8 @@ REGION_CELLS = 2048
 TILE_ZERO_X, TILE_ZERO_Y = 20, 18
 #: the deepest step down (world units) between neighbour cells the agent takes ...
 MAX_STEP = 48
+#: a creature this far above or below the ground at most stands on it: the height of its spawn is not that of the ground
+FLOATS = 128
 #: ... and the highest climb: the server stops a move whose ground rises more than this from one cell to the next
 #: (GeoEngine.HEIGHT_INCREASE_LIMIT); routes with steps of 41-48 up stalled in the Elven Village
 MAX_CLIMB = 40
@@ -136,6 +138,14 @@ class GeoMap:
         """The ground height at ``(x, y)`` nearest to ``z``, ``None`` off the map."""
         here = self.layer(*self.cell(x, y), z)
         return here[0] if here is not None else None
+
+    def grounded(self, spot: Point) -> Point:
+        """
+        The ground under a creature. The server leaves a monster at the height of its spawn, tens of units above the
+        ground at times, and counts its lines to it from the ground: so must whoever asks for a line to it.
+        """
+        ground = self.height_near(spot.x, spot.y, spot.z)
+        return spot if ground is None or abs(ground - spot.z) > FLOATS else Point(spot.x, spot.y, ground)
 
     @staticmethod
     def cell(x: float, y: float) -> tuple[int, int]:

@@ -11,7 +11,7 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from l2_agent.approach import CLOSE, Approach, Step
+from l2_agent.approach import CAST_RANGE, CLOSE, Approach, Step
 from l2_agent.geomap import GeoMap
 from l2_agent.knowledge import DATA_DIR, Point
 from l2_agent.localmap import LocalMap
@@ -68,6 +68,22 @@ class PlacesTest(unittest.TestCase):
         self.assertTrue(self.geomap.comes_back(herb, Point(88760, 23520, -3680)), "in the hole already")
         for a, b, _ in PLACES:
             self.assertTrue(self.geomap.comes_back(Point(*b, Z), Point(*a, Z)), (a, b))
+
+    def test_a_monster_above_the_ground_is_in_a_clear_line(self):
+        """
+        2026-12-27 19:17: a Formor stood 80 above the ground where it had come up. "No clear line", at no distance at
+        all: a summoner beat it with its weapon for half a minute, for spells it went on looking for a way.
+        """
+        mob = Point(92174, 22822, -3368)
+        self.assertEqual(self.geomap.grounded(mob).z, -3448)
+        for at in ((92432, 22690, -3344), (92271, 22782, -3416), (92212, 22816, -3424), (92174, 22822, -3448)):
+            with self.subTest(at=at):
+                ways = LocalMap(SimpleNamespace(position=at), self.geomap)
+                self.assertTrue(ways.clear(Point(*at), mob, CAST_RANGE))
+                self.assertTrue(ways.clear(Point(*at), mob, 40.0))
+                self.assertTrue(ways.seen(Point(*at), mob))
+                self.assertIsNotNone(ways.length_to(mob))
+        self.assertEqual(self.geomap.grounded(Point(92174, 22822, -3000)).z, -3000, "too far: another floor")
 
     def test_the_length_agrees_with_the_path_search(self):
         for a, b, _ in PLACES:
