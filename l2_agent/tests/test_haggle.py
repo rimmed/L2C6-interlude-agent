@@ -20,8 +20,8 @@ from l2_agent.market.deal import OFF, DirectDeal, missing, window
 from l2_agent.market.places import landmark_in
 from l2_agent.mind.directives import parse_command
 from l2_agent.mind.port import append_line
-from l2_agent.society.haggle import Haggle, adena_text, numbers, parse_offer
-from l2_agent.society.market_talk import MarketTalk
+from l2_agent.society.haggle import Haggle, adena_text, item_of, numbers, parse_offer
+from l2_agent.society.market_talk import UA_NAMES, MarketTalk
 from l2_agent.society.society import Society
 from l2_agent.society.style import ukrainian
 
@@ -46,6 +46,29 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(offer("wtb bsps d")[0][1], 3948)
         self.assertEqual(offer("kuplu nitki po 90"), [("wtb", 1868, None, 90)])
         self.assertEqual(offer("привіт усім"), [])
+
+    def test_a_resource_word_in_the_name_of_gear(self):
+        """2026-12-26: "Bone Helmet" was heard as bones, and agreed on at 142 adena."""
+        for text in ("скільки хочеш за Bone Helmet? візьму 1 шт", "WTS Piece Bone Gaiters", "wtb bone helm", "Leather Boots",
+                     "WTB Hard Leather Shirt", "продам Mithril Dagger", "WTS Silver Arrow", "Crystal Dagger",
+                     "Recipe: Steel", "Puma Skin Shirt", "Spinebone Sword", "Claymore"):
+            self.assertIsNone(item_of(text, {}), text)
+        for text, item in (("wtb bone", 1872), ("WTS Animal Bone 30шт", 1872), ("bones x20 по 150", 1872),
+                           ("продам кістки", 1872), ("wts leather Gludio", 1882), ("wtb haste potion", 734),
+                           ("Coarse Bone Powder", 1881), ("silver nugget", 1873), ("wts crystal d", 1458),
+                           ("Crystal: D-Grade", 1458), ("wtb iron ore", 1869), ("WTS Mithril Ore", 1876)):
+            self.assertEqual(item_of(text, {}), item, text)
+
+    def test_the_goods_by_their_whole_name(self):
+        goods = {45: "Bone Helmet", 33: "Hard Leather Shirt", 22: "Leather Shirt", 1882: "Leather", 1872: "Animal Bone"}
+        for text, item in (("WTB Bone Helmet", 45), ("wtb hard leather shirt", 33), ("wtb leather shirt", 22),
+                           ("wtb leather", 1882), ("wtb leather boots", None), ("wtb bone", 1872)):
+            self.assertEqual(item_of(text, goods), item, text)
+        self.assertIsNone(item_of("wtb Hard Leather Shirt", {22: "Leather Shirt"}))
+
+    def test_an_item_is_heard_by_the_name_an_agent_says(self):
+        for item_id, name in UA_NAMES.items():
+            self.assertEqual(item_of(name, {}), item_id, name)
 
     def test_adena_text(self):
         self.assertEqual([adena_text(p) for p in (90, 1000, 2500, 1250, 1_200_000)], ["90", "1к", "2.5к", "1250", "1.2кк"])
@@ -452,6 +475,21 @@ class PlaceTalkTest(unittest.TestCase):
         for deal in (sells, buys):
             self.assertEqual((deal["args"]["town"], deal["args"]["place"]), ("Dion", "біля торговця Lara"))
             parse_command(deal)
+
+    def test_the_buyer_hears_that_it_is_another_thing(self):
+        want = {"item_id": 45, "name": "Bone Helmet", "count": 1, "bid": 20_000, "most": 25_000, "value": 22_000}
+        buyer, market = self.link("BlackSmith", (18712, 145704, 0), wants=[want]), MarketTalk(random.Random(1))
+        market.start(buyer, "WildRaven7", "wts", 45, None, None, 0.0, "Dion")
+        self.assertIn("Bone Helmet", market.whisper(buyer, "WildRaven7", "є 1 шт кістки, по 142", 1.0))
+        self.assertNotIn(("BlackSmith", "WildRaven7"), market.talks)
+        market.start(buyer, "WildRaven7", "wts", 45, None, None, 2.0, "Dion")
+        market.whisper(buyer, "WildRaven7", "Bone Helmet є, 1 шт, по 21000", 3.0)
+        self.assertIn(("BlackSmith", "WildRaven7"), market.talks)
+
+    def test_the_seller_without_the_thing_offers_no_other(self):
+        bones = {"item_id": 1872, "name": "Animal Bone", "count": 1, "ask": 142, "least": 100, "value": 140}
+        seller, market = self.link("WildRaven7", (18712, 145704, 0), goods=[bones]), MarketTalk(random.Random(1))
+        self.assertIsNone(market.whisper(seller, "BlackSmith", "куплю Bone Helmet, візьму 1 шт", 1.0))
 
     def test_where_are_you(self):
         market, seller, buyer, said, _ = self.agreed()

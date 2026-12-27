@@ -21,9 +21,9 @@ from l2_client.packets import STORE_MSG_MAX
 
 from ..craft import CraftPlanner, RecipeBook, Stockroom
 from ..craft.recipes import CREATE_ITEM
-from ..equipment import BLESSED_SPIRITSHOTS, SOULSHOTS, SPIRITSHOTS, shots_left
+from ..equipment import shots_left
 from ..gear import GearRater, _slot, grade_of
-from ..knowledge import Point
+from ..knowledge import GRADED_SHOTS, Point
 from .browse import ShopBrowser
 from .deal import DealResult, DirectDeal
 from .demand import DemandMemory
@@ -31,13 +31,14 @@ from .disposition import Decision, LootDisposition, MarketView
 from .gear_wish import GearWish, market_fare
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
-from .places import MARKETS, REACH, TOWN_REACH, nearest_market
+from .places import MARKETS, REACH, TOWN_REACH, nearest_market, town_in
 from .prices import DEAR_FROM, WANTED, PriceBook
 from .relevance import Context, Relevance
 from .shop import NO_STORE_HERE, PrivateShop
-from .sources import ItemSources
+from .sources import NPC_TAX, ItemSources
 from .stock import StockPolicy
 from .town_shops import TownShops
+from .where_sold import WhereSold
 
 log = logging.getLogger(__name__)
 
@@ -71,6 +72,8 @@ TRADER_BUYS_TO, TRADER_SELLS_FROM = 0.85, 0.95
 SPENDS = 0.4
 #: it begins to haggle for the shots it needs at this share of the most it pays
 SHOTS_BID = 0.85
+#: what no merchant sells is worth this much more than the merchants' price would be
+SHOTS_SCARCE = 1.25
 #: so far it walks to look for shots in the players' stores when a merchant has them too
 SHOTS_WALK = 4000.0
 #: a store's list looked at this long ago is looked at again
@@ -128,6 +131,8 @@ class MarketDesk:
         self._heard_at = time.time()
         #: what the merchants of the market towns sell, and what a thing costs altogether
         self.town_shops = TownShops(k)
+        #: the towns players sell shots in
+        self.where = WhereSold()
         self.sources = ItemSources(k, self.prices, self.town_shops, lambda: self.town)
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng, self.demand, self._common,
                                            lambda i: self.town_shops.price(i, self.town) if self._is_gear(i) else None)
@@ -153,9 +158,8 @@ class MarketDesk:
 
     def take_up(self, book: RecipeBook, own: Callable[[], dict[int, int]]) -> CraftPlanner:
         """Let it craft: ``book`` holds its recipes, ``own`` what it uses itself (item id -> how much it wants)."""
-        shots = frozenset(i for table in (SOULSHOTS, SPIRITSHOTS, BLESSED_SPIRITSHOTS) for g, i in table.items() if g)
         self.stockroom = Stockroom(self.trader, self.traveller, self.root / "stockroom" / f"{self.agent}.json")
-        self.craft = CraftPlanner(book, self.sources, self.demand, own, shots, self.stockroom.count)
+        self.craft = CraftPlanner(book, self.sources, self.demand, own, GRADED_SHOTS, self.stockroom.count)
         self.stock.products, self.stock.held_back = self.craft.products, self.craft.keeps
         return self.craft
 
@@ -370,16 +374,25 @@ class MarketDesk:
         return self.decisions
 
     def hear(self) -> None:
-        """What the players asked for in the chat since the last time, of the things it has in its bag."""
-        from ..society.haggle import parse_offer  # noqa: PLC0415  (the society knows the market, not the other way)
+        """
+        What the players asked for in the chat since the last time, of the things it has in its bag, and in which town
+        they sell shots.
+        """
+        # the society knows the market, not the other way
+        from ..society.haggle import parse_offer  # noqa: PLC0415
+        from ..society.router import skeleton  # noqa: PLC0415
 
         lines = [c for c in list(getattr(self.session, "chat", ())) if c["time"] > self._heard_at and not c["own"]]
         if not lines:
             return
         self._heard_at = lines[-1]["time"]
         names = {b.item_id: b.name for b in self.stock.batches(self.session.char.items)}
+        k = self.session.knowledge
+        known = {**{i: k.item_name(i) for i in GRADED_SHOTS if k.item(i) is not None}, **names}
         for line in lines:
-            for offer in parse_offer(line["text"], names, self.prices.value):
+            for offer in parse_offer(line["text"], known, self.prices.value):
+                if offer.side == "wts" and offer.item_id in GRADED_SHOTS:
+                    self.where.seen(offer.item_id, town_in(skeleton(line["text"])), line["time"])
                 if offer.side == "wtb" and offer.item_id in names:
                     self.demand.note(offer.item_id, "asked", line["name"])
                     if offer.price:
@@ -443,8 +456,8 @@ class MarketDesk:
         out = []
         for i, n in wanted.items():
             most = p.most(i)
-            if i == shot_item:  # it needs them: any player's under the merchant's price will do
-                most = max(most, round(self.sources.worth(i)))
+            if i == shot_item:
+                most = self._most_for_shots(i)
             elif i in crafts:
                 most = crafts[i][1]
             elif economy >= TRADER_ECONOMY:  # bought to be sold again: with a margin
@@ -642,8 +655,11 @@ class MarketDesk:
             self.browser.looked[shop["object_id"]] = time.time()  # one that did not open is not tried at once again
             if got is not None:
                 looked += 1
-                for item in got["items"] if got["kind"] == "buy" else ():
-                    self.demand.note(item["item_id"], "bid", shop.get("name", ""))
+                for item in got["items"]:
+                    if got["kind"] == "buy":
+                        self.demand.note(item["item_id"], "bid", shop.get("name", ""))
+                    elif item["item_id"] in GRADED_SHOTS:
+                        self.where.seen(item["item_id"], self.town, time.time())
             self.session.idle(self.rng.uniform(1.0, 3.0))  # reads the list as a player does
         self.prices.save()
         return looked
@@ -670,6 +686,16 @@ class MarketDesk:
         most = {item_id: max_price} if max_price else None
         return self.browser.buy(owner, {item_id: count}, most).get(item_id, 0)
 
+    def _most_for_shots(self, shot: int) -> int:
+        """
+        It needs them: any player's under the merchant's price will do, and where no merchant has them more than that
+        price as well.
+        """
+        worth = round(self.sources.worth(shot))
+        if not self.session.knowledge.sellers_of(shot):
+            worth = max(worth, round(self.session.knowledge.item_price(shot) * NPC_TAX * SHOTS_SCARCE))
+        return max(self.prices.most(shot), worth)
+
     def buy_shots(self, shot: int, count: int, stop: Callable[[], bool] | None = None) -> int:
         """
         Buy up to ``count`` of ``shot`` in the players' stores of the market here, the cheapest first, each under what
@@ -682,7 +708,7 @@ class MarketDesk:
             far = self.session.distance(spot.x, spot.y) > SHOTS_WALK
             if far and self.session.knowledge.sellers_of(shot) or not self.go_to():
                 return 0
-        most, bought = max(self.prices.most(shot), round(self.sources.worth(shot))), 0
+        most, bought = self._most_for_shots(shot), 0
         self.browse("sell", stop=stop)
         # only now: while it looks around the list of its wants is made anew, without the shots it still has enough of
         self.wanting[shot] = {"item_id": shot, "count": count, "most": most}

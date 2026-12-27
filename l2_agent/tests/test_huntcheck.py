@@ -112,11 +112,13 @@ class PlayersShotsTest(unittest.TestCase):
     def test_in_a_party_it_looks_at_the_stores_too(self):
         """The mind has another mode than ``free`` in a party, which stops the steps of the character itself."""
         stops, trips = [], []
-        market = SimpleNamespace(buy_shots=lambda shot, count, stop: stops.append(stop()) or 300,
-                                 go_to=lambda: trips.append(1) or len(trips) > 1)
+        where = SimpleNamespace(in_vain=lambda *_: self.fail("it got some"))
+        market = SimpleNamespace(buy_shots=lambda shot, count, stop: stops.append(stop()) or 300, where=where,
+                                 go_to=lambda town: trips.append(town) or len(trips) > 1)
         me = SimpleNamespace(market=market, in_fight=False, mind=SimpleNamespace(interrupt=lambda: True), _shots_trip_at=0.0,
                              equipment=SimpleNamespace(auto_shots=lambda: None, _shot_item=lambda: SHOT),
                              hunt_check=check(self.bag()))
+        me._shots_town = lambda: "Dion"
         me._shots_of_players = lambda shot, count: Character._shots_of_players(me, shot, count)
         self.assertEqual(me._shots_of_players(SHOT, 300), 300)
         self.assertEqual(stops, [False])

@@ -8,6 +8,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_crafter``.
 import math
 import random
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -179,6 +180,19 @@ class MarketTest(CrafterCase):
         shot, = (w for w in desk.wants(shot_item=SHOT, shot_target=2000) if w["item_id"] == SHOT)
         self.assertGreaterEqual(shot["bid"], int(0.85 * shot["most"]))
         self.assertLessEqual(shot["bid"], shot["most"])
+
+    def test_what_no_merchant_has_may_cost_more(self):
+        rich, poor = (self.crafter({}, known=False, world=World(shots=s))._most_for_shots(SHOT) for s in (False, True))
+        self.assertEqual(rich, 15)
+        self.assertLess(poor, 12)
+
+    def test_the_town_of_an_ad(self):
+        desk = self.crafter({}, known=False)
+        now = time.time()
+        desk.session.chat = [{"time": now, "own": False, "name": "Smith", "text": "продам Soulshot: D-grade по 11, Діон"},
+                             {"time": now, "own": False, "name": "Jones", "text": "куплю Soulshot: D-grade, Глудін"}]
+        desk.hear()
+        self.assertEqual(desk.where.known(SHOT, now), ["Dion"])
 
     def test_the_wants_made_anew_while_it_looks_around(self):
         desk, spot = self.crafter({}, known=False), SimpleNamespace(x=0, y=0)
