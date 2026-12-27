@@ -68,6 +68,8 @@ class NavConfig:
     #: progress (units) that counts as moving
     min_progress: float = 40.0
     detours: int = 6
+    #: ... of a walk straight on to where the geodata knows no way: it is wrong at times, but a wall stays a wall
+    blind_detours: int = 2
     #: a stalled walk sends its move again this often at most
     resend_s: float = 1.0
     detour_offset: float = 600.0
@@ -135,7 +137,9 @@ class Navigator:
             if not route and self.geomap is not None and (before > BLIND_WALK or other_level(Point(*s.position), target)):
                 return False  # no way there: not even straight on, to another floor
             if not route:
-                return self._walk(target, arrive, deadline - time.time(), interrupt, self.cfg.detours)
+                blind = self.geomap is not None and before > ROUTE_MIN
+                return self._walk(target, arrive, deadline - time.time(), interrupt,
+                                  self.cfg.blind_detours if blind else self.cfg.detours)
             # a stall first means another plan; detours off the route are the last try
             if self._follow(route, target, arrive, deadline, interrupt, 0 if replans < REPLANS - 1 else 2):
                 return True
