@@ -80,7 +80,7 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "signs": {"step": (str, True), "cabal": (str, False), "seal": (int, False), "minutes": ((int, float), False)},
     # the clan (l2_agent.clan). clan_invite: a player in sight, into a unit (0 the clan, -1 its academy); clan_answer:
     # the open invitation; clan_rank: grade 1 (deputy) .. 5 (member); clan: a step of the clan's desk (create,
-    # ranks, level_up, give, bank, skills, academy, guard, knights, halls, bid, ally, own), steer: the leader's wishes
+    # ranks, level_up, give, bring, bank, skills, academy, guard, knights, halls, bid, ally, own), steer: the leader's wishes
     "clan_invite": {"player": (str, True), "unit": (int, False)},
     "clan_answer": {"accept": (bool, True)},
     "clan_leave": {"reason": (str, False)},
@@ -89,6 +89,7 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "ally_invite": {"player": (str, True)},
     "ally_answer": {"accept": (bool, True)},
     "clan": {"step": (str, True), "name": (str, False), "adena": (int, False)},
+    "clan_call": {"kind": (str, True), "amount": (int, True), "level": (int, True), "item": (int, False)},
     "clan_steer": {"recruit": (bool, False), "min_level": (int, False), "goal": (str, False)},
     "cancel": {"id": (str, True)},
 }

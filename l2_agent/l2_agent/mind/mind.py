@@ -61,7 +61,7 @@ ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
 FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
         "gesture", "choose_room", "clan_invite", "clan_answer", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
-        "clan_steer")
+        "clan_steer", "clan_call")
 #: what a dead character cannot do: refused, not put off until it is raised
 LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
@@ -540,6 +540,8 @@ class Mind:
             s.send(packets.build_answer_join_ally(a["accept"]))
             clan.ally_invite = None
             return True, ""
+        if k == "clan_call":  # the leader's call for a need, heard in the clan's chat
+            return (True, "") if desk.called(a) else (False, "no call a member of a clan takes")
         if k == "clan_steer":
             if not desk.is_leader:
                 return False, "not the leader of a clan"

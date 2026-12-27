@@ -19,10 +19,12 @@ from l2_client import packets
 
 from ..clan.charter import ClanCharter
 from ..clan.choice import FRIEND_FROM, ClanChoice
+from ..clan.growth import ADENA, ClanDuty
+from ..clan.growth import CALL_EVERY_S as NEED_EVERY_S
 from ..clan.leader import ACADEMY, MEMBER, REFUSES_BELOW, ClanLeader
 from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
-from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, read
+from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, read_need
 from ..clan.state import ClanMember, ClanState
 from ..market.places import nearest_market, town_in
 from ..roles import role_of
@@ -56,6 +58,10 @@ IN_TOWN = 6000.0
 FRESH_S = 60.0
 
 
+#: the things a clan's level takes, as the leader names them
+ITEM_NAMES = {1419: "Blood Mark"}
+
+
 @dataclass
 class Waiting:
     """A whisper the agent waits an answer to: ``what`` it asked (``ask``: to be taken, ``offer``: it called)."""
@@ -75,7 +81,10 @@ class ClanTalk:
         self.memory = memory or ClanMemory(getattr(persona, "name", "") or "agent")
         self.choice = ClanChoice(self.leaning, self.memory, self.rng)
         self.leader = ClanLeader(self.leaning, self.memory, rng=self.rng)
+        self.duty = ClanDuty(self.leaning, self.rng)
         self.words = Recruiter(self.rng)
+        #: the leader: the need it called the clan for last, (kind, level, item) -> when
+        self._needed: dict[tuple, float] = {}
         self._status: dict = {}
         self._attitude = lambda name: 0.0
         self.waiting: dict[str, Waiting] = {}
@@ -221,6 +230,8 @@ class ClanTalk:
             if said.kind == OFFER:
                 return self._offered(speaker, said.clan, now)
             return False
+        if channel == "clan":
+            return self._clan_line(speaker, text, now)
         if channel not in ("all", "shout", "trade"):
             return False
         said = read(text)
@@ -404,6 +415,31 @@ class ClanTalk:
             self._seek_at = now
             self._say("shout", self.words.line("seeks", **self._own_words()), kind="clan_ad")
 
+    def _clan_line(self, speaker: str, text: str, now: float) -> bool:
+        """A line of the clan's chat: the leader's call for what the next level lacks is taken to the character."""
+        need = read_need(text)
+        if need is None or self.me.get("leader") or speaker.lower() != str(self.clan.get("leader") or "").lower():
+            return False
+        self._out.append({"kind": "clan_call", "args": dict(need), "why": f"{speaker} calls the clan: {text}"})
+        if self.duty.answers():
+            self._say("clan", self.words.line("will_give" if need["kind"] == ADENA else "will_hunt"))
+        return True
+
+    def _call_clan(self, now: float) -> None:
+        """The leader says in the clan's chat what the next level lacks, now and then, with somebody there to hear."""
+        need = self.me.get("call")
+        if not need or int(self.clan.get("online") or 0) < 2:
+            return
+        key = (need.get("kind"), int(need.get("level") or 0), int(need.get("item") or 0))
+        if now - self._needed.get(key, 0.0) < NEED_EVERY_S * self.rng.uniform(0.8, 1.3):
+            return
+        self._needed[key] = now
+        if need.get("kind") == ADENA:
+            text = self.words.line("needs_adena", level=need["level"], amount=amount_words(int(need["amount"])))
+        else:
+            text = self.words.line("needs_item", level=need["level"], item=ITEM_NAMES.get(int(need["item"]), "річ"))
+        self._say("clan", text)
+
     def _member(self, now: float) -> None:
         """In a clan: leave it when it is dead or its leader has become an enemy."""
         if self._left or self.me.get("leader") or now - self._weighed_at < LEAVE_WEIGH_S:
@@ -456,6 +492,7 @@ class ClanTalk:
         """The leader: a rank for who has earned one, and out with who is gone for long or has become an enemy."""
         members = self.me.get("members") or []
         own = self.name
+        self._call_clan(now)
         if now - self._rank_at > RANK_EVERY_S:
             deputy_free = not any(int(m.get("grade") or 0) == 1 for m in members)
             for m in members:

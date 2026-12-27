@@ -204,6 +204,8 @@ class Character:
         if self.cfg.clans:
             self.clan_desk = ClanDesk(s, self.agent, self.persona, self.traveller, self.talker, self.trader,
                                       self.cfg.state_dir, reserve=self.cfg.reserve, rng=self.rng)
+            if self.market is not None:
+                self.market.clan_wants = self.clan_desk.wanted  # e.g. a Blood Mark for the clan's third level
         s.listeners.append(self._refresh_status)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")

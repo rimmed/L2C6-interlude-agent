@@ -120,10 +120,11 @@ class ClanOffice:
     # What things cost
     # ------------------------------------------------------------------
 
-    def missing(self, state: ClanState, bank_adena: int = 0) -> dict:
+    def missing(self, state: ClanState, bank_adena: int = 0, bank_items: dict[int, int] | None = None) -> dict:
         """
         What raising the clan by one level still lacks: ``sp``, ``adena`` (the leader's own plus what it can take from
-        the clan's warehouse), ``item`` (its id; ``quest`` names the quest that gives it), ``reputation``,
+        the clan's warehouse), ``item`` (its id; ``quest`` names the quest that gives it; one in the clan's warehouse
+        counts as there), ``reputation``,
         ``members``. Empty: the level can be raised now. ``{"level": 8}`` for a clan at the top.
         """
         s = self.session
@@ -136,7 +137,7 @@ class ClanOffice:
             out["sp"] = cost.sp - sp
         if s.adena + bank_adena < cost.adena:
             out["adena"] = cost.adena - s.adena - bank_adena
-        if cost.item and s.item_count(cost.item) < 1:
+        if cost.item and s.item_count(cost.item) < 1 and (bank_items or {}).get(cost.item, 0) < 1:
             out["item"] = cost.item
             if cost.quest:
                 out["quest"] = cost.quest

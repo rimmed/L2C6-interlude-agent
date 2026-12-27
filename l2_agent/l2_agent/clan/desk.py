@@ -25,6 +25,7 @@ from .bank import ClanBank
 from .calendar import ClanCalendar
 from .charter import ClanCharter, clan_name
 from .choice import ClanChoice
+from .growth import ADENA, CALL_GIFT_EVERY_S, CALL_S, ITEM, ClanDuty, ClanGrowth, ClanNeed
 from .hall import HALL_LEVEL, HallDesk
 from .leader import DEPUTY, OFFICER, RANK_PRIVILEGES, ClanLeader
 from .leaning import ClanLeaning
@@ -53,12 +54,14 @@ AGAIN_S = 3600.0
 NO_MASTER_AGAIN_S = 300.0
 #: the leader looks into the clan's warehouse this often
 BANK_EVERY_S = 4 * 3600.0
+#: ... and this often while it waits for a thing it called the clan for
+CALLED_BANK_EVERY_S = 1800.0
 #: the status brings the memory up to the game this often
 WATCH_EVERY_S = 10.0
 #: members listed in the brief at most
 MEMBERS_SHOWN = 60
-STEPS = ("create", "ranks", "level_up", "give", "bank", "skills", "academy", "guard", "knights", "halls", "bid",
-         "ally", "own", "leave")
+STEPS = ("create", "ranks", "level_up", "give", "bring", "bank", "skills", "academy", "guard", "knights", "halls",
+         "bid", "ally", "own", "leave")
 
 
 def _clamp(x: float) -> float:
@@ -84,6 +87,8 @@ class ClanDesk:
         self.choice = ClanChoice(self.leaning, self.memory, self.rng)
         self.leader = ClanLeader(self.leaning, self.memory, rng=self.rng)
         self.calendar = ClanCalendar(self.leaning)
+        self.growth = ClanGrowth()
+        self.duty = ClanDuty(self.leaning, self.rng)
         self.office = ClanOffice(session, traveller, talker)
         self.bank = ClanBank(session, traveller, trader)
         self.hall = HallDesk(session, traveller, talker)
@@ -145,8 +150,43 @@ class ClanDesk:
             self.session.send(packets.build_request_pledge_member_power_info(name))
 
     def missing(self) -> dict:
-        """What the clan's next level still needs, with the adena of the clan's warehouse counted in."""
-        return self.office.missing(self.state, self.bank.adena or 0)
+        """What the clan's next level still needs, with what lies in the clan's warehouse counted in."""
+        return self.office.missing(self.state, self.bank.adena or 0, self.bank.items)
+
+    # ------------------------------------------------------------------
+    # The leader's call and the member's answer
+    # ------------------------------------------------------------------
+
+    def called(self, need: dict, now: float | None = None) -> bool:
+        """The leader called the clan for a need (heard in the clan's chat): the member keeps it for a while."""
+        heard = ClanNeed.load(need)
+        if heard is None or not self.state.in_clan or self.is_leader:
+            return False
+        self.memory.current["call"] = {**heard.dump(), "at": time.time() if now is None else now}
+        self.memory.save()
+        return True
+
+    def call(self, now: float | None = None) -> ClanNeed | None:
+        """The need the character knows of: the leader's own for its clan, a member's as it heard it."""
+        now = time.time() if now is None else now
+        if not self.state.in_clan:
+            return None
+        if self.is_leader:
+            return self.growth.need(self.state.level, self.missing())
+        heard = self.memory.current.get("call")
+        if not heard or now - float(heard.get("at") or 0.0) > CALL_S or int(heard.get("level") or 0) <= self.state.level:
+            return None  # old, or the clan has that level by now
+        return ClanNeed.load(heard)
+
+    def wanted(self) -> dict[int, int]:
+        """Things the clan needs that this character would hunt for: item id -> what one is worth to it."""
+        need = self.call()
+        if need is None or need.kind != ITEM or self.session.item_count(need.item) > 0:
+            return {}
+        worth = self.duty.goes_for(need, int(self.session.char.level))
+        if self.is_leader:
+            worth *= 2  # its own clan: twice as keen
+        return {need.item: int(worth)} if worth else {}
 
     def brief(self) -> dict:
         """The player and its clan for the status: the society's clan talk and a planner read it."""
@@ -167,6 +207,9 @@ class ClanDesk:
                     "may_invite": self.may(Privilege.INVITE_MEMBER), "may_expel": self.may(Privilege.REMOVE_MEMBER),
                     "room": state.room(), "quiet_s": round(now - m.quiet_since) if m.quiet_since else 0,
                     "units": {str(unit): state.room(unit) for unit in state.units}})
+        need = self.call(now)
+        if need is not None:
+            out["call"] = need.dump()
         if leads or out["may_invite"]:
             members = sorted(state.members.values(), key=lambda member: (not member.online, member.name))
             out["members"] = [{"name": member.name, "level": member.level, "online": member.online,
@@ -175,6 +218,7 @@ class ClanDesk:
                               for member in members[:MEMBERS_SHOWN]]
         if leads:
             out.update({"charter": self.leader.charter.dump(), "needs": self.missing(), "bank": self.bank.adena,
+                        "next": self.growth.step(state.level, self.missing()),
                         "recruits": self.leader.recruits, "bid": self.hall.bid_on or None})
         return out
 
@@ -205,6 +249,14 @@ class ClanDesk:
         if not state.listed_at:
             return out
         gift = self.choice.gift(s.adena, self.reserve, now) if state.level >= WAREHOUSE_LEVEL else 0
+        need = None if self.is_leader else self.call(now)
+        if need is not None and state.level >= WAREHOUSE_LEVEL:
+            if need.kind == ADENA and now - float(self.memory.current.get("gave_at", 0.0)) >= CALL_GIFT_EVERY_S \
+                    and self.duty.gift(need, s.adena, self.reserve):
+                offer("give", 0.45 + 0.3 * lean.loyalty + 0.15 * lean.affinity)  # the leader asked: sooner than by itself
+                gift = 0
+            elif need.kind == ITEM and s.item_count(need.item) > 0:
+                offer("bring", 0.5 + 0.3 * lean.loyalty)
         if gift:
             offer("give", 0.25 + 0.3 * lean.loyalty + 0.15 * lean.affinity)
         own = self.windows()
@@ -218,7 +270,9 @@ class ClanDesk:
             self.memory.charter = self.leader.charter.dump()
         if not self.memory.current.get("ranks_set"):
             offer("ranks", 0.9)
-        if state.level >= WAREHOUSE_LEVEL and (self.bank.adena is None or now - self.bank.seen_at > BANK_EVERY_S):
+        asked = self.call(now)  # a thing asked for may lie in the warehouse by now: the leader looks more often
+        looks_every = CALLED_BANK_EVERY_S if asked is not None and asked.kind == ITEM else BANK_EVERY_S
+        if state.level >= WAREHOUSE_LEVEL and (self.bank.adena is None or now - self.bank.seen_at > looks_every):
             offer("bank", 0.3 + 0.2 * getattr(self.persona, "conscientiousness", 0.5))
         missing = self.missing()
         if state.level < MAX_LEVEL and not missing:
@@ -312,6 +366,9 @@ class ClanDesk:
         cost = LEVELS[state.level + 1]
         if s.adena < cost.adena and (self._no_warehouse() or self.bank.take(cost.adena - s.adena) <= 0):
             return False
+        if cost.item and s.item_count(cost.item) < 1 and self.bank.items.get(cost.item, 0) > 0 \
+                and self.bank.take_item(cost.item) <= 0:  # a member brought it
+            return False
         return self.office.level_up()
 
     def _no_warehouse(self) -> bool:
@@ -321,10 +378,20 @@ class ClanDesk:
         self.refusal = f"the clan has a warehouse from level {WAREHOUSE_LEVEL} on"
         return True
 
+    def _bring(self) -> bool:
+        """Put the thing the leader called for into the clan's warehouse."""
+        need = self.call()
+        if need is None or need.kind != ITEM:
+            self.refusal = "the clan asked for no thing"
+            return False
+        return not self._no_warehouse() and self.bank.give_item(need.item, need.amount) > 0
+
     def _give(self, adena: int = 0) -> bool:
         if self._no_warehouse():
             return False
-        amount = int(adena) or self.choice.gift(self.session.adena, self.reserve, time.time())
+        need = None if self.is_leader else self.call()
+        called = self.duty.gift(need, self.session.adena, self.reserve) if need is not None else 0
+        amount = int(adena) or called or self.choice.gift(self.session.adena, self.reserve, time.time())
         given = self.bank.give(amount) if amount > 0 else 0
         if given:
             self.memory.gave(given)

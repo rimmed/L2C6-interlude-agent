@@ -142,6 +142,8 @@ class MarketDesk:
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng, self.demand, self._common,
                                            lambda i: self.town_shops.price(i, self.town) if self._is_gear(i) else None)
         #: what the players buy of the loot, and which monsters give it
+        #: things the character's clan needs that it would hunt for: item id -> worth (``ClanDesk.wanted``)
+        self.clan_wants: Callable[[], dict[int, int]] = dict
         self.gather = GatherWish(k, self.prices, self._spoils, lambda: int(session.char.level), self._own_order)
         self.disposition.gather = self.gather
         self._made_of: dict[int, str] | None = None
@@ -169,9 +171,11 @@ class MarketDesk:
 
     def _own_order(self) -> dict[int, int]:
         """What it would pay for the goods of its own next piece and for a recipe: got by itself they are not bought."""
+        clan = dict(self.clan_wants())  # a thing its clan needs for a level
         if self.craft is None:
-            return {}
-        return {**{i: price for i, (_, price) in self.craft.gear_goods().items()}, **self.craft.places.lacking()}
+            return clan
+        return {**{i: price for i, (_, price) in self.craft.gear_goods().items()}, **self.craft.places.lacking(),
+                **clan}
 
     def _ingredients(self) -> dict[int, str]:
         """What things are made of, by name: the crafters ask for it in the chat."""
