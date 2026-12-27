@@ -90,6 +90,7 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "ally_answer": {"accept": (bool, True)},
     "clan": {"step": (str, True), "name": (str, False), "adena": (int, False)},
     "clan_call": {"kind": (str, True), "amount": (int, True), "level": (int, True), "item": (int, False)},
+    "clan_put": {"what": (str, False)},
     "clan_errand": {"quest": (int, True), "part": (str, True), "monster": (int, False)},
     "clan_steer": {"recruit": (bool, False), "min_level": (int, False), "goal": (str, False)},
     "cancel": {"id": (str, True)},

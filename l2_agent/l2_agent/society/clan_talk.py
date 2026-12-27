@@ -26,7 +26,7 @@ from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
 from ..clan.proof import DELIVER, MEMBER_LEVEL, POISONED, SYMBOL_PART, WAIT_SYMBOLS
 from ..clan.proof import QUEST as PROOF_QUEST
-from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, read_need, read_quest
+from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_need, read_put, read_quest
 from ..clan.state import ClanMember, ClanState
 from ..market.places import nearest_market, town_in
 from ..roles import role_of
@@ -62,6 +62,8 @@ IN_TOWN = 6000.0
 FRESH_S = 60.0
 
 
+#: a gift older than this is no news for the clan's chat (a restart)
+GIFT_NEWS_S = 600.0
 #: after somebody has joined the leader says again what the clan needs, this much later
 TELLS_NEW_S = (240.0, 900.0)
 #: the clan's quest: the leader calls for the symbols and names the herbs at most this often
@@ -100,6 +102,8 @@ class ClanTalk:
         self._quest_said: dict[str, float] = {}
         #: a member: the thing it hands to the leader in the trade it has opened (0: none), and when it tried last
         self._handing, self._handed_at = 0, 0.0
+        #: a member: the gift to the warehouse it spoke of last
+        self._gift_at = 0.0
         self._status: dict = {}
         self._attitude = lambda name: 0.0
         self.waiting: dict[str, Waiting] = {}
@@ -448,6 +452,10 @@ class ClanTalk:
         quest = read_quest(text)
         if quest is not None:
             return self._quest_line(speaker, quest)
+        if self.me.get("leader") and read_put(text):
+            self._out.append({"kind": "clan_put", "args": {}, "why": f"{speaker}: {text}"})
+            self._say("clan", self.words.line("thanks", name=speaker))
+            return True
         need = read_need(text)
         if need is None or self.me.get("leader") or speaker.lower() != str(self.clan.get("leader") or "").lower():
             return False
@@ -501,6 +509,15 @@ class ClanTalk:
         self._quest_said[stage] = now
         self._say("clan", self.words.line("q_herbs", a=three[0], b=three[1], c=three[2]))
 
+    def _tell_gift(self, now: float) -> None:
+        """A member says in the clan's chat what it has just put into the warehouse, so that the leader goes to look."""
+        gift = self.me.get("gift") or {}
+        at = float(gift.get("at") or 0.0)
+        if at <= self._gift_at or now - at > GIFT_NEWS_S or int(self.clan.get("online") or 0) < 2:
+            return
+        self._gift_at = at
+        self._say("clan", self.words.line("put", what=put_words(int(gift.get("adena") or 0), int(gift.get("item") or 0))))
+
     def _hand_over(self, now: float) -> None:
         """A member that carries a thing of the quest opens a trade with the leader when it stands beside it."""
         errand = self.me.get("errand") or {}
@@ -533,6 +550,7 @@ class ClanTalk:
         """In a clan: leave it when it is dead or its leader has become an enemy."""
         if not self.me.get("leader"):
             self._hand_over(now)
+            self._tell_gift(now)
         if self._left or self.me.get("leader") or now - self._weighed_at < LEAVE_WEIGH_S:
             return
         self._weighed_at = now

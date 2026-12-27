@@ -569,6 +569,19 @@ class DeskTest(unittest.TestCase):
         member.memory.left("expelled")
         self.assertEqual((member.memory.current, member.memory.history), ({}, []))
 
+    def test_leader_looks_into_the_warehouse_when_told(self):
+        s = FakeSession(level=45, adena=5000)
+        in_clan(s)
+        s.clan.level = 1
+        boss = self.desk(s, stored=1000)
+        boss.memory.joined("Wolves")
+        boss.memory.current["ranks_set"] = True
+        self.assertGreater(self.steps(boss)["bank"], 0.5)  # its call is out: sooner than usual
+        boss.run("bank")
+        self.assertNotIn("bank", self.steps(boss))
+        self.assertTrue(boss.told_of_gift(time.time() + 1))
+        self.assertGreater(self.steps(boss)["bank"], 0.6)
+
     def test_blood_mark_for_the_third_level(self):
         """The leader calls for the Blood Mark, a member that has one brings it, the leader takes it and levels."""
         s = FakeSession(level=45, adena=5000, sp=400000)

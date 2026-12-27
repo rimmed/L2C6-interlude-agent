@@ -73,7 +73,8 @@ turns the part the members can bring into one `ClanNeed`: adena (levels 1 and 2,
 no warehouse and its leader saves alone) or a thing that can be handed over (the Blood Mark of level 3; it drops from
 the Blood Queens of the Dragon Valley, level 60). The leader says it in the clan's chat every few hours
 (`ClanTalk._call_clan`); a member's talk reads the line (`recruit.read_need`) and passes it to its character as the
-command `clan_call`. A called member gives more adena and sooner than by itself (`ClanDuty.gift`), likes the hunting
+command `clan_call`. Who put something into the warehouse says so there ("541к на складі клану"); the leader thanks and goes
+to look (`clan_put`). A called member gives more adena and sooner than by itself (`ClanDuty.gift`), likes the hunting
 grounds where the thing drops (`ClanDesk.wanted` feeds the market's `GatherWish`), and puts the thing into the clan's
 warehouse (step `bring`). The leader looks into the warehouse more often while it waits, takes the thing out and raises
 the level. The quests of levels 4 and 5 (501, 503) are not played yet: `brief()["next"]` says `quest`.

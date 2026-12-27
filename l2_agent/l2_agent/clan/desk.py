@@ -107,6 +107,8 @@ class ClanDesk:
         self._invited_own: dict[str, float] = {}
         self._rank_asked: set[str] = set()
         self._watched_at = 0.0
+        #: a leader: when a member said last that it put something into the warehouse
+        self._put_at = 0.0
 
     # ------------------------------------------------------------------
     # What is
@@ -184,6 +186,17 @@ class ClanDesk:
             return None  # old, or the clan has that level by now
         return ClanNeed.load(heard)
 
+    def told_of_gift(self, now: float | None = None) -> bool:
+        """A member said that something for the clan lies in the warehouse now: the leader goes to look."""
+        if not self.is_leader:
+            return False
+        self._put_at = time.time() if now is None else now
+        return True
+
+    def _gave(self, adena: int, item: int = 0) -> None:
+        """A member's gift for its clan's chat (the status carries it)."""
+        self.memory.current["gift"] = {"adena": int(adena), "item": int(item), "at": time.time()}
+
     def sent(self, errand: dict, now: float | None = None) -> bool:
         """The leader sent the member on a part of the clan's quest (agreed in the clan's chat)."""
         if self.proof is None or not self.state.in_clan or self.is_leader or not errand.get("part"):
@@ -243,6 +256,8 @@ class ClanDesk:
         need = self.call(now)
         if need is not None:
             out["call"] = need.dump()
+        if m.current.get("gift"):
+            out["gift"] = m.current["gift"]
         if self.proof is not None and leads and state.level == PROOF_LEVEL:
             out["quest"] = self.proof.brief(True)
         elif (errand := self.errand(now)) is not None:
@@ -317,7 +332,9 @@ class ClanDesk:
         asked = self.call(now)  # a thing asked for may lie in the warehouse by now: the leader looks more often
         looks_every = CALLED_BANK_EVERY_S if asked is not None and asked.kind == ITEM else BANK_EVERY_S
         if state.level >= WAREHOUSE_LEVEL and (self.bank.adena is None or now - self.bank.seen_at > looks_every):
-            offer("bank", 0.3 + 0.2 * getattr(self.persona, "conscientiousness", 0.5))
+            offer("bank", 0.3 + 0.2 * getattr(self.persona, "conscientiousness", 0.5) + (0.2 if asked is not None else 0.0))
+        elif state.level >= WAREHOUSE_LEVEL and self._put_at > self.bank.seen_at:
+            offer("bank", 0.65)  # a member says that something lies there
         missing = self.missing()
         if state.level < MAX_LEVEL and not missing:
             offer("level_up", 0.85)
@@ -452,7 +469,10 @@ class ClanDesk:
         if need is None or need.kind != ITEM:
             self.refusal = "the clan asked for no thing"
             return False
-        return not self._no_warehouse() and self.bank.give_item(need.item, need.amount) > 0
+        if self._no_warehouse() or not self.bank.give_item(need.item, need.amount):
+            return False
+        self._gave(0, need.item)
+        return True
 
     def _give(self, adena: int = 0) -> bool:
         if self._no_warehouse():
@@ -463,6 +483,7 @@ class ClanDesk:
         given = self.bank.give(amount) if amount > 0 else 0
         if given:
             self.memory.gave(given)
+            self._gave(given)
         return given > 0
 
     def _bank(self) -> bool:

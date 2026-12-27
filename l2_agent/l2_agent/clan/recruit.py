@@ -67,6 +67,19 @@ def read_need(text: str) -> dict | None:
     return {"kind": "adena", "amount": adena, "level": int(level.group(1)), "item": 0}
 
 
+def put_words(adena: int, item: int = 0) -> str:
+    """What a member put into the clan's warehouse, in words."""
+    return next((name.title() for name, i in NEED_ITEMS.items() if i == item), "") or amount_words(adena)
+
+
+def read_put(text: str) -> bool:
+    """Whether a member says in the clan's chat that it put adena or a thing into the clan's warehouse."""
+    low = skeleton(text)
+    if not re.search(r"\bsklad\w*", low) or re.search(_NEED, low) or "?" in text:
+        return False
+    return bool(_AMOUNT.search(text)) or any(name in text.lower() for name in NEED_ITEMS)
+
+
 #: the clan's quest for its fourth level (501), as its leader and members speak of it in the clan's chat
 SHAMANS = {"Vanor Silenos Shaman": 20685, "Harit Lizardman Shaman": 20644, "Oel Mahum Witch Doctor": 20576}
 _STATUE = r"\bstatu\w*"
@@ -181,6 +194,7 @@ class Recruiter:
                   "народ, для {level} рівня клану треба {item}. якщо в когось є, киньте на склад")
     WILL_GIVE = ("ок, закину", "зараз скину трохи", "+ скинусь", "добре, кину що можу", "закину як буду в місті")
     WILL_HUNT = ("гляну, може виб'ю", "спробую вибити", "ок, пошукаю", "як буде, покладу на склад")
+    PUT = ("{what} на складі клану", "+ {what} на склад клану", "{what} вже на складі, забирай")
     Q_SYMBOLS = ("роблю квест на 4 рівень клану. треба троє 40+ до статуї біля Kalis (на північ від Орена), "
                  "символ потім мені в трейд",
                  "народ, квест на альянс: потрібні троє 40+ до статуї жертвоприношення. я стою поруч, біля Kalis",

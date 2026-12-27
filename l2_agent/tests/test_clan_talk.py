@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from l2_agent.clan.memory import ClanMemory
-from l2_agent.clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, read, read_need
+from l2_agent.clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, read, read_need, read_put
 from l2_agent.market.places import MARKETS
 from l2_agent.mind.port import append_line
 from l2_agent.persona import MOTIVES, TRAITS, Persona
@@ -278,6 +278,24 @@ class TalkTest(unittest.TestCase):
         alone = self.talk("Bran", BOSS)
         self.tell(alone, status("Bran", 40, {**WOLVES, "leader": "Bran", "online": 1}, leader_self(call=call, recruits=False)))
         self.assertEqual([s for s in self.split(alone.step(NOW))[0] if s.channel == "clan"], [])
+
+    def test_member_tells_of_its_gift_and_the_leader_goes_to_look(self):
+        boss, member = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)
+        wolves = {**WOLVES, "online": 3}
+        for gift, words in (({"adena": 541000, "item": 0, "at": NOW - 5}, "541к"),
+                            ({"adena": 0, "item": 1419, "at": NOW + 5}, "Blood Mark")):
+            self.tell(member, status("Mira", 30, wolves, {"leader": False, "gift": gift}, at=NOW + 10))
+            line = next(s for s in self.split(member.step(NOW + 10))[0] if s.channel == "clan")
+            self.assertIn(words, line.text)
+            self.assertIsNone(read_need(line.text))
+            self.assertEqual(self.split(member.step(NOW + 11))[0], [])  # once
+            self.tell(boss, status("Aldric", 40, wolves, leader_self(recruits=False), at=NOW + 10))
+            self.assertTrue(boss.event(self.chat("Mira", line.text, "clan"), NOW + 12))
+            says, commands = self.split(boss.step(NOW + 13))
+            self.assertIn("clan_put", [c["kind"] for c in commands])
+            self.assertTrue(any("Mira" in s.text for s in says))
+        for text in (*Recruiter.WILL_GIVE, *Recruiter.WILL_HUNT, *Recruiter.THANKS):
+            self.assertFalse(read_put(text), text)
 
     def test_friend_without_a_clan_is_called(self):
         boss = self.talk("Aldric", BOSS)
