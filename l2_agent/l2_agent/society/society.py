@@ -20,6 +20,7 @@ import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from ..clan.memory import ClanMemory
 from ..config import STATE_DIR
 from ..mind.cli import Cursor
 from ..mind.directives import ASKED_REST
@@ -30,6 +31,7 @@ from ..talk.memory import PhraseMemory
 from ..talk.phrases import ASKS_ON
 from ..talk.situation import ChatSituation
 from .buffs import BuffReminder
+from .clan_talk import ClanTalk
 from .intents import IntentMapper, Plan, asks_which_buff, near, role_of
 from .llm_backend import LLMTalkerBackend
 from .market_talk import MarketTalk, deal_words
@@ -79,7 +81,8 @@ MANUAL_KINDS = {QUESTION, SMALLTALK, GREETING, FAREWELL, THANKS, INSULT, TRADE}
 #: the server's trade chat is for this level on (ChatTrade)
 TRADE_CHAT_LEVEL = 20
 #: one line of an agent in a channel at most this often (the requests' acknowledgements are not limited)
-CHANNEL_EVERY_S = {"all": 20.0, "shout": 120.0, "trade": 120.0, "party": 2.0, "whisper": 1.0}
+CHANNEL_EVERY_S = {"all": 20.0, "shout": 120.0, "trade": 120.0, "party": 2.0, "whisper": 1.0, "clan": 3.0,
+                    "alliance": 5.0}
 
 
 #: what the planner leaves alone while the agent is in a party or agrees on one (:attr:`.PartyFinder.busy`) ...
@@ -90,6 +93,13 @@ PARTY_TIES = {"invite", "accept_invite", "decline_invite", "leave_party", "party
 SESSION_BUSINESS = {"log_out", "offline_shop"}
 #: a line of the party talk that came too soon after another is tried again after this, so many times
 AGAIN_S, TRIES = 1.5, 4
+
+
+def _same_clan(a: "Link", b: "Link", channel: str = "clan") -> bool:
+    """Do two agents hear the same clan (or alliance) chat?"""
+    key = "ally" if channel == "alliance" else "name"
+    one, other = ((x.status.get("clan") or {}).get(key) for x in (a, b))
+    return bool(one) and one == other
 
 
 def _id() -> str:
@@ -108,6 +118,7 @@ class Link:
     talker: Talker | None = None
     router: ChatRouter | None = None
     finder: PartyFinder | None = None
+    clan_talk: ClanTalk | None = None
     session: SessionPlan | None = None
     state: SocialState | None = None
     waiting: list[tuple[str, float, list[dict]]] = field(default_factory=list)  # (event, deadline, commands)
@@ -156,7 +167,8 @@ class Society:
     def __init__(self, accounts: list[str], manual: bool = False, lfp: bool = False, rng: random.Random | None = None,
                  root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None,
                  llm=None, llm_log=None, planner=None, tools=None, own_talk: bool = False, market_chat: bool = False,
-                 buff_hints: bool = True, parties: bool = False, sessions: float = 0.0):
+                 buff_hints: bool = True, parties: bool = False, sessions: float = 0.0, clans: bool = False,
+                 clan_dir: Path | None = None):
         self.own_talk = own_talk  # its agents talk with each other as with players (a test of the model)
         self.rng = rng or random.Random()
         self.manual = manual
@@ -167,6 +179,9 @@ class Society:
         self.lfp = lfp
         #: the agents find parties and play in them by themselves (:mod:`.party_finder`)
         self.parties = parties
+        #: the agents talk about clans by themselves: ads, requests, invitations, ranks (:mod:`.clan_talk`)
+        self.clans = clans
+        self.clan_dir = clan_dir or STATE_DIR / "clan"
         #: > 0: its agents end their sessions by themselves (:mod:`.session_plan`), this long against their stamina
         self.sessions = sessions
         self.guard = TalkGuard(self.rng)
@@ -202,6 +217,8 @@ class Society:
             link.state = SocialState(name, self.social_dir / f"{name}.json")
             link.talker = Talker(persona, link.state, rng=self.rng, memory=self.phrases)
             link.finder = PartyFinder(persona, self.rng)
+            if self.clans:
+                link.clan_talk = ClanTalk(persona, self.rng, ClanMemory(name, self.clan_dir / f"{name}.heard.json"))
             link.router = ChatRouter(name)
             if self.sessions:
                 link.session = SessionPlan(persona, self.rng, self.sessions)
@@ -214,6 +231,8 @@ class Society:
             link.router.friends = link.state.relations.friends() if link.state else set()
         if self.parties and link.finder is not None:
             link.finder.told(link.status, link.role, link.state.relations.attitude)
+        if link.clan_talk is not None:
+            link.clan_talk.told(link.status, link.state.relations.attitude)
 
     def _send(self, link: Link, command: dict) -> None:
         command = {"id": _id(), **command}
@@ -263,7 +282,9 @@ class Society:
             for event in link.cursor.read():
                 if link.session is not None:
                     link.session.event(event, now)
-                if self.parties and link.finder.event(event, now):
+                if link.clan_talk is not None and link.clan_talk.event(event, now):
+                    self._party_line(link, event, now)
+                elif self.parties and link.finder.event(event, now):
                     self._party_line(link, event, now)
                 else:
                     self._event(link, event, now)
@@ -276,6 +297,8 @@ class Society:
             self._lfp(link, now)
             if self.parties:
                 self._party(link, now)
+            if link.clan_talk is not None:
+                self._clan(link, now)
             self._market_shout(link, now)
             self._buff_reminder(link, now)
             for inviter, due in [i for i in link.invites if i[1] <= now]:
@@ -299,6 +322,8 @@ class Society:
         for link in self.links:
             if link.state is not None and self.rng.random() < 0.05:
                 link.state.save()
+                if link.clan_talk is not None:
+                    link.clan_talk.memory.save()
 
     def run(self, every_s: float = 0.5) -> None:
         log.info("Society of %s", ", ".join(link.account for link in self.links))
@@ -337,6 +362,10 @@ class Society:
             for name in e.get("members") or e.get("joined") or []:
                 if name and name != link.name:
                     link.state.relations.note(name, "party")
+        elif kind == "clan_changed":
+            for name in e.get("joined") or []:
+                if name and name != link.name:
+                    link.state.relations.note(name, "clan")
 
     def _invited(self, link: Link, inviter: str, now: float) -> None:
         """An invitation: friends are taken by the agent itself; a stranger by the persona and the attitude."""
@@ -371,6 +400,16 @@ class Society:
             self._schedule(link, out.channel, text, out.to, now,
                            {"speaker": out.to, "channel": out.channel, "kind": out.kind, "backend": "party"},
                            list(out.then), tries=TRIES if out.kind == "party_talk" else 0)
+
+    def _clan(self, link: Link, now: float) -> None:
+        """The agent's clan talk: its lines go out as they are (a clan's name must not be mistyped)."""
+        for out in link.clan_talk.step(now):
+            if not isinstance(out, Say):
+                self._send(link, out)
+                continue
+            self._schedule(link, out.channel, out.text, out.to, now,
+                           {"speaker": out.to, "channel": out.channel, "kind": out.kind, "backend": "clan"},
+                           list(out.then), tries=TRIES if out.kind == "clan_talk" else 0)
 
     def _party_line(self, link: Link, e: dict, now: float) -> None:
         """A line the party search has taken: remembered like any other, answered by nobody else."""
@@ -418,6 +457,8 @@ class Society:
             if other.router is None or (channel == "whisper" and other is not link):
                 continue
             if channel == "party" and other is not link and e.get("name") not in other.party:
+                continue
+            if channel in ("clan", "alliance") and other is not link and not _same_clan(other, link, channel):
                 continue
             if channel == "all" and other is not link and e.get("name") not in other.near:
                 continue  # the shout and trade chats are heard over the region
@@ -469,7 +510,7 @@ class Society:
         if ours:
             self.guard.answered(who.name, routed.speaker, now)
         out_channel, to = ("whisper", routed.speaker) if channel == "whisper" else (
-            ("party", "") if channel == "party" else ("all", ""))
+            (channel, "") if channel in ("party", "clan", "alliance") else ("all", ""))
         request = who.talker.request(routed, who.status, now=now)
         backend = self.backends.get(who.name)
         if backend is not None and routed.kind in MANUAL_KINDS and (routed.to == ME or self.llm is not None):

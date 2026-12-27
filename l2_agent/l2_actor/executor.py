@@ -86,10 +86,28 @@ class ExecutorConfig:
 
 #: Shop buff potions (RLBuffPotions on the server) -> the skill of their effect; Greater ones first.
 BUFF_POTIONS: dict[int, int] = {1374: 2034, 734: 2011, 1375: 2035, 735: 2012, 6036: 2169, 6035: 2169}
+#: the level of that skill where it is not 1
+POTION_SKILL_LEVEL: dict[int, int] = {6036: 2}
+#: How strong the effects of the potions' three kinds are (``abnormalLevel`` of the datapack, one per skill level): the
+#: server lets the stronger one take the place of the weaker. A skill not listed counts as stronger than any potion.
+BUFF_STRENGTH: dict[int, tuple[int, ...]] = {
+    # running: Sprint, Wind Walk, Pa'agrian Haste, the potions, the scrolls, the herb, for beginners
+    230: (1, 2), 1204: (1, 2), 1282: (1, 2), 2011: (1,), 2034: (2,), 2058: (3,), 2285: (2,), 2318: (3,), 4322: (3,),
+    # attack speed: Haste, Chant of Fury, the potions, the scrolls, the herb, for beginners
+    1086: (1, 2), 1251: (1, 2), 2012: (1,), 2035: (2,), 2054: (3,), 2282: (2,), 2314: (3,), 4327: (2,),
+    # casting: Flame Chant, The Wisdom of Pa'agrio, Acumen, the potion, the scrolls, the herb, for beginners
+    1002: (1, 2, 3), 1004: (1, 2, 3), 1085: (1, 2, 3), 2053: (4,), 2169: (2, 3), 2283: (3,), 2313: (4,), 4329: (4,),
+}
 #: A drunk potion's effect may take a moment to show up in AbnormalStatusUpdate: do not drink again meanwhile.
 POTION_RETRY_S = 8.0
 #: Heals a fighter casts on itself (Elemental Heal of the elven fighters), best first.
 SELF_HEAL_SKILLS: tuple[int, ...] = (58,)
+
+
+def buff_strength(skill_id: int, level: int) -> int:
+    """How strong a running, attack or casting speed effect is; one we do not know is stronger than any potion."""
+    levels = BUFF_STRENGTH.get(skill_id)
+    return 99 if levels is None else levels[min(max(level, 1), len(levels)) - 1]
 
 
 def find_healing_potion(char) -> dict | None:
@@ -193,26 +211,42 @@ class ActionExecutor:
         self.encoder.reset_session()
         return True
 
+    def buff_potion(self, now: float) -> tuple[str, dict] | None:
+        """
+        The buff potion worth drinking now, as (kind of effect, the item): of a kind (run / attack / casting speed) that
+        is not on the character, or is there weaker than the potion's. ``None``: nothing in the bag would help.
+        """
+        char = self.world.char
+        active: dict[str, int] = {}
+        for b in char.buffs:
+            kind = skill_data.get_abnormal_type(b["skill_id"])
+            if kind:
+                active[kind] = max(active.get(kind, 0), buff_strength(b["skill_id"], b.get("skill_level", 1)))
+        for item_id, effect_skill in BUFF_POTIONS.items():
+            kind = skill_data.get_abnormal_type(effect_skill)
+            if not kind or now - self._potion_tried.get(kind, 0.0) < POTION_RETRY_S:
+                continue
+            if buff_strength(effect_skill, POTION_SKILL_LEVEL.get(item_id, 1)) <= active.get(kind, 0):
+                continue
+            potion = next((i for i in char.items if i["item_id"] == item_id and i["count"] > 0), None)
+            if potion is not None:
+                return kind, potion
+        return None
+
     def drink_buff_potions(self, now: float) -> str | None:
         """
-        Drink a buff potion whose kind of effect (run / attack / casting speed) is not on the character.
+        Drink the :meth:`buff_potion` there is, if any.
 
         Scripted like automatic soulshots, not a model decision: the model has no buff features yet.
         At most one potion per call; returns its name or ``None``.
         """
-        char = self.world.char
-        active = {skill_data.get_abnormal_type(b["skill_id"]) for b in char.buffs}
-        for item_id, effect_skill in BUFF_POTIONS.items():
-            kind = skill_data.get_abnormal_type(effect_skill)
-            if not kind or kind in active or now - self._potion_tried.get(kind, 0.0) < POTION_RETRY_S:
-                continue
-            potion = next((i for i in char.items if i["item_id"] == item_id and i["count"] > 0), None)
-            if potion is None:
-                continue
-            self._send(packets.build_use_item(potion["object_id"]))
-            self._potion_tried[kind] = now
-            return item_data.get_item_name(item_id) or str(item_id)
-        return None
+        found = self.buff_potion(now)
+        if found is None:
+            return None
+        kind, potion = found
+        self._send(packets.build_use_item(potion["object_id"]))
+        self._potion_tried[kind] = now
+        return item_data.get_item_name(potion["item_id"]) or str(potion["item_id"])
 
     def self_heal(self, now: float) -> str | None:
         """

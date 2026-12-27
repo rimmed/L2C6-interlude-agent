@@ -1,0 +1,396 @@
+"""
+The clan in the character's day: what it may do about its clan now and how much it wants each step
+(:meth:`ClanDesk.options`, for :meth:`character.Character.options`), and the steps themselves (:meth:`ClanDesk.run`).
+
+A player without a clan that is a founder by its nature founds one; a member gives adena to the clan's warehouse; the
+leader sets the ranks, raises the clan's level, learns its skills, founds the academy and the guards, bids on a hall.
+The talk (ads, asking to join, invitations, goodbyes) is the society's part (:mod:`l2_agent.society.clan_talk`): it
+reads :meth:`ClanDesk.brief` in the status and sends the mind's clan commands.
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+import time
+from pathlib import Path
+
+from l2_client import packets
+
+from ..dialog import Talker
+from ..session import Session
+from ..trade import Trader
+from ..travel import Traveller
+from .bank import ClanBank
+from .calendar import ClanCalendar
+from .charter import ClanCharter, clan_name
+from .choice import ClanChoice
+from .hall import HALL_LEVEL, HallDesk
+from .leader import DEPUTY, OFFICER, RANK_PRIVILEGES, ClanLeader
+from .leaning import ClanLeaning
+from .memory import ClanMemory
+from .office import (
+    ACADEMY_LEVEL,
+    ALLIANCE_LEVEL,
+    FOUNDER_LEVEL,
+    KNIGHTS_COST,
+    KNIGHTS_LEVEL,
+    LEVELS,
+    MAX_LEVEL,
+    NO_MASTER,
+    ROYAL_GUARD_COST,
+    ROYAL_GUARD_LEVEL,
+    WAREHOUSE_LEVEL,
+    ClanOffice,
+)
+from .state import Privilege
+
+log = logging.getLogger(__name__)
+
+#: a step that failed is not tried again for so long
+AGAIN_S = 3600.0
+#: ... but one that only found no village master (a late answer of the knowledge service) is tried again soon
+NO_MASTER_AGAIN_S = 300.0
+#: the leader looks into the clan's warehouse this often
+BANK_EVERY_S = 4 * 3600.0
+#: the status brings the memory up to the game this often
+WATCH_EVERY_S = 10.0
+#: members listed in the brief at most
+MEMBERS_SHOWN = 60
+STEPS = ("create", "ranks", "level_up", "give", "bank", "skills", "academy", "guard", "knights", "halls", "bid",
+         "ally", "own", "leave")
+
+
+def _clamp(x: float) -> float:
+    return max(0.0, min(1.0, x))
+
+
+def _unit_name(clan: str, tail: str) -> str:
+    """A name for a unit of the clan: letters and digits, 16 at most."""
+    return (clan[:16 - len(tail)] + tail)[:16]
+
+
+class ClanDesk:
+    """One character's clan business."""
+
+    def __init__(self, session: Session, agent: str, persona, traveller: Traveller, talker: Talker, trader: Trader,
+                 state_dir: Path, reserve: int = 0, rng: random.Random | None = None):
+        self.session = session
+        self.persona = persona
+        self.rng = rng or random.Random()
+        self.reserve = reserve
+        self.leaning = ClanLeaning.of(persona)
+        self.memory = ClanMemory(agent, Path(state_dir) / "clan" / f"{agent}.json")
+        self.choice = ClanChoice(self.leaning, self.memory, self.rng)
+        self.leader = ClanLeader(self.leaning, self.memory, rng=self.rng)
+        self.calendar = ClanCalendar(self.leaning)
+        self.office = ClanOffice(session, traveller, talker)
+        self.bank = ClanBank(session, traveller, trader)
+        self.hall = HallDesk(session, traveller, talker)
+        #: the player's other characters beside this one that are in no clan: [(name, object id)] (``Pilot.clanless``)
+        self.windows = lambda: []
+        #: why the character leaves its clan (set before the request, read when the server lets it go)
+        self.leaving = ""
+        self.refusal = ""
+        self._failed: dict[str, float] = {}
+        self._invited_own: dict[str, float] = {}
+        self._rank_asked: set[str] = set()
+        self._watched_at = 0.0
+
+    # ------------------------------------------------------------------
+    # What is
+    # ------------------------------------------------------------------
+
+    @property
+    def state(self):
+        return self.session.clan
+
+    @property
+    def is_leader(self) -> bool:
+        return self.state.is_leader(self.session.char.name)
+
+    def may(self, what: Privilege) -> bool:
+        return self.is_leader or self.state.may(int(getattr(self.session.char, "clan_privileges", 0) or 0), what)
+
+    def watch(self, now: float | None = None) -> None:
+        """Bring the memory up to the game: joined, left or thrown out, who of the clan is seen, how quiet it is."""
+        now = time.time() if now is None else now
+        self._watched_at = now
+        s, m, state = self.session, self.memory, self.state
+        if state.in_clan and state.listed_at:
+            if m.current.get("clan") != state.name:
+                if m.current:
+                    m.left("expelled", now)
+                m.joined(state.name, now)
+                m.save()
+            others = [member.name for member in state.online() if member.name != s.char.name]
+            m.watch(len(others), now)
+            m.saw_members([*others, s.char.name], now)
+            self._ask_rank()
+        elif not state.in_clan and m.current and (self.leaving or not state.settling(now)):
+            was_leader = bool(m.charter)
+            m.left(self.leaving or "expelled", now, leader=was_leader and self.leaving == "dissolved")
+            self.leaving = ""
+            m.save()
+
+    def _ask_rank(self) -> None:
+        """The member list has no ranks: the leader asks for one member's at a time."""
+        if not self.is_leader:
+            return
+        name = next((member.name for member in self.state.members.values()
+                     if not member.grade and member.name not in self._rank_asked
+                     and not self.state.is_leader(member.name)), None)
+        if name is not None:
+            self._rank_asked.add(name)
+            self.session.send(packets.build_request_pledge_member_power_info(name))
+
+    def missing(self) -> dict:
+        """What the clan's next level still needs, with the adena of the clan's warehouse counted in."""
+        return self.office.missing(self.state, self.bank.adena or 0)
+
+    def brief(self) -> dict:
+        """The player and its clan for the status: the society's clan talk and a planner read it."""
+        now = time.time()
+        if now - self._watched_at >= WATCH_EVERY_S:  # in a party the options are not looked at for hours
+            self.watch(now)
+        s, m, state = self.session, self.memory, self.state
+        out: dict = {**self.leaning.brief(), "can_join": m.can_join(now), "can_create": m.can_create(now)}
+        if state.invite:
+            out["invite"] = {"clan": state.invite["clan"], "by": state.invite["requester_id"],
+                             "unit": state.invite["pledge_type"]}
+        if state.ally_invite:
+            out["ally_invite"] = {"ally": state.ally_invite["ally"], "by": state.ally_invite["requester_id"]}
+        if not state.in_clan:
+            return out
+        leads = self.is_leader
+        out.update({"since": m.current.get("joined", 0.0), "given": m.current.get("given", 0), "leader": leads,
+                    "may_invite": self.may(Privilege.INVITE_MEMBER), "may_expel": self.may(Privilege.REMOVE_MEMBER),
+                    "room": state.room(), "quiet_s": round(now - m.quiet_since) if m.quiet_since else 0,
+                    "units": {str(unit): state.room(unit) for unit in state.units}})
+        if leads or out["may_invite"]:
+            members = sorted(state.members.values(), key=lambda member: (not member.online, member.name))
+            out["members"] = [{"name": member.name, "level": member.level, "online": member.online,
+                               "grade": member.grade, "unit": member.pledge_type,
+                               "seen": round(m.members_seen.get(member.name, 0.0))}
+                              for member in members[:MEMBERS_SHOWN]]
+        if leads:
+            out.update({"charter": self.leader.charter.dump(), "needs": self.missing(), "bank": self.bank.adena,
+                        "recruits": self.leader.recruits, "bid": self.hall.bid_on or None})
+        return out
+
+    # ------------------------------------------------------------------
+    # What to do
+    # ------------------------------------------------------------------
+
+    def _open(self, step: str, now: float) -> bool:
+        return now - self._failed.get(step, 0.0) > AGAIN_S
+
+    def options(self) -> list[tuple[tuple, float]]:
+        """The clan steps open to the character now and how much the player wants each."""
+        now = time.time()
+        self.watch(now)
+        s, state, lean = self.session, self.state, self.leaning
+        out: list[tuple[tuple, float]] = []
+
+        def offer(step: str, score: float) -> None:
+            if self._open(step, now):
+                out.append((("clan", step), _clamp(score)))
+
+        if not state.in_clan:
+            founds_from = FOUNDER_LEVEL + int(30 * (1.0 - lean.leadership))
+            if lean.founder and self.memory.can_create(now) and self.memory.can_join(now) \
+                    and s.char.level >= founds_from and not state.invite:
+                offer("create", 0.3 + 0.5 * lean.leadership)
+            return out
+        if not state.listed_at:
+            return out
+        gift = self.choice.gift(s.adena, self.reserve, now) if state.level >= WAREHOUSE_LEVEL else 0
+        if gift:
+            offer("give", 0.25 + 0.3 * lean.loyalty + 0.15 * lean.affinity)
+        own = self.windows()
+        if own and self.may(Privilege.INVITE_MEMBER) and state.room() > 0 \
+                and any(now - self._invited_own.get(name, 0.0) > 600.0 for name, _ in own):
+            offer("own", 0.7)
+        if not self.is_leader:
+            return out
+        if not self.memory.charter:  # a clan made for it (by a GM, or before this code): it writes its charter now
+            self.leader.charter = ClanCharter.draw(self.persona, s.char.level, self.rng)
+            self.memory.charter = self.leader.charter.dump()
+        if not self.memory.current.get("ranks_set"):
+            offer("ranks", 0.9)
+        if state.level >= WAREHOUSE_LEVEL and (self.bank.adena is None or now - self.bank.seen_at > BANK_EVERY_S):
+            offer("bank", 0.3 + 0.2 * getattr(self.persona, "conscientiousness", 0.5))
+        missing = self.missing()
+        if state.level < MAX_LEVEL and not missing:
+            offer("level_up", 0.85)
+        if state.level >= ACADEMY_LEVEL and self.leader.charter.academy and packets.PLEDGE_ACADEMY not in state.units:
+            offer("academy", 0.6)
+        keep = LEVELS[state.level + 1].reputation if state.level < MAX_LEVEL else 0
+        if state.level >= ACADEMY_LEVEL and self.office.learnable(state, keep):
+            offer("skills", 0.6)
+        if state.room() == 0 and self._captain() is not None:
+            guards = sum(1 for unit in packets.PLEDGE_ROYAL_GUARDS if unit in state.units)
+            knights = sum(1 for unit in packets.PLEDGE_KNIGHTS if unit in state.units)
+            if state.level >= ROYAL_GUARD_LEVEL and guards < 2 and state.reputation - ROYAL_GUARD_COST >= keep:
+                offer("guard", 0.55)
+            elif state.level >= KNIGHTS_LEVEL and knights < 2 * guards and state.reputation - KNIGHTS_COST >= keep:
+                offer("knights", 0.5)
+        if state.level >= HALL_LEVEL and self.leader.charter.wants_hall and not state.hall_id and not self.hall.bid_on:
+            if self.hall.stale(now):
+                offer("halls", 0.3)
+            elif self.hall.affordable(self.bank.adena or 0) is not None:
+                offer("bid", 0.6)
+        if state.level >= ALLIANCE_LEVEL and not state.ally_id and self.leader.charter.kind == "fame":
+            offer("ally", 0.3)
+        return out
+
+    def _captain(self) -> str | None:
+        """A member to lead a new guard or order: an officer of the main clan that leads no unit yet."""
+        state = self.state
+        leading = {unit.get("leader", "").lower() for unit in state.units.values()}
+        fit = [member for member in state.unit(packets.PLEDGE_MAIN)
+               if member.grade in (DEPUTY, OFFICER) and member.name.lower() not in leading
+               and not state.is_leader(member.name)]
+        return max(fit, key=lambda member: member.level).name if fit else None
+
+    def steer(self, **wishes) -> None:
+        """A planner's wishes for the clan it leads (:meth:`leader.ClanLeader.steer`)."""
+        self.leader.steer(**wishes)
+        self.memory.save()
+
+    # ------------------------------------------------------------------
+    # Doing it
+    # ------------------------------------------------------------------
+
+    def run(self, what: str, **args) -> bool:
+        """Do a clan step; false with :attr:`refusal` when it did not work."""
+        self.refusal = ""
+        step = getattr(self, f"_{what}", None) if what in STEPS else None
+        if step is None:
+            self.refusal = f"no clan step {what}"
+            return False
+        ok = bool(step(**args))
+        if not ok:
+            self.refusal = self.refusal or self.office.refusal or self.bank.refusal or self.hall.refusal
+            soon = AGAIN_S - NO_MASTER_AGAIN_S if self.refusal == NO_MASTER else 0.0
+            self._failed[what] = time.time() - soon
+            log.info("Clan step %s failed: %s", what, self.refusal)
+        self.watch()
+        self.memory.save()
+        return ok
+
+    def _create(self, name: str = "") -> bool:
+        s = self.session
+        charter = ClanCharter.draw(self.persona, s.char.level, self.rng)
+        taken = {known[0] for known in self.state.names.values()} | set(self.memory.clans)
+        for _ in range(2):  # a name may be taken: one more try with another
+            wanted = name or clan_name(self.rng, taken)
+            if self.office.create(wanted):
+                self.leader.charter, self.memory.charter = charter, charter.dump()
+                self.memory.joined(wanted)
+                return True
+            taken.add(wanted)
+            name = ""
+        return False
+
+    def _ranks(self) -> bool:
+        s = self.session
+        if not self.is_leader:
+            self.refusal = "only the leader sets the ranks"
+            return False
+        for grade, mask in RANK_PRIVILEGES.items():
+            s.send(packets.build_pledge_power(grade, int(mask)))
+            s.idle(self.rng.uniform(0.6, 1.5))
+        self.memory.current["ranks_set"] = True
+        return True
+
+    def _level_up(self) -> bool:
+        s, state = self.session, self.state
+        if state.level >= MAX_LEVEL:
+            self.refusal = "the clan is at the top level"
+            return False
+        cost = LEVELS[state.level + 1]
+        if s.adena < cost.adena and (self._no_warehouse() or self.bank.take(cost.adena - s.adena) <= 0):
+            return False
+        return self.office.level_up()
+
+    def _no_warehouse(self) -> bool:
+        """The clan is too young for a warehouse (sets the refusal)."""
+        if self.state.level >= WAREHOUSE_LEVEL:
+            return False
+        self.refusal = f"the clan has a warehouse from level {WAREHOUSE_LEVEL} on"
+        return True
+
+    def _give(self, adena: int = 0) -> bool:
+        if self._no_warehouse():
+            return False
+        amount = int(adena) or self.choice.gift(self.session.adena, self.reserve, time.time())
+        given = self.bank.give(amount) if amount > 0 else 0
+        if given:
+            self.memory.gave(given)
+        return given > 0
+
+    def _bank(self) -> bool:
+        return not self._no_warehouse() and self.bank.look() is not None
+
+    def _skills(self) -> bool:
+        state = self.state
+        keep = LEVELS[state.level + 1].reputation if state.level < MAX_LEVEL else 0
+        offered = self.office.learnable(state, keep)
+        if not offered:
+            self.refusal = "no clan skill to learn now"
+            return False
+        skill_id, level, _ = offered[0]
+        return self.office.learn(skill_id, level)
+
+    def _academy(self) -> bool:
+        return self.office.found_academy(_unit_name(self.state.name, "Acad"))
+
+    def _guard(self, knights: bool = False) -> bool:
+        captain = self._captain()
+        if captain is None:
+            self.refusal = "no officer to lead the unit"
+            return False
+        tail = ("Kn" if knights else "Gd") + str(len(self.state.units) + 1)
+        return self.office.found_unit(_unit_name(self.state.name, tail), captain, knights)
+
+    def _knights(self) -> bool:
+        return self._guard(knights=True)
+
+    def _halls(self) -> bool:
+        return bool(self.hall.look()) or not self.hall.refusal
+
+    def _bid(self, amount: int = 0) -> bool:
+        auction = self.hall.affordable(self.bank.look() or 0)
+        if auction is None:
+            self.refusal = "no hall the clan's warehouse pays for"
+            return False
+        return self.hall.bid(auction, max(int(amount), auction.min_bid))
+
+    def _ally(self, name: str = "") -> bool:
+        return self.office.found_alliance(name or clan_name(self.rng, set(self.memory.clans)))
+
+    def _own(self) -> bool:
+        """Invite the player's own other characters that stand beside this one (they say yes themselves)."""
+        s, now, asked = self.session, time.time(), 0
+        for name, object_id in self.windows():
+            if now - self._invited_own.get(name, 0.0) <= 600.0 or self.state.room() - asked <= 0:
+                continue
+            self._invited_own[name] = now
+            s.send(packets.build_request_join_pledge(object_id, packets.PLEDGE_MAIN))
+            asked += 1
+            s.wait_until(lambda name=name: self.state.member(name) is not None, 8.0)
+        return asked > 0
+
+    def _leave(self, why: str = "own") -> bool:
+        s = self.session
+        if not self.state.in_clan or self.is_leader:
+            self.refusal = "the leader cannot leave its clan" if self.is_leader else "in no clan"
+            return False
+        self.leaving = why
+        s.transact(packets.build_withdraw_pledge())
+        if not s.wait_until(lambda: not self.state.in_clan, 6.0):
+            self.leaving, self.refusal = "", "the server did not let the character go (in a fight?)"
+            return False
+        return True
+

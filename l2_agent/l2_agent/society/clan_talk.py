@@ -1,0 +1,480 @@
+"""
+How one agent talks about clans (:class:`ClanTalk`), as a player does: it reads the clans' ads in the open chat,
+asks to be taken, answers an invitation by its nature and by what it thinks of the clan and of the one who invites;
+in a clan it says hello, welcomes the new ones and says goodbye when it has had enough; with the right to invite it
+writes the clan's ad, answers the requests, calls its friends and invites whoever it promised a place as soon as it
+sees them; as the leader it gives the ranks and lets go who is gone for long.
+
+It knows of the others only what they wrote and what the game shows it. Real players are answered, invited and asked
+exactly as agents are. :meth:`ClanTalk.step` gives the lines (:class:`~.party_finder.Say`) and the mind's commands;
+the society sends them.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+
+from l2_client import packets
+
+from ..clan.charter import ClanCharter
+from ..clan.choice import FRIEND_FROM, ClanChoice
+from ..clan.leader import ACADEMY, MEMBER, REFUSES_BELOW, ClanLeader
+from ..clan.leaning import SEEKER, SOLO, ClanLeaning
+from ..clan.memory import ClanMemory
+from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, read
+from ..clan.state import ClanMember, ClanState
+from ..market.places import nearest_market, town_in
+from ..roles import role_of
+from .party_contract import ROLE_WORDS
+from .party_finder import Say
+from .router import skeleton
+
+#: the clan's ad at most this often (a keen recruiter), up to three times as rarely (a lazy one)
+AD_EVERY_S = 1500.0
+#: "шукаю клан" at most this often
+SEEK_EVERY_S = 2400.0
+#: an answer to a request or a call is waited for so long
+ANSWER_S = 180.0
+#: a place promised is kept for so long; an invitation is sent again after this, at most so many times
+PROMISE_S, INVITE_EVERY_S, INVITES = 2 * 86400.0, 45.0, 3
+#: the server has one invitation open at a time, for 15 s: the next player is invited after it
+INVITE_GAP_S = 17.0
+#: the words of the promise go out before the invitation (a player types them first)
+PROMISE_SAID_S = 10.0
+#: the server lets an invitation lie for about 15 s: the answer is given before
+ANSWER_WITHIN_S = (2.5, 8.0)
+#: the same player is not called into the clan again for so long
+CALL_AGAIN_S = 3 * 86400.0
+#: one call of a friend, one rank, one expulsion at most this often
+CALL_EVERY_S, RANK_EVERY_S, EXPEL_EVERY_S = 900.0, 600.0, 3600.0
+#: the wish to leave is weighed this often
+LEAVE_WEIGH_S = 600.0
+#: a player standing in a market town is "there" within this distance of its market
+IN_TOWN = 6000.0
+#: a status older than this tells nothing
+FRESH_S = 60.0
+
+
+@dataclass
+class Waiting:
+    """A whisper the agent waits an answer to: ``what`` it asked (``ask``: to be taken, ``offer``: it called)."""
+
+    what: str
+    until: float
+    clan: str = ""
+
+
+class ClanTalk:
+    """The clan side of one agent's talk."""
+
+    def __init__(self, persona, rng: random.Random | None = None, memory: ClanMemory | None = None):
+        self.persona = persona
+        self.rng = rng or random.Random()
+        self.leaning = ClanLeaning.of(persona)
+        self.memory = memory or ClanMemory(getattr(persona, "name", "") or "agent")
+        self.choice = ClanChoice(self.leaning, self.memory, self.rng)
+        self.leader = ClanLeader(self.leaning, self.memory, rng=self.rng)
+        self.words = Recruiter(self.rng)
+        self._status: dict = {}
+        self._attitude = lambda name: 0.0
+        self.waiting: dict[str, Waiting] = {}
+        #: players promised a place: name -> [unit, until, invitations sent, when the last]
+        self.promised: dict[str, list] = {}
+        #: invitations it expects (it asked, or said yes to a call): the inviter or the clan -> until
+        self.expected: dict[str, float] = {}
+        #: an invitation to answer: (inviter, clan, when)
+        self.invite: tuple[str, str, float] | None = None
+        self.ally: tuple[str, float] | None = None
+        self.called: dict[str, float] = {}
+        self.first_seen: dict[str, float] = {}
+        self._out: list = []
+        self._invited_at = 0.0
+        #: a member: the level its clan takes from, as heard in the clan's ad (0: not heard, so it writes none)
+        self._ad_level = 0
+        self._ad_at = self._seek_at = self._call_at = self._rank_at = self._expel_at = self._weighed_at = 0.0
+        self._left = False
+
+    # ------------------------------------------------------------------
+    # What it knows
+    # ------------------------------------------------------------------
+
+    def told(self, status: dict, attitude=None) -> None:
+        """The agent's status (the mind writes it) and its attitude to a player by name."""
+        self._status = status
+        if attitude is not None:
+            self._attitude = attitude
+        me = status.get("clan_self") or {}
+        clan = status.get("clan") or {}
+        # the waiting times and the clan are the character's to know: its side keeps them
+        self.memory.join_after = 0.0 if me.get("can_join", True) else float("inf")
+        if clan.get("name"):
+            if self.memory.current.get("clan") != clan["name"]:
+                self.memory.current = {"clan": clan["name"], "joined": float(me.get("since") or status.get("time") or 0.0)}
+                self._left = False
+        else:
+            self.memory.current = {}
+        if me.get("charter"):
+            self.leader.charter = ClanCharter.load(me["charter"])
+        if "recruits" in me:
+            self.leader.steered["recruit"] = bool(me["recruits"])
+
+    @property
+    def name(self) -> str:
+        return str(self._status.get("name") or "")
+
+    @property
+    def me(self) -> dict:
+        return self._status.get("clan_self") or {}
+
+    @property
+    def clan(self) -> dict:
+        return self._status.get("clan") or {}
+
+    @property
+    def busy(self) -> bool:
+        """It waits for an answer about a clan: the planner leaves the clan talk alone."""
+        return bool(self.waiting) or self.invite is not None
+
+    def _fresh(self, now: float) -> bool:
+        return bool(self.name) and now - float(self._status.get("time") or 0.0) <= FRESH_S
+
+    def _near(self) -> dict[str, dict]:
+        return {str(p.get("name")): p for p in self._status.get("players") or [] if p.get("name")}
+
+    def _town(self) -> str:
+        """The market town the agent stands in ("" in the wilds)."""
+        position = self._status.get("position")
+        if not position:
+            return ""
+        name, _, away = nearest_market(position[0], position[1])
+        return name if away <= IN_TOWN else ""
+
+    def _free(self) -> bool:
+        return not self._status.get("party") and not self._status.get("dead") \
+            and (self._status.get("play") or "") != "fight"
+
+    def _own_words(self) -> dict:
+        role = role_of(int(self._status.get("class_id") or 0))
+        return {"level": int(self._status.get("level") or 0), "role": ROLE_WORDS.get(role, "дд")}
+
+    def _say(self, channel: str, text: str, to: str = "", then: tuple = (), kind: str = "clan_talk") -> None:
+        self._out.append(Say(channel, text, to, then, kind))
+
+    def _command(self, kind: str, why: str, **args) -> dict:
+        return {"kind": kind, "args": args, "why": why}
+
+    # ------------------------------------------------------------------
+    # What happens
+    # ------------------------------------------------------------------
+
+    def event(self, e: dict, now: float) -> bool:
+        """An event of the agent; ``True``: a chat line it has taken care of, nobody else answers it."""
+        kind = e.get("kind")
+        if kind == "chat":
+            return not e.get("own") and self._line(str(e.get("channel") or ""), str(e.get("name") or ""),
+                                                  str(e.get("text") or ""), now)
+        if kind == "clan_invite":
+            self.invite = (str(e.get("name") or ""), str(e.get("clan") or ""),
+                           now + min(self.rng.uniform(*ANSWER_WITHIN_S), self.persona.answers_in(self.rng) + 2.0))
+        elif kind == "ally_invite":
+            self.ally = (str(e.get("name") or ""), now + self.rng.uniform(*ANSWER_WITHIN_S))
+        elif kind == "clan_joined":
+            self.expected.clear()
+            self.waiting.clear()
+            if e.get("leader") != self.name:
+                self._say("clan", self.words.line("hello"))
+        elif kind == "clan_changed":
+            for joined in e.get("joined") or []:
+                self.promised.pop(joined, None)
+                self.first_seen.setdefault(joined, now)
+                if joined != self.name and self.rng.random() < 0.25 + 0.5 * self._trait("extraversion"):
+                    self._say("clan", self.words.line("welcome", name=joined))
+        elif kind == "clan_member_online":
+            if self._attitude(str(e.get("name"))) >= FRIEND_FROM and self.rng.random() < 0.6:
+                self._say("clan", self.words.line("back", name=e.get("name")))
+        elif kind == "clan_level_up" and self.me.get("leader"):
+            self._say("clan", self.words.line("level_up", level=e.get("level")))
+        elif kind == "agent_started" and self.clan and self.rng.random() < 0.3 + 0.5 * self._trait("extraversion"):
+            self._say("clan", self.words.line("online"))
+        return False
+
+    def _trait(self, name: str) -> float:
+        return float(getattr(self.persona, "traits", {}).get(name, 0.5))
+
+    def _line(self, channel: str, speaker: str, text: str, now: float) -> bool:
+        if not speaker or speaker == self.name:
+            return False
+        waited = self.waiting.get(speaker)
+        if waited is not None and now > waited.until:
+            del self.waiting[speaker]
+            waited = None
+        if channel == "whisper":
+            said = read(text, whisper=True, answer=waited is not None)
+            if said is None:
+                return False
+            if waited is not None and said.kind in (YES, NO):
+                del self.waiting[speaker]
+                return self._answered(speaker, waited, said.kind == YES, now, text)
+            if said.kind == ASK:
+                return self._asked(speaker, said.level, now)
+            if said.kind == OFFER:
+                return self._offered(speaker, said.clan, now)
+            return False
+        if channel not in ("all", "shout", "trade"):
+            return False
+        said = read(text)
+        if said is None:
+            return False
+        if said.kind == AD:
+            if self.clan and said.clan.lower() == str(self.clan.get("name") or "").lower():
+                self._ad_at = now  # a clanmate has just called: not twice in a row
+                if said.level and not self.me.get("leader"):
+                    self._ad_level = said.level  # the level the clan takes from, as its ad says
+            if not self.clan:
+                self.memory.heard_ad(said.clan, speaker, said.level, now)
+            return True
+        if said.kind == SEEK:
+            self._seeker(speaker, said.level, now)
+            return True
+        return False
+
+    def _answered(self, speaker: str, waited: Waiting, yes: bool, now: float, text: str = "") -> bool:
+        """The answer to its request (``ask``) or its call (``offer``)."""
+        if waited.what == "ask":
+            if yes:
+                self.expected[speaker] = self.expected[waited.clan] = now + PROMISE_S
+                self.memory.note(waited.clan, "invited")
+                town, there = self._town(), town_in(skeleton(text))
+                if there and self._free():  # "я в Giran на ринку, підходь": it goes there
+                    self._say("whisper", self.words.line("coming"), speaker, then=(
+                        self._command("to_market", f"{speaker} takes it into the clan {waited.clan} there", town=there),))
+                else:
+                    self._say("whisper", self.words.line("later", town=town or "місті"), speaker)
+            else:
+                self.memory.note(waited.clan, "refused_me")
+        elif yes:
+            self._promise(speaker, packets.PLEDGE_MAIN, now)
+        return True
+
+    def _recruits(self) -> bool:
+        me = self.me
+        return bool(self.clan and me.get("may_invite") and self.leader.recruits)
+
+    def _state(self) -> ClanState:
+        """The clan as the status shows it, for the leader's rules."""
+        me, clan = self.me, self.clan
+        state = ClanState(clan_id=int(clan.get("id") or 1), name=str(clan.get("name") or ""),
+                          leader=str(clan.get("leader") or ""), level=int(clan.get("level") or 0),
+                          reputation=int(clan.get("reputation") or 0))
+        for m in me.get("members") or []:
+            state.members[m["name"].lower()] = ClanMember(m["name"], int(m.get("level") or 0), 0,
+                                                          int(m.get("unit") or 0), bool(m.get("online")),
+                                                          grade=int(m.get("grade") or 0))
+        state.units = {int(unit): {} for unit in (me.get("units") or {})}
+        return state
+
+    def _unit_for(self, level: int | None, speaker: str) -> int | None:
+        """The unit a candidate would go into by the leader's rules and the room the status shows."""
+        me = self.me
+        rooms = {packets.PLEDGE_MAIN: int(me.get("room") or 0),
+                 **{int(unit): int(room) for unit, room in (me.get("units") or {}).items()}}
+        attitude = self._attitude(speaker)
+        if attitude <= REFUSES_BELOW:
+            return None
+        low = level is not None and level and level < self._takes_from() and attitude < FRIEND_FROM
+        if low:
+            academy = rooms.get(packets.PLEDGE_ACADEMY, 0) > 0 and self.leader.charter.academy and level < 40
+            return packets.PLEDGE_ACADEMY if academy else None
+        return next((unit for unit in (packets.PLEDGE_MAIN, *packets.PLEDGE_ROYAL_GUARDS, *packets.PLEDGE_KNIGHTS)
+                     if rooms.get(unit, 0) > 0), None)
+
+    def _asked(self, speaker: str, level: int, now: float) -> bool:
+        """A player asks to be taken into the clan."""
+        if not self._recruits():
+            return False
+        unit = self._unit_for(level or None, speaker)
+        if unit is None:
+            low = level and level < self._takes_from()
+            self._say("whisper", self.words.line("no_level", level=self._takes_from()) if low
+                      else self.words.line("no_room"), speaker)
+            return True
+        self._promise(speaker, unit, now, answer=True, level=level)
+        return True
+
+    def _promise(self, speaker: str, unit: int, now: float, answer: bool = False, level: int = 0) -> None:
+        said_at = now - INVITE_EVERY_S + PROMISE_SAID_S if answer else 0.0  # the first invitation follows the answer
+        before = self.promised.get(speaker)
+        self.promised[speaker] = [unit, now + PROMISE_S, 0, max(said_at, before[3] if before else 0.0)]
+        if not answer:
+            return
+        town = self._town()
+        if unit == packets.PLEDGE_ACADEMY:
+            self._say("whisper", self.words.line("takes_academy", level=self._takes_from()), speaker)
+        elif town and self._free() and speaker not in self._near():
+            # it waits on the market square, where the other one finds it
+            self._say("whisper", self.words.line("takes_at", town=town), speaker,
+                      then=(self._command("to_market", f"meets {speaker} to take it into the clan", town=town),))
+        else:
+            self._say("whisper", self.words.line("takes"), speaker)
+
+    def _offered(self, speaker: str, clan: str, now: float) -> bool:
+        """A player calls the agent into its clan."""
+        if self.clan:
+            self._say("whisper", self.words.line("no_thanks"), speaker)
+            return True
+        clan = clan or speaker
+        if self.choice.accepts(clan, self._attitude(speaker)):
+            self.expected[speaker] = self.expected[clan] = now + PROMISE_S
+            self._say("whisper", self.words.line("glad"), speaker)
+        else:
+            self._say("whisper", self.words.line("no_thanks"), speaker)
+        return True
+
+    def _seeker(self, speaker: str, level: int, now: float) -> None:
+        """Somebody looks for a clan in the open chat: a recruiter with room calls it."""
+        if not self._recruits() or speaker in self.promised or now - self.called.get(speaker, 0.0) < CALL_AGAIN_S:
+            return
+        if self._unit_for(level or None, speaker) is None or self.rng.random() > 0.3 + 0.6 * self.leaning.leadership:
+            return
+        self._call(speaker, now)
+
+    def _call(self, speaker: str, now: float) -> None:
+        self.called[speaker] = self._call_at = now
+        self.waiting[speaker] = Waiting("offer", now + ANSWER_S, str(self.clan.get("name") or ""))
+        self._say("whisper", self.words.line("offers", clan=self.clan.get("name")), speaker)
+
+    # ------------------------------------------------------------------
+    # What it does by itself
+    # ------------------------------------------------------------------
+
+    def step(self, now: float) -> list:
+        """What to say and to do about clans now: :class:`Say` lines and the mind's commands."""
+        out, self._out = self._out, []
+        if not self._fresh(now):
+            return out
+        self.waiting = {k: w for k, w in self.waiting.items() if w.until > now}
+        self.expected = {k: t for k, t in self.expected.items() if t > now}
+        self.promised = {k: p for k, p in self.promised.items() if p[1] > now and p[2] < INVITES}
+        if self.invite is not None and now >= self.invite[2]:
+            self._answer_invite(now)
+        if self.ally is not None and now >= self.ally[1]:
+            inviter, self.ally = self.ally[0], None
+            ok = bool(self.me.get("leader")) and not self.clan.get("ally") and self._attitude(inviter) >= 0.0
+            self._out.append(self._command("ally_answer", f"alliance of {inviter}", accept=ok))
+        if self.clan:
+            self._member(now)
+            if self._recruits():
+                self._recruit(now)
+            if self.me.get("leader"):
+                self._lead(now)
+        else:
+            self._alone(now)
+        more, self._out = self._out, []
+        return out + more
+
+    def _answer_invite(self, now: float) -> None:
+        inviter, clan, _ = self.invite
+        self.invite = None
+        if not (self.me.get("invite") or {}).get("clan"):
+            return  # it ran out, or was answered
+        asked = self.waiting.get(inviter)  # the invitation may be faster than the words "беремо"
+        expected = inviter in self.expected or clan in self.expected or (asked is not None and asked.what == "ask")
+        attitude = self._attitude(inviter)
+        ok = self.choice.accepts(clan, attitude, expected=expected)
+        self.memory.clan(clan).invited = now
+        self._out.append(self._command("clan_answer", f"clan {clan}, invited by {inviter} (attitude {attitude:+.2f}"
+                                       f"{', asked for' if expected else ''})", accept=ok))
+        if not ok and inviter:
+            self._say("whisper", self.words.line("no_thanks"), inviter)
+
+    def _alone(self, now: float) -> None:
+        """Without a clan: answer an ad it likes, or say that it looks for one."""
+        if self.leaning.kind == SOLO or not self.me.get("can_join", True) or self.waiting or self.expected:
+            return
+        level = int(self._status.get("level") or 0)
+        clan = self.choice.asks(level, now)
+        if clan:
+            recruiter = self.memory.clan(clan).recruiter
+            self.waiting[recruiter] = Waiting("ask", now + ANSWER_S, clan)
+            self._say("whisper", self.words.line("asks", **self._own_words()), recruiter)
+            return
+        if self.leaning.kind == SEEKER and level >= 10 and now - self._seek_at > SEEK_EVERY_S * self.rng.uniform(1, 2) \
+                and self._town():
+            self._seek_at = now
+            self._say("shout", self.words.line("seeks", **self._own_words()), kind="clan_ad")
+
+    def _member(self, now: float) -> None:
+        """In a clan: leave it when it is dead or its leader has become an enemy."""
+        if self._left or self.me.get("leader") or now - self._weighed_at < LEAVE_WEIGH_S:
+            return
+        self._weighed_at = now
+        why = self.choice.leaves(float(self.me.get("quiet_s") or 0.0), self._attitude(str(self.clan.get("leader"))), now)
+        if why and not self._status.get("party") and (self._status.get("play") or "") != "fight":
+            self._left = True
+            self._say("clan", self.words.line("bye_" + why),
+                      then=(self._command("clan_leave", f"leaves the clan: {why}", reason=why),))
+
+    def _takes_from(self) -> int:
+        """The level the clan takes from: the leader's charter; a member goes by the clan's ad it heard."""
+        if self.me.get("leader") or not self._ad_level:
+            return self.leader.charter.min_level
+        return self._ad_level
+
+    def _recruit(self, now: float) -> None:
+        """With the right to invite: invite who was promised a place and stands in sight, call friends, write the ad."""
+        near, me = self._near(), self.me
+        for name, promise in self.promised.items():
+            if now - self._invited_at < INVITE_GAP_S:
+                break
+            if name in near and not near[name].get("clan") and now - promise[3] >= INVITE_EVERY_S:
+                promise[2], promise[3] = promise[2] + 1, now
+                self._invited_at = now
+                self._out.append(self._command("clan_invite", f"promised {name} a place", player=name, unit=promise[0]))
+                return
+        room = int(me.get("room") or 0)
+        if room <= 0:
+            return
+        if now - self._call_at > CALL_EVERY_S:
+            friends = [name for name, p in near.items() if not p.get("clan") and name not in self.promised
+                       and self._attitude(name) >= FRIEND_FROM and now - self.called.get(name, 0.0) > CALL_AGAIN_S]
+            if friends:
+                self._call(self.rng.choice(friends), now)
+                return
+        keen = 0.5 * self.leaning.leadership + 0.5 * self._trait("extraversion")
+        if not self._ad_at and not me.get("leader"):  # a member's first ad at a moment of its own, not with the leader's
+            self._ad_at = now - AD_EVERY_S * self.rng.uniform(0.0, 1.0)
+        level = self._takes_from() if me.get("leader") else self._ad_level
+        if (me.get("leader") or self.leaning.officer) and level and self._town() \
+                and now - self._ad_at > AD_EVERY_S * (3.0 - 2.0 * keen) * self.rng.uniform(0.8, 1.3):
+            self._ad_at = now
+            academy = int((me.get("units") or {}).get(str(packets.PLEDGE_ACADEMY), 0)) > 0 and self.leader.charter.academy
+            self._say("shout", self.words.ad(str(self.clan.get("name")), level, academy),
+                      kind="clan_ad")
+
+    def _lead(self, now: float) -> None:
+        """The leader: a rank for who has earned one, and out with who is gone for long or has become an enemy."""
+        members = self.me.get("members") or []
+        own = self.name
+        if now - self._rank_at > RANK_EVERY_S:
+            deputy_free = not any(int(m.get("grade") or 0) == 1 for m in members)
+            for m in members:
+                if m["name"] == own or m["name"] == self.clan.get("leader"):
+                    continue
+                since = self.first_seen.setdefault(m["name"], float(self.me.get("since") or now))
+                academy = int(m.get("unit") or 0) == packets.PLEDGE_ACADEMY
+                rank = self.leader.rank_for(since, self._attitude(m["name"]), now, academy, deputy_free)
+                have = int(m.get("grade") or 0) or (ACADEMY if academy else MEMBER)
+                if rank != have and rank < have:  # a rank is given, not taken back, by this rule
+                    self._rank_at = now
+                    self._out.append(self._command("clan_rank", f"{m['name']} has earned it", player=m["name"],
+                                                   grade=rank))
+                    break
+        if now - self._expel_at > EXPEL_EVERY_S and members:
+            self.memory.members_seen = {m["name"]: float(m.get("seen") or 0.0) or now for m in members}
+            attitudes = {m["name"]: self._attitude(m["name"]) for m in members}
+            gone = self.leader.expels(self._state(), attitudes, now, own)
+            if gone:
+                self._expel_at = now
+                name, why = gone[0]
+                self._out.append(self._command("clan_expel", f"{name}: {why}", player=name))

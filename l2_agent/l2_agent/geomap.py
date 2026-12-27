@@ -275,6 +275,15 @@ class GeoMap:
         back = self._search(start, turn, self.cell(start.x, start.y), self.cell(turn.x, turn.y), danger)
         return None if back is None else [*back, *way[near + 2:]]
 
+    def last_both_ways(self, start: Point, route: list[Point]) -> Point | None:
+        """
+        The last turn of ``route`` (from ``start``) with a way back to ``start``: past it the ground lets the character in
+        but not out again, as the step down behind the counter of Giran's armour shop. ``None``: no turn has one.
+        """
+        home = self.cell(start.x, start.y)
+        # not find_path: its memory of ways not found knows only squares of 256
+        return next((p for p in reversed(route) if self._search(p, start, self.cell(p.x, p.y), home, ())), None)
+
     def stats(self) -> dict[str, list]:
         """Searches by thread name: [calls, seconds, failed, failed seconds] since the start."""
         with self._lock:

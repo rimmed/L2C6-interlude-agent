@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -43,6 +44,13 @@ class CharacterConfig:
     second_class: int = 0
     #: the language model is asked when a quest of the second class change does not get on
     quest_llm: bool = False
+    #: without a mind the character has reached its goal at this level and with its first class, 0: with either
+    goal_level: int = 0
+    #: ... and knows this skill, 0: none
+    goal_skill: int = 0
+    #: the character takes part in clans (:mod:`l2_agent.clan`): founds one, gives to its warehouse, leads it. Off
+    #: until it has been tried on the live server; ``--clans`` or ``L2_CLANS=1`` turns it on
+    clans: bool = field(default_factory=lambda: os.environ.get("L2_CLANS") == "1")
 
 
 @dataclass
@@ -51,6 +59,10 @@ class State:
 
     done_quests: list[int] = field(default_factory=list)
     failed: dict[str, int] = field(default_factory=dict)
+    #: quest id -> kills of its monsters since the last quest item (:class:`~.questneeds.Harvest`)
+    fruitless: dict[str, int] = field(default_factory=dict)
+    #: quest id -> {item id: how many} its NPC waits for: not gone on with before they are there or affordable
+    quest_lacks: dict[str, dict[str, int]] = field(default_factory=dict)
     deaths: int = 0
     started: float = field(default_factory=time.time)
     #: the first class it goes for (``profession.PROFESSIONS``), 0: not chosen yet
@@ -63,6 +75,12 @@ class State:
     gem_done: bool = False
     #: Warehouse NPCs without a private warehouse (freightmen)
     no_warehouse: list[int] = field(default_factory=list)
+    #: seconds it sat for MP over its craft (:mod:`l2_agent.craft.healer_wish`)
+    mana_waited: float = 0.0
+    #: adena a day the recipes would have earned that had no place in its book (:mod:`l2_agent.craft.smith_wish`)
+    recipes_passed: float = 0.0
+    #: the level at which it reached the goal its player had set for it (``CharacterConfig.goal_level``), 0: not yet
+    raised: int = 0
 
     @classmethod
     def load(cls, path: Path) -> "State":

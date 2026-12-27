@@ -18,9 +18,10 @@ from .config import CharacterConfig
 from .deadly import DEATHS_S
 from .journal import recorded
 from .knowledge import Area, Point
+from .market.gather_wish import GatherWish
 from .mind.servitor import ServitorKeeper
 from .raids import RAID_SPAWNS
-from .regions import DION, GIRAN, GLUDIO
+from .regions import DION, GIRAN, GLUDIN, GLUDIO
 from .roles import SUPPORTS
 from .rooms.keeper import FIGHTS_S
 from .session import Session
@@ -48,12 +49,16 @@ DEADLY_AROUND = 6000.0
 TELEPORTED_FAR = 3000.0
 #: the dwarves' skill, the system messages that it worked (now or before) and the casts at one monster at most
 SPOIL, SPOILED, SPOIL_TRIES = 254, (612, 357), 8
+#: Sweeper takes the spoil out of the corpse: so many casts at most, this often; a corpse is gone after a while
+SWEEPER, SWEEP_TRIES, SWEEP_EVERY_S, CORPSE_S = 42, 3, 1.5, 120.0
 #: a hunting ground's level is wanted this far around the character's
 GROUND_BELOW, GROUND_ABOVE = 4, 2
 #: a support alone hunts monsters so many levels under its own, those that attack nobody first
 SUPPORT_BELOW = (5, 3)
-#: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level on
-ELSEWHERE, ELSEWHERE_LEVEL = (DION, GLUDIO, GIRAN), 18
+#: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level
+#: on: the one the gatekeepers of the villages take on at. The fields of Dion begin at 18, those of Giran at 28; with 18
+#: here whoever stood there at 15-17 found nothing and asked again every half a minute (2026-12-26)
+ELSEWHERE, ELSEWHERE_LEVEL = (DION, GLUDIO, GLUDIN, GIRAN), 15
 #: classes without an attack spell until this level (the Orc Mystic's first is Life Drain at 7): they fight with
 #: the staff in a robe and died 400 times in an evening against 18 deaths of the Orc Fighters
 WEAK_UNTIL = {49: 7}
@@ -78,6 +83,8 @@ class Hunter:
         self.rng = random.Random()
         #: called between two monsters, out of a fight (``BuffRun.between``: the buffers of the process)
         self.between: Callable[[float], None] | None = None
+        #: what players buy of the loot (:class:`~.market.gather_wish.GatherWish`): such grounds are liked more
+        self.gather: GatherWish | None = None
         #: the hunting ground the character keeps to at the moment: its spawn row
         self.ground: dict | None = None
         #: spawns of quest monsters and hunting grounds without a way to them
@@ -93,6 +100,8 @@ class Hunter:
         #: monsters to spoil in this hunt; the target being spoiled: (object id, casts, when the last was, it worked)
         self._to_spoil: set[int] = set()
         self._spoiling: tuple[int, int, float, bool] = (0, 0, 0.0, False)
+        #: the spoiled ones to be swept once they are dead: object id -> (casts of Sweeper, when the last was)
+        self._to_sweep: dict[int, tuple[int, float]] = {}
         #: in a dungeon: (the monster gone for, since when); monsters without a way to them -> until when
         self._pull: tuple[int, float] = (0, 0.0)
         self._skip: dict[int, float] = {}
@@ -127,7 +136,8 @@ class Hunter:
         if s.players_near(home.x, home.y, self.cfg.crowd_radius) > max(1.0, self.cfg.crowd_share * float(ground["count"])):
             log.info("Others already hunt %s: another ground", ground["name"])
             self.ground = None
-        result = self.hunt(home, until=until, timeout=timeout)
+        result = self.hunt(home, until=until, timeout=timeout,
+                           spoil=self.gather.to_spoil() if self.gather is not None else None)
         log.info("Hunt: %s", result)
         if result.deaths or not result.kills or result.reason == "teleported":
             self.ground = None  # too hard, empty or not to be stayed in
@@ -151,7 +161,7 @@ class Hunter:
                 and here.contains(self.ground["cx"], self.ground["cy"]):  # not the one on the island it has left
             return self.ground
         grounds = []
-        areas = (here, *(ELSEWHERE if level >= ELSEWHERE_LEVEL else ()))  # around Giran nothing suits level 20
+        areas = (here, *(ELSEWHERE if level >= ELSEWHERE_LEVEL else ()))  # around Giran nothing suits under 28
         for passive, area in ((passive, area) for passive in ways for area in areas):
             grounds = s.knowledge.hunting_grounds(area, level, below=below, above=above, passive_only=passive)
             grounds = [g for g in grounds if not self.avoids(g["cx"], g["cy"]) and not self._killed_it(g)]
@@ -162,7 +172,8 @@ class Hunter:
         if not grounds:
             return None
         rows = grounds
-        worth = [math.exp(-((g["level"] - wanted) ** 2) / 4.0) * max(float(g["count"]), 1.0) for g in rows]
+        worth = [math.exp(-((g["level"] - wanted) ** 2) / 4.0) * max(float(g["count"]), 1.0)
+                 * (self.gather.liking(g["npc_id"]) if self.gather is not None else 1.0) for g in rows]
         weights = []
         for g in rows:
             # a place is worth all the fitting monsters around it, not only those of the one spawn
@@ -339,6 +350,8 @@ class Hunter:
                 if rooms.order.kind == "leave" and s.distance(rooms.order.spot.x, rooms.order.spot.y) <= 400:
                     return tally.result("too strong")
                 continue
+            if not world.dead and self._sweep(now):
+                continue
             if fighter.ready(now, monsters) and not self._spoil(now):
                 fighter.decide(now)
             if timeout > 60 and not in_rooms:
@@ -415,6 +428,23 @@ class Hunter:
             self.traveller.walk(home, arrive=100, timeout=min(60.0, max(deadline - now, 1.0)))
         self._seen_at = time.time() - LOOK_AFTER_S + 2.0
 
+    def _sweep(self, now: float) -> bool:
+        """Cast Sweeper at a spoiled monster that is dead; ``True`` while the hunt waits for it."""
+        s = self.session
+        for oid, (casts, at) in list(self._to_sweep.items()):
+            npc = s.npcs.get(oid)
+            if npc is None or casts >= SWEEP_TRIES or now - at > CORPSE_S:
+                del self._to_sweep[oid]  # swept, or the corpse is gone
+            elif npc.dead:
+                if casts == 0 or now - at >= SWEEP_EVERY_S:
+                    if s.world.target_id != oid:
+                        s.send(packets.build_action(oid, npc.x, npc.y, npc.z))
+                    s.send(packets.build_use_skill(SWEEPER))
+                    self._to_sweep[oid] = (casts + 1, now)
+                    self.fighter.did.append((round(now % 1000, 1), "sweep", casts + 1))
+                return True
+        return False
+
     def _spoil(self, now: float) -> bool:
         """Cast Spoil at a target whose kill counts only when spoiled; ``True`` while the fight waits for it."""
         s, world = self.session, self.session.world
@@ -426,6 +456,7 @@ class Hunter:
             target_id, tries, at, done = world.target_id, 0, 0.0, False
         if not done and tries and any(t >= at and m in SPOILED for t, m in s.system_messages):
             done = True
+            self._to_sweep[target_id] = (0, now)
             log.debug("Spoiled %s after %d", target.get("name"), tries)
         self._spoiling = (target_id, tries, at, done)
         if done or tries >= SPOIL_TRIES:

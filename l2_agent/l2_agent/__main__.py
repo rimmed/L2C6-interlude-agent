@@ -34,6 +34,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="One more character of the agent")
     p.add_argument("--buffer", action="append", default=[], metavar="ACCOUNT,PASSWORD",
                    help="A character online beside the main one in this process (a buffer)")
+    p.add_argument("--healer", action="store_true",
+                   help="A crafter that waits long for MP raises a healer of its own on the account <account>h")
+    p.add_argument("--smith", action="store_true",
+                   help="A crafter whose book is too small raises a second dwarf on the account <account>s")
     p.add_argument("--agent", help="Name of the agent, whose persona it is (default: the first account)")
     p.add_argument("--model", default="checkpoints/agent/combat_policy.onnx")
     p.add_argument("--server-speed", type=float, default=1.0, help="The server's TimeScale")
@@ -49,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
                         "no trade with players and no Seven Signs meanwhile")
     p.add_argument("--quest-llm", action="store_true",
                    help="Ask the language model (l2_agent.llm) when a quest of the second class does not get on")
+    p.add_argument("--clans", action="store_true", help="the character takes part in clans (l2_agent.clan)")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
     from . import logctx  # noqa: PLC0415
@@ -75,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
         account, password, name, class_id = text.split(",")
         logins.append(login(account, password, name, int(class_id)))
     pilot = None
+    if (args.healer or args.smith) and (args.buffer or args.character):
+        p.error("--healer and --smith go with one character: they bring the second themselves")
     if args.buffer:
         from .agent import GEODATA  # noqa: PLC0415
         from .buffer import BufferPlay  # noqa: PLC0415
@@ -89,8 +96,8 @@ def main(argv: list[str] | None = None) -> int:
     agent = Agent(args.agent or args.account, logins, CharacterConfig(
         gm_speed=args.gm_speed, mind=args.mind, second_class=args.second_class, quest_llm=args.quest_llm,
         # who goes for its class keeps no store and plays no Seven Signs meanwhile
-        market=not args.second_class, signs=not args.second_class),
-                  pilot=pilot)
+        market=not args.second_class, signs=not args.second_class, **({"clans": True} if args.clans else {})),
+                  pilot=pilot, healer=args.healer, smith=args.smith)
     try:
         if args.explore:
             from .explore import explore  # noqa: PLC0415 (pandas: only for an exploration)

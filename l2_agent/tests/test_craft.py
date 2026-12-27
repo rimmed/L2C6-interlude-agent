@@ -10,9 +10,11 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from l2_agent.craft import RecipeBook, Workshop
 from l2_agent.journal import FAILED, INTERRUPTED, OK, REFUSED, Journal
+from l2_agent.testing import craft_test
 from l2_client import packets
 
 SCROLL, SHOT, ORE, CRYSTAL, SWORD = 1804, 1463, 1785, 1458, 129
@@ -250,6 +252,46 @@ class ConverterTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(KbStore(KbTables(Path(d))).recipes(products=[SHOT]), [])
+
+
+class TeachTest(unittest.TestCase):
+    """``craft_test teach``: the rights last for one command, and only for who has no recipe."""
+
+    def teach(self, s, broken=False):
+        s.adena, s.char.level, s.close = 1000, 25, lambda: None
+        self.access, self.given = [0], []
+
+        def sql(query):
+            if query.startswith("UPDATE"):
+                self.access.append(0)
+            return "Gnom" if "char_name FROM" in query else str(self.access[-1])
+
+        def command(_s, text, _wait):
+            self.given.append((self.access[-1], text))
+            if broken:
+                raise ConnectionError
+            s.add(SCROLL, 1)
+
+        with mock.patch.multiple(craft_test, _session=lambda *_: s, command=command, time=mock.Mock()), \
+                mock.patch.multiple(craft_test.server, sql=sql,
+                                    set_access=lambda _n, level: self.access.append(level) or True):
+            return craft_test.teach("ptlr131", "soulshot", 0, "")
+
+    def test_given_and_learned_as_a_player(self):
+        out = self.teach(Server({}))
+        self.assertEqual(self.given, [(craft_test.MASTER, f"create_item {SCROLL} 1")])
+        self.assertEqual((out["given"], out["learned"], out["book"], out["in_bag"]), (True, True, [20], 0))
+        self.assertEqual(self.access[-1], 0)
+
+    def test_nothing_is_given_to_who_has_it_or_can_not_use_it(self):
+        for s, learned in ((Server({}, known=[20]), True), (Server({SCROLL: 1}), True), (Server({}, craft=1), False)):
+            out = self.teach(s)
+            self.assertEqual((out["learned"], out["given"], self.given, self.access), (learned, False, [], [0]))
+
+    def test_the_rights_go_when_it_breaks(self):
+        with self.assertRaises(ConnectionError):
+            self.teach(Server({}), broken=True)
+        self.assertEqual(self.access, [0, craft_test.MASTER, 0])
 
 
 if __name__ == "__main__":

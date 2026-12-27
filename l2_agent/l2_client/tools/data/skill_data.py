@@ -303,6 +303,14 @@ def _read_raw(skill_elem: ET.Element, name: str, levels: int) -> dict:
     }
 
 
+#: The clan skills (pledgeSkillTree.xml) as the combat models were trained with them: skill id -> the clan level of
+#: its three levels (Clan Imperium, 391, has one). The clan skill tree is the server's business (what a clan pays,
+#: from which level) and changes with it; the game reference must not, or the models refuse it (another hash).
+PLEDGE_TREE = "pledgeSkillTree.xml"
+_CLAN_SKILLS = {5: (370, 391, 373, 379), 6: (376, 374, 377, 383, 371), 7: (390, 386, 387, 380, 385, 384, 382, 388),
+                8: (381, 375, 378, 389, 372)}
+
+
 def _load_learnable(directory: str) -> None:
     """Collect every ``skillId`` of the player skill trees and the character level each skill level needs."""
     _LEARNABLE.clear()
@@ -312,7 +320,7 @@ def _load_learnable(directory: str) -> None:
         return
     for root_dir, _, files in os.walk(directory):
         for fname in files:
-            if not fname.endswith(".xml"):
+            if not fname.endswith(".xml") or fname == PLEDGE_TREE:
                 continue
             try:
                 tree = ET.parse(os.path.join(root_dir, fname))
@@ -330,6 +338,10 @@ def _load_learnable(directory: str) -> None:
                     continue
                 levels = _LEARN_LEVEL.setdefault(skill_id, {})
                 levels[skill_level] = min(levels.get(skill_level, get_level), get_level)
+    for clan_level, skills in _CLAN_SKILLS.items():
+        for skill_id in skills:
+            _LEARNABLE.add(skill_id)
+            _LEARN_LEVEL[skill_id] = dict.fromkeys((1,) if skill_id == 391 else (1, 2, 3), clan_level)
 
 
 def _level_value(raw: dict, tag: str, level: int, default: float = 0.0) -> float:
@@ -424,6 +436,12 @@ def needs_summon(skill_id: int) -> bool:
     """The skill targets the character's summon (Servitor Heal, Bright Servitor ...): useless without one."""
     attrs = _ATTRS.get(skill_id)
     return bool(attrs) and attrs.target_type in ("SERVITOR", "PET", "SUMMON")
+
+
+def targets_self(skill_id: int) -> bool:
+    """The skill needs no selected target: it goes to the caster, its party, clan or servitor."""
+    attrs = _ATTRS.get(skill_id)
+    return bool(attrs) and attrs.target_type in _SELF_TARGETS
 
 
 def summons_servitor(skill_id: int) -> bool:

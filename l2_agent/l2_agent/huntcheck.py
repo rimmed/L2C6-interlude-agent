@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .equipment import BAG_SLOTS, ESCAPE_LEVEL, Equipment, shots_left
@@ -49,6 +50,8 @@ HUNT_MIN, DUNGEON_SHARE = 60.0, 1.5
 LEAVE_SHARE, BACK_SHARE = 0.5, 0.1
 #: the bag may be this full of its weight after the purchase: over half a character regenerates and moves worse
 LOAD_MOST = 0.48
+#: fewer shots than this are as good as none
+NO_SHOTS = 50
 #: this heavy, or with this share of the slots taken, the loot is to be sold before leaving
 LOAD_LEAVE, SLOTS_LEAVE = 0.5, 0.7
 #: at most this share of the spare adena goes to shots, the rest is for the others
@@ -98,6 +101,9 @@ class HuntCheck:
         self.escort = escort
         #: shots a minute as the character's play counted them, ``None``: not known
         self.rate = None
+        #: buys shots of the players near (item id, how many) and tells how many it got; ``None``: nobody trades here
+        self.players: Callable[[int, int], int] | None = None
+        self._players_at = -1e9
         self._failed_at = -1e9
         self._fails = 0
         self._windows_at = -1e9  # when it last bought for its windows
@@ -143,7 +149,8 @@ class HuntCheck:
     def _item(self, what: str) -> int:
         """What to buy for it, 0: nothing (no weapon in hand, or no merchant sells it)."""
         if what == SHOTS:
-            return self.equipment._shot_item() or 0
+            shot = self.equipment._shot_item()
+            return shot if shot and self.equipment.has_merchant(shot) else 0
         if what == HEALING:
             return HEALING_POTION if self.session.char.level >= HEALING_LEVEL else LESSER_HEALING
         return {ESCAPE: SCROLL_OF_ESCAPE, RAISE: RAISE_SCROLLS[0]}.get(what, 0)
@@ -164,7 +171,7 @@ class HuntCheck:
             if have >= need:
                 continue
             item = self._item(what)
-            if what == SHOTS and not item:
+            if what == SHOTS and not self.equipment._shot_item():
                 continue  # nothing in hand that takes shots
             price = max(math.ceil(s.knowledge.item_price(item) * TAX), 1) if item else 0
             cost = price * (need - have)
@@ -189,8 +196,27 @@ class HuntCheck:
 
     def from_players(self, **place) -> dict[int, int]:
         """What it is short of and no merchant sells (item id -> count): to be had from other players only."""
-        return {MANA_POTIONS[0]: lack.full - lack.have for lack in self.lacks(dungeon=True, **place)
-                if lack.what == MANA}
+        items = {MANA: MANA_POTIONS[0], SHOTS: self.equipment._shot_item()}
+        return {items[lack.what]: lack.full - lack.have for lack in self.lacks(dungeon=True, **place)
+                if lack.what in items and not lack.item}
+
+    @property
+    def unshot(self) -> bool:
+        """The weapon in hand takes shots and there are none to speak of: every blow does half."""
+        shot = self.equipment._shot_item()
+        return bool(shot) and shots_left(self.session, shot) < NO_SHOTS
+
+    def only_players_have_shots(self) -> bool:
+        """It is out of shots and no merchant of the area has them."""
+        return self.unshot and not self._item(SHOTS)
+
+    def shots_of_players(self, now: float, **place) -> int:
+        """Shots from the players' stores before a merchant's; asked for again only after :data:`AGAIN_S`."""
+        lack = next((x for x in self.lacks(**place) if x.what == SHOTS), None)
+        if self.players is None or lack is None or now - self._players_at < AGAIN_S:
+            return 0
+        self._players_at = now
+        return self.players(self.equipment._shot_item(), lack.full - lack.have)
 
     # -- the shopping -------------------------------------------------------------------------------------------------
 
@@ -233,6 +259,7 @@ class HuntCheck:
         """
         if self.escort is not None:
             self.escort.supply()
+        self.shots_of_players(now, **place)
         windows = self.escort is not None and now - self._windows_at >= AGAIN_S and self.escort.potions_wanted() > 0
         if self.ready(**place) and not windows:
             self._fails = 0

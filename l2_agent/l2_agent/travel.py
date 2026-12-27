@@ -48,7 +48,7 @@ ESCAPE_FROM, ESCAPE_CAST_S = 14000.0, 26.0
 ESCAPE_TRIES = 3
 #: no cast after so long: the server ignores the scroll (it takes an old cast for unfinished); after two such tries it
 #: is left alone for a while, and the character walks
-SILENT_S, MUTE_S = 5.0, 300.0
+MUTE_S = 300.0
 #: a walk after them that got no farther than this: the character does not walk either
 FROZEN = 60.0
 #: the message of a second without breath, and it is looked for in the last so many seconds
@@ -65,6 +65,8 @@ DEADLY_START = 5000.0
 HARSH_EFFORT = 40000.0
 #: ... so near: the dragons do not stand at the arrival, but on the way on from it
 HARSH_RADIUS = 4000.0
+#: its cast begins within this; after the server's word that a cast was broken off (one comes with the jump too) so long
+BEGINS_S, BROKEN_S = 4.0, 1.0
 #: the chat command /unstuck: an escape to the nearest town for nothing, whose cast takes five minutes
 UNSTUCK, UNSTUCK_CAST_S = 52, 310.0
 #: this near to a gatekeeper the scroll would lead nowhere
@@ -83,6 +85,8 @@ TOWN = 7000
 TALK_DISTANCE = 120
 #: the character clicks an NPC from at most this far: the server's Npc.INTERACTION_DISTANCE (250), a little less
 CLICK_DISTANCE = 200
+#: a spot beside an NPC counts as reached this close
+SPOT_ARRIVE = 25.0
 #: an NPC farther away than this is worth a look at the gatekeepers
 JOURNEY = 9000.0
 #: a walk to another floor counts as this much longer: a gatekeeper's lift is the way there
@@ -191,6 +195,8 @@ class Traveller:
         #: when a way from here was not found, and from where (a square of ``HOLE_CELL``); when it last got out
         self._no_ways: deque[tuple[float, tuple[int, int]]] = deque(maxlen=HOLE_TIMES)
         self._got_out_at = 0.0
+        #: neither feet nor a scroll nor /unstuck moved it, with nothing attacking: the server holds the character fast
+        self.frozen = False
         #: the last journey was not made because the windows could not follow a jump
         self.held_back = False
         #: (where a gatekeeper sends, the goal) it turned out not to be walkable between
@@ -255,6 +261,10 @@ class Traveller:
             if sellers:
                 return self.nearest(sellers)
         return None
+
+    def sold_here(self, item_id: int) -> bool:
+        """Whether any merchant of the area has ``item_id``."""
+        return bool(self.session.knowledge.sellers_of(item_id, self.here))
 
     def nearest_anywhere(self, npc_ids) -> int | None:
         """The NPC of ``npc_ids`` that takes the least effort to reach, wherever it stands."""
@@ -362,14 +372,16 @@ class Traveller:
     @recorded("unstuck", lambda self: {})
     def _unstuck(self) -> bool:
         s = self.session
-        teleports = s.world.teleports
+        teleports, asked_at = s.world.teleports, time.time()
         s.idle(0.6)
         if self.observer is not None:
             self.observer.leaving("unstuck")
         s.send(packets.build_user_command(UNSTUCK))
         s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or bool(self.fighter.attackers()), UNSTUCK_CAST_S)
         if s.world.teleports == teleports or s.world.dead:
-            s.journal.hint(INTERRUPTED, "the cast was broken")
+            # 2026-12-26: a character stood for hours, every step and scroll refused; whoever was in its place entered anew
+            self.frozen = not s.world.dead and time.time() - asked_at >= UNSTUCK_CAST_S
+            s.journal.hint(INTERRUPTED, "nothing moves the character" if self.frozen else "the cast was broken")
             return False
         s.idle(2.0)
         return True
@@ -433,7 +445,7 @@ class Traveller:
             # the NPC on its own path, and finds none to a merchant shut in behind his counter. So the agent walks
             # its own route next to the NPC first and only then clicks.
             if s.distance(npc.x, npc.y) > CLICK_DISTANCE:
-                self.walk(Point(npc.x, npc.y, npc.z), arrive=self.rng.uniform(60, CLICK_DISTANCE - 40), timeout=120)
+                self._walk_up_to(npc)
             if s.world.teleports != teleports:
                 return None  # it died on the last steps and is in a town now: another journey, not a walk from there
             dialog = self.talker.open(npc)
@@ -445,6 +457,17 @@ class Traveller:
         if npc_id in ROAMERS:
             s.npcs.pop(npc.object_id, None)  # gone without a word: the next visit looks at its other places
         return None
+
+    def _walk_up_to(self, npc: Npc) -> None:
+        """Next to ``npc``, to click it; not down into a hole beside it (a merchant's place behind the counter)."""
+        here, goal, geomap = Point(*self.session.position), Point(npc.x, npc.y, npc.z), self.nav.geomap
+        arrive = self.rng.uniform(60, CLICK_DISTANCE - 40)
+        route = geomap.find_path(here, goal) if geomap is not None else None
+        if route:
+            last = geomap.last_both_ways(here, route)
+            if last is not None and last != route[-1] and last.distance(npc.x, npc.y) <= CLICK_DISTANCE:
+                goal, arrive = last, SPOT_ARRIVE
+        self.walk(goal, arrive=arrive, timeout=120)
 
     def _approach(self, npc_id: int, timeout: float, by_foot: bool) -> Npc | None:
         """Walk to the nearest spawn of ``npc_id`` and return the NPC once it is in sight."""
@@ -725,9 +748,17 @@ class Traveller:
             self.observer.leaving("escape")
         s.send(packets.build_use_item(scroll["object_id"]))
         log.info("Reading a Scroll of Escape")
-        asked = time.time()
-        ignored = lambda: time.time() - asked > SILENT_S and s.world.cast_until <= asked  # noqa: E731
-        s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or ignored(), ESCAPE_CAST_S)
+        read_at = time.time()
+
+        def broken() -> bool:
+            """A blow broke the cast: no use to stand there for the rest of it."""
+            return read_at < s.cast_broken_at < time.time() - BROKEN_S
+
+        def ignored() -> bool:
+            """It never began."""
+            return time.time() - read_at > BEGINS_S and s.world.cast_until <= read_at and s.cast_broken_at <= read_at
+
+        s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or broken() or ignored(), ESCAPE_CAST_S)
         if s.world.teleports == teleports and not s.world.dead and ignored():
             s.journal.hint(REFUSED, "the server did nothing")
             s.send(packets.build_target_cancel(cast_too=True))

@@ -46,7 +46,11 @@ class StockPolicy:
         #: a crafter: the things it makes, and what it does not part with (item id -> count)
         self.products: Callable[[], set[int]] = set
         self.held_back: Callable[[], dict[int, int]] = dict
+        #: ... and the recipes that are no use to it
+        self.spare_recipes: Callable[[], set[int]] = set
         self.keep = set(keep) | {ADENA}
+        #: the gear of the bag that is better than the worn: it is to be put on, not sold
+        self.to_wear: Callable[[], set[int]] = set
 
     def _row(self, item_id: int):
         return self.item(item_id)
@@ -78,18 +82,18 @@ class StockPolicy:
         if kind == "material":
             return 0.6 if crafter else 0.1 + 0.2 * self.conscientiousness
         if kind == "recipe":
-            return 0.7 if crafter else 0.05
+            return 0.7 if crafter and item_id not in self.spare_recipes() else 0.05
         if kind == "dye":
             return 0.3
         return 0.0
 
     def batches(self, carried: list[dict]) -> list[Batch]:
         """The stacks of ``carried`` (inventory entries) that may go: not equipped, not kept, worth something."""
-        out, products, back = [], self.products(), dict(self.held_back())
+        out, products, back, own = [], self.products(), dict(self.held_back()), self.to_wear()
         for item in carried:
             item_id = int(item.get("item_id", 0))
             made = item_id in products
-            if item.get("equipped") or item_id in self.keep and not made:
+            if item.get("equipped") or item_id in own or item_id in self.keep and not made:
                 continue
             kind = "product" if made else self.kind(item_id)
             if kind in ("keep", "junk"):

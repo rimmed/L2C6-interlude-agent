@@ -65,6 +65,10 @@ class EventFeed:
         self._level = 0
         self._dead = False
         self._invite_at = 0.0
+        self._ally_invite_at = 0.0
+        self._clan_invite_at = 0.0
+        #: the clan as it was at the last look: its id, level, and the members with their presence
+        self._clan: tuple[int, int, dict[str, bool]] | None = None
         self._trade_request_at = 0.0
         self._trade_state: tuple | None = None
         self._trade_result_at = 0.0
@@ -97,6 +101,7 @@ class EventFeed:
         s = self.session
         self._self(now)
         self._party_state(now)
+        self._clan_state(now)
         self._players(now)
         self._supplies(now)
         invite = s.party_invite
@@ -171,6 +176,44 @@ class EventFeed:
                 self.emit("member_low_hp", name=m.get("name"), hp=round(100 * share))
             elif share > RE_ARM_HP:
                 self._low.discard(oid)
+
+    def _clan_state(self, now: float) -> None:
+        """An invitation into a clan, joining and leaving one, members that come, go, log in and out, a new level."""
+        clan = self.session.clan
+        invite = clan.invite
+        if invite and invite["received"] > self._clan_invite_at:
+            self._clan_invite_at = invite["received"]
+            self.emit("clan_invite", name=self.name_of(invite["requester_id"]), object_id=invite["requester_id"],
+                      clan=invite["clan"], pledge_type=invite["pledge_type"])
+        asked = clan.ally_invite
+        if asked and asked["received"] > self._ally_invite_at:
+            self._ally_invite_at = asked["received"]
+            self.emit("ally_invite", name=self.name_of(asked["requester_id"]), ally=asked["ally"])
+        before = self._clan
+        if clan.settling(now):
+            return
+        if not clan.in_clan or not clan.listed_at:  # no clan, or its member list has not come yet
+            if before is not None:
+                self.emit("clan_left", clan=clan.name_of(before[0]))
+            self._clan = None
+            return
+        members = {m.name: m.online for m in clan.members.values()}
+        self._clan = (clan.clan_id, clan.level, members)
+        if before is None or before[0] != clan.clan_id:
+            if before is not None:
+                self.emit("clan_left", clan=clan.name_of(before[0]))
+            clan_id, rest = clan.clan_id, {k: v for k, v in clan.summary().items() if k != "id"}
+            self.emit("clan_joined", clan_id=clan_id, **rest)  # "id" is the event's own number
+            return
+        if clan.level > before[1]:
+            self.emit("clan_level_up", clan=clan.name, level=clan.level)
+        own = self.session.char.name
+        joined, left = sorted(set(members) - set(before[2])), sorted(set(before[2]) - set(members))
+        if joined or left:
+            self.emit("clan_changed", clan=clan.name, joined=joined, left=left)
+        for name, online in members.items():
+            if name != own and name in before[2] and online != before[2][name]:
+                self.emit("clan_member_online" if online else "clan_member_offline", name=name)
 
     def _players(self, now: float) -> None:
         s = self.session

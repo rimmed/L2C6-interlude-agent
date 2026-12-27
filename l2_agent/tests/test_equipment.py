@@ -53,6 +53,15 @@ class WearTest(unittest.TestCase):
         e.wear_best()
         self.assertEqual(e.put_on, [(SQUIRES, "weapon")])
 
+    def test_the_better_weapon_is_not_for_sale(self):
+        e = equipment(WARRIOR, [SWORD], worn=[SQUIRES])
+        self.assertEqual(e.gear.to_wear(), {SWORD})  # a quest wants the other in hand, or it was not put on
+        e._held = SQUIRES
+        e.wear_best()
+        self.assertEqual((e.put_on, e.gear.to_wear()), ([], {SWORD}))
+        self.assertEqual(equipment(WARRIOR, [SQUIRES], worn=[SWORD]).gear.to_wear(), set())
+        self.assertEqual(equipment(CLERIC, [SWORD], worn=[STAFF]).gear.to_wear(), set())  # not its weapon
+
     def test_a_shield_beside_a_one_handed_weapon(self):
         self.assertGreater(_strength(ITEMS[SHIELD], False), 0.0)
         for class_id, worn, skills, puts in ((KNIGHT, [SWORD], [SHIELD_MASTERY], True), (WARRIOR, [SWORD], [], True),

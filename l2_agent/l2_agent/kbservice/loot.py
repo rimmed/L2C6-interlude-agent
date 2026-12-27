@@ -1,0 +1,39 @@
+"""What one kill brings, item by item: the datapack's drop and spoil lists with the server's rates over them."""
+
+from __future__ import annotations
+
+from .tables import KbTables
+
+
+class Loot:
+    """The lists turned round: from an item to the monsters that give it."""
+
+    def __init__(self, tables: KbTables):
+        from ..kb import Rates  # noqa: PLC0415 - reads the server's config
+
+        rates = Rates.load()
+        spawned = set(tables.spawns["npc_id"])
+        #: item id -> the monsters that spawn and give it: npc id, level, "drop" or "spoil", pieces a kill
+        self._by_item: dict[int, list[dict]] = {}
+        npcs = tables.npcs
+        if "drop_list" not in npcs.columns:
+            return
+        for npc in npcs[(npcs["type"] == "Monster") & npcs["id"].isin(spawned)].itertuples():
+            for kind, entries in (("drop", npc.drop_list), ("spoil", npc.spoil_list)):
+                for entry in entries if entries is not None else ():
+                    item_id = int(entry["item_id"])
+                    chance, amount = rates.multipliers(kind, False, item_id)
+                    count = self._share(entry, kind, chance) * amount * (float(entry["min"]) + float(entry["max"])) / 2.0
+                    self._by_item.setdefault(item_id, []).append(
+                        {"npc_id": int(npc.id), "level": int(npc.level), "item_id": item_id, "kind": kind,
+                         "count": round(count, 5)})
+
+    @staticmethod
+    def _share(entry: dict, kind: str, times: float) -> float:
+        """The chance (0-1) of one line of a list; of a group of drops only one falls."""
+        if kind == "spoil" or entry.get("group_chance") is None or entry.get("item_chance") is None:
+            return min(1.0, float(entry["chance"]) * times / 100.0)
+        return min(1.0, float(entry["group_chance"]) * times / 100.0) * float(entry["item_chance"]) / 100.0
+
+    def givers(self, item_ids: list[int], level_min: int, level_max: int) -> list[dict]:
+        return [row for i in item_ids for row in self._by_item.get(int(i), ()) if level_min <= row["level"] <= level_max]

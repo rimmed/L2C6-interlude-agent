@@ -78,6 +78,10 @@ class RunReport:
     store_adena: int = 0
     offline_adena: int = 0
     said: Counter = field(default_factory=Counter)
+    #: clans: invitations, joins, leavings, level-ups seen by the agents; the clans they were in
+    clan_events: Counter = field(default_factory=Counter)
+    clans: set[str] = field(default_factory=set)
+    in_clan: set[str] = field(default_factory=set)
     deaths: int = 0
     levels: int = 0
     kills: int = 0
@@ -131,6 +135,11 @@ class RunReport:
                 members = set()
             elif kind == "chat" and e.get("own"):
                 self.said[str(e.get("channel"))] += 1
+            elif kind in ("clan_invite", "clan_joined", "clan_left", "clan_level_up"):
+                self.clan_events[kind] += 1
+                if kind == "clan_joined":
+                    self.in_clan.add(name)
+                    self.clans.add(str(e.get("name") or ""))
             elif kind == "died":
                 self.deaths += 1
             elif kind == "level_up":
@@ -248,6 +257,13 @@ class RunReport:
             "(коли обидва боки агенти, угоду записано двічі)",
             f"- Офлайн-крамниці продали на {_adena(self.offline_adena)} адени (видно, коли господар повернувся)",
             f"- Агентів, які торгували через крамниці: {len(self.in_store)}",
+            "",
+            "## Клани",
+            "",
+            f"- Кланів, у яких були агенти: {len(self.clans)}; агентів у кланах: {len(self.in_clan)} з {self.agents}",
+            f"- Запрошень у клан: {self.clan_events['clan_invite']}; вступів (і входів у гру членами клану): "
+            f"{self.clan_events['clan_joined']}; виходів і виключень: {self.clan_events['clan_left']}; "
+            f"нових рівнів кланів: {self.clan_events['clan_level_up']}",
             "",
             "## Чат і гра",
             "",

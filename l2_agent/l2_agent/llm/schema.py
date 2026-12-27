@@ -17,8 +17,13 @@ SAY_MAX = 100
 #: the kinds a market character uses besides the rest; the play's planner leaves them out
 MARKET_KINDS = ("shop_open", "shop_close", "shop_browse", "shop_buy", "shop_sell_to", "deposit", "dispose_loot")
 #: the kinds of a planner of the play (no market, no cancel by id, no raw trade items)
+#: the clan's commands: the society's clan talk sends them (:mod:`l2_agent.society.clan_talk`); a planner gets only ...
+CLAN_KINDS = ("clan_invite", "clan_answer", "clan_leave", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
+              "clan", "clan_steer")
+#: ... these, and only for the leader of a clan: its wishes for the clan and the steps of its desk
+LEADER_KINDS = ("clan_steer", "clan")
 PLAY_KINDS = tuple(k for k in (*D.MODES, *D.BIASES, *D.ACTIONS, "tune")
-                   if k not in MARKET_KINDS and k not in ("cancel", "trade_add", "attack"))
+                   if k not in MARKET_KINDS and k not in CLAN_KINDS and k not in ("cancel", "trade_add", "attack"))
 
 _TYPES = {str: "string", int: "integer", bool: "boolean", float: "number", list: "array"}
 

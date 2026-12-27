@@ -1,262 +1,173 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <list xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../xsd/skillTrees.xsd">
 	<skillTree type="pledgeSkillTree">
-		<!-- Clan Skills -->
-		<skill skillName="Clan Vitality" skillId="370" skillLevel="1" getLevel="5" levelUpSp="500">
-			<socialClass>HEIR</socialClass>
-			<item id="8166" count="1" /> <!-- Earth Egg (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Vitality" skillId="370" skillLevel="2" getLevel="5" levelUpSp="500">
-			<socialClass>HEIR</socialClass>
-			<item id="8166" count="1" /> <!-- Earth Egg (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Vitality" skillId="370" skillLevel="3" getLevel="5" levelUpSp="500">
-			<socialClass>HEIR</socialClass>
-			<item id="8166" count="1" /> <!-- Earth Egg (A-Grade) -->
-		</skill>
+		<!-- Clan Skills, as in official Interlude: a higher level of a skill opens at a higher clan level, the price in
+		     clan reputation (levelUpSp) is 1 500 to 14 000, the A-grade raid materials are taken by ten. The third
+		     level of some skills came with clan levels 9 to 11 of later chronicles and cannot be learned here.
+		     Before 2026-12-26 every level cost 500 to 4 000 and one item, at one clan level. -->
 		<skill skillName="Clan Imperium" skillId="391" skillLevel="1" getLevel="5">
 			<socialClass>VASSAL</socialClass>
 			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
 		</skill>
-		<skill skillName="Clan Lifeblood" skillId="373" skillLevel="1" getLevel="5" levelUpSp="500">
+		<skill skillName="Clan Lifeblood" skillId="373" skillLevel="1" getLevel="5" levelUpSp="1500">
 			<socialClass>HEIR</socialClass>
-			<item id="8166" count="1" /> <!-- Earth Egg (A-Grade) -->
+			<item id="8166" count="10" /> <!-- Earth Egg (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Lifeblood" skillId="373" skillLevel="2" getLevel="5" levelUpSp="500">
+		<skill skillName="Clan Lifeblood" skillId="373" skillLevel="2" getLevel="7" levelUpSp="6900">
 			<socialClass>HEIR</socialClass>
-			<item id="8166" count="1" /> <!-- Earth Egg (A-Grade) -->
+			<item id="8166" count="10" /> <!-- Earth Egg (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Lifeblood" skillId="373" skillLevel="3" getLevel="5" levelUpSp="500">
+		<skill skillName="Clan Magic Protection" skillId="379" skillLevel="1" getLevel="5" levelUpSp="1500">
 			<socialClass>HEIR</socialClass>
-			<item id="8166" count="1" /> <!-- Earth Egg (A-Grade) -->
+			<item id="8172" count="10" /> <!-- Angelic Essence (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Magic Protection" skillId="379" skillLevel="1" getLevel="5" levelUpSp="500">
+		<skill skillName="Clan Magic Protection" skillId="379" skillLevel="2" getLevel="7" levelUpSp="6900">
 			<socialClass>HEIR</socialClass>
-			<item id="8163" count="1" /> <!-- Dragon Heart (A-Grade) -->
+			<item id="8172" count="10" /> <!-- Angelic Essence (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Magic Protection" skillId="379" skillLevel="2" getLevel="5" levelUpSp="500">
+		<skill skillName="Clan Vitality" skillId="370" skillLevel="1" getLevel="5" levelUpSp="1500">
 			<socialClass>HEIR</socialClass>
-			<item id="8163" count="1" /> <!-- Dragon Heart (A-Grade) -->
+			<item id="8166" count="10" /> <!-- Earth Egg (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Magic Protection" skillId="379" skillLevel="3" getLevel="5" levelUpSp="500">
+		<skill skillName="Clan Vitality" skillId="370" skillLevel="2" getLevel="7" levelUpSp="6900">
 			<socialClass>HEIR</socialClass>
-			<item id="8163" count="1" /> <!-- Dragon Heart (A-Grade) -->
+			<item id="8166" count="10" /> <!-- Earth Egg (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Might" skillId="376" skillLevel="1" getLevel="6" levelUpSp="1000">
+		<skill skillName="Clan Aegis" skillId="377" skillLevel="1" getLevel="6" levelUpSp="3000">
 			<socialClass>KNIGHT</socialClass>
-			<item id="8163" count="1" /> <!-- Dragon Heart (A-Grade) -->
+			<item id="8166" count="10" /> <!-- Earth Egg (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Might" skillId="376" skillLevel="2" getLevel="6" levelUpSp="1000">
+		<skill skillName="Clan Aegis" skillId="377" skillLevel="2" getLevel="7" levelUpSp="6500">
 			<socialClass>KNIGHT</socialClass>
-			<item id="8163" count="1" /> <!-- Dragon Heart (A-Grade) -->
+			<item id="8166" count="10" /> <!-- Earth Egg (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Might" skillId="376" skillLevel="3" getLevel="6" levelUpSp="1000">
+		<skill skillName="Clan Aegis" skillId="377" skillLevel="3" getLevel="8" levelUpSp="13000">
 			<socialClass>KNIGHT</socialClass>
-			<item id="8163" count="1" /> <!-- Dragon Heart (A-Grade) -->
+			<item id="8166" count="10" /> <!-- Earth Egg (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Morale" skillId="374" skillLevel="1" getLevel="6" levelUpSp="900">
+		<skill skillName="Clan Might" skillId="376" skillLevel="1" getLevel="6" levelUpSp="3000">
+			<socialClass>KNIGHT</socialClass>
+			<item id="8163" count="10" /> <!-- Dragon Heart (A-Grade) -->
+		</skill>
+		<skill skillName="Clan Might" skillId="376" skillLevel="2" getLevel="7" levelUpSp="6500">
+			<socialClass>KNIGHT</socialClass>
+			<item id="8163" count="10" /> <!-- Dragon Heart (A-Grade) -->
+		</skill>
+		<skill skillName="Clan Might" skillId="376" skillLevel="3" getLevel="8" levelUpSp="13000">
+			<socialClass>KNIGHT</socialClass>
+			<item id="8163" count="10" /> <!-- Dragon Heart (A-Grade) -->
+		</skill>
+		<skill skillName="Clan Morale" skillId="374" skillLevel="1" getLevel="6" levelUpSp="2600">
 			<socialClass>ELDER</socialClass>
-			<item id="8169" count="1" /> <!-- Nonliving Nucleus (A-Grade) -->
+			<item id="8169" count="10" /> <!-- Nonliving Nucleus (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Morale" skillId="374" skillLevel="2" getLevel="6" levelUpSp="900">
+		<skill skillName="Clan Morale" skillId="374" skillLevel="2" getLevel="8" levelUpSp="13000">
 			<socialClass>ELDER</socialClass>
-			<item id="8169" count="1" /> <!-- Nonliving Nucleus (A-Grade) -->
+			<item id="8169" count="10" /> <!-- Nonliving Nucleus (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Morale" skillId="374" skillLevel="3" getLevel="6" levelUpSp="900">
-			<socialClass>ELDER</socialClass>
-			<item id="8169" count="1" /> <!-- Nonliving Nucleus (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Aegis" skillId="377" skillLevel="1" getLevel="6" levelUpSp="1000">
-			<socialClass>KNIGHT</socialClass>
-			<item id="8166" count="1" /> <!-- Earth Egg (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Aegis" skillId="377" skillLevel="2" getLevel="6" levelUpSp="1000">
-			<socialClass>KNIGHT</socialClass>
-			<item id="8166" count="1" /> <!-- Earth Egg (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Aegis" skillId="377" skillLevel="3" getLevel="6" levelUpSp="1000">
-			<socialClass>KNIGHT</socialClass>
-			<item id="8166" count="1" /> <!-- Earth Egg (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Shield Defense" skillId="383" skillLevel="1" getLevel="6" levelUpSp="800">
+		<skill skillName="Clan Shield Defense" skillId="383" skillLevel="1" getLevel="6" levelUpSp="2100">
 			<socialClass>BARON</socialClass>
-			<item id="8163" count="1" /> <!-- Dragon Heart (A-Grade) -->
+			<item id="8163" count="10" /> <!-- Dragon Heart (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Shield Defense" skillId="383" skillLevel="2" getLevel="6" levelUpSp="800">
+		<skill skillName="Clan Shield Defense" skillId="383" skillLevel="2" getLevel="8" levelUpSp="12000">
 			<socialClass>BARON</socialClass>
-			<item id="8163" count="1" /> <!-- Dragon Heart (A-Grade) -->
+			<item id="8163" count="10" /> <!-- Dragon Heart (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Shield Defense" skillId="383" skillLevel="3" getLevel="6" levelUpSp="800">
+		<skill skillName="Clan Spirit" skillId="371" skillLevel="1" getLevel="6" levelUpSp="2100">
 			<socialClass>BARON</socialClass>
-			<item id="8163" count="1" /> <!-- Dragon Heart (A-Grade) -->
+			<item id="8169" count="10" /> <!-- Nonliving Nucleus (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Spirit" skillId="371" skillLevel="1" getLevel="6" levelUpSp="800">
+		<skill skillName="Clan Spirit" skillId="371" skillLevel="2" getLevel="7" levelUpSp="5600">
 			<socialClass>BARON</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
+			<item id="8169" count="10" /> <!-- Nonliving Nucleus (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Spirit" skillId="371" skillLevel="2" getLevel="6" levelUpSp="800">
+		<skill skillName="Clan Spirit" skillId="371" skillLevel="3" getLevel="8" levelUpSp="12000">
 			<socialClass>BARON</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
+			<item id="8169" count="10" /> <!-- Nonliving Nucleus (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Spirit" skillId="371" skillLevel="3" getLevel="6" levelUpSp="800">
+		<skill skillName="Clan Cyclonic Resistance" skillId="384" skillLevel="1" getLevel="7" levelUpSp="5100">
+			<socialClass>VISCOUNT</socialClass>
+			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
+		</skill>
+		<skill skillName="Clan Cyclonic Resistance" skillId="384" skillLevel="2" getLevel="8" levelUpSp="12000">
+			<socialClass>VISCOUNT</socialClass>
+			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
+		</skill>
+		<skill skillName="Clan Fortitude" skillId="386" skillLevel="1" getLevel="7" levelUpSp="5100">
+			<socialClass>VISCOUNT</socialClass>
+			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
+		</skill>
+		<skill skillName="Clan Fortitude" skillId="386" skillLevel="2" getLevel="8" levelUpSp="12000">
+			<socialClass>VISCOUNT</socialClass>
+			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
+		</skill>
+		<skill skillName="Clan Freedom" skillId="387" skillLevel="1" getLevel="7" levelUpSp="5100">
+			<socialClass>VISCOUNT</socialClass>
+			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
+		</skill>
+		<skill skillName="Clan Freedom" skillId="387" skillLevel="2" getLevel="8" levelUpSp="12000">
+			<socialClass>VISCOUNT</socialClass>
+			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
+		</skill>
+		<skill skillName="Clan Guidance" skillId="380" skillLevel="1" getLevel="7" levelUpSp="5600">
 			<socialClass>BARON</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
+			<item id="8160" count="10" /> <!-- Memento Mori (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Luck" skillId="390" skillLevel="1" getLevel="7" levelUpSp="2200">
+		<skill skillName="Clan Guidance" skillId="380" skillLevel="2" getLevel="8" levelUpSp="12000">
+			<socialClass>BARON</socialClass>
+			<item id="8160" count="10" /> <!-- Memento Mori (A-Grade) -->
+		</skill>
+		<skill skillName="Clan Luck" skillId="390" skillLevel="1" getLevel="7" levelUpSp="6900">
 			<socialClass>HEIR</socialClass>
 			<item id="8175" count="1" /> <!-- Cradle of Creation -->
 		</skill>
-		<skill skillName="Clan Luck" skillId="390" skillLevel="2" getLevel="7" levelUpSp="2200">
+		<skill skillName="Clan Luck" skillId="390" skillLevel="2" getLevel="8" levelUpSp="14000">
 			<socialClass>HEIR</socialClass>
 			<item id="8175" count="1" /> <!-- Cradle of Creation -->
 		</skill>
-		<skill skillName="Clan Luck" skillId="390" skillLevel="3" getLevel="7" levelUpSp="2200">
-			<socialClass>HEIR</socialClass>
-			<item id="8175" count="1" /> <!-- Cradle of Creation -->
-		</skill>
-		<skill skillName="Clan Fortitude" skillId="386" skillLevel="1" getLevel="7" levelUpSp="1000">
+		<skill skillName="Clan Magmatic Resistance" skillId="385" skillLevel="1" getLevel="7" levelUpSp="5100">
 			<socialClass>VISCOUNT</socialClass>
 			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
 		</skill>
-		<skill skillName="Clan Fortitude" skillId="386" skillLevel="2" getLevel="7" levelUpSp="1000">
+		<skill skillName="Clan Magmatic Resistance" skillId="385" skillLevel="2" getLevel="8" levelUpSp="12000">
 			<socialClass>VISCOUNT</socialClass>
 			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
 		</skill>
-		<skill skillName="Clan Fortitude" skillId="386" skillLevel="3" getLevel="7" levelUpSp="1000">
+		<skill skillName="Clan Vigilance" skillId="388" skillLevel="1" getLevel="7" levelUpSp="5100">
 			<socialClass>VISCOUNT</socialClass>
 			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
 		</skill>
-		<skill skillName="Clan Freedom" skillId="387" skillLevel="1" getLevel="7" levelUpSp="1800">
+		<skill skillName="Clan Vigilance" skillId="388" skillLevel="2" getLevel="8" levelUpSp="12000">
 			<socialClass>VISCOUNT</socialClass>
 			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
 		</skill>
-		<skill skillName="Clan Freedom" skillId="387" skillLevel="2" getLevel="7" levelUpSp="1800">
+		<skill skillName="Clan Withstand-Attack" skillId="382" skillLevel="1" getLevel="7" levelUpSp="5100">
 			<socialClass>VISCOUNT</socialClass>
-			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
+			<item id="8160" count="10" /> <!-- Memento Mori (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Freedom" skillId="387" skillLevel="3" getLevel="7" levelUpSp="1800">
+		<skill skillName="Clan Withstand-Attack" skillId="382" skillLevel="2" getLevel="8" levelUpSp="12000">
 			<socialClass>VISCOUNT</socialClass>
-			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
+			<item id="8160" count="10" /> <!-- Memento Mori (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Guidance" skillId="380" skillLevel="1" getLevel="7" levelUpSp="1900">
+		<skill skillName="Clan Agility" skillId="381" skillLevel="1" getLevel="8" levelUpSp="12000">
 			<socialClass>BARON</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
+			<item id="8160" count="10" /> <!-- Memento Mori (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Guidance" skillId="380" skillLevel="2" getLevel="7" levelUpSp="1900">
-			<socialClass>BARON</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Guidance" skillId="380" skillLevel="3" getLevel="7" levelUpSp="1900">
-			<socialClass>BARON</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Magmatic Resistance" skillId="385" skillLevel="1" getLevel="7" levelUpSp="1800">
+		<skill skillName="Clan Clarity" skillId="375" skillLevel="1" getLevel="8" levelUpSp="11700">
 			<socialClass>VISCOUNT</socialClass>
-			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
+			<item id="8172" count="10" /> <!-- Angelic Essence (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Magmatic Resistance" skillId="385" skillLevel="2" getLevel="7" levelUpSp="1800">
+		<skill skillName="Clan Empowerment" skillId="378" skillLevel="1" getLevel="8" levelUpSp="11700">
 			<socialClass>VISCOUNT</socialClass>
-			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
+			<item id="8172" count="10" /> <!-- Angelic Essence (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Magmatic Resistance" skillId="385" skillLevel="3" getLevel="7" levelUpSp="1800">
+		<skill skillName="Clan Essence" skillId="372" skillLevel="1" getLevel="8" levelUpSp="11700">
 			<socialClass>VISCOUNT</socialClass>
-			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
+			<item id="8172" count="10" /> <!-- Angelic Essence (A-Grade) -->
 		</skill>
-		<skill skillName="Clan Cyclonic Resistance" skillId="384" skillLevel="1" getLevel="7" levelUpSp="1800">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
-		</skill>
-		<skill skillName="Clan Cyclonic Resistance" skillId="384" skillLevel="2" getLevel="7" levelUpSp="1800">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
-		</skill>
-		<skill skillName="Clan Cyclonic Resistance" skillId="384" skillLevel="3" getLevel="7" levelUpSp="1800">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
-		</skill>
-		<skill skillName="Clan Withstand-Attack" skillId="382" skillLevel="1" getLevel="7" levelUpSp="800">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Withstand-Attack" skillId="382" skillLevel="2" getLevel="7" levelUpSp="800">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Withstand-Attack" skillId="382" skillLevel="3" getLevel="7" levelUpSp="800">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Vigilance" skillId="388" skillLevel="1" getLevel="7" levelUpSp="1800">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
-		</skill>
-		<skill skillName="Clan Vigilance" skillId="388" skillLevel="2" getLevel="7" levelUpSp="1800">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
-		</skill>
-		<skill skillName="Clan Vigilance" skillId="388" skillLevel="3" getLevel="7" levelUpSp="1800">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8176" count="1" /> <!-- Destruction Tombstone -->
-		</skill>
-		<skill skillName="Clan Agility" skillId="381" skillLevel="1" getLevel="8" levelUpSp="4000">
-			<socialClass>BARON</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Agility" skillId="381" skillLevel="2" getLevel="8" levelUpSp="4000">
-			<socialClass>BARON</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Agility" skillId="381" skillLevel="3" getLevel="8" levelUpSp="4000">
-			<socialClass>BARON</socialClass>
-			<item id="8160" count="1" /> <!-- Memento Mori (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Clarity" skillId="375" skillLevel="1" getLevel="8" levelUpSp="3900">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8172" count="1" /> <!-- Angelic Essence (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Clarity" skillId="375" skillLevel="2" getLevel="8" levelUpSp="3900">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8172" count="1" /> <!-- Angelic Essence (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Clarity" skillId="375" skillLevel="3" getLevel="8" levelUpSp="3900">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8172" count="1" /> <!-- Angelic Essence (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Empowerment" skillId="378" skillLevel="1" getLevel="8" levelUpSp="3900">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8172" count="1" /> <!-- Angelic Essence (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Empowerment" skillId="378" skillLevel="2" getLevel="8" levelUpSp="3900">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8172" count="1" /> <!-- Angelic Essence (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Empowerment" skillId="378" skillLevel="3" getLevel="8" levelUpSp="3900">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8172" count="1" /> <!-- Angelic Essence (A-Grade) -->
-		</skill>
-		<skill skillName="Clan March" skillId="389" skillLevel="1" getLevel="8" levelUpSp="3800">
+		<skill skillName="Clan March" skillId="389" skillLevel="1" getLevel="8" levelUpSp="11400">
 			<socialClass>COUNT</socialClass>
 			<item id="8175" count="1" /> <!-- Cradle of Creation -->
-		</skill>
-		<skill skillName="Clan March" skillId="389" skillLevel="2" getLevel="8" levelUpSp="3800">
-			<socialClass>COUNT</socialClass>
-			<item id="8175" count="1" /> <!-- Cradle of Creation -->
-		</skill>
-		<skill skillName="Clan March" skillId="389" skillLevel="3" getLevel="8" levelUpSp="3800">
-			<socialClass>COUNT</socialClass>
-			<item id="8175" count="1" /> <!-- Cradle of Creation -->
-		</skill>
-		<skill skillName="Clan Essence" skillId="372" skillLevel="1" getLevel="8" levelUpSp="3900">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8172" count="1" /> <!-- Angelic Essence (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Essence" skillId="372" skillLevel="2" getLevel="8" levelUpSp="3900">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8172" count="1" /> <!-- Angelic Essence (A-Grade) -->
-		</skill>
-		<skill skillName="Clan Essence" skillId="372" skillLevel="3" getLevel="8" levelUpSp="3900">
-			<socialClass>VISCOUNT</socialClass>
-			<item id="8172" count="1" /> <!-- Angelic Essence (A-Grade) -->
 		</skill>
 	</skillTree>
 </list>

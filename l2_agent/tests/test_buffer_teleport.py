@@ -7,6 +7,7 @@ import random
 import time
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from test_buffer import FakeGeo, FakeSession
 
@@ -268,6 +269,19 @@ class HoleTest(unittest.TestCase):
         t._get_out = out
         return t
 
+    def test_who_is_held_fast_is_known(self):
+        """2026-12-26: a character stood for hours, no step, scroll or /unstuck moved it."""
+        from l2_agent.journal import Journal  # noqa: PLC0415
+
+        for waits, attackers, frozen in ((311.0, [], True), (3.0, [1], False)):
+            t, clock = self.traveller(), [1000.0]
+            t.frozen, t.observer, t.fighter = False, None, SimpleNamespace(attackers=lambda: attackers)
+            t.session.journal, t.session.idle = Journal(), lambda _s: None
+            t.session.wait_until = lambda cond, _t: clock.__setitem__(0, clock[0] + waits)
+            with mock.patch("l2_agent.travel.time.time", lambda: clock[0]):
+                self.assertFalse(t._unstuck())
+            self.assertEqual(t.frozen, frozen)
+
     def test_the_third_time_it_gets_out(self):
         t = self.traveller()
         self.assertFalse(t.no_way())
@@ -289,6 +303,16 @@ class HoleTest(unittest.TestCase):
 class PaceTest(unittest.TestCase):
     """Quick steps in a row: a pause that grows, up to a limit; a step that took a while ends it."""
 
+    def test_who_is_hit_fights_back(self):
+        """2026-12-26: no way anywhere and a monster at it: 900 choices in two minutes, none to fight."""
+        done = []
+        c = SimpleNamespace(_quick_fails=3, rng=random.Random(1), in_fight=True,
+                            fighter=SimpleNamespace(defend=lambda timeout: done.append("defend")),
+                            session=SimpleNamespace(wait_until=lambda cond, t: None, idle=lambda t: done.append(t),
+                                                    world=SimpleNamespace(dead=False)))
+        Character._pace(c, False, 0.0)
+        self.assertEqual(done, ["defend", 1.0])
+
     def test_pauses_grow(self):
         waits = []
         c = SimpleNamespace(_quick_fails=0, rng=random.Random(1), in_fight=False,
@@ -300,6 +324,8 @@ class PaceTest(unittest.TestCase):
         self.assertLessEqual(max(waits), 30.0 * 1.3)
         Character._pace(c, True, 0.1)
         self.assertEqual(c._quick_fails, 9, "a step that did nothing at once counts as well")
+        c._quick_fails = 2000
+        Character._pace(c, False, 0.1)  # 2026-12-27: past the 1025th the power overflowed and the agent went down
         Character._pace(c, True, 30.0)
         self.assertEqual(c._quick_fails, 0)
         Character._pace(c, False, 60.0)

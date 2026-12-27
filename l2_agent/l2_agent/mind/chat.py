@@ -17,7 +17,8 @@ from ..persona import Persona
 from ..session import Session
 
 CHANNEL_TYPES = {"all": packets.CHAT_ALL, "shout": packets.CHAT_SHOUT, "whisper": packets.CHAT_WHISPER,
-                 "party": packets.CHAT_PARTY, "trade": packets.CHAT_TRADE}
+                 "party": packets.CHAT_PARTY, "trade": packets.CHAT_TRADE, "clan": packets.CHAT_CLAN,
+                 "alliance": packets.CHAT_ALLIANCE}
 #: characters per second a player types (more for an outgoing one), and the spread
 TYPING_CPS, TYPING_SPREAD = 4.0, 3.0
 #: seconds before the typing starts (reading, thinking)

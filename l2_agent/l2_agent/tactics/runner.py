@@ -47,6 +47,8 @@ OURS = 1500.0
 APART_S = 12.0
 #: ... and when we could not bear all that come, for this long before the room is given up
 PARTS_S = 45.0
+#: for a plan for more than one: those within this of the lured one come with it, the first that sees us ends the way in
+BESIDE = 250.0
 #: such a wait not gone on with for so long is over: the next one begins anew
 CROWD_S = 15.0
 #: how far a struck monster calls its kin when its table does not say; the size of its body
@@ -393,8 +395,9 @@ class TacticRunner:
 
     def _which(self, play, room: Room, tactic: Tactic, now: float, spot: Point | None = None) -> tuple[int, int]:
         """
-        The monster to begin with, led to the ``spot`` (else the place of the tactic), and how many come along beyond those we mean to take: the one with the fewest of these, an
-        aggressive one before a calm one, the nearest.
+        The monster to begin with, led to the ``spot`` (else the place of the tactic), and how many come along beyond
+        those we mean to take: the one with the fewest of these, then who brings as many as we mean to take, an aggressive
+        one before a calm one, the nearest.
         """
         living = self.living(room)
         best = []
@@ -402,7 +405,9 @@ class TacticRunner:
             if play._skip.get(m, 0.0) > now or not self.rooms.may_pull(m, now) or not self.session.noticed(m, now):
                 continue
             kind = self._kind(m, e)
-            best.append((max(self._company(m, living, spot or tactic.place.point) + 1 - tactic.amount.count, 0),
+            come = self._company(m, living, spot or tactic.place.point) + 1
+            beside = sum(math.dist((o["x"], o["y"]), (e["x"], e["y"])) <= BESIDE for o in living.values())
+            best.append((max(come - tactic.amount.count, 0), max(tactic.amount.count - min(come, beside), 0),
                          not (kind is not None and kind.aggro), self.session.distance(e["x"], e["y"]), m))
         if not best:
             return 0, 0

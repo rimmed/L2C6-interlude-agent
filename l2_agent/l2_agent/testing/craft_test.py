@@ -3,6 +3,8 @@ A crafter makes soulshots on the live server: learns the recipes in its bag, bre
 crafts until the materials are gone.
 
     python -m l2_agent.testing.craft_test give ptlr007 [ptlr019 ...]   # as a GM for a moment: recipes and materials
+    python -m l2_agent.testing.craft_test teach ptlr007                # as a GM only the recipe; learned as the player
+    python -m l2_agent.testing.craft_test goods ptlr007 --shot necklace_of_devotion --runs 1   # as a GM what it lacks
     python -m l2_agent.testing.craft_test town ptlr007                 # out of the field: nobody crafts in combat
     python -m l2_agent.testing.craft_test run ptlr007 --runs 20        # as the player it is
     python -m l2_agent.testing.craft_test work ptlr007 --minutes 15    # its own decision: craft, then sell in a store
@@ -13,6 +15,9 @@ crafts until the materials are gone.
 level 20 and an Artisan. The access level goes back to 0 whatever happens.
 ``clean`` brings the ore, the helmet, the crystals and the shots back to what the bag held before the first ``give``;
 the learned recipe stays.
+``goods`` hands out what the character lacks, in the bag and in the warehouse as it remembers it, to make a thing
+``--runs`` times by the recipes it knows; the character must be offline.
+``teach`` hands out nothing but the recipe, and only to who has it neither in the book nor in the bag.
 """
 
 from __future__ import annotations
@@ -34,6 +39,10 @@ from .gm import MASTER, command
 
 #: what shot -> (its recipe's item, its ore, the shot)
 SHOTS = {"soulshot": (1804, 1785, 1463), "spiritshot": (3032, 3031, 2510), "blessed": (3953, 3031, 3948)}
+#: what ``teach`` knows beside them: the recipe's item of a piece of jewelry or of a part of it
+RECIPES = {"braided_hemp": 2135, "cokes": 2136, "steel": 2137, "silver_mold": 2141, "cord": 1817,
+           "necklace_of_devotion": 2151, "enchanted_necklace": 2152, "tigers_eye_earring": 2153, "elven_earring": 2154,
+           "elven_ring": 2155}
 #: a cheap piece of D-grade armor to break: Bone Helmet, 56 crystals
 SPARE = 45
 CRYSTAL_D = 1458
@@ -73,6 +82,86 @@ def give(account: str, shot: str, runs: int, model: str) -> dict:
     finally:
         # by name and without the online check of set_access: nobody may stay a GM
         server.sql(f"UPDATE characters SET accesslevel=0 WHERE char_name='{name}'")
+
+
+def teach(account: str, shot: str, _runs: int, model: str) -> dict:
+    """
+    One recipe for a crafter: made by a GM when it has none, learned by the character itself without the rights.
+    The access level is back at 0, and seen to be, before it plays on.
+    """
+    item_id = SHOTS[shot][0] if shot in SHOTS else RECIPES[shot]
+    name = server.sql(f"SELECT char_name FROM characters WHERE account_name='{account}' ORDER BY createDate LIMIT 1").strip()
+    if not name:
+        raise RuntimeError(f"{account}: no character")
+    out = {"account": account, "name": name, "given": False, **_learn(account, item_id, model)}
+    if out["refusal"] or out["learned"] or out["in_bag"]:
+        return out
+    if not server.set_access(name, MASTER):
+        raise RuntimeError(f"{account}: it is online")
+    try:
+        s = _session(account, model)
+        try:
+            command(s, f"create_item {item_id} 1", 1.2)
+            out["given"] = s.item_count(item_id) > 0
+        finally:
+            s.close()
+            time.sleep(4.0)
+    finally:
+        # by name and without the online check of set_access: nobody may stay a GM
+        server.sql(f"UPDATE characters SET accesslevel=0 WHERE char_name='{name}'")
+    if server.sql(f"SELECT accesslevel FROM characters WHERE char_name='{name}'").strip() != "0":
+        raise RuntimeError(f"{account}: {name} still has the access of a GM")
+    return {**out, **_learn(account, item_id, model)}
+
+
+def goods(account: str, shot: str, runs: int, model: str) -> dict:
+    """The materials it lacks for ``runs`` of a recipe it knows."""
+    c = _character(account, model)
+    try:
+        planner = c.market.craft
+        recipe = planner.book.by_item(RECIPES[shot]) if planner is not None else None
+        if recipe is None or not planner.book.knows(recipe):
+            raise RuntimeError(f"{account} does not know {shot}")
+        lacks, name = dict(planner.bill(recipe, runs).lacks), c.session.conn.character_name
+    finally:
+        c.log_out()
+        time.sleep(4.0)
+    if not lacks:
+        return {"account": account, "lacks": {}}
+    if not server.set_access(name, MASTER):
+        raise RuntimeError(f"{account}: it is online")
+    try:
+        s = _session(account, model)
+        try:
+            had = {i: s.item_count(i) for i in lacks}
+            for item_id, count in lacks.items():
+                command(s, f"create_item {item_id} {count}", 1.2)
+            got = {i: s.item_count(i) - had[i] for i in lacks}
+        finally:
+            s.close()
+            time.sleep(4.0)
+    finally:
+        # by name and without the online check of set_access: nobody may stay a GM
+        server.sql(f"UPDATE characters SET accesslevel=0 WHERE char_name='{name}'")
+    access = server.sql(f"SELECT accesslevel FROM characters WHERE char_name='{name}'").strip()
+    return {"account": account, "name": name, "lacks": lacks, "given": got, "access": access}
+
+
+def _learn(account: str, item_id: int, model: str) -> dict:
+    """As the player: learn the recipe if the bag has it; what the server's own book says then."""
+    s = _session(account, model)
+    try:
+        book = RecipeBook(s.knowledge, s)
+        recipe = book.by_item(item_id)
+        if recipe is None:
+            raise RuntimeError("the knowledge service has no recipes")
+        why = book.refusal(recipe)
+        return {"level": s.char.level, "adena": s.adena, "craft": book.skill(recipe.dwarven), "refusal": why,
+                "learned": not why and book.learn(recipe), "in_bag": s.item_count(item_id),
+                "book": sorted(s.recipe_books.get(recipe.dwarven, ()))}
+    finally:
+        s.close()
+        time.sleep(4.0)
 
 
 def _touched() -> set[int]:
@@ -163,6 +252,7 @@ def work(account: str, _shot: str, minutes: int, model: str) -> dict:
         out["goods"] = [g for g in m.goods() if m.craft is not None and g["item_id"] in m.craft.products()]
         items = [(g["item_id"], g["count"], g["ask"]) for g in out["goods"]]
         out["sat"] = bool(items) and m.market_sell(minutes, items=items)
+        s.idle(1.0)  # the adena of the last deal comes a moment after it
         out.update(adena_after=s.adena, sold=[d for d in s.store_deals if d["side"] == "sold"])
         return out
     finally:
@@ -208,16 +298,22 @@ def run(account: str, shot: str, runs: int, model: str) -> dict:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m l2_agent.testing.craft_test", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cmd", choices=("give", "town", "run", "work", "buy", "clean"))
+    p.add_argument("cmd", choices=("give", "teach", "goods", "town", "run", "work", "buy", "clean"))
     p.add_argument("accounts", nargs="+")
-    p.add_argument("--shot", choices=tuple(SHOTS), default="soulshot")
+    p.add_argument("--shot", choices=(*SHOTS, *RECIPES), default="soulshot",
+                   help="the rest but the shots: for teach and goods")
     p.add_argument("--runs", type=int, default=20)
     p.add_argument("--minutes", type=int, default=15)
     p.add_argument("--model", default="checkpoints/agent/combat_policy.onnx")
     args = p.parse_args(argv)
+    if args.cmd == "goods" and args.shot not in RECIPES:
+        p.error("goods is for the gear and its parts; the shots have give")
+    if args.shot in RECIPES and args.cmd in ("give", "run"):
+        p.error(f"{args.cmd} knows only the shots")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     for account in args.accounts:
-        step = {"give": give, "town": town, "run": run, "work": work, "buy": buy, "clean": clean}[args.cmd]
+        step = {"give": give, "teach": teach, "goods": goods, "town": town, "run": run, "work": work, "buy": buy,
+                "clean": clean}[args.cmd]
         number = args.minutes if args.cmd == "work" else args.runs
         print(json.dumps(step(account, args.shot, number, args.model), default=str), flush=True)
     return 0

@@ -65,6 +65,9 @@ class World:
     def item_price(self, item_id):
         return int(ITEMS[item_id]["price"]) if item_id in ITEMS else 0
 
+    def recipes(self, **_kw):
+        return []
+
     def sellers_of(self, item_id, _area=None):
         return [self.ids[t] for t, items in SELLS.items() if item_id in items]
 
@@ -178,6 +181,26 @@ class GearWishTest(MarketCase):
         self.assertIsNone(e.best_upgrade())
 
 
+class NotSoldTest(MarketCase):
+    """The better piece of the bag is put on, not sold."""
+
+    def test_no_store_and_no_merchant_gets_it(self):
+        session = character(bag=(PLATE, FINE_PLATE, RARE_BOOTS))
+        desk = self.desk(session)
+        self.assertEqual({b.item_id for b in desk.stock.batches(session.char.items)}, {PLATE})
+        kept = []
+        desk.traveller = SimpleNamespace(merchant=lambda _i: 100, town=None)
+        desk.trader = SimpleNamespace(sell=lambda _npc, keep: kept.append(keep) or 7)
+        self.assertEqual(desk.npc_sell({COAL}), 7)
+        self.assertEqual(desk.worn, [True])  # dressed first; it could not put them on, so they stay in the bag
+        self.assertLessEqual({COAL, FINE_PLATE, RARE_BOOTS}, kept[0])
+        self.assertNotIn(PLATE, kept[0])
+
+    def test_once_worn_the_old_one_may_go(self):
+        session = character(worn=(FINE_PLATE, SWORD), bag=(SHIRT,))
+        self.assertEqual(self.desk(session).stock.to_wear(), set())
+
+
 class StoreTest(MarketCase):
     """A piece seen in another player's store."""
 
@@ -253,8 +276,17 @@ class DemandTest(MarketCase):
                 view = MarketView(on_market=True, offline=offline, minute_value=100.0)
                 self.assertEqual(book.decide(batch, view).path, path)
 
+    def test_a_wish_with_a_price_brings_the_ask_down(self):
+        session = character(worn=(FINE_PLATE, SWORD), bag=(PLATE,))
+        desk = self.desk(session)
+        before = desk.prices.ask(PLATE)
+        session.chat = [{"time": time.time() + 1.0, "own": False, "name": "Tetera", "text": "куплю Plate по 11к"}]
+        desk.hear()
+        self.assertGreater(before, desk.prices.ask(PLATE))
+        self.assertGreater(desk.prices.ask(PLATE), 11_000)
+
     def test_the_desk_hears_and_sells(self):
-        session = character(bag=(PLATE,))
+        session = character(worn=(FINE_PLATE, SWORD), bag=(PLATE,))
         desk = self.desk(session)
         now = time.time() + 1.0
         session.chat = [{"time": now, "own": False, "name": "Tetera", "text": "куплю Plate, Gludio"},
@@ -273,6 +305,7 @@ class CommonGearTest(MarketCase):
     def paths(self, bag, asked=(), town="Gludin", offline=False):
         session = character(worn=(), bag=bag, town=town)
         desk = self.desk(session, economy=0.7)
+        desk.stock.to_wear = set  # whatever is in the bag here is spare
         desk.demand.seen = []
         for who in asked:
             desk.demand.note(bag[0], "asked", who)
@@ -295,7 +328,7 @@ class CommonGearTest(MarketCase):
     def test_under_the_merchant_of_the_same_town(self):
         dear = 5 * ITEMS[PLATE]["price"]
         for town, capped in (("Gludio", True), ("Gludin", False)):  # Gludin's merchant has no Plate
-            desk = self.desk(character(worn=(), bag=(PLATE,), town=town), economy=1.0)
+            desk = self.desk(character(worn=(FINE_PLATE,), bag=(PLATE,), town=town), economy=1.0)
             desk.prices.ask = lambda *_a: dear
             [decision] = desk.plan()
             most = ITEMS[PLATE]["price"] * NPC_TAX * 0.95
@@ -316,7 +349,7 @@ class BrowseTest(MarketCase):
         if offer:
             desk.browser.offers[7] = (time.time(), [{"item_id": PLATE, "count": 1, "price": offer}])
         player = SimpleNamespace(market=desk, session=session, persona=SimpleNamespace(
-            economy=0.5, openness=0.5, conscientiousness=0.5), in_fight=False, _must_shop=lambda: not supplies,
+            economy=0.5, openness=0.5, conscientiousness=0.5), in_fight=False, handover=None, _must_shop=lambda: not supplies,
             traveller=SimpleNamespace(town=SimpleNamespace(contains=lambda *_: True)))
         return {o.step[0]: o.score for o in Character._market_options(player)}
 
@@ -347,6 +380,52 @@ class BrowseTest(MarketCase):
         self.assertEqual(looked, [6, 7, 8, 9])  # the farther ones too, after the near ones were seen
         desk.browse()
         self.assertEqual(looked, [6, 7, 8, 9])
+
+
+class SellingLikedTest(unittest.TestCase):
+    """Goods worth a store win against a middling quest (0.55) and the hunt, whatever they bring."""
+
+    def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0,
+                known=True):
+        desk = SimpleNamespace(
+            wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
+            craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order, wares=lambda: wares),
+            stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
+            minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
+            chosen=lambda way: [1] if way == "market_sell" else [], gain=lambda _way: gain,
+            trip_gain=lambda: 0.0 if on_market else gain, buy_items=lambda: list(lacks))
+        player = SimpleNamespace(
+            market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, handover=None, _must_shop=lambda: False,
+            _bought_at=time.time() - sat_ago,
+            persona=SimpleNamespace(economy=economy, openness=0.5, conscientiousness=0.5),
+            traveller=SimpleNamespace(town=SimpleNamespace(contains=lambda *_: True)))
+        return {o.step[0]: o.score for o in Character._market_options(player)}
+
+    def test_a_crafter_looks_into_its_warehouse_once(self):
+        self.assertGreater(self.options(known=False)["stockroom"], 0.7)
+        self.assertNotIn("stockroom", self.options())
+
+    def test_a_store_here(self):
+        self.assertGreater(self.options()["market_sell"], 0.6)
+        self.assertGreater(self.options(economy=1.0)["market_sell"], self.options(economy=0.0)["market_sell"])
+
+    def test_the_way_to_a_market(self):
+        self.assertGreater(self.options(on_market=False, gain=5000.0)["market_trip"], 0.6)
+        self.assertLess(self.options(on_market=False, gain=200.0)["market_trip"], 0.5)
+
+    def test_work_for_sale(self):
+        self.assertGreater(self.options(order=SimpleNamespace(own=False, gain=500.0))["craft"], 0.6)
+
+    def test_a_crafter_with_a_full_shelf(self):
+        few, full = (self.options(gain=100.0, wares=w)["market_sell"] for w in (0.0, 1.0))
+        self.assertLess(few, 0.6)
+        self.assertGreater(full, 0.7)  # over the quests and the work for sale of 2026-12-26
+
+    def test_a_crafter_waits_for_what_it_lacks(self):
+        lacks = [(1864, 100, 70)]
+        self.assertGreater(self.options(lacks=lacks)["market_buy"], 0.55)
+        for other in (self.options(), self.options(lacks=lacks, on_market=False), self.options(lacks=lacks, sat_ago=60.0)):
+            self.assertNotIn("market_buy", other)
 
 
 class AdTest(unittest.TestCase):

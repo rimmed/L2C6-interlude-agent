@@ -5,8 +5,10 @@ A crafter on the market: what it makes, what it buys for it, what it sells (:mod
 Run from ``l2_agent/``: ``python -m unittest tests.test_crafter``.
 """
 
+import math
 import random
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -63,6 +65,9 @@ class World:
     def buylist_rows(self, item_ids=None, npc_ids=None):
         return [{"item_id": i, "price": None, "npc_ids": [1]} for i in self.sells]
 
+    def givers(self, _item_ids, _level_min=0, _level_max=100):
+        return []
+
     def recipes(self, ids=None, item_ids=None, products=None):
         return [SOULSHOT] if 20 in (ids or ()) or RECIPE in (item_ids or ()) or SHOT in (products or ()) else []
 
@@ -74,7 +79,8 @@ class CrafterCase(unittest.TestCase):
         spot = MARKETS["Gludin"]
         items = [{"object_id": n, "item_id": i, "count": c, "equipped": 0} for n, (i, c) in enumerate(bag.items(), 1)]
         s = SimpleNamespace(
-            knowledge=world or World(), adena=adena, position=(spot.x, spot.y, spot.z), shops={}, chat=[],
+            knowledge=world or World(), adena=adena, position=(spot.x, spot.y, spot.z), shops={}, chat=[], players={}, npcs={},
+            players_sitting=set(), players_seated=set(),
             recipe_books={True: {20} if known else set()}, distance=lambda x, y: 0.0,
             item_count=lambda i: sum(x["count"] for x in items if x["item_id"] == i),
             char=SimpleNamespace(items=items, level=30, class_id=56, max_mp=300,
@@ -106,6 +112,12 @@ class OrderTest(CrafterCase):
 
     def test_enough_on_the_shelf(self):
         self.assertIsNone(self.crafter({SHOT: 20 * 156}).craft.order())
+
+    def test_how_full_the_shelf_is(self):
+        self.assertEqual(self.crafter({}).craft.wares(), 0.0)
+        self.assertEqual(self.crafter({SHOT: 100}, own=100).craft.wares(), 0.0)
+        self.assertAlmostEqual(self.crafter({SHOT: 1660}, own=100).craft.wares(), 0.5)
+        self.assertEqual(self.crafter({SHOT: 9000}).craft.wares(), 1.0)
 
     def test_as_much_as_it_can_pay(self):
         self.assertLess(self.crafter({CRYSTAL: 20}, adena=10_000).craft.order().runs, 5)
@@ -157,12 +169,84 @@ class MarketTest(CrafterCase):
             if d.batch.item_id == SHOT:
                 self.assertIn(d.path, ("market_sell", "sell_to_buyshop"))
 
+    def test_its_work_goes_to_a_store_from_anywhere_in_town(self):
+        desk = self.crafter({SHOT: 2150}, own=0)
+        # away from the market spot the scores of the store and the merchant were as good as equal
+        shots = [d for _ in range(30) for d in desk.plan() if d.batch.item_id == SHOT]
+        self.assertGreaterEqual(len(shots), 24, "one time in a hundred it feels like keeping them")
+        for shot in shots:
+            self.assertEqual(shot.path, "market_sell")
+            self.assertNotIn("npc_sell", shot.scores)
+
+    def test_who_needs_shots_begins_near_its_price(self):
+        desk = self.crafter({}, known=False)
+        shot, = (w for w in desk.wants(shot_item=SHOT, shot_target=2000) if w["item_id"] == SHOT)
+        self.assertGreaterEqual(shot["bid"], int(0.85 * shot["most"]))
+        self.assertLessEqual(shot["bid"], shot["most"])
+
+    def test_what_no_merchant_has_may_cost_more(self):
+        rich, poor = (self.crafter({}, known=False, world=World(shots=s))._most_for_shots(SHOT) for s in (False, True))
+        self.assertEqual(rich, 15)
+        self.assertLess(poor, 12)
+
+    def test_the_town_of_an_ad(self):
+        desk = self.crafter({}, known=False)
+        now = time.time()
+        desk.session.chat = [{"time": now, "own": False, "name": "Smith", "text": "продам Soulshot: D-grade по 11, Діон"},
+                             {"time": now, "own": False, "name": "Jones", "text": "куплю Soulshot: D-grade, Глудін"}]
+        desk.hear()
+        self.assertEqual(desk.where.known(SHOT, now), ["Dion"])
+
+    def test_the_wants_made_anew_while_it_looks_around(self):
+        desk, spot = self.crafter({}, known=False), SimpleNamespace(x=0, y=0)
+        desk.market_spot, desk.prices.save = lambda: spot, lambda: None
+        type(desk).on_market, before = property(lambda _s: True), type(desk).on_market
+        self.addCleanup(setattr, type(desk), "on_market", before)
+        desk.browse = lambda *_a, **_k: desk.wanting.clear()
+        desk.bargains = lambda: [("Smith", SHOT, 300, 11)] if SHOT in desk.wanting else []
+        desk.buy_from = lambda _who, _item, count, _price: count
+        self.assertEqual(desk.buy_shots(SHOT, 1000), 300)
+        self.assertEqual(desk.wanting[SHOT]["count"], 700)
+        self.assertEqual(desk.buy_shots(SHOT, 200), 200)
+        self.assertNotIn(SHOT, desk.wanting)
+
     def test_another_place_when_one_is_out_of_reach(self):
         desk, walked = self.crafter({}), []
-        desk.session.players_sitting, desk.session.players, desk.session.npcs = set(), {}, {}
         desk._walk_to = lambda x, y, arrive=60.0: walked.append((x, y)) or len(walked) == 2
         self.assertTrue(desk._go_to_place())
         self.assertEqual(len(set(walked)), 2)
+
+    def test_a_full_square(self):
+        """2026-12-26: 324 stores were refused, 270 of them within 67 of another store."""
+        desk = self.crafter({SHOT: 100})
+        s, spot = desk.session, MARKETS["Gludin"]
+        s.distance = lambda x, y: math.hypot(x - s.position[0], y - s.position[1])
+        s.shops = {n: {"x": spot.x + 60 * (n % 15 - 7), "y": spot.y + 60 * (n // 15 - 7)} for n in range(225)}
+        s.players_seated, s.players = {900}, {900: (spot.x + 600, spot.y)}
+        taken = [(b["x"], b["y"]) for b in s.shops.values()] + [s.players[900]]
+
+        def walk(x, y, arrive=60.0):  # it stops short of the place, as the server lets it
+            s.position = (x - 0.7 * arrive, y - 0.7 * arrive, spot.z)
+            return True
+        desk._walk_to, opened = walk, []
+
+        def open_sell(order, title):
+            opened.append(s.position[:2])
+            desk.shop.refusal = "no store here" if len(opened) < 3 else ""
+            return len(opened) == 3
+        desk.shop.open_sell = open_sell
+        self.assertTrue(desk.open_sell([(SHOT, 100, 10)]))
+        self.assertEqual(len(opened), 3)
+        for n, at in enumerate(opened):  # none where one sits, none where it was refused
+            self.assertGreater(min(math.dist(at, t) for t in taken + opened[:n]), 69.0)
+
+    def test_no_room_no_store(self):
+        desk = self.crafter({SHOT: 100})
+        s = desk.session
+        s.shops = {n: {"x": s.position[0] + 80 * (n % 30 - 15), "y": s.position[1] + 80 * (n // 30 - 15)} for n in range(900)}
+        desk._walk_to = lambda *a: True
+        desk.shop.open_sell = lambda *a: self.fail("opened beside another store")
+        self.assertFalse(desk.open_sell([(SHOT, 100, 10)]))
 
     def test_the_gear_to_break_is_not_for_sale(self):
         self.assertEqual({g["item_id"] for g in self.crafter({BOOTS: 1, SWORD: 1}).goods()}, {SWORD})
@@ -213,6 +297,16 @@ class MarketTest(CrafterCase):
             self.assertIn("SS D", c.title(["Soulshot: D-grade"], sell=True))
             self.assertIn("Crystal D", c.title(["Crystal: D-Grade"], sell=False))
             self.assertIn("SS NG", c.title(["Soulshot: No Grade"], sell=True))
+
+    def test_shots_come_from_the_cheapest_store_first(self):
+        c, bought = self.crafter({}, known=False, world=World(shots=False)), []
+        c.go_to = lambda *_: True
+        c.browse = lambda *_, **__: 0
+        c.bargains = lambda: [("A", SHOT, 300, 10), ("B", SWORD, 1, 5), ("C", SHOT, 5000, 11)]
+        c.buy_from = lambda seller, item, count, price: bought.append((seller, item, count, price)) or count
+        self.assertEqual(c.buy_shots(SHOT, 1000), 1000)
+        self.assertEqual(bought, [("A", SHOT, 300, 10), ("C", SHOT, 700, 11)])
+        self.assertNotIn(SHOT, c.wanting)
 
     def test_others_never_sell_their_shots(self):
         desk = self.crafter({SHOT: 1600}, known=False)

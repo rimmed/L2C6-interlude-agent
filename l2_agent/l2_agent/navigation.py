@@ -41,6 +41,11 @@ LEVEL_DZ = 350.0
 #: ... and less than this many times as far away (along the ground) lies on another floor, or under a cliff: no walk
 #: leads there but over stairs the geodata would know of, or a gatekeeper (the Ivory Tower, Rune's temple and guild)
 LEVEL_SLOPE = 2.0
+#: sitting down and standing up take the server 2.5 s (Player.sitDown, standUp): until then it takes no other stance and no
+#: walk, and after standing up it forgets what was ordered meanwhile
+STANCE_S = 2.7
+#: a walk given less time than this is one step of a longer one (following a party): its end is nothing to warn of
+SHORT_WALK_S = 5.0
 #: walks shorter than this take no notice of aggressive monsters
 DANGER_MIN = 1200.0
 #: how many levels below the character an aggressive monster still counts as a match for it
@@ -214,9 +219,9 @@ class Navigator:
         deadline = time.time() + max(timeout, 1.0)
         detours = 0
         best = s.distance(target.x, target.y)
-        last_progress = time.time()
         waypoint: Point | None = None
         self._send_leg(target)
+        last_progress = time.time()  # after the first leg: it may have had to stand up first
         while time.time() < deadline:
             s.pump(0.1)
             if interrupt is not None and interrupt():
@@ -252,7 +257,8 @@ class Navigator:
                 log.info("No progress at %s: detour %d via %s", s.position, detours, waypoint)
                 self._send_leg(waypoint)
                 last_progress = time.time()
-        log.warning("Timeout on the way to %s (%.0f left)", target, s.distance(target.x, target.y))
+        log.log(logging.INFO if timeout < SHORT_WALK_S else logging.WARNING, "Timeout on the way to %s (%.0f left)", target,
+                s.distance(target.x, target.y))
         return False
 
     def _note_trail(self) -> None:
@@ -269,10 +275,12 @@ class Navigator:
 
     def _send_leg(self, target: Point) -> None:
         s = self.session
-        self._leg_at = time.time()
-        if s.world.sitting:  # a sitting character does not walk: stand up first
+        if s.world.sitting:  # a sitting character does not walk: stand up first, once it has sat down
+            self._wait_stance()
             s.send(packets.build_request_action_use(0))
             s.wait_until(lambda: not s.world.sitting, 3.0)
+        self._wait_stance()
+        self._leg_at = time.time()
         if s.world.teleports != self._teleports:  # respawned or teleported: the old trail leads nowhere from here
             self._teleports = s.world.teleports
             self.trail.clear()
@@ -285,6 +293,13 @@ class Navigator:
         else:
             tx, ty, tz = target.x, target.y, target.z
         s.send(packets.build_move_to_location(tx, ty, tz, x, y, z))
+
+    def _wait_stance(self) -> None:
+        """Until the character has finished sitting down or standing up."""
+        s = self.session
+        left = getattr(s, "stance_at", 0.0) + STANCE_S - time.time()
+        if left > 0:
+            s.wait_until(lambda: s.world.dead, left)
 
     def _detour(self, target: Point) -> Point:
         """A point to the side of the straight way, alternating left and right."""

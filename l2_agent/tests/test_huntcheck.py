@@ -7,10 +7,13 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_huntcheck``.
 
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from l2_agent import escort, huntcheck
-from l2_agent.equipment import Equipment, shots_left
+from l2_agent.character import Character
+from l2_agent.equipment import BLESSED_SPIRITSHOTS, SOULSHOTS, SPIRITSHOTS, Equipment, shots_left
 from l2_agent.huntcheck import ESCAPE, HEALING, MANA, RAISE, SHOTS, HuntCheck
+from l2_agent.knowledge import GRADED_SHOTS, Knowledge
 
 SOE, RAISER, LESSER, POTION, SHOT = 736, 737, 1060, 1061, 1463
 PRICES = {SOE: 400, RAISER: 2000, LESSER: 90, POTION: 330, SHOT: 10}
@@ -40,6 +43,9 @@ class Shop:
 
     def _shot_item(self):
         return self.shot
+
+    def has_merchant(self, item_id):
+        return item_id in self.sells
 
     def stock(self, wanted):
         self.orders.append(dict(wanted))
@@ -80,6 +86,86 @@ class ShotsTest(unittest.TestCase):
     def test_a_weapon_with_a_grade_needs_its_own(self):
         self.assertGreater(self.equipment(SHOT).need_of_shop(0.55), 0.5)
         self.assertEqual(shots_left(self.equipment(SHOT).session, SHOT), 0)
+
+
+class PlayersShotsTest(unittest.TestCase):
+    """Shots no merchant has, and shots of players before a merchant's."""
+
+    def bag(self):
+        bag = Bag()
+        bag.items = {SOE: 3, POTION: 100}
+        return bag
+
+    def test_what_nobody_sells_keeps_nobody(self):
+        c = check(self.bag(), sells=(SOE, RAISER, LESSER, POTION))
+        self.assertTrue(c.unshot and c.only_players_have_shots())
+        self.assertTrue(c.ready() and c.ready(in_town=False))
+        self.assertTrue(c.prepare(1000.0))
+        self.assertFalse(any(SHOT in order for order in c.equipment.orders))
+        self.assertGreater(c.from_players()[SHOT], 1000)
+
+    def test_a_merchant_has_them(self):
+        c = check(self.bag())
+        self.assertFalse(c.only_players_have_shots())
+        self.assertNotIn(SHOT, c.from_players())
+
+    def test_in_a_party_it_looks_at_the_stores_too(self):
+        """The mind has another mode than ``free`` in a party, which stops the steps of the character itself."""
+        stops, trips = [], []
+        where = SimpleNamespace(in_vain=lambda *_: self.fail("it got some"))
+        market = SimpleNamespace(buy_shots=lambda shot, count, stop: stops.append(stop()) or 300, where=where,
+                                 go_to=lambda town: trips.append(town) or len(trips) > 1)
+        me = SimpleNamespace(market=market, in_fight=False, mind=SimpleNamespace(interrupt=lambda: True), _shots_trip_at=0.0,
+                             equipment=SimpleNamespace(auto_shots=lambda: None, _shot_item=lambda: SHOT),
+                             hunt_check=check(self.bag()))
+        me._shots_town = lambda: "Dion"
+        me._shots_of_players = lambda shot, count: Character._shots_of_players(me, shot, count)
+        self.assertEqual(me._shots_of_players(SHOT, 300), 300)
+        self.assertEqual(stops, [False])
+        self.assertFalse(Character._do_shots(me))  # no way to the market from there
+        self.assertEqual(me._shots_trip_at, 0.0)  # that was no trip: from the next place
+        self.assertTrue(Character._do_shots(me))
+        self.assertGreater(me._shots_trip_at, 0.0)
+
+    def test_players_come_before_the_merchant(self):
+        bag, asked = self.bag(), []
+        c = check(bag)
+
+        def players(shot, count):
+            asked.append((shot, count))
+            bag.items[shot] = bag.item_count(shot) + 1000
+            return 1000
+
+        c.players = players
+        full = c.norms()[SHOTS].full
+        self.assertTrue(c.prepare(1000.0))
+        self.assertEqual(asked, [(SHOT, full)])
+        self.assertEqual(sum(o.get(SHOT, 0) for o in c.equipment.orders), 0 if 1000 >= c.norms()[SHOTS].leave else full - 1000)
+        bag.items[SHOT] = 0
+        c.prepare(1001.0)
+        self.assertEqual(len(asked), 1)  # not again at once
+        self.assertGreater(bag.items[SHOT], 0)  # the merchant's then
+
+    def test_the_equipment_wants_no_shop_for_them(self):
+        e = ShotsTest().equipment(SHOT)
+        e.traveller = SimpleNamespace(sold_here=lambda _: False)
+        self.assertEqual(e.need_of_shop(0.55), 0.0)
+
+
+class UnsoldTest(unittest.TestCase):
+    """``L2_UNSOLD``: the agent plays as in shops without the graded shots."""
+
+    def test_the_lists_are_without_them(self):
+        k = Knowledge.__new__(Knowledge)
+        k.kb = SimpleNamespace(call=lambda method, **_: [1] if method == "sellers_of" else [{"item_id": SHOT}, {"item_id": SOE}])
+        k._unavailable = ()
+        with mock.patch.dict("os.environ", {"L2_UNSOLD": "shots"}):
+            self.assertEqual(k.sellers_of(SHOT), [])
+            self.assertEqual(k.sellers_of(SOE), [1])
+            self.assertEqual(k.buylist_rows(npc_ids=[1]), [{"item_id": SOE}])
+            self.assertEqual(k.buylists_of(1), [{"item_id": SOE}])
+        self.assertEqual(k.sellers_of(SHOT), [1])
+        self.assertEqual(GRADED_SHOTS, {i for t in (SOULSHOTS, SPIRITSHOTS, BLESSED_SPIRITSHOTS) for g, i in t.items() if g})
 
 
 class NormTest(unittest.TestCase):

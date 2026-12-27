@@ -37,6 +37,8 @@ class Trader:
         self.talker = talker
         #: NPCs of the Warehouse type without a private warehouse (a freightman)
         self.no_warehouse: set[int] = set()
+        #: a crafter's memory of its warehouse (:class:`~.craft.stockroom.Stockroom`), told what goes in and out
+        self.stockroom = None
         #: merchant -> its prices over the reference ones (the castle's tax), as its lists showed
         self.markup: dict[int, float] = {}
 
@@ -142,18 +144,23 @@ class Trader:
         return s.adena - before
 
 
-    def _warehouse(self, npc_id: int, kind: str) -> dict | None:
-        """Open the private warehouse of ``npc_id`` for ``kind`` (``deposit`` or ``withdraw``)."""
+    def _warehouse(self, npc_id: int, kind: str, clan: bool = False) -> dict | None:
+        """
+        Open the private warehouse of ``npc_id`` for ``kind`` (``deposit`` or ``withdraw``); ``clan``: the warehouse
+        of the character's clan instead (every member puts in, the leader takes out).
+        """
         s, t = self.session, self.talker
         dialog = self.traveller.visit(npc_id)
-        pattern = r"_DepositP$" if kind == "deposit" else r"_WithdrawP$"
+        which = "C" if clan else "P"
+        pattern = rf"_Deposit{which}$" if kind == "deposit" else rf"_Withdraw{which}$"
         link = t.choose(dialog, pattern)
-        if link is None and (page := t.choose(dialog, r"private warehouse")) is not None:
+        if link is None and (page := t.choose(dialog, r"clan warehouse" if clan else r"private warehouse")) is not None:
             link = t.choose(t.follow(page), pattern)  # e.g. Heine, Floran, Schuttgart: a page of its own
         if link is None:
-            log.warning("%s offers no private warehouse", s.knowledge.npc_name(npc_id))
-            self.no_warehouse.add(npc_id)
-            s.journal.hint(REFUSED, "no private warehouse here")
+            log.warning("%s offers no %s warehouse", s.knowledge.npc_name(npc_id), "clan" if clan else "private")
+            if not clan:
+                self.no_warehouse.add(npc_id)
+            s.journal.hint(REFUSED, "no clan warehouse here" if clan else "no private warehouse here")
             return None
         asked = time.time()
         t.follow(link, expect=lambda: (s.warehouse or {}).get("received", 0) >= asked
@@ -177,6 +184,9 @@ class Trader:
         s.transact(packets.build_warehouse_deposit(order))
         s.wait_until(lambda: any(s.item_count(i) < before[i] for i in ids), 4.0)
         stored = [i for i in ids if s.item_count(i) < before[i]]
+        if self.stockroom is not None:
+            for i in dict.fromkeys(stored):
+                self.stockroom.moved(i, before[i] - s.item_count(i))
         log.info("Deposited at %s: %s", s.knowledge.npc_name(npc_id), [s.knowledge.item_name(i) for i in stored])
         return stored
 
@@ -210,6 +220,8 @@ class Trader:
         wh = self._warehouse(npc_id, "withdraw")
         if wh is None:
             return []
+        if self.stockroom is not None:
+            self.stockroom.seen(wh["items"])
         order = [(i["object_id"], i["count"]) for i in wh["items"] if i["item_id"] in item_ids]
         if not order:
             s.journal.hint(REFUSED, "none of the items there")
@@ -219,6 +231,9 @@ class Trader:
         s.transact(packets.build_warehouse_withdraw(order))
         s.wait_until(lambda: any(s.item_count(i) > before[i] for i in ids), 4.0)
         taken = [i for i in ids if s.item_count(i) > before[i]]
+        if self.stockroom is not None:
+            for i in dict.fromkeys(taken):
+                self.stockroom.moved(i, before[i] - s.item_count(i))
         log.info("Withdrew at %s: %s", s.knowledge.npc_name(npc_id), [s.knowledge.item_name(i) for i in taken])
         return taken
 

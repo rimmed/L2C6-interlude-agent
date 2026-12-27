@@ -7,13 +7,20 @@ covers **combat execution** — from target initiation to the monster's death an
 first loot pickup. The pipeline therefore slices the logs into tightly bounded
 combat sessions and discards every record outside an engagement.
 
-Five stages run in this order:
+Six stages run in this order:
 
 0. **Excluded characters removed** — GM / admin / test accounts listed in
    ``exclude_characters`` are dropped completely before anything else. Their
    names are resolved to ``character_id``s against ``l2jc6_characters.parquet``,
    because the action table only stores ids. Excluded rows never take part in
    session numbering.
+
+0b. **Potion examples** — the server logs a used item without the character's state, so a ``used_item``
+   row is empty where the policy looks (HP, MP, position, monsters) and would teach "nothing in sight ->
+   drink". A healing potion takes the state of the character's nearest record; the ``effect_applied``
+   row the potion itself makes in the same millisecond is dropped, since it lies *before* the item in the log and
+   would announce the answer. Rows of other items (chest keys, haste potions, scrolls) are dropped: the
+   policy's ``used_item`` drinks a healing potion and nothing else.
 
 1. **Combat sessionization** — boundaries are detected on the *unfiltered*
    timeline so a later filtering step can never fake (or hide) a break. Sessions
@@ -130,6 +137,24 @@ NON_COMBAT_ACTIONS: Final[frozenset[str]] = frozenset(
         "social_action",
         "emote",
     }
+)
+
+# --- Healing potions (stage 0b) ---------------------------------------------
+ITEM_ACTION: Final = "used_item"
+EFFECT_ACTION: Final = "effect_applied"
+#: the effect a healing potion makes -> the potion (Lesser / Healing / Greater); names a row logged as ``ITEM - left n``
+POTION_OF_EFFECT: Final[dict[int, int]] = {2031: 1060, 2032: 1061, 2037: 1539}
+#: the effect of a potion is logged this close to the item
+OWN_EFFECT_S: Final = 0.1
+#: how far the record may lie whose state a potion takes: before it, else after it (the HP begin to rise there)
+STATE_BEFORE_S: Final = 3.0
+STATE_AFTER_S: Final = 1.0
+#: what a record says of the character and what is around it, not of its own event
+STATE_COLUMNS: Final[tuple[str, ...]] = (
+    "selected_object_id", "selected_kind", "selected_distance", "selected_los", "selected_head", "selected_hp_pct",
+    "hp", "max_hp", "mp", "max_mp", "cp", "max_cp", "pos_x", "pos_y", "pos_z", "head", "is_sitting", "is_casting",
+    "is_attacking", "is_dead", "weight_pct", "nearby_count", ENV_COLUMN, "ground_items", "in_combat", "cooldown_raw",
+    "cooldowns", "pet",
 )
 
 # Collapsed in stage 2: only the first frame of a contiguous run survives.
@@ -368,6 +393,11 @@ class CleaningReport:
     rows_in: int = 0
     rows_out: int = 0
     dropped_excluded: int = 0
+    # Stage 0b: the healing potions.
+    potions_total: int = 0
+    potions_without_state: int = 0
+    dropped_other_items: int = 0
+    dropped_own_effects: int = 0
     characters_excluded: tuple[int, ...] = ()
     # Stage 1: combat sessionization.
     targets_total: int = 0
@@ -519,12 +549,75 @@ def clean_environment(con: duckdb.DuckDBPyConnection, actions: Path, cfg: Cleani
     return table.select(columns)
 
 
+# --- Stage 0b: healing potions ----------------------------------------------
+
+
+@dataclass(slots=True)
+class PotionRows:
+    """What becomes of the ``used_item`` rows, aligned with the input order."""
+
+    keep: NDArray[np.bool_]  # False: another item, a potion without a state near it, the effect of a potion
+    state_of: NDArray[np.int64]  # the row whose state each row has: its own, a potion's the neighbour's
+    item: NDArray[np.int64]  # the healing potion of the row, -1 for every other row
+
+
+def find_potions(light: pd.DataFrame, report: CleaningReport) -> PotionRows:
+    """Which ``used_item`` rows are healing potions, and the record each takes its state from (see stage 0b)."""
+    count = len(light)
+    rows = PotionRows(np.ones(count, dtype=bool), np.arange(count), np.full(count, -1, dtype=np.int64))
+    action, has_state = light["action_type"].to_numpy(), light["hp"].notna().to_numpy()
+    item, effect = light["entity_item_id"].to_numpy(dtype=float), light["effect_id"].to_numpy(dtype=float)
+    for _, group in light.groupby("character_id", sort=False):
+        order = group.sort_values("ts", kind="stable").index.to_numpy()
+        seconds = (light["ts"].to_numpy()[order] - light["ts"].to_numpy()[order[0]]) / np.timedelta64(1, "s")
+        with_state = np.flatnonzero(has_state[order])
+        for at in np.flatnonzero(action[order] == ITEM_ACTION):
+            row, now = order[at], seconds[at]
+            near = order[np.searchsorted(seconds, now - OWN_EFFECT_S):np.searchsorted(seconds, now + OWN_EFFECT_S, "right")]
+            effects = [r for r in near if action[r] == EFFECT_ACTION and effect[r] in POTION_OF_EFFECT and rows.keep[r]]
+            potion = item[row]
+            if np.isnan(potion) and effects:
+                potion = POTION_OF_EFFECT[int(effect[effects[0]])]
+            if potion not in POTION_OF_EFFECT.values():
+                rows.keep[row] = False
+                report.dropped_other_items += 1
+                continue
+            report.potions_total += 1
+            rows.item[row] = int(potion)
+            k = int(np.searchsorted(with_state, at))
+            before, after = with_state[k - 1:k], with_state[k:k + 1]
+            if before.size and now - seconds[before[0]] <= STATE_BEFORE_S:
+                rows.state_of[row] = order[before[0]]
+            elif after.size and seconds[after[0]] - now <= STATE_AFTER_S:
+                rows.state_of[row] = order[after[0]]
+            else:
+                rows.keep[row] = False
+                report.potions_without_state += 1
+            own = [r for r in effects if POTION_OF_EFFECT[int(effect[r])] == potion]
+            rows.keep[own] = False
+            report.dropped_own_effects += len(own)
+    return rows
+
+
+def fill_potions(table: pa.Table, potions: PotionRows) -> pa.Table:
+    """The action table with the state of the neighbour (and the item's id) in the rows of the healing potions."""
+    source = pa.array(potions.state_of)
+    for name in STATE_COLUMNS:
+        index = table.schema.get_field_index(name)
+        if index >= 0:
+            table = table.set_column(index, table.schema.field(index), table.column(index).take(source))
+    index = table.schema.get_field_index("entity_item_id")
+    known = pa.array(potions.item, type=table.schema.field(index).type, mask=potions.item < 0)
+    return table.set_column(index, table.schema.field(index), pa.compute.coalesce(known, table.column(index)))
+
+
 # --- Stages 1, 2 and 4: row-level decisions (pandas / NumPy) ---------------
 
 
 def load_light(actions: Path) -> pd.DataFrame:
     """Load only the columns needed for the row-level stages (plus a parsed timestamp)."""
-    light = pd.read_parquet(actions, columns=["character_id", "action_type", "action_raw", "timestamp"])
+    light = pd.read_parquet(actions, columns=["character_id", "action_type", "action_raw", "timestamp",
+                                              "entity_item_id", "effect_id", "hp"])
     light["ts"] = pd.to_datetime(light["timestamp"], format=TIMESTAMP_FORMAT)
     return light
 
@@ -1099,7 +1192,12 @@ def resolve_excluded_characters(cfg: CleaningConfig, names_by_id: dict[int, str]
     return replace(cfg, exclude_character_ids=ids)
 
 
-def decide_rows(light: pd.DataFrame, cfg: CleaningConfig, report: CleaningReport) -> RowDecisions:
+def decide_rows(
+    light: pd.DataFrame,
+    cfg: CleaningConfig,
+    report: CleaningReport,
+    potions: PotionRows | None = None,
+) -> RowDecisions:
     """
     Run the row-level stages and collect the counters they produce.
 
@@ -1125,6 +1223,8 @@ def decide_rows(light: pd.DataFrame, cfg: CleaningConfig, report: CleaningReport
     # trading, long travel paths — is discarded.
     in_session = keep & (raw_session >= 0)
     report.dropped_out_of_session = int(keep.sum() - in_session.sum())
+    if potions is not None:  # after the sessions: the timeline they were cut on is the whole one
+        in_session &= potions.keep
     keep = in_session
 
     # Stage 1c: drop the non-combat actions that fall inside an engagement.
@@ -1348,6 +1448,10 @@ def print_summary(
         )
         print(f"  stage 0  excluded characters         : {excluded_names} -> {report.dropped_excluded} rows")
 
+    print(
+        f"  stage 0b healing potions              : {report.potions_total} ({report.potions_without_state} without a state "
+        f"near them dropped, {report.dropped_own_effects} effects of theirs, {report.dropped_other_items} rows of other items)"
+    )
     print("  stage 1  combat sessionization        :")
     print(
         f"           target selections            : {report.targets_total} "
@@ -1443,7 +1547,9 @@ def process(
     report.env_rows_null = nulls_after
 
     light = load_light(actions)
-    decisions = decide_rows(light, cfg, report)
+    potions = find_potions(light, report)
+    table = fill_potions(table, potions)
+    decisions = decide_rows(light, cfg, report, potions)
 
     cleaned = write_cleaned(table, decisions, original, Path(output_path))
     report.rows_out = cleaned.num_rows

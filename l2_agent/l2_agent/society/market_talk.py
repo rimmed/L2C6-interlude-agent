@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from ..market.deal import MEET_S, OFF, TRIP_WORTH
 from ..market.places import TOWN_REACH, Landmark, beside, landmark_for, landmark_in, nearest_market, town_in
-from .haggle import Haggle, adena_text, numbers, parse_offer, side_of
+from .haggle import Haggle, adena_text, item_of, numbers, parse_offer, side_of
 from .router import skeleton
 
 ADENA = 57
@@ -36,12 +36,16 @@ TOO_FAR = ("далеко їхати за {count} шт, відбій", "сорі,
 #: a haggling that came to nothing is remembered so long: a price it can take ends it well after all, others stay unanswered
 ENDED_S = 180.0
 BUSY = ("зараз трейджусь з іншим, напиши трохи пізніше", "сорі, вже з іншим домовився, пиши за 10 хв")
+#: with less than this share of the goods left the deal is off; a few shots used up while they talk change only the count
+STILL_THERE = 0.5
 #: honesty below this starts further from its price (up to INFLATE_MOST over the ask / under the bid)
 SLY_BELOW, INFLATE_MOST = 0.35, 0.3
 #: how players here call the common things (the datapack's names are English)
 UA_NAMES = {1864: "стебла", 1865: "лак", 1866: "замша", 1867: "шкури", 1868: "нитки", 1869: "руда", 1870: "вугілля",
             1871: "деревне вугілля", 1872: "кістки", 1873: "срібло", 1880: "сталь", 1882: "шкіра", 1884: "мотузки",
             1463: "сс д", 2510: "спс д", 3948: "бспс д", 1835: "сс нг", 1458: "кристали д", 736: "соє"}
+#: the seller offers another thing than the one asked for
+NOT_THAT = ("та ні, мені {name}", "не те, я про {name}", "мені {name} треба, це не то")
 #: the partner of a deal asks where the agent is, and what it answers ({place}: "біля гк")
 WHERE = re.compile(r"\bде\s+(?:ти|ви|стоїш|чекаєш|зустр\w*|тебе|саме)\b|\b(?:ти|ви)\s+де\b|\bкуди\s+(?:йти|іти|піді\w+|підходи\w*)"
                    r"|\bwhere\b|\bde\s+ti\b|\bti\s+de\b", re.IGNORECASE)
@@ -314,8 +318,15 @@ class MarketTalk:
             return self._after(link, player, text, now)
         talk.last = now
         h, goods = talk.haggle, self._market(link).get("goods")
-        if h.sells and goods is not None and int((self._entry(link, "goods", h.item_id) or {}).get("count", 0)) < h.count:
-            return h.gone()  # sold to a merchant or to somebody else while they haggled
+        if h.sells and goods is not None:
+            left = int((self._entry(link, "goods", h.item_id) or {}).get("count", 0))
+            if left < h.count * STILL_THERE:
+                return h.gone()  # sold to a merchant or to somebody else while they haggled
+            h.have = min(h.have, left)  # it shot some of them meanwhile
+            h.count = min(h.count, left)
+        if not h.sells and numbers(text)[:2] != (None, None) and self._another(link, h, text):
+            del self.talks[(link.name, player)]  # the price is of something else: no deal over it
+            return self.rng.choice(NOT_THAT).format(name=h.name)
         answer = h.hear(text)
         if not h.sells and (named := landmark_in(text, talk.town or self._town(link))) is not None:
             talk.town, talk.place = named.town, named
@@ -331,6 +342,11 @@ class MarketTalk:
         """The market town the agent is in, or the nearest one."""
         x, y = (link.status.get("position") or (None, None))[:2]
         return str(MarketTalk._market(link).get("town") or "") if x is None else nearest_market(x, y)[0]
+
+    def _another(self, link, h: Haggle, text: str) -> bool:
+        """Whether the seller's line names another thing than the one the agent buys."""
+        named = item_of(text, {**self._names([link]), **({} if h.item_id in UA_NAMES else {h.item_id: h.name})})
+        return named is not None and named != h.item_id
 
     def names_place(self, link, player: str, text: str) -> str:
         """
@@ -406,17 +422,23 @@ class MarketTalk:
         if scrap and self.rng.random() < ASKS_FOR_GEAR:
             self.advertised[link.name] = ("wtb", town, now)
             return self.rng.choice(SHOUT_SCRAP).format(grade=scrap[0]["scrap"]) + where
+        crafts = [w for w in market.get("wants", []) if w.get("craft")]  # a crafter buys materials whatever it is like
+        if crafts and self.rng.random() < ASKS_FOR_GEAR:
+            return self._buys(link, crafts, town, now)
         if goods and worth >= SHOUT_WORTH:
             names = ", ".join(UA_NAMES.get(int(g["item_id"])) or str(g["name"]).split(":")[-1].strip() for g in goods[:3])
             self.advertised[link.name] = ("wts", town, now)
             return self.rng.choice(SHOUT_SELL).format(names=names) + where
         wants = [w for w in market.get("wants", []) if w.get("count", 0) >= 10]
         if wants and _traits(link).get("economy", 0.5) >= 0.8:
-            names = ", ".join(UA_NAMES.get(int(w["item_id"])) or str(w["name"]).split(":")[-1].strip()
-                              for w in self.rng.sample(wants, min(3, len(wants))))
-            self.advertised[link.name] = ("wtb", town, now)
-            return self.rng.choice(SHOUT_BUY).format(names=names) + where
+            return self._buys(link, wants, town, now)
         return None
+
+    def _buys(self, link, wants: list[dict], town: str, now: float) -> str:
+        names = ", ".join(UA_NAMES.get(int(w["item_id"])) or str(w["name"]).split(":")[-1].strip()
+                          for w in self.rng.sample(wants, min(3, len(wants))))
+        self.advertised[link.name] = ("wtb", town, now)
+        return f"{self.rng.choice(SHOUT_BUY).format(names=names)}, {town}"
 
 
 def deal_words(result: dict, rng: random.Random) -> str | None:
