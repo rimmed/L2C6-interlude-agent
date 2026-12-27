@@ -37,3 +37,27 @@ What the lines show:
 
 Files, the account names taken out: `<trial>.<Name>.jsonl`, the kinds `tactic` (here with `count`, how many the plan is for, and
 `careful`, no plan was safe), `lure`, `room_order`, `room_fight`, `retreat`, `outlook`, `healer_cast`. `time` is unix time.
+
+## B5b: the same four again with the faults fixed, 13:02:10 - 13:27:10 UTC
+
+A local merge of `09e3d415` (tactics), `ed17e191` (the role of a hold) and `28e00acb` (two tanks, heals between the fights); not a
+word on the roles. Everybody rested before it: 100 % HP, MP 85 % (Aldwena) to 100 %.
+
+| | B5a | B5b |
+|---|---|---|
+| Kills, an hour | 40, 96 | 45, 108 |
+| Deaths | 0 | 1 (Gardric, 13:02:54, raised at 13:03:09) |
+| Lowest HP: Gardric / Theliand | 46 % / 55 % | died / 46 % |
+| MP below 30 %, share of the time: Gardric / Theliand | 94 % / 93 % | 0 % / 0 % |
+| Aldwena's MP, lowest / mean | 31 / 86 % | 70 / 91 % |
+| Aggression, all / on a monster that hit the other tank | 163 / 80 | 30 / 3 |
+| Heal, Battle Heal, Group Heal | 74, 2, 2 | 32, 0, 4 |
+| ... Heal on somebody above 60 % (between the fights) | 0 | 8 |
+| Rest: Gardric / Theliand | 3 % / 4 % | 1 % / 1 % |
+| Plans said for one / two / three | 3 / 15 / 2 | 2 / 15 / 0 |
+| Fights planned for two: one / two / three / seven came | 2 / 4 / 2 / 0 | 2 / 1 / 5 / 1 |
+
+* The death: Theliand went to 49161,176503 for a Grave Priest (13:02:22) and brought it back to 48360,176664. Gardric and Rowenna
+  followed it to 49304,176488 and stood at 49096-49160 when it was already back; the rest of room 13 went for them, seven monsters at
+  once. Aldwena sat for its MP 1300 away and began to walk at 13:02:50.
+* «займаємо цю кімнату» during a lure was not said: the trial waited for a state that the status does not show.
