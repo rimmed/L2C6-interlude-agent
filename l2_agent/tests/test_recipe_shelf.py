@@ -125,6 +125,7 @@ class FullBookTest(ShelfCase):
     def test_one_goes_for_each_that_came(self):
         done = []
         player = SimpleNamespace(
+            _tell_circle=lambda: None,
             recipes=SimpleNamespace(learn=lambda r: r == "a", forget=lambda r: done.append(r)),
             market=SimpleNamespace(craft=SimpleNamespace(
                 recipe_choice=lambda: SimpleNamespace(learn=["a", "b"], forget=["x", "y"]))))

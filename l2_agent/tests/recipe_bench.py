@@ -13,14 +13,19 @@ import argparse
 import logging
 import random
 import re
+import shutil
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
-from l2_agent.craft import Recipe
+from l2_agent.craft import CraftCircle, Recipe
+from l2_agent.craft.circle import ANY
 from l2_agent.gear import _slot
 from tests.test_crafter import CrafterCase, _row
 
@@ -314,6 +319,14 @@ class Bench(CrafterCase):
 
     def income(self, desk, crowd: Crowd, heap: list[Recipe], learned: list[Recipe]) -> float:
         """Of the best book out of ``heap``, both with what the crowd really buys."""
+        self.hear_all(desk, crowd)
+        craft = desk.craft
+        best = craft.places.choose(heap).learn
+        books = craft.places.value.of(heap)
+        return books.total({r.id for r in learned}) / max(books.total({r.id for r in best}), 1.0)
+
+    def hear_all(self, desk, crowd: Crowd) -> None:
+        """The dwarf knows what the crowd really buys."""
         craft = desk.craft
 
         def chance(item_id: int, _base: float) -> float:
@@ -324,9 +337,39 @@ class Bench(CrafterCase):
             return 0.1
 
         craft.demand.chance = chance
-        best = craft.places.choose(heap).learn
-        books = craft.places.value.of(heap)
-        return books.total({r.id for r in learned}) / max(books.total({r.id for r in best}), 1.0)
+
+    def pair(self, levels: tuple[int, int], server: int, seed: int = 1, things: int = 90,
+             rounds: int = 2) -> tuple[list[float], list[set[int]]]:
+        """
+        Two dwarves of one player fill their books in turn, each out of the heap for its level. What the first one alone
+        and then the two earn a day by what the crowd buys, and the recipes of each.
+        """
+        crowd, folder = Crowd(server, seed=seed), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        path = Path(folder) / "circle.json"
+        desks, heaps, books = [], [], [set(), set()]
+        for n, level in enumerate(levels):
+            desk = self.dwarf(level)
+            self.hear_all(desk, crowd)
+            desk.session.conn = SimpleNamespace(character_name=f"Dwarf{n}")
+            desk.craft.circle = CraftCircle(f"d{n}", path, desk.craft.circle.recipes)
+            desks.append(desk)
+            heaps.append(self.heap(desk, things, seed))
+
+        def earns(n: int) -> float:
+            every = {r.id: r for heap in heaps for r in heap}
+            with mock.patch.object(CraftCircle, "role", return_value=ANY):  # what it earns, not what it is to choose
+                return desks[n].craft.places.value.of([every[i] for i in books[n]]).total(books[n])
+
+        alone = 0.0
+        for turn in range(rounds):
+            for n, desk in enumerate(desks):
+                choice = desk.craft.places.choose([r for r in heaps[n] if r.id not in books[n]])
+                books[n] = books[n] - {r.id for r in choice.forget} | {r.id for r in choice.learn}
+                desk.session.recipe_books = {True: set(books[n])}
+                desk.craft.tell()
+                alone = alone or earns(0)
+        return [alone, earns(0) + earns(1)], books
 
 
 def main() -> None:

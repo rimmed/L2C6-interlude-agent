@@ -101,6 +101,8 @@ SHOTS_TRIP_ADENA, SHOTS_TRIP_S = 10_000, 600.0
 SHOTS_KNOWN = 0.97
 #: a crafter in a town looks once what its warehouse holds: the materials and recipes there decide what it makes
 STOCKROOM_LIKED = 0.75
+#: what it made for the player's other dwarf is brought there before the next order
+HANDOVER_LIKED = 0.8
 #: options this far below the best are not considered
 SPREAD = 0.25
 #: a ground is left for another one from this boredom on
@@ -150,6 +152,8 @@ class Character:
         self.market: MarketDesk | None = None
         self.signs: SignsDesk | None = None
         self.clan_desk: ClanDesk | None = None
+        #: brings another dwarf of the player what this one made for it (``l2_agent.craft.handover``)
+        self.handover = None
 
     @property
     def account(self) -> str:
@@ -213,6 +217,7 @@ class Character:
             self.market.offline.back()  # an offline store left last time: what it sold
             if self.market.craft is not None:
                 self.recipes.open()
+                self._tell_circle()
         self.equipment.wear_best()
         self.equipment.auto_shots()
         if self.cfg.mind:
@@ -245,6 +250,9 @@ class Character:
 
     def log_out(self, offline: bool = False) -> None:
         """Leave the game; ``offline``: with an offline store when the character wants one."""
+        if self.session is not None and self.session.world is not None and self.market is not None \
+                and self.market.craft is not None:
+            self._tell_circle()
         if offline and not self.left_offline and self.wants_offline():
             self.leave_offline()
         if self.left_offline:
@@ -551,6 +559,8 @@ class Character:
                 out.append(Option(("recipe",), 0.85))
             if not m.stockroom.known:
                 out.append(Option(("stockroom",), STOCKROOM_LIKED))
+            if self.handover is not None and m.market_spot() is not None and self.handover.load() is not None:
+                out.append(Option(("handover",), HANDOVER_LIKED))
             order = m.craft.order()
             if order is not None:  # its own shots before the hunt; for sale it is work like any other
                 out.append(Option(("craft",), 0.7 if order.own else clamp(
@@ -755,7 +765,16 @@ class Character:
         learned = sum(self.recipes.learn(recipe) for recipe in choice.learn)
         for recipe in choice.forget[:learned]:
             self.recipes.forget(recipe)
+        self._tell_circle()
         return learned > 0
+
+    def _do_handover(self) -> bool:
+        return self.handover.go()
+
+    def _tell_circle(self) -> None:
+        craft = self.market.craft
+        self.state.recipes_passed = max(self.state.recipes_passed, craft.recipe_choice().passed)
+        craft.tell()
 
     def _do_stockroom(self) -> bool:
         """See what the warehouse holds from before it was a crafter, and take the recipes it can learn out of it."""
@@ -795,6 +814,7 @@ class Character:
             self.equipment.wear_best()  # better than what it wears: that one goes to the store then
         self.market.log.write("craft", item_id=order.recipe.product_id, runs=made.runs, count=made.pieces,
                               cost=round(order.cost, 1), price=order.price, own=order.own, stopped=made.stopped)
+        self._tell_circle()
         return made.runs > 0
 
     def _do_market_trip(self) -> bool:

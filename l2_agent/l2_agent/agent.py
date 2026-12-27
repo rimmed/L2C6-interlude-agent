@@ -15,8 +15,10 @@ from pathlib import Path
 
 from .character import Character
 from .config import STATE_DIR, CharacterConfig
+from .craft.handover import Handover
 from .craft.healer_wish import HealerWish
 from .craft.mana import ManaNeed, RechargePlay
+from .craft.smith_wish import SmithWish
 from .geomap import GeoMap
 from .knowledge import DATA_DIR
 from .persona import Mood, Persona
@@ -41,7 +43,8 @@ class Agent:
     """Plays its characters, one at a time."""
 
     def __init__(self, name: str, logins: list[SessionConfig], cfg: CharacterConfig | None = None,
-                 state_dir: Path = STATE_DIR, pilot=None, geomap: GeoMap | None = None, healer: bool = False):
+                 state_dir: Path = STATE_DIR, pilot=None, geomap: GeoMap | None = None, healer: bool = False,
+                 smith: bool = False):
         self.name = name
         #: the windows beside the main character (``l2_agent.pilot.Pilot``), served from its pump
         self.pilot = pilot
@@ -51,16 +54,24 @@ class Agent:
         #: a crafter's own healer (``healer``: it may raise one): the character of some sessions until it can recharge,
         #: a window beside the crafter from then on
         self.wish = HealerWish(logins[0], self.persona, state_dir, self.rng) if healer else None
-        if self.wish is not None and self.wish.grown() and self.pilot is None:
-            self.pilot = pilot = Pilot([Window(self.wish.login(), pilot=logins[0].account, state_dir=state_dir)],
-                                       role=RechargePlay, geo=GeoMap() if GEODATA.exists() else None)
+        #: a second dwarf (``smith``: it may raise one), which has some of the sessions
+        self.smith = SmithWish(logins[0], self.persona, state_dir, self.rng) if smith else None
+        twink = next((w for w in (self.wish, self.smith) if w is not None and w.plays()), None)
+        #: the player's dwarves, who work for one another
+        self.dwarves = {}
+        if self.smith is not None and self.smith.due():
+            self.dwarves = {login.account: login for login in (logins[0], self.smith.login())}
+        beside = twink is None and self.wish is not None and self.wish.grown()
+        if self.pilot is None and (beside or self.dwarves):
+            windows = [Window(self.wish.login(), pilot=logins[0].account, state_dir=state_dir)] if beside else []
+            self.pilot = pilot = Pilot(windows, role=RechargePlay, geo=GeoMap() if GEODATA.exists() else None)
         if geomap is None:  # one map for the process: the pilot's windows search on it too (pilot.geo)
             geomap = pilot.geo if pilot is not None and pilot.geo is not None else (GeoMap() if GEODATA.exists() else None)
         self.characters = [Character(login, self.persona, self.mood, geomap, cfg, agent=name) for login in logins]
-        if self.wish is not None and self.wish.plays_healer():
-            log.info("%s plays its healer %s this time", name, self.wish.account)
-            self.characters = [Character(self.wish.login(), self.persona, self.mood, geomap,
-                                         self.wish.cfg(cfg or CharacterConfig()), agent=name)]
+        if twink is not None:
+            log.info("%s plays %s this time", name, twink.account)
+            self.characters = [Character(twink.login(), self.persona, self.mood, geomap,
+                                         twink.cfg(cfg or CharacterConfig()), agent=name)]
         self.playing: Character | None = None
         self._since = 0.0
         log.info("Persona of %s: %s", name, json.dumps({**self.persona.traits, **self.persona.motives}))
@@ -117,6 +128,8 @@ class Agent:
             character.hunter.between = buff_run.between
             if character.cfg.market:
                 character.workshop.tell_mana = self._mana_wanted
+                if self.dwarves and character.market.craft is not None:
+                    character.handover = Handover(character, character.market.craft.circle, self.pilot, self.dwarves)
             if character.clan_desk is not None:
                 character.clan_desk.windows = self.pilot.clanless
             if character.mind is not None:

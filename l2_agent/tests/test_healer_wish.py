@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from l2_agent.character import Character
 from l2_agent.config import CharacterConfig, State
-from l2_agent.craft.healer_wish import HEALERS, SHARE, HealerWish
+from l2_agent.craft.healer_wish import HEALERS, HealerWish
 from l2_agent.craft.mana import RECHARGE
 from l2_agent.knowledge import Point
 from l2_agent.session import SessionConfig
@@ -45,11 +45,11 @@ class HealerWishTest(unittest.TestCase):
 
     def test_some_sessions_until_it_can_recharge(self):
         wish = self.wish()
-        share = sum(wish.plays_healer() for _ in range(2000)) / 2000
-        self.assertTrue(SHARE[0] < share < SHARE[1])
+        share = sum(wish.plays() for _ in range(2000)) / 2000
+        self.assertTrue(wish.SHARE[0] < share < wish.SHARE[1])
         self.raise_to(30)
         self.assertTrue(wish.grown())
-        self.assertFalse(any(wish.plays_healer() for _ in range(50)))
+        self.assertFalse(any(wish.plays() for _ in range(50)))
 
     def raise_to(self, level):
         State(raised=level).save(self.dir / "state_smithh.json")

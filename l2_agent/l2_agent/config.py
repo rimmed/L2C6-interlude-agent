@@ -73,6 +73,8 @@ class State:
     no_warehouse: list[int] = field(default_factory=list)
     #: seconds it sat for MP over its craft (:mod:`l2_agent.craft.healer_wish`)
     mana_waited: float = 0.0
+    #: adena a day the recipes would have earned that had no place in its book (:mod:`l2_agent.craft.smith_wish`)
+    recipes_passed: float = 0.0
     #: the level at which it reached the goal its player had set for it (``CharacterConfig.goal_level``), 0: not yet
     raised: int = 0
 

@@ -234,6 +234,17 @@ class Pilot:
         for w in self.windows:
             w.pilot = session.cfg.account
 
+    def join(self, window: Window, role) -> None:
+        """One more window for a while; it enters the game at the next servings."""
+        window.make_role = lambda w: role(w, self)
+        self.windows.append(window)
+
+    def part(self, window: Window) -> None:
+        """``window`` leaves the game for good."""
+        if window.state in (UP, CONNECTING):
+            window.leave()
+        self.windows.remove(window)
+
     def leave_all(self) -> None:
         """Every window leaves the game (the main character left)."""
         self.pool.shutdown(wait=False, cancel_futures=True)

@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 SHELVES_A_DAY = 2.0
 #: a crafter spends this many full bars of MP a day on one thing (estimate)
 BARS_A_DAY = 6.0
-#: a part no monster and no merchant gives, only another crafter: it is found this often (estimate)
+#: a part no monster and no merchant gives, only another crafter, or a recipe: it is found this often (estimate)
 PART_FOUND = 0.5
 #: stores that sold it are rivals this long
 RIVALS_S = 24 * 3600.0
@@ -77,6 +77,8 @@ class Books:
         self._trees: dict[int, set[int]] = {}
         self._earnings: dict[tuple[int, frozenset[int]], float] = {}
         self._got: dict[int, tuple[float, float, float]] = {}
+        #: the same for what goes into the parts another dwarf of the circle makes
+        self._lent: dict[int, tuple[float, float, float]] = {}
         #: product -> the chance that it sells, how many it uses itself
         self._sale: dict[int, tuple[float, int]] = {}
 
@@ -127,7 +129,10 @@ class Books:
         cost, mp, found = self._made(recipe, makers, costs, frozenset({product}))
         if product not in self._sale:
             chance = planner.demand.chance(product, planner.sells_unseen(product))
-            self._sale[product] = (chance / (1 + self.value.rivals(product)), planner.own().get(product, 0))
+            chance *= planner.role().weight(planner.grade(product)) / (1 + self.value.rivals(product))
+            if planner.circle.maker(product) is not None:  # they share the buyers
+                chance /= 2.0
+            self._sale[product] = (chance, planner.supply().get(product, 0))
         chance, own = self._sale[product]
         runs = min(planner.shelf(recipe) * SHELVES_A_DAY * chance,
                    BARS_A_DAY * (planner.session.char.max_mp or 0) / max(mp * pieces, 1.0))
@@ -152,6 +157,10 @@ class Books:
             if part is not None:
                 made = self._made(part, makers, costs, inside | {item_id})
                 best = max(best, made, key=lambda way: (way[2], -way[0]))  # one it can count on first
+            lent = self.value.planner.circle.maker(item_id)
+            if lent is not None:  # another dwarf of the circle makes it, with its own MP
+                cost, _, found = self._made(lent, {}, self._lent, inside | {item_id})  # out of its own parts
+                best = max(best, (cost, 0.0, found), key=lambda way: (way[2], -way[0]))
             costs[item_id] = best
         return costs[item_id]
 
@@ -159,7 +168,9 @@ class Books:
         """The same for one that is bought or gathered."""
         if item_id not in self._got:
             planner = self.value.planner
-            if planner.sources.merchant(item_id) is None and planner.book.making(item_id):
+            row = planner.session.knowledge.item(item_id)
+            paper = row is not None and row["etcitem_type"] == "RECIPE"  # most B, A and S pieces use one up
+            if planner.sources.merchant(item_id) is None and (paper or planner.book.making(item_id)):
                 self._got[item_id] = (planner.sources.prices.value(item_id), 0.0, PART_FOUND)
             else:
                 self._got[item_id] = (planner._got(item_id), 0.0, 1.0)
@@ -175,6 +186,9 @@ class Choice:
     forget: list[Recipe] = field(default_factory=list)
     #: recipe items of no use: for sale
     spare: set[int] = field(default_factory=set)
+    #: ... and those of them that are only spare for want of a place, with the adena a day they would have earned
+    crowded: list[Recipe] = field(default_factory=list)
+    passed: float = 0.0
 
 
 class RecipeShelf:
@@ -210,7 +224,7 @@ class RecipeShelf:
         for i in sorted(ids - mine, key=lambda i: whole - books.total(ids - {i})):
             if books.total(ids) - books.total(ids - {i}) <= 0.0:
                 ids.discard(i)
-        forget: list[Recipe] = []
+        fits, useful, forget = set(ids), books.total(ids), []
         for dwarven in (True, False):
             room = self.places(dwarven)
             while len(held := {i for i in ids if pool[i].dwarven == dwarven}) > room and ids - mine:
@@ -218,9 +232,12 @@ class RecipeShelf:
                 out = min((self._piece(books, ids, i, pool, mine, users) for i in sorted(held)), key=lambda p: p[0])[1]
                 forget += [pool[i] for i in sorted(out & mine)]
                 ids -= out
+        if forget and books.total(ids) <= books.total(mine):  # one by one it went astray: the book is better as it is
+            ids, forget = set(mine), []
         learn = [pool[i] for i in ids - mine]
         return Choice(sorted(learn, key=lambda r: r.id), forget if learn else [],
-                      {r.item_id for r in offered if r.id not in ids})
+                      {r.item_id for r in offered if r.id not in ids},
+                      [r for r in offered if r.id in fits - ids], max(useful - books.total(ids), 0.0))
 
     def _piece(self, books: Books, ids: set[int], recipe_id: int, pool: dict[int, Recipe],
                mine: set[int], users: dict[int, set[int]]) -> tuple[float, set[int]]:
