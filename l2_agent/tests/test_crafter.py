@@ -65,6 +65,9 @@ class World:
     def buylist_rows(self, item_ids=None, npc_ids=None):
         return [{"item_id": i, "price": None, "npc_ids": [1]} for i in self.sells]
 
+    def givers(self, _item_ids, _level_min=0, _level_max=100):
+        return []
+
     def recipes(self, ids=None, item_ids=None, products=None):
         return [SOULSHOT] if 20 in (ids or ()) or RECIPE in (item_ids or ()) or SHOT in (products or ()) else []
 

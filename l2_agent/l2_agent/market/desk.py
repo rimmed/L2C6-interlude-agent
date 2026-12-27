@@ -19,7 +19,7 @@ from typing import Callable
 
 from l2_client.packets import STORE_MSG_MAX
 
-from ..craft import CraftPlanner, RecipeBook, Stockroom
+from ..craft import CraftCircle, CraftPlanner, Recipe, RecipeBook, Stockroom
 from ..craft.recipes import CREATE_ITEM
 from ..equipment import shots_left
 from ..gear import GearRater, _slot, grade_of
@@ -199,9 +199,12 @@ class MarketDesk:
 
     def take_up(self, book: RecipeBook, own: Callable[[], dict[int, int]]) -> CraftPlanner:
         """Let it craft: ``book`` holds its recipes, ``own`` what it uses itself (item id -> how much it wants)."""
-        self.stockroom = Stockroom(self.trader, self.traveller, self.root / "stockroom" / f"{self.agent}.json")
+        account = getattr(getattr(self.session, "cfg", None), "account", "") or self.agent
+        self.stockroom = Stockroom(self.trader, self.traveller, self.root / "stockroom" / f"{account}.json")
+        circle = CraftCircle(account, self.root / "circle" / f"{self.agent}.json",
+                             lambda ids: [Recipe.of(r) for r in self.session.knowledge.recipes(ids=ids)])
         self.craft = CraftPlanner(book, self.sources, self.demand, own, GRADED_SHOTS, self.stockroom.count,
-                                  self.clientele.interest)
+                                  self.clientele.interest, circle)
         self.stock.products, self.stock.held_back = self.craft.products, self.craft.keeps
         self.stock.spare_recipes = self.craft.spare_recipes
         return self.craft

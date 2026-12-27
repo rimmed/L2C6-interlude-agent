@@ -198,6 +198,8 @@ class Pilot:
         #: cancels a trade of characters more than 150 apart)
         self.trading: str | None = None
         self._requests = 0
+        #: the MP the craft of the main character still takes (``l2_agent.craft.mana.ManaNeed``), while it is at work
+        self.mana = None
         if role is not None:
             for w in windows:
                 w.make_role = lambda window, role=role: role(window, self)
@@ -231,6 +233,17 @@ class Pilot:
             self._login_gap = self.rng.uniform(*LOGIN_GAP_S)
         for w in self.windows:
             w.pilot = session.cfg.account
+
+    def join(self, window: Window, role) -> None:
+        """One more window for a while; it enters the game at the next servings."""
+        window.make_role = lambda w: role(w, self)
+        self.windows.append(window)
+
+    def part(self, window: Window) -> None:
+        """``window`` leaves the game for good."""
+        if window.state in (UP, CONNECTING):
+            window.leave()
+        self.windows.remove(window)
 
     def leave_all(self) -> None:
         """Every window leaves the game (the main character left)."""
