@@ -175,6 +175,69 @@ class UpkeepTest(unittest.TestCase):
         keeper.tick(now + 21, False)
         self.assertEqual(s.sent.count(shots), 2)
 
+    def test_the_call_comes_before_the_next_pull(self):
+        """2026-12-27: the next pull began while the last cast was not yet over; 15 kills without a servitor."""
+        s, play = summoner(way="lead")
+        s.mob(11, 300, 0)
+        now = time.time()
+        keeper = ServitorKeeper.of(s)
+        keeper._began = now - 60
+        s.world.cast_until = now + 0.5  # the end of the cast that killed the last one
+        play.tick(now)
+        self.assertEqual((play.pull, casts(s)), (0, []))
+        play.tick(now + 0.6)
+        self.assertEqual((play.pull, casts(s)), (0, [KAI]))
+
+    def test_a_pull_does_not_wait_for_a_call_that_cannot_be(self):
+        for lacks in ("mp", "crystals", "out", "class", "refused"):
+            with self.subTest(lacks):
+                s, play = summoner(way="lead", bag={} if lacks == "crystals" else None, class_id=12 if lacks == "class" else 14)
+                s.mob(11, 300, 0)
+                now, keeper = time.time(), ServitorKeeper.of(s)
+                keeper._began = now - 60
+                if lacks == "mp":
+                    s.char.cur_mp = 5
+                elif lacks == "out":
+                    s.char.pet = {"object_id": PET, "npc_id": 14209, "dead": False, "ends_at": now + 1000}
+                elif lacks == "refused":
+                    keeper._retry_at = now + 60
+                self.assertTrue(keeper.ready(now))
+
+    def test_a_pull_waits_a_few_seconds_at_most(self):
+        s, _ = summoner(way="lead")
+        now, keeper = time.time(), ServitorKeeper.of(s)
+        keeper._began = now - 60
+        self.assertEqual([keeper.ready(now + i) for i in (0, 2, 5, 6, 30)], [False, False, True, True, True])
+
+    def test_an_old_one_is_replaced_in_a_calm_moment(self):
+        s, play = summoner()
+        now, keeper, away = time.time(), ServitorKeeper.of(s), packets.build_request_action_use(52)
+        keeper._began = now - 60
+        s.char.pet = {"object_id": PET, "npc_id": 14209, "dead": False, "ends_at": now + 300}
+        self.assertFalse(keeper.tick(now, calm=True))
+        self.assertNotIn(away, s.sent)
+        now += 250
+        self.assertFalse(keeper.tick(now, calm=False), "not in a fight")
+        self.assertTrue(keeper.tick(now + 1, calm=True))
+        self.assertEqual(s.sent.count(away), 1)
+        s.char.pet = None
+        self.assertTrue(keeper.tick(now + 1.5, calm=True))
+        self.assertEqual(casts(s), [KAI])
+
+    def test_an_old_one_stays_when_no_new_one_can_come(self):
+        away = packets.build_request_action_use(52)
+        for lacks in ("mp", "crystals", "the server refuses"):
+            with self.subTest(lacks):
+                s, _ = summoner(bag={} if lacks == "crystals" else None)
+                now, keeper = time.time(), ServitorKeeper.of(s)
+                keeper._began = now - 60
+                s.char.pet = {"object_id": PET, "npc_id": 14209, "dead": False, "ends_at": now + 50}
+                if lacks == "mp":
+                    s.char.cur_mp = 5
+                for i in range(40):
+                    keeper.tick(now + i, calm=True)
+                self.assertEqual(s.sent.count(away), 1 if lacks == "the server refuses" else 0)
+
     def test_the_model_never_calls_one_in_a_party(self):
         s, play = summoner()
         play._mp_budget()

@@ -73,7 +73,12 @@ class Preparation:
                    if b.get("skill_id") in buffsets.DANCES | buffsets.SONGS)
 
     def ready(self, now: float) -> bool:
-        """Whether the one in front may go for the next monster: not while the first round of dances is being danced."""
+        """
+        Whether the one in front may go for the next monster: not before it has called its own servitor, nor while the
+        first round of dances is being danced.
+        """
+        if self.servitor is not None and not self.servitor.ready(now):
+            return False
         if not self.play.tuning["dances"] or now < self._not_before or self._dancer() is None:
             self._waits_since = 0.0
             return True

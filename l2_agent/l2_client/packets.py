@@ -116,6 +116,7 @@ class GameServerPacket(IntEnum):
     PET_INFO = 0xB1
     PET_STATUS_UPDATE = 0xB5
     PET_DELETE = 0xB6
+    SET_SUMMON_REMAIN_TIME = 0xD1
     SKILL_COOL_TIME = 0xC1
     NET_PING = 0xD3  # only ever the answer to the client's RequestNetPing
     CONFIRM_DLG = 0xED
@@ -1316,7 +1317,8 @@ def parse_pet_info(body: bytes) -> dict:
     Parse PetInfo (0xB1): the character's summon appeared or changed.
 
     ``{summon_type (1 = servitor, 2 = pet), object_id, npc_id, x, y, z, in_combat, dead, cur_hp,
-    max_hp, cur_mp, max_mp, level}``
+    max_hp, cur_mp, max_mp, level, left, lasts}``: ``left`` of ``lasts`` is the food of a pet, the life of a servitor
+    in game milliseconds.
     """
     try:
         pos = 1
@@ -1326,13 +1328,13 @@ def parse_pet_info(body: bytes) -> dict:
         _owner, _running, in_combat, dead, _value = struct.unpack_from("<BBBBB", body, pos); pos += 5
         _, pos = _read_utf16le_string(body, pos)  # name
         _, pos = _read_utf16le_string(body, pos)  # owner name
-        pos += 4 * 5  # 1, pvp flag, karma, current / max fed
-        cur_hp, max_hp, cur_mp, max_mp, _sp, level = struct.unpack_from("<iiiiii", body, pos)
+        pos += 4 * 3  # 1, pvp flag, karma
+        left, lasts, cur_hp, max_hp, cur_mp, max_mp, _sp, level = struct.unpack_from("<iiiiiiii", body, pos)
     except struct.error:
         return {}
     return {"summon_type": summon_type, "object_id": object_id, "npc_id": display_id - 1000000, "x": x, "y": y,
             "z": z, "in_combat": bool(in_combat), "dead": bool(dead), "cur_hp": cur_hp, "max_hp": max_hp,
-            "cur_mp": cur_mp, "max_mp": max_mp, "level": level}
+            "cur_mp": cur_mp, "max_mp": max_mp, "level": level, "left": left, "lasts": lasts}
 
 
 def parse_pet_status_update(body: bytes) -> dict:
@@ -1347,6 +1349,14 @@ def parse_pet_status_update(body: bytes) -> dict:
         return {}
     return {"summon_type": summon_type, "object_id": object_id, "x": x, "y": y, "z": z, "cur_hp": cur_hp,
             "max_hp": max_hp, "cur_mp": cur_mp, "max_mp": max_mp, "level": level}
+
+
+def parse_set_summon_remain_time(body: bytes) -> dict:
+    """Parse SetSummonRemainTime (0xD1), sent every 5 s: ``{lasts, left}``, the servitor's life in game milliseconds."""
+    if len(body) < 9:
+        return {}
+    lasts, left = struct.unpack_from("<ii", body, 1)
+    return {"lasts": lasts, "left": left}
 
 
 def parse_pet_delete(body: bytes) -> dict:
