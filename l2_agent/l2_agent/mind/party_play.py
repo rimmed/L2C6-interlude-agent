@@ -43,7 +43,7 @@ from .. import cubics as cubic_skills
 from .. import servitors as _servitors
 from ..approach import SPELL_CLASSES
 from ..combat import TOO_STRONG, CombatConfig, Fighter, by_raid, raid_spots
-from ..density import most_fierce
+from ..density import PACK, most_fierce
 from ..knowledge import Point
 from ..navigation import Navigator
 from ..roles import heals, role_of, roots_caster, tanks, taunts
@@ -1028,15 +1028,17 @@ class PartyPlay:
     def _out_of_camps(self, candidates: list[tuple], home: Point) -> list[tuple]:
         """
         Without the monsters that stand among more aggressive ones than the party can take (:mod:`..density`): the
-        nearest one after the other led a party of three from the edge of the Ol Mahum camp into its middle. Where the
-        party stands among as many already it goes on, only never to more.
+        nearest one after the other led a party of three from the edge of the Ol Mahum camp into its middle. Nor those
+        that bring too big a pack. Where the party stands among as many already it goes on, only never to more.
         """
         density = getattr(self.fighter, "density", None)
         if density is None or not candidates:
             return candidates
-        around = density.fierce([(home.x, home.y, home.z), *((c[3]["x"], c[3]["y"], c[3].get("z", home.z)) for c in candidates)])
+        spots = [(home.x, home.y, home.z), *((c[3]["x"], c[3]["y"], c[3].get("z", home.z)) for c in candidates)]
+        around, packs = density.fierce(spots), density.packs(spots)
         most = max(most_fierce(density.members), around[0])
-        return [c for c, fierce in zip(candidates, around[1:]) if fierce <= most]
+        pack = max(PACK, packs[0])
+        return [c for c, fierce, brings in zip(candidates, around[1:], packs[1:]) if fierce <= most and brings <= pack]
 
     def recovering(self) -> bool:
         """Sitting (or about to) because HP or MP is not back yet."""

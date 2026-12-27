@@ -6,6 +6,11 @@ or four at once, however well each of them suits its level.
 Measured over 130 agent-hours of lone hunting outside the towns in three runs (levels 22-39, deaths per hour): 0.6 with at
 most one of them within 1500, 1.8 with two, 2.3 with three, over 4 with four and more. A party of three does no better, one
 of four holds three, one of five holds seven.
+
+Being aggressive is not all: a monster that is hit calls those of its clan near by, the peaceful ones too. Deaths per hour
+and head by how many come at once (eight runs, levels 20-40): in company of three or four 0.1 with one, 0.4 with two, 1.3
+with three, 2 to 3 with five and six; of five and more 0.04, 0.06, 0.6, 4 to 8. The Fortress of Resistance has packs of
+three to six Talakin and Ol Mahum: 27 deaths of parties in 15 hours there against 15 in 69 at Windy Hill.
 """
 
 from __future__ import annotations
@@ -16,6 +21,8 @@ from .knowledge import Point
 MOST = ((5, 7), (4, 3), (1, 2))
 #: for each member over five so many more (an estimate: the runs had no bigger party)
 EACH_MORE = 2
+#: the biggest pack (monsters that come at once for one that is hit) for anybody: a fifth member did not help
+PACK = 2
 #: under this level the rule does not hold: it was not measured there, and beginners' monsters are weak
 FROM_LEVEL = 20
 #: spots this near to each other have one answer
@@ -34,7 +41,7 @@ class Density:
 
     def __init__(self, session):
         self.session = session
-        self._known: dict[tuple[int, int, int, int], int] = {}
+        self._known: dict[str, dict[tuple[int, int, int, int], int]] = {"fierce_at": {}, "packs_at": {}}
 
     @property
     def members(self) -> int:
@@ -43,20 +50,28 @@ class Density:
 
     def fierce(self, points: list[tuple[float, float, float]]) -> list[int]:
         """How many aggressive monsters live around each of ``points``; 0 while the knowledge service is away."""
+        return self._ask("fierce_at", points)
+
+    def packs(self, points: list[tuple[float, float, float]]) -> list[int]:
+        """How many come at once for one that is hit around each of ``points``; 0 as with :meth:`fierce`."""
+        return self._ask("packs_at", points)
+
+    def _ask(self, question: str, points: list[tuple[float, float, float]]) -> list[int]:
         level = self.session.char.level
         if level < FROM_LEVEL:
             return [0] * len(points)
         cells = [(round(x / CELL), round(y / CELL), round(z / CELL), level) for x, y, z in points]
-        new = [c for c in dict.fromkeys(cells) if c not in self._known]
+        known = self._known[question]
+        new = [c for c in dict.fromkeys(cells) if c not in known]
         if new:
-            if len(self._known) > KEPT:
-                self._known.clear()
+            if len(known) > KEPT:
+                known.clear()
                 new = list(dict.fromkeys(cells))
-            found = self.session.knowledge.fierce_at([Point(*(int(v * CELL) for v in c[:3])) for c in new], level)
+            found = getattr(self.session.knowledge, question)([Point(*(int(v * CELL) for v in c[:3])) for c in new], level)
             if found is None:
                 return [0] * len(points)
-            self._known.update(zip(new, found))
-        return [self._known[c] for c in cells]
+            known.update(zip(new, found))
+        return [known[c] for c in cells]
 
     def too_much(self, points: list[tuple[float, float, float]], fewer: int = 0) -> list[bool]:
         """Whether each of ``points`` has more of them than the character with its party can take (or ``fewer`` than that)."""
