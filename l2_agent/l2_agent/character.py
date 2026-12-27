@@ -106,6 +106,8 @@ SHOTS_KNOWN = 0.97
 STOCKROOM_LIKED = 0.75
 #: what it made for the player's other dwarf is brought there before the next order
 HANDOVER_LIKED = 0.8
+#: after a stay in its store a crafter likes to work again so much more, until it did
+CRAFT_AFTER_SALE = 0.2
 #: options this far below the best are not considered
 SPREAD = 0.25
 #: a ground is left for another one from this boredom on
@@ -144,6 +146,8 @@ class Character:
         #: (when, at which level) it died on the test quest without getting on
         self._career_deaths: list[tuple[float, int]] = []
         self._shots_trip_at = -1e9
+        #: a crafter sat in its store since it worked last
+        self._sat = False
         #: when a crafter last sat in a buy store
         self._bought_at = -1e9
         #: the step under way and when the status file was written last: a long step (a hunt, a walk) rewrites it
@@ -422,6 +426,8 @@ class Character:
         if self.mind is not None:
             self.mind.options = options
         best = [o for o in options if o.score >= options[0].score - SPREAD]
+        if options[0].step == ("shots",):  # it is out of them: a seller may be gone when it comes back
+            best = options[:1]
         weights = [math.exp((o.score - best[0].score) / mood.noise) for o in best]
         chosen = self.rng.choices(best, weights=weights)[0]
         log.info("Options: %s | tilt %.2f bored %.2f tired %.2f",
@@ -567,7 +573,7 @@ class Character:
             order = m.craft.order()
             if order is not None:  # its own shots before the hunt; for sale it is work like any other
                 out.append(Option(("craft",), 0.7 if order.own else clamp(
-                    CRAFT_LIKED + 0.4 * squash(order.gain) + 0.25 * p.economy)))
+                    CRAFT_LIKED + 0.4 * squash(order.gain) + 0.25 * p.economy + CRAFT_AFTER_SALE * self._sat)))
             if m.market_spot() is not None and time.time() - self._bought_at > BUY_AGAIN_S:
                 goods = m.buy_items()
                 if goods:  # what it lacks for its next piece of gear: it waits for the sellers in a store
@@ -726,7 +732,9 @@ class Character:
 
     def _do_market_sell(self) -> bool:
         self.market.plan(write=True)
-        return self.market.market_sell(stop=self._market_stop)
+        done = self.market.market_sell(stop=self._market_stop)
+        self._sat = self._sat or done
+        return done
 
     def _do_market_buy(self) -> bool:
         """A buy store for the goods of the next piece of gear."""
@@ -810,7 +818,7 @@ class Character:
         if bill is None:
             log.info("Not all goods for %s are there", order.recipe.name)
             return False
-        waited = self.workshop.waited
+        waited, self._sat = self.workshop.waited, False
         made = self.workshop.work(bill.steps, self._market_stop)
         if self.workshop.waited > waited:
             self.state.mana_waited += self.workshop.waited - waited

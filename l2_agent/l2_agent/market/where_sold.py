@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .places import MARKETS, nearest_market
+from .places import MARKETS
 
 #: a store seen or an offer heard this long ago says little about now; a town without it is left alone as long
 SOLD_S, EMPTY_S = 5400.0, 2700.0
@@ -30,11 +30,11 @@ class WhereSold:
 
     def pick(self, item_id: int, x: float, y: float, now: float) -> str:
         """
-        The town to look for it in: the nearest it is known to be sold in, else the nearest one when that was not
-        looked at of late; ``""``: none, until somebody offers it.
+        The town to look for it in: the nearest it is known to be sold in, else the nearest one that was not looked at
+        of late; ``""``: it was in all of them in vain, until somebody offers it.
         """
         known = self.known(item_id, now)
         if known:
             return min(known, key=lambda town: MARKETS[town].distance(x, y))
-        near = nearest_market(x, y)[0]
-        return "" if now - self._empty.get((item_id, near), -EMPTY_S) < EMPTY_S else near
+        left = [town for town in MARKETS if now - self._empty.get((item_id, town), -EMPTY_S) >= EMPTY_S]
+        return min(left, key=lambda town: MARKETS[town].distance(x, y), default="")

@@ -11,8 +11,9 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
-from l2_agent.character import Character
+from l2_agent.character import Character, Option
 from l2_agent.equipment import Equipment
 from l2_agent.gear import GearRater
 from l2_agent.market.demand import DemandMemory
@@ -386,7 +387,7 @@ class SellingLikedTest(unittest.TestCase):
     """Goods worth a store win against a middling quest (0.55) and the hunt, whatever they bring."""
 
     def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0,
-                known=True, vain=0.0):
+                known=True, vain=0.0, sat=False):
         desk = SimpleNamespace(
             wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
             vain=lambda: vain,
@@ -397,7 +398,7 @@ class SellingLikedTest(unittest.TestCase):
             trip_gain=lambda: 0.0 if on_market else gain, buy_items=lambda: list(lacks))
         player = SimpleNamespace(
             market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, handover=None, _must_shop=lambda: False,
-            _bought_at=time.time() - sat_ago,
+            _bought_at=time.time() - sat_ago, _sat=sat,
             persona=SimpleNamespace(economy=economy, openness=0.5, conscientiousness=0.5),
             traveller=SimpleNamespace(town=SimpleNamespace(contains=lambda *_: True)))
         return {o.step[0]: o.score for o in Character._market_options(player)}
@@ -422,7 +423,10 @@ class SellingLikedTest(unittest.TestCase):
         self.assertLess(self.options(on_market=False, gain=200.0)["market_trip"], 0.5)
 
     def test_work_for_sale(self):
-        self.assertGreater(self.options(order=SimpleNamespace(own=False, gain=500.0))["craft"], 0.6)
+        order = SimpleNamespace(own=False, gain=500.0)
+        self.assertGreater(self.options(order=order)["craft"], 0.6)
+        after = self.options(order=order, sat=True, wares=0.5)  # it sat with half a shelf: now it makes the rest
+        self.assertGreater(after["craft"], after["market_sell"])
 
     def test_a_crafter_with_a_full_shelf(self):
         few, full = (self.options(gain=100.0, wares=w)["market_sell"] for w in (0.0, 1.0))
@@ -434,6 +438,17 @@ class SellingLikedTest(unittest.TestCase):
         self.assertGreater(self.options(lacks=lacks)["market_buy"], 0.55)
         for other in (self.options(), self.options(lacks=lacks, on_market=False), self.options(lacks=lacks, sat_ago=60.0)):
             self.assertNotIn("market_buy", other)
+
+
+class ShotsFirstTest(unittest.TestCase):
+    def test_out_of_shots_it_goes_for_them_at_once(self):
+        """2026-12-27: one saw 1961 soulshots, opened its own store first, and the seller was gone after it."""
+        for score, only in ((0.98, True), (0.7, False)):
+            options = [Option(("shots",), score), Option(("market_sell",), 0.8), Option(("hunt",), 0.75)]
+            me = SimpleNamespace(session=SimpleNamespace(journal=mock.Mock()), mind=None, rng=random.Random(1),
+                                 mood=SimpleNamespace(noise=0.2, tilt=0.0, boredom=0.0, fatigue=0.0),
+                                 _weighed=lambda options=options: options)
+            self.assertEqual({Character._choose(me) for _ in range(60)} == {("shots",)}, only)
 
 
 class AdTest(unittest.TestCase):
