@@ -53,6 +53,8 @@ SKIPPED_QUESTS = {255, 999, 426, 385, 505}
 #: the test quests of the first classes: the career's
 CLASS_QUESTS = range(401, 419)
 QUESTS_WEIGHED = 8
+#: what a quest's NPC asks for from outside may cost this part of the purse
+QUEST_SHARE = 0.05
 #: a player with a wish in a town looks into the stores not seen yet, and buys what suits it there, before the usual
 #: errands of a town (skills, buffs, the loot); the supplies for the hunt come first
 WISHED_STORES = 0.98
@@ -168,6 +170,7 @@ class Character:
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
         self.hunt_check = HuntCheck(s, self.equipment, self.persona.conscientiousness)
         self.quests = QuestRunner(s, self.traveller, self.talker, self.hunter)
+        self.quests.fruitless = self.state.fruitless
         self.errands = Errands(s, self.traveller, self.talker, self.trader, self.hunter, self.cfg, self.state)
         self.career = self._choose_career()
         if self.cfg.market:
@@ -480,7 +483,8 @@ class Character:
         out, saving = [], self._saving()
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
             if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
-                    or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self.quests.too_hard(quest_id):
+                    or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
+                    or self.quests.too_hard(quest_id):
                 continue
             started = quest_id in s.quests
             facts = self.quests.book.facts(quest_id)
@@ -747,16 +751,57 @@ class Character:
         region = self.traveller.region
         return self.traveller.teleport(region.gatekeeper, region.travel_to)
 
+    def _quest_lacks(self, quest_id: int) -> dict[int, int]:
+        """What the quest's NPC waits for and the character has not got."""
+        lacks = self.state.quest_lacks.get(str(quest_id), {})
+        return {int(i): n for i, n in lacks.items() if self.session.item_count(int(i)) < n}
+
+    def _affords_for_quest(self, lacks: dict[int, int]) -> bool:
+        """Whether merchants near by have all of ``lacks`` for a small part of the purse."""
+        s, k = self.session, self.session.knowledge
+        price = sum(k.item_price(i) * (n - s.item_count(i)) for i, n in lacks.items())
+        return price <= s.adena * QUEST_SHARE and all(self.traveller.merchant(i) is not None for i in lacks)
+
+    def _quest_waits(self, quest_id: int) -> bool:
+        lacks = self._quest_lacks(quest_id)
+        return bool(lacks) and not self._affords_for_quest(lacks)
+
+    def _bring_for_quest(self, quest_id: int) -> bool:
+        """Buy what the quest's NPC waits for; ``False``: too dear, or not to be had."""
+        lacks = self._quest_lacks(quest_id)
+        if lacks and self._affords_for_quest(lacks):
+            self.equipment.stock({i: n - self.session.item_count(i) for i, n in lacks.items()})
+        return not self._quest_lacks(quest_id)
+
+    def _run_quest(self, quest_id: int) -> str:
+        """One go at a quest without a plan; a shop needed already comes first."""
+        if self._must_shop():
+            self._do_shop(self.session.char.level)
+        # what the shop did not mend must not break the hunt off at once: one agent came back to its quest 339 times,
+        # for 6 seconds each, with a bag too heavy (2026-12-26)
+        pause = (lambda: False) if self._must_shop() else self._must_shop
+        result = run_generic(self.quests, quest_id, pause=pause,
+                             stop=lambda: self.mind is not None and self.mind.interrupt())
+        key = str(quest_id)
+        if result == "lacks":
+            self.state.quest_lacks[key] = {str(i): n for i, n in self.quests.lacks[quest_id].items()}
+        else:
+            self.state.quest_lacks.pop(key, None)
+        return result
+
     def _do_quest(self, quest_id: int) -> bool:
         if quest_id in PLANS:
             result = "done" if run_plan(self.quests, quest_id) else "stuck"
         else:
-            result = run_generic(self.quests, quest_id, pause=self._must_shop,
-                                 stop=lambda: self.mind is not None and self.mind.interrupt())
+            result = "lacks"
+            if self._bring_for_quest(quest_id):
+                result = self._run_quest(quest_id)
+                if result == "lacks" and self._bring_for_quest(quest_id):
+                    result = self._run_quest(quest_id)
         log.info("Quest %d %s: %s", quest_id, (self.session.knowledge.quest(quest_id) or {}).get("name"), result)
         if result == "done":
             self.state.done_quests.append(quest_id)
-        elif result == "refused":  # not for this character: never again
+        elif result in ("refused", "fruitless"):  # not for this character: never again
             self.state.failed[f"quest/{quest_id}"] = 99
         return result in ("done", "paused")
 

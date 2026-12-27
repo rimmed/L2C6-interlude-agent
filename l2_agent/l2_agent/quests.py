@@ -10,7 +10,7 @@ import logging
 import random
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 
 from l2_client import packets
@@ -20,6 +20,7 @@ from .deadly import DEATHS
 from .dialog import Talker, html_text
 from .hunting import Hunter
 from .knowledge import Area, Point
+from .questneeds import FRUITLESS, FRUITLESS_UNCOUNTED, Harvest, asked_for, counted_items, outside_items
 from .session import Dialog, Link, Session
 from .travel import Traveller
 
@@ -91,6 +92,18 @@ class QuestRunner:
         #: spawns no way was found to: left alone from then on
         self._unreachable: set[Point] = set()
         self.book = QuestBook(session)
+        #: {quest id: kills since the last quest item}: the character puts the one it keeps between runs here
+        self.fruitless: dict[str, int] = {}
+        #: quest id -> the items (and how many) its NPC asked for that the character has not got
+        self.lacks: dict[int, dict[int, int]] = {}
+        self._harvests: dict[int, Harvest] = {}
+
+    def harvest(self, facts: QuestFacts) -> Harvest:
+        """What the quest's monsters gave so far."""
+        if facts.id not in self._harvests:
+            self._harvests[facts.id] = Harvest(self.session, facts.id, facts.quest_items, facts.kill_npcs,
+                                               self.fruitless)
+        return self._harvests[facts.id]
 
     # ------------------------------------------------------------------
     # State
@@ -187,14 +200,18 @@ class QuestRunner:
         return s.item_count(item_id) >= count
 
     def hunt_spread(self, facts: QuestFacts, until, timeout: float, max_deaths: int = 5,
-                    spot_s: float = SPOT_S, spoil: tuple[int, ...] = ()) -> HuntResult:
+                    spot_s: float = SPOT_S, spoil: tuple[int, ...] = (), wanted=None) -> HuntResult:
         """
         Hunt the quest's monsters until ``until()``, moving to another of their spawns when one gave no kill for
         ``spot_s``: dozens of agents on the same quest emptied the few nearest spawns (2-3 monsters each) and the
         last to come waited there 20 minutes for nothing. A spawn is drawn by its monsters, the players already
-        there and the way to it.
+        there and the way to it. ``wanted()``: the monsters (template ids) still worth it, all of them without it; when
+        they change the ground is chosen anew.
         """
         s = self.session
+        everything = facts
+        hunted = wanted() if wanted is not None else set(facts.kill_npcs)
+        facts = replace(facts, kill_npcs=[m for m in facts.kill_npcs if m in hunted]) if wanted is not None else facts
         # taken already (a class quest): with its monsters in camps only, to a camp
         spots = self._spawns(facts) or self._spawns(facts, camps=True)
         total = HuntResult(reason="no spawn")
@@ -203,7 +220,19 @@ class QuestRunner:
         deadline = time.time() + timeout
         tried: set[Point] = set()
         home, missed = None, 0
+
+        def turn() -> bool:
+            return until() or wanted is not None and wanted() != hunted
+
         while time.time() < deadline and not until():
+            if wanted is not None and (now_wanted := wanted()) != hunted:
+                hunted, home = now_wanted, None
+                facts = replace(everything, kill_npcs=[m for m in everything.kill_npcs if m in hunted])
+                tried.clear()
+                spots = self._spawns(facts) or self._spawns(facts, camps=True)
+                if not spots:
+                    total.reason = "no spawn"
+                    break
             if home is None:
                 left = [sp for sp in spots if sp[0] not in tried] or spots
                 if len(left) == len(spots):
@@ -226,7 +255,7 @@ class QuestRunner:
             if deadline - time.time() < LEAST_HUNT_S and not until():
                 total.reason = "timeout"  # the way took the rest of the time: not a hunt without a kill
                 break
-            r = self.hunter.hunt(home, until=until, monsters=set(facts.kill_npcs),
+            r = self.hunter.hunt(home, until=turn, monsters=set(facts.kill_npcs),
                                  timeout=min(spot_s, max(deadline - time.time(), 1.0)),
                                  max_deaths=min(max(max_deaths - total.deaths, 1), DEATHS), spoil=set(spoil))
             total.kills += r.kills
@@ -243,8 +272,10 @@ class QuestRunner:
                         self.hunter.fighter.revive()
                         self.hunter.fighter.recover()
                     continue
-            if r.reason in ("done", "deaths"):
+            if r.reason == "deaths" or r.reason == "done" and (wanted is None or until() or wanted() == hunted):
                 break
+            if r.reason == "done":
+                continue  # enough from these monsters: the others now
             if r.kills == 0:  # nothing here for a while: another spawn
                 tried.add(home)
                 home = None
@@ -342,9 +373,6 @@ def run_plan(runner: QuestRunner, quest_id: int) -> bool:
 # Quests without a plan: from the quest table alone
 # ----------------------------------------------------------------------
 
-_ITEM_TARGET = re.compile(r"getQuestItemsCount\(\s*\w+\s*,\s*(\w+)\s*\)\s*(>=|<|==|>)\s*(\d+)")
-
-
 def _named_first(npc_ids: list[int], text: str, knowledge, speaker: int | None = None) -> list[int]:
     """
     ``npc_ids`` with those whose name ``text`` (said by ``speaker``) mentions first, the last mentioned first ("I see
@@ -362,15 +390,16 @@ def _named_first(npc_ids: list[int], text: str, knowledge, speaker: int | None =
 
 def item_targets(facts: QuestFacts, source: str, constants: dict[str, int]) -> dict[int, int]:
     """How many of each quest item the script checks for (``getQuestItemsCount(player, X) >= N``)."""
-    targets: dict[int, int] = {}
-    for name, op, number in _ITEM_TARGET.findall(source):
-        item = int(name) if name.isdigit() else constants.get(name)
-        if item is None or item not in facts.quest_items:
-            continue
-        need = int(number) + (1 if op == ">" else 0)
-        if need > 0:
-            targets[item] = max(targets.get(item, 0), need)
-    return targets
+    return {i: n for i, n in counted_items(source, constants).items() if i in facts.quest_items}
+
+
+def _note_items(s: Session, quest_id: int, before: dict[int, int], now: dict[int, int], by: str) -> None:
+    """Journal the quest items got and handed in: many quests never change their cond while they go well."""
+    change = {i: n - before.get(i, 0) for i, n in now.items() if n != before.get(i, 0)}
+    if change:
+        s.journal.write({"kind": "quest_items", "status": "note", "quest": quest_id, "by": by,
+                         "got": {i: n for i, n in change.items() if n > 0},
+                         "handed": {i: -n for i, n in change.items() if n < 0}})
 
 
 def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=lambda: False,
@@ -380,13 +409,18 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
     when no talk moves it on (no new cond, no new item), hunt its monsters for the quest items its script counts.
     ``done`` when it left the quest list, ``refused`` when it did not start (level, race, class), ``paused`` when
     ``pause()`` broke a hunt off (the character needs a shop; the quest goes on later) or ``stop()`` the hunt or the
-    round of talks (its party waits), ``stuck`` else.
+    round of talks (its party waits), ``lacks`` when its NPC asks for something from outside that is not in the bag
+    (``runner.lacks``), ``fruitless`` when its monsters gave nothing for too long, ``stuck`` else.
     """
     s = runner.session
     facts = runner.book.facts(quest_id)
     row = s.knowledge.quest(quest_id)
     constants = {c["name"]: int(c["value"]) for c in row["constants"]}
     targets = item_targets(facts, row["source"], constants)
+    outside = outside_items(facts.quest_items, row["source"], constants)
+    harvest = runner.harvest(facts)
+    enough = FRUITLESS if targets else FRUITLESS_UNCOUNTED
+    runner.lacks.pop(quest_id, None)
     resumed = quest_id in runner.refresh()  # taken before (e.g. before a restart)
     if not resumed:
         x, y, _ = s.position
@@ -407,10 +441,12 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
         if quest_id not in quests:
             return "done"
         cond = quests[quest_id]
-        bag = {i: s.item_count(i) for i in facts.quest_items}
-        moved = False
+        bag = harvest.bag()
+        moved, replies = False, []
         # A quest taken before whose counted items are still short: nobody has anything new to say, hunt first.
-        remaining = [] if resumed and targets and any(s.item_count(i) < n for i, n in targets.items()) else list(talkers)
+        # With not one quest item yet the NPC is asked first: it may wait for something, and nothing drops till then.
+        short = resumed and any(bag.values()) and any(s.item_count(i) < n for i, n in targets.items())
+        remaining = [] if short else list(talkers)
         resumed = False
         while remaining:  # after each talk the NPC its reply names comes next
             if stop():
@@ -419,21 +455,34 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
             remaining.remove(npc_id)
             dialog = runner.advance(npc_id, facts)
             said, speaker = (html_text(dialog.html) if dialog is not None else ""), npc_id
+            replies.append(said)
             quests = runner.refresh()
+            _note_items(s, quest_id, bag, harvest.bag(), "talk")
             if quest_id not in quests:
                 return "done"
-            if quests[quest_id] != cond or {i: s.item_count(i) for i in facts.quest_items} != bag:
+            if quests[quest_id] != cond or harvest.bag() != bag:
                 moved = True
                 break
         if moved:
             stale = 0
+            harvest.reset()
             continue
         stale += 1
+        missing = asked_for("\n".join(replies), {i: n for i, n in outside.items() if s.item_count(i) < n},
+                            s.knowledge.item_name)
+        if missing and not any(bag.values()):
+            log.info("[%s] its NPC waits for %s", facts.name, {s.knowledge.item_name(i): n for i, n in missing.items()})
+            runner.lacks[quest_id] = missing
+            return "lacks"
+        if facts.kill_npcs and harvest.barren >= enough and replies:
+            log.info("[%s] %d kills without a quest item: given up", facts.name, harvest.barren)
+            return "fruitless"
         if not facts.kill_npcs and stale >= 2:
             break  # everybody was asked twice and nothing is there to hunt
         if facts.kill_npcs:
             need = {i: n for i, n in targets.items() if s.item_count(i) < n}
-            if not runner._spawns(facts):
+            wanted = harvest.wanted(targets)
+            if not runner._spawns(replace(facts, kill_npcs=[m for m in facts.kill_npcs if m in wanted])):
                 log.info("[%s] its monsters do not live in the area", facts.name)
                 return "stuck"
             # the items the script counts, or the cond moving on (kills it counts in its state; the server telling
@@ -441,7 +490,13 @@ def run_generic(runner: QuestRunner, quest_id: int, max_rounds: int = 6, pause=l
             def until(need=need, cond=cond) -> bool:
                 return s.quests.get(quest_id, -1) != cond or bool(need) and all(
                     s.item_count(i) >= n for i, n in need.items())
-            result = runner.hunt_spread(facts, until=lambda: until() or pause() or stop(), timeout=1200, max_deaths=3)
+
+            def over() -> bool:
+                harvest.look()
+                return until() or harvest.barren >= enough or pause() or stop()
+            result = runner.hunt_spread(facts, until=over, timeout=1200, max_deaths=3,
+                                        wanted=lambda: harvest.wanted(targets))
+            _note_items(s, quest_id, bag, harvest.bag(), "hunt")
             log.info("[%s] hunt for %s: %s", facts.name, {s.knowledge.item_name(i): n for i, n in need.items()} or "the cond",
                      result)
             if result.reason == "no way":

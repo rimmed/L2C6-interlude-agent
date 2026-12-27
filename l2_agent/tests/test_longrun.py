@@ -131,6 +131,8 @@ class PlayReportTest(unittest.TestCase):
             {"time": 10.0, "kind": "quest_log", "has": {"5": 1}, "class_id": 10},
             {"time": 20.0, "kind": "quest_log", "started": [42, 43], "gone": [], "advanced": {}},
             {"time": 30.0, "kind": "quest_log", "started": [], "gone": [], "advanced": {"42": 2}},
+            {"time": 35.0, "kind": "quest_items", "quest": 42, "got": {"7": 3}, "handed": {}},
+            {"time": 36.0, "kind": "quest_items", "quest": 42, "got": {}, "handed": {"7": 2}},
             {"time": 39.0, "kind": "quest_abort", "status": "ok", "quest": 43},
             {"time": 40.0, "kind": "quest_log", "started": [], "gone": [43], "advanced": {}},
             {"time": 50.0, "kind": "quest_log", "started": [], "gone": [42], "advanced": {}},
@@ -142,6 +144,7 @@ class PlayReportTest(unittest.TestCase):
         self.assertEqual((r.kills_in["Ruins"], r.deaths_in["Ruins"], r.who_in[OPEN]), (4, 1, {"Anna"}))
         self.assertEqual((r.quests[42].done["Anna"], r.quests[42].advanced, r.quests[43].gave_up, r.quests[5].had),
                          (1, 1, {"Anna"}, {"Anna"}))
+        self.assertEqual((r.quests[42].got, r.quests[42].handed), (3, 2))
         self.assertFalse(r.quests[43].done)
         text = r.write(root, lambda n: f"q{n}")
         self.assertIn("Wolf 1", text)
