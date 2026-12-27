@@ -77,6 +77,8 @@ SPENDS = 0.4
 SHOTS_BID = 0.85
 #: what no merchant sells is worth this much more than the merchants' price would be
 SHOTS_SCARCE = 1.25
+#: a stay in the store this long without a sale was in vain; after this long half of it is forgotten
+VAIN_FROM_S, VAIN_HALF_S = 600.0, 3600.0
 #: so far it walks to look for shots in the players' stores when a merchant has them too
 SHOTS_WALK = 4000.0
 #: a store's list looked at this long ago is looked at again
@@ -148,6 +150,8 @@ class MarketDesk:
         #: the craft level and what a crafter of it can make, by name
         self._made_by: tuple[int, dict[int, str]] = 0, {}
         self.shop = PrivateShop(session, self.log)
+        #: the stays in the store without a sale, and when the last one ended (:meth:`vain`)
+        self._vain = (0.0, 0.0)
         #: where the server let it open no store
         self._no_store: deque[tuple[float, float]] = deque(maxlen=20)
         self.browser = ShopBrowser(session, self._walk_to, self.prices, self.log)
@@ -620,7 +624,16 @@ class MarketDesk:
         deals = self.shop.sit(sit, stop)
         self.shelved(listed, (time.time() - since) / 3600.0, {d["item_id"] for d in deals})
         self.prices.save()
+        if deals:
+            self._vain = (0.0, 0.0)
+        elif time.time() - since >= VAIN_FROM_S:
+            self._vain = (self.vain() + 1.0, time.time())
         return True
+
+    def vain(self) -> float:
+        """How many stays in its store sold nothing since the last sale, the older ones fading."""
+        count, at = self._vain
+        return count * 0.5 ** ((time.time() - at) / VAIN_HALF_S)
 
     def shelved(self, listed: list[dict], hours: float, sold: set[int]) -> None:
         """The shelf clock of each item that sat ``hours`` in its sell store (:meth:`PriceBook.on_shelf`)."""

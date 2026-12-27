@@ -386,9 +386,10 @@ class SellingLikedTest(unittest.TestCase):
     """Goods worth a store win against a middling quest (0.55) and the hunt, whatever they bring."""
 
     def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0,
-                known=True):
+                known=True, vain=0.0):
         desk = SimpleNamespace(
             wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
+            vain=lambda: vain,
             craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order, wares=lambda: wares),
             stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
             minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
@@ -408,6 +409,13 @@ class SellingLikedTest(unittest.TestCase):
     def test_a_store_here(self):
         self.assertGreater(self.options()["market_sell"], 0.6)
         self.assertGreater(self.options(economy=1.0)["market_sell"], self.options(economy=0.0)["market_sell"])
+
+    def test_not_again_at_once_after_a_stay_in_vain(self):
+        """2026-12-27: whoever sold nothing in twenty minutes sat down again a minute later, four times in a row."""
+        first, second, third = (self.options(vain=n)["market_sell"] for n in (0.0, 1.0, 2.0))
+        self.assertLess(second, 0.5)  # the hunt's turn
+        self.assertLess(third, second)
+        self.assertGreater(self.options(vain=3.0, wares=1.0)["market_sell"], first)  # a crafter's work is to sell
 
     def test_the_way_to_a_market(self):
         self.assertGreater(self.options(on_market=False, gain=5000.0)["market_trip"], 0.6)

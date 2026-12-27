@@ -90,6 +90,9 @@ SELL_LIKED, TRIP_LIKED = 0.5, 0.4
 #: ... and how much more a crafter with a full shelf: it made the goods to sell them. Three of six crafters made
 #: 2600-3000 soulshots each on 2026-12-26 and opened no store in 3.5 hours: at 0.51 it lost to a quest of 0.64
 WARES_LIKED = 0.25
+#: ... and how much less anybody likes it after each stay that sold nothing: 129 of 143 stays of 2026-12-27 did not,
+#: and the next one began a minute or two later: 41 % of the time alone went by in stores
+VAIN_FACTOR = 0.6
 #: how much a crafter likes to sit in a buy store for the goods it lacks, and how long after one it does something else
 BUY_LIKED, BUY_AGAIN_S = 0.45, 1200.0
 #: without shots it takes monsters so many levels lower. Four characters of level 28-31 (2026-12-26) killed 7-46 %
@@ -578,9 +581,9 @@ class Character:
                 out.append(Option(("offline_shop",), clamp(0.6 + 0.3 * p.economy)))
             decisions = m.plan()
         if m.chosen("market_sell") and m.market_spot() is not None:
-            out.append(Option(("market_sell",), clamp(
-                SELL_LIKED + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5)
-                + (WARES_LIKED * m.craft.wares() if m.craft is not None else 0.0))))
+            wares = m.craft.wares() if m.craft is not None else 0.0
+            liked = clamp(SELL_LIKED + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5) + WARES_LIKED * wares)
+            out.append(Option(("market_sell",), liked * VAIN_FACTOR ** (m.vain() * (1.0 - wares))))
         trip = m.trip_gain() if m.minutes_left() >= OFFLINE_WHEN_MIN else 0.0
         if trip > 0:  # no market here: worth the way to one
             out.append(Option(("market_trip",), clamp(TRIP_LIKED + 0.5 * squash(trip) + 0.2 * (p.economy - 0.5))))
