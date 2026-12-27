@@ -41,6 +41,8 @@ class KnownClan:
     #: who recruits for it, the level it asks for, when its ad was heard last
     recruiter: str = ""
     min_level: int = 0
+    #: its ad says that it takes the younger ones into an academy
+    academy: bool = False
     heard: float = 0.0
     #: when the player asked to join, and when it was invited
     asked: float = 0.0
@@ -103,11 +105,13 @@ class ClanMemory:
             del known.facts[:-FACTS_KEPT]
         return known.opinion
 
-    def heard_ad(self, name: str, recruiter: str, min_level: int, now: float) -> None:
+    def heard_ad(self, name: str, recruiter: str, min_level: int, now: float,
+                 academy: bool = False) -> None:
         known = self.clan(name)
         if now - known.heard > 3600.0:
             self.note(name, "ad")
         known.recruiter, known.min_level, known.heard = recruiter, min_level, now
+        known.academy = academy
 
     def was_in(self, name: str) -> bool:
         return any(h["clan"] == name for h in self.history)

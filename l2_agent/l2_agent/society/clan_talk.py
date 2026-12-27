@@ -269,7 +269,7 @@ class ClanTalk:
                 if said.level and not self.me.get("leader"):
                     self._ad_level = said.level  # the level the clan takes from, as its ad says
             if not self.clan:
-                self.memory.heard_ad(said.clan, speaker, said.level, now)
+                self.memory.heard_ad(said.clan, speaker, said.level, now, academy=said.academy)
             return True
         if said.kind == SEEK:
             self._seeker(speaker, said.level, now)
@@ -563,7 +563,8 @@ class ClanTalk:
     def _takes_from(self) -> int:
         """The level the clan takes from: the leader's charter; a member goes by the clan's ad it heard."""
         if self.me.get("leader") or not self._ad_level:
-            return self.leader.charter.min_level
+            open_ = int((self.me.get("units") or {}).get(str(packets.PLEDGE_ACADEMY), 0)) > 0
+            return self.leader.charter.main_from(open_)
         return self._ad_level
 
     def _recruit(self, now: float) -> None:

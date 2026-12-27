@@ -13,7 +13,7 @@ import random
 
 from l2_client import packets
 
-from .charter import ClanCharter
+from .charter import ACADEMY_BELOW, ClanCharter
 from .leaning import ClanLeaning
 from .memory import ClanMemory
 from .state import ClanState, Privilege
@@ -40,8 +40,6 @@ TRUSTED_FROM, OFFICER_FROM, DEPUTY_FROM = 0.1, 0.3, 0.5
 GONE_DAYS = 10.0
 #: an attitude this bad gets a member expelled, and one this bad keeps a candidate out
 EXPELS_BELOW, REFUSES_BELOW = -0.5, -0.2
-#: the academy takes players below this level
-ACADEMY_BELOW = 40
 
 
 class ClanLeader:
@@ -72,7 +70,7 @@ class ClanLeader:
         if attitude <= REFUSES_BELOW:
             return None
         academy_open = packets.PLEDGE_ACADEMY in state.units and state.room(packets.PLEDGE_ACADEMY) > 0
-        if level is not None and level < self.charter.min_level and attitude < 0.3:
+        if level is not None and level < self.charter.main_from(academy_open) and attitude < 0.3:
             # too low for the clan itself: the academy, when there is one and the candidate is young enough
             return packets.PLEDGE_ACADEMY if academy_open and self.charter.academy and level < ACADEMY_BELOW else None
         if state.room() > 0:
