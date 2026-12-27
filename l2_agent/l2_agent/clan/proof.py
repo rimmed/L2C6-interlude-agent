@@ -106,6 +106,10 @@ class AllianceProof:
         return sum(1 for m in s.clan.members.values()
                    if m.level >= MEMBER_LEVEL and not s.clan.is_leader(m.name)) >= SYMBOLS
 
+    def gave(self) -> bool:
+        """A member the statue has had already: it takes nobody twice."""
+        return QUEST in self.session.quests
+
     def holds(self) -> int:
         """The thing of the quest a member carries for its leader (0: none)."""
         return next((item for item in HANDED if self._has(item)), 0)

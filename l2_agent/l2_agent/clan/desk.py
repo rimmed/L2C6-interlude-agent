@@ -328,6 +328,8 @@ class ClanDesk:
             out["quest"] = quest.brief(True)
         elif (errand := self.errand(now)) is not None:
             out["errand"] = {**errand, **self.quest(int(errand["quest"])).brief(False)}
+        if not leads and self.proof is not None and self.proof.gave():
+            out["gave_symbol"] = True
         if leads or out["may_invite"]:
             out["recruits"] = self.leader.recruits
             members = sorted(state.members.values(), key=lambda member: (not member.online, member.name))

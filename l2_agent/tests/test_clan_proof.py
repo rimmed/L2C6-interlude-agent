@@ -320,6 +320,10 @@ class TalkTest(unittest.TestCase):
                                                "why": "Aldric needs three members at the statue"}])
         for name in ("Mira", "Kael", "Bran"):
             self.assertTrue(boss.event(self.chat(name, Recruiter(random.Random(3)).line("q_going")), NOW + 5))
+        gave = self.talk("Odo", 7)
+        gave.told(self.status("Odo", {"leader": False, "gave_symbol": True}))
+        gave.rng.random = lambda: 0.0
+        self.assertFalse(gave.event(self.chat("Aldric", call.text), NOW + 1))  # the leader still waits for the others
         low = self.talk("Pip", 3)
         low.told(self.status("Pip", {"leader": False}, level=35))
         self.assertFalse(low.event(self.chat("Aldric", call.text), NOW + 1))  # the statue takes 40+

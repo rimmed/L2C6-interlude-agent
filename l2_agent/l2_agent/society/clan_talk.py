@@ -511,6 +511,8 @@ class ClanTalk:
         if not from_leader or errand and not past:
             return False
         if quest["part"] == SYMBOL_PART:
+            if self.me.get("gave_symbol"):
+                return False  # the call is for the others
             if int(self._status.get("level") or 0) < MEMBER_LEVEL or self.rng.random() > 0.5 + 0.5 * self.leaning.loyalty:
                 return False
             self._say("clan", self.words.line("q_going"), then=(

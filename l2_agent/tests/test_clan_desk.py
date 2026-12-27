@@ -745,6 +745,9 @@ class DeskTest(unittest.TestCase):
         member.memory.current.pop("errand")
         m.char.items.append({"item_id": 3837, "count": 1, "object_id": 9837})
         self.assertEqual((member.errand()["part"], member.brief()["errand"]["holds"]), ("deliver", 3837))
+        self.assertNotIn("gave_symbol", member.brief())
+        m.quests = {501: 1}
+        self.assertTrue(member.brief()["gave_symbol"])
 
     def test_no_call_at_level_0_and_for_a_quests_reward(self):
         growth = ClanGrowth()
