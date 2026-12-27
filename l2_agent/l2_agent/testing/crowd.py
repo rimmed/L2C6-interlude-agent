@@ -285,6 +285,8 @@ def create(r: Resident, model: str) -> str:
 
 def check(people: list[Resident]) -> list[str]:
     """What is not as planned, from the database."""
+    if not people:
+        return []
     names = ",".join(f"'{r.name}'" for r in people)
     rows = {}
     for line in server.sql("SELECT c.char_name, c.level, c.classid, c.accesslevel, c.account_name, "
