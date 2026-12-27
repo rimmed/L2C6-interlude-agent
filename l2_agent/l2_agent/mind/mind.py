@@ -621,7 +621,7 @@ class Mind:
             self.chatter.say(a["channel"], a["text"], a.get("to", ""), directive.id,
                              holds=(lambda: self._misses(missing, time.time())) if missing else None)
             self.book.finish(directive, True)
-        elif directive.kind in FAST:
+        elif directive.kind in FAST and not self._behind_a_thing(directive):
             ok, note = self._fast(directive)
             self.book.finish(directive, ok, note)
             self.feed.emit("ack", command_id=directive.id, ok=True, what=directive.kind)
@@ -635,6 +635,11 @@ class Mind:
                                what=gone.kind)
         self.feed.emit("ack", command_id=directive.id, ok=True, what=directive.kind)
         log.info("Mind: %s %s (%s)", directive.kind, directive.args, directive.why)
+
+    def _behind_a_thing(self, directive: Directive) -> bool:
+        """OK for a trade a thing still goes into waits for it: pressed at once, it closed the trade empty."""
+        return directive.kind == "trade_confirm" and (
+            getattr(self, "_doing", "") == "trade_add" or any(d.kind == "trade_add" for d in self.book.actions))
 
     def _said(self, line: Line) -> None:
         self.feed.emit("said", channel=line.channel, text=line.text, to=line.to, directive=line.directive)
@@ -718,11 +723,14 @@ class Mind:
             directive = self.book.next_action()
             if directive is None:
                 return
+            self._doing = directive.kind
             try:
                 ok, note = self._act(directive)
             except Exception as exc:  # noqa: BLE001 - reported to the mind, the game goes on
                 log.exception("Mind action %s", directive.kind)
                 ok, note = False, f"{type(exc).__name__}: {exc}"
+            finally:
+                self._doing = ""
             self.book.finish(directive, ok, note)
             self.feed.emit("directive_done" if ok else "directive_failed", id=directive.id, what=directive.kind,
                            note=note)
@@ -789,6 +797,8 @@ class Mind:
         if k in ("trade_confirm", "trade_cancel"):
             if s.trade is None:
                 return False, "no trade open"
+            if k == "trade_confirm" and not s.trade.own and not s.trade.other:
+                return False, "nothing in the trade"
             s.transact(packets.build_trade_done(k == "trade_confirm"))
             return True, "pressed; trade_done follows when the other side is ready"
         if k in ("sit", "stand"):
