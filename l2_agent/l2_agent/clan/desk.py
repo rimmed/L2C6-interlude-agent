@@ -60,6 +60,8 @@ AGAIN_S = 3600.0
 NO_MASTER_AGAIN_S = 300.0
 #: a part of the clan's quest that did not get on is tried again soon: others wait for it, and a poison runs
 QUEST_AGAIN_S = 90.0
+#: how much a part of it under way is wanted: before a shop of its own, after the potions for the way
+UNDER_WAY = 0.98
 #: the leader looks into the clan's warehouse this often
 BANK_EVERY_S = 4 * 3600.0
 #: ... and this often while it waits for a thing it called the clan for
@@ -345,12 +347,12 @@ class ClanDesk:
             offer("own", 0.7)
         if not self.is_leader:
             if self.errand(now) is not None:
-                offer("errand", 0.8)
+                offer("errand", UNDER_WAY)
             return out
         quest = self.quest_of(state.level)
         if quest is not None and (stage := quest.stage()) != DONE:
             if stage != START:
-                offer("quest", 0.9)  # under way: the members wait for it, and the poison does not
+                offer("quest", UNDER_WAY)  # the members wait for it, and the poison does not
             elif quest.may_start():
                 offer("quest", 0.55)
         if not self.memory.charter:  # a clan made for it (by a GM, or before this code): it writes its charter now
