@@ -289,6 +289,12 @@ class Knowledge:
         """What the monsters around (x, y) drop or give to a spoil."""
         return self._ask(set, "spot_items", x=float(x), y=float(y))
 
+    def givers(self, item_ids: list[int], level_min: int = 0, level_max: int = 100) -> list[dict]:
+        """The monsters that give one of the items: ``npc_id``, ``level``, ``item_id``, ``kind`` (drop / spoil),
+        ``count`` (pieces a kill, on the average)."""
+        return self._ask(list, "givers", item_ids=sorted(int(i) for i in item_ids), level_min=int(level_min),
+                         level_max=int(level_max))
+
     # -- trade, quests, skills, teleports ----------------------------------------------------------------------------
 
     def buylists_of(self, npc_id: int) -> list[dict]:

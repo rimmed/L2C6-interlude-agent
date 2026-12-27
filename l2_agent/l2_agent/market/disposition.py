@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .demand import DemandMemory
+from .gather_wish import GatherWish
 from .prices import NPC_TAX, PriceBook
 from .stock import Batch
 
@@ -21,6 +22,8 @@ PATHS = ("keep", "sell_to_buyshop", "market_sell", "npc_sell")
 #: minutes a way takes (estimates): the merchant (on the way: the character shops in town anyway), a buy store,
 #: looking for one, the warehouse
 NPC_MIN, BUYSHOP_MIN, BROWSE_MIN, WAREHOUSE_MIN = 0.5, 1.5, 3.0, 1.5
+#: ... and the way to a buyer in another town and back
+ORDER_TRIP_MIN = 6.0
 #: a buy store in sight
 BUYSHOP_NEAR_MIN = 0.3
 #: what a kept thing is worth, as a share of its value: one the character needs saves buying it back at the asking
@@ -66,6 +69,8 @@ class MarketView:
     buyers_near: frozenset[str] = frozenset()
     #: the store would be an offline one, left when the session ends: it costs no minutes of play
     offline: bool = False
+    #: the market town it stands in, "": none
+    town: str = ""
 
 
 @dataclass
@@ -106,6 +111,8 @@ class LootDisposition:
         self.merchant = merchant or (lambda _item_id: None)
         #: what it has seen the players buy; none: every thing sells alike
         self.demand = demand
+        #: the orders of other players it knows of (:class:`.gather_wish.GatherWish`)
+        self.gather: GatherWish | None = None
         self.rng = rng or random.Random()
         self.economy = motives.get("economy", 0.5)
         #: patience: a steady, orderly player waits for a better price
@@ -143,10 +150,15 @@ class LootDisposition:
             adena["npc_sell"], minutes["npc_sell"] = npc * n, NPC_MIN
 
         bid = p.best_bid(batch.item_id, now)
+        order = self.gather.order(batch.item_id) if self.gather is not None and not made else None
         if bid is not None and bid.price >= npc:
             adena["sell_to_buyshop"] = bid.price * min(n, bid.count or n)
             minutes["sell_to_buyshop"] = BUYSHOP_NEAR_MIN if bid.who in view.buyers_near else BUYSHOP_MIN
             target = bid.who
+        elif order is not None:  # somebody bought it lately: it may still sit there
+            met = self.gather.met(order)
+            adena["sell_to_buyshop"] = met * order.price * n + (1.0 - met) * npc * n
+            minutes["sell_to_buyshop"] = BUYSHOP_MIN if order.town in ("", view.town) else ORDER_TRIP_MIN
         elif view.unseen_buyshops > 0:
             adena["sell_to_buyshop"] = UNSEEN_BID * UNSEEN_TAKES * value
             minutes["sell_to_buyshop"] = BROWSE_MIN

@@ -881,10 +881,16 @@ class Mind:
             self._places_of = (level, self.session.knowledge.hunting_places(level))
         x, y, _ = self.session.position
         deadly, now = self.character.fighter.deadly, time.time()
+        gather = getattr(self.character, "hunter", None) and self.character.hunter.gather
+
+        def ordered(place: dict) -> dict:
+            liking = gather.place_liking({int(i): n for i, n in place.get("npcs", {}).items()}) if gather else 1.0
+            return {"ordered": round(liking, 2)} if liking > 1.0 else {}
+
         return [{"place": p["place"], "count": p["count"], "crowd": p.get("crowd", 0), "fierce": p.get("fierce", 0),
                  "way": p.get("way", 0),
                  "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
-                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {})} for p in self._places_of[1]]
+                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}), **ordered(p)} for p in self._places_of[1]]
 
     def _went_to(self) -> dict | None:
         """The place of the last journey and how far its middle is, for the status."""

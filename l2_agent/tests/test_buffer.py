@@ -485,7 +485,7 @@ class HuntTeleportedTest(unittest.TestCase):
                                   attackers=lambda *a: [], loot_near=lambda: False,
                                   rooms=SimpleNamespace(tick=lambda now: False, own_rest=lambda on: None))
         h = Hunter.__new__(Hunter)
-        h.session, h.fighter, h.between, h._to_spoil = s, fighter, None, set()
+        h.session, h.fighter, h.between, h._to_spoil, h._to_sweep = s, fighter, None, set(), {}
         return h
 
     def test_ends_when_put_far_off(self):

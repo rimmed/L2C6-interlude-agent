@@ -191,6 +191,7 @@ class Character:
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
             self.equipment.wish = self.market.dress(self.equipment.gear, self.equipment.wear_best)
+            self.hunter.gather = self.market.gather
             self.hunt_check.players = self._shots_of_players
             self.recipes = RecipeBook(s.knowledge, s)
             self.workshop = Workshop(self.recipes, s)
@@ -387,9 +388,11 @@ class Character:
         s = self.session
         if self.mind is not None:
             return False  # the mind decides when it is over
+        grown = s.char.level >= (self.cfg.goal_level or GOAL_LEVEL)
         if self.career is not None:
-            return s.char.class_id == self.career.profession.class_id
-        return s.char.level >= GOAL_LEVEL
+            changed = s.char.class_id == self.career.profession.class_id
+            return changed and (grown or not self.cfg.goal_level)
+        return grown
 
     # ------------------------------------------------------------------
     # Choosing
@@ -741,8 +744,12 @@ class Character:
         return {shot: OWN_SHOTS} if shot else {}
 
     def _do_recipe(self) -> bool:
-        """Learn the recipes in the bag."""
-        return any([self.recipes.learn(recipe) for recipe in self.market.craft.to_learn()])
+        """Learn the recipes in the bag that are worth it; the weakest of a full book give way, one for one."""
+        choice = self.market.craft.recipe_choice()
+        learned = sum(self.recipes.learn(recipe) for recipe in choice.learn)
+        for recipe in choice.forget[:learned]:
+            self.recipes.forget(recipe)
+        return learned > 0
 
     def _do_stockroom(self) -> bool:
         """See what the warehouse holds from before it was a crafter, and take the recipes it can learn out of it."""
@@ -773,7 +780,11 @@ class Character:
         if bill is None:
             log.info("Not all goods for %s are there", order.recipe.name)
             return False
+        waited = self.workshop.waited
         made = self.workshop.work(bill.steps, self._market_stop)
+        if self.workshop.waited > waited:
+            self.state.mana_waited += self.workshop.waited - waited
+            self._save()
         if made.runs and planner.is_gear(order.recipe.product_id):
             self.equipment.wear_best()  # better than what it wears: that one goes to the store then
         self.market.log.write("craft", item_id=order.recipe.product_id, runs=made.runs, count=made.pieces,
@@ -792,7 +803,7 @@ class Character:
 
     def _do_sell_to_buyshop(self) -> bool:
         self.market.plan(write=True)
-        return self.market.sell_to_buyshops() > 0
+        return self.market.sell_to_buyshops(travel=True) > 0
 
     def _do_browse_shops(self) -> bool:
         return self.market.browse(stop=self._market_stop) > 0

@@ -238,6 +238,7 @@ class GameClientPacket(IntEnum):
     SET_PRIVATE_STORE_MSG_BUY = 0x94
     REQUEST_PRIVATE_STORE_SELL = 0x96
     REQUEST_RECIPE_BOOK_OPEN = 0xAC
+    REQUEST_RECIPE_BOOK_DESTROY = 0xAD
     REQUEST_RECIPE_ITEM_MAKE_SELF = 0xAF
     REQUEST_JOIN_PLEDGE = 0x24
     REQUEST_ANSWER_JOIN_PLEDGE = 0x25
@@ -631,6 +632,11 @@ def build_crystallize_item(object_id: int, count: int = 1) -> bytes:
 def build_recipe_book_open(dwarven: bool = True) -> bytes:
     """RequestRecipeBookOpen (0xAC): show the dwarven or the common recipe book."""
     return pack(bytearray([GameClientPacket.REQUEST_RECIPE_BOOK_OPEN]) + struct.pack("<i", 0 if dwarven else 1))
+
+
+def build_recipe_book_destroy(recipe_id: int) -> bytes:
+    """RequestRecipeBookDestroy (0xAD): forget the recipe of that number; the server answers with the book."""
+    return pack(bytearray([GameClientPacket.REQUEST_RECIPE_BOOK_DESTROY]) + struct.pack("<i", recipe_id))
 
 
 def build_recipe_make_self(recipe_id: int) -> bytes:

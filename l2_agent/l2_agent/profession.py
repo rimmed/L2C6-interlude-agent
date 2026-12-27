@@ -2,7 +2,7 @@
 The first class change: the class's test quest from level 19, then the grand master at level 20.
 
 Each quest is a function from its state (the cond and what is in the bag) to the next thing to do, taken from the
-quest scripts (``Q00401`` - ``Q00405``, ``Q00417``, ``Q00418``). So a character goes on from wherever it is: after a death, a restart, or with
+quest scripts (``Q00401`` - ``Q00405``, ``Q00409``, ``Q00413``, ``Q00417``, ``Q00418``). So a character goes on from wherever it is: after a death, a restart, or with
 half of the items hunted.
 """
 
@@ -15,6 +15,7 @@ from typing import Callable
 from .dialog import Talker
 from .hunting import Hunter
 from .journal import recorded
+from .knowledge import Point
 from .quests import QuestRunner
 from .session import Session
 from .travel import Traveller
@@ -22,6 +23,8 @@ from .travel import Traveller
 log = logging.getLogger(__name__)
 
 QUEST_LEVEL, CHANGE_LEVEL = 19, 20
+#: a monster the quest calls is there at once
+CALLED_S = 240.0
 
 
 @dataclass(frozen=True)
@@ -46,7 +49,19 @@ class Hunt:
     spoil: tuple[int, ...] = ()
 
 
-Step = Talk | Hunt
+@dataclass(frozen=True)
+class Fight:
+    """
+    Kill one of ``monsters`` beside an NPC, which the quest calls there: no spawn of them is known. ``call``: a talk
+    with the NPC calls them (each time), else they stand there since an earlier step.
+    """
+
+    npc_id: int
+    monsters: tuple[int, ...]
+    call: bool = False
+
+
+Step = Talk | Hunt | Fight
 Has = Callable[[int], int]
 
 
@@ -107,6 +122,26 @@ def cleric(cond: int, has: Has) -> Step:
     return Talk({3: lionel, 4: gallint, 5: lionel}.get(cond, zigaunt))
 
 
+def oracle(cond: int, has: Has) -> Step:
+    manuel, allana, perrin = 30293, 30424, 30428
+    if cond == 2:  # the lizardmen come when she has told her story
+        return Fight(allana, (27032, 27033, 27034))
+    if cond == 4:
+        return Fight(perrin, (27035,), call=True)
+    if cond in (1, 3, 6):
+        return Talk(allana, prefer=("spawn_lizards", "30424-08.htm"))
+    return Talk(perrin if cond == 5 else manuel)
+
+
+def shillien_oracle(cond: int, has: Has) -> Step:
+    sidra, adonius, talbot = 30330, 30375, 30377
+    if cond == 2:
+        return Hunt((20776,), 1264, 5)
+    if cond == 5:
+        return Hunt((20457, 20458, 20514, 20515), 1268, 10)
+    return Talk({1: talbot, 3: talbot, 4: adonius, 6: adonius}.get(cond, sidra))
+
+
 def scavenger(cond: int, has: Has) -> Step:
     mion, toma, yasheni = 30519, 30556, 31958
     if cond in (2, 3):
@@ -151,6 +186,11 @@ class Profession:
     script: str
     masters: tuple[int, ...]
     plan: Callable[[int, Has], Step] = field(compare=False)
+    #: what the master's script calls the change by, 0: the class id
+    change: int = 0
+    #: taken only by who set out for it (a healer for its own crafter), not drawn at random: the other first class of
+    #: its base is not known yet, and every mystic of the race would become this one
+    wished: bool = False
 
 
 _FIGHTER = ("ElfHumanFighterChange1", (30373, 30288, 30066))
@@ -161,14 +201,17 @@ PROFESSIONS = {p.class_id: p for p in (
     Profession(7, "Rogue", 0, 403, 30379, 1190, *_FIGHTER, rogue),
     Profession(11, "Human Wizard", 10, 404, 30391, 1292, *_MYSTIC, wizard),
     Profession(15, "Cleric", 10, 405, 30022, 1201, *_MYSTIC, cleric),
+    Profession(29, "Elven Oracle", 25, 409, 30293, 1235, *_MYSTIC, oracle, wished=True),
+    Profession(42, "Shillien Oracle", 38, 413, 30330, 1270, "DarkElfChange1", (30290, 30297, 30462), shillien_oracle,
+               change=3, wished=True),
     Profession(54, "Scavenger", 53, 417, 30524, 1642, "DwarfWarehouseChange1", (30498, 30503, 30594, 32092), scavenger),
     Profession(56, "Artisan", 53, 418, 30527, 1635, "DwarfBlacksmithChange1", (30499, 30504, 30595, 32093), artisan),
 )}
 
 
 def choices(class_id: int) -> list[Profession]:
-    """The first classes a starting class may take (those the agent knows the quest of)."""
-    return [p for p in PROFESSIONS.values() if p.base == class_id]
+    """The first classes a starting class may take by itself (those the agent knows the quest of)."""
+    return [p for p in PROFESSIONS.values() if p.base == class_id and not p.wished]
 
 
 class Career:
@@ -203,7 +246,7 @@ class Career:
     def fare(self) -> int | None:
         """What it costs to get to whom the quest sends it next; ``None``: more than there is, it takes some saving."""
         s, step = self.session, self.next_step() or Talk(self.profession.start_npc)
-        spawn = s.knowledge.nearest_spawn(step.npc_id, *s.position[:2]) if isinstance(step, Talk) else None
+        spawn = s.knowledge.nearest_spawn(step.npc_id, *s.position[:2]) if isinstance(step, (Talk, Fight)) else None
         return 0 if spawn is None else self.traveller.fare(spawn)
 
     @recorded("class_quest", lambda self: {"quest": self.profession.quest_id, "step": repr(self.next_step()),
@@ -221,6 +264,9 @@ class Career:
                 return False
             runner.advance(step.npc_id, facts, prefer=step.prefer)
             s.idle(0.5)
+        elif isinstance(step, Fight):
+            self._fight(step, facts)
+            runner.refresh()
         else:
             self._hunt(step, facts)
             runner.refresh()
@@ -250,6 +296,18 @@ class Career:
         log.info("[%s] %d of %d %s: %s", facts.name, s.item_count(step.item), step.count,
                  s.knowledge.item_name(step.item), result)
 
+    def _fight(self, step: Fight, facts) -> None:
+        s = self.session
+        if not self._go_to(step.npc_id):
+            return
+        cond = s.quests.get(facts.id)
+        if step.call:
+            self.quests.advance(step.npc_id, facts)
+        result = self.hunter.hunt(Point(*map(int, s.position)), until=lambda: s.quests.get(facts.id) != cond,
+                                  monsters=set(step.monsters), timeout=CALLED_S, max_deaths=1)
+        log.info("[%s] %s beside %s: %s", facts.name, [s.knowledge.npc_name(m) for m in step.monsters],
+                 s.knowledge.npc_name(step.npc_id), result)
+
     @recorded("class_change", lambda self: {"to": self.profession.name, "level": self.session.char.level})
     def change(self) -> bool:
         """Take the proof to the nearest grand master and change the class."""
@@ -259,7 +317,7 @@ class Career:
             return False
         dialog = self.traveller.visit(master)
         # the script's page, the page of the class, the change itself
-        for pattern in (rf"Script {p.script}$", rf"^(a )?{p.name}\.?$", rf"Script {p.script} {p.class_id}$"):
+        for pattern in (rf"Script {p.script}$", rf"^(a )?{p.name}\.?$", rf"Script {p.script} {p.change or p.class_id}$"):
             link = talker.choose(dialog, pattern)
             if link is None:
                 log.warning("%s has no link %s: %s", s.knowledge.npc_name(master), pattern,

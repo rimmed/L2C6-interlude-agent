@@ -40,6 +40,8 @@ class CharacterConfig:
     market: bool = True
     #: the character plays the Seven Signs from level 20 on (:mod:`l2_agent.signs`): a side, the stones, the dungeons
     signs: bool = True
+    #: without a mind the character has reached its goal at this level and with its first class, 0: with either
+    goal_level: int = 0
     #: the character takes part in clans (:mod:`l2_agent.clan`): founds one, gives to its warehouse, leads it. Off
     #: until it has been tried on the live server; ``--clans`` or ``L2_CLANS=1`` turns it on
     clans: bool = field(default_factory=lambda: os.environ.get("L2_CLANS") == "1")
@@ -67,6 +69,8 @@ class State:
     gem_done: bool = False
     #: Warehouse NPCs without a private warehouse (freightmen)
     no_warehouse: list[int] = field(default_factory=list)
+    #: seconds it sat for MP over its craft (:mod:`l2_agent.craft.healer_wish`)
+    mana_waited: float = 0.0
 
     @classmethod
     def load(cls, path: Path) -> "State":

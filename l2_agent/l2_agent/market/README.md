@@ -7,6 +7,7 @@ Private stores of players and what a character does with its loot (stages 1-5 of
 | `prices.py` | `PriceBook` | NPC price as the floor, prices seen in stores / deals with freshness (half-life 6 h), the persona's greed (`economy`, low `honesty`) |
 | `stock.py` | `StockPolicy` | which stacks may go (materials, recipes, spare gear, loot) and which stay (adena, shots, potions, scrolls, quest items) |
 | `disposition.py` | `LootDisposition` | per batch: `keep` (warehouse), `sell_to_buyshop`, `market_sell` (own store), `npc_sell`; score = adena - minutes x what a minute is worth + future-need bonus, the persona shifts it |
+| `gather_wish.py` | `GatherWish` | what other players buy (ads, buy stores) and what a crafter lacks itself: the grounds whose monsters give it are liked more, a spoiler spoils them, the loot goes to the buyer, in another town too. Needs `givers` of the knowledge service: restart it with this code |
 | `shop.py` | `PrivateShop` | the character's own sell / buy store: open, sit, close, deals |
 | `browse.py` | `ShopBrowser` | the stores around: look (prices go to the PriceBook), buy, sell to a buy store |
 | `desk.py` | `MarketDesk` | all of it for one character: the market spot, the plan, the steps |

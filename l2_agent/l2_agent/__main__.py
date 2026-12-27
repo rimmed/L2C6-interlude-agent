@@ -34,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="One more character of the agent")
     p.add_argument("--buffer", action="append", default=[], metavar="ACCOUNT,PASSWORD",
                    help="A character online beside the main one in this process (a buffer)")
+    p.add_argument("--healer", action="store_true",
+                   help="A crafter that waits long for MP raises a healer of its own on the account <account>h")
     p.add_argument("--agent", help="Name of the agent, whose persona it is (default: the first account)")
     p.add_argument("--model", default="checkpoints/agent/combat_policy.onnx")
     p.add_argument("--server-speed", type=float, default=1.0, help="The server's TimeScale")
@@ -71,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
         account, password, name, class_id = text.split(",")
         logins.append(login(account, password, name, int(class_id)))
     pilot = None
+    if args.healer and (args.buffer or args.character):
+        p.error("--healer goes with one character: it brings the second itself")
     if args.buffer:
         from .agent import GEODATA  # noqa: PLC0415
         from .buffer import BufferPlay  # noqa: PLC0415
@@ -84,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
                       role=BufferPlay, geo=GeoMap() if GEODATA.exists() else None)
     agent = Agent(args.agent or args.account, logins, CharacterConfig(gm_speed=args.gm_speed, mind=args.mind,
                                                                   **({"clans": True} if args.clans else {})),
-                  pilot=pilot)
+                  pilot=pilot, healer=args.healer)
     try:
         if args.explore:
             from .explore import explore  # noqa: PLC0415 (pandas: only for an exploration)
