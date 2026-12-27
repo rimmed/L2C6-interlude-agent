@@ -12,6 +12,7 @@ the society sends them.
 
 from __future__ import annotations
 
+import os
 import random
 from dataclasses import dataclass
 
@@ -54,6 +55,8 @@ CALL_AGAIN_S = 3 * 86400.0
 CALL_EVERY_S, RANK_EVERY_S, EXPEL_EVERY_S = 900.0, 600.0, 3600.0
 #: a recruiter in a town speaks to a stranger without a clan at most this often (a keen one), three times rarer a lazy one
 STRANGER_EVERY_S = 300.0
+#: a test run beside others: only these players are called and invited (``L2_CLAN_ONLY``, names by comma; empty: all)
+ONLY = frozenset(name for name in os.environ.get("L2_CLAN_ONLY", "").split(",") if name)
 #: the wish to leave is weighed this often
 LEAVE_WEIGH_S = 600.0
 #: a player standing in a market town is "there" within this distance of its market
@@ -321,7 +324,7 @@ class ClanTalk:
         rooms = {packets.PLEDGE_MAIN: int(me.get("room") or 0),
                  **{int(unit): int(room) for unit, room in (me.get("units") or {}).items()}}
         attitude = self._attitude(speaker)
-        if attitude <= REFUSES_BELOW:
+        if attitude <= REFUSES_BELOW or ONLY and speaker not in ONLY:
             return None
         low = level is not None and level and level < self._takes_from() and attitude < FRIEND_FROM
         if low:
@@ -583,6 +586,7 @@ class ClanTalk:
             return
         if now - self._call_at > CALL_EVERY_S:
             friends = [name for name, p in near.items() if not p.get("clan") and name not in self.promised
+                       and (not ONLY or name in ONLY)
                        and self._attitude(name) >= FRIEND_FROM and now - self.called.get(name, 0.0) > CALL_AGAIN_S]
             if friends:
                 self._call(self.rng.choice(friends), now)
