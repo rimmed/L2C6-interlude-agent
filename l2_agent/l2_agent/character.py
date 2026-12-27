@@ -343,7 +343,7 @@ class Character:
         self._quick_fails += 1
         if self._quick_fails < 2:
             return
-        pause = min(2.0 ** (self._quick_fails - 1), PACE_MAX_S) * self.rng.uniform(0.7, 1.3)
+        pause = min(2.0 ** min(self._quick_fails - 1, 9), PACE_MAX_S) * self.rng.uniform(0.7, 1.3)
         if self._quick_fails in (2, 5) or self._quick_fails % 20 == 0:
             log.info("%d quick steps in a row: a pause of %.0f s", self._quick_fails, pause)
         self.session.wait_until(lambda: self.in_fight, pause)

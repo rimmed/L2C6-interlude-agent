@@ -323,6 +323,8 @@ class PaceTest(unittest.TestCase):
         self.assertLessEqual(max(waits), 30.0 * 1.3)
         Character._pace(c, True, 0.1)
         self.assertEqual(c._quick_fails, 9, "a step that did nothing at once counts as well")
+        c._quick_fails = 2000
+        Character._pace(c, False, 0.1)  # 2026-12-27: past the 1025th the power overflowed and the agent went down
         Character._pace(c, True, 30.0)
         self.assertEqual(c._quick_fails, 0)
         Character._pace(c, False, 60.0)
