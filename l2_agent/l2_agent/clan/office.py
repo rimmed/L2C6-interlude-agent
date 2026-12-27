@@ -28,6 +28,8 @@ BLOOD_MARK, ALLIANCE_MANIFESTO, SEAL_OF_ASPIRATION = 1419, 3874, 3870
 PROOF_OF_CLAN_ALLIANCE, PURSUIT_OF_CLAN_AMBITION = 501, 503
 #: a character founds a clan from this level
 FOUNDER_LEVEL = 10
+#: a clan has a warehouse from this level (ClanWarehouse.java)
+WAREHOUSE_LEVEL = 1
 #: village masters with the "Clan" page (scripts/village_master/ClanMaster)
 CLAN_MASTERS = (
     30026, 30031, 30037, 30066, 30070, 30109, 30115, 30120, 30154, 30174, 30175, 30176, 30187, 30191, 30195, 30288,

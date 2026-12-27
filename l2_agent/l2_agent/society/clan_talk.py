@@ -38,6 +38,10 @@ SEEK_EVERY_S = 2400.0
 ANSWER_S = 180.0
 #: a place promised is kept for so long; an invitation is sent again after this, at most so many times
 PROMISE_S, INVITE_EVERY_S, INVITES = 2 * 86400.0, 45.0, 3
+#: the server has one invitation open at a time, for 15 s: the next player is invited after it
+INVITE_GAP_S = 17.0
+#: the words of the promise go out before the invitation (a player types them first)
+PROMISE_SAID_S = 10.0
 #: the server lets an invitation lie for about 15 s: the answer is given before
 ANSWER_WITHIN_S = (2.5, 8.0)
 #: the same player is not called into the clan again for so long
@@ -85,6 +89,7 @@ class ClanTalk:
         self.called: dict[str, float] = {}
         self.first_seen: dict[str, float] = {}
         self._out: list = []
+        self._invited_at = 0.0
         self._ad_at = self._seek_at = self._call_at = self._rank_at = self._expel_at = self._weighed_at = 0.0
         self._left = False
 
@@ -292,7 +297,9 @@ class ClanTalk:
         return True
 
     def _promise(self, speaker: str, unit: int, now: float, answer: bool = False, level: int = 0) -> None:
-        self.promised[speaker] = [unit, now + PROMISE_S, 0, 0.0]
+        said_at = now - INVITE_EVERY_S + PROMISE_SAID_S if answer else 0.0  # the first invitation follows the answer
+        before = self.promised.get(speaker)
+        self.promised[speaker] = [unit, now + PROMISE_S, 0, max(said_at, before[3] if before else 0.0)]
         if not answer:
             return
         town = self._town()
@@ -365,7 +372,8 @@ class ClanTalk:
         self.invite = None
         if not (self.me.get("invite") or {}).get("clan"):
             return  # it ran out, or was answered
-        expected = inviter in self.expected or clan in self.expected
+        asked = self.waiting.get(inviter)  # the invitation may be faster than the words "беремо"
+        expected = inviter in self.expected or clan in self.expected or (asked is not None and asked.what == "ask")
         attitude = self._attitude(inviter)
         ok = self.choice.accepts(clan, attitude, expected=expected)
         self.memory.clan(clan).invited = now
@@ -405,8 +413,11 @@ class ClanTalk:
         """With the right to invite: invite who was promised a place and stands in sight, call friends, write the ad."""
         near, me = self._near(), self.me
         for name, promise in self.promised.items():
+            if now - self._invited_at < INVITE_GAP_S:
+                break
             if name in near and not near[name].get("clan") and now - promise[3] >= INVITE_EVERY_S:
                 promise[2], promise[3] = promise[2] + 1, now
+                self._invited_at = now
                 self._out.append(self._command("clan_invite", f"promised {name} a place", player=name, unit=promise[0]))
                 return
         room = int(me.get("room") or 0)

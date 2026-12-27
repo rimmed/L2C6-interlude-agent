@@ -200,7 +200,8 @@ class EventFeed:
         if before is None or before[0] != clan.clan_id:
             if before is not None:
                 self.emit("clan_left", clan=clan.name_of(before[0]))
-            self.emit("clan_joined", **clan.summary())
+            clan_id, rest = clan.clan_id, {k: v for k, v in clan.summary().items() if k != "id"}
+            self.emit("clan_joined", clan_id=clan_id, **rest)  # "id" is the event's own number
             return
         if clan.level > before[1]:
             self.emit("clan_level_up", clan=clan.name, level=clan.level)

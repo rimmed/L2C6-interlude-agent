@@ -444,21 +444,40 @@ class DeskTest(unittest.TestCase):
         self.assertNotIn("ranks", self.steps(desk))
 
     def test_leader_raises_the_level_with_the_clans_adena(self):
-        s = FakeSession(level=40, adena=100000, sp=50000)
+        s = FakeSession(level=40, adena=100000, sp=150000)
         in_clan(s)
-        desk = self.desk(s, server=lambda command: setattr(s.clan, "level", s.clan.level + 1), stored=600000)
+        s.clan.level = 1
+        desk = self.desk(s, server=lambda command: setattr(s.clan, "level", s.clan.level + 1), stored=2450000)
         desk.memory.joined("Wolves")
         desk.memory.current["ranks_set"] = True
         self.assertEqual(set(self.steps(desk)), {"bank"})  # it does not know yet what the clan has
         self.assertTrue(desk.run("bank"))
         self.assertIn("level_up", self.steps(desk))
         self.assertTrue(desk.run("level_up"))
-        self.assertEqual((s.clan.level, s.adena), (1, 650000))  # 550000 taken out; the server takes the price itself
-        self.assertEqual(desk.brief()["needs"], {"sp": 50000, "adena": 1850000 - desk.bank.adena})
+        self.assertEqual((s.clan.level, s.adena), (2, 2500000))  # 2400000 taken out; the server takes the price itself
+
+    def test_a_clan_of_level_0_has_no_warehouse(self):
+        """The server answers "only clans of level 1 or higher can use a clan warehouse" (seen live 2026-12-27)."""
+        s = FakeSession(level=32, adena=900000, sp=1000)
+        in_clan(s)
+        s.clan.level = 0
+        desk = self.desk(s, stored=600000)
+        desk.memory.joined("Wolves")
+        desk.memory.current["ranks_set"] = True
+        self.assertEqual(self.steps(desk), {})
+        for step in ("give", "bank"):
+            self.assertFalse(desk.run(step))
+            self.assertIn("level 1", desk.refusal)
+        s = FakeSession(level=32, adena=100, sp=30000)
+        in_clan(s)
+        desk = self.desk(s, stored=600000)
+        self.assertFalse(desk.run("level_up"))
+        self.assertIn("level 1", desk.refusal)
 
     def test_member_gives_and_cannot_lead(self):
         s = FakeSession(name="Mira", level=30, adena=900000)
         in_clan(s, leader="Aldric")
+        s.clan.level = 1
         desk = self.desk(s, persona(agreeableness=0.8, conscientiousness=0.8, social=0.8, teamplay=0.8))
         self.assertEqual(set(self.steps(desk)), {"give"})
         self.assertTrue(desk.run("give"))

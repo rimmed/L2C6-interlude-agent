@@ -39,6 +39,7 @@ from .office import (
     MAX_LEVEL,
     ROYAL_GUARD_COST,
     ROYAL_GUARD_LEVEL,
+    WAREHOUSE_LEVEL,
     ClanOffice,
 )
 from .state import Privilege
@@ -181,7 +182,7 @@ class ClanDesk:
             return out
         if not state.listed_at:
             return out
-        gift = self.choice.gift(s.adena, self.reserve, now)
+        gift = self.choice.gift(s.adena, self.reserve, now) if state.level >= WAREHOUSE_LEVEL else 0
         if gift:
             offer("give", 0.25 + 0.3 * lean.loyalty + 0.15 * lean.affinity)
         own = self.windows()
@@ -195,7 +196,7 @@ class ClanDesk:
             self.memory.charter = self.leader.charter.dump()
         if not self.memory.current.get("ranks_set"):
             offer("ranks", 0.9)
-        if self.bank.adena is None or now - self.bank.seen_at > BANK_EVERY_S:
+        if state.level >= WAREHOUSE_LEVEL and (self.bank.adena is None or now - self.bank.seen_at > BANK_EVERY_S):
             offer("bank", 0.3 + 0.2 * getattr(self.persona, "conscientiousness", 0.5))
         missing = self.missing()
         if state.level < MAX_LEVEL and not missing:
@@ -286,11 +287,20 @@ class ClanDesk:
             self.refusal = "the clan is at the top level"
             return False
         cost = LEVELS[state.level + 1]
-        if s.adena < cost.adena and self.bank.take(cost.adena - s.adena) <= 0:
+        if s.adena < cost.adena and (self._no_warehouse() or self.bank.take(cost.adena - s.adena) <= 0):
             return False
         return self.office.level_up()
 
+    def _no_warehouse(self) -> bool:
+        """The clan is too young for a warehouse (sets the refusal)."""
+        if self.state.level >= WAREHOUSE_LEVEL:
+            return False
+        self.refusal = f"the clan has a warehouse from level {WAREHOUSE_LEVEL} on"
+        return True
+
     def _give(self, adena: int = 0) -> bool:
+        if self._no_warehouse():
+            return False
         amount = int(adena) or self.choice.gift(self.session.adena, self.reserve, time.time())
         given = self.bank.give(amount) if amount > 0 else 0
         if given:
@@ -298,7 +308,7 @@ class ClanDesk:
         return given > 0
 
     def _bank(self) -> bool:
-        return self.bank.look() is not None
+        return not self._no_warehouse() and self.bank.look() is not None
 
     def _skills(self) -> bool:
         state = self.state
