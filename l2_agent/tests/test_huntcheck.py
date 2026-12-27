@@ -117,6 +117,26 @@ class ShotsTest(unittest.TestCase):
         self.assertEqual(shots_left(self.equipment(SHOT).session, SHOT), 0)
 
 
+    def test_strong_potions_count_as_well_as_weak_ones(self):
+        e = self.equipment(self.NO_GRADE)
+        e.session.items = {self.BEGINNER: 3902, 1539: 50}
+        self.assertEqual(e.need_of_shop(0.55), 0.0, "2026-12-27: with 50 greater ones a character of level 76 went for 20 lesser ones")
+        e.session.items = {self.BEGINNER: 3902}
+        self.assertGreater(e.need_of_shop(0.55), 0.5)
+
+    def test_which_potion_is_bought(self):
+        e = self.equipment(self.NO_GRADE)
+        e.cfg.potions_buy = 20
+        e.traveller = SimpleNamespace(merchant=lambda item: 7)
+        e.session.char.level = 76
+        self.assertEqual(e._potion(7), POTION)
+        self.assertEqual(e._potion(8), LESSER, "this grocer has no better ones")
+        e.session.adena = 5000
+        self.assertEqual(e._potion(7), LESSER)
+        e.session.adena, e.session.char.level = 1_000_000, 20
+        self.assertEqual(e._potion(7), LESSER)
+
+
 class PlayersShotsTest(unittest.TestCase):
     """Shots no merchant has, and shots of players before a merchant's."""
 
@@ -137,6 +157,14 @@ class PlayersShotsTest(unittest.TestCase):
         c = check(self.bag())
         self.assertFalse(c.only_players_have_shots())
         self.assertNotIn(SHOT, c.from_players())
+
+    def test_a_summoner_asks_for_its_crystals(self):
+        bag = Bag(class_id=14, level=61)
+        bag.items = {SOE: 3, POTION: 100, SHOT: 5000}
+        bag.char.skills = [{"id": 1331, "level": 4}]
+        self.assertEqual(check(bag).from_players()[1459], 51)
+        bag.items[1459] = 60
+        self.assertNotIn(1459, check(bag).from_players())
 
     def test_in_a_party_it_looks_at_the_stores_too(self):
         """The mind has another mode than ``free`` in a party, which stops the steps of the character itself."""

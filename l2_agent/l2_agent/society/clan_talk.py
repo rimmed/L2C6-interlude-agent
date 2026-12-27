@@ -12,6 +12,7 @@ the society sends them.
 
 from __future__ import annotations
 
+import os
 import random
 from dataclasses import dataclass
 
@@ -19,13 +20,20 @@ from l2_client import packets
 
 from ..clan.charter import ClanCharter
 from ..clan.choice import FRIEND_FROM, ClanChoice
+from ..clan.growth import ADENA, ClanDuty
+from ..clan.growth import CALL_EVERY_S as NEED_EVERY_S
 from ..clan.leader import ACADEMY, MEMBER, REFUSES_BELOW, ClanLeader
 from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
-from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, read
+from ..clan.ambition import HUNTER_LEVEL, PART_MONSTERS
+from ..clan.ambition import QUEST as AMBITION_QUEST
+from ..clan.proof import (ANEW, BLOOD, DELIVER, KALIS_FIRST, MEMBER_LEVEL, POISONED, SHAMAN_NAMES, START, SYMBOL_PART,
+                          WAIT_SYMBOLS)
+from ..clan.proof import QUEST as PROOF_QUEST
+from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_level, read_need, read_put, read_quest
 from ..clan.state import ClanMember, ClanState
 from ..market.places import nearest_market, town_in
-from ..roles import role_of
+from ..roles import party_role
 from .party_contract import ROLE_WORDS
 from .party_finder import Say
 from .router import skeleton
@@ -48,6 +56,12 @@ ANSWER_WITHIN_S = (2.5, 8.0)
 CALL_AGAIN_S = 3 * 86400.0
 #: one call of a friend, one rank, one expulsion at most this often
 CALL_EVERY_S, RANK_EVERY_S, EXPEL_EVERY_S = 900.0, 600.0, 3600.0
+#: a recruiter in a town speaks to a stranger without a clan at most this often (a keen one), three times rarer a lazy one
+STRANGER_EVERY_S = 300.0
+#: a test run beside others: only these players are called and invited (``L2_CLAN_ONLY``, names by comma; empty: all)
+ONLY = frozenset(name for name in os.environ.get("L2_CLAN_ONLY", "").split(",") if name)
+#: the leader of an alliance invites a clan at most this often, the same one again after so long
+ALLY_EVERY_S, ALLY_AGAIN_S = 600.0, 6 * 3600.0
 #: the wish to leave is weighed this often
 LEAVE_WEIGH_S = 600.0
 #: a player standing in a market town is "there" within this distance of its market
@@ -56,9 +70,27 @@ IN_TOWN = 6000.0
 FRESH_S = 60.0
 
 
+#: a gift older than this is no news for the clan's chat (a restart)
+GIFT_NEWS_S = 90.0
+#: after somebody has joined the leader says again what the clan needs, this much later
+TELLS_NEW_S = (240.0, 900.0)
+#: the clan's quest: the leader calls for the symbols and names the herbs at most this often
+Q_SYMBOLS_EVERY_S, Q_HERBS_EVERY_S = 600.0, 900.0
+#: that the quest begins anew is news for so long
+Q_ANEW_S = 900.0
+Q_HUNT_EVERY_S = 1500.0
+#: a thing of the quest is handed to the leader from this near, and tried again after so long
+HAND_RANGE, HAND_EVERY_S = 140.0, 40.0
+#: the things a clan's level takes, as the leader names them
+ITEM_NAMES = {1419: "Blood Mark"}
+
+
 @dataclass
 class Waiting:
-    """A whisper the agent waits an answer to: ``what`` it asked (``ask``: to be taken, ``offer``: it called)."""
+    """
+    A whisper the agent waits an answer to: ``what`` it asked (``ask``: to be taken, ``offer``: it called, ``level``:
+    of what level the one is that said yes).
+    """
 
     what: str
     until: float
@@ -76,7 +108,20 @@ class ClanTalk:
         self.memory = memory or ClanMemory(getattr(persona, "name", "") or "agent")
         self.choice = ClanChoice(self.leaning, self.memory, self.rng)
         self.leader = ClanLeader(self.leaning, self.memory, rng=self.rng)
+        self.duty = ClanDuty(self.leaning, self.rng)
         self.words = Recruiter(self.rng)
+        #: the leader: the needs it called the clan for, (kind, level, item) -> when it does again
+        self._needed: dict[tuple, float] = {}
+        #: the leader: the members that said they come to the statue, in that order; when it spoke of the quest last
+        self._helpers: list[str] = []
+        self._quest_said: dict[str, float] = {}
+        #: a member: the thing it hands to the leader in the trade it has opened (0: none), and when it tried last
+        self._handing, self._handed_at = 0, 0.0
+        self._anew_at = 0.0
+        #: a member: the gift to the warehouse it spoke of last
+        self._gift_at = 0.0
+        #: the leader of an alliance: when it invited a clan last, and each clan
+        self._ally_at, self._allies_asked = 0.0, {}
         self._status: dict = {}
         self._attitude = lambda name: 0.0
         self.waiting: dict[str, Waiting] = {}
@@ -164,7 +209,7 @@ class ClanTalk:
             and (self._status.get("play") or "") != "fight"
 
     def _own_words(self) -> dict:
-        role = role_of(int(self._status.get("class_id") or 0))
+        role = party_role(int(self._status.get("class_id") or 0))
         return {"level": int(self._status.get("level") or 0), "role": ROLE_WORDS.get(role, "дд")}
 
     def _say(self, channel: str, text: str, to: str = "", then: tuple = (), kind: str = "clan_talk") -> None:
@@ -194,6 +239,9 @@ class ClanTalk:
             if e.get("leader") != self.name:
                 self._say("clan", self.words.line("hello"))
         elif kind == "clan_changed":
+            if e.get("joined") and self.me.get("leader"):  # the new one has not heard what the clan saves for
+                again = now + self.rng.uniform(*TELLS_NEW_S)
+                self._needed = {need: min(at, again) for need, at in self._needed.items()}
             for joined in e.get("joined") or []:
                 self.promised.pop(joined, None)
                 self.first_seen.setdefault(joined, now)
@@ -202,6 +250,10 @@ class ClanTalk:
         elif kind == "clan_member_online":
             if self._attitude(str(e.get("name"))) >= FRIEND_FROM and self.rng.random() < 0.6:
                 self._say("clan", self.words.line("back", name=e.get("name")))
+        elif kind == "trade_changed" and self._handing and not e.get("own"):
+            item, self._handing = self._handing, 0  # the leader took the trade: the thing goes in, and OK
+            self._out += [self._command("trade_add", "the thing of the clan's quest", item_id=item, count=1),
+                          self._command("trade_confirm", "handed to the leader")]
         elif kind == "clan_level_up" and self.me.get("leader"):
             self._say("clan", self.words.line("level_up", level=e.get("level")))
         elif kind == "agent_started" and self.clan and self.rng.random() < 0.3 + 0.5 * self._trait("extraversion"):
@@ -219,17 +271,22 @@ class ClanTalk:
             del self.waiting[speaker]
             waited = None
         if channel == "whisper":
+            if waited is not None and waited.what == "level" and read_level(text):
+                del self.waiting[speaker]
+                return self._asked(speaker, read_level(text), now)
             said = read(text, whisper=True, answer=waited is not None)
             if said is None:
                 return False
             if waited is not None and said.kind in (YES, NO):
                 del self.waiting[speaker]
-                return self._answered(speaker, waited, said.kind == YES, now, text)
+                return self._answered(speaker, waited, said.kind == YES, now, text, said.level)
             if said.kind == ASK:
                 return self._asked(speaker, said.level, now)
             if said.kind == OFFER:
                 return self._offered(speaker, said.clan, now)
             return False
+        if channel == "clan":
+            return self._clan_line(speaker, text, now)
         if channel not in ("all", "shout", "trade"):
             return False
         said = read(text)
@@ -240,15 +297,16 @@ class ClanTalk:
                 self._ad_at = now  # a clanmate has just called: not twice in a row
                 if said.level and not self.me.get("leader"):
                     self._ad_level = said.level  # the level the clan takes from, as its ad says
-            if not self.clan:
-                self.memory.heard_ad(said.clan, speaker, said.level, now)
+            elif not self.clan or self.me.get("leader"):  # a leader remembers whom to ask into its alliance
+                self.memory.heard_ad(said.clan, speaker, said.level, now, academy=said.academy)
             return True
         if said.kind == SEEK:
             self._seeker(speaker, said.level, now)
             return True
         return False
 
-    def _answered(self, speaker: str, waited: Waiting, yes: bool, now: float, text: str = "") -> bool:
+    def _answered(self, speaker: str, waited: Waiting, yes: bool, now: float, text: str = "",
+                  level: int = 0) -> bool:
         """The answer to its request (``ask``) or its call (``offer``)."""
         if waited.what == "ask":
             if yes:
@@ -262,9 +320,22 @@ class ClanTalk:
                     self._say("whisper", self.words.line("later", town=town or "місті"), speaker)
             else:
                 self.memory.note(waited.clan, "refused_me")
-        elif yes:
-            self._promise(speaker, packets.PLEDGE_MAIN, now)
+        elif yes and waited.what == "offer":
+            academy = int((self.me.get("units") or {}).get(str(packets.PLEDGE_ACADEMY), 0)) > 0
+            if not level and academy and self._attitude(speaker) < FRIEND_FROM:
+                # who is below 40 goes into the academy, and nobody's level is seen from outside
+                self.waiting[speaker] = Waiting("level", now + ANSWER_S, waited.clan)
+                self._say("whisper", self.words.line("what_level"), speaker)
+            elif level and self._unit_for(level, speaker) is None:
+                return self._asked(speaker, level, now)  # too low after all, or no room by now: it is told so
+            else:
+                unit = self._unit_for(level or None, speaker)
+                self._promise(speaker, packets.PLEDGE_MAIN if unit is None else unit, now)
         return True
+
+    def _leader_online(self) -> bool:
+        leader = str(self.clan.get("leader") or "")
+        return any(m.get("online") and m["name"] == leader for m in self.me.get("members") or [])
 
     def _recruits(self) -> bool:
         me = self.me
@@ -289,7 +360,7 @@ class ClanTalk:
         rooms = {packets.PLEDGE_MAIN: int(me.get("room") or 0),
                  **{int(unit): int(room) for unit, room in (me.get("units") or {}).items()}}
         attitude = self._attitude(speaker)
-        if attitude <= REFUSES_BELOW:
+        if attitude <= REFUSES_BELOW or ONLY and speaker not in ONLY:
             return None
         low = level is not None and level and level < self._takes_from() and attitude < FRIEND_FROM
         if low:
@@ -335,7 +406,7 @@ class ClanTalk:
         clan = clan or speaker
         if self.choice.accepts(clan, self._attitude(speaker)):
             self.expected[speaker] = self.expected[clan] = now + PROMISE_S
-            self._say("whisper", self.words.line("glad"), speaker)
+            self._say("whisper", self.words.line("glad", **self._own_words()), speaker)
         else:
             self._say("whisper", self.words.line("no_thanks"), speaker)
         return True
@@ -344,6 +415,8 @@ class ClanTalk:
         """Somebody looks for a clan in the open chat: a recruiter with room calls it."""
         if not self._recruits() or speaker in self.promised or now - self.called.get(speaker, 0.0) < CALL_AGAIN_S:
             return
+        if not self.me.get("leader") and self._leader_online():
+            return  # the leader reads the same line: not the whole clan at one player
         if self._unit_for(level or None, speaker) is None or self.rng.random() > 0.3 + 0.6 * self.leaning.leadership:
             return
         self._call(speaker, now)
@@ -413,8 +486,155 @@ class ClanTalk:
             self._seek_at = now
             self._say("shout", self.words.line("seeks", **self._own_words()), kind="clan_ad")
 
+    def _clan_line(self, speaker: str, text: str, now: float) -> bool:
+        """A line of the clan's chat: the leader's call for what the next level lacks is taken to the character."""
+        quest = read_quest(text)
+        if quest is not None:
+            return self._quest_line(speaker, quest)
+        if self.me.get("leader") and read_put(text):
+            self._out.append({"kind": "clan_put", "args": {}, "why": f"{speaker}: {text}"})
+            self._say("clan", self.words.line("thanks", name=speaker))
+            return True
+        need = read_need(text)
+        if need is None or self.me.get("leader") or speaker.lower() != str(self.clan.get("leader") or "").lower():
+            return False
+        self._out.append({"kind": "clan_call", "args": dict(need), "why": f"{speaker} calls the clan: {text}"})
+        if self.duty.answers():
+            self._say("clan", self.words.line("will_give" if need["kind"] == ADENA else "will_hunt"))
+        return True
+
+    def _quest_line(self, speaker: str, quest: dict) -> bool:
+        """A line of the clan's quest: the leader notes who comes; a member takes the part the leader gives it."""
+        from_leader = speaker.lower() == str(self.clan.get("leader") or "").lower()
+        if self.me.get("leader"):
+            if quest["part"] == "going" and speaker not in self._helpers:
+                self._helpers.append(speaker)
+            return quest["part"] == "going"
+        errand = self.me.get("errand") or {}
+        # the poisoned leader has its symbols: who is named for a herb leaves the way to the statue
+        past = quest["part"] == "herb" and errand.get("part") in (SYMBOL_PART, DELIVER) and not errand.get("herb") \
+            and errand.get("holds") != BLOOD
+        if from_leader and quest["part"] == ANEW:  # whatever it was sent on; the statue wants its old symbol forgotten
+            self._out.append(self._command("clan_errand", f"{speaker} begins the clan's quest anew", quest=PROOF_QUEST, part=ANEW))
+            return True
+        if not from_leader or errand and not past:
+            return False
+        if quest["part"] == SYMBOL_PART:
+            if self.me.get("gave_symbol"):
+                return False  # the call is for the others
+            if int(self._status.get("level") or 0) < MEMBER_LEVEL or self.rng.random() > 0.5 + 0.5 * self.leaning.loyalty:
+                return False
+            self._say("clan", self.words.line("q_going"), then=(
+                {"kind": "clan_errand", "args": {"quest": PROOF_QUEST, "part": SYMBOL_PART},
+                 "why": f"{speaker} needs three members at the statue"},))
+            return True
+        if quest["part"] in PART_MONSTERS:
+            if int(self._status.get("level") or 0) < HUNTER_LEVEL or self.rng.random() > 0.4 + 0.6 * self.leaning.loyalty:
+                return False
+            self._say("clan", self.words.line("q_coming"), then=(
+                {"kind": "clan_errand", "args": {"quest": AMBITION_QUEST, "part": quest["part"]},
+                 "why": f"{speaker} needs company in the clan's quest"},))
+            return True
+        monster = (quest.get("who") or {}).get(self.name.lower())
+        if quest["part"] == "herb" and monster:
+            self._say("clan", self.words.line("q_ok"), then=(
+                {"kind": "clan_errand", "args": {"quest": PROOF_QUEST, "part": "herb", "monster": monster},
+                 "why": f"{speaker} sends it for a herb"},))
+            return True
+        return False
+
+    def _quest_lead(self, now: float) -> None:
+        """The leader in the clan's quest: calls three members to the statue, then sends them for the herbs."""
+        quest = self.me.get("quest") or {}
+        stage = quest.get("stage")
+        anew = float(quest.get("anew_at") or 0.0)
+        if anew > self._anew_at and now - anew < Q_ANEW_S and stage in (START, KALIS_FIRST) and int(self.clan.get("online") or 0) >= 2:
+            self._anew_at = anew
+            self._quest_said.clear()
+            self._helpers.clear()
+            self._say("clan", self.words.line("q_anew"))
+            return
+        if stage in PART_MONSTERS and int(self.clan.get("online") or 0) >= 2:
+            if now - self._quest_said.get(stage, 0.0) >= Q_HUNT_EVERY_S:
+                self._quest_said[stage] = now
+                self._say("clan", self.rng.choice(self.words.Q_HUNT[stage]))
+            return
+        if stage not in (WAIT_SYMBOLS, POISONED) or int(self.clan.get("online") or 0) < 2:
+            return
+        every = Q_SYMBOLS_EVERY_S if stage == WAIT_SYMBOLS else Q_HERBS_EVERY_S
+        if now - self._quest_said.get(stage, 0.0) < every:
+            return
+        if stage == WAIT_SYMBOLS:
+            self._quest_said[stage] = now
+            self._say("clan", self.words.line("q_symbols"))
+            return
+        able = [m["name"] for m in self.me.get("members") or []
+                if m.get("online") and int(m.get("level") or 0) >= MEMBER_LEVEL and m["name"] != self.name]
+        three = ([name for name in self._helpers if name in able] + [n for n in able if n not in self._helpers])[:3]
+        if len(three) < 3:
+            return  # the three that gave the symbols are not all here
+        self._quest_said[stage] = now
+        self._say("clan", self.words.line("q_herbs"))
+        for name, shaman in zip(sorted(three), SHAMAN_NAMES.values()):  # the same one each when it is said again
+            self._say("clan", self.words.line("q_herb", name=name, shaman=shaman))
+
+    def _tell_gift(self, now: float) -> None:
+        """A member says in the clan's chat what it has just put into the warehouse, so that the leader goes to look."""
+        gift = self.me.get("gift") or {}
+        at = float(gift.get("at") or 0.0)
+        if at <= self._gift_at or now - at > GIFT_NEWS_S or int(self.clan.get("online") or 0) < 2:
+            return
+        self._gift_at = at
+        self._say("clan", self.words.line("put", what=put_words(int(gift.get("adena") or 0), int(gift.get("item") or 0))))
+
+    def _hand_over(self, now: float) -> None:
+        """A member that carries a thing of the quest opens a trade with the leader when it stands beside it."""
+        errand = self.me.get("errand") or {}
+        item = int(errand.get("holds") or 0)
+        if not item or errand.get("part") != DELIVER or self._status.get("trade") or now - self._handed_at < HAND_EVERY_S:
+            return
+        leader = str(self.clan.get("leader") or "")
+        beside = self._near().get(leader)
+        if beside is None or float(beside.get("distance", 1e9)) > HAND_RANGE:
+            return
+        self._handing, self._handed_at = item, now
+        self._out.append(self._command("trade_open", "a thing of the clan's quest for the leader", player=leader))
+
+    def _call_allies(self, now: float) -> None:
+        """The leader of an alliance invites the clan of a recruiter it meets (its ad was heard) and thinks well of."""
+        if not self.me.get("ally_leads") or now - self._ally_at < ALLY_EVERY_S:
+            return
+        near = self._near()
+        for clan, known in self.memory.clans.items():
+            name = known.recruiter
+            if name not in near or clan == self.clan.get("name") or known.opinion < 0.0 or ONLY and name not in ONLY \
+                    or self._attitude(name) < 0.0 or now - self._allies_asked.get(clan, 0.0) < ALLY_AGAIN_S:
+                continue
+            self._ally_at = self._allies_asked[clan] = now
+            self._say("whisper", self.words.line("allies", clan=self.clan.get("name"), ally=self.clan.get("ally")), name,
+                      then=(self._command("ally_invite", f"wants the clan {clan} in the alliance", player=name),))
+            return
+
+    def _call_clan(self, now: float) -> None:
+        """The leader says in the clan's chat what the next level lacks, now and then, with somebody there to hear."""
+        need = self.me.get("call")
+        if not need or int(self.clan.get("online") or 0) < 2:
+            return
+        key = (need.get("kind"), int(need.get("level") or 0), int(need.get("item") or 0))
+        if now < self._needed.get(key, 0.0):
+            return
+        self._needed[key] = now + NEED_EVERY_S * self.rng.uniform(0.8, 1.3)
+        if need.get("kind") == ADENA:
+            text = self.words.line("needs_adena", level=need["level"], amount=amount_words(int(need["amount"])))
+        else:
+            text = self.words.line("needs_item", level=need["level"], item=ITEM_NAMES.get(int(need["item"]), "річ"))
+        self._say("clan", text)
+
     def _member(self, now: float) -> None:
         """In a clan: leave it when it is dead or its leader has become an enemy."""
+        if not self.me.get("leader"):
+            self._hand_over(now)
+            self._tell_gift(now)
         if self._left or self.me.get("leader") or now - self._weighed_at < LEAVE_WEIGH_S:
             return
         self._weighed_at = now
@@ -427,7 +647,8 @@ class ClanTalk:
     def _takes_from(self) -> int:
         """The level the clan takes from: the leader's charter; a member goes by the clan's ad it heard."""
         if self.me.get("leader") or not self._ad_level:
-            return self.leader.charter.min_level
+            open_ = int((self.me.get("units") or {}).get(str(packets.PLEDGE_ACADEMY), 0)) > 0
+            return self.leader.charter.main_from(open_)
         return self._ad_level
 
     def _recruit(self, now: float) -> None:
@@ -446,11 +667,21 @@ class ClanTalk:
             return
         if now - self._call_at > CALL_EVERY_S:
             friends = [name for name, p in near.items() if not p.get("clan") and name not in self.promised
+                       and (not ONLY or name in ONLY)
                        and self._attitude(name) >= FRIEND_FROM and now - self.called.get(name, 0.0) > CALL_AGAIN_S]
             if friends:
                 self._call(self.rng.choice(friends), now)
                 return
         keen = 0.5 * self.leaning.leadership + 0.5 * self._trait("extraversion")
+        if self._town() and now - self._call_at > STRANGER_EVERY_S * (3.0 - 2.0 * keen) \
+                and (me.get("leader") or self.leaning.officer and not self._leader_online()):
+            stores = {shop.get("name") for shop in self._status.get("shops") or []}  # nobody may sit behind one
+            strangers = [name for name, p in near.items() if not p.get("clan") and name not in self.promised
+                         and name not in stores and now - self.called.get(name, 0.0) > CALL_AGAIN_S
+                         and self._unit_for(int(p.get("level") or 0) or None, name) is not None]
+            if strangers:
+                self._call(self.rng.choice(strangers), now)
+                return
         if not self._ad_at and not me.get("leader"):  # a member's first ad at a moment of its own, not with the leader's
             self._ad_at = now - AD_EVERY_S * self.rng.uniform(0.0, 1.0)
         level = self._takes_from() if me.get("leader") else self._ad_level
@@ -465,6 +696,9 @@ class ClanTalk:
         """The leader: a rank for who has earned one, and out with who is gone for long or has become an enemy."""
         members = self.me.get("members") or []
         own = self.name
+        self._call_clan(now)
+        self._quest_lead(now)
+        self._call_allies(now)
         if now - self._rank_at > RANK_EVERY_S:
             deputy_free = not any(int(m.get("grade") or 0) == 1 for m in members)
             for m in members:

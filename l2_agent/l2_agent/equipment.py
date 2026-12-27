@@ -24,7 +24,9 @@ from .travel import SCROLL_OF_ESCAPE, Traveller
 log = logging.getLogger(__name__)
 
 BLUE_GEM = 6353
-LESSER_HEALING_POTION = 1060
+LESSER_HEALING_POTION, HEALING_POTION = 1060, 1061
+#: from this level on the Healing Potion is worth its price
+HEALING_LEVEL = 30
 SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER = 5789, 5790
 #: shots by the grade of the weapon ("": none); every grocer that has shots sells all grades
 SOULSHOTS = {"": 1835, "D": 1463, "C": 1464, "B": 1465, "A": 1466, "S": 1467}
@@ -108,6 +110,11 @@ def shots_in_bag(session) -> int:
     mage = is_mage(getattr(session.char, "class_id", 0))
     kinds = (*SPIRITSHOTS.values(), *BLESSED_SPIRITSHOTS.values()) if mage else SOULSHOTS.values()
     return sum(session.item_count(i) for i in kinds)
+
+
+def healing_potions(session) -> int:
+    """The healing potions in the bag, of every strength: who carries greater ones needs no lesser ones."""
+    return sum(session.item_count(i) for i in HEALING_POTION_IDS)
 
 
 class Equipment:
@@ -305,7 +312,7 @@ class Equipment:
         bag = clamp((slots - 0.25) / 0.45) ** 1.5
         weight = clamp((load - 0.35) / 0.25)  # from half of the limit on a character regenerates and moves worse
         potions = 0.0
-        if s.adena >= 500 and s.item_count(LESSER_HEALING_POTION) < self.cfg.potions_min:
+        if s.adena >= 500 and healing_potions(s) < self.cfg.potions_min:
             potions = 0.4 + 0.5 * care + (0.1 if char.level >= POTIONS_LEVEL else 0.0)
         shot = self._shot_item()
         shots = 0.0
@@ -368,6 +375,13 @@ class Equipment:
             self.auto_shots()
         return bought
 
+    def _potion(self, grocer: int) -> int:
+        """The healing potion to buy at ``grocer``: the better one from its level on, when the purse is no matter."""
+        s = self.session
+        price = s.knowledge.item_price(HEALING_POTION) * TAX * self.cfg.potions_buy
+        good = s.char.level >= HEALING_LEVEL and s.adena - self.cfg.reserve - self.kept >= 3 * price
+        return HEALING_POTION if good and self.traveller.merchant(HEALING_POTION) == grocer else LESSER_HEALING_POTION
+
     def supply(self, care: float, gear: bool = True, hold: set[int] | None = None, stash: set[int] | None = None) -> bool:
         """
         Sell the loot, stow the materials, buy potions, shots, scrolls and (``gear``) a better piece of gear.
@@ -390,8 +404,8 @@ class Equipment:
                     break
         self.trader.sell(grocer, KEEP | stash | (hold or set()) | self._skill_items() | self.gear.to_wear())
         wanted = {}
-        if s.item_count(LESSER_HEALING_POTION) < cfg.potions_min:
-            wanted[LESSER_HEALING_POTION] = cfg.potions_buy
+        if healing_potions(s) < cfg.potions_min:
+            wanted[self._potion(grocer)] = cfg.potions_buy
         penalty = s.char.death_penalty_buff_level - s.item_count(self._recovery())
         if penalty > 0:
             wanted[self._recovery()] = penalty
@@ -415,5 +429,5 @@ class Equipment:
         if best is not None and self.trader.buy(best["merchant"], {best["item"]: 1}, best["list"]).get(best["item"]):
             self.wear_best()
         self.auto_shots()
-        no_potions = s.item_count(LESSER_HEALING_POTION) < cfg.potions_min and s.adena >= 500
+        no_potions = healing_potions(s) < cfg.potions_min and s.adena >= 500
         return not no_potions and self.need_of_shop(care) <= MUST_SHOP

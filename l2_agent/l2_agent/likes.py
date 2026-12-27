@@ -27,7 +27,7 @@ SELL_LIKED, TRIP_LIKED = 0.5, 0.4
 WARES_LIKED = 0.25
 #: ... and how much less anybody likes it after each stay that sold nothing: 129 of 143 stays of 2026-12-27 did not,
 #: and the next one began a minute or two later: 41 % of the time alone went by in stores
-VAIN_FACTOR = 0.6
+VAIN_FACTOR = 0.45
 #: after a stay in its store a crafter likes to work so much more, and to sit down again so much less, until it did
 CRAFT_AFTER_SALE = 0.2
 

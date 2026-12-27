@@ -34,7 +34,7 @@ class VainHealTest(unittest.TestCase):
     def setUpClass(cls):
         skill_data.load_skill_data()
 
-    def offered(self, me=None, pet=None, mate=None, target=MOB, panel=PANEL):
+    def offered(self, me=None, pet=None, mate=None, target=MOB, panel=PANEL, resisted=()):
         f = Fighter.__new__(Fighter)
         f.cfg, f._moved_at, f.attackers = CombatConfig(), 0.0, lambda now: []
         char = SimpleNamespace(object_id=ME, items=[], pet=pet and {**pet, "object_id": PET}, **(me or bar()))
@@ -43,9 +43,13 @@ class VainHealTest(unittest.TestCase):
         f.session = SimpleNamespace(
             char=char, world=world, party=SimpleNamespace(members={MATE: mate} if mate else {}),
             encoder=SimpleNamespace(observe=lambda *a, **k: Seen(valid, tuple(range(len(panel))), panel)))
+        f.resists = SimpleNamespace(kind=lambda _oid: 0, vain=lambda skill, _npc: skill in resisted)
         obs = f._observe(100.0)
         self.assertEqual(obs.valid["used_skill"], bool(obs.usable_slots))
         return {panel[i] for i in obs.usable_slots}
+
+    def test_a_spell_the_monster_resists(self):
+        self.assertNotIn(PANEL[0], self.offered(resisted=(PANEL[0],)))
 
     def test_everybody_whole(self):
         self.assertEqual(self.offered(pet=bar()), {BLAZE, SERVITOR_CURE})

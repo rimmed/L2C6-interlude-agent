@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ...gear import ARROWS, GRADE_LEVEL
 from ...regions import BOW, DAGGER, DUAL, FISTS, ONE_HANDED, POLE, TWO_HANDED, trait_of
+from ...servitors import CLASSES, CRYSTAL_A, CRYSTAL_C
 
 HEAVY, LIGHT, ROBE = "HEAVY", "LIGHT", "MAGIC"
 #: the staff of who casts, beside the kinds of weapon of the fighters
@@ -22,8 +23,10 @@ SOULSHOT = {"C": 1464, "B": 1465, "A": 1466, "S": 1467}
 SPIRITSHOT = {"C": 3949, "B": 3950, "A": 3951, "S": 3952}  # blessed
 #: shots at most, and arrows; an archer's bow of the grade C takes 9 soulshots at once
 SHOTS, ARCHER_SHOTS, ARROW_COUNT = 5000, 12000, 3000
-#: a crafter's materials leave room for so many
-CRAFTER_SHOTS = 2000
+#: crystals of a summoner: a servitor of grade C eats 15-48 an hour
+CRYSTALS = 200
+#: a crafter has what it fires itself and no more: its shelf it is to fill by its own work
+CRAFTER_SHOTS = 1000
 #: all of the adena of a buyer; every second one has half of it
 PURSE = {"C": 11_000_000, "B": 22_000_000, "A": 68_000_000, "S": 122_000_000}
 #: what a bag may weigh of its limit: over half of it a character regenerates and moves worse
@@ -118,6 +121,8 @@ class Kit:
         out = {GREATER_HEALING: 50, SCROLL_OF_ESCAPE: 10}
         if trait_of(self.class_id).mystic:
             out[MANA_POTION] = 20
+        if self.class_id in CLASSES:
+            out[CRYSTAL_A if self.grade == "S" else CRYSTAL_C] = CRYSTALS
         if weapon_of(self.class_id) == BOW:
             out[ARROWS[self.grade]] = ARROW_COUNT
         return out

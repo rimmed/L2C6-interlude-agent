@@ -134,6 +134,26 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual(place["fierce"], 7, "the way there counts")
         self.assertEqual((place["count"], place["crowd"]), (16, 12), "not the weak, those a floor lower or far away")
 
+    def test_spawns_without_a_name_count_where_few_have_one(self):
+        """2026-12-27: Hot Springs and Varka were left out: at level 78 there was no place at all."""
+        npcs = pd.DataFrame([{"id": 1, "type": "Monster", "level": 76}])
+        teleports = pd.DataFrame([{"name": n, "type": "NORMAL", "x": x, "y": 0, "z": 0}
+                                  for x, n in enumerate(("Springs", "Tower", "Woods", "Fields", "Hills"))])
+        teleports["x"] *= 50_000
+        rows = [("Springs", 0, None), ("Tower", 6000, None), ("Woods", 0, "18_23")]
+
+        def places(rows):
+            at = dict(zip(teleports["name"], teleports["x"]))
+            spawns = pd.DataFrame([{"npc_id": 1, "cx": at[n], "cy": 0, "cz": z, "count": 20, "spawn_name": name}
+                                   for n, z, name in rows])
+            tables = SimpleNamespace(npcs=npcs, spawns=spawns, teleports=teleports, dangerous=lambda *a: False,
+                                     fierce_at=lambda p, lv: [0] * len(p), fierce_along=lambda a, b, lv: 0)
+            return {p["place"] for p in hunting_places(tables, 77)}
+
+        self.assertEqual(places(rows), {"Springs", "Woods"}, "not what lives high over the exit")
+        named = [(n, 0, "18_23") for n in ("Woods", "Fields", "Hills")]
+        self.assertEqual(places(rows[:1] + named), {"Woods", "Fields", "Hills"}, "enough with a name")
+
     def test_a_small_party_keeps_out_of_the_crowd(self):
         places = [{"place": "Crowded", "count": 900, "distance": 0, "crowd": 15}, {"place": "Loose", "count": 20, "distance": 0, "crowd": 5}]
         f = finder(places=places)

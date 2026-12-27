@@ -49,7 +49,12 @@ TYPES_S, ANSWERS_S = 8.0, 20.0
 #: the same player is not asked again for so long
 AGAIN_S = 1200.0
 #: a party short of its size leaves after so long with three, after this with two
-GATHER_S, GATHER_LONG_S = 420.0, 900.0
+GATHER_S, GATHER_LONG_S = 420.0, 600.0
+#: who waits for the others out among the monsters goes to a town after so long. 2026-12-27 a healer of level 59 stood a
+#: quarter of an hour between them for the party it had joined, at half of its HP
+SHELTER_S = 30.0
+#: a party that has not set out after so long is given up by whoever waits in it
+CANCEL_S = 1800.0
 #: the members' "готовий" is waited for so long
 READY_S = 300.0
 #: a command (a journey, a shopping trip) not heard of for so long is given up
@@ -163,6 +168,8 @@ class PartyFinder:
         #: it died so often on the way to the place, alone
         self._way_deaths = 0
         self._told_shopping = False
+        #: while this party gathers it went to a town to wait there
+        self._sheltered = False
         self._went = False
         self._asked: dict[str, float] = {}
         self._bad: dict[str, float] = {}
@@ -548,7 +555,7 @@ class PartyFinder:
         able = [ad for ad in self.ads.recent(SEEKS, now)
                 if ad.author not in self._asked and self._attitude(ad.author) > -0.2
                 and (ad.level is None or abs(ad.level - self._level) <= SPREAD)
-                and (not ad.role or ad.role in wanted or ad.role == "spoiler" and "dps" in wanted)]
+                and (not ad.role or ad.role in wanted or ad.role in ("spoiler", "support") and "dps" in wanted)]
         if able:
             ad = max(able, key=lambda a: (a.role == wanted[0], self._attitude(a.author), a.at))
             self._asked[ad.author] = now
@@ -609,6 +616,7 @@ class PartyFinder:
             self.state, self.since, self.talk, self.expected = GATHERING, now, None, ("", 0.0)
             self._ready, self._asked_ready, self._went, self._told_shopping = set(), 0.0, False, False
             self._shopped = self._way_deaths = 0
+            self._sheltered = False
             self.life.begin(now)
             self._seen = set()
             if not self.organizes:
@@ -642,6 +650,14 @@ class PartyFinder:
 
     def _gather(self, now: float, leads: bool) -> None:
         members = {m["name"] for m in self._status["party"] if m.get("name")}
+        if now - self.since > CANCEL_S:
+            self._out.append(Say("party", self.talk_words.say("farewell_wait"),
+                                 then=(self._command("leave_party", "the party did not set out"),)))
+            self._leave(now)
+            self._gone_until = now + GONE_S
+            return
+        if self._shelter(now):
+            return
         if not leads:
             self._mode("hold", now)
             if now - self.since > SILENT_S and not self.place and not self._asked_ready \
@@ -677,6 +693,15 @@ class PartyFinder:
                 self.state = PLAYING  # no place known: where they stand
             self._seen = members
 
+    def _shelter(self, now: float) -> bool:
+        """Out among the monsters: to a town, the others are waited for there."""
+        in_town = (self._status.get("supplies") or {}).get("in_town")
+        if self._sheltered or self._asked_ready or in_town is not False or now - self.since < SHELTER_S:
+            return False
+        self._sheltered = True
+        self._start("town", now, "waits for the others in a safe place")
+        return True
+
     def _play(self, now: float, leads: bool) -> None:
         status = self._status
         members = {m["name"] for m in status["party"] if m.get("name")}
@@ -706,7 +731,8 @@ class PartyFinder:
         if puller == status.get("name"):
             self._mode("lead", now, **({"healer": healer} if healer else {}))
         else:
-            self._mode("party_play", now, leader=puller, role=self._role, **({"healer": healer} if healer else {}))
+            role = "dps" if self._role == "support" else self._role
+            self._mode("party_play", now, leader=puller, role=role, **({"healer": healer} if healer else {}))
 
     def _short(self) -> list[str]:
         """What it has the adena for and too little of, the most needed first."""
@@ -878,9 +904,9 @@ class PartyFinder:
 
 
 def _role_of(class_id: int) -> str:
-    from ..roles import role_of  # noqa: PLC0415 (reads the skill data)
+    from ..roles import party_role  # noqa: PLC0415 (reads the skill data)
 
-    return role_of(class_id)
+    return party_role(class_id)
 
 
 __all__ = ["ALONE", "GATHERING", "PLAYING", "SEEKING", "Ad", "PartyFinder", "Say"]

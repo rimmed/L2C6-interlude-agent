@@ -230,6 +230,23 @@ class EventTest(unittest.TestCase):
         self.feed.poll(self.now)
         return [(e.kind, e.data) for e in self.feed.take() if e.kind.startswith("clan")]
 
+    def test_the_heartbeat_counts_own_hits_and_skills(self):
+        listener = self.session.listeners[0]
+
+        def blow(attacker):
+            return bytes([G.ATTACK]) + ints(attacker, 5, 40) + bytes(1 + 12 + 2 + 12)
+
+        def cast(caster, skill):
+            return bytes([G.MAGIC_SKILL_USE]) + ints(caster, 5, skill, 1, 1000, 1000) + bytes(28)
+
+        for body in (blow(1002), blow(1002), blow(77), cast(1002, 1230), cast(77, 1230), cast(1002, 2039)):
+            listener(body, 1.0)
+        self.feed._heartbeat = 0.0
+        self.now += 1.0
+        self.feed.poll(self.now)
+        beat = next(e.data for e in self.feed.take() if e.kind == "heartbeat")
+        self.assertEqual((beat["hits"], beat["casts"]), (2, 1))  # another's do not count, nor does a shot
+
     def test_from_the_invitation_to_leaving(self):
         self.assertEqual(self.kinds(), [])
         self.clan.handle(G.ASK_JOIN_PLEDGE, bytes([G.ASK_JOIN_PLEDGE]) + ints(1001) + text("Wolves"), self.now)

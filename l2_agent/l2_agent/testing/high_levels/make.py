@@ -55,13 +55,13 @@ def equip(p: Veteran, s) -> None:
     bag = _bag(s)
     shot, most = p.kit.shots()
     if p.grant is not None:  # what does not fit goes to the warehouse, so the shots have room
+        most = CRAFTER_SHOTS
         for item_id in Load(s.char.max_load).to_store(bag, p.grant.materials, {shot: CRAFTER_SHOTS}):
             del bag[item_id]
     count = Load(s.char.max_load).room(bag, shot, most)
     if count < 500:
         raise RuntimeError(f"room for {count} shots only: the load is {Load.weight(bag)} of {s.char.max_load}")
-    # a crafter may have shots among its materials: these come beside them
-    crowd.handed(s, {shot: p.things().get(shot, 0) + count})
+    crowd.handed(s, {shot: count})
 
 
 def wear(s, wanted: list[int]) -> None:

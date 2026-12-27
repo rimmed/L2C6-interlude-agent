@@ -19,7 +19,8 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .equipment import BAG_SLOTS, ESCAPE_LEVEL, Equipment, arrows_of, shots_left
+from . import servitors
+from .equipment import BAG_SLOTS, ESCAPE_LEVEL, HEALING_LEVEL, HEALING_POTION, Equipment, arrows_of, shots_left
 from .regions import is_mage
 from .roles import role_of
 from .trade import TAX
@@ -28,13 +29,13 @@ from .travel import SCROLL_OF_ESCAPE
 log = logging.getLogger(__name__)
 
 SHOTS, ARROW, HEALING, ESCAPE, RAISE, MANA = "shots", "arrows", "healing", "escape", "raise", "mana"
-LESSER_HEALING, HEALING_POTION, GREATER_HEALING = 1060, 1061, 1539
+LESSER_HEALING, GREATER_HEALING = 1060, 1539
 #: Scroll of Resurrection (sold), the event's and the Blessed one
 RAISE_SCROLLS = (737, 9157, 3936)
 #: Mana Drug and Mana Potion: no merchant has them, only players
 MANA_POTIONS = (728, 726)
-#: from this level on the Healing Potion is worth its price
-HEALING_LEVEL = 30
+#: a summoner asks the players for the crystals of so many hours when it has less than half of them
+CRYSTAL_HOURS = 3.0
 #: a scroll that raises others is of use from this level on (and in a party)
 RAISE_LEVEL = 20
 #: shots a minute by role until the character's own rate is known
@@ -208,8 +209,13 @@ class HuntCheck:
     def from_players(self, **place) -> dict[int, int]:
         """What it is short of and no merchant sells (item id -> count): to be had from other players only."""
         items = {MANA: MANA_POTIONS[0], SHOTS: self.equipment._shot_item()}
-        return {items[lack.what]: lack.full - lack.have for lack in self.lacks(dungeon=True, **place)
-                if lack.what in items and not lack.item}
+        out = {items[lack.what]: lack.full - lack.have for lack in self.lacks(dungeon=True, **place)
+               if lack.what in items and not lack.item}
+        for item, need in servitors.crystals(self.session, CRYSTAL_HOURS).items():
+            have = self.session.item_count(item)
+            if have < need / 2 and not self.equipment.has_merchant(item):
+                out[item] = need - have
+        return out
 
     @property
     def unshot(self) -> bool:

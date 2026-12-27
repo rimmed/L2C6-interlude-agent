@@ -14,6 +14,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
+from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
 from ..equipment import LESSER_HEALING_POTION, shots_in_bag
@@ -31,6 +32,9 @@ POLL_S = 0.5
 HEALING_POTIONS = (LESSER_HEALING_POTION, 1061, 1539)
 SOULSHOTS = (1835, 1463, 1464, 1465, 1466, 1467)
 SPIRITSHOTS = (2509, 2510, 2511, 2512, 2513, 2514, 3947, 3948, 3949, 3950, 3951, 3952)
+
+#: from this id on a "skill" is an item in use: a shot, a potion, a scroll
+ITEM_SKILLS = range(2000, 3000)
 
 _seq = itertools.count(1)
 
@@ -62,6 +66,8 @@ class EventFeed:
         self._dead_members: set[int] = set()
         self._players_seen: dict[int, float] = {}
         self._supplies_at: dict[str, float] = {}
+        #: its own plain hits and skills since the login
+        self._hits = self._casts = 0
         self._level = 0
         self._dead = False
         self._invite_at = 0.0
@@ -91,6 +97,11 @@ class EventFeed:
         if body[0] == G.CREATURE_SAY and self.session.chat and self.session.chat[-1] is not self._chat_last:
             line = self._chat_last = self.session.chat[-1]
             self.emit("chat", channel=line["channel"], name=line["name"], text=line["text"], own=line["own"])
+        elif body[0] == G.ATTACK:
+            self._hits += packets.parse_attack(body).get("attacker_id") == self.session.char.object_id
+        elif body[0] == G.MAGIC_SKILL_USE:
+            cast = packets.parse_magic_skill_use(body)
+            self._casts += cast.get("caster_id") == self.session.char.object_id and cast["skill_id"] not in ITEM_SKILLS
 
     def poll(self, now: float | None = None) -> None:
         """Look at the state; called from the session's tickers, so it runs whatever the character does."""
@@ -129,7 +140,8 @@ class EventFeed:
                       at=list(s.position), level=getattr(char, "level", 0), exp=getattr(char, "exp", 0),
                       adena=s.adena, shots=sum(s.item_count(i) for i in (*SOULSHOTS, *SPIRITSHOTS)),
                       potions=sum(s.item_count(i) for i in HEALING_POTIONS),
-                      kills=getattr(world_events, "kills", 0))
+                      kills=getattr(world_events, "kills", 0), hits=self._hits, casts=self._casts,
+                      dealt=getattr(world_events, "damage_dealt", 0), taken=getattr(world_events, "damage_taken", 0))
 
     def name_of(self, object_id: int) -> str | None:
         s = self.session

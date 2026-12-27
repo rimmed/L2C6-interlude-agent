@@ -198,11 +198,21 @@ class LeaderTest(unittest.TestCase):
 
     def test_unit_for_a_candidate(self):
         state = clan(level=5, members=[("Aldric", 0, True)], units=[packets.PLEDGE_ACADEMY])
-        self.assertEqual(self.leader.unit_for(state, 30, 0.0), packets.PLEDGE_MAIN)
+        self.assertEqual(self.leader.unit_for(state, 45, 0.0), packets.PLEDGE_MAIN)
+        self.assertEqual(self.leader.unit_for(state, 30, 0.0), packets.PLEDGE_ACADEMY)  # below 40: it graduates later
+        self.assertEqual(self.leader.unit_for(clan(level=4), 30, 0.0), packets.PLEDGE_MAIN)
         self.assertEqual(self.leader.unit_for(state, 18, 0.0), packets.PLEDGE_ACADEMY)
         self.assertEqual(self.leader.unit_for(state, 18, 0.5), packets.PLEDGE_MAIN)  # a friend is taken as it is
         self.assertIsNone(self.leader.unit_for(state, 30, -0.5))  # not somebody it cannot stand
         self.assertIsNone(self.leader.unit_for(clan(level=1), 18, 0.0))  # no academy yet
+
+    def test_a_young_player_asks_a_clan_with_an_academy(self):
+        now = 1e6
+        choice = ClanChoice(ClanLeaning(0.7, 0.2, 0.5), self.memory, random.Random(1))
+        self.memory.heard_ad("Hawks", "Bran", 40, now)
+        self.assertIsNone(choice.asks(30, now + 1))
+        self.memory.heard_ad("Hawks", "Bran", 40, now + 2, academy=True)
+        self.assertEqual(choice.asks(30, now + 3), "Hawks")
 
     def test_full_clan(self):
         full = clan(level=0, members=[(f"m{i}", 0, True) for i in range(10)])
