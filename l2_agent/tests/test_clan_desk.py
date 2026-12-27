@@ -521,6 +521,8 @@ class DeskTest(unittest.TestCase):
         desk.watch()
         s.clan._leave(time.time())
         desk.watch()
+        self.assertTrue(desk.memory.current)  # the list may be sent anew at once
+        desk.watch(time.time() + 3.0)
         self.assertEqual(desk.memory.history[-1]["why"], "expelled")
 
     def test_leader_cannot_leave(self):
@@ -616,6 +618,16 @@ class MindTest(unittest.TestCase):
         s.clan.invite = {"clan": "Hawks", "requester_id": 5, "pledge_type": 0}
         self.assertTrue(mind._clan_fast("clan_answer", {"accept": False})[0])
         self.assertEqual((s.sent, s.clan.invite), ([packets.build_answer_join_pledge(False)], None))
+
+    def test_the_status_keeps_the_clan_while_its_list_is_sent_anew(self):
+        """Without it a member shouted that it looks for a clan after every rank given (seen live 2026-12-27)."""
+        s = FakeSession()
+        mind = self.mind(s)
+        self.assertEqual(mind._clan_status()["clan"]["name"], "Wolves")
+        s.clan._leave(time.time())
+        self.assertEqual(mind._clan_status()["clan"]["name"], "Wolves")
+        s.clan.left_at -= 3.0
+        self.assertIsNone(mind._clan_status()["clan"])
 
     def test_rank_expel_steer(self):
         s = FakeSession()

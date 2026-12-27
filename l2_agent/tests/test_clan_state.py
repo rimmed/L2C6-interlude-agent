@@ -254,6 +254,11 @@ class EventTest(unittest.TestCase):
         self.clan.handle(G.PLEDGE_SHOW_INFO_UPDATE, bytes([G.PLEDGE_SHOW_INFO_UPDATE]) + ints(7) + head(level=2), self.now)
         self.assertEqual(self.kinds(), [("clan_level_up", {"clan": "Wolves", "level": 2})])
         self.clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL, bytes([G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL]), self.now)
+        self.assertEqual(self.kinds(), [])  # perhaps the server only sends the list anew (a rank given)
+        self.clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_ALL, member_list(WOLVES, level=2), self.now)
+        self.assertNotIn("clan_joined", [kind for kind, _ in self.kinds()])
+        self.clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL, bytes([G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL]), self.now)
+        self.now += 2.0
         self.assertEqual(self.kinds(), [("clan_left", {"clan": "Wolves"})])
         self.assertEqual(self.kinds(), [])
 

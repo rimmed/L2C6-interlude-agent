@@ -50,6 +50,8 @@ log = logging.getLogger(__name__)
 AGAIN_S = 3600.0
 #: the leader looks into the clan's warehouse this often
 BANK_EVERY_S = 4 * 3600.0
+#: the status brings the memory up to the game this often
+WATCH_EVERY_S = 10.0
 #: members listed in the brief at most
 MEMBERS_SHOWN = 60
 STEPS = ("create", "ranks", "level_up", "give", "bank", "skills", "academy", "guard", "knights", "halls", "bid",
@@ -90,6 +92,7 @@ class ClanDesk:
         self._failed: dict[str, float] = {}
         self._invited_own: dict[str, float] = {}
         self._rank_asked: set[str] = set()
+        self._watched_at = 0.0
 
     # ------------------------------------------------------------------
     # What is
@@ -109,6 +112,7 @@ class ClanDesk:
     def watch(self, now: float | None = None) -> None:
         """Bring the memory up to the game: joined, left or thrown out, who of the clan is seen, how quiet it is."""
         now = time.time() if now is None else now
+        self._watched_at = now
         s, m, state = self.session, self.memory, self.state
         if state.in_clan and state.listed_at:
             if m.current.get("clan") != state.name:
@@ -120,7 +124,7 @@ class ClanDesk:
             m.watch(len(others), now)
             m.saw_members([*others, s.char.name], now)
             self._ask_rank()
-        elif not state.in_clan and m.current:
+        elif not state.in_clan and m.current and (self.leaving or not state.settling(now)):
             was_leader = bool(m.charter)
             m.left(self.leaving or "expelled", now, leader=was_leader and self.leaving == "dissolved")
             self.leaving = ""
@@ -144,6 +148,8 @@ class ClanDesk:
     def brief(self) -> dict:
         """The player and its clan for the status: the society's clan talk and a planner read it."""
         now = time.time()
+        if now - self._watched_at >= WATCH_EVERY_S:  # in a party the options are not looked at for hours
+            self.watch(now)
         s, m, state = self.session, self.memory, self.state
         out: dict = {**self.leaning.brief(), "can_join": m.can_join(now), "can_create": m.can_create(now)}
         if state.invite:
