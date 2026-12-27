@@ -70,6 +70,17 @@ class NoServitor(unittest.TestCase):
         """Seconds are waited out on the spot."""
         self.assertEqual(self.aside(20.0), (False, {}))
 
+    def test_called_sooner(self):
+        """The delay ends early: the quest is open at once."""
+        quest, left = SimpleNamespace(quest_id=230), [500.0]
+        keeper = ServitorKeeper(None)
+        keeper.ready_in = lambda _: left[0]
+        career = SimpleNamespace(_aside={230: float("inf")}, _lacks_servitor=230, _missing=lambda: [quest],
+                                 session=SimpleNamespace(quests={230: 3}, servitor_keeper=keeper))
+        self.assertIsNone(SecondCareer.quest.fget(career))
+        left[0] = 0.0
+        self.assertIs(SecondCareer.quest.fget(career), quest)
+
     def test_ready_in(self):
         """The keeper counts from the servitor that is out or the call that comes back first."""
         session = SimpleNamespace(char=SimpleNamespace(pet=None, skills=[{"id": 1111, "level": 4}]),

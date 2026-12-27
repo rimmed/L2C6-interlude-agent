@@ -146,6 +146,8 @@ class SecondCareer(Career):
         self.workshop = Workshop(self.book, session)
         #: quest -> until when it is set aside
         self._aside: dict[int, float] = {}
+        #: the quest among them that only waits for a servitor
+        self._lacks_servitor = 0
         #: the quest under way: steps and deaths without progress, since when there is none, what was tried
         self._stuck, self._died, self._since, self._tried = 0, 0, 0.0, []
         self._in_vain, self._got_there = 0, True
@@ -167,6 +169,9 @@ class SecondCareer(Career):
     def quest(self) -> MarkQuest | None:
         """The quest to go on with; ``None``: all are done or set aside."""
         now = time.time()
+        if self._lacks_servitor and not ServitorKeeper.of(self.session).ready_in(now):
+            self._aside.pop(self._lacks_servitor, None)  # it can be called sooner than the skill's delay said
+            self._lacks_servitor = 0
         open_ = [q for q in self._missing() if self._aside.get(q.quest_id, 0.0) <= now]
         return next((q for q in open_ if q.quest_id in self.session.quests), open_[0] if open_ else None)
 
@@ -505,7 +510,7 @@ class SecondCareer(Career):
         if wait <= REST_S:
             return False
         log.info("[%s] set aside: no servitor for %.0f min", facts.name, wait / 60.0)
-        self._aside[facts.id] = now + wait
+        self._aside[facts.id], self._lacks_servitor = now + wait, facts.id
         self._got_there = False
         return True
 
