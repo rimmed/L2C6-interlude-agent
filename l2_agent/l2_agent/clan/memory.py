@@ -122,6 +122,17 @@ class ClanMemory:
     def can_create(self, now: float | None = None) -> bool:
         return (time.time() if now is None else now) >= self.create_after
 
+    def takes_new(self, now: float | None = None) -> bool:
+        """The server lets its clan take new members."""
+        return (time.time() if now is None else now) >= self.current.get("closed_until", 0.0)
+
+    def closed(self, at: float) -> bool:
+        """The server said at ``at`` that the clan takes nobody for a day after an expulsion; whether that is news."""
+        if not self.current or not self.takes_new(at):
+            return False  # known already: a refused invitation doesn't start the day again
+        self.current["closed_until"] = at + JOIN_WAIT_S
+        return True
+
     def joined(self, name: str, now: float | None = None) -> None:
         now = time.time() if now is None else now
         if self.current.get("clan") != name:

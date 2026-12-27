@@ -72,6 +72,8 @@ CALLED_BANK_EVERY_S = 1800.0
 WATCH_EVERY_S = 10.0
 #: what a graduate of an academy gets
 ACADEMY_CIRCLET = 8181
+#: "after a member is dismissed the clan must wait a day before accepting a new one": to who expels, and to who invites
+DISMISSED_LATELY = 231
 #: the clan's data are asked for this often while the character's alliance is not the one they name
 ALLY_ASK_S = 60.0
 #: members listed in the brief at most
@@ -124,6 +126,8 @@ class ClanDesk:
         self._rank_asked: set[str] = set()
         self._watched_at = 0.0
         self._ally_asked_at = 0.0
+        #: the newest message about the day without new members that was read
+        self._closed_heard = 0.0
         #: a leader: when a member said last that it put something into the warehouse
         self._put_at = 0.0
 
@@ -164,6 +168,11 @@ class ClanDesk:
                 # into an alliance or out of it: only the UserInfo says so, the clan's data are asked for
                 self._ally_asked_at = now
                 s.send(packets.build_request_pledge_member_list())
+            for at, msg in list(s.system_messages):
+                if msg == DISMISSED_LATELY and at > self._closed_heard:
+                    self._closed_heard = at
+                    if m.closed(at):
+                        m.save()
             self._ask_rank()
         elif not state.in_clan and m.current and (self.leaving or not state.settling(now)):
             was_leader = bool(m.charter)
@@ -314,6 +323,7 @@ class ClanDesk:
         elif (errand := self.errand(now)) is not None:
             out["errand"] = {**errand, **self.quest(int(errand["quest"])).brief(False)}
         if leads or out["may_invite"]:
+            out["recruits"] = self.leader.recruits
             members = sorted(state.members.values(), key=lambda member: (not member.online, member.name))
             out["members"] = [{"name": member.name, "level": member.level, "online": member.online,
                                "grade": member.grade, "unit": member.pledge_type,
@@ -323,7 +333,7 @@ class ClanDesk:
             out.update({"charter": self.leader.charter.dump(), "needs": self.missing(), "bank": self.bank.adena,
                         "next": self.growth.step(state.level, self.missing()),
                         "ally_leads": bool(state.ally_id) and state.ally_id == state.clan_id,
-                        "recruits": self.leader.recruits, "bid": self.hall.bid_on or None})
+                        "bid": self.hall.bid_on or None})
         return out
 
     # ------------------------------------------------------------------

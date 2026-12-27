@@ -63,6 +63,7 @@ class FakeSession:
             self.char.items.append({"item_id": item_id, "count": count, "object_id": 6000 + item_id})
         self.clan = ClanState()
         self.sent: list[bytes] = []
+        self.system_messages: list[tuple[float, int]] = []
         self.dialog = None
         self.skill_list = None
         self.warehouse = None
@@ -588,6 +589,22 @@ class DeskTest(unittest.TestCase):
             self.assertEqual(member.memory.history[-1]["why"], why)
             self.assertGreater(member.memory.opinion(name) * opinion, 0)
             self.assertEqual(member.memory.can_join(), bool(circlet))
+
+    def test_nobody_is_called_for_a_day_after_an_expulsion(self):
+        s = FakeSession(name="Aldric", level=45)
+        in_clan(s, leader="Aldric")
+        boss = self.desk(s)
+        now = time.time()
+        boss.watch(now)
+        self.assertTrue(boss.brief()["recruits"])
+        s.system_messages = [(now, 231)]
+        boss.watch(now + 1)
+        self.assertFalse(boss.brief()["recruits"])
+        s.system_messages.append((now + 3600.0, 231))  # a refused invitation doesn't start the day again
+        boss.watch(now + 3601)
+        self.assertFalse(boss.memory.takes_new(now + 86399.0))
+        self.assertTrue(boss.memory.takes_new(now + 86401.0))
+        self.assertFalse(ClanMemory(boss.memory.agent, boss.memory.path).takes_new(now + 2))  # kept over a restart
 
     def test_a_call_heard_before_the_member_list(self):
         """The leader calls the moment somebody joins: the list of members comes later, and nobody was thrown out."""

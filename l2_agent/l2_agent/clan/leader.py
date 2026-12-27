@@ -63,7 +63,8 @@ class ClanLeader:
 
     @property
     def recruits(self) -> bool:
-        return bool(self.steered.get("recruit", True))
+        """It takes people now: wished so, and the server lets the clan (not for a day after an expulsion)."""
+        return bool(self.steered.get("recruit", True)) and self.memory.takes_new()
 
     def unit_for(self, state: ClanState, level: int | None, attitude: float) -> int | None:
         """The unit a candidate goes into, ``None``: not taken."""
