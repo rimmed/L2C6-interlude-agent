@@ -57,6 +57,10 @@ class Workshop:
         self.session = session
         #: seconds spent resting for MP so far
         self.waited = 0.0
+        #: told of the MP the work under way still takes, 0: it is over (a healer in another window: :mod:`.mana`)
+        self.tell_mana: Callable[[float], None] = lambda _mp: None
+        #: the MP of the steps after the one it is at
+        self._later = 0.0
 
     # -- crystals ------------------------------------------------------------------------------------------------------
 
@@ -97,7 +101,18 @@ class Workshop:
         """
         s, made = self.session, Made(runs)
         made.stopped = self._refusal(recipe)
+        try:
+            self._craft(recipe, made, interrupted)
+        finally:
+            self.tell_mana(0.0)
+        self._stand()
+        log.info("Crafted %s: %d pieces in %d of %d runs %s", recipe.name, made.pieces, made.runs, runs, made.stopped)
+        return made
+
+    def _craft(self, recipe: Recipe, made: Made, interrupted: Callable[[], bool]) -> None:
+        s, runs = self.session, made.asked
         while not made.stopped and made.runs < runs:
+            self.tell_mana(recipe.mp * (runs - made.runs) + self._later)
             if interrupted() or s.world.dead:
                 made.stopped = "interrupted"
             elif self._attacked():
@@ -116,9 +131,6 @@ class Workshop:
                 else:
                     made.runs += 1
                     made.pieces += pieces
-        self._stand()
-        log.info("Crafted %s: %d pieces in %d of %d runs %s", recipe.name, made.pieces, made.runs, runs, made.stopped)
-        return made
 
     def work(self, steps: list[Step], interrupted: Callable[[], bool] = lambda: False) -> Made:
         """
@@ -126,11 +138,17 @@ class Workshop:
         stops the work: what is made stays in the bag, and the next order goes on from there.
         """
         *parts, last = steps
-        for step in parts:
-            made = self.craft(step.recipe, step.runs, interrupted)
-            if made.runs < step.runs:
-                return Made(last.runs, stopped=made.stopped)
-        return self.craft(last.recipe, last.runs, interrupted)
+        self._later = float(sum(step.recipe.mp * step.runs for step in steps))
+        try:
+            for step in parts:
+                self._later -= step.recipe.mp * step.runs
+                made = self.craft(step.recipe, step.runs, interrupted)
+                if made.runs < step.runs:
+                    return Made(last.runs, stopped=made.stopped)
+            self._later = 0.0
+            return self.craft(last.recipe, last.runs, interrupted)
+        finally:
+            self._later = 0.0
 
     def _attacked(self) -> bool:
         now = time.time()

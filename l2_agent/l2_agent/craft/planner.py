@@ -6,7 +6,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from ..gear import grade_of
 from .bill import Bill
+from .circle import CraftCircle, CraftRole, Smith
 from .recipes import Recipe, RecipeBook
 from .shelf import Choice, RecipeShelf
 from .workshop import CRYSTALLIZE, CRYSTALS
@@ -69,7 +71,8 @@ class CraftPlanner:
 
     def __init__(self, book: RecipeBook, sources: ItemSources, demand: DemandMemory,
                  own: Callable[[], dict[int, int]] = dict, shots: frozenset[int] = frozenset(),
-                 stowed: Callable[[int], int] = lambda _item_id: 0):
+                 stowed: Callable[[int], int] = lambda _item_id: 0,
+                 interest: Callable[[int], float] = lambda _item_id: 1.0, circle: CraftCircle | None = None):
         self.book = book
         self.session = book.session
         self.sources = sources
@@ -79,6 +82,10 @@ class CraftPlanner:
         self.shots = shots
         #: how many of a thing lie in its warehouse
         self.stowed = stowed
+        #: how many of the players about could use a thing and pay for it (0 to 1)
+        self.interest = interest
+        #: the other dwarves it works with
+        self.circle = circle or CraftCircle()
         self.recipe_worth = RECIPE_WORTH
         #: which recipes are worth a place in the book
         self.places = RecipeShelf(self)
@@ -95,9 +102,22 @@ class CraftPlanner:
         parts = {i for r in known for i, _ in r.ingredients}
         return [r for r in known if r.product_id not in parts]
 
+    def supply(self) -> dict[int, int]:
+        """What it makes for itself and for the other dwarves of its circle (item id -> how many)."""
+        out = dict(self.own())
+        for item_id, count in self.circle.needs().items():
+            out[item_id] = out.get(item_id, 0) + count
+        return out
+
+    def _worked(self) -> list[Recipe]:
+        """The recipes it takes orders for: whole things, and the parts another dwarf lacks."""
+        finals, needs = self.finals(), self.circle.needs()
+        return finals + [r for r in self.book.known() if r.product_id in needs and r not in finals]
+
     def keeps(self) -> dict[int, int]:
         """What is not for sale (item id -> count): its own supply, the materials of its recipes, a recipe to learn."""
-        out: dict[int, int] = {i: n for i, n in self.own().items() if i in self.products()}
+        out: dict[int, int] = {i: n for i, n in self.supply().items()
+                               if i in self.products() or i in self.circle.needs()}
         for recipe in self.finals():
             whole = Bill.of(recipe, self.shelf(recipe) * KEEP_SHELVES, self._maker)
             for item_id, count in (*whole.lacks.items(), *whole.parts.items()):
@@ -119,8 +139,13 @@ class CraftPlanner:
         return self.places.choose(self._new_recipes(item["item_id"] for item in self.session.char.items))
 
     def spare_recipes(self) -> set[int]:
-        """The recipe items in the bag that are of no use to it."""
-        return self.recipe_choice().spare
+        """The recipe items in the bag that are of no use to it, nor to another dwarf of the circle."""
+        return self.recipe_choice().spare - self.recipes_for_others().keys()
+
+    def recipes_for_others(self) -> dict[int, str]:
+        """The recipe items in the bag it has no place for and another dwarf has (item id -> the account)."""
+        found = ((r, self.circle.learner(r)) for r in self.recipe_choice().crowded)
+        return {r.item_id: smith.account for r, smith in found if smith is not None}
 
     def stowed_recipes(self, item_ids) -> set[int]:
         """Those of ``item_ids`` that are recipes it would learn."""
@@ -188,7 +213,7 @@ class CraftPlanner:
 
     def wares(self) -> float:
         """How full the shelf of its best stocked work is, over its own use: 0 to 1."""
-        own = self.own()
+        own = self.supply()
         return max((min(max(self.session.item_count(r.product_id) - own.get(r.product_id, 0), 0)
                         / (self.shelf(r) * r.product_count), 1.0) for r in self.finals()), default=0.0)
 
@@ -199,8 +224,8 @@ class CraftPlanner:
         return STOCK_RUNS if recipe.product_id in self.shots else PART_STOCK
 
     def sells_unseen(self, item_id: int) -> float:
-        """The chance that a thing nobody was seen to buy sells: a part is for the other crafters only."""
-        return SELLS if item_id in self.shots or self.is_gear(item_id) else PART_SELLS
+        """The chance that a thing nobody was seen to buy sells: gear by who is about, a part to other crafters only."""
+        return SELLS * self.interest(item_id) if item_id in self.shots or self.is_gear(item_id) else PART_SELLS
 
     def _margin(self, item_id: int) -> float:
         return GEAR_MARGIN if self.is_gear(item_id) else MARGIN
@@ -245,9 +270,9 @@ class CraftPlanner:
 
     def order(self) -> Order | None:
         """The best thing to make now, with what is in the bag and at the merchants of the town."""
-        s, own = self.session, self.own()
+        s, own, finals = self.session, self.supply(), self.finals()
         orders = []
-        for recipe in self.finals():
+        for recipe in self._worked():
             product = recipe.product_id
             if recipe.mp > (s.char.max_mp or 0) or self.book.refusal(recipe):
                 continue
@@ -255,7 +280,7 @@ class CraftPlanner:
             sells = self.demand.chance(product, self.sells_unseen(product))
             most = self.shelf(recipe)
             shelf = round(most * sells)
-            for mine in (True, False):
+            for mine in (True, False) if recipe in finals else (True,):
                 wanted = need - have if mine else need + shelf * recipe.product_count - have
                 runs = min(-(-wanted // recipe.product_count) if mine else wanted // recipe.product_count, most)
                 found = self._afford(recipe, runs, mine) if runs > 0 else None
@@ -373,8 +398,24 @@ class CraftPlanner:
         for item_id, (lacks, most) in self.gear_goods().items():
             had = out.get(item_id, (0, 0))
             out[item_id] = (had[0] + lacks, max(had[1], most))
+        for item_id, count in self._for_others().items():
+            most = int(self._worth(item_id))
+            if most > self.sources.prices.npc_buys(item_id):
+                had = out.get(item_id, (0, 0))
+                out[item_id] = (had[0] + count, max(had[1], most))
         for item_id, most in self.places.lacking().items():
             out[item_id] = (1, most)
+        return out
+
+    def _for_others(self) -> dict[int, int]:
+        """The goods no merchant here has that it lacks for the parts of the other dwarves."""
+        out: dict[int, int] = {}
+        for item_id, count in self.circle.needs().items():
+            part, missing = self._recipe_of(item_id), count - self.have(item_id)
+            if part is not None and missing > 0:
+                for i, n in self.bill(part, -(-missing // part.product_count)).lacks.items():
+                    if self.sources.merchant(i) is None:
+                        out[i] = out.get(i, 0) + n
         return out
 
     def next_gear(self) -> tuple[Recipe, float] | None:
@@ -413,8 +454,35 @@ class CraftPlanner:
             return {}
         recipe, share = found
         goods = {i: (n, int(self._worth(i) * share)) for i, n in self.bill(recipe, 1).lacks.items()
-                 if self.sources.merchant(i) is None}
+                 if self.sources.merchant(i) is None and self.circle.maker(i) is None}
         return {i: (n, most) for i, (n, most) in goods.items() if most > self.sources.prices.npc_buys(i)}
+
+    # -- the circle -------------------------------------------------------------------------------------------------------
+
+    def role(self) -> CraftRole:
+        return self.circle.role(self.session.char.level)
+
+    def grade(self, item_id: int) -> str:
+        row = self.session.knowledge.item(item_id)
+        return grade_of(row) if row is not None else ""
+
+    def tell(self) -> None:
+        """Write down for the other dwarves what it makes and what it lacks."""
+        s, found = self.session, self.next_gear()
+        lacks = self.bill(found[0], 1).lacks if found is not None else {}
+        needs = {i: n for i, n in lacks.items() if self.sources.merchant(i) is None and self.book.making(i)}
+        self.circle.tell(Smith(self.circle.account, s.conn.character_name, s.char.level, self.book.skill(),
+                               max(self.places.places(True) - len(s.recipe_books.get(True, ())), 0), s.adena,
+                               [int(v) for v in s.position], sorted(r.id for r in self.book.known()), needs,
+                               self.circle.clock()))
+
+    def goods_for(self, smith: Smith) -> dict[int, int]:
+        """What of the bag another dwarf needs more than this one: item id -> count."""
+        found, recipes = self.next_gear(), self.recipes_for_others()
+        mine = self.bill(found[0], 1).taken if found is not None else {}
+        goods = {i: min(n, self.session.item_count(i) - mine.get(i, 0)) for i, n in smith.needs.items()}
+        goods.update((i, 1) for i, account in recipes.items() if account == smith.account)
+        return {i: n for i, n in goods.items() if n > 0}
 
     def _can_supply(self, recipe: Recipe) -> bool:
         return all(self.breaks(GRADES[i]) for i, _ in recipe.ingredients if i in GRADES)

@@ -109,6 +109,21 @@ class MemberListTest(unittest.TestCase):
         self.assertEqual(clan.room(packets.PLEDGE_ROYAL_GUARDS[0]), 0)  # no such unit yet
         self.assertEqual(clan.room(), 40 - 2)
 
+    def test_the_list_sent_anew_keeps_ranks_and_skills(self):
+        """A rank given: "delete all" and the whole list without the ranks (Clan.broadcastClanStatus)."""
+        clan = wolves()
+        clan.member("Mira").grade = 3
+        clan.skills[370] = 1
+        clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL, bytes([G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL]), 30.0)
+        self.assertFalse(clan.in_clan)
+        clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_ALL, member_list(WOLVES[:2]), 30.1)
+        self.assertEqual((clan.member("Mira").grade, clan.skills), (3, {370: 1}))
+        self.assertIsNone(clan.member("Borvik"))
+        # another clan, or the same one much later: nothing is kept
+        clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL, bytes([G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL]), 40.0)
+        clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_ALL, member_list(WOLVES), 90.0)
+        self.assertEqual((clan.member("Mira").grade, clan.skills), (0, {}))
+
     def test_leaving_empties_the_clan_and_keeps_the_names(self):
         clan = wolves()
         clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL, bytes([G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL]), 30.0)
@@ -227,6 +242,8 @@ class EventTest(unittest.TestCase):
         self.clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_ALL, member_list(WOLVES), self.now)
         (kind, data), = self.kinds()
         self.assertEqual((kind, data["name"], data["members"], data["online"]), ("clan_joined", "Wolves", 3, 2))
+        self.assertEqual(data["clan_id"], 7)
+        self.assertNotIn("id", data)  # that is the event's own number
 
         self.clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_ADD,
                          bytes([G.PLEDGE_SHOW_MEMBER_LIST_ADD]) + text("Seliora") + ints(25, 30, 0, 1, 1, 0), self.now)
@@ -237,6 +254,11 @@ class EventTest(unittest.TestCase):
         self.clan.handle(G.PLEDGE_SHOW_INFO_UPDATE, bytes([G.PLEDGE_SHOW_INFO_UPDATE]) + ints(7) + head(level=2), self.now)
         self.assertEqual(self.kinds(), [("clan_level_up", {"clan": "Wolves", "level": 2})])
         self.clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL, bytes([G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL]), self.now)
+        self.assertEqual(self.kinds(), [])  # perhaps the server only sends the list anew (a rank given)
+        self.clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_ALL, member_list(WOLVES, level=2), self.now)
+        self.assertNotIn("clan_joined", [kind for kind, _ in self.kinds()])
+        self.clan.handle(G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL, bytes([G.PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL]), self.now)
+        self.now += 2.0
         self.assertEqual(self.kinds(), [("clan_left", {"clan": "Wolves"})])
         self.assertEqual(self.kinds(), [])
 

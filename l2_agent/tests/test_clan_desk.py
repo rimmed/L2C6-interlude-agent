@@ -16,10 +16,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from l2_agent.clan.bank import DEPOSIT_FEE, ClanBank
-from l2_agent.clan.desk import ClanDesk
+from l2_agent.clan.desk import AGAIN_S, NO_MASTER_AGAIN_S, ClanDesk
 from l2_agent.clan.hall import Auction, HallDesk, parse_auctions
 from l2_agent.clan.leader import RANK_PRIVILEGES
-from l2_agent.clan.office import CLAN_MASTERS, LEVELS, SKILLS, ClanOffice, item_count_of
+from l2_agent.clan.office import CLAN_MASTERS, LEVELS, NO_MASTER, SKILLS, ClanOffice, item_count_of
 from l2_agent.clan.state import ClanMember, ClanState, Privilege
 from l2_agent.dialog import Talker
 from l2_agent.mind import directives
@@ -421,6 +421,17 @@ class DeskTest(unittest.TestCase):
         invited.clan.invite = {"clan": "Hawks", "requester_id": 5, "pledge_type": 0}
         self.assertEqual(self.steps(self.desk(invited)), {})  # first the invitation it has
 
+    def test_no_master_found_is_tried_again_soon(self):
+        """A village master not found (a late answer of the knowledge service) closes the step for minutes, not an hour."""
+        desk = self.desk(FakeSession(level=30))
+        desk.office.master = lambda: None
+        self.assertFalse(desk.run("create"))
+        self.assertEqual(desk.refusal, NO_MASTER)
+        now = time.time()
+        self.assertFalse(desk._open("create", now + NO_MASTER_AGAIN_S - 5))
+        self.assertTrue(desk._open("create", now + NO_MASTER_AGAIN_S + 5))
+        self.assertLess(NO_MASTER_AGAIN_S, AGAIN_S)
+
     def test_founding_writes_the_charter(self):
         s = FakeSession(level=30)
         named = []
@@ -444,21 +455,40 @@ class DeskTest(unittest.TestCase):
         self.assertNotIn("ranks", self.steps(desk))
 
     def test_leader_raises_the_level_with_the_clans_adena(self):
-        s = FakeSession(level=40, adena=100000, sp=50000)
+        s = FakeSession(level=40, adena=100000, sp=150000)
         in_clan(s)
-        desk = self.desk(s, server=lambda command: setattr(s.clan, "level", s.clan.level + 1), stored=600000)
+        s.clan.level = 1
+        desk = self.desk(s, server=lambda command: setattr(s.clan, "level", s.clan.level + 1), stored=2450000)
         desk.memory.joined("Wolves")
         desk.memory.current["ranks_set"] = True
         self.assertEqual(set(self.steps(desk)), {"bank"})  # it does not know yet what the clan has
         self.assertTrue(desk.run("bank"))
         self.assertIn("level_up", self.steps(desk))
         self.assertTrue(desk.run("level_up"))
-        self.assertEqual((s.clan.level, s.adena), (1, 650000))  # 550000 taken out; the server takes the price itself
-        self.assertEqual(desk.brief()["needs"], {"sp": 50000, "adena": 1850000 - desk.bank.adena})
+        self.assertEqual((s.clan.level, s.adena), (2, 2500000))  # 2400000 taken out; the server takes the price itself
+
+    def test_a_clan_of_level_0_has_no_warehouse(self):
+        """The server answers "only clans of level 1 or higher can use a clan warehouse" (seen live 2026-12-27)."""
+        s = FakeSession(level=32, adena=900000, sp=1000)
+        in_clan(s)
+        s.clan.level = 0
+        desk = self.desk(s, stored=600000)
+        desk.memory.joined("Wolves")
+        desk.memory.current["ranks_set"] = True
+        self.assertEqual(self.steps(desk), {})
+        for step in ("give", "bank"):
+            self.assertFalse(desk.run(step))
+            self.assertIn("level 1", desk.refusal)
+        s = FakeSession(level=32, adena=100, sp=30000)
+        in_clan(s)
+        desk = self.desk(s, stored=600000)
+        self.assertFalse(desk.run("level_up"))
+        self.assertIn("level 1", desk.refusal)
 
     def test_member_gives_and_cannot_lead(self):
         s = FakeSession(name="Mira", level=30, adena=900000)
         in_clan(s, leader="Aldric")
+        s.clan.level = 1
         desk = self.desk(s, persona(agreeableness=0.8, conscientiousness=0.8, social=0.8, teamplay=0.8))
         self.assertEqual(set(self.steps(desk)), {"give"})
         self.assertTrue(desk.run("give"))
@@ -468,6 +498,15 @@ class DeskTest(unittest.TestCase):
         self.assertFalse(desk.may(Privilege.INVITE_MEMBER))
         s.char.clan_privileges = int(Privilege.INVITE_MEMBER)
         self.assertTrue(desk.may(Privilege.INVITE_MEMBER))
+
+    def test_the_leader_asks_for_the_ranks_it_does_not_know(self):
+        s = FakeSession()
+        in_clan(s, members=(("Mira", 0, True), ("Kael", 3, True)))
+        desk = self.desk(s)
+        s.sent.clear()
+        desk.watch()
+        desk.watch()
+        self.assertEqual(s.sent, [packets.build_request_pledge_member_power_info("Mira")])  # once, not Kael's
 
     def test_own_windows_are_taken_into_the_clan(self):
         s = FakeSession()
@@ -493,6 +532,8 @@ class DeskTest(unittest.TestCase):
         desk.watch()
         s.clan._leave(time.time())
         desk.watch()
+        self.assertTrue(desk.memory.current)  # the list may be sent anew at once
+        desk.watch(time.time() + 3.0)
         self.assertEqual(desk.memory.history[-1]["why"], "expelled")
 
     def test_leader_cannot_leave(self):
@@ -589,12 +630,23 @@ class MindTest(unittest.TestCase):
         self.assertTrue(mind._clan_fast("clan_answer", {"accept": False})[0])
         self.assertEqual((s.sent, s.clan.invite), ([packets.build_answer_join_pledge(False)], None))
 
+    def test_the_status_keeps_the_clan_while_its_list_is_sent_anew(self):
+        """Without it a member shouted that it looks for a clan after every rank given (seen live 2026-12-27)."""
+        s = FakeSession()
+        mind = self.mind(s)
+        self.assertEqual(mind._clan_status()["clan"]["name"], "Wolves")
+        s.clan._leave(time.time())
+        self.assertEqual(mind._clan_status()["clan"]["name"], "Wolves")
+        s.clan.left_at -= 3.0
+        self.assertIsNone(mind._clan_status()["clan"])
+
     def test_rank_expel_steer(self):
         s = FakeSession()
         mind = self.mind(s)
         self.assertTrue(mind._clan_fast("clan_rank", {"player": "mira", "grade": 2})[0])
         self.assertTrue(mind._clan_fast("clan_expel", {"player": "Mira"})[0])
         self.assertEqual(s.sent, [packets.build_pledge_set_member_power_grade("Mira", 2),
+                                  packets.build_pledge_power(2, int(RANK_PRIVILEGES[2])),  # its rights at once
                                   packets.build_oust_pledge_member("Mira")])
         self.assertFalse(mind._clan_fast("clan_expel", {"player": "Stranger"})[0])
         self.assertTrue(mind._clan_fast("clan_steer", {"recruit": False, "min_level": 35})[0])

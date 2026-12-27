@@ -42,6 +42,8 @@ class CharacterConfig:
     signs: bool = True
     #: without a mind the character has reached its goal at this level and with its first class, 0: with either
     goal_level: int = 0
+    #: ... and knows this skill, 0: none
+    goal_skill: int = 0
     #: the character takes part in clans (:mod:`l2_agent.clan`): founds one, gives to its warehouse, leads it. Off
     #: until it has been tried on the live server; ``--clans`` or ``L2_CLANS=1`` turns it on
     clans: bool = field(default_factory=lambda: os.environ.get("L2_CLANS") == "1")
@@ -71,6 +73,10 @@ class State:
     no_warehouse: list[int] = field(default_factory=list)
     #: seconds it sat for MP over its craft (:mod:`l2_agent.craft.healer_wish`)
     mana_waited: float = 0.0
+    #: adena a day the recipes would have earned that had no place in its book (:mod:`l2_agent.craft.smith_wish`)
+    recipes_passed: float = 0.0
+    #: the level at which it reached the goal its player had set for it (``CharacterConfig.goal_level``), 0: not yet
+    raised: int = 0
 
     @classmethod
     def load(cls, path: Path) -> "State":

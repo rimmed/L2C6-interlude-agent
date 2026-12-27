@@ -171,6 +171,8 @@ class BufferPlay:
             return
         if self._request is not None:
             self._finish(now)
+        if self._serve(now, main):
+            return
         if self._journey(now, main):
             return
         if s.distance(main.x, main.y) > FAR:
@@ -190,6 +192,10 @@ class BufferPlay:
                 self._follow(now, main)  # still being found
             return
         self._park(now, place(spot, self.index, random.Random(f"{self.window.account}/{spot}")))
+
+    def _serve(self, now: float, main: Point) -> bool:
+        """What another kind of helper does for its main character besides the buffs; ``True`` while it does."""
+        return False
 
     # ------------------------------------------------------------------
     # After the main character's jumps
@@ -350,13 +356,8 @@ class BufferPlay:
             self.walker.stop()
         if b.party and not self._in_party():
             return  # the invitation comes
-        if s.world.sitting:
-            if now - self._stood_at > STAND_UP_S:
-                s.send(packets.build_request_action_use(0))
-                self._stood_at = now
+        if not self._on_its_feet(now):
             return
-        if now - self._stood_at < STAND_UP_S:
-            return  # still getting up
         if not b.party and not self._targeted:
             x, y, z = s.position
             s.send(packets.build_action(request["target"], int(x), int(y), int(z)))
@@ -378,6 +379,15 @@ class BufferPlay:
             return
         s.send(packets.build_use_skill(b.skill_id))
         self._sent = (b.skill_id, now)
+
+    def _on_its_feet(self, now: float) -> bool:
+        """Gets up; ``True`` when it stands and can cast."""
+        if self.session.world.sitting:
+            if now - self._stood_at > STAND_UP_S:
+                self.session.send(packets.build_request_action_use(0))
+                self._stood_at = now
+            return False
+        return now - self._stood_at >= STAND_UP_S
 
     def _in_party(self) -> bool:
         party = self.session.party

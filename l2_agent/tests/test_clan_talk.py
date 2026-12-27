@@ -163,6 +163,36 @@ class TalkTest(unittest.TestCase):
         _, commands = self.split(seeker.step(NOW + 71))
         self.assertEqual((commands[0]["kind"], commands[0]["args"]), ("clan_answer", {"accept": True}))
 
+    def test_invitation_before_the_words(self):
+        """It asked, and the invitation comes before "беремо" is typed: yes (seen live 2026-12-27)."""
+        seeker = self.talk("Mira", JOINER)
+        self.tell(seeker, status("Mira", 25))
+        seeker.event(self.chat("Aldric", "Клан Wolves набирає людей 10+, пишіть в пм"), NOW)
+        seeker.step(NOW + 1)
+        self.assertEqual(seeker.waiting["Aldric"].what, "ask")
+        seeker.choice.accepts = lambda clan, attitude, expected=False: expected
+        self.tell(seeker, status("Mira", 25, clan_self={"invite": {"clan": "Wolves", "by": 1}}, at=NOW + 3))
+        seeker.event({"kind": "clan_invite", "name": "Aldric", "clan": "Wolves"}, NOW + 3)
+        _, commands = self.split(seeker.step(NOW + 13))
+        self.assertEqual((commands[0]["kind"], commands[0]["args"]), ("clan_answer", {"accept": True}))
+
+    def test_one_invitation_at_a_time_after_the_words(self):
+        """The server drops an invitation while another is open: one after the other, and not before the promise."""
+        boss = self.talk("Aldric", BOSS)
+        self.tell(boss, status("Aldric", 40, WOLVES, leader_self(), players=[("Mira", False), ("Pip", False)]))
+        for name in ("Mira", "Pip"):
+            boss.event(self.chat(name, "візьміть в клан, 30 маг", "whisper"), NOW)
+        when = {}
+        for t in range(1, 40):
+            self.tell(boss, status("Aldric", 40, WOLVES, leader_self(), players=[("Mira", False), ("Pip", False)],
+                                   at=NOW + t))
+            for c in self.split(boss.step(NOW + t))[1]:
+                if c["kind"] == "clan_invite":
+                    when.setdefault(c["args"]["player"], t)
+        self.assertEqual(sorted(when), ["Mira", "Pip"])
+        self.assertGreaterEqual(min(when.values()), 10)
+        self.assertGreaterEqual(abs(when["Mira"] - when["Pip"]), 17)
+
     def test_loner_declines_a_stranger_politely(self):
         loner = self.talk("Odo", LONER)
         self.tell(loner, status("Odo", clan_self={"invite": {"clan": "Wolves", "by": 1}}))
@@ -196,6 +226,26 @@ class TalkTest(unittest.TestCase):
         self.tell(member, status("Kael", 30, WOLVES, {"leader": False, "may_invite": False, "room": 5}))
         self.assertFalse(member.event(self.chat("Pip", "візьміть в клан, 30 маг", "whisper"), NOW))
         self.assertEqual(member.step(NOW + 1), [])
+
+    def test_officer_names_the_level_of_the_clans_ad(self):
+        """A member with the right to invite writes no ad until it heard the clan's, then names the same level."""
+        officer = self.talk("Kael", BOSS)
+        self.assertTrue(officer.leaning.officer)
+        own = {"leader": False, "may_invite": True, "room": 5, "recruits": True}
+        self.tell(officer, status("Kael", 30, WOLVES, own))
+        for minute in range(0, 600, 10):
+            self.tell(officer, status("Kael", 30, WOLVES, own, at=NOW + 60 * minute))
+            self.assertEqual([s for s in self.split(officer.step(NOW + 60 * minute))[0] if s.channel == "shout"], [])
+        later = NOW + 36000
+        self.tell(officer, status("Kael", 30, WOLVES, own, at=later))
+        officer.event(self.chat("Aldric", Recruiter(random.Random(2)).ad("Wolves", 29)), later)
+        self.assertEqual(self.split(officer.step(later + 1))[0], [])  # the leader has just called
+        ads = []
+        for minute in range(10, 600, 10):
+            self.tell(officer, status("Kael", 30, WOLVES, own, at=later + 60 * minute))
+            ads += [s for s in self.split(officer.step(later + 60 * minute))[0] if s.channel == "shout"]
+        self.assertTrue(ads)
+        self.assertEqual({read(s.text).level for s in ads}, {29})
 
     def test_friend_without_a_clan_is_called(self):
         boss = self.talk("Aldric", BOSS)

@@ -37,8 +37,10 @@ from .office import (
     KNIGHTS_LEVEL,
     LEVELS,
     MAX_LEVEL,
+    NO_MASTER,
     ROYAL_GUARD_COST,
     ROYAL_GUARD_LEVEL,
+    WAREHOUSE_LEVEL,
     ClanOffice,
 )
 from .state import Privilege
@@ -47,8 +49,12 @@ log = logging.getLogger(__name__)
 
 #: a step that failed is not tried again for so long
 AGAIN_S = 3600.0
+#: ... but one that only found no village master (a late answer of the knowledge service) is tried again soon
+NO_MASTER_AGAIN_S = 300.0
 #: the leader looks into the clan's warehouse this often
 BANK_EVERY_S = 4 * 3600.0
+#: the status brings the memory up to the game this often
+WATCH_EVERY_S = 10.0
 #: members listed in the brief at most
 MEMBERS_SHOWN = 60
 STEPS = ("create", "ranks", "level_up", "give", "bank", "skills", "academy", "guard", "knights", "halls", "bid",
@@ -88,6 +94,8 @@ class ClanDesk:
         self.refusal = ""
         self._failed: dict[str, float] = {}
         self._invited_own: dict[str, float] = {}
+        self._rank_asked: set[str] = set()
+        self._watched_at = 0.0
 
     # ------------------------------------------------------------------
     # What is
@@ -107,6 +115,7 @@ class ClanDesk:
     def watch(self, now: float | None = None) -> None:
         """Bring the memory up to the game: joined, left or thrown out, who of the clan is seen, how quiet it is."""
         now = time.time() if now is None else now
+        self._watched_at = now
         s, m, state = self.session, self.memory, self.state
         if state.in_clan and state.listed_at:
             if m.current.get("clan") != state.name:
@@ -117,11 +126,23 @@ class ClanDesk:
             others = [member.name for member in state.online() if member.name != s.char.name]
             m.watch(len(others), now)
             m.saw_members([*others, s.char.name], now)
-        elif not state.in_clan and m.current:
+            self._ask_rank()
+        elif not state.in_clan and m.current and (self.leaving or not state.settling(now)):
             was_leader = bool(m.charter)
             m.left(self.leaving or "expelled", now, leader=was_leader and self.leaving == "dissolved")
             self.leaving = ""
             m.save()
+
+    def _ask_rank(self) -> None:
+        """The member list has no ranks: the leader asks for one member's at a time."""
+        if not self.is_leader:
+            return
+        name = next((member.name for member in self.state.members.values()
+                     if not member.grade and member.name not in self._rank_asked
+                     and not self.state.is_leader(member.name)), None)
+        if name is not None:
+            self._rank_asked.add(name)
+            self.session.send(packets.build_request_pledge_member_power_info(name))
 
     def missing(self) -> dict:
         """What the clan's next level still needs, with the adena of the clan's warehouse counted in."""
@@ -130,6 +151,8 @@ class ClanDesk:
     def brief(self) -> dict:
         """The player and its clan for the status: the society's clan talk and a planner read it."""
         now = time.time()
+        if now - self._watched_at >= WATCH_EVERY_S:  # in a party the options are not looked at for hours
+            self.watch(now)
         s, m, state = self.session, self.memory, self.state
         out: dict = {**self.leaning.brief(), "can_join": m.can_join(now), "can_create": m.can_create(now)}
         if state.invite:
@@ -181,7 +204,7 @@ class ClanDesk:
             return out
         if not state.listed_at:
             return out
-        gift = self.choice.gift(s.adena, self.reserve, now)
+        gift = self.choice.gift(s.adena, self.reserve, now) if state.level >= WAREHOUSE_LEVEL else 0
         if gift:
             offer("give", 0.25 + 0.3 * lean.loyalty + 0.15 * lean.affinity)
         own = self.windows()
@@ -195,7 +218,7 @@ class ClanDesk:
             self.memory.charter = self.leader.charter.dump()
         if not self.memory.current.get("ranks_set"):
             offer("ranks", 0.9)
-        if self.bank.adena is None or now - self.bank.seen_at > BANK_EVERY_S:
+        if state.level >= WAREHOUSE_LEVEL and (self.bank.adena is None or now - self.bank.seen_at > BANK_EVERY_S):
             offer("bank", 0.3 + 0.2 * getattr(self.persona, "conscientiousness", 0.5))
         missing = self.missing()
         if state.level < MAX_LEVEL and not missing:
@@ -248,8 +271,9 @@ class ClanDesk:
             return False
         ok = bool(step(**args))
         if not ok:
-            self._failed[what] = time.time()
             self.refusal = self.refusal or self.office.refusal or self.bank.refusal or self.hall.refusal
+            soon = AGAIN_S - NO_MASTER_AGAIN_S if self.refusal == NO_MASTER else 0.0
+            self._failed[what] = time.time() - soon
             log.info("Clan step %s failed: %s", what, self.refusal)
         self.watch()
         self.memory.save()
@@ -286,11 +310,20 @@ class ClanDesk:
             self.refusal = "the clan is at the top level"
             return False
         cost = LEVELS[state.level + 1]
-        if s.adena < cost.adena and self.bank.take(cost.adena - s.adena) <= 0:
+        if s.adena < cost.adena and (self._no_warehouse() or self.bank.take(cost.adena - s.adena) <= 0):
             return False
         return self.office.level_up()
 
+    def _no_warehouse(self) -> bool:
+        """The clan is too young for a warehouse (sets the refusal)."""
+        if self.state.level >= WAREHOUSE_LEVEL:
+            return False
+        self.refusal = f"the clan has a warehouse from level {WAREHOUSE_LEVEL} on"
+        return True
+
     def _give(self, adena: int = 0) -> bool:
+        if self._no_warehouse():
+            return False
         amount = int(adena) or self.choice.gift(self.session.adena, self.reserve, time.time())
         given = self.bank.give(amount) if amount > 0 else 0
         if given:
@@ -298,7 +331,7 @@ class ClanDesk:
         return given > 0
 
     def _bank(self) -> bool:
-        return self.bank.look() is not None
+        return not self._no_warehouse() and self.bank.look() is not None
 
     def _skills(self) -> bool:
         state = self.state
