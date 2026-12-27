@@ -26,6 +26,7 @@ from l2_agent.tactics.facts.situation import Situation
 from l2_agent.tactics.forecast import Rating, TacticForecast
 from l2_agent.tactics.maneuvers.lure import Lure
 from l2_agent.tactics.tactic import Amount, Pull, Tactic
+from l2_agent.session import Session as GameSession
 from l2_agent.testing.tactic_table import places
 from l2_client import packets
 from tests.test_party_play import FakeFighter, FakeSession, attack
@@ -792,6 +793,24 @@ class KeepRoomTest(RunnerCase):
         self.line(s, "займаємо цю кімнату", TANK, own=True)
         keeper._listen(time.time(), keeper.mates())
         self.assertEqual((keeper.kept, keeper.room.id, keeper.said), (2, 2, []), "and does not answer itself")
+
+    def test_the_room_is_the_one_where_it_was_said(self):
+        """Trial of 2026-12-27: read 15 s later, beside another room."""
+        for own, who in ((True, TANK), (False, CRYER)):
+            s, play, keeper = self.two((600, 0))
+            s.players[CRYER] = (600, 0)
+            self.line(s, "займаємо цю кімнату", who, own=own)
+            s.chat[-1]["at"] = (3300, 0)
+            keeper._listen(time.time(), keeper.mates())
+            self.assertEqual(keeper.kept, 2)
+
+    def test_a_line_keeps_the_place_of_its_speaker(self):
+        s = SimpleNamespace(char=SimpleNamespace(object_id=1), position=(5, 6, 7), players={2: (8, 9)},
+                            party=SimpleNamespace(members={3: {"pos": (10, 11, 12)}, 4: {}}))
+        places = [GameSession._place_of(s, oid) for oid in (1, 2, 3, 4, 5)]
+        self.assertEqual(places, [(5, 6), (8, 9), (10, 11), None, None])
+        s.party = None
+        self.assertIsNone(GameSession._place_of(s, 3))
 
     def test_an_answer_does_not_name_another_room(self):
         s, play, keeper = self.two((600, 0))

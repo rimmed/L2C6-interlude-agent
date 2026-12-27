@@ -610,9 +610,9 @@ class RoomKeeper:
             return
         if not KEEP.search(text) or NOT_KEEP.search(text) or self.kept and AGREES.search(text):
             return
-        # one we do not see says it beside us most likely
-        at = mates[0].at if line["own"] else next(
-            (m.at for m in mates if m.member.object_id == line.get("object_id") and m.at is not None), mates[0].at)
+        # the place where it was said: we may read the line much later, after a fight. One we do not see is beside us most likely
+        at = line.get("at") or (mates[0].at if line["own"] else next(
+            (m.at for m in mates if m.member.object_id == line.get("object_id") and m.at is not None), mates[0].at))
         room = self.map.room_of(*at)
         if room is None:  # in the door of it
             ways = self.map.ways(Point(*map(int, at), int(self.session.position[2])))
