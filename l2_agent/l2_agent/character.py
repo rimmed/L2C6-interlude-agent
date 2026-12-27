@@ -337,6 +337,8 @@ class Character:
             self.fighter.revive()
         if self.traveller.observer is None and self.traveller.drowns_ashore():
             raise Frozen("it drowns in a town")
+        if not s.world.dead and not self.fighter.attackers():
+            self.equipment.follow_level()
         if self.mind is not None:
             self.mind.run_actions()
             if self.mind.logout:

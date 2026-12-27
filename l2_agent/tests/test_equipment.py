@@ -94,6 +94,25 @@ class WearTest(unittest.TestCase):
             self.assertEqual(e.put_on, [(puts, "weapon")])
             self.assertEqual(e.gear._favourite(ITEMS[290]), puts == 290)
 
+    def test_a_lost_level(self):
+        """2026-12-27: at level 39 one ring of grade C in the second place kept a Warcryer slow and weak for hours."""
+        ITEMS[881] = {**_item("Armor", "rfinger;lfinger", None, "C", mDef=30.0), "item_id": 881}
+        ITEMS[882] = {**_item("Armor", "rfinger;lfinger", None, "D", mDef=20.0), "item_id": 882}
+        ITEMS[70] = {**_item("Weapon", "rhand", "SWORD", "C", pAtk=200.0), "item_id": 70}
+        for bag, off in (([882, 882, SWORD], [70, 881]), ([882], [881])):  # a weapon too strong is better than none
+            e, taken = equipment(WARRIOR, bag, worn=[70, 881]), []
+            e.session.char.level, e.session.knowledge.item_name = 40, str
+            e._take_off = lambda item, t=taken: (item.update(equipped=False), t.append(item["item_id"]))
+            e.follow_level()
+            self.assertEqual(taken, [])
+            e.session.char.level = 39
+            e.follow_level()
+            self.assertEqual(taken, off)
+            self.assertIn(882, [i for i, _ in e.put_on])
+            self.assertLessEqual({881, 70}, e.gear.to_wear())  # for level 40 again
+            e.session.char.level = 37
+            self.assertNotIn(881, e.gear.to_wear())
+
     def test_arrows_of_the_best_bow(self):
         """2026-12-27: without arrows for its bow a Phantom Ranger went on with a quest's bow and never bought any."""
         ITEMS[286] = {**_item("Weapon", "lrhand", "BOW", "C", pAtk=400.0), "item_id": 286}

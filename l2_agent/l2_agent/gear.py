@@ -31,6 +31,8 @@ PAIRS = ("ear", "finger")
 #: the grades in order, and the level each is worn from without a penalty (Interlude)
 GRADES = ("", "D", "C", "B", "A", "S")
 GRADE_LEVEL = {"": 1, "D": 20, "C": 40, "B": 52, "A": 61, "S": 76}
+#: gear so many levels above the character's own is kept for later
+LEVELS_BACK = 2
 
 
 def grade_of(item) -> str:
@@ -88,7 +90,24 @@ class GearRater:
         The items of :meth:`best_in_bag`: not for sale. They are still in the bag when a quest wants another weapon in
         hand, or when the server did not let them be put on.
         """
-        return {item["item_id"] for item in self.best_in_bag().values()}
+        return {item["item_id"] for item in self.best_in_bag().values()} | self._soon()
+
+    def _soon(self) -> set[int]:
+        """Gear of a grade that a level or two more allow: deaths took them away, and they come back."""
+        level = int(getattr(self.session.char, "level", None) or 0)
+        rows = [self.session.knowledge.item(i["item_id"]) for i in self.session.char.items]
+        return {int(row["item_id"]) for row in rows if row is not None and row["type"] in ("Weapon", "Armor")
+                and level < GRADE_LEVEL[grade_of(row)] <= level + LEVELS_BACK and _fits(row, self.mage)} if level else set()
+
+    def above_level(self) -> list[dict]:
+        """
+        The worn pieces of a grade the level does not allow (any more): one of them slows and weakens the character as a
+        whole. A weapon only when the bag has another one.
+        """
+        k, items = self.session.knowledge, self.session.char.items
+        rows = [(i, row) for i in items if (row := k.item(i["item_id"])) is not None]
+        armed = any(row["type"] == "Weapon" and self.suits(row) for _, row in rows)
+        return [i for i, row in rows if i.get("equipped") and not self.allowed(row) and (armed or row["type"] != "Weapon")]
 
     def _one_piece_worn(self) -> bool:
         k = self.session.knowledge

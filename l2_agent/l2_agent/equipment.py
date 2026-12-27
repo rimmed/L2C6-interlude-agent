@@ -125,6 +125,8 @@ class Equipment:
         self.wanted: set[int] = set()
         #: a weapon a quest wants in hand whatever else is better, 0: none
         self._held = 0
+        #: the level the gear was chosen at
+        self._geared_at: int | None = None
         #: what a piece of gear is worth to this character
         self.gear = GearRater(session)
         #: when it waits for a player's offer instead of paying the merchant (``market.gear_wish.GearWish``)
@@ -146,6 +148,10 @@ class Equipment:
             return
         s, k = self.session, self.session.knowledge
         mage = is_mage(s.char.class_id)
+        self._geared_at = getattr(s.char, "level", None)
+        for item in self.gear.above_level():
+            log.info("%s is above level %s: off", k.item_name(item["item_id"]), self._geared_at)
+            self._take_off(item)
         for slot, item in self.gear.best_in_bag().items():
             if slot in PAIRS:  # the server would swap always the same one of the two: make room for it
                 worn_here = [i for i in s.char.items if i.get("equipped") and (row := k.item(i["item_id"])) is not None
@@ -153,6 +159,11 @@ class Equipment:
                 if len(worn_here) >= 2:
                     self._take_off(min(worn_here, key=lambda i: _strength(k.item(i["item_id"]), mage)))
             self.wear(item, slot)
+
+    def follow_level(self) -> None:
+        """After a level won, or lost by a death: another grade may be allowed now, or no longer."""
+        if self._geared_at != self.session.char.level:
+            self.wear_best()
 
     def _take_off(self, item: dict) -> bool:
         s, oid = self.session, item["object_id"]
