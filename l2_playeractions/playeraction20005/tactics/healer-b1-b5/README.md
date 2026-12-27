@@ -11,7 +11,7 @@ Agents only, all level 48, `tactics` 1, from the corridor of room 7, soulshots a
 |---|---|---|---|
 | Kills, an hour | 24, 48 | 18, 36 | 40, 96 |
 | Damage taken a kill | 1066 | 1668 | 1452 |
-| Lowest HP: Gardric / Theliand | 35 % / - | 51 % / - | 46 % / 56 % |
+| Lowest HP: Gardric / Theliand (in fights or by the second) | 33 % / - | 43 % / - | 46 % / 55 % |
 | Aldwena's MP, lowest / mean | 78 / 86 % | 83 / 96 % | 31 / 86 % |
 | Heals (Heal, Battle Heal, Group Heal) | 0 | 45, 0, 1 | 74, 2, 2 |
 | Rest: Gardric / Theliand | 14 % / - | 35 % / - | 3 % / 4 % |
