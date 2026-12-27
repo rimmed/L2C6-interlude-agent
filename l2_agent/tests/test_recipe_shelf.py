@@ -95,7 +95,7 @@ class ChoiceTest(ShelfCase):
                 for number, i, stems in ((944, cheap, 1), (945, dear, 3))]
         for given, seen, learned in (([dear], False, 945), ([dear], True, 944), ([cheap, dear], False, 944),
                                      ([], False, 944)):
-            craft = self.shelf((), PARTS).craft
+            craft = self.shelf(places=1).craft
             world = craft.session.knowledge
             world.item_price = lambda i, usual=world.item_price: 100 if i in papers else usual(i)
             world.papers = {**Shop.papers, **papers}
@@ -103,6 +103,9 @@ class ChoiceTest(ShelfCase):
             if seen:
                 craft.sources.prices.see(cheap, 100, "ask", "Ann", now=time.time())
             self.assertEqual([r.id for r in craft.places._choose(craft.book.known(), both).learn], [learned], (given, seen))
+            craft.session.storage = {"dwarf_recipes": 50}
+            learn = craft.places._choose(craft.book.known(), both).learn
+            self.assertEqual([r.id for r in learn], [944, 945], "with room for both it works by the one it has a copy of")
 
     def test_rivals_lower_the_value(self):
         craft = self.shelf((), (NECKLACE, *PARTS)).craft
