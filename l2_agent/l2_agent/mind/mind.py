@@ -772,6 +772,8 @@ class Mind:
                 ok = c.traveller.walk(target, arrive=arrive)
             return bool(ok), f"at {s.position}"
         if k == "invite":
+            if self.character.watch is not None:
+                self.character.watch.invited()
             return social.invite(a["player"], int(a.get("distribution", self.tuning["loot_distribution"]))), ""
         if k in ("accept_invite", "decline_invite"):
             if social.invited_by is None:
@@ -1185,6 +1187,7 @@ class Mind:
             "closed": [d.brief() for d in self.book.closed[-5:]],
             "chat": [{"t": round(line["time"]), "ch": line["channel"], "name": line["name"], "text": line["text"],
                       "own": line["own"]} for line in list(s.chat)[-10:]],
+            **({"aims": c.watch.status()} if c.watch is not None else {}),
             "persona": {**persona.traits, **persona.motives},
             "mood": {"tilt": round(mood.tilt, 2), "boredom": round(mood.boredom, 2), "fatigue": round(mood.fatigue, 2)},
         }
@@ -1234,7 +1237,7 @@ class Mind:
             lacks = c.hunt_check.from_players(party=bool(self.session.party))
             self._market_at, self._market_cache = now, {
                 "town": c.market.town, "on_market": c.market.on_market,
-                "goods": c.market.goods(),
+                "goods": c.market.goods(), "wares": round(c.market.craft.wares(), 2) if c.market.craft is not None else 0.0,
                 "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy, lacks)}
         return self._market_cache
 

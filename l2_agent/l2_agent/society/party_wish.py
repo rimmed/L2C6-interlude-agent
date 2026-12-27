@@ -19,6 +19,11 @@ SUPPORT_WISH = LOOKS_FROM + 0.05
 DEATH_S = 3600.0
 #: after a party of its own it plays alone at least this long
 REST_S = (600.0, 2400.0)
+#: a crafter whose shelf is full wants one so much less: it is there to sell. Five of six were taken along between two
+#: stays in their stores on 2026-12-27, and nobody had shots to buy
+WARES_WISH = 0.4
+#: who has no shots gets some first: in a party it goes where the leader goes, and to no market
+SHOTLESS_WISH = 0.25
 
 
 class PartyWish:
@@ -57,6 +62,11 @@ class PartyWish:
             + min(0.1 * died, 0.3) + 0.25 * float(mood.get("boredom") or 0.0) + self.whim
         if status.get("class_id") in SUPPORTS:
             wish = max(wish, SUPPORT_WISH)
+        wish += float((status.get("aims") or {}).get("party") or 0.0)  # what the player wants of the game
+        wish -= WARES_WISH * float((status.get("market") or {}).get("wares") or 0.0)
+        lacks = (status.get("supplies") or {}).get("lacks") or []
+        if any(lack.get("what") == "shots" and not lack.get("have") for lack in lacks):
+            wish -= SHOTLESS_WISH
         if now < self.rests_until:
             wish -= 0.4
         if float(mood.get("fatigue") or 0.0) > 0.85:

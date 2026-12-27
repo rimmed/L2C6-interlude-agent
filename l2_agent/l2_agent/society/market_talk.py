@@ -14,6 +14,7 @@ import random
 import re
 from dataclasses import dataclass
 
+from ..knowledge import GRADED_SHOTS
 from ..market.deal import MEET_S, OFF, TRIP_WORTH
 from ..market.places import TOWN_REACH, Landmark, beside, landmark_for, landmark_in, nearest_market, town_in
 from .haggle import Haggle, adena_text, item_of, numbers, parse_offer, side_of
@@ -25,6 +26,8 @@ TALK_S = 300.0
 #: an agent's own WTS / WTB in the trade chat at most this often (and only with goods worth it)
 SHOUT_EVERY_S = (900.0, 1800.0)
 SHOUT_WORTH = 1000
+#: shots for sale are told of again after so long, and a handful is not worth anybody's way
+SHOTS_EVERY_S, SHOTS_LEAST = (600.0, 1200.0), 200
 #: whispers answer an ad for so long
 AD_S = 900.0
 #: a deal agreed on is the only one until it is done or called off, or so long (the way there and the wait)
@@ -102,6 +105,8 @@ class MarketTalk:
         self.rng = rng or random.Random()
         self.talks: dict[tuple[str, str], Talk] = {}
         self.shout_at: dict[str, float] = {}
+        #: agent -> when it may tell of its shots again
+        self.shots_at: dict[str, float] = {}
         #: agent -> its own last ad: (side, town, when); a whisper after it is about these things
         self.advertised: dict[str, tuple[str, str, float]] = {}
         #: hagglings that came to nothing: (agent, player) -> (the talk, when)
@@ -244,7 +249,7 @@ class MarketTalk:
             if have <= 0:
                 return None
             count = min(count or have, have)
-        name = UA_NAMES.get(item_id) or str(entry.get("name") or item_id).split(":")[-1].strip()
+        name = self._called({**entry, "item_id": item_id})
         haggle = Haggle(sells, item_id, name, count, start, limit, traits, self.rng, float(entry.get("value") or 0),
                         have)
         self.talks[(link.name, player)] = Talk(link, player, haggle, now, town)
@@ -388,7 +393,7 @@ class MarketTalk:
         goods = [{"item_id": h.item_id, "count": h.count}]
         adena = [{"item_id": ADENA, "count": h.price * h.count}]
         give, take = (goods, adena) if h.sells else (adena, goods)
-        return {"kind": "deal", "args": {"player": player, "give": give, "take": take, 
+        return {"kind": "deal", "args": {"player": player, "give": give, "take": take,
                                          **({"wait_s": MEET_S, "town": talk.town} if talk.town else {}),
                                          **({"place": talk.place.beside} if talk.place is not None else {})},
                 "why": f"agreed in the chat: {h.count} x {h.item_id} at {h.price}", "ttl": 600}
@@ -397,6 +402,8 @@ class MarketTalk:
 
     def shout(self, link, now: float) -> str | None:
         """Now and then a WTS (or a trader's WTB) of the agent in the trade chat."""
+        if not self.partner(link, now) and (shots := self._shots_ad(link, now)):
+            return shots
         due = self.shout_at.get(link.name)
         if due is None:
             self.shout_at[link.name] = now + self.rng.uniform(*SHOUT_EVERY_S) * self.rng.random()
@@ -427,7 +434,7 @@ class MarketTalk:
         if crafts and self.rng.random() < ASKS_FOR_GEAR:
             return self._buys(link, crafts, town, now)
         if goods and worth >= SHOUT_WORTH:
-            names = ", ".join(UA_NAMES.get(int(g["item_id"])) or str(g["name"]).split(":")[-1].strip() for g in goods[:3])
+            names = ", ".join(self._called(g) for g in goods[:3])
             self.advertised[link.name] = ("wts", town, now)
             return self.rng.choice(SHOUT_SELL).format(names=names) + where
         wants = [w for w in market.get("wants", []) if w.get("count", 0) >= 10]
@@ -435,9 +442,32 @@ class MarketTalk:
             return self._buys(link, wants, town, now)
         return None
 
+    def _shots_ad(self, link, now: float) -> str | None:
+        """
+        Shots for sale in a town are told at once and by themselves: whoever is out of them goes where it heard of
+        some. In the rehearsal of 2026-12-27 two of 52 ads named shots, both at the end, and 12 of 17 ways were in vain.
+        """
+        market = self._market(link)
+        town = str(market.get("town") or "")
+        if not town or now < self.shots_at.get(link.name, 0.0):
+            return None
+        shots = [g for g in market.get("goods", []) if int(g["item_id"]) in GRADED_SHOTS and g.get("count", 0) >= SHOTS_LEAST]
+        if not shots:
+            return None
+        self.advertised[link.name] = ("wts", town, now)
+        self.shots_at[link.name] = now + self.rng.uniform(*SHOTS_EVERY_S)
+        names = ", ".join(self._called(g) for g in sorted(shots, key=lambda g: -g["count"])[:3])
+        return f"{self.rng.choice(SHOUT_SELL).format(names=names)}, {town}"
+
+    @staticmethod
+    def _called(entry: dict) -> str:
+        item_id, name = int(entry["item_id"]), str(entry.get("name") or entry["item_id"])
+        if item_id in GRADED_SHOTS:  # "B-grade" alone says nothing to anybody
+            return UA_NAMES.get(item_id) or name
+        return UA_NAMES.get(item_id) or name.split(":")[-1].strip()
+
     def _buys(self, link, wants: list[dict], town: str, now: float) -> str:
-        names = ", ".join(UA_NAMES.get(int(w["item_id"])) or str(w["name"]).split(":")[-1].strip()
-                          for w in self.rng.sample(wants, min(3, len(wants))))
+        names = ", ".join(self._called(w) for w in self.rng.sample(wants, min(3, len(wants))))
         self.advertised[link.name] = ("wtb", town, now)
         return f"{self.rng.choice(SHOUT_BUY).format(names=names)}, {town}"
 

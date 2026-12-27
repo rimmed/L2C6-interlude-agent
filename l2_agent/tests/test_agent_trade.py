@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from l2_agent.knowledge import GRADED_SHOTS
 from l2_agent.market.deal import OFF
 from l2_agent.market.desk import MarketDesk
 from l2_agent.market.places import MARKETS, nearest_market, town_in
@@ -93,6 +94,30 @@ class MarketEveningTest(unittest.TestCase):
         self.assertEqual(advertised[:2], ("wts", "Dion"))
         self.assertEqual(ad(party=[{"name": "X"}]), (None, None))
         self.assertEqual(ad(market={"goods": [goods(ask=100, count=10)], "town": ""}), (None, None))
+
+    def test_shots_for_sale_are_told_at_once_and_again(self):
+        """2026-12-27: two of 52 ads named shots, and the buyers went from town to town in vain."""
+        shots = {"item_id": 1463, "name": "Soulshot: D-grade", "count": 3000, "ask": 11, "least": 9, "value": 11}
+        link = SimpleNamespace(name="Gnom", talker=None, status={
+            "market": {"goods": [goods(ask=100, count=500), shots], "wants": [], "town": "Gludin"}})
+        talk = MarketTalk(random.Random(2))
+        lines = [(t, line) for t in range(0, 3600, 30) if (line := talk.shout(link, float(t)))]
+        told = [t for t, line in lines if "сс д" in line and line.endswith("Gludin")]
+        self.assertEqual(told[0], 0)
+        self.assertTrue(3 <= len(told) <= 7, told)
+        shots["count"] = 100
+        self.assertIsNone(talk._shots_ad(link, 9000.0), "a handful waits its turn among the other goods")
+
+    def test_shots_of_every_grade_are_understood(self):
+        """The ad for soulshots of B grade said "B-grade": nobody knew what was for sale."""
+        kinds = {1463: "Soulshot", 2510: "Spiritshot", 3948: "Blessed Spiritshot"}
+        names = {first + n: f"{kind}: {grade}-grade" for first, kind in kinds.items() for n, grade in enumerate("DCBAS")}
+        self.assertEqual(set(names), GRADED_SHOTS)
+        for item_id, name in names.items():
+            link = SimpleNamespace(name="Gnom", talker=None, status={"market": {
+                "goods": [{"item_id": item_id, "name": name, "count": 900, "ask": 60, "least": 50}], "town": "Giran"}})
+            line = MarketTalk(random.Random(item_id)).shout(link, 0.0)
+            self.assertEqual([(o.side, o.item_id) for o in parse_offer(line, names, lambda _i: 60)], [("wts", item_id)], line)
 
     def test_goods_sold_meanwhile_are_not_promised(self):
         """The seller's merchant took them while they haggled: it says so, no deal is opened."""

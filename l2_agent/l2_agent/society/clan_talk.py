@@ -104,6 +104,7 @@ class ClanTalk:
         self.persona = persona
         self.rng = rng or random.Random()
         self.leaning = ClanLeaning.of(persona)
+        self._lifts = (0.0, 0.0)
         self.memory = memory or ClanMemory(getattr(persona, "name", "") or "agent")
         self.choice = ClanChoice(self.leaning, self.memory, self.rng)
         self.leader = ClanLeader(self.leaning, self.memory, rng=self.rng)
@@ -149,6 +150,8 @@ class ClanTalk:
         self._status = status
         if attitude is not None:
             self._attitude = attitude
+        aims = status.get("aims") or {}
+        self._lean(float(aims.get("clan") or 0.0), float(aims.get("lead") or 0.0))
         me = status.get("clan_self") or {}
         clan = status.get("clan") or {}
         # the waiting times and the clan are the character's to know: its side keeps them
@@ -163,6 +166,12 @@ class ClanTalk:
             self.leader.charter = ClanCharter.load(me["charter"])
         if "recruits" in me:
             self.leader.steered["recruit"] = bool(me["recruits"])
+
+    def _lean(self, clan: float, lead: float) -> None:
+        """What the player wants of the game now (``l2_agent.aims``) moves its leaning."""
+        if (clan, lead) != self._lifts:
+            self._lifts = (clan, lead)
+            self.leaning = self.choice.leaning = self.leader.leaning = ClanLeaning.of(self.persona).lifted(clan, lead)
 
     @property
     def name(self) -> str:

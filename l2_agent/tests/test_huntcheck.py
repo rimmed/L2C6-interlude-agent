@@ -172,9 +172,10 @@ class PlayersShotsTest(unittest.TestCase):
         where = SimpleNamespace(in_vain=lambda *_: self.fail("it got some"))
         market = SimpleNamespace(buy_shots=lambda shot, count, stop: stops.append(stop()) or 300, where=where,
                                  go_to=lambda town: trips.append(town) or len(trips) > 1)
-        me = SimpleNamespace(market=market, in_fight=False, mind=SimpleNamespace(interrupt=lambda: True), _shots_trip_at=0.0,
+        bag = self.bag()
+        me = SimpleNamespace(session=bag, market=market, in_fight=False, mind=SimpleNamespace(interrupt=lambda: True), _shots_trip_at=0.0,
                              equipment=SimpleNamespace(auto_shots=lambda: None, _shot_item=lambda: SHOT),
-                             hunt_check=check(self.bag()))
+                             hunt_check=check(bag))
         me._shots_town = lambda: "Dion"
         me._shots_of_players = lambda shot, count: Character._shots_of_players(me, shot, count)
         self.assertEqual(me._shots_of_players(SHOT, 300), 300)

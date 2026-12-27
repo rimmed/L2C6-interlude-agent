@@ -45,6 +45,13 @@ class ClanLeaning:
         values = {**getattr(persona, "traits", {}), **getattr(persona, "motives", {})}
         return cls(_weighed(values, AFFINITY), _weighed(values, LEADERSHIP), _weighed(values, LOYALTY))
 
+    def lifted(self, clan: float = 0.0, lead: float = 0.0) -> "ClanLeaning":
+        """With what the player wants of the game now (the lifts of :class:`~l2_agent.aims.PlayerPlan`) on top."""
+        def moved(value: float, by: float) -> float:
+            return round(max(0.0, min(1.0, value + by)), 3)
+
+        return ClanLeaning(moved(self.affinity, clan), moved(self.leadership, lead), self.loyalty)
+
     @property
     def kind(self) -> str:
         """``solo``: stays alone; ``open``: joins when asked by somebody it likes; ``seeker``: looks for a clan."""

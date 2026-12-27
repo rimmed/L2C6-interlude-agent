@@ -17,7 +17,7 @@ from l2_agent.society.ads import GATHERS, SEEKS, Ad, AdMemory, AdReader, FADES_S
 from l2_agent.society.party_contract import PartyContract
 from l2_agent.society.party_finder import ALONE, CANCEL_S, GATHERING, PLAYING, PartyFinder, Say
 from l2_agent.society.party_talk import AGREE, ASK, FACTS, OFFER, REFUSE, WHO, WORDS, PartyTalk
-from l2_agent.society.party_wish import LOOKS_FROM, PartyWish
+from l2_agent.society.party_wish import LOOKS_FROM, SAYS_YES_FROM, PartyWish
 from l2_agent.society.router import QUESTION, SMALLTALK
 from l2_agent.society.style import ukrainian
 from l2_agent.society.talk_guard import MOST, TalkGuard
@@ -153,6 +153,11 @@ class WishTest(unittest.TestCase):
         alone.rests_until = 100.0
         self.assertLess(alone.value({"level": 25, "class_id": 50}, "dps", 0.0), LOOKS_FROM, "not right after a party")
         self.assertEqual(wish.value({"level": 25, "store": {"kind": "sell"}}, "healer", 0.0), 0.0)
+        fair = wish.value(status, "dps", 0.0)
+        self.assertGreater(fair, SAYS_YES_FROM)
+        self.assertLess(wish.value({"level": 25, "market": {"wares": 1.0}}, "dps", 0.0), SAYS_YES_FROM, "goods to sell first")
+        no_shots = {"level": 25, "supplies": {"lacks": [{"what": "shots", "have": 0}]}}
+        self.assertLess(wish.value(no_shots, "dps", 0.0), fair)
 
 
 class GuardTest(unittest.TestCase):

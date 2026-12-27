@@ -196,6 +196,30 @@ class SessionStoreTest(unittest.TestCase):
         self.assertEqual([(d["side"], d["with"], d["item_id"], d["count"]) for d in s.store_deals],
                          [("sold", "Kavron", 1868, 4), ("bought", "Borvik", 2370, 1)])
 
+    def test_the_bag_is_counted_anew_after_a_sale(self):
+        """The server shows the seller the buyer's new stack as its own (2742 soulshots that were gone, 2026-12-27)."""
+        s, sent = self.s, []
+        s.send = sent.append
+        s._handle(bytes(Writer(0x64).i(559, 2).i(0).s("Borvik").i(3).i(2370).b), 1.0)
+        s._count_bag(9.0)
+        self.assertEqual(sent, [], "a purchase needs no look")
+        for at in (10.0, 10.3):
+            s._handle(bytes(Writer(0x64).i(380, 3).i(0).s("Kavron").i(3).i(1463).i(1).i(4).b), at)
+        s._count_bag(10.6)
+        self.assertEqual(sent, [], "the purchase may not be over yet")
+        s._count_bag(10.9)
+        s._count_bag(12.0)
+        self.assertEqual(sent, [packets.build_request_item_list()])
+        s._handle(bytes([packets.GameServerPacket.ITEM_LIST, 0, 0, 0, 0]), 13.0)
+        self.assertEqual(s.bag_at, 13.0)
+
+    def test_goods_given_in_a_trade_too(self):
+        s, G = self.s, packets.GameServerPacket
+        for own, due in (([], 0.0), ([{"item_id": 1463}], 5.5)):
+            s.trade = SimpleNamespace(own=own, other=[])
+            s._handle(bytes(Writer(int(G.TRADE_DONE)).i(1).b), 5.0)
+            self.assertEqual(s._bag_due, due)
+
 
 class StoreListTest(unittest.TestCase):
     def test_what_was_sold_on_the_way_is_not_put_up(self):
