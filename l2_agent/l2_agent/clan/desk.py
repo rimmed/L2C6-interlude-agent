@@ -289,10 +289,10 @@ class ClanDesk:
                 offer("guard", 0.55)
             elif state.level >= KNIGHTS_LEVEL and knights < 2 * guards and state.reputation - KNIGHTS_COST >= keep:
                 offer("knights", 0.5)
-        if state.level >= HALL_LEVEL and self.leader.charter.wants_hall and not state.hall_id and not self.hall.bid_on:
+        if state.level >= HALL_LEVEL and self.leader.charter.wants_hall and not state.hall_id:
             if self.hall.stale(now):
                 offer("halls", 0.3)
-            elif self.hall.affordable(self.bank.adena or 0) is not None:
+            elif not self.hall.bid_on and self.hall.affordable(self.bank.adena or 0) is not None:
                 offer("bid", 0.6)
         if state.level >= ALLIANCE_LEVEL and not state.ally_id and self.leader.charter.kind == "fame":
             offer("ally", 0.3)

@@ -386,6 +386,8 @@ class HallTest(unittest.TestCase):
 
         def server(command: str):
             what, _, rest = command.partition(" ")
+            if f"_{what}" not in s.dialog.html:
+                return None  # the server drops a link that the page it showed last does not have
             if what == "list":
                 return auction_page("AgitAuctionList.htm", itemsField=AUCTION_ROWS, AGIT_LINK_BACK="bypass -h x")
             if what == "bidding":
@@ -400,12 +402,20 @@ class HallTest(unittest.TestCase):
                 state["bid"] = int(rest.split()[1]) if takes else 0
                 return s.dialog
             if what == "selectedItems":
-                return auction_page("AgitBidInfo.htm" if state["bid"] else "AgitAuctionList.htm")
+                return auction_page("AgitBidInfo.htm", AGIT_NAME="The Golden Chamber",
+                                    AGIT_AUCTION_MYBID=state["bid"]) if state["bid"] else None
             return None
 
         master = Master(s, server)
         first = dialog((DATA / "html" / "auction" / "auction.htm").read_text(encoding="utf-8"))
-        return HallDesk(s, Walk(first), master), master
+        walk = Walk(first)
+
+        def visit(npc_id: int, **_):
+            s.dialog = first
+            return first
+
+        walk.visit = visit
+        return HallDesk(s, walk, master), master
 
     def test_look_and_afford(self):
         hall, _ = self.hall(bank=12000000)
@@ -420,6 +430,10 @@ class HallTest(unittest.TestCase):
         self.assertTrue(hall.bid(auction, 8000000))
         self.assertIn(f"npc_{NPC}_bid 31 8000000", master.clicked)
         self.assertEqual((hall.bid_on["auction"], hall.bid_on["amount"], auction.lease), (31, 8000000, 500000))
+        self.assertEqual(hall.own_bid(), {"name": "The Golden Chamber", "amount": 8000000})
+        hall.bid_on = {}  # started again: the auctioneer tells it
+        hall.look()
+        self.assertEqual((hall.bid_on["name"], hall.bid_on["amount"]), ("The Golden Chamber", 8000000))
 
     def test_bid_refused(self):
         hall, master = self.hall(bank=5000000)
