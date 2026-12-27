@@ -1064,7 +1064,7 @@ class Mind:
         if m.chosen("keep"):
             notes.append(f"stored {m.deposit()}")
         if m.chosen("npc_sell"):
-            notes.append(f"merchant paid {m.npc_sell(KEEP | self.character.equipment._skill_items())}")
+            notes.append(f"merchant paid {m.npc_sell(KEEP | self.character.equipment.not_for_sale())}")
         if a.get("store") and m.chosen("market_sell"):
             stop = self._new_command
             notes.append(f"store {'sat' if m.market_sell(float(a.get('minutes', 20)), stop) else m.shop.refusal}")

@@ -94,7 +94,12 @@ class WearTest(unittest.TestCase):
             e = equipment(7, [286], worn=[3028], counts=counts)
             e.gear.favourite, e.gear.allowed = favourite, lambda _: True
             self.assertEqual((e._arrow_item(), e.out_of_arrows()), (arrow, out))
+            self.assertEqual(286 in e._own_weapons(), favourite == "BOW")
         self.assertFalse(equipment(WARRIOR, [], worn=[SWORD]).out_of_arrows())
+
+    def test_keeps_its_weapon_beside_the_one_of_a_quest(self):
+        """2026-12-27: with a quest's bow in hand a Phantom Ranger sold its own one."""
+        self.assertEqual(equipment(WARRIOR, [SWORD], worn=[SQUIRES])._own_weapons(), {SWORD})
 
     def test_a_rogue_keeps_its_light_armor(self):
         ITEMS[391] = {**_item("Armor", "chest", pDef=60.0), "armor_type": "LIGHT", "item_id": 391}

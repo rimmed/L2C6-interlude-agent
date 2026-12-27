@@ -288,11 +288,32 @@ class Equipment:
         The arrows of the bow in hand; an archer's are those of its best bow, which it puts away without arrows and
         while a quest wants another one in hand.
         """
+        bow = self._bow()
+        return ARROWS[grade_of(bow)] if bow is not None else None
+
+    def _bow(self) -> dict | None:
+        """The bow in hand, an archer's best one."""
         mine = self.gear.favourite == "BOW"
         rows = [row for i in self.session.char.items if (i.get("equipped") or mine)
                 and (row := self.session.knowledge.item(i["item_id"])) is not None and row["weapon_type"] == "BOW"
                 and (i.get("equipped") or row["for_npc"] is not True and self.gear.allowed(row))]
-        return ARROWS[grade_of(max(rows, key=lambda r: _strength(r, False)))] if rows else None
+        return max(rows, key=lambda r: _strength(r, False), default=None)
+
+    def not_for_sale(self) -> set[int]:
+        """What no merchant gets now, beside :data:`KEEP`."""
+        return self._skill_items() | self._own_weapons()
+
+    def _own_weapons(self) -> set[int]:
+        """
+        What it takes in hand again later: the best weapon while a quest wants another one in hand, and an archer's bow
+        that waits for arrows.
+        """
+        k, mage = self.session.knowledge, is_mage(self.session.char.class_id)
+        rows = [row for i in self.session.char.items if (row := k.item(i["item_id"])) is not None
+                and row["type"] == "Weapon" and self._suits(row, mage)]
+        bow = self._bow()
+        best = max(rows, key=lambda r: _strength(r, mage), default=None)
+        return {int(row["item_id"]) for row in (bow, best) if row is not None}
 
     def out_of_arrows(self) -> bool:
         """The bow has next to none left: the character would stand there, or shoot with a much worse one."""
@@ -420,7 +441,7 @@ class Equipment:
                 warehouse = self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse)
                 if warehouse is None or self.trader.deposit(warehouse, stash) or warehouse not in self.trader.no_warehouse:
                     break
-        self.trader.sell(grocer, KEEP | stash | (hold or set()) | self._skill_items())
+        self.trader.sell(grocer, KEEP | stash | (hold or set()) | self.not_for_sale())
         wanted = {}
         if s.item_count(LESSER_HEALING_POTION) < cfg.potions_min:
             wanted[LESSER_HEALING_POTION] = cfg.potions_buy

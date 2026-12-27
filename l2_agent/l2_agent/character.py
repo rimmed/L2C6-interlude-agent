@@ -727,7 +727,7 @@ class Character:
 
     def _do_npc_sell(self) -> bool:
         self.market.plan(write=True)
-        return self.market.npc_sell(KEEP | self.equipment._skill_items()) > 0
+        return self.market.npc_sell(KEEP | self.equipment.not_for_sale()) > 0
 
     def _do_gear(self, _level: int) -> bool:
         return self.equipment.buy_upgrades()
