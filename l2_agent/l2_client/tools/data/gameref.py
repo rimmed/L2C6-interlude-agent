@@ -209,7 +209,8 @@ def fingerprint(stats: Path = DATAPACK_STATS) -> str:
     h = hashlib.sha256()
     for sub in SOURCE_DIRS:
         root = stats / sub
-        for f in sorted(p for p in root.rglob("*.xml")):
+        # the clan skill tree is not read (skill_data.PLEDGE_TREE): the server may change it
+        for f in sorted(p for p in root.rglob("*.xml") if p.name != "pledgeSkillTree.xml"):
             h.update(str(f.relative_to(stats)).encode())
             h.update(f.read_bytes())
     return h.hexdigest()

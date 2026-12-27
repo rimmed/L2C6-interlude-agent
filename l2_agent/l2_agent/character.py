@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from l2_client import packets
 
+from .clan.desk import ClanDesk
 from .combat import Fighter
 from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
@@ -148,6 +149,7 @@ class Character:
         self.mind = None
         self.market: MarketDesk | None = None
         self.signs: SignsDesk | None = None
+        self.clan_desk: ClanDesk | None = None
 
     @property
     def account(self) -> str:
@@ -199,6 +201,9 @@ class Character:
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
                                    self.talker, self.trader, self.hunter, self.cfg.state_dir, rng=self.rng)
+        if self.cfg.clans:
+            self.clan_desk = ClanDesk(s, self.agent, self.persona, self.traveller, self.talker, self.trader,
+                                      self.cfg.state_dir, reserve=self.cfg.reserve, rng=self.rng)
         s.listeners.append(self._refresh_status)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
@@ -487,6 +492,8 @@ class Character:
         out += self._market_options()
         if self.signs is not None:
             out += [Option(step, score) for step, score in self.signs.options()]
+        if self.clan_desk is not None:
+            out += [Option(step, score) for step, score in self.clan_desk.options()]
         region = self.traveller.region
         if self.traveller.here == region.area and region.travel_to and level >= TRAVEL_LEVEL and not career:
             fee = self.traveller.fee(region.gatekeeper, region.travel_to) or 0
@@ -692,6 +699,9 @@ class Character:
         for _ in range(self.fighter.deaths - deaths):
             self.mood.died()
         return ok
+
+    def _do_clan(self, what: str) -> bool:
+        return self.clan_desk.run(what)
 
     def _do_market_sell(self) -> bool:
         self.market.plan(write=True)

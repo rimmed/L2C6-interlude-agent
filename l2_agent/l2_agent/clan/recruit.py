@@ -1,0 +1,130 @@
+"""
+The words of a clan's recruiting: its ad in the open chat, a player's request to be taken, the answers, the welcome and
+the goodbye in the clan's chat (:class:`Recruiter` writes them from templates), and what such a line of another
+player means (:func:`read`). An agent reads the players' lines and the agents' own the same way.
+
+A clan is named in an ad as the game spells it (Latin letters and digits), right after the word "клан".
+"""
+
+from __future__ import annotations
+
+import random
+import re
+from dataclasses import dataclass
+
+from ..society.router import skeleton
+
+#: what a line is: a clan recruits / the author looks for a clan / asks to be taken / calls the hearer into its clan
+AD, SEEK, ASK, OFFER, YES, NO = "ad", "seek", "ask", "offer", "yes", "no"
+
+_CLAN = r"klan\w*|clan\w*"
+_ADS = (rf"\b({_CLAN})\b.*\b(nabira\w*|nabir|bere\w*|priima\w*|zaprosu\w*|recruit\w*)\b",
+        rf"\b(nabir|nabira\w*|recruit\w*)\b.*\b({_CLAN})\b",
+        rf"\b({_CLAN})\b.*\bshuka\w* (\w+ )?(ludei|aktivn\w*|gravc\w*|novih|adekvatn\w*)\b")
+_SEEKS = (rf"\b(shuka\w*|ishu|hocu|pidu|pisov bi|pisla b)\b (\w+ )?(v |u |do )?({_CLAN})\b",
+          rf"\bvi[zs]m\w* (mene )?(v |u |do )?({_CLAN})\b", r"\b(lf|looking for) ?clan\b")
+_ASKS = (*_SEEKS, rf"\b(mozna|vizmete|vizmes|priimete|berete|beres)\b.*\b({_CLAN})\b",
+         rf"\b({_CLAN})\b.*\b(mozna|vizmete|priimete|berete)\b")
+_OFFERS = (rf"\b(hoc\w*|pides\w*|idi|davai|pisli|zaprosu\w*)\b.*\b(do nas|(v |u |do )({_CLAN}))\b",
+           rf"\b(do nas|nam) (v |u |do )({_CLAN})\b")
+_YES = r"^(?:o |nu |oi |ta |a )?(\+|tak\b|da\b|ok\w*\b|aha\b|uhu\b|davai\w*\b|hocu\b|zvisno\b|mozna\b|bere\w*\b|pogn\w*\b|zgod\w*\b|idu\b)"
+_NO = r"^(ni\b|ne\b|-|nea\b)|\b(nema misc|ne beremo|vibac\w*|zarano|u nas vid|misc nema|klan povni\w*|ne treba|ne zaraz|ale ni|bez klanu|ne hocu|poki sam|poki ni|v inshomu|vze v klani)\b"
+#: "20+", "від 20", "з 20 рівня"
+_FROM = r"\b(\d{1,2})\s*\+|\b(?:vid|z|from)\s+(\d{1,2})\b"
+_LEVEL = r"\b(\d{1,2})\b"
+_NAME = re.compile(r"(?:клан\w*|[ck]lan\w*)[\s:\"«']+([A-Za-z0-9]{2,16})\b", re.I)
+
+
+@dataclass(frozen=True)
+class ClanLine:
+    """What one chat line said about a clan."""
+
+    kind: str
+    #: the clan named, as the game spells it ("" when none)
+    clan: str = ""
+    #: an ad: the lowest level taken (0: any); a request: the author's level (0: not said)
+    level: int = 0
+    academy: bool = False
+
+
+def _any(patterns, text: str) -> bool:
+    return any(re.search(p, text) for p in patterns)
+
+
+def read(text: str, whisper: bool = False, answer: bool = False) -> ClanLine | None:
+    """
+    A line about clans, ``None`` for any other. ``whisper``: said to the reader alone (a request, a call);
+    ``answer``: the reader waits for a yes or no from the author.
+    """
+    low = skeleton(text)
+    name = _NAME.search(text)
+    clan = name.group(1) if name and name.group(1).lower() not in ("lvl", "level") else ""
+    if answer:
+        if re.search(_NO, low):
+            return ClanLine(NO, clan)
+        if re.search(_YES, low):
+            return ClanLine(YES, clan)
+    if not re.search(rf"\b({_CLAN})\b", low):
+        return None
+    if _any(_ADS, low) and not _any(_SEEKS, low):
+        if whisper:
+            return ClanLine(OFFER, clan)
+        frm = re.search(_FROM, low)
+        level = int(next(g for g in frm.groups() if g)) if frm else 0
+        return ClanLine(AD, clan, level, bool(re.search(r"\bakadem\w*|\bacadem\w*", low))) if clan else None
+    if whisper and _any(_OFFERS, low):
+        return ClanLine(OFFER, clan)
+    if _any(_ASKS if whisper else _SEEKS, low):
+        level = re.search(_LEVEL, low)
+        return ClanLine(ASK if whisper else SEEK, clan, int(level.group(1)) if level else 0)
+    return None
+
+
+class Recruiter:
+    """The lines of one player about clans."""
+
+    ADS = ("Клан {clan} набирає людей {level}+, пишіть в пм", "Набір у клан {clan}, {level}+, пм",
+           "Клан {clan} шукає активних гравців {level}+. пишіть", "клан {clan} набирає {level}+, качаємось разом, пм",
+           "Клан {clan} бере людей від {level} рівня, пишіть в пм")
+    ADS_ACADEMY = ("Клан {clan} набирає людей {level}+, академія для менших, пм",
+                   "Набір у клан {clan}: {level}+ в основу, до 40 в академію, пм")
+    SEEKS = ("шукаю клан, {level} {role}", "{level} {role} шукає клан", "візьміть в клан, {level} {role}",
+             "шукаю активний клан. {level} {role}")
+    ASKS = ("привіт, візьмете в клан? {level} {role}", "привіт! можна до вас у клан? я {level} {role}",
+            "візьміть в клан, {level} {role}", "привіт, ще берете в клан? {level} {role}")
+    OFFERS = ("привіт, не хочеш до нас у клан {clan}?", "слухай, йди до нас у клан {clan}, качаємось разом",
+              "привіт! у нас клан {clan}, якраз набираємо. хочеш до нас?")
+    TAKES = ("так, беремо! побачимось у місті, кину інвайт", "беремо. як будеш поруч, кину запрошення",
+             "+ беремо, підходь до мене як зможеш, запрошу", "так, давай. зустрінемось і прийму")
+    TAKES_AT = ("так, беремо! я в {town} на ринку, підходь", "беремо, я зараз в {town} біля ринку, чекаю",
+                "+ підходь у {town} на ринок, кину інвайт")
+    TAKES_ACADEMY = ("так, але спершу в академію: в основу беремо від {level}. побачимось, кину інвайт",
+                     "беремо в академію, в основу від {level}. зустрінемось і прийму")
+    NO_LEVEL = ("вибач, беремо від {level} рівня", "поки зарано, підростай до {level} і пиши",
+                "у нас від {level}, пиши як докачаєшся")
+    NO_ROOM = ("вибач, зараз місць нема", "зараз клан повний, напиши пізніше", "місць нема поки що, сорі")
+    NO_THANKS = ("дякую, але я поки сам", "дякую, не зараз", "дякую за запрошення, але ні",
+                 "я поки без клану побігаю, дякую")
+    GLAD = ("о, давай!", "так, хочу", "давай, чому ні", "+ кидай")
+    COMING = ("йду", "ок, зараз буду", "біжу", "добре, підходжу")
+    LATER = ("ок, побачимось", "добре, чекаю", "ок, я в {town}", "домовились")
+    HELLO = ("всім привіт!", "привіт, клан", "вітаю всіх, дякую що взяли", "привіт усім :)")
+    WELCOME = ("вітаємо, {name}!", "{name}, привіт!", "о, поповнення. привіт, {name}", "ласкаво просимо, {name}")
+    ONLINE = ("привіт усім", "всім привіт", "привіт, клан", "доброго вечора")
+    BACK = ("привіт, {name}", "о, {name}, привіт", "{name}, вітаю")
+    BYE_QUIET = ("народ, тут зовсім тихо, піду пошукаю активніший клан. дякую за все",
+                 "вибачте, піду далі, тут нікого не буває. удачі всім", "дякую за все, але я піду. бувайте")
+    BYE_ANGRY = ("все, з мене досить. бувайте", "я пішов, так не граються", "бувайте, мені тут не подобається")
+    THANKS = ("дякую, {name}!", "{name}, дякую за внесок у клан", "о, {name} поповнив склад. дякую!")
+    LEVEL_UP = ("клан тепер {level} рівня, вітаю всіх!", "є {level} рівень клану! дякую всім, хто скидався",
+                "апнули клан до {level}, молодці")
+
+    def __init__(self, rng: random.Random | None = None):
+        self.rng = rng or random.Random()
+
+    def line(self, kind: str, **words) -> str:
+        """A line of the kind (an attribute name in small letters: ``ads``, ``takes_at``, ``welcome``, ...)."""
+        return self.rng.choice(getattr(self, kind.upper())).format(**words)
+
+    def ad(self, clan: str, min_level: int, academy: bool = False) -> str:
+        return self.line("ads_academy" if academy else "ads", clan=clan, level=max(min_level, 1))

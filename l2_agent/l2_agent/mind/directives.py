@@ -78,6 +78,18 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     # the Seven Signs (l2_agent.signs): step is look, join, contribute, exchange, reward, aa, hunt or mammon; join
     # may name the side (dawn / dusk) and the seal (1 Avarice, 2 Gnosis, 3 Strife), a hunt its minutes
     "signs": {"step": (str, True), "cabal": (str, False), "seal": (int, False), "minutes": ((int, float), False)},
+    # the clan (l2_agent.clan). clan_invite: a player in sight, into a unit (0 the clan, -1 its academy); clan_answer:
+    # the open invitation; clan_rank: grade 1 (deputy) .. 5 (member); clan: a step of the clan's desk (create,
+    # ranks, level_up, give, bank, skills, academy, guard, knights, halls, bid, ally, own), steer: the leader's wishes
+    "clan_invite": {"player": (str, True), "unit": (int, False)},
+    "clan_answer": {"accept": (bool, True)},
+    "clan_leave": {"reason": (str, False)},
+    "clan_expel": {"player": (str, True)},
+    "clan_rank": {"player": (str, True), "grade": (int, True)},
+    "ally_invite": {"player": (str, True)},
+    "ally_answer": {"accept": (bool, True)},
+    "clan": {"step": (str, True), "name": (str, False), "adena": (int, False)},
+    "clan_steer": {"recruit": (bool, False), "min_level": (int, False), "goal": (str, False)},
     "cancel": {"id": (str, True)},
 }
 MODE_ARGS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
@@ -92,7 +104,7 @@ ROLES = ("tank", "dps", "support", "healer", "spoiler")
 #: RequestSocialAction takes only 2..13: the server kicks the character for any other id (14 was "sad")
 GESTURES = {"greet": 2, "victory": 3, "advance": 4, "no": 5, "yes": 6, "bow": 7, "unaware": 8, "wait": 9,
             "laugh": 10, "think": 11, "applause": 12, "dance": 13}
-CHANNELS = ("all", "party", "whisper", "shout", "trade")
+CHANNELS = ("all", "party", "whisper", "shout", "trade", "clan", "alliance")
 #: how long a directive lasts by default (seconds): an action that could not be done by then is dropped
 DEFAULT_TTL = {"mode": 0.0, "bias": 1800.0, "action": 120.0}
 #: how much a bias moves an option: prefer multiplies by (1 + w) and adds 0.15 w, avoid multiplies by (1 - 0.8 w)

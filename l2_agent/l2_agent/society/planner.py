@@ -94,6 +94,9 @@ class LLMPlanner:
         #: the commands it may use (the society keeps some to itself)
         self.kinds = kinds
         self.schema = schema.commands_schema(kinds, min_items=0)
+        #: the leader of a clan plans with the clan's commands as well
+        self.leader_kinds = (*kinds, *(k for k in schema.LEADER_KINDS if k not in kinds))
+        self.leader_schema = schema.commands_schema(self.leader_kinds, min_items=0)
         #: the reference's tools (:class:`~l2_agent.llm.tools.Tools`), on the plan tick only (events must be quick)
         self.tools = tools
 
@@ -148,8 +151,9 @@ class LLMPlanner:
     def _ask(self, agent, mind: _Mind, role: str, ask: str, meta: dict) -> None:
         persona = getattr(getattr(agent, "talker", None), "persona", None)
         persona = {**(getattr(persona, "traits", None) or {}), **(getattr(persona, "motives", None) or {})} or None
+        leads = bool((agent.status.get("clan_self") or {}).get("leader"))
         messages = prompts.plan_messages(agent.status, list(mind.events), ask, persona, agent.role,
-                                         kinds=self.kinds)
+                                         kinds=self.leader_kinds if leads else self.kinds)
         if mind.recorder is not None:
             mind.recorder.observation(f"llm {role}", agent.status, list(mind.events)[-20:])
         mind.tries, mind.retry_of = 1, None
@@ -159,7 +163,7 @@ class LLMPlanner:
 
             ctx = Context.of(agent.status)
             extra = {"tools": self.tools.schemas(), "runner": lambda name, args: self.tools.call(name, args, ctx)}
-        mind.ticket = self.scheduler.submit(role, messages, agent=agent.name, fmt=self.schema, meta=meta, **extra)
+        mind.ticket = self.scheduler.submit(role, messages, agent=agent.name, fmt=self.leader_schema if leads else self.schema, meta=meta, **extra)
 
     def _answer(self, agent, mind: _Mind) -> list[dict]:
         ticket, mind.ticket = mind.ticket, None

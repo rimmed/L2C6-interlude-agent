@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -41,6 +42,9 @@ class CharacterConfig:
     signs: bool = True
     #: without a mind the character has reached its goal at this level and with its first class, 0: with either
     goal_level: int = 0
+    #: the character takes part in clans (:mod:`l2_agent.clan`): founds one, gives to its warehouse, leads it. Off
+    #: until it has been tried on the live server; ``--clans`` or ``L2_CLANS=1`` turns it on
+    clans: bool = field(default_factory=lambda: os.environ.get("L2_CLANS") == "1")
 
 
 @dataclass

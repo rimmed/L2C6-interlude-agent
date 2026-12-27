@@ -107,6 +107,8 @@ class Agent:
             character.hunt_check.escort = escort
             buff_run = BuffRun(character, self.pilot, self.rng, escort)
             character.hunter.between = buff_run.between
+            if character.clan_desk is not None:
+                character.clan_desk.windows = self.pilot.clanless
             if character.mind is not None:
                 character.mind.companions = self.pilot.companions
                 character.mind.buff_run = buff_run  # in a party play as well
