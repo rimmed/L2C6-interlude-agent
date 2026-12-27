@@ -213,7 +213,7 @@ class ClanAmbition:
         q.refresh()
         moved = self._mark(facts) != before
         if not moved and not self.refusal:
-            self.refusal = f"no progress at condition {s.quests.get(QUEST)}"
+            self.refusal = getattr(q, "refusal", "") or f"no progress at condition {s.quests.get(QUEST)}"
         return moved
 
     def _mark(self, facts) -> tuple:

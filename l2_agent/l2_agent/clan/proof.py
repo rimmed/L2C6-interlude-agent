@@ -117,7 +117,7 @@ class AllianceProof:
         if stage == START:
             q.advance(KRISTOF, facts, prefer=("30756-07.htm",))
             if QUEST not in s.quests:
-                self.refusal = "Sir Kristof Rodemai did not give the quest"
+                self.refusal = getattr(q, "refusal", "") or "Sir Kristof Rodemai did not give the quest"
                 return False
             stage = self.stage()
         if stage == KALIS_FIRST:
