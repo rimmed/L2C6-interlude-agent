@@ -4,8 +4,8 @@ How an agent lives with clans, as a player does: it stays alone, joins a clan or
 the clan's warehouse, and as a leader sets the ranks, raises the clan's level, learns its skills, founds the academy
 and the guards and bids on a clan hall. Wars, sieges and castles are not here: they wait for the PvP layer.
 
-Nothing of this has run against the live server yet (2026-12-26): the unit tests use the datapack's own pages and the
-packets as the server's sources write and read them.
+Run against the live server on 2026-12-27 with two clans of some twenty agents: recruiting, ranks, the warehouse, levels
+2 and 3, the academy and its graduates, an alliance, a bid on a hall, a clan skill and an expulsion.
 
 ## Who does what
 
@@ -20,6 +20,8 @@ packets as the server's sources write and read them.
 | `recruit.Recruiter`, `recruit.read` | society | the words of recruiting (Ukrainian templates) and what a line means |
 | `office.ClanOffice` | character | the village master: found, level up, clan skills, academy, guards, alliance |
 | `bank.ClanBank` | character | the clan's warehouse: members give, the leader looks and takes |
+| `proof.AllianceProof` | character | quest 501, for the clan's fourth level: the leader's and a member's part |
+| `ambition.ClanAmbition` | character | quest 503, for its fifth |
 | `hall.HallDesk` | character | the auctioneer: halls for sale, a bid from the clan's warehouse |
 | `calendar.ClanCalendar` | character | gatherings and who comes (kept for raids and sieges) |
 | `desk.ClanDesk` | character | the facade: `options()` for the utility AI, `run(step)`, `brief()` for the status |
@@ -61,8 +63,6 @@ when its SP, the adena (its own and the warehouse's) and the item are there.
 
 ## Not done
 
-- Levels 3-5 need the Blood Mark (a raid drop) and the items of quests 501 and 503: the desk says what is missing
-  (`clan_self.needs`), nothing goes for them yet.
 - No clan wars, sieges, castles, manor (PvP layer first).
 - The hall: bids only; no functions, no doors, nothing sold.
 
@@ -77,7 +77,13 @@ command `clan_call`. Who put something into the warehouse says so there ("541к 
 to look (`clan_put`). A called member gives more adena and sooner than by itself (`ClanDuty.gift`), likes the hunting
 grounds where the thing drops (`ClanDesk.wanted` feeds the market's `GatherWish`), and puts the thing into the clan's
 warehouse (step `bring`). The leader looks into the warehouse more often while it waits, takes the thing out and raises
-the level. The quests of levels 4 and 5 (501, 503) are not played yet: `brief()["next"]` says `quest`.
+the level. Levels 4 and 5 take a quest each (501, 503, below).
+
+What the clan waits for comes before everything else (`ClanDesk.pressing`): a member's errand, a leader's quest that is
+under way and moved within the last hour and a half. A market shop or a hunt ends for it.
+
+For a day after an expulsion the server lets nobody into the clan (system message 231): the leader and the officers call
+nobody then (`ClanMemory.takes_new`). A graduate of the academy is no expelled member: it may come back at once.
 
 `L2_CLAN_DAY_S` shortens the clan's "day" for a test run (default 86400): the ranks a leader gives by itself come after
 2 and 7 such days, a member gone for 10 is let go.
@@ -99,5 +105,14 @@ leader, Kalis and Sir Kristof do the rest.
 - The things change hands in a plain trade: the member's clan talk opens it beside the leader and puts the thing in;
   the leader's mind takes a trade of a clanmate as it takes one of a party member.
 
-Not live-tested yet. Known open points: the leader under the poison only stands and waits (it does not sit or drink
-by this code); a member killed by the statue comes back by its usual way after a death.
+- The poison takes 20 HP a second, 84 000 in all. The leader takes potions for it along (`POISON_HP`), bought in Giran
+  before the quest, and drinks one whenever its HP are below three quarters. When it dies all the same, the poison and
+  the quest are over: it gives the quest up, says so in the clan's chat, and each member gives up its own (`anew`), for
+  the statue takes nobody twice.
+- The game cuts a long chat line in two, in the middle of a name if need be: every member gets its herb in its own line.
+
+## The quest for the fifth level (503, Pursuit of Clan Ambition)
+
+`ambition.py`, `ClanAmbition`. The leader's bag and the quest's condition say what is next (`plan`): a talk, the Blitz
+Wyrms beside Lutz and Fritz, the drakes' eggs, the Lesser Giants, the grave keeper. The things of the quest drop to the
+leader only, so the members (55+) hunt beside it: it calls them in the clan's chat (`HUNTS`). Not live-tested yet.
