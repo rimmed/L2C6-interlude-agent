@@ -48,13 +48,21 @@ WORDS: list[tuple[str, int]] = [
     (r"(mold )?glue|klei", 4039),
     (r"(mold )?lubricant|mastil\w*", 4040),
     (r"(mold )?hardener|zatverd\w*", 4041),
-    (r"(kris\w*|crystal\w*):? d\b", 1458),
-    (r"(kris\w*|crystal\w*):? c\b", 1459),
+    (r"(kris\w*|cristal\w*):? d\b", 1458),
+    (r"(kris\w*|cristal\w*):? c\b", 1459),
     (r"(hems\w*|gem\w*):? d\b", 2130),
     (r"\b(hast\w*|haste)\b", 734),
     (r"\bmana\b|mana pot\w*|man\w* bank\w*", 728),
     (r"\b(soe|soi|scroll of escape|skrol\w*)\b", 736),
 ]
+#: words that make another thing of the resource or the piece they stand beside: "Bone Helmet" is no bone, "Hard Leather
+#: Shirt" no "Leather Shirt", "Recipe: Steel" no steel. Taken from the item table: what stands there in the names of
+#: other items (without those a player may say of the goods themselves), and how players shorten them
+OTHER_THING = """armor armour gloves gaiters boots shirt helmet helm shoes stockings tunic breastplate shield plate mail
+ ring necklace earring belt cloak cap circlet gauntlets gaunts pants sandals coat robe hood leggings
+ axe club staff blade dagger sword bow spear mace hammer knife dirk halberd katana arrow
+ recipe spellbook fragment pattern design piece pouch purse head potion hard reinforced plated crafted banded scale
+ sealed cursed puma lion manticore drake dragon draconic elven black mithril adamantite crystal""".split()
 SHOTS = r"\b(bsps|bs|bss|sps|spiritshot\w*|blesed spiritshot\w*|soulshot\w*|s|soski|sosk\w*|shot\w*)\b:? ?(d|c|b|a|s|nh|ng|no hrade)?\b"
 #: the trade side of a line
 SELL_WORDS = r"\b(wts|selling|sell)\b|продам|продаю|продаєм|prodam|prodau"
@@ -108,8 +116,23 @@ def side_of(text: str) -> str | None:
     return None
 
 
+_OTHER = frozenset(skeleton(w + end) for w in OTHER_THING for end in ("", "s"))
+
+
+def _by_itself(line: str, start: int, end: int) -> bool:
+    """Whether what the line (a skeleton) names from ``start`` to ``end`` is no part of a longer name."""
+    before, after = re.search(r"([a-z]+)[ +-]*$", line[:start]), re.match(r"[ +-]*([a-z]+)", line[end:])
+    if after is not None and after[1] in ("potion", "piece"):  # "haste potion", "bone, 1 piece" are the goods
+        after = None
+    return not (before is not None and before[1] in _OTHER or after is not None and after[1] in _OTHER)
+
+
 def item_of(text: str, names: dict[int, str] | None = None) -> int | None:
-    """The item the text names: the players' words, the shots and their grades, then the given names."""
+    """
+    The item the text names: the shots and their grades, the given names, then the players' words. A word that is
+    only a part of another thing's name names nothing: 142 adena were agreed on for a Bone Helmet by one who had bones
+    to sell (2026-12-26).
+    """
     s = skeleton(text)
     shots = re.search(SHOTS, s)
     if shots:
@@ -120,10 +143,11 @@ def item_of(text: str, names: dict[int, str] | None = None) -> int | None:
         if kind != "s" or shots.group(2):  # a lone "s" is no soulshot
             return table[grade]
     for name_id, name in sorted((names or {}).items(), key=lambda kv: -len(kv[1])):
-        if skeleton(name) and skeleton(name) in s:
+        full = skeleton(name)
+        if full and any(_by_itself(s, *m.span()) for m in re.finditer(rf"\b{re.escape(full)}(?:e?s)?\b", s)):
             return name_id
     for pattern, item_id in WORDS:
-        if re.search(pattern, s):
+        if any(_by_itself(s, *m.span()) for m in re.finditer(rf"\b(?:{pattern})(?![a-z])", s)):
             return item_id
     return None
 
