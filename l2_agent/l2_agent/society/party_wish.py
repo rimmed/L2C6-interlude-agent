@@ -24,6 +24,9 @@ REST_S = (600.0, 2400.0)
 WARES_WISH = 0.4
 #: who has no shots gets some first: in a party it goes where the leader goes, and to no market
 SHOTLESS_WISH = 0.25
+#: who sits in its store looks for nobody, but reads the ads and packs up for one that wants it. 2026-12-27: a bishop
+#: called for a party for twenty minutes while two of its clan sat beside their stores with a few scraps in them
+STORE_WISH = 0.15
 
 
 class PartyWish:
@@ -54,8 +57,6 @@ class PartyWish:
     def value(self, status: dict, role: str, now: float) -> float:
         if int(status.get("level") or 0) < LEVEL_FROM or status.get("dead"):
             return 0.0
-        if (status.get("store") or {}).get("kind"):
-            return 0.0  # it sits in its store
         mood = status.get("mood") or {}
         died = sum(1 for t in self.deaths if now - t < DEATH_S)
         wish = 0.15 + 0.35 * self._trait("teamplay") + 0.2 * self._trait("social") + ROLE_WISH.get(role, 0.0) \
@@ -71,4 +72,6 @@ class PartyWish:
             wish -= 0.4
         if float(mood.get("fatigue") or 0.0) > 0.85:
             wish -= 0.3  # soon to bed: no new party
+        if (status.get("store") or {}).get("kind"):
+            wish = min(wish - STORE_WISH, (LOOKS_FROM + SAYS_YES_FROM) / 2)
         return max(0.0, min(1.0, wish))

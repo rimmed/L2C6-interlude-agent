@@ -61,8 +61,9 @@ MUST_SHOP = 0.6
 SAVE_FOR, SAVING_SHARE = 3.0, 0.1
 #: at most this share of the adena goes to one piece of a grade
 GRADED_SHARE = 0.6
-#: ... and at most this much for what it wears until its level allows its own gear again
-STOPGAP_SHARE = 0.01
+#: under this share of the adena the price is no matter: the strongest piece. 2026-12-27 one with 67 million bought itself
+#: up through six cheap earrings, one after the other
+TRIFLE = 0.005
 
 
 def weapon_of(session):
@@ -215,11 +216,11 @@ class Equipment:
         s, k = self.session, self.session.knowledge
         mage = is_mage(s.char.class_id)
         merchants = {int(n["npc_id"]) for n in k.npcs_in(self.traveller.town, ("Merchant",))}
-        waits = self.gear.waiting()  # it has better for the level it lost: only something cheap until then
         offer = [row for row in (k.buylist_rows(npc_ids=sorted(merchants)) if merchants else [])
                  if (item := k.item(row["item_id"])) is not None and item["type"] in ("Weapon", "Armor")
                  and self.gear.suits(item)
-                 and (not grade_of(item) or self.wish is None or self.wish.from_merchant(item))]
+                 and (not grade_of(item) or self.wish is None or self.wish.from_merchant(item)
+                      or self.gear.stopgap(item, s.adena) is not None)]  # half dressed it does not wait for a player's
         # from the travelling age on some adena stays for the gatekeepers
         budget = s.adena - self.kept - (self.cfg.reserve if s.char.level < 14 else max(self.cfg.reserve, 10000))
         worn = self._worn(mage)
@@ -242,9 +243,10 @@ class Equipment:
             purse = budget * SAVING_SHARE if dream and _slot(item) != "weapon" else budget
             if grade_of(item):  # the shots and the potions of the next hunts come out of the same purse
                 purse = min(purse, GRADED_SHARE * s.adena)
-            if _slot(item) in waits:
-                purse = min(purse, STOPGAP_SHARE * s.adena)
-            worth = better(item, gain, worn) / math.sqrt(max(price, 1)) if gain > 0 else 0.0
+            stopgap = self.gear.stopgap(item, s.adena)
+            if stopgap is not None:  # it has better for the level it lost
+                purse = min(purse, stopgap)
+            worth = better(item, gain, worn) / math.sqrt(max(price, TRIFLE * s.adena, 1)) if gain > 0 else 0.0
             if 0 < price <= purse and worth > 0 and (best is None or worth > best["worth"]):
                 best = {"worth": worth, "item": int(row["item_id"]), "price": price, "gain": gain, "worn": strength,
                         "list": int(row["list_id"]), "npcs": sellers}

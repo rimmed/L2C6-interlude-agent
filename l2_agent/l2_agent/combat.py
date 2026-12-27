@@ -710,7 +710,10 @@ class Fighter:
         if world.dead_since != self._death_at:
             self._death_at = world.dead_since
             self.deaths += 1
-            self.deadly.died(*self.session.position[:2], self.session.char.level, now)
+            party = getattr(self.session, "party", None)
+            self.deadly.died(*self.session.position[:2], self.session.char.level, now,
+                             alone=party is None or not party.members,
+                             by=[int(m["level"]) for m in self.attackers(now) if m.get("level")])
             log.warning("Died at %s", world.pos)
             self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did),
                                         "attackers": [m.get("name") for m in self.attackers(now)]})

@@ -372,7 +372,7 @@ class ClanDesk:
             return out
         if not state.listed_at:
             return out
-        gift = self.choice.gift(s.adena, self.reserve, now) if state.level >= WAREHOUSE_LEVEL else 0
+        gift = self.choice.gift(s.adena, self.reserve, now, s.char.level) if state.level >= WAREHOUSE_LEVEL else 0
         need = None if self.is_leader else self.call(now)
         if need is not None and state.level >= WAREHOUSE_LEVEL:
             if need.kind == ADENA and now - float(self.memory.current.get("gave_at", 0.0)) >= CALL_GIFT_EVERY_S \
@@ -566,7 +566,7 @@ class ClanDesk:
             return False
         need = None if self.is_leader else self.call()
         called = self.duty.gift(need, self.session.adena, self.reserve) if need is not None else 0
-        amount = int(adena) or called or self.choice.gift(self.session.adena, self.reserve, time.time())
+        amount = int(adena) or called or self.choice.gift(self.session.adena, self.reserve, time.time(), self.session.char.level)
         given = self.bank.give(amount) if amount > 0 else 0
         if given:
             self.memory.gave(given)

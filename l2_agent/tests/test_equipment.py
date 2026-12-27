@@ -78,7 +78,8 @@ class WearTest(unittest.TestCase):
             self.assertEqual(taken, [off] if off else [], level)
             self.assertEqual(e.gear.waiting(), {"ear": {old}} if off else {})
             self.assertEqual(old in e.gear.to_wear(), bool(off), "not for sale")
-            self.assertEqual(e.gear.better(ITEMS[new], {}) > 0, not off, "no dear one instead")
+            self.assertGreater(e.gear.better(ITEMS[new], {}), 0, "a weaker one meanwhile")
+            self.assertEqual(e.gear.stopgap(ITEMS[new], 1_000_000), 40_000 if off else None, "and no dear one")
         e.session.char.level = 55
         self.assertEqual(e.gear.waiting(), {}, "loot of a far grade is for sale")
 

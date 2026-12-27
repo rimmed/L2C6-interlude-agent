@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from l2_agent.combat import HuntResult
-from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, LAST_S, DeadlyPlaces
+from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, HUMBLE_S, LAST_S, DeadlyPlaces
 from l2_agent.hunting import Hunter
 from l2_agent.kbservice.places import hunting_places
 from l2_agent.knowledge import NO_WAY
@@ -62,6 +62,58 @@ class DeadlyTest(unittest.TestCase):
         self.assertEqual({hunter._choose_ground(25.0, False)["name"] for _ in range(10)}, {"Far"})
         hunter._deadly[Point(0, 0, 0)] = time.time() - DEATHS_S
         self.assertEqual(hunter._choose_ground(25.0, False)["name"], "Near")
+
+    def test_deaths_at_many_places(self):
+        """2026-12-27: a warlock of level 67 died five times in half an hour, each time thousands away from the last one."""
+        places = DeadlyPlaces()
+        places.died(107346, -996, 67, 0.0, alone=True, by=(64, 62, 60))
+        self.assertIsNone(places.ceiling(67, 10.0), "one is bad luck")
+        places.died(186417, 22613, 67, 155.0, alone=True, by=(61, 61, 62))
+        self.assertEqual(places.ceiling(67, 160.0), 59)
+        places.died(174196, -8764, 67, 900.0, alone=True, by=(72, 70))
+        self.assertEqual(places.ceiling(67, 901.0), 58)
+        self.assertIsNone(places.ceiling(67 + GROWN, 901.0), "it has grown")
+        places.proved()
+        places.proved()
+        self.assertIsNone(places.ceiling(67, 902.0), "it goes well again")
+        for alone, now in ((False, 10.0), (True, HUMBLE_S + 1.0)):
+            places = DeadlyPlaces()
+            for x in (0, 90000):
+                places.died(x, 0, 67, 0.0, alone=alone, by=(62,))
+            self.assertIsNone(places.ceiling(67, now))
+
+    def test_weaker_monsters_after_them(self):
+        places = DeadlyPlaces()
+        for x in (-90000, -50000):
+            places.died(x, 0, 25, time.time(), alone=True, by=(25,))
+        hunter, asked = self.hunter(places), []
+        hunter.session.knowledge.hunting_grounds = lambda area, level, below, above, **k: asked.append((below, above)) or []
+        hunter._elsewhere = lambda: []
+        hunter._choose_ground(24.0, False)
+        self.assertEqual(asked, [(7, -3)])
+        q = QuestRunner.__new__(QuestRunner)
+        q.session, q.hunter, q.area, q._unreachable = hunter.session, hunter, None, set()
+        k = hunter.session.knowledge
+        k.npc, k.spawns_of = lambda m: {"level": m}, lambda ids: [{"cx": 9000 * m, "cy": 0, "cz": 0, "count": 1} for m in ids]
+        facts = SimpleNamespace(kill_npcs=[20, 24])
+        self.assertEqual([p.x for p, _ in q._spawns(facts)], [180000], "the quest's weaker ones")
+        hunter.session.party = SimpleNamespace(members={7: {}})
+        self.assertEqual(len(q._spawns(facts)), 2, "with a party it is another matter")
+
+    def test_the_way_to_the_ground_ends_when_a_party_calls(self):
+        """2026-12-27: one joined a party on its way to a ground and walked on for twelve minutes; the leader waited five."""
+        hunter, called = self.hunter(DeadlyPlaces()), []
+        hunter.fighter.deaths = 0
+        hunter.session.distance = lambda x, y: 9000.0
+        hunter.traveller.held_back = False
+
+        def reach(home, arrive, interrupt=None):
+            called.append(True)
+            return not interrupt()
+        hunter.traveller.reach = reach
+        result = hunter.hunt_ground(24.0, False, until=lambda: bool(called), timeout=60.0)
+        self.assertEqual((result.reason, result.kills), ("done", 0))
+        self.assertEqual(hunter._unreachable, set(), "nothing is wrong with the ground")
 
     def hunter(self, places):
         grounds = [{"name": n, "level": 25, "count": 5, "cx": x, "cy": 0, "cz": 0} for n, x in (("Bad", 0), ("Good", 50000))]

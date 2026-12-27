@@ -57,6 +57,9 @@ LOAD_MOST = 0.48
 NO_SHOTS = 50
 #: this heavy, or with this share of the slots taken, the loot is to be sold before leaving
 LOAD_LEAVE, SLOTS_LEAVE = 0.5, 0.7
+#: what is left after the shops have taken all they could is carried along, up to this (from two thirds on one walks slowly).
+#: 2026-12-27: a warlock with the shots and the gear of its lost level in the bag did not leave the town for it
+LOAD_BORNE, LOAD_MORE = 0.64, 0.05
 #: at most this share of the spare adena goes to shots, the rest is for the others
 SHOTS_SHARE = 0.6
 #: purchases that may fail one after another, and how long it then goes without
@@ -109,6 +112,8 @@ class HuntCheck:
         self._players_at = -1e9
         self._failed_at = -1e9
         self._fails = 0
+        #: the load it had after the last visit to the shops, when that was too much: its own things
+        self._borne = 0.0
         self._windows_at = -1e9  # when it last bought for its windows
 
     # -- how much ----------------------------------------------------------------------------------------------------
@@ -195,10 +200,18 @@ class HuntCheck:
     def burdened(self) -> bool:
         """Whether the bag is too heavy or too full to leave with."""
         char = self.session.char
-        load = float(getattr(char, "cur_load", 0) or 0) / max(float(getattr(char, "max_load", 0) or 0), 1.0)
+        load = self._load()
         storage = getattr(self.session, "storage", None) or {}
         slots = sum(1 for i in char.items if not i.get("equipped")) / (storage.get("inventory") or BAG_SLOTS)
-        return load > LOAD_LEAVE or slots > SLOTS_LEAVE
+        return load > self._most() or slots > SLOTS_LEAVE
+
+    def _most(self) -> float:
+        """The load it leaves the town with."""
+        return max(LOAD_LEAVE, min(self._borne + LOAD_MORE, LOAD_BORNE))
+
+    def _load(self) -> float:
+        char = self.session.char
+        return float(getattr(char, "cur_load", 0) or 0) / max(float(getattr(char, "max_load", 0) or 0), 1.0)
 
     def ready(self, **place) -> bool:
         """Nothing keeps the character in town (what it has no adena for, or no merchant sells, does not)."""
@@ -243,7 +256,7 @@ class HuntCheck:
         spare = max(s.adena - self.equipment.cfg.reserve - self.equipment.kept, 0)
         char = s.char
         top = float(getattr(char, "max_load", 0) or 0)
-        room = LOAD_MOST * top - float(getattr(char, "cur_load", 0) or 0) if top else math.inf
+        room = max(LOAD_MOST, self._most() if self._borne else 0.0) * top - float(getattr(char, "cur_load", 0) or 0) if top else math.inf
         wanted: dict[int, int] = {}
         lacks = [lack for lack in self.lacks(**place) if lack.item]
 
@@ -289,6 +302,7 @@ class HuntCheck:
             self._windows_at = now
         if self.burdened():
             self.equipment.supply(self.care, gear=False, hold=hold, stash=stash)
+            self._borne = load if (load := self._load()) > LOAD_LEAVE else 0.0
         self.equipment.stock(self.order(**place))
         if self.escort is not None:  # the scrolls and potions it has just bought for them
             self.escort.supply()
