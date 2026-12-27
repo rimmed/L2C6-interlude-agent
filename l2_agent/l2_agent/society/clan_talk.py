@@ -66,7 +66,7 @@ FRESH_S = 60.0
 
 
 #: a gift older than this is no news for the clan's chat (a restart)
-GIFT_NEWS_S = 600.0
+GIFT_NEWS_S = 90.0
 #: after somebody has joined the leader says again what the clan needs, this much later
 TELLS_NEW_S = (240.0, 900.0)
 #: the clan's quest: the leader calls for the symbols and names the herbs at most this often
