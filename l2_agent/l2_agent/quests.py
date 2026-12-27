@@ -39,6 +39,9 @@ LEAST_HUNT_S = 30.0
 #: players within this radius of a spawn count as hunting there
 CROWD_RADIUS = 1500.0
 
+#: the server's answer to a quest's link when the bag is too full: under 80 % of the weight and the slots it wants
+BAG_TOO_FULL = 1118
+
 #: links that only close a dialog or go back
 _WAYS_OUT = re.compile(r"^\W*(close|go back|back|return|quit|cancel|no)\W*$|\b(refuse|decline|quit)\b", re.I)
 _DEAD_ENDS = re.compile(r"\b(close|back|return|quit|cancel|no\b|later)", re.I)
@@ -100,6 +103,8 @@ class QuestRunner:
         #: quest id -> the items (and how many) its NPC asked for that the character has not got
         self.lacks: dict[int, dict[int, int]] = {}
         self._harvests: dict[int, Harvest] = {}
+        #: why an NPC did not talk of the quest, when the server said it (``open`` sets it)
+        self.refusal = ""
 
     def harvest(self, facts: QuestFacts) -> Harvest:
         """What the quest's monsters gave so far."""
@@ -129,7 +134,8 @@ class QuestRunner:
 
     def open(self, npc_id: int, facts: QuestFacts | None = None) -> Dialog | None:
         """Talk to ``npc_id`` and open its quest dialog (of ``facts`` when it offers several)."""
-        t = self.talker
+        t, asked = self.talker, time.time()
+        self.refusal = ""
         dialog = self.traveller.visit(npc_id)
         for _ in range(3):
             if dialog is None:
@@ -140,6 +146,9 @@ class QuestRunner:
             if link is None:
                 return dialog
             dialog = t.follow(link)
+            if dialog is None and any(at >= asked and msg == BAG_TOO_FULL for at, msg in self.session.system_messages):
+                self.refusal = "the bag is too full or too heavy for a quest"
+                log.info("%s: %s", self.session.knowledge.npc_name(npc_id), self.refusal)
         return dialog
 
     def advance(self, npc_id: int, facts: QuestFacts, max_links: int = 6, prefer: tuple[str, ...] = ()) -> Dialog | None:

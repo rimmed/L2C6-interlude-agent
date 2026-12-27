@@ -19,7 +19,9 @@ from dataclasses import dataclass
 
 from l2_client import packets
 
+from .clan.ambition import ClanAmbition
 from .clan.desk import ClanDesk
+from .clan.proof import AllianceProof
 from .combat import Fighter
 from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
@@ -217,6 +219,10 @@ class Character:
         if self.cfg.clans:
             self.clan_desk = ClanDesk(s, self.agent, self.persona, self.traveller, self.talker, self.trader,
                                       self.cfg.state_dir, reserve=self.cfg.reserve, rng=self.rng)
+            self.clan_desk.proof = AllianceProof(s, self.quests, self.hunter, self.traveller, self.trader)
+            self.clan_desk.ambition = ClanAmbition(s, self.quests, self.hunter, self.traveller)
+            if self.market is not None:
+                self.market.clan_wants = self.clan_desk.wanted  # e.g. a Blood Mark for the clan's third level
         s.listeners.append(self._refresh_status)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
@@ -474,6 +480,11 @@ class Character:
     def options(self) -> list[Option]:
         """Everything the character could do now."""
         s, p = self.session, self.persona
+        waits = self._clan_waits()
+        if waits:  # its clan stands there and waits: only a purse of potions comes first
+            shop = self.equipment.need_of_shop(p.conscientiousness)
+            return [Option(("shop", s.char.level), 1.0) if self.in_town and shop > MUST_SHOP and "shop" not in self.failures
+                    else Option(("clan", waits), 1.0)]
         level = s.char.level
         out = [Option(("hunt",), 0.42 + 0.22 * p.progress - 0.3 * self.mood.boredom)]
         errand = self.errands.pending()
@@ -617,7 +628,11 @@ class Character:
         return out
 
     def _market_stop(self) -> bool:
-        return self.in_fight or (self.mind is not None and self.mind.interrupt())
+        return self.in_fight or (self.mind is not None and self.mind.interrupt()) or bool(self._clan_waits())
+
+    def _clan_waits(self) -> str:
+        """The step of the clan's quest others wait for, ``""``: none."""
+        return self.clan_desk.pressing() if self.clan_desk is not None else ""
 
     def _near(self, npc_id: int, floor: float) -> float:
         """1 for an NPC right here, falling to ``floor`` for one far away."""
@@ -657,7 +672,8 @@ class Character:
         result = self.hunter.hunt_ground(
             wanted=level - 1.0 - easy + 3.0 * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
             until=lambda: s.char.level > level or self._must_shop() or called()
-            or (self.mind is not None and self.mind.interrupt()),
+            or (self.mind is not None and self.mind.interrupt())
+            or bool(self._clan_waits()),
             timeout=self.rng.uniform(0.5, 1.5) * self.cfg.hunt_round_s)
         for _ in range(self.fighter.deaths - deaths):
             mood.died()

@@ -23,6 +23,8 @@ MOTIVE = {"friends": "social", "progress": "progress", "trade": "economy", "fame
 BELOW_FOUNDER = {"friends": 99, "progress": 5, "trade": 12, "fame": 3}
 #: a clan name: 3 to 16 letters and digits (the server wants 2 to 16)
 NAME_LEAST, NAME_MOST = 3, 16
+#: the academy takes players below this level
+ACADEMY_BELOW = 40
 _HEADS = ("Iron", "Night", "Silver", "Storm", "Dawn", "Raven", "Wolf", "Ember", "Frost", "Oak", "Black", "Crimson",
           "Stone", "Wild", "Lone", "Dusk", "Gold", "Ash", "North", "Free")
 _TAILS = ("Guard", "Watch", "Blades", "Pact", "Hearth", "Riders", "Order", "Company", "Wolves", "Hawks", "Forge",
@@ -36,7 +38,8 @@ class ClanCharter:
     kind: str = "friends"
     #: the lowest level of a new member of the main clan
     min_level: int = 10
-    #: the clan takes players below 40 into its academy once it has one
+    #: the clan takes players below 40 into its academy once it has one: its graduates bring the reputation that the
+    #: levels from 6 on and the clan skills take, so every kind of clan wants one
     academy: bool = True
     #: the clan saves for a clan hall
     wants_hall: bool = False
@@ -48,7 +51,7 @@ class ClanCharter:
         motives = getattr(persona, "motives", {})
         weights = [max(float(motives.get(MOTIVE[k], 0.5)), 0.05) ** 3 for k in KINDS]
         kind = rng.choices(KINDS, weights=weights)[0]
-        return cls(kind, max(10, level - BELOW_FOUNDER[kind]), kind != "fame",
+        return cls(kind, max(10, level - BELOW_FOUNDER[kind]), True,
                    kind == "fame" or float(motives.get("status", 0.5)) > 0.6)
 
     @classmethod
@@ -59,11 +62,20 @@ class ClanCharter:
     def dump(self) -> dict:
         return asdict(self)
 
+    def main_from(self, academy_open: bool = False) -> int:
+        """
+        The lowest level of the main clan. With room in the academy those below 40 go there first; a clan of friends
+        takes them as before.
+        """
+        if academy_open and self.academy and self.kind != "friends":
+            return max(self.min_level, ACADEMY_BELOW)
+        return self.min_level
+
     def takes(self, level: int | None, academy_open: bool = False) -> bool:
         """Does the clan take a player of this level (unknown: yes, the talk will tell)?"""
         if level is None or level >= self.min_level:
             return True
-        return academy_open and self.academy and level < 40
+        return academy_open and self.academy and level < ACADEMY_BELOW
 
 
 def clan_name(rng: random.Random, taken: set[str] | frozenset = frozenset()) -> str:
