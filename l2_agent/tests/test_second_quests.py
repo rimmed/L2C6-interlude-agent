@@ -131,6 +131,13 @@ class Game:
 
     def fight(self, monster: Body, until) -> None:
         """The monster falls; ``until`` is asked at its full HP and near its end, as a fight does all the time."""
+        asked = until
+
+        def until() -> bool:
+            if self.fighter.each_round is not None:
+                self.fighter.each_round()
+            return asked()
+
         self.world_.pass_time(KILL_S)
         self.target.update(npc_id=monster.npc_id, cur_hp=1000)
         until()
@@ -239,8 +246,8 @@ def career(game: Game, profession, folder: str, advisor=None) -> SecondCareer:
         return True
 
     traveller.reach = reach
-    fighter = SimpleNamespace(deaths=0, engage=lambda mob: None)
-    hunter = SimpleNamespace(fighter=fighter, hunt=game.hunt, go_to_monsters=lambda monsters: object())
+    fighter = game.fighter = SimpleNamespace(deaths=0, engage=lambda mob: None, each_round=None)
+    hunter = SimpleNamespace(fighter=fighter, hunt=game.hunt, go_to_monsters=lambda monsters, interrupt=None: object())
     talker = SimpleNamespace(follow=game.follow, choose=game.choose)
     quests = QuestRunner(game, traveller, talker, hunter)
     quests.refresh = lambda timeout=0.0: game.quests
@@ -405,6 +412,36 @@ class Patience(unittest.TestCase):
             now[0] = 107.0
             check()
         self.assertEqual(held, [77, 0])
+
+    def test_a_raised_monster_breaks_off_the_way(self):
+        """2026-12-27: Kadesh came during a fight on the way, fell to the wrong bow, and the next one was left behind."""
+        _, it = self.start()
+        there, did, done, held = [], [], [], []
+        it.session = SimpleNamespace(
+            position=(0, 0, 0), world=SimpleNamespace(dead=False), knowledge=SimpleNamespace(
+                spawn_points=lambda m: [] if m == 9 else [1], npc_name=str, item_name=str),
+            find_npc=lambda m: SimpleNamespace(object_id=m) if m in there else None)
+
+        def way(monsters, interrupt):
+            self.assertIsNotNone(it.hunter.fighter.each_round)  # the fights on the way know of the weapon
+            self.assertFalse(interrupt())
+            there.append(9)
+            self.assertTrue(interrupt())
+
+        def fight(home, until, timeout, monsters):
+            did.append(monsters)
+            self.assertFalse(until())
+            there.clear()
+            done.append(1)
+
+        fighter = SimpleNamespace(each_round=None, engage=did.append)
+        it.hunter = SimpleNamespace(fighter=fighter, go_to_monsters=way, hunt=fight)
+        it.equipment = SimpleNamespace(hold=held.append, out_of_arrows=lambda: False)
+        it._hunt(second_career.LastBlow((5, 9), 0, 0, weapon=77, marked=(9,)), SimpleNamespace(name="Q"), lambda: bool(done))
+        self.assertEqual(did, [9, {9}])
+        self.assertTrue(it._got_there)
+        self.assertIsNone(fighter.each_round)
+        self.assertEqual(held, [0])
 
     def test_no_change_below_level_40(self):
         profession = SECOND_PROFESSIONS[2]

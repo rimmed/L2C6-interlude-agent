@@ -30,7 +30,7 @@ class Rival(unittest.TestCase):
             pump=lambda _: None, idle=lambda _: None, send=lambda p: bag.append(p) if p == "attack" else None,
             item_count=lambda _: len(bag), world=SimpleNamespace(dead=False, target_id=0),
             knowledge=SimpleNamespace(npc_name=str))
-        career = SimpleNamespace(session=s, hunter=SimpleNamespace(go_to_monsters=lambda _: 1),
+        career = SimpleNamespace(session=s, hunter=SimpleNamespace(go_to_monsters=lambda *_: 1),
                                  _without_servitor=lambda *_: False,
                                  traveller=SimpleNamespace(walk=lambda *a, **k: None))
         keeper = SimpleNamespace(pet=lambda: {"max_hp": 10, "cur_hp": 10}, tick=lambda *a, **k: None)

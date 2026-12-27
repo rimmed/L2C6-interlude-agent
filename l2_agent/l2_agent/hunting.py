@@ -226,13 +226,16 @@ class Hunter:
             return float("inf")
         return hops_effort(hops) + (hops[-1].arrival if hops else Point(x, y, z)).distance(goal.x, goal.y)
 
-    def go_to_monsters(self, monsters) -> Area | None:
-        """Travel to a place where ``monsters`` live; the area around it to hunt them in, ``None``: not reached."""
+    def go_to_monsters(self, monsters, interrupt: Callable[[], bool] | None = None) -> Area | None:
+        """
+        Travel to a place where ``monsters`` live; the area around it to hunt them in, ``None``: not reached, or
+        ``interrupt()`` ended the way.
+        """
         for _ in range(SPOTS_TRIED):
             spot = self._monster_spot(monsters)
             if spot is None:
                 return None
-            if self.traveller.reach(spot, arrive=900):
+            if self.traveller.reach(spot, arrive=900, interrupt=interrupt):
                 return Area("quest hunt", spot.x - 7000, spot.x + 7000, spot.y - 7000, spot.y + 7000)
             if self.traveller.interrupted or self.session.world.dead:
                 return None

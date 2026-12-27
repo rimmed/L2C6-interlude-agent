@@ -46,7 +46,9 @@ SCROLLS_MIN, SCROLLS_BUY, SCROLLS_ADENA = 4, 10, 20000
 #: progress and time without it that end the patience as well
 ASK_AFTER, GIVE_UP_AFTER, DEATHS, PATIENCE_S, ASIDE_S = 2, 7, 8, 5400.0, 3600.0
 #: the quest's weapon is taken in hand when the marked monster is down to this share of its HP
-LAST_BLOWS = 0.35
+LAST_BLOWS = 0.5  # a bow of grade C took 500 of 1593 at one shot
+#: a monster a kill has raised is fought so many times in one hunt; then the character minds it no more
+RAISED_TRIES = 4
 #: the server tells the quest of a death 2.5 s after it (Attackable.onKillDelay): the weapon stays in hand so long
 KILL_SEEN_S = 5.0
 #: on the ways of the quests the character keeps away from monsters down to so many levels below it: one ant of level
@@ -367,28 +369,41 @@ class SecondCareer(Career):
         if not self.equipment.out_of_arrows():  # when they run out on the hunt, the shop comes first
             done = over
             over = lambda: done() or self.equipment.out_of_arrows()  # noqa: E731
-        until = self._armed(step, over) if isinstance(step, LastBlow) else over
+        # monsters without a place of their own: one comes for a kill and stays a few minutes
+        raised = {m for m in step.monsters if not s.knowledge.spawn_points(m)}
+        here = lambda: next((npc for m in raised if (npc := s.find_npc(m)) is not None), None)  # noqa: E731
+        if isinstance(step, LastBlow):
+            hunter.fighter.each_round = self._armed(step, lambda: False)
         try:
-            raised = {m for m in step.monsters if not s.knowledge.spawn_points(m)}
-            if any(s.find_npc(m) is not None for m in raised):  # it came for the last kill and will not stay
-                hunter.hunt(Point(*s.position), until=until, timeout=AMBUSH_S, monsters=set(step.monsters))
-                if until() or s.world.dead:
+            for left in reversed(range(RAISED_TRIES)):
+                if (mob := here()) is not None:
+                    hunter.fighter.engage(mob.object_id)
+                    hunter.hunt(Point(*s.position), until=lambda: over() or here() is None, timeout=AMBUSH_S, monsters=raised)
+                    if over() or s.world.dead:
+                        return
+                # whatever the character does then, it breaks off when one comes
+                self._hunt_on(step, facts, (lambda: over() or here() is not None) if left else over)
+                if over() or s.world.dead or here() is None:
                     return
-            area = hunter.go_to_monsters(step.monsters)
-            if area is None:
-                self._got_there = False
-                return
-            self.traveller.scope, self.quests.area = None, area
-            levels, self.quests.levels = self.quests.levels, MONSTER_LEVELS
-            try:
-                result = self.quests.hunt_spread(replace(facts, kill_npcs=list(step.monsters)), until=until,
-                                                 timeout=HUNT_S, spoil=step.spoil, max_deaths=3)
-            finally:
-                self.quests.levels = levels
-            log.info("[%s] %s: %s", facts.name, self._words(step), result)
         finally:
             if isinstance(step, LastBlow):
+                hunter.fighter.each_round = None
                 self.equipment.hold(0)
+
+    def _hunt_on(self, step: Hunt, facts, until) -> None:
+        """To where the monsters live, and from one of their places to the next."""
+        area = self.hunter.go_to_monsters(step.monsters, until)
+        if area is None:
+            self._got_there = self._got_there and until()
+            return
+        self.traveller.scope, self.quests.area = None, area
+        levels, self.quests.levels = self.quests.levels, MONSTER_LEVELS
+        try:
+            result = self.quests.hunt_spread(replace(facts, kill_npcs=list(step.monsters)), until=until,
+                                             timeout=HUNT_S, spoil=step.spoil, max_deaths=3)
+        finally:
+            self.quests.levels = levels
+        log.info("[%s] %s: %s", facts.name, self._words(step), result)
 
     def _armed(self, step: LastBlow | Ambush, over):
         """``over``, asked all through the fight, with the quest's weapon in hand for the end of the marked monster."""
