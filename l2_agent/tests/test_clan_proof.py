@@ -131,7 +131,7 @@ class LeaderTest(unittest.TestCase):
         self.assertTrue(proof.lead())  # Sir Kristof, then Kalis
         self.assertEqual((runner.talks, proof.stage()), ([P.KRISTOF, P.KALIS], P.WAIT_SYMBOLS))
         self.assertTrue(proof.lead())  # it waits beside Kalis
-        self.assertEqual((road.went, proof.stage()), ([P.KALIS], P.WAIT_SYMBOLS))
+        self.assertEqual((road.went, proof.stage()), ([P.KRISTOF, P.KALIS, P.KALIS], P.WAIT_SYMBOLS))
         s.items[P.SYMBOL] = 3  # the members handed them over
         self.assertTrue(proof.lead())
         self.assertEqual(proof.stage(), P.POISONED)
@@ -156,7 +156,7 @@ class MemberTest(unittest.TestCase):
         proof = AllianceProof(s, runner, None, road)
         self.assertEqual(proof.errand(P.SYMBOL_PART), P.DELIVER)
         self.assertEqual(proof.holds(), P.SYMBOL)
-        self.assertEqual((proof.errand(P.DELIVER), road.went), (P.DELIVER, [P.KALIS]))
+        self.assertEqual((proof.errand(P.DELIVER), road.went), (P.DELIVER, [P.STATUE, P.KALIS]))
         s.items.clear()  # handed over
         self.assertEqual(proof.errand(P.DELIVER), "")
         low = AllianceProof(Bag(level=39), runner, None, road)
@@ -181,7 +181,7 @@ class MemberTest(unittest.TestCase):
         proof = AllianceProof(s, runner, hunter, road)
         self.assertEqual(proof.errand(P.HERB_PART, 20644), P.DELIVER)
         self.assertEqual(runner.hunts[0].kill_npcs, [20644])
-        self.assertEqual((proof.holds(), road.went), (P.BLOOD, [P.KALIS]))
+        self.assertEqual((proof.holds(), road.went), (P.BLOOD, [P.ATHREA, P.KALIS]))
 
     def test_no_boxes_yet_and_no_herb_yet(self):
         s = Bag(level=50)

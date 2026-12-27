@@ -115,13 +115,13 @@ class AllianceProof:
         if stage == DONE:
             return True
         if stage == START:
-            q.advance(KRISTOF, facts, prefer=("30756-07.htm",))
+            self._talk(KRISTOF, facts, prefer=("30756-07.htm",))
             if QUEST not in s.quests:
                 self.refusal = getattr(q, "refusal", "") or "Sir Kristof Rodemai did not give the quest"
                 return False
             stage = self.stage()
         if stage == KALIS_FIRST:
-            q.advance(KALIS, facts, prefer=("30759-02.htm", "30759-03.htm"))
+            self._talk(KALIS, facts, prefer=("30759-02.htm", "30759-03.htm"))
             return self._moved(stage, "Kalis did not ask for the symbols")
         if stage in (WAIT_SYMBOLS, POISONED):
             # it waits beside Kalis: the members bring the symbols there, and the poison holds it there anyway
@@ -131,21 +131,28 @@ class AllianceProof:
             s.idle(20.0)
             return True
         if stage == POISON:
-            q.advance(KALIS, facts, prefer=("30759-07.htm",))
+            self._talk(KALIS, facts, prefer=("30759-07.htm",))
             return self._moved(stage, "Kalis gave no poison")
         if stage == ANTIDOTE_NOW:
-            q.advance(KALIS, facts)
+            self._talk(KALIS, facts)
             if not self._has(VOUCHER):
                 # the boxes are not all dead yet, or the poison has gone (a death): Kalis says which
                 self.refusal = "Kalis made no antidote yet"
                 return False
             stage = REPORT
         if stage == REPORT:
-            q.advance(KRISTOF, facts)
+            self._talk(KRISTOF, facts)
             if not self._has(PROOF):
                 self.refusal = "Sir Kristof Rodemai gave no proof"
                 return False
         return True
+
+    def _talk(self, npc_id: int, facts, prefer: tuple[str, ...] = ()) -> None:
+        """Travel to the NPC, wherever it stands (the quest leads far from the character's own ground), and talk."""
+        if self.traveller.go_to_npc(npc_id):
+            self.quests.advance(npc_id, facts, prefer=prefer)
+        else:
+            log.info("Proof of Clan Alliance: no way to NPC %d", npc_id)
 
     def _moved(self, before: str, refusal: str) -> bool:
         if self.stage() == before:
@@ -179,7 +186,7 @@ class AllianceProof:
         if s.char.level < MEMBER_LEVEL:
             self.refusal = f"the statue takes level {MEMBER_LEVEL}+"
             return ""
-        dialog = q.open(STATUE, q.book.facts(QUEST))
+        dialog = q.open(STATUE, q.book.facts(QUEST)) if self.traveller.go_to_npc(STATUE) else None
         link = next((lk for lk in (dialog.links if dialog else []) if lk.command.endswith("30757-03.htm")), None)
         if link is None:
             self.refusal = "the statue asks for no life (three symbols are given, or the leader has not come to it)"
@@ -214,7 +221,7 @@ class AllianceProof:
         """With a herb: Athrea's game. She speaks only when all three herbs are found, and to the first one's holder."""
         s, q = self.session, self.quests
         if s.adena >= BOX_ADENA:
-            q.advance(ATHREA, facts, prefer=("30758-02.htm", "30758-03.htm"))
+            self._talk(ATHREA, facts, prefer=("30758-02.htm", "30758-03.htm"))
         elif not self.traveller.go_to_npc(ATHREA):
             self.refusal = "no way to Athrea"
             return HERB_PART
