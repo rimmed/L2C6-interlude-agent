@@ -12,6 +12,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from l2_agent.knowledge import Point
+from l2_agent.mind.healer import HEAL, HealerPlay
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
 from l2_agent.rooms.comfort import BETWEEN_S, Comfort, Member, Verdict
@@ -631,6 +632,27 @@ class OthersTest(RunnerCase):
         s.chat[-1]["at"] = s.players[TANK] = (300, 0)
         play.tick(time.time())
         self.assertEqual(play.tactics.accord.plan.spot, SPOT)
+
+    def test_the_healer_waits_with_the_others(self):
+        """Trial of 2026-12-27: it ran after the tank into the room at every lure; hurt members it still goes to."""
+        for hp, waits in ((1.0, True), (0.4, False)):
+            s, other, _ = self.make(me=CRYER)
+            s.char.skills = [{"id": HEAL}]
+            play = HealerPlay(s, other.fighter, other.nav, way="hold", auto=True, tuning={**DEFAULTS, "tactics": 1.0})
+            play.say = lambda *a, **k: None
+            self.told(s)
+            now = time.time()
+            play.tick(now)
+            s.players[TANK] = (900, 0)
+            s.party.members[TANK]["cur_hp"] = int(hp * HP[TANK])
+            for t in range(1, 6):
+                play.tick(now + t)
+            self.assertEqual(s.distance(SPOT.x, SPOT.y) <= 200, waits, play.note)
+            if waits:
+                self.assertEqual(play.note, "holds the corridor")
+                for t in range(6, 60):
+                    play.tick(now + t)
+                self.assertGreater(s.distance(SPOT.x, SPOT.y), 200, "the tank does not come back: after it")
 
     def test_with_the_plan_known_late_it_goes_back_out(self):
         """The same trial: two were in the door of the room already when they read it."""
