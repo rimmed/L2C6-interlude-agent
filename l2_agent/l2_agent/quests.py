@@ -302,7 +302,10 @@ class QuestRunner:
         """
         k, level = self.session.knowledge, self.session.char.level
         # only monsters the character can take (up to QUEST_LEVELS above it), in no aggressive stronger company
-        fit = [m for m in facts.kill_npcs if (npc := k.npc(m)) is not None and int(npc["level"]) <= level + QUEST_LEVELS]
+        most, ceiling = level + QUEST_LEVELS, getattr(self.hunter, "ceiling", None)
+        if ceiling is not None:  # it died alone again and again: this quest waits, or its weaker monsters
+            most = min(most, ceiling)
+        fit = [m for m in facts.kill_npcs if (npc := k.npc(m)) is not None and int(npc["level"]) <= most]
         found: list[tuple[Point, int]] = []
         for r in k.spawns_of(fit) if fit else ():
             if r["cx"] != r["cx"]:

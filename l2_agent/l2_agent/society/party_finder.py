@@ -56,8 +56,9 @@ GATHER_S, GATHER_LONG_S = 420.0, 600.0
 SHELTER_S = 30.0
 #: a party that has not set out after so long is given up by whoever waits in it
 CANCEL_S = 1800.0
-#: the members' "готовий" is waited for so long
-READY_S = 300.0
+#: the members' "готовий" is waited for so long; who is late comes after them, and is met before the monsters
+#: (:class:`~l2_agent.mind.rally.Rally`)
+READY_S = 150.0
 #: a command (a journey, a shopping trip) not heard of for so long is given up
 COMMAND_S = 1500.0
 #: a mode is sent again when the status still shows another one after so long

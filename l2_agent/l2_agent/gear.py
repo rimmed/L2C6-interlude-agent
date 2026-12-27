@@ -36,6 +36,8 @@ def grade_of(item) -> str:
 
 #: gear a grade above the level that so few levels more allow is kept: it was worn until a death took the level
 SOON = 2
+#: ... and at most this share of the adena goes to one piece worn until then: armor and jewels, a weapon
+STOPGAP = (0.04, 0.1)
 
 
 class GearRater:
@@ -73,8 +75,8 @@ class GearRater:
 
     def waiting(self) -> dict[str, set[int]]:
         """
-        Slot -> the items it has for it and may wear again some levels later: not sold, and only something cheap bought
-        until then. 2026-12-27: a warlock died from level 61 to 60 and put its staff and robe up for sale.
+        Slot -> the items it has for it and may wear again some levels later: not sold, and no more than
+        :meth:`stopgap` paid until then. 2026-12-27: a warlock died from level 61 to 60 and put its staff and robe up for sale.
         """
         out: dict[str, set[int]] = {}
         for i in self.session.char.items:
@@ -82,6 +84,14 @@ class GearRater:
             if row is not None and row["type"] in ("Weapon", "Armor") and self._waits(row):
                 out.setdefault(_slot(row), set()).add(i["item_id"])
         return out
+
+    def stopgap(self, item, adena: float) -> float | None:
+        """
+        The most it pays for ``item`` while a better piece for its place waits in the bag for the level, ``None``: none
+        does. 2026-12-27 a warlock with 67 million put on what costs a beginner nothing and killed one monster.
+        """
+        slot = _slot(item)
+        return STOPGAP[slot == "weapon"] * adena if slot in self.waiting() else None
 
     def gain(self, item, worn: dict[str, float] | None = None) -> float:
         """How much stronger ``item`` is than what it would replace (:func:`_strength`)."""
@@ -93,7 +103,7 @@ class GearRater:
 
     def better(self, item, worn: dict[str, float] | None = None) -> float:
         """:func:`better` over the worn piece; 0 for what it would not wear or what is not stronger."""
-        if not self.suits(item) or _slot(item) in self.waiting():
+        if not self.suits(item):
             return 0.0
         worn = self.worn() if worn is None else worn
         gain = self.gain(item, worn)

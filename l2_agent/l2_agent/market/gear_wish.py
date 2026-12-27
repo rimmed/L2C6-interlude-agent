@@ -78,6 +78,9 @@ class GearWish:
             most = min(most, merchant)
         adena = self.session.adena
         purse = min(adena * (PURSE[0] + (PURSE[1] - PURSE[0]) * great), adena - LEFT_OVER)
+        stopgap = self.rater.stopgap(self.session.knowledge.item(item_id), adena)
+        if stopgap is not None:  # until its level allows its own piece again
+            purse = min(purse, stopgap)
         return max(int(min(most, purse)), 0)
 
     def _merchant(self, item_id: int) -> float | None:

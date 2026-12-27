@@ -158,6 +158,9 @@ class ChoiceTest(unittest.TestCase):
         gift = member.gift(500000, 50000, 1e6)
         self.assertTrue(5000 <= gift <= 60000 and gift % 1000 == 0)
         self.assertEqual(member.gift(40000, 50000, 1e6), 0)  # nothing to spare
+        self.assertGreater(member.gift(67_000_000, 50000, 1e6), 3_000_000)
+        self.assertLessEqual(member.gift(67_000_000, 50000, 1e6, level=60), 300_000, "what an hour's hunt brings")
+        self.assertEqual(member.gift(500000, 50000, 1e6, level=60), gift, "the poor give as before")
         member.memory.gave(gift, 1e6)
         self.assertEqual(member.gift(500000, 50000, 1e6 + 60.0), 0)  # not twice in a row
 

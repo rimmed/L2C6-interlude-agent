@@ -37,6 +37,7 @@ from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
 from .questneeds import SLOW_LEVELS
 from .quests import PLANS, QuestRunner, run_generic, run_plan
+from .roles import hunts_alone
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
 from .session import Session, SessionConfig
@@ -96,6 +97,8 @@ STOCKROOM_LIKED = 0.75
 HANDOVER_LIKED = 0.8
 #: a ground is left for another one from this boredom on
 BORED = 0.7
+#: a support that needs others to fight waits in a town for a party when nothing there is liked better, so long at a time
+COMPANY_LIKED, COMPANY_S = 0.35, (90.0, 240.0)
 
 
 @dataclass
@@ -476,7 +479,7 @@ class Character:
             return [Option(("shop", s.char.level), 1.0) if self.in_town and shop > MUST_SHOP and "shop" not in self.failures
                     else Option(("clan", waits), 1.0)]
         level = s.char.level
-        out = [Option(("hunt",), likes.hunt(p, self.mood.boredom))]
+        out = [Option(("company",), COMPANY_LIKED) if self._needs_party() else Option(("hunt",), likes.hunt(p, self.mood.boredom))]
         errand = self.errands.pending()
         if errand:
             out.append(Option(("errand", errand), 0.95))
@@ -526,7 +529,8 @@ class Character:
         out += self._quest_options()
         out += self._market_options()
         if self.signs is not None:
-            out += [Option(step, score) for step, score in self.signs.options()]
+            out += [Option(step, score) for step, score in self.signs.options()
+                    if step != ("signs", "hunt") or not self._needs_party()]
         if self.clan_desk is not None:
             out += [Option(step, score) for step, score in self.clan_desk.options()]
         region = self.traveller.region
@@ -538,7 +542,7 @@ class Character:
 
     def _quest_options(self) -> list[Option]:
         s, p, here = self.session, self.persona, self.traveller.here
-        out, saving = [], self._saving()
+        out, saving, needs_party = [], self._saving(), self._needs_party()
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
             if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
@@ -547,6 +551,8 @@ class Character:
                 continue
             started = quest_id in s.quests
             facts = self.quests.book.facts(quest_id)
+            if needs_party and facts.kill_npcs:
+                continue
             giver = self.traveller.nearest(facts.start_npcs)
             if giver is None or not started and any(s.knowledge.nearest_spawn(n, 0, 0, here) is None
                                                     for n in facts.talk_npcs):
@@ -662,6 +668,22 @@ class Character:
             mood.died()
         # "done" without a kill: the way there took the potions, or brought the next level
         return result is not None and result.deaths < 2 and (result.kills > 0 or result.reason == "done")
+
+    def _needs_party(self) -> bool:
+        """
+        A support without a party, too high to fight alone: it looks for one (the society's part, :class:`PartyWish`),
+        trades and sees to its things in town meanwhile. Without a mind nobody could take it along.
+        """
+        char = self.session.char
+        return self.mind is not None and self.hunter.alone and not hunts_alone(char.class_id, char.level)
+
+    def _do_company(self) -> bool:
+        """In a town, where the others are and nothing bites: a while there until a party calls."""
+        s = self.session
+        if not self.in_town and not self.traveller.go_home():
+            return False
+        s.wait_until(lambda: self.in_fight or self._market_stop(), self.rng.uniform(*COMPANY_S))
+        return True
 
     def _must_shop(self) -> bool:
         """The hunt cannot go on without a shop, and the last visit to one was no failure."""

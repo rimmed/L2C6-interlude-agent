@@ -306,6 +306,22 @@ class LeaveTest(unittest.TestCase):
         self.assertTrue(c.prepare(1001.0, dungeon=True, party=True))
         self.assertEqual(len(c.equipment.orders), orders, "nothing more to buy")
 
+    def test_its_own_heavy_things_do_not_keep_it_in_town(self):
+        """2026-12-27: a warlock with the gear and the shots of its lost level in the bag found no way out of Giran."""
+        for load, leaves in ((55_000, True), (70_000, False)):
+            bag = Bag()
+            c = check(bag)
+            bag.char.cur_load = load
+            c.equipment.supply = lambda *a, **k: True  # nothing of it is for sale
+            self.assertEqual(c.prepare(1000.0), leaves, load)
+        bag = Bag()
+        c = check(bag)
+        bag.char.cur_load = 55_000
+        c.equipment.supply = lambda *a, **k: True
+        c.prepare(1000.0)
+        bag.char.cur_load = 62_000
+        self.assertTrue(c.burdened(), "loot on top of it")
+
     def test_the_least_of_everything_comes_before_the_full_stock(self):
         bag = Bag(adena=16_000)
         c = check(bag)
@@ -337,7 +353,7 @@ class LeaveTest(unittest.TestCase):
 
     def test_a_heavy_bag_is_emptied_first(self):
         bag = Bag()
-        bag.char.cur_load = 60_000
+        bag.char.cur_load = 62_000
         c = check(bag)
         self.assertTrue(c.prepare(1000.0))
         self.assertEqual(c.equipment.sold, 1)
@@ -354,7 +370,7 @@ class LeaveTest(unittest.TestCase):
         c = check(bag)
         norms = c.norms()
         bag.items.update({POTION: norms[HEALING].back, SHOT: norms[SHOTS].back})
-        bag.char.cur_load = 60_000
+        bag.char.cur_load = 62_000
         self.assertTrue(c.ready(in_town=False))
         self.assertFalse(c.ready())
         bag.items[SHOT] = 0

@@ -126,8 +126,11 @@ class Hunter:
             return None
         home = Point(int(ground["cx"]), int(ground["cy"]), int(ground["cz"]) if ground["cz"] == ground["cz"] else s.position[2])
         deaths = self.fighter.deaths
-        if not self.traveller.reach(home, arrive=600) and s.distance(home.x, home.y) > 1500:
+        # 2026-12-27: one joined a party on the way to its ground, and walked on for twelve minutes while they waited
+        if not self.traveller.reach(home, arrive=600, interrupt=until) and s.distance(home.x, home.y) > 1500:
             self.ground = None
+            if until() and self.fighter.deaths == deaths:  # called off on the way: nothing is wrong with the ground
+                return HuntResult(reason="done")
             if self.traveller.held_back:  # not the ground's fault: another one on foot for now
                 self._held[home] = time.time()
                 return None
@@ -154,6 +157,8 @@ class Hunter:
             log.info("%d kills in %.0f s: monsters %d levels lower next", result.kills, timeout, self._eased)
         elif result.kills >= ENOUGH_KILLS:
             self._eased = max(self._eased - 1, 0)
+            if self.alone and (deadly := getattr(self.fighter, "deadly", None)) is not None:
+                deadly.proved()
         return result
 
     def _choose_ground(self, wanted: float, keep: bool) -> dict | None:
@@ -170,6 +175,10 @@ class Hunter:
             # its spells are too old for the monsters of its level, and no servitor fights for it
             below, above = max(below, level - most + GROUND_BELOW), min(above, most - level)
             wanted = min(wanted, most - 1.0)
+        ceiling = self.ceiling
+        if ceiling is not None:  # it died and died, wherever it went: weaker ones
+            below, above = max(below, level - ceiling + GROUND_BELOW), min(above, ceiling - level)
+            wanted = min(wanted, ceiling - 1.0)
         here = self.traveller.here
         if keep and self.ground is not None and not self.avoids(self.ground["cx"], self.ground["cy"]) \
                 and level - below <= self.ground["level"] <= level + (above if above < 0 else GROUND_ABOVE) \
@@ -265,6 +274,12 @@ class Hunter:
                    for p, at in self._deadly.items())
 
     @property
+    def ceiling(self) -> int | None:
+        """The strongest monsters it goes to alone after its deaths of late (:meth:`~.deadly.DeadlyPlaces.ceiling`)."""
+        deadly = getattr(self.fighter, "deadly", None)
+        return deadly.ceiling(self.session.char.level, time.time()) if deadly is not None and self.alone else None
+
+    @property
     def alone(self) -> bool:
         party = getattr(self.session, "party", None)
         return party is None or not party.members
@@ -275,7 +290,8 @@ class Hunter:
         if density is None or not points:
             return [False] * len(points)
         z = self.session.position[2]
-        return density.too_much([(px, py, pz if pz == pz else z) for px, py, pz in points])
+        return density.too_much([(px, py, pz if pz == pz else z) for px, py, pz in points],
+                                **({"fewer": 1} if self.ceiling is not None else {}))
 
     def _way(self, ground: dict) -> float:
         """The effort to get to ``ground``, in units walked: over the gatekeepers for a part of the purse, or on foot."""

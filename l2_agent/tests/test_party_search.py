@@ -166,7 +166,10 @@ class WishTest(unittest.TestCase):
             self.assertEqual(alone.value({"level": 25, "class_id": class_id}, "dps", 0.0) >= LOOKS_FROM, looks)
         alone.rests_until = 100.0
         self.assertLess(alone.value({"level": 25, "class_id": 50}, "dps", 0.0), LOOKS_FROM, "not right after a party")
-        self.assertEqual(wish.value({"level": 25, "store": {"kind": "sell"}}, "healer", 0.0), 0.0)
+        in_store = wish.value({"level": 25, "store": {"kind": "sell"}}, "healer", 0.0)
+        self.assertTrue(SAYS_YES_FROM <= in_store < LOOKS_FROM, "from its store it answers an ad, and writes none")
+        busy = wish.value({"level": 25, "store": {"kind": "sell"}, "market": {"wares": 1.0}}, "dps", 0.0)
+        self.assertLess(busy, SAYS_YES_FROM, "a crafter is there to sell")
         fair = wish.value(status, "dps", 0.0)
         self.assertGreater(fair, SAYS_YES_FROM)
         self.assertLess(wish.value({"level": 25, "market": {"wares": 1.0}}, "dps", 0.0), SAYS_YES_FROM, "goods to sell first")
