@@ -208,7 +208,7 @@ class CallTest(unittest.TestCase):
     def test_the_mind_shows_where_it_went(self):
         m = Mind.__new__(Mind)
         at = {25: 0, 27: 14000}
-        m.session = SimpleNamespace(char=SimpleNamespace(level=27), position=(0, 0, 0), knowledge=SimpleNamespace(
+        m.session = SimpleNamespace(char=SimpleNamespace(level=27), position=(0, 0, 0), party=None, knowledge=SimpleNamespace(
             hunting_places=lambda level: [{"place": "Fortress", "x": at[level], "y": 0, "z": 0, "count": 50, "crowd": 4}]))
         m.character = SimpleNamespace(traveller=SimpleNamespace(reach=lambda *a, **k: True),
                                       fighter=SimpleNamespace(deadly=deadly(14000, 0, level=27)))

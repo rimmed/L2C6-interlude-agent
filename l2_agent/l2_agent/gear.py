@@ -9,14 +9,10 @@ from __future__ import annotations
 import math
 
 from . import buffsets
-from .regions import is_mage
+from .regions import BOW, ONE_HANDED, trait_of, weapon_kind
 
-#: one-handed weapon types a fighter of the starting classes uses (no bow without arrows, no two-handed)
-FIGHTER_WEAPONS = {"SWORD", "BLUNT"}
-#: who learnt it fights with a dagger when it has one
-DAGGER_MASTERY = 209
-#: who learnt a mastery fights with its weapon when it has one
-OWN_WEAPON = {DAGGER_MASTERY: "DAGGER", 210: "DUALFIST"}
+#: a weapon of another kind is worth this share of its strength to a class with a kind of its own: its skills want that
+FOREIGN = 0.5
 #: who learnt a light armor mastery and no heavy one takes heavy armor for none (its evasion and speed go)
 LIGHT_MASTERY, HEAVY_MASTERY = {227, 233}, {231, 232}
 #: who learnt it buys a shield; one in the bag any fighter wears beside a one-handed weapon
@@ -28,6 +24,8 @@ PAIRS = ("ear", "finger")
 #: the grades in order, and the level each is worn from without a penalty (Interlude)
 GRADES = ("", "D", "C", "B", "A", "S")
 GRADE_LEVEL = {"": 1, "D": 20, "C": 40, "B": 52, "A": 61, "S": 76}
+#: arrows by the grade of the bow; the server puts them on by itself
+ARROWS = {"": 17, "D": 1341, "C": 1342, "B": 1343, "A": 1344, "S": 1345}
 
 
 def grade_of(item) -> str:
@@ -44,7 +42,18 @@ class GearRater:
 
     @property
     def mage(self) -> bool:
-        return is_mage(self.session.char.class_id)
+        return trait_of(self.session.char.class_id).mystic
+
+    def own_weapons(self) -> tuple[str, ...]:
+        """The kinds of weapon the character fights with (:class:`~.regions.ClassTrait`); a mystic's: none."""
+        return trait_of(self.session.char.class_id).own({sk.get("id") for sk in self.session.char.skills})
+
+    def strength(self, item) -> float:
+        """:func:`_strength` to this character: a weapon not of its own kind counts for :data:`FOREIGN` of it."""
+        strength = _strength(item, self.mage)
+        if item["type"] == "Weapon" and not self.mage and weapon_kind(item) not in self.own_weapons():
+            strength *= FOREIGN
+        return strength
 
     def allowed(self, item) -> bool:
         """Whether the level is enough for the item's grade: over it the server takes speed and accuracy away."""
@@ -57,7 +66,7 @@ class GearRater:
         now = worn.get(_slot(item), 0.0)
         if item["bodypart"] == "onepiece" and not self._one_piece_worn():
             now += worn.get("legs", 0.0)  # it takes the gaiters off as well
-        return _strength(item, self.mage) - now
+        return self.strength(item) - now
 
     def better(self, item, worn: dict[str, float] | None = None) -> float:
         """:func:`better` over the worn piece; 0 for what it would not wear or what is not stronger."""
@@ -67,13 +76,13 @@ class GearRater:
 
     def best_in_bag(self) -> dict[str, dict]:
         """The strongest piece of the bag for each slot where it beats the worn one: slot -> the inventory entry."""
-        k, mage, worn = self.session.knowledge, self.mage, self.worn()
+        k, worn = self.session.knowledge, self.worn()
         best: dict[str, tuple[float, dict]] = {}
         for item in self.session.char.items:
             row = k.item(item["item_id"]) if not item.get("equipped") else None
             if row is None or not self.suits(row):
                 continue
-            slot, strength = _slot(row), _strength(row, mage)
+            slot, strength = _slot(row), self.strength(row)
             if strength > worn.get(slot, 0.0) and strength > best.get(slot, (0.0, None))[0]:
                 best[slot] = (strength, item)
         return {slot: item for slot, (_, item) in best.items()}
@@ -99,13 +108,15 @@ class GearRater:
         if dances and item["type"] == "Weapon":
             return item["weapon_type"] == "DUAL" and item["for_npc"] is not True
         learnt, bag = {sk.get("id") for sk in self.session.char.skills}, self.session.char.items
-        if item["type"] == "Weapon":
+        if item["type"] == "Weapon" and not mage:
             # a rogue put its dagger away for a Squire's Sword, a monk its fists (and offered them for sale); without
             # such a weapon in the bag any other is better than none
-            own = [kind for skill, kind in OWN_WEAPON.items() if skill in learnt]
-            if own and any((row := self.session.knowledge.item(i["item_id"])) is not None and row["weapon_type"] in own
-                           for i in bag):
-                return item["weapon_type"] in own and item["for_npc"] is not True
+            own = self.own_weapons()
+            if weapon_kind(item) in own and self._shoots(item):
+                return item["for_npc"] is not True
+            if any((row := self.session.knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"
+                   and weapon_kind(row) in own and self.allowed(row) and self._shoots(row) for i in bag):
+                return False
         if item["armor_type"] == "HEAVY" and learnt & LIGHT_MASTERY and not learnt & HEAVY_MASTERY:
             return False  # a rogue put a Bronze Breastplate on and its Puma Skin Shirt up for sale
         if item["bodypart"] == "lhand":  # it would take a weapon of two hands off
@@ -116,17 +127,22 @@ class GearRater:
                 return False
         return _fits(item, mage)
 
+    def _shoots(self, weapon) -> bool:
+        """Whether there are arrows for it, if it is a bow: without them it is a stick."""
+        arrows = ARROWS[grade_of(weapon)]
+        return weapon_kind(weapon) != BOW or any(i["item_id"] == arrows for i in self.session.char.items)
+
     def worn(self) -> dict[str, float]:
         """The strength worn in each slot; of two earrings or rings the weaker one, 0 while a place is free."""
-        k, mage = self.session.knowledge, self.mage
+        k = self.session.knowledge
         worn: dict[str, list[float]] = {}
         for i in self.session.char.items:
             # A worn piece the agent would not choose (a bow without arrows) counts as an empty slot.
             row = k.item(i["item_id"]) if i.get("equipped") else None
             if row is not None and self.suits(row):
-                worn.setdefault(_slot(row), []).append(_strength(row, mage))
+                worn.setdefault(_slot(row), []).append(self.strength(row))
                 if row["bodypart"] == "onepiece":  # covers the legs too: gaiters would take it off
-                    worn.setdefault("legs", []).append(_strength(row, mage))
+                    worn.setdefault("legs", []).append(self.strength(row))
         return {slot: 0.0 if slot in PAIRS and len(all_) < 2 else min(all_) for slot, all_ in worn.items()}
 
 
@@ -141,7 +157,7 @@ def _fits(item, mage: bool) -> bool:
     if item["type"] == "Weapon":
         if mage:
             return bool(item["is_magic_weapon"])
-        return item["weapon_type"] in FIGHTER_WEAPONS and item["bodypart"] == "rhand"
+        return weapon_kind(item) == ONE_HANDED
     if mage and item["armor_type"] in ("LIGHT", "HEAVY"):
         return False  # only a robe goes with the mystics' armor mastery
     return item["type"] == "Armor" and item["bodypart"] not in ("hair", "hairall", "underwear", "back", "alldress")

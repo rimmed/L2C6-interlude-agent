@@ -12,7 +12,7 @@ from unittest import mock
 from l2_agent import escort, huntcheck
 from l2_agent.character import Character
 from l2_agent.equipment import BLESSED_SPIRITSHOTS, SOULSHOTS, SPIRITSHOTS, Equipment, shots_left
-from l2_agent.huntcheck import ESCAPE, HEALING, MANA, RAISE, SHOTS, HuntCheck
+from l2_agent.huntcheck import ARROW, ESCAPE, HEALING, MANA, RAISE, SHOTS, HuntCheck
 from l2_agent.knowledge import GRADED_SHOTS, Knowledge
 from l2_agent.mind.mind import Mind
 
@@ -64,6 +64,34 @@ class Shop:
 
 def check(bag, care=0.5, **shop):
     return HuntCheck(bag, Shop(bag, **shop), care)
+
+
+class ArrowsTest(unittest.TestCase):
+    """An archer runs out of arrows and stands there: nobody else sees to them."""
+
+    BOW, ARROWS = 286, 1342
+
+    def archer(self, **shop):
+        bag = Bag(class_id=9, level=45)
+        bag.char.items = [{"item_id": self.BOW, "equipped": True}]
+        bag.knowledge.item = lambda i: {"type": "Weapon", "weapon_type": "BOW", "bodypart": "lrhand", "crystal_type": "C"}
+        return bag, check(bag, **shop)
+
+    def test_they_are_bought(self):
+        with mock.patch.dict(PRICES, {self.ARROWS: 5}):
+            bag, look = self.archer(sells=(*PRICES, self.ARROWS))
+            self.assertIn(ARROW, [x.what for x in look.lacks()])
+            self.assertTrue(look.prepare(0.0))
+        self.assertGreaterEqual(bag.item_count(self.ARROWS), 900)
+        self.assertGreater(bag.item_count(SHOT), 3000, "a bow takes several shots at once")
+
+    def test_no_reason_to_stay_where_nobody_sells_them(self):
+        bag, look = self.archer(sells=(SOE, LESSER, POTION, SHOT))
+        self.assertTrue(look.prepare(0.0))
+        self.assertEqual([(x.what, x.stops) for x in look.lacks()], [(ARROW, False)])
+
+    def test_nobody_else_wants_any(self):
+        self.assertNotIn(ARROW, check(Bag()).norms())
 
 
 class ShotsTest(unittest.TestCase):

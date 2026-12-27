@@ -5,6 +5,8 @@ Newbie Helper and the guild master of quest 255 / 999), which gatekeeper takes i
 The NPC ids and the tutorial items come from ``quests/Q00999_T0Tutorial``; the areas are rectangles around each
 village that hold its hunting grounds up to about level 15-19 (the monster spawns of the knowledge); the elven
 villages' areas stop short of each other (with 35 000 a dark elf went for a quest giver in the Elven Village).
+
+Then the towns with their fields (:data:`TOWNS`) and how each class fights (:data:`CLASS_TRAITS`).
 """
 
 from __future__ import annotations
@@ -27,6 +29,52 @@ GLUDIO = _around("Gludio", -14000, 123000, 35000)
 #: the towns after them, with the fields around that suit levels 20-40; Dion lies inside the corner of Gludio's square
 DION = Area("Dion", 0, 55000, 110000, 180000)
 GIRAN = Area("Giran", 60000, 120000, 110000, 175000)
+
+
+@dataclass(frozen=True)
+class Town:
+    """A town with the fields around it and the levels (from, to) of who finds monsters to hunt alone there."""
+
+    name: str
+    area: Area
+    levels: tuple[int, int]
+
+    def suits(self, level: int) -> bool:
+        return self.levels[0] <= level <= self.levels[1]
+
+
+def _town(name: str, levels: tuple[int, int], *corners: int) -> Town:
+    return Town(name, Area(name, *corners), levels)
+
+
+#: the towns of the first forty levels, in the order they are looked through
+FIRST_TOWNS = (Town("Dion", DION, (18, 53)), Town("Gludio", GLUDIO, (15, 47)), Town("Gludin", GLUDIN, (15, 29)),
+               Town("Giran", GIRAN, (28, 59)))
+#: those after them. The levels are where the spawns have grounds of -4/+2 levels with at most two aggressive monsters
+#: around (:mod:`.density`), counted 2026-12-27; Giran's square goes before that of Heine, where they meet
+FAR_TOWNS = (
+    _town("Heine", (38, 78), 60000, 150000, 175000, 260000),
+    _town("Oren", (41, 59), 76000, 100000, -25000, 110000),
+    _town("Hunters Village", (38, 74), 100000, 200000, 60000, 110000),
+    _town("Aden", (47, 78), 100000, 200000, -30000, 60000),
+    _town("Goddard", (53, 78), 100000, 200000, -125000, -30000),
+    _town("Rune", (62, 78), 15000, 100000, -88000, -25000),
+    _town("Schuttgart", (40, 68), 40000, 125000, -160000, -88000),
+)
+TOWNS = (*FIRST_TOWNS, *FAR_TOWNS)
+#: from this level on a character chooses among all the towns; under it, the old way, among the first ones only
+FAR_LEVEL = 40
+
+
+def town_areas(level: int, home: StartRegion) -> list[Area]:
+    """
+    The areas a character may be in, the first that holds it counts. From :data:`FAR_LEVEL` on Schuttgart goes before the
+    Dwarven Village (it lies in the corner of its square), under it the far towns do not count at all.
+    """
+    far = [town.area for town in FAR_TOWNS] if level >= FAR_LEVEL else []
+    starts = [area for other in REGIONS.values() for area in (other.area, other.travel_area)]
+    areas = [DION, GIRAN, *far, home.area, home.travel_area, GLUDIN, GLUDIO, *starts]
+    return [area for area in areas if area is not None]
 
 
 @dataclass(frozen=True)
@@ -65,9 +113,63 @@ REGIONS: dict[int, StartRegion] = {
 RECOMMENDATIONS = frozenset(i for r in REGIONS.values() for i in r.recommendation.values())
 
 
+#: the kinds of weapon a class may fight with: one-handed swords and blunts, the same for two hands, and the others by
+#: the ``weapon_type`` of their item
+ONE_HANDED, TWO_HANDED, POLE, DUAL, FISTS, DAGGER, BOW = "ONE", "TWO", "POLE", "DUAL", "DUALFIST", "DAGGER", "BOW"
+#: who learnt it fights with the weapon of the mastery when it has one (Dagger Mastery, Fist Mastery)
+DAGGER_MASTERY, FIST_MASTERY = 209, 210
+
+
+@dataclass(frozen=True)
+class ClassTrait:
+    """
+    How a class fights: with spells (a robe, spiritshots, any weapon of magic) or with its own kinds of ``weapons``;
+    a class of the first transfer only once it has learnt the ``mastery``.
+    """
+
+    mystic: bool = False
+    weapons: tuple[str, ...] = (ONE_HANDED,)
+    mastery: int = 0
+
+    def own(self, learnt=frozenset()) -> tuple[str, ...]:
+        """The kinds of weapon it fights with; until it has learnt the mastery what every fighter takes."""
+        return self.weapons if not self.mastery or self.mastery in learnt else (ONE_HANDED,)
+
+
+def weapon_kind(item) -> str:
+    """The kind of a weapon's row, as in :class:`ClassTrait`."""
+    kind = item["weapon_type"]
+    if kind in ("SWORD", "BLUNT"):
+        return ONE_HANDED if item["bodypart"] == "rhand" else TWO_HANDED
+    return str(kind)
+
+
+_MYSTIC, _FIGHTER = ClassTrait(True, ()), ClassTrait()
+#: every class of Interlude, those of the third transfer beside what they come from
+CLASS_TRAITS: dict[int, ClassTrait] = {
+    **dict.fromkeys((*range(0, 10), *range(18, 25), *range(31, 38), *range(44, 49), *range(53, 58), *range(88, 94),
+                     *range(99, 103), *range(106, 110), 113, 114, 117, 118), _FIGHTER),
+    **dict.fromkeys((*range(10, 18), *range(25, 31), *range(38, 44), *range(49, 53), *range(94, 99), 103, 104, 105,
+                     110, 111, 112, 115, 116), _MYSTIC),
+    **dict.fromkeys((7, 22, 35), ClassTrait(weapons=(DAGGER,), mastery=DAGGER_MASTERY)),  # Rogue, Elven Scout, Assassin
+    47: ClassTrait(weapons=(FISTS,), mastery=FIST_MASTERY),  # Monk
+    **dict.fromkeys((2, 88), ClassTrait(weapons=(DUAL,))),  # Gladiator, Duelist
+    **dict.fromkeys((34, 107), ClassTrait(weapons=(DUAL,))),  # Bladedancer, Spectral Dancer
+    **dict.fromkeys((3, 89), ClassTrait(weapons=(POLE,))),  # Warlord, Dreadnought
+    **dict.fromkeys((8, 23, 36, 93, 101, 108), ClassTrait(weapons=(DAGGER,))),  # Treasure Hunter, Plainswalker, Abyss Walker
+    **dict.fromkeys((9, 24, 37, 92, 102, 109), ClassTrait(weapons=(BOW,))),  # Hawkeye, Silver Ranger, Phantom Ranger
+    **dict.fromkeys((46, 113), ClassTrait(weapons=(TWO_HANDED,))),  # Destroyer, Titan
+    **dict.fromkeys((48, 114), ClassTrait(weapons=(FISTS,))),  # Tyrant, Grand Khavatari
+}
+
+
+def trait_of(class_id: int) -> ClassTrait:
+    return CLASS_TRAITS.get(class_id, _FIGHTER)
+
+
 def is_mage(class_id: int) -> bool:
     """Whether the class fights with spells: the starting mystics and what they become."""
-    return 10 <= class_id <= 17 or 25 <= class_id <= 30 or 38 <= class_id <= 43 or 49 <= class_id <= 52
+    return trait_of(class_id).mystic
 
 
 def region_of(class_id: int) -> StartRegion:

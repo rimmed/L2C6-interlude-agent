@@ -41,6 +41,7 @@ from .events import EventFeed
 from .hot import HotReload
 from .party_play import PartyPlay
 from .port import MindPort, write_json
+from .rally import NOBODY, WITH, Rally
 from .tuning import Tuning
 
 if TYPE_CHECKING:
@@ -818,7 +819,7 @@ class Mind:
             return self._prepare(bool(a.get("dungeon", False)), float(a.get("minutes", HUNT_MIN)),
                                  bool(a.get("trip", False)))
         if k == "travel":
-            return self._travel(a["place"], a.get("level"))
+            return self._travel(a["place"], a.get("level"), str(a.get("leader") or ""), bool(a.get("alone", True)))
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
             c.hunt_check.shots_of_players(time.time(), party=bool(s.party))
@@ -869,23 +870,33 @@ class Mind:
                 return True, "ready"
             if not trip:
                 return False, "not in a town"
-            teleports = self.session.world.teleports
-            ok, note = self._use(SCROLL_OF_ESCAPE)
-            if not ok or not self.session.wait_until(lambda: self.session.world.teleports > teleports, 30.0):
-                return False, note or "did not get to a town"
+            ok, note = self._to_town()
+            if not ok:
+                return False, note
         c.hunt_check.prepare(time.time(), **place, **c.supply_market())
         self._supplies_at = 0.0  # the status shows it at once
         brief = c.hunt_check.brief(**place)
         short = ", ".join(f"{lack['what']} {lack['have']}/{lack['need']}" for lack in brief["lacks"])
         return brief["ready"], "ready" if not short else f"short of {short}"
 
-    def _travel(self, name: str, level: int | None) -> tuple[bool, str]:
-        """To the hunting place of that name, by gatekeeper and on foot."""
+    def _travel(self, name: str, level: int | None, leader: str = "", alone: bool = True) -> tuple[bool, str]:
+        """
+        To the hunting place of that name, by gatekeeper and on foot; past many monsters together with the party
+        (:class:`Rally`), behind ``leader`` when that one is there.
+        """
         place = find_place(name, self.session.knowledge.hunting_places(level or self.session.char.level))
         if place is None:
             return False, f"no place {name!r} for this level"
         spot = Point(place["x"], place["y"], place["z"])
         self._went = (place["place"], place["x"], place["y"])
+        c = self.character
+        rally = Rally(self.session, c.traveller, lambda oid: PartyPlay(self.session, c.fighter, c.fighter.nav).where(oid))
+        if rally.needed(place):
+            met = rally.meet(place, leader, alone)
+            if met in ("", NOBODY):
+                return False, met or f"did not get to {place['place']}"
+            if met == WITH:
+                return True, f"{WITH} {leader}"
         ok = self.character.traveller.reach(spot, arrive=600)
         return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
 
@@ -1064,17 +1075,17 @@ class Mind:
 
     def _to_town(self) -> tuple[bool, str]:
         """
-        To the nearest town with a Scroll of Escape; who is in one stays there. It waits for the 20 s cast: the server
-        lets nobody walk meanwhile, and the next step (a store to look at, the way to the hunt) stood still through it
-        and then found itself somewhere else.
+        To the nearest town with a Scroll of Escape, without one on foot; who is in one stays there. It waits for the
+        20 s cast: the server lets nobody walk meanwhile, and the next step (a store to look at, the way to the hunt)
+        stood still through it and then found itself somewhere else.
         """
         c = self.character
         if c.in_town:
             return True, "in the town already"
-        if not self.session.items_of(SCROLL_OF_ESCAPE):
-            return False, "no such item"
-        ok = c.traveller.escape()
-        return ok, f"at {self.session.position}" if ok else "the cast was broken"
+        if not self.session.items_of(SCROLL_OF_ESCAPE) and self.session.position[2] < NO_WAY_BACK_Z:
+            return False, "no scroll, and no way back into the dungeon"
+        ok = c.traveller.go_home()
+        return ok, f"at {self.session.position}" if ok else "did not get to a town"
 
     def _use(self, item_id: int) -> tuple[bool, str]:
         s = self.session

@@ -161,6 +161,32 @@ class EscapeTest(unittest.TestCase):
         self.assertLess(took, 5)
 
 
+class GoHomeTest(unittest.TestCase):
+    """Traveller.go_home: a scroll, else the way on foot, else /unstuck."""
+
+    def go(self, scrolls=0, way=True, escapes=True):
+        done = []
+        s = SimpleNamespace(position=(0, 0, 0), items_of=lambda _i: [{}] * scrolls, world=SimpleNamespace(dead=False),
+                            knowledge=SimpleNamespace(nearest_spawn=lambda *_a: TOWN))
+        t = Traveller.__new__(Traveller)
+        t.session = s
+        t.nearest_type = lambda _kind: 30080
+        t.escape = lambda: done.append("scroll") or escapes
+        t.plan = lambda _goal: [] if way else None
+        t.reach = lambda goal, arrive: done.append("walk") or goal == TOWN
+        t._unstuck = lambda: done.append("unstuck") or True
+        with mock.patch.object(Traveller, "here", None), \
+                mock.patch.object(Traveller, "town", SimpleNamespace(contains=lambda *_a: False)):
+            self.assertTrue(t.go_home())
+        return done
+
+    def test_ways(self):
+        self.assertEqual(self.go(scrolls=1), ["scroll"])
+        self.assertEqual(self.go(scrolls=1, escapes=False), ["scroll", "walk"])
+        self.assertEqual(self.go(), ["walk"])
+        self.assertEqual(self.go(way=False), ["unstuck"], "ptlr401: 67 000 from Gludin")
+
+
 class StanceTest(unittest.TestCase):
     """The server walks nobody until 2.5 s after the character began to stand up: 142 times "Stuck" right after the login."""
 

@@ -19,7 +19,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .equipment import BAG_SLOTS, ESCAPE_LEVEL, Equipment, shots_left
+from .equipment import BAG_SLOTS, ESCAPE_LEVEL, Equipment, arrows_of, shots_left
 from .regions import is_mage
 from .roles import role_of
 from .trade import TAX
@@ -27,7 +27,7 @@ from .travel import SCROLL_OF_ESCAPE
 
 log = logging.getLogger(__name__)
 
-SHOTS, HEALING, ESCAPE, RAISE, MANA = "shots", "healing", "escape", "raise", "mana"
+SHOTS, ARROW, HEALING, ESCAPE, RAISE, MANA = "shots", "arrows", "healing", "escape", "raise", "mana"
 LESSER_HEALING, HEALING_POTION, GREATER_HEALING = 1060, 1061, 1539
 #: Scroll of Resurrection (sold), the event's and the Blessed one
 RAISE_SCROLLS = (737, 9157, 3936)
@@ -42,6 +42,8 @@ SHOTS_A_MIN = {"tank": 25.0, "dps": 30.0, "spoiler": 30.0, "healer": 8.0}
 MAGE_SHOTS_A_MIN = 12.0
 #: a counted rate over this is a burst, not an hour of play
 RATE_MOST = 100.0
+#: an archer's arrows a minute; one takes 8-10 soulshots of the grades D and C, 1-3 of the better ones
+ARROWS_A_MIN = 15.0
 #: healing potions a minute by role
 POTIONS_A_MIN = {"tank": 0.4, "dps": 0.35, "spoiler": 0.4, "healer": 0.15}
 #: a hunt lasts about this long, and a dungeon asks for this much more
@@ -130,8 +132,12 @@ class HuntCheck:
         shots = MAGE_SHOTS_A_MIN if mage and role != "healer" else SHOTS_A_MIN[role]
         if self.rate:
             shots = min(self.rate, RATE_MOST)
+        elif arrows_of(s) is not None:
+            shots = RATE_MOST
         out = {SHOTS: norm(shots, 100), HEALING: norm(POTIONS_A_MIN[role], 5),
                ESCAPE: Norm(0, 2 if dungeon else 1, 3)}
+        if arrows_of(s) is not None:
+            out[ARROW] = norm(ARROWS_A_MIN, 200)
         if party and level >= RAISE_LEVEL:
             out[RAISE] = Norm(0, 1, 2 if role == "healer" else 1 + round(self.care))
         if dungeon and (role == "healer" or mage):
@@ -142,6 +148,8 @@ class HuntCheck:
         count = self.session.item_count
         if what == SHOTS:
             return shots_left(self.session, self.equipment._shot_item())
+        if what == ARROW:
+            return count(arrows_of(self.session))
         items = {HEALING: (LESSER_HEALING, HEALING_POTION, GREATER_HEALING), ESCAPE: (SCROLL_OF_ESCAPE,),
                  RAISE: RAISE_SCROLLS, MANA: MANA_POTIONS}[what]
         return sum(count(i) for i in items)
@@ -151,6 +159,9 @@ class HuntCheck:
         if what == SHOTS:
             shot = self.equipment._shot_item()
             return shot if shot and self.equipment.has_merchant(shot) else 0
+        if what == ARROW:
+            arrows = arrows_of(self.session)
+            return arrows if self.equipment.has_merchant(arrows) else 0
         if what == HEALING:
             return HEALING_POTION if self.session.char.level >= HEALING_LEVEL else LESSER_HEALING
         return {ESCAPE: SCROLL_OF_ESCAPE, RAISE: RAISE_SCROLLS[0]}.get(what, 0)
@@ -163,7 +174,7 @@ class HuntCheck:
         s, out = self.session, []
         spare = max(s.adena - self.equipment.cfg.reserve - self.equipment.kept, 0)
         norms = self.norms(dungeon, party, minutes)
-        for what in (HEALING, SHOTS, ESCAPE, RAISE, MANA):
+        for what in (HEALING, ARROW, SHOTS, ESCAPE, RAISE, MANA):
             norm = norms.get(what)
             if norm is None:
                 continue
@@ -294,6 +305,6 @@ def lacks_nothing_vital(lacks: list[Lack], wanted: dict[int, int]) -> bool:
 
 
 def _weight(item_id: int) -> float:
-    """What one of the bought things weighs (the item data): scrolls 120, potions 5, shots about 3."""
+    """What one of the bought things weighs (the item data): scrolls 120, potions 5, shots and arrows about 3."""
     return 120.0 if item_id in (SCROLL_OF_ESCAPE, *RAISE_SCROLLS) else \
         5.0 if item_id in (LESSER_HEALING, HEALING_POTION, GREATER_HEALING) else 3.0
