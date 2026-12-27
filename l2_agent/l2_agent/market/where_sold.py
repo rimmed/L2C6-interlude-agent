@@ -15,8 +15,12 @@ class WhereSold:
     def __init__(self):
         self._sold: dict[tuple[int, str], float] = {}
         self._empty: dict[tuple[int, str], float] = {}
+        #: (item id, seller) -> when it was heard to sell it
+        self._sellers: dict[tuple[int, str], float] = {}
 
-    def seen(self, item_id: int, town: str, now: float) -> None:
+    def seen(self, item_id: int, town: str, now: float, seller: str = "") -> None:
+        if seller:
+            self._sellers[item_id, seller] = now
         if town in MARKETS:
             self._sold[item_id, town] = max(now, self._sold.get((item_id, town), 0.0))
 
@@ -28,6 +32,10 @@ class WhereSold:
         towns = [(at, town) for (i, town), at in self._sold.items()
                  if i == item_id and now - at < SOLD_S and at > self._empty.get((i, town), 0.0)]
         return [town for _, town in sorted(towns, reverse=True)]
+
+    def sellers(self, item_id: int, now: float) -> set[str]:
+        """The players that sell it as far as the player knows."""
+        return {name for (i, name), at in self._sellers.items() if i == item_id and now - at < SOLD_S}
 
     def pick(self, item_id: int, x: float, y: float, now: float) -> str:
         """

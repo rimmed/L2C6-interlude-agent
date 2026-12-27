@@ -803,7 +803,7 @@ class Character:
     def _may_look_for_shots(self) -> bool:
         return self.market is not None and self.hunt_check.only_players_have_shots() \
             and self.session.adena >= SHOTS_TRIP_ADENA and time.time() - self._shots_trip_at >= SHOTS_TRIP_S \
-            and not self.market.makes(self.equipment._shot_item())
+            and self.market.may_buy(self.equipment._shot_item(), 1) > 0
 
     def shots_sold_in(self) -> str:
         """The town it knows players sell the shots in that it is out of, ``""``: not out of them, or it knows none."""

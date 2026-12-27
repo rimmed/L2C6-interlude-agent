@@ -102,6 +102,10 @@ class CraftPlanner:
         parts = {i for r in known for i, _ in r.ingredients}
         return [r for r in known if r.product_id not in parts]
 
+    def knows(self, item_id: int) -> bool:
+        """It has the recipe for these goods, whether or not it can work now."""
+        return any(r.product_id == item_id for r in self.finals())
+
     def can_make(self, item_id: int) -> bool:
         """It knows how, has the skill and the MP for it, and the goods are to be had now."""
         s = self.session

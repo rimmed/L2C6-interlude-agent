@@ -35,6 +35,12 @@ class WhereSoldTest(unittest.TestCase):
         self.assertEqual(self.where.known(SHOT, NOW + SOLD_S + 10), [])
         self.assertEqual(self.where.known(2510, NOW), [])
 
+    def test_who_sells_them(self):
+        self.where.seen(SHOT, "Dion", NOW, "Gnom")
+        self.assertEqual(self.where.sellers(SHOT, NOW + 60), {"Gnom"})
+        self.assertEqual(self.where.sellers(2510, NOW + 60), set())
+        self.assertEqual(self.where.sellers(SHOT, NOW + SOLD_S + 1), set())
+
     def test_no_town_named(self):
         self.where.seen(SHOT, "", NOW)
         self.assertEqual(self.where.known(SHOT, NOW), [])

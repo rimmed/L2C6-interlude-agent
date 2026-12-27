@@ -449,9 +449,15 @@ class MarketTalk:
         """
         market = self._market(link)
         town = str(market.get("town") or "")
+        told = self.shots_told.setdefault(link.name, {})
+        counts = {int(g["item_id"]): int(g.get("count", 0)) for g in market.get("goods", [])}
+        for item_id, (again, count) in list(told.items()):
+            if counts.get(item_id, 0) < SHOTS_LEAST:  # sold out: the next ones are news, however many
+                del told[item_id]
+            else:
+                told[item_id] = (again, min(count, counts[item_id]))
         if not town or not market.get("on_market"):  # it works out of the town yet: nobody would find it
             return None
-        told = self.shots_told.setdefault(link.name, {})
         shots = [g for g in market.get("goods", []) if int(g["item_id"]) in GRADED_SHOTS and g.get("count", 0) >= SHOTS_LEAST]
         new = [g for g in shots if (last := told.get(int(g["item_id"]))) is None or now >= last[0]
                or g["count"] >= last[1] + SHOTS_MORE]

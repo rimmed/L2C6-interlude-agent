@@ -110,6 +110,10 @@ class MarketEveningTest(unittest.TestCase):
         self.assertIsNone(talk._shots_ad(link, 5010.0))
         shots["count"] += 500
         self.assertIsNotNone(talk._shots_ad(link, 5020.0), "a new batch is told of at once")
+        shots["count"] = 0
+        self.assertIsNone(talk._shots_ad(link, 5030.0))
+        shots["count"] = 2100
+        self.assertIsNotNone(talk._shots_ad(link, 5040.0), "sold out, and a batch of the same size: news again")
         link.status["market"]["on_market"] = False
         self.assertIsNone(talk._shots_ad(link, 9000.0), "it is away: nobody would find it")
         link.status["market"]["on_market"] = True

@@ -254,10 +254,37 @@ class MarketTest(CrafterCase):
         self.assertEqual([count for _object, count, _price in offered[0]], [900])
 
     def test_a_crafter_does_not_buy_what_it_makes(self):
-        self.assertTrue(self.crafter({}).makes(SHOT))
-        self.assertFalse(self.crafter({}, known=False).makes(SHOT))
-        self.assertFalse(self.crafter({}, adena=1000).makes(SHOT), "no adena for the materials: it cannot")
-        self.assertFalse(self.crafter({}, world=World(gear=False)).makes(SHOT), "no crystals to be had")
+        self.assertEqual(self.crafter({}, own=1000).may_buy(SHOT, 3000), 0)
+        self.assertEqual(self.crafter({}, known=False).may_buy(SHOT, 3000), 3000)
+        # no adena for the materials, no crystals to be had: for its own use only, nothing to sell again
+        self.assertEqual(self.crafter({SHOT: 200}, own=1000, adena=1000).may_buy(SHOT, 3000), 800)
+        self.assertEqual(self.crafter({}, own=1000, world=World(gear=False)).may_buy(SHOT, 3000), 1000)
+        full = self.crafter({SHOT: 20 * 156}, own=1000)  # nothing to make as its shelf is full
+        self.assertEqual(full.may_buy(SHOT, 3000), 0)
+        self.assertEqual([w for w in full.wants(SHOT, 9000) if w["item_id"] == SHOT], [])
+
+    def test_the_seller_it_heard_of_first(self):
+        """2026-12-27: a seller stood in the same town, but not among the nearest six stores."""
+        desk, looked = self.crafter({}, known=False), []
+        x, y, _ = desk.session.position
+        desk.session.shops = {n: {"name": f"P{n}", "store": 1, "x": x + 10 * n, "y": y} for n in range(1, 31)}
+
+        def look(object_id):
+            looked.append(object_id)
+            items = [{"item_id": SHOT, "count": 2640, "price": 10}] if object_id == 20 else []
+            desk.browser.offers[object_id] = (time.time(), items)
+            return {"kind": "sell", "items": items}
+        desk.browser.look = look
+        desk.session.idle = lambda _s: None
+        desk.buy_from = lambda _who, _item, count, _price: count
+        self.assertEqual(desk.buy_shots(SHOT, 1000), 1000)
+        self.assertEqual(looked, list(range(1, 21)), "nobody was heard of: one after the other, no further than needed")
+        looked.clear()
+        desk.browser.looked.clear()
+        desk.browser.offers.clear()
+        desk.where.seen(SHOT, "Gludin", time.time(), "P20")
+        self.assertEqual(desk.buy_shots(SHOT, 1000), 1000)
+        self.assertEqual(looked, [20])
 
     def test_no_room_no_store(self):
         desk = self.crafter({SHOT: 100})
