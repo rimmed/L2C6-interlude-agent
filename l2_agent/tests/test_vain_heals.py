@@ -23,6 +23,7 @@ class Seen:
     valid: dict
     usable_slots: tuple
     panel: tuple = PANEL
+    mob_ids: tuple = (MOB, 8)
 
 
 def bar(hp=1.0, mp=1.0, **more):
@@ -50,6 +51,32 @@ class VainHealTest(unittest.TestCase):
 
     def test_a_spell_the_monster_resists(self):
         self.assertNotIn(PANEL[0], self.offered(resisted=(PANEL[0],)))
+
+    def mystic(self, attackers=(), panel=(BLAZE,), resisted=(BLAZE,), loot=(), moved_at=99.9, target=MOB):
+        """The mask of who has a spell, so that hitting and another target are shut, in a fight a moment after a step."""
+        f = Fighter.__new__(Fighter)
+        f.cfg, f._moved_at, f.attackers = CombatConfig(), moved_at, lambda now: [mobs[i] for i in attackers]
+        mobs = {MOB: {"npc_id": 1}, 8: {"npc_id": 1}}
+        char = SimpleNamespace(object_id=ME, items=[], pet=None, radar=SimpleNamespace(entries=mobs), **bar())
+        world = SimpleNamespace(char=char, target_id=target, xy=(0, 0), pending_loot=[], target_alive=lambda: True)
+        valid = {"moved": True, "used_skill": True, "attacked": False, "selected_target": False,
+                 "picked_up": bool(loot), "used_item": False}
+        f.session = SimpleNamespace(char=char, world=world, party=SimpleNamespace(members={}), encoder=SimpleNamespace(
+            observe=lambda *a, **k: Seen(valid, tuple(range(len(panel))), panel)))
+        f.resists = SimpleNamespace(kind=lambda _oid: 0, vain=lambda skill, _npc: skill in resisted)
+        return {k for k, on in f._observe(100.0).valid.items() if on}
+
+    def test_a_mystic_whose_last_spell_is_resisted_has_something_to_do(self):
+        """2026-12-27: three mystics ended with an empty array: no action was left to the model."""
+        self.assertEqual(self.mystic(), {"attacked", "selected_target"}, "not the step around the target")
+        self.assertEqual(self.mystic(attackers=(MOB,), loot=(1,)), {"attacked", "selected_target"})
+        self.assertEqual(self.mystic(attackers=(8,)), {"selected_target"}, "who attacks it comes first")
+        self.assertEqual(self.mystic(panel=(BLAZE, 1177)), {"used_skill"}, "another spell is left")
+        self.assertEqual(self.mystic(panel=(BLAZE, BODY_TO_MIND)), {"attacked", "selected_target"})
+
+    def test_something_is_left_whatever_is_shut(self):
+        self.assertTrue(self.mystic(panel=(SERVITOR_HEAL,), resisted=()))
+        self.assertTrue(self.mystic(target=0))
 
     def test_everybody_whole(self):
         self.assertEqual(self.offered(pet=bar()), {BLAZE, SERVITOR_CURE})

@@ -73,6 +73,8 @@ HANDS_ON_S = 5.0
 
 #: in a fight the model may step aside this often at most
 MOVE_EVERY_S = 4.0
+#: the actions every model knows: one of them is always left to it
+ACTIONS = ("moved", "selected_target", "attacked", "used_skill", "picked_up", "used_item")
 #: a mystic casts first at an aggressive monster this close
 STRIKE_RANGE = 800.0
 #: a monster more than this many levels above the character is no match: on the way it runs past, it does not fight
@@ -144,6 +146,11 @@ def by_raid(entry: dict, spots: list[tuple[float, float]]) -> bool:
     """Whether a monster is of a raid or stands too near one of ``spots`` to be begun with."""
     return npc_data.is_raid(entry.get("npc_id") or 0) \
         or any(math.dist((entry["x"], entry["y"]), spot) < RAID_CLEAR for spot in spots)
+
+
+def _strikes(skill_id: int) -> bool:
+    info = skill_data.get_skill_info(skill_id, 1)
+    return info is not None and info.category == "attack"
 
 
 class Fighter:
@@ -294,21 +301,32 @@ class Fighter:
         s, world = self.session, self.session.world
         obs = s.encoder.observe(world.char, world.target_id, world.xy, has_loot=any(i.get("mine") for i in world.pending_loot),
                                 has_potion=find_healing_potion(world.char) is not None, now=now)
-        fighting = world.target_alive() or bool(self.attackers(now))
-        if fighting and now - self._moved_at < MOVE_EVERY_S \
-                and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
-            # the model at times steps around its target forever instead of hitting it (a mystic of level 20 did)
-            obs.valid["moved"] = False
-        if self.attackers(now) and any(obs.valid[a] for a in ("attacked", "used_skill", "selected_target")):
-            obs.valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
-        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1):
-            obs.valid["used_item"] = False
+        attackers, valid = self.attackers(now), dict(obs.valid)
         npc_id = self.resists.kind(world.target_id)
         useful = tuple(i for i in obs.usable_slots if not self._vain_heal(obs.panel[i])
                        and not self.resists.vain(obs.panel[i], npc_id))
         if len(useful) < len(obs.usable_slots):
-            obs = replace(obs, usable_slots=useful, valid={**obs.valid, "used_skill": obs.valid["used_skill"] and bool(useful)})
-        return obs
+            valid["used_skill"] = valid["used_skill"] and bool(useful)
+            if not any(_strikes(obs.panel[i]) for i in useful):
+                # who had a spell for it was to cast, not to hit or to look for another one: now it may
+                alive = world.target_alive()
+                valid["attacked"] = valid["attacked"] or alive and (
+                    not attackers or any(a is world.char.radar.entries.get(world.target_id) for a in attackers))
+                valid["selected_target"] = valid["selected_target"] or alive and bool(obs.mob_ids)
+        # what the rest is weighed against is settled by now: the last spell was taken away after the step had been, and
+        # three mystics of 2026-12-27 ended with no action left to choose from
+        if any(valid[a] for a in ("attacked", "used_skill", "selected_target")):
+            if (world.target_alive() or attackers) and now - self._moved_at < MOVE_EVERY_S:
+                # the model at times steps around its target forever instead of hitting it (a mystic of level 20 did)
+                valid["moved"] = False
+            if attackers:
+                valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies
+        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1):
+            valid["used_item"] = False
+        if not any(valid.get(a) for a in ACTIONS):
+            valid["moved"] = True
+        obs.valid.update(valid)
+        return replace(obs, usable_slots=useful) if len(useful) < len(obs.usable_slots) else obs
 
     def _vain_heal(self, skill_id: int) -> bool:
         """
