@@ -27,7 +27,8 @@ from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
 from ..clan.ambition import HUNTER_LEVEL, PART_MONSTERS
 from ..clan.ambition import QUEST as AMBITION_QUEST
-from ..clan.proof import BLOOD, DELIVER, MEMBER_LEVEL, POISONED, SYMBOL_PART, WAIT_SYMBOLS
+from ..clan.proof import (ANEW, BLOOD, DELIVER, KALIS_FIRST, MEMBER_LEVEL, POISONED, SHAMAN_NAMES, START, SYMBOL_PART,
+                          WAIT_SYMBOLS)
 from ..clan.proof import QUEST as PROOF_QUEST
 from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_level, read_need, read_put, read_quest
 from ..clan.state import ClanMember, ClanState
@@ -75,6 +76,8 @@ GIFT_NEWS_S = 90.0
 TELLS_NEW_S = (240.0, 900.0)
 #: the clan's quest: the leader calls for the symbols and names the herbs at most this often
 Q_SYMBOLS_EVERY_S, Q_HERBS_EVERY_S = 600.0, 900.0
+#: that the quest begins anew is news for so long
+Q_ANEW_S = 900.0
 Q_HUNT_EVERY_S = 1500.0
 #: a thing of the quest is handed to the leader from this near, and tried again after so long
 HAND_RANGE, HAND_EVERY_S = 140.0, 40.0
@@ -113,6 +116,7 @@ class ClanTalk:
         self._quest_said: dict[str, float] = {}
         #: a member: the thing it hands to the leader in the trade it has opened (0: none), and when it tried last
         self._handing, self._handed_at = 0, 0.0
+        self._anew_at = 0.0
         #: a member: the gift to the warehouse it spoke of last
         self._gift_at = 0.0
         #: the leader of an alliance: when it invited a clan last, and each clan
@@ -501,6 +505,9 @@ class ClanTalk:
         # the poisoned leader has its symbols: who is named for a herb leaves the way to the statue
         past = quest["part"] == "herb" and errand.get("part") in (SYMBOL_PART, DELIVER) and not errand.get("herb") \
             and errand.get("holds") != BLOOD
+        if from_leader and quest["part"] == ANEW:  # whatever it was sent on; the statue wants its old symbol forgotten
+            self._out.append(self._command("clan_errand", f"{speaker} begins the clan's quest anew", quest=PROOF_QUEST, part=ANEW))
+            return True
         if not from_leader or errand and not past:
             return False
         if quest["part"] == SYMBOL_PART:
@@ -529,6 +536,13 @@ class ClanTalk:
         """The leader in the clan's quest: calls three members to the statue, then sends them for the herbs."""
         quest = self.me.get("quest") or {}
         stage = quest.get("stage")
+        anew = float(quest.get("anew_at") or 0.0)
+        if anew > self._anew_at and now - anew < Q_ANEW_S and stage in (START, KALIS_FIRST) and int(self.clan.get("online") or 0) >= 2:
+            self._anew_at = anew
+            self._quest_said.clear()
+            self._helpers.clear()
+            self._say("clan", self.words.line("q_anew"))
+            return
         if stage in PART_MONSTERS and int(self.clan.get("online") or 0) >= 2:
             if now - self._quest_said.get(stage, 0.0) >= Q_HUNT_EVERY_S:
                 self._quest_said[stage] = now
@@ -549,7 +563,9 @@ class ClanTalk:
         if len(three) < 3:
             return  # the three that gave the symbols are not all here
         self._quest_said[stage] = now
-        self._say("clan", self.words.line("q_herbs", a=three[0], b=three[1], c=three[2]))
+        self._say("clan", self.words.line("q_herbs"))
+        for name, shaman in zip(sorted(three), SHAMAN_NAMES.values()):  # the same one each when it is said again
+            self._say("clan", self.words.line("q_herb", name=name, shaman=shaman))
 
     def _tell_gift(self, now: float) -> None:
         """A member says in the clan's chat what it has just put into the warehouse, so that the leader goes to look."""

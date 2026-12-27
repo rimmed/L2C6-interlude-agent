@@ -92,14 +92,16 @@ _SENT = re.compile(r"([A-Za-z0-9]{2,16}) (?:з|на|from) (" + "|".join(SHAMANS)
 def read_quest(text: str) -> dict | None:
     """
     A line of the clan's quest: ``{"part": "symbol"}`` (the leader calls three members to the statue),
-    ``{"part": "herb", "who": {name: shaman id}}`` (it sends them for the herbs), ``{"part": "going"}`` (a member
-    answers that it comes), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
+    ``{"part": "herb", "who": {name: shaman id}}`` (it sends them for the herbs), ``{"part": "anew"}`` (the poison
+    killed it, all begin again), ``{"part": "going"}`` (a member answers that it comes), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
     of the quest for the fifth level), or ``None``.
     """
     sent = {name.lower(): next(i for shaman, i in SHAMANS.items() if shaman.lower() == which.lower())
             for name, which in _SENT.findall(text)}
     if sent:
         return {"part": "herb", "who": sent}
+    if re.search(r"отрут.*(спочатку|заново)", text.lower()):
+        return {"part": "anew"}
     low = skeleton(text)
     if not re.search(_STATUE, low):
         if re.search(r"\bkvest\w*|\b5\b", low) and re.search(r"\b55\b", low):
@@ -214,10 +216,11 @@ class Recruiter:
                  "народ, квест на альянс: потрібні троє 40+ до статуї жертвоприношення. я стою поруч, біля Kalis",
                  "хто 40+ і вільний? треба троє до статуї біля Kalis для квесту на 4 лвл клану, символи мені")
     Q_GOING = ("+ йду до статуї", "йду до статуї, буду за кілька хвилин", "+ біжу до статуї")
-    Q_HERBS = ("отруту випив, часу година. трави: {a} з Vanor Silenos Shaman, {b} з Harit Lizardman Shaman, "
-               "{c} з Oel Mahum Witch Doctor. потім усі до Атреї на скрині, кров мені",
-               "я під отрутою. {a} з Vanor Silenos Shaman, {b} з Harit Lizardman Shaman, {c} з Oel Mahum Witch Doctor: "
-               "по траві з кожного, далі Атрея і скрині, кров несіть мені")
+    Q_HERBS = ("отруту випив, часу година. несіть трави, далі всі до Атреї на скрині, кров мені",
+               "я під отрутою. треба три трави, потім Атрея і скрині, кров несіть мені")
+    #: a line for each member: a long one the game cuts in two, in the middle of a name
+    Q_HERB = ("{name} з {shaman}", "{name} з {shaman}, одна трава")
+    Q_ANEW = ("отрута мене добила, починаємо квест на альянс спочатку", "не вижив під отрутою. квест на альянс заново")
     Q_OK = ("ок, пішов", "+ зрозумів", "ок, зроблю")
     Q_HUNT = {
         "wyrms": ("квест на 5 рівень клану: іду до Lutz і Fritz в Долину Драконів, там по два Blitz Wyrm. хто 55+, ходімо",

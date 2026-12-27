@@ -6,7 +6,9 @@ The quest is the clan's, not the leader's alone:
              Symbols of Loyalty
     members  three of level 40+ offer their lives to the statue (it kills most of them) and get a symbol each, which
              they hand to the leader by trade
-    leader   drinks Kalis' poison: 70 minutes, it hurts and holds the leader where it stands
+    leader   drinks Kalis' poison: 70 minutes, it holds the leader where it stands and takes 20 HP a second, 84 000 in
+             all: potions keep it alive, bought before the quest. A death ends the poison and the quest with it: all give
+             it up and begin anew (the statue remembers who gave a symbol)
     members  the same three (only the statue starts the quest for a member) hunt one herb each, of three kinds of
              shamans (1 in 10 kills, one kind a member); the holder of the first herb pays Athrea 10 000 adena, 16
              boxes appear, all die, Athrea gives the Blood of Eva; it is handed to the leader
@@ -24,6 +26,7 @@ import time
 from dataclasses import replace
 
 from ..knowledge import Point
+from l2_client import packets
 
 log = logging.getLogger(__name__)
 
@@ -44,8 +47,16 @@ HERB_S, BOXES_S = 2400.0, 420.0
 #: the leader's stages
 START, KALIS_FIRST, WAIT_SYMBOLS, POISON, POISONED, ANTIDOTE_NOW, REPORT, DONE = (
     "start", "kalis", "symbols", "poison", "poisoned", "antidote", "report", "done")
-#: a member's parts
-SYMBOL_PART, HERB_PART, DELIVER = "symbol", "herb", "deliver"
+#: a member's parts; ``ANEW``: the leader died of the poison, the quest is given up
+SYMBOL_PART, HERB_PART, DELIVER, ANEW = "symbol", "herb", "deliver", "anew"
+#: the skill of Kalis' poison
+POISON_SKILL = 4082
+#: healing potions: item -> HP one gives (skills 2037, 2032, 2031: 50, 24, 8 HP a second for 15 s), the best first
+POTION_HP = {1539: 750, 1061: 360, 1060: 120}
+#: so much HP in potions is taken along: what the poison takes less what comes back by itself (about 6 HP a second)
+POISON_HP = 60000
+#: the potion that is bought, one is drunk when the last is over and the HP are below this share
+BOUGHT_POTION, DRINK_EVERY_S, DRINK_BELOW = 1061, 15.0, 0.75
 #: what a member hands to the leader, the first it has
 HANDED = (SYMBOL, BLOOD)
 
@@ -53,12 +64,18 @@ HANDED = (SYMBOL, BLOOD)
 class AllianceProof:
     """One character in the clan's quest for the fourth level."""
 
-    def __init__(self, session, quests, hunter, traveller):
+    def __init__(self, session, quests, hunter, traveller, trader=None):
         self.session = session
         self.quests = quests
         self.hunter = hunter
         self.traveller = traveller
+        self.trader = trader
         self.refusal = ""
+        self._drank_at = 0.0
+        #: whether the member's part has been called off meanwhile (the desk sets it): a long hunt stops then
+        self.called_off = lambda: False
+        #: when the leader lost the poison and gave the quest up, for the clan's chat
+        self.anew_at = 0.0
 
     # ------------------------------------------------------------------
     # What is
@@ -96,7 +113,7 @@ class AllianceProof:
     def brief(self, leader: bool) -> dict:
         s = self.session
         if leader:
-            return {"id": QUEST, "stage": self.stage(), "symbols": s.item_count(SYMBOL)}
+            return {"id": QUEST, "stage": self.stage(), "symbols": s.item_count(SYMBOL), "anew_at": self.anew_at}
         herb = next((item for item in HERBS.values() if self._has(item)), 0)
         return {"id": QUEST, "holds": self.holds(), "herb": herb}
 
@@ -114,6 +131,15 @@ class AllianceProof:
         log.info("Proof of Clan Alliance: the leader is at %r", stage)
         if stage == DONE:
             return True
+        if stage in (START, POISON) and not self._stocked():
+            return False
+        if stage in (POISONED, ANTIDOTE_NOW) and not s.wait_until(self.poisoned, 10.0):
+            log.info("Proof of Clan Alliance: the poison has gone, the quest is given up and begun anew")
+            s.send(packets.build_quest_abort(QUEST))
+            self.anew_at = time.time()
+            s.idle(2.0)
+            self.refusal = "the poison has gone (a death)"
+            return False
         if stage == START:
             self._talk(KRISTOF, facts, prefer=("30756-07.htm",))
             if QUEST not in s.quests:
@@ -128,7 +154,7 @@ class AllianceProof:
             if not self.traveller.go_to_npc(KALIS):
                 self.refusal = "no way to Kalis"
                 return False
-            s.idle(20.0)
+            self._wait(20.0)
             return True
         if stage == POISON:
             self._talk(KALIS, facts, prefer=("30759-07.htm",))
@@ -146,6 +172,38 @@ class AllianceProof:
                 self.refusal = "Sir Kristof Rodemai gave no proof"
                 return False
         return True
+
+    def poisoned(self) -> bool:
+        return any(int(b.get("skill_id", 0)) == POISON_SKILL for b in getattr(self.session.char, "buffs", None) or ())
+
+    def _healing(self) -> int:
+        """The HP in the potions of the bag."""
+        return sum(self.session.item_count(item) * hp for item, hp in POTION_HP.items())
+
+    def _stocked(self) -> bool:
+        """With the potions the poison takes, bought in Sir Kristof's town when they are too few."""
+        s = self.session
+        if self._healing() >= POISON_HP:
+            return True
+        count = -(-(POISON_HP - self._healing()) // POTION_HP[BOUGHT_POTION])
+        merchant = self.traveller.merchant(BOUGHT_POTION) if self.traveller.go_to_npc(KRISTOF) else None
+        if merchant is not None and self.trader is not None:
+            log.info("Proof of Clan Alliance: %d healing potions against the poison", count)
+            self.trader.buy(merchant, {BOUGHT_POTION: count})
+        if self._healing() < POISON_HP:
+            self.refusal = f"too few healing potions for the poison ({count} more wanted)"
+            return False
+        return True
+
+    def _wait(self, seconds: float) -> None:
+        """Stand and wait; under the poison a potion is drunk whenever the HP want one."""
+        s, until = self.session, time.time() + seconds
+        while time.time() < until and not s.world.dead:
+            item = next((i for i in POTION_HP if s.item_count(i) > 0), None)
+            if item and s.char.cur_hp < DRINK_BELOW * max(s.char.max_hp, 1) and time.time() - self._drank_at >= DRINK_EVERY_S:
+                self._drank_at = time.time()
+                s.send(packets.build_use_item(s.items_of(item)[0]["object_id"]))
+            s.idle(1.0)
 
     def _talk(self, npc_id: int, facts, prefer: tuple[str, ...] = ()) -> None:
         """Travel to the NPC, wherever it stands (the quest leads far from the character's own ground), and talk."""
@@ -170,6 +228,13 @@ class AllianceProof:
         after the symbol it is to be delivered, after the herb come the boxes and the blood is to be delivered.
         """
         self.refusal = ""
+        # the shamans live far from the character's own ground
+        self.traveller.scope = self.quests.area = None
+        if part == ANEW:
+            if QUEST in self.quests.refresh():
+                self.session.send(packets.build_quest_abort(QUEST))
+                self.session.idle(1.0)
+            return ""
         if part == SYMBOL_PART:
             return self._sacrifice()
         if part == HERB_PART:
@@ -210,7 +275,8 @@ class AllianceProof:
                 self.refusal = "no shaman named"
                 return ""
             herb = HERBS[monster]
-            result = q.hunt_spread(replace(facts, kill_npcs=[monster]), until=lambda: self._has(herb), timeout=HERB_S)
+            result = q.hunt_spread(replace(facts, kill_npcs=[monster]), until=lambda: self._has(herb) or self.called_off(),
+                                   timeout=HERB_S)
             if not self._has(herb):
                 self.refusal = f"no herb yet ({result.reason})"
                 return HERB_PART
@@ -235,7 +301,7 @@ class AllianceProof:
             s.idle(30.0)
             return HERB_PART
         deadline = time.time() + BOXES_S
-        self.hunter.hunt(BOX_GROUND, until=lambda: not boxes() or time.time() > deadline, timeout=BOXES_S,
+        self.hunter.hunt(BOX_GROUND, until=lambda: not boxes() or self.called_off() or time.time() > deadline, timeout=BOXES_S,
                          monsters=set(BOXES))
         q.advance(ATHREA, facts)  # the blood goes to who asks first after the fourth "Bingo!"
         if self._has(BLOOD):

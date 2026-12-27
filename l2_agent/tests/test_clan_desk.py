@@ -711,7 +711,7 @@ class DeskTest(unittest.TestCase):
         self.assertNotIn("quest", self.steps(boss))  # two members of 40+: the statue wants three
         s.clan.members["bran"] = ClanMember("Bran", 44, 0, packets.PLEDGE_MAIN, True, grade=5)
         self.assertAlmostEqual(self.steps(boss)["quest"], 0.55)
-        self.assertEqual(boss.brief()["quest"], {"id": 501, "stage": "start", "symbols": 0})
+        self.assertEqual(boss.brief()["quest"], {"id": 501, "stage": "start", "symbols": 0, "anew_at": 0.0})
         s.quests[501] = 2  # under way: nothing else comes first
         self.assertAlmostEqual(self.steps(boss)["quest"], UNDER_WAY)
         self.assertEqual(boss.brief()["quest"]["stage"], "symbols")

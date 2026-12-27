@@ -522,11 +522,17 @@ class ClanDesk:
             self.refusal = "sent on no part of the clan's quest"
             return False
         quest = self.quest(int(errand["quest"]))
+        sent = self.memory.current.get("errand")
+
+        def called_off() -> bool:
+            """The leader sent it on something else meanwhile."""
+            return self.memory.current.get("errand") is not sent
+
+        quest.called_off = called_off
         following = quest.errand(errand["part"], errand.get("monster", 0))
         self.refusal = quest.refusal
-        now_on = self.memory.current.get("errand") or {}
-        if (now_on.get("at"), now_on.get("part")) != (errand["at"], errand["part"]):
-            return not self.refusal  # the leader sent it on something else meanwhile
+        if called_off():
+            return not self.refusal
         if following:
             self.memory.current["errand"] = {**errand, "part": following,
                                              "at": errand["at"] if following == errand["part"] else time.time()}
