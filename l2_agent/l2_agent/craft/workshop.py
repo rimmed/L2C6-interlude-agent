@@ -55,6 +55,8 @@ class Workshop:
     def __init__(self, book: RecipeBook, session):
         self.book = book
         self.session = session
+        #: seconds spent resting for MP so far
+        self.waited = 0.0
 
     # -- crystals ------------------------------------------------------------------------------------------------------
 
@@ -103,7 +105,9 @@ class Workshop:
             elif not self.possible(recipe):
                 made.stopped = "no materials"
             elif s.char.cur_mp < recipe.mp:
+                since = time.time()
                 made.stopped = self._rest(recipe.mp, recipe.mp * (runs - made.runs), interrupted)
+                self.waited += time.time() - since
             else:
                 asked = time.time()
                 pieces = self._once(recipe)

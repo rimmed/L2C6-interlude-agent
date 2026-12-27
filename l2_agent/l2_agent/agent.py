@@ -1,7 +1,8 @@
 """
 The player at the computer: one persona and one mood over all of its characters, each on an account of its own. The
 agent decides which character it plays now, when it takes a break and when it changes to another one; what a character
-does is :class:`character.Character`'s. One character is in the game at a time.
+does is :class:`character.Character`'s. One character is in the game at a time. A crafter's player may give a session to
+the healer it raises for the crafter (:mod:`l2_agent.craft.healer_wish`).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from pathlib import Path
 
 from .character import Character
 from .config import STATE_DIR, CharacterConfig
+from .craft.healer_wish import HealerWish
 from .geomap import GeoMap
 from .knowledge import DATA_DIR
 from .persona import Mood, Persona
@@ -36,7 +38,7 @@ class Agent:
     """Plays its characters, one at a time."""
 
     def __init__(self, name: str, logins: list[SessionConfig], cfg: CharacterConfig | None = None,
-                 state_dir: Path = STATE_DIR, pilot=None, geomap: GeoMap | None = None):
+                 state_dir: Path = STATE_DIR, pilot=None, geomap: GeoMap | None = None, healer: bool = False):
         self.name = name
         #: the windows beside the main character (``l2_agent.pilot.Pilot``), served from its pump
         self.pilot = pilot
@@ -46,6 +48,12 @@ class Agent:
         if geomap is None:  # one map for the process: the pilot's windows search on it too (pilot.geo)
             geomap = pilot.geo if pilot is not None and pilot.geo is not None else (GeoMap() if GEODATA.exists() else None)
         self.characters = [Character(login, self.persona, self.mood, geomap, cfg, agent=name) for login in logins]
+        #: a crafter's own healer (``healer``: it may raise one), the character of some sessions until it can recharge
+        self.wish = HealerWish(logins[0], self.persona, state_dir, self.rng) if healer else None
+        if self.wish is not None and self.wish.plays_healer():
+            log.info("%s plays its healer %s this time", name, self.wish.account)
+            self.characters = [Character(self.wish.login(), self.persona, self.mood, geomap,
+                                         self.wish.cfg(cfg or CharacterConfig()), agent=name)]
         self.playing: Character | None = None
         self._since = 0.0
         log.info("Persona of %s: %s", name, json.dumps({**self.persona.traits, **self.persona.motives}))
