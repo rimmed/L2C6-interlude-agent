@@ -19,6 +19,7 @@ from l2_agent.clan.bank import DEPOSIT_FEE, ClanBank
 from l2_agent.clan.desk import AGAIN_S, NO_MASTER_AGAIN_S, ClanDesk
 from l2_agent.clan.growth import BLOOD_MARK, ClanGrowth
 from l2_agent.clan.hall import Auction, HallDesk, parse_auctions
+from l2_agent.clan.memory import ClanMemory
 from l2_agent.clan.leader import RANK_PRIVILEGES
 from l2_agent.clan.office import CLAN_MASTERS, LEVELS, NO_MASTER, SKILLS, ClanOffice, item_count_of
 from l2_agent.clan.proof import AllianceProof
@@ -572,6 +573,21 @@ class DeskTest(unittest.TestCase):
         s.clan.ally_id = 3
         member.watch(now + 200)
         self.assertEqual(len(s.sent), 1)
+
+    def test_a_graduate_of_the_academy_is_not_expelled(self):
+        for circlet, why, opinion in ((1, "graduated", 1), (0, "expelled", -1)):
+            s = FakeSession(name="Mira", level=40, items={8181: 1} if circlet else None)
+            in_clan(s, leader="Aldric")
+            s.clan.members["mira"] = ClanMember("Mira", 40, 0, packets.PLEDGE_ACADEMY, True)
+            member = self.desk(s)
+            member.memory = ClanMemory("Mira", Path(self.folder.name) / f"{why}.json")
+            member.watch()
+            name = s.clan.name
+            s.clan = ClanState()
+            member.watch()
+            self.assertEqual(member.memory.history[-1]["why"], why)
+            self.assertGreater(member.memory.opinion(name) * opinion, 0)
+            self.assertEqual(member.memory.can_join(), bool(circlet))
 
     def test_a_call_heard_before_the_member_list(self):
         """The leader calls the moment somebody joins: the list of members comes later, and nobody was thrown out."""

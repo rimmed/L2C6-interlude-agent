@@ -60,6 +60,8 @@ BANK_EVERY_S = 4 * 3600.0
 CALLED_BANK_EVERY_S = 1800.0
 #: the status brings the memory up to the game this often
 WATCH_EVERY_S = 10.0
+#: what a graduate of an academy gets
+ACADEMY_CIRCLET = 8181
 #: the clan's data are asked for this often while the character's alliance is not the one they name
 ALLY_ASK_S = 60.0
 #: members listed in the brief at most
@@ -139,6 +141,9 @@ class ClanDesk:
                     m.left("expelled", now)
                 m.joined(state.name, now)
                 m.save()
+            own = state.member(s.char.name)
+            if own is not None:
+                m.current["unit"] = own.pledge_type
             others = [member.name for member in state.online() if member.name != s.char.name]
             m.watch(len(others), now)
             m.saw_members([*others, s.char.name], now)
@@ -149,7 +154,9 @@ class ClanDesk:
             self._ask_rank()
         elif not state.in_clan and m.current and (self.leaving or not state.settling(now)):
             was_leader = bool(m.charter)
-            m.left(self.leaving or "expelled", now, leader=was_leader and self.leaving == "dissolved")
+            # the second class ends the academy: the server lets the member go with a circlet
+            graduated = m.current.get("unit") == packets.PLEDGE_ACADEMY and s.item_count(ACADEMY_CIRCLET) > 0
+            m.left(self.leaving or ("graduated" if graduated else "expelled"), now, leader=was_leader and self.leaving == "dissolved")
             self.leaving = ""
             m.save()
 
