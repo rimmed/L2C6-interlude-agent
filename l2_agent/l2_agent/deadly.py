@@ -34,12 +34,19 @@ class DeadlyPlaces:
         self._deaths: deque[tuple[float, float, int, float]] = deque(maxlen=50)
         #: those alone: (the level of the strongest monster on it, its own level, when)
         self._lost: deque[tuple[int, int, float]] = deque(maxlen=20)
+        #: when it died alone
+        self._alone: deque[float] = deque(maxlen=20)
 
     def died(self, x: float, y: float, level: int, now: float, alone: bool = False, by: Iterable[int] = ()) -> None:
         """``by``: the levels of the monsters on it."""
         self._deaths.append((float(x), float(y), int(level), now))
         if alone:
+            self._alone.append(now)
             self._lost.append((min(max(by, default=level), level), int(level), now))
+
+    def often_alone(self, now: float) -> bool:
+        """Whether it died alone twice within an hour, whatever it did in between (:meth:`proved` changes nothing here)."""
+        return sum(now - at < HUMBLE_S for at in self._alone) >= HUMBLED
 
     def proved(self) -> None:
         """A hunt alone went well: the oldest of the deaths is forgotten."""

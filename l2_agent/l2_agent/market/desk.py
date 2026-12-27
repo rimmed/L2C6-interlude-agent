@@ -83,6 +83,10 @@ SHOTS_WALK = 4000.0
 SHOTS_LOOKS = 25
 #: a store's list looked at this long ago is looked at again
 LOOK_AGAIN_S = 600.0
+#: a round over the stores for a wish: so many looked into without anything to buy, then the wish drives it no more, and the
+#: rest is looked at less and less; so long after its beginning another round may begin. 2026-12-27: 187 of 202 agents wished for
+#: jewels nobody sells and went from store to store, some of them 80 times an hour
+ROUND, ROUND_S = 18, 3600.0
 #: what the character has, wants and hunts is looked at again this often (for what its price memory keeps)
 CONTEXT_S = 60.0
 #: farther than this from every market the character is on its hunting spot
@@ -116,6 +120,8 @@ class MarketDesk:
         #: the hoarding trait (the same as the loot disposition's): a hoarder remembers what it keeps
         self.hoard = 0.5 * (1.0 - traits.get("risk", 0.5)) + 0.5 * traits.get("conscientiousness", 0.5)
         self.wanted_ids: set[int] = set()
+        #: the round over the stores: how many it looked into for nothing, when it began
+        self._for_nothing: tuple[int, float] = (0, 0.0)
         #: what it would buy from players (:meth:`wants`), by item
         self.wanting: dict[int, dict] = {}
         self.stowed: set[int] = {int(e["item_id"]) for e in self.log.read() if e.get("kind") == "deposit"}
@@ -745,6 +751,24 @@ class MarketDesk:
         now = time.time()
         return [shop for shop in self.browser.shops_near(kind)
                 if now - self.browser.looked.get(shop["object_id"], 0) > LOOK_AGAIN_S]
+
+    def looked_for_nothing(self) -> int:
+        """How many stores it has looked into on this round without finding anything to buy."""
+        count, began = self._for_nothing
+        return count if time.time() - began < ROUND_S else 0
+
+    def go_round(self, stop: Callable[[], bool] | None = None) -> int:
+        """A part of the round over the stores by itself, those first whose title names what it wants; how many it saw."""
+        before, now = self.looked_for_nothing(), time.time()
+        looked = self.browse(stop=stop, first=self._promising)
+        self._for_nothing = (0, now) if self.bargains() else (before + looked, self._for_nothing[1] if before else now)
+        return looked
+
+    def _promising(self) -> set[str]:
+        """The owners of the stores in sight whose title names something it wants."""
+        names = [w["name"].lower() for w in self.wanting.values() if w.get("name")]
+        return {shop.get("name") for shop in self.browser.shops_near("sell")
+                if any(name in (shop.get("title") or "").lower() for name in names)}
 
     def browse(self, kind: str | None = None, limit: int = 6, stop: Callable[[], bool] | None = None,
                first: Callable[[], set[str]] = set) -> int:

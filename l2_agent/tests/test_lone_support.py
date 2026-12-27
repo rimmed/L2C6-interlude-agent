@@ -4,13 +4,24 @@ A support too high to fight alone (``roles.hunts_alone``): no hunt and no quest 
 Run from ``l2_agent/``: ``python -m unittest tests.test_lone_support``.
 """
 
+import functools
 import random
+import time
 import unittest
 from types import SimpleNamespace
 
 from l2_agent.character import Character
+from l2_agent.deadly import HUMBLE_S, DeadlyPlaces
+from l2_agent.density import Density, most_fierce
+from l2_agent.geomap import GeoMap
+from l2_agent.hunting import Hunter
+from l2_agent.kbservice.store import KbStore
+from l2_agent.kbservice.tables import KbTables
+from l2_agent.knowledge import DATA_DIR, Knowledge
+from l2_agent.mind import tuning
 from l2_agent.mind.mind import Mind  # noqa: F401 (the character imports it when it logs in)
 from l2_agent.roles import hunts_alone
+from l2_agent.travel import Traveller
 
 BISHOP, WARLOCK = 16, 14
 
@@ -21,7 +32,8 @@ def character(class_id=BISHOP, level=58, alone=True, mind=True):
                                 knowledge=SimpleNamespace(quests_starting_in=lambda here, level: [1000, 1001],
                                                           nearest_spawn=lambda *a: None))
     c.hunter, c.cfg = SimpleNamespace(alone=alone), SimpleNamespace(second_class=0)
-    c.mind = SimpleNamespace(interrupt=lambda: False) if mind else None
+    c.mind = SimpleNamespace(interrupt=lambda: False, tuning=dict(tuning.DEFAULTS)) if mind else None
+    c.fighter = SimpleNamespace(deadly=DeadlyPlaces())
     c.persona = SimpleNamespace(progress=0.5, exploration=0.5, conscientiousness=0.5, traits={}, motives={})
     c.state = SimpleNamespace(done_quests=[], failed={}, quest_slow={})
     c.traveller = SimpleNamespace(here=None, nearest=lambda npcs: 1)
@@ -73,6 +85,61 @@ class LoneSupportTest(unittest.TestCase):
         self.assertEqual(camp(scrolls=0), (True, []))
         for kw in ({"town": True}, {"closed": False}):
             self.assertEqual(camp(**kw), (False, []), kw)
+
+    def test_after_a_long_wait_it_hunts_weak_monsters(self):
+        """2026-12-27: five clerics of level 31-33 stood in Dion for up to 50 minutes of an hour."""
+        c, now = character(class_id=15, level=33), time.time()
+        self.assertTrue(c._needs_party())
+        self.assertEqual(c._lightly(), 0, "it has only begun to wait")
+        c._lone_since = now - 21 * 60
+        self.assertTrue(c._needs_party(), "still: no quest to kill for")
+        self.assertEqual(c._lightly(), 6)
+        for times in (1, 2):
+            c.fighter.deadly.died(times * 9000, 0, 33, now, alone=True, by=(27,))
+            c.fighter.deadly.proved()  # a good hunt in between takes nothing off
+            self.assertEqual(c._lightly(), 6 if times == 1 else 0)
+        self.assertFalse(c.fighter.deadly.often_alone(now + HUMBLE_S + 1.0))
+
+    def test_the_numbers_are_in_the_tuning(self):
+        c = character()
+        c._lone_since = time.time() - 600.0
+        for after, below, levels in ((20.0, 6.0, 0), (5.0, 9.0, 9), (0.0, 6.0, 0)):
+            c.mind.tuning.update(support_alone_after_min=after, support_alone_below=below)
+            self.assertEqual(c._lightly(), levels)
+
+    def test_a_party_in_between(self):
+        c = character()
+        c._lone_since, c.hunter.alone = 1.0, False
+        self.assertFalse(c._needs_party())
+        self.assertEqual(c._lone_since, 0.0)
+        c._lone_since = 1.0
+        c.mind.run_mode = lambda mode: setattr(c.hunter, "alone", True) or True  # it broke up meanwhile
+        c._do_mind("party_play")
+        self.assertTrue(c._needs_party())
+        self.assertEqual(c._lightly(), 0, "the wait begins anew")
+
+
+@unittest.skipUnless((DATA_DIR / "l2jc6_geodata.parquet").exists(), "no geodata")
+class QuietGroundTest(unittest.TestCase):
+    """On the real map: weak monsters, hardly an aggressive one, no packs, and feet lead there."""
+
+    def test_grounds_of_clerics(self):
+        store, geomap = KbStore(KbTables.shared()), GeoMap()
+        store.gatekeepers = functools.lru_cache(store.gatekeepers)
+        for level, at in ((33, (18748, 145437, -3132)), (58, (146783, 25808, -2008))):  # Dion, Aden
+            s = SimpleNamespace(char=SimpleNamespace(class_id=15 if level < 40 else BISHOP, level=level, skills=[], race=0, items=[]),
+                                position=at, adena=300_000, party=None, knowledge=Knowledge(store=store), quests={},
+                                items_of=lambda i: [], item_count=lambda i: 0, world=SimpleNamespace(dead=False))
+            fighter = SimpleNamespace(density=Density(s), deadly=DeadlyPlaces())
+            hunter = Hunter(s, Traveller(s, SimpleNamespace(geomap=geomap), None, fighter), fighter, None)
+            hunter.lightly = 6
+            for _ in range(3):
+                ground = hunter._choose_ground(level - 1.0, False)
+                spot = hunter._middle(ground)
+                self.assertTrue(6 <= level - ground["level"] <= 12, ground)
+                self.assertLess(fighter.density.fierce([(spot.x, spot.y, spot.z)])[0], most_fierce(1))
+                self.assertLessEqual(fighter.density.packs([(spot.x, spot.y, spot.z)])[0], 1)
+                self.assertTrue(hunter._has_way(ground), ground)
 
 
 if __name__ == "__main__":
