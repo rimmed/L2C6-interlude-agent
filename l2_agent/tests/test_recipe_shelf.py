@@ -6,6 +6,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_recipe_shelf``.
 
 import time
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 
 from l2_agent.character import Character
@@ -75,6 +76,15 @@ class ChoiceTest(ShelfCase):
         whole = books.total({NECKLACE, *PARTS})
         self.assertGreater(whole, books.total({NECKLACE, 28, 29}))
         self.assertGreater(whole, 0.0)
+
+    def test_of_two_recipes_of_one_thing_the_surer_is_learned(self):
+        craft = self.shelf((), PARTS).craft
+        sure = Recipe.of(RECIPES[NECKLACE])
+        unsure = replace(sure, id=944, item_id=9944, success_rate=60)
+        for offered in ([sure, unsure], [unsure, sure]):
+            c = craft.places._choose(craft.book.known(), offered)
+            self.assertEqual(([r.id for r in c.learn], c.spare), ([NECKLACE], {9944}))
+        self.assertGreater(craft.cost(unsure), 1.6 * craft.cost(sure))
 
     def test_rivals_lower_the_value(self):
         craft = self.shelf((), (NECKLACE, *PARTS)).craft

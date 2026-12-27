@@ -86,7 +86,12 @@ class Books:
         """Adena a day of the book with ``ids``: each of its whole things, the parts made where that is cheaper."""
         known = self.recipes.keys() & ids
         parts = set().union(*(self._eats[i] for i in known))
-        return sum(self._earned(i, known) for i in known if self.recipes[i].product_id not in parts)
+        best: dict[int, float] = {}  # two recipes of one thing (with 60 % and 100 % success) share its buyers
+        for i in known:
+            product = self.recipes[i].product_id
+            if product not in parts:
+                best[product] = max(best.get(product, 0.0), self._earned(i, known))
+        return sum(best.values())
 
     def _earned(self, recipe_id: int, known: set[int]) -> float:
         """What the thing earns when it is made with the recipes ``known``: only those of its own parts matter."""
