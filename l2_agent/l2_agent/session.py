@@ -209,6 +209,8 @@ class Session:
         #: the last MultiSellList, its pages joined
         self.multisell: dict | None = None
         self.party: Party | None = None
+        #: the effects on the own servitor or pet, by its object id: [{skill_id, level, seconds}]
+        self.servitor_effects: dict[int, list[dict]] = {}
         #: an open invitation to a party ({name, distribution, received}) and the server's answer to one sent
         self.party_invite: dict | None = None
         #: the clan window: the character's clan, an invitation into one, the names of clans asked about
@@ -639,6 +641,9 @@ class Session:
                 self.party = Party(added["leader_id"], added["distribution"])
             self.party.leader_id = added["leader_id"]
             self.party.members[added["member"]["object_id"]] = added["member"]
+        elif pid == G.PARTY_SPELLED and (spelled := packets.parse_party_spelled(body))["kind"]:
+            # the own servitor or pet, in a party or not: nobody else's is told
+            self.servitor_effects = {spelled["object_id"]: spelled["effects"]}
         elif self.party is None:
             return
         elif pid == G.PARTY_SMALL_WINDOW_DELETE:
