@@ -12,6 +12,7 @@ from l2_agent.knowledge import Point
 from l2_agent.market.places import MARKETS
 from l2_agent.navigation import Navigator
 from l2_agent.travel import Hop, Traveller
+from l2_client import packets
 
 HERE = Point(12504, 16367, -4584)  # the Dark Elf Village
 BEHIND_MOUNTAINS = Point(42924, -41424, -2188)  # 65 000 away: too far to walk, the gatekeepers ask 36 000
@@ -112,10 +113,11 @@ class CounterTest(unittest.TestCase):
 class EscapeTest(unittest.TestCase):
     """Traveller.escape: how long it stands there."""
 
-    def escape(self, happens):
+    def escape(self, happens, sitting=False):
         now = [1000.0]
-        world = SimpleNamespace(dead=False, teleports=0, cast_until=0.0, events=SimpleNamespace(deaths=0))
-        s = SimpleNamespace(world=world, cast_broken_at=0.0, items_of=lambda _i: [{"object_id": 1}], send=lambda _p: None,
+        world = SimpleNamespace(dead=False, teleports=0, cast_until=0.0, sitting=sitting, events=SimpleNamespace(deaths=0))
+        self.sent = []
+        s = SimpleNamespace(world=world, cast_broken_at=0.0, items_of=lambda _i: [{"object_id": 1}], send=self.sent.append,
                             journal=mock.MagicMock())
 
         def wait_until(done, seconds):
@@ -126,7 +128,7 @@ class EscapeTest(unittest.TestCase):
 
         s.wait_until, s.idle = wait_until, lambda seconds: None
         t = Traveller.__new__(Traveller)
-        t.session, t.observer = s, None
+        t.session, t.observer, t.nav = s, None, Navigator(s)
         with mock.patch("l2_agent.travel.time.time", lambda: now[0]):
             return Traveller.escape.__wrapped__(t), now[0] - 1000.0
 
@@ -145,6 +147,16 @@ class EscapeTest(unittest.TestCase):
         self.assertTrue(ok)
         self.assertLess(took, 21)
 
+    def test_stands_up_first(self):
+        """2026-12-27: the server refuses the scroll of one that sits; it sat on for sixteen minutes."""
+        def happens(s, at, now):
+            s.world.sitting = s.world.sitting and len(self.sent) < 1
+            if len(self.sent) > 1:
+                s.world.teleports = 1
+
+        self.assertTrue(self.escape(happens, sitting=True)[0])
+        self.assertEqual(self.sent, [packets.build_request_action_use(0), packets.build_use_item(1)])
+
     def test_broken_by_a_blow(self):
         def happens(s, at, now):
             self.cast(s, at, now)
@@ -159,6 +171,32 @@ class EscapeTest(unittest.TestCase):
         ok, took = self.escape(lambda *_: None)
         self.assertFalse(ok)
         self.assertLess(took, 5)
+
+
+class GoHomeTest(unittest.TestCase):
+    """Traveller.go_home: a scroll, else the way on foot, else /unstuck."""
+
+    def go(self, scrolls=0, way=True, escapes=True):
+        done = []
+        s = SimpleNamespace(position=(0, 0, 0), items_of=lambda _i: [{}] * scrolls, world=SimpleNamespace(dead=False),
+                            knowledge=SimpleNamespace(nearest_spawn=lambda *_a: TOWN))
+        t = Traveller.__new__(Traveller)
+        t.session = s
+        t.nearest_type = lambda _kind: 30080
+        t.escape = lambda: done.append("scroll") or escapes
+        t.plan = lambda _goal: [] if way else None
+        t.reach = lambda goal, arrive: done.append("walk") or goal == TOWN
+        t._unstuck = lambda: done.append("unstuck") or True
+        with mock.patch.object(Traveller, "here", None), \
+                mock.patch.object(Traveller, "town", SimpleNamespace(contains=lambda *_a: False)):
+            self.assertTrue(t.go_home())
+        return done
+
+    def test_ways(self):
+        self.assertEqual(self.go(scrolls=1), ["scroll"])
+        self.assertEqual(self.go(scrolls=1, escapes=False), ["scroll", "walk"])
+        self.assertEqual(self.go(), ["walk"])
+        self.assertEqual(self.go(way=False), ["unstuck"], "ptlr401: 67 000 from Gludin")
 
 
 class StanceTest(unittest.TestCase):

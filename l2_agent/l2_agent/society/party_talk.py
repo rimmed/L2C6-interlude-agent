@@ -56,6 +56,7 @@ WORDS: dict[str, tuple[str, ...]] = {
     "farewell": ("все, мені пора. дяк за паті, бб", "я все на сьогодні, дякую за паті", "дяк всім, піду, бб", "мені пора, гарно побили, бб"),
     "farewell_deaths": ("сорі, забагато смертей, я пас. бб", "не йде сьогодні, я пішов, сорі", "все, досить лежати, бб"),
     "farewell_lost": ("сорі, не можу до вас дійти, бб", "не добираюсь до вас, вийду, сорі"),
+    "farewell_wait": ("довго збираємось, я піду. бб", "щось не збираємось сьогодні, пас, сорі", "не дочекаюсь, піду. бб всім"),
     "empty": ("тут пусто, го в {place}", "нема кого бити, йдемо в {place}", "мобів нема, міняємо місце, йдемо в {place}"),
     "move": ("тут важкувато, го в {place}", "може змінимо місце? йдемо в {place}", "тут складно, йдемо в {place}"),
 }
@@ -63,7 +64,7 @@ WORDS: dict[str, tuple[str, ...]] = {
 NOBODY = re.compile(r"\b(поруч нікого|пусто|моб(ів|и) (тут )?нема|немає? (мобів|кого бити)|(чекаю|чекаємо) респ\w*)\b")
 NOBODY_WORDS = frozenset(("поруч", "нікого", "пусто", "мобів", "чекаю", "чекаємо"))
 #: what the bag lacks, in the plural of the chat
-LACK_WORDS = {"shots": "соски", "healing": "банки", "mana": "мана банки", "escape": "сое", "raise": "реси"}
+LACK_WORDS = {"shots": "соски", "arrows": "стріли", "healing": "банки", "mana": "мана банки", "escape": "сое", "raise": "реси"}
 #: the words of these lines, for one typed with a slip of the finger
 KNOWN = frozenset(w for lines in WORDS.values() for line in lines for w in re.findall(r"[^\W\d_]{5,}", line.lower()))
 

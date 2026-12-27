@@ -16,10 +16,11 @@ class WhereSoldTest(unittest.TestCase):
     def pick(self, now=NOW):
         return self.where.pick(SHOT, *self.gludin, now)
 
-    def test_the_nearest_until_it_was_there_in_vain(self):
+    def test_one_town_after_the_other(self):
         self.assertEqual(self.pick(), "Gludin")
-        self.where.in_vain(SHOT, "Gludin", NOW)
-        self.assertEqual(self.pick(NOW + 60), "")
+        for town, then in (("Gludin", "Gludio"), ("Gludio", "Dion"), ("Dion", "Giran"), ("Giran", "")):
+            self.where.in_vain(SHOT, town, NOW)
+            self.assertEqual(self.pick(NOW + 60), then)
         self.assertEqual(self.pick(NOW + EMPTY_S + 1), "Gludin")
 
     def test_where_somebody_sells_them(self):
@@ -33,6 +34,12 @@ class WhereSoldTest(unittest.TestCase):
         self.assertEqual(self.pick(NOW + 3), "Gludio")
         self.assertEqual(self.where.known(SHOT, NOW + SOLD_S + 10), [])
         self.assertEqual(self.where.known(2510, NOW), [])
+
+    def test_who_sells_them(self):
+        self.where.seen(SHOT, "Dion", NOW, "Gnom")
+        self.assertEqual(self.where.sellers(SHOT, NOW + 60), {"Gnom"})
+        self.assertEqual(self.where.sellers(2510, NOW + 60), set())
+        self.assertEqual(self.where.sellers(SHOT, NOW + SOLD_S + 1), set())
 
     def test_no_town_named(self):
         self.where.seen(SHOT, "", NOW)

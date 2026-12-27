@@ -59,6 +59,16 @@ class ParseTest(unittest.TestCase):
                            ("Crystal: D-Grade", 1458), ("wtb iron ore", 1869), ("WTS Mithril Ore", 1876)):
             self.assertEqual(item_of(text, {}), item, text)
 
+    def test_crystals_of_every_grade(self):
+        for item, texts in {1458: ("кріс д", "WTS crystal d 700", "кристали D"), 1459: ("кристали с", "Crystal: C-Grade", "кристали C"),
+                            1460: ("куплю кристали в 5к", "WTB crystals b", "B-grade crystals", "кристали б"),
+                            1461: ("продам кристали А по 8к", "crystal: a-grade"),
+                            1462: ("Crystal: S Grade", "WTS S кристали, пм", "кристали s x20")}.items():
+            for text in texts:
+                self.assertEqual(item_of(text, {}), item, text)
+        for text in ("кристали в Діоні", "куплю кристали", "Crystal Dagger", "куплю B-речі на кристали, пм"):
+            self.assertIsNone(item_of(text, {}), text)
+
     def test_the_goods_by_their_whole_name(self):
         goods = {45: "Bone Helmet", 33: "Hard Leather Shirt", 22: "Leather Shirt", 1882: "Leather", 1872: "Animal Bone"}
         for text, item in (("WTB Bone Helmet", 45), ("wtb hard leather shirt", 33), ("wtb leather shirt", 22),
@@ -173,6 +183,9 @@ class FakeSession:
         self.sent = []
         self.opened = None
 
+    def settle_bag(self):
+        pass
+
     def items_of(self, item_id):
         return [i for i in self.char.items if i["item_id"] == item_id]
 
@@ -223,6 +236,28 @@ class DealTest(unittest.TestCase):
         result = dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=5)
         self.assertEqual(result.status, "done")
         self.assertFalse(result.trick)
+
+    def test_the_window_closes_while_it_goes_after_the_partner(self):
+        """2026-12-27: the partner walked off and closed the window: an error instead of a cancelled deal."""
+        s = FakeSession([{"object_id": 99, "item_id": 57, "count": 1500}])
+        dd, said = self.deal(s)
+        looks = []
+
+        def beside(_oid, reach):
+            if s.trade is not None and reach == deal_module.OK_RANGE:
+                looks.append(reach)
+                return False
+            return True
+
+        def walk(_x, _y):
+            s.trade, s.trade_result = None, (0, time.time())
+
+        import l2_agent.market.deal as deal_module
+        dd._beside, dd.walk = beside, walk
+        result = dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=2)
+        self.assertTrue(looks)
+        self.assertEqual(result.status, "cancelled")
+        self.assertFalse([t for t in said if "не вистачає" in t])
 
     def test_partner_short_is_not_ok(self):
         s = FakeSession([{"object_id": 99, "item_id": 57, "count": 1500}])

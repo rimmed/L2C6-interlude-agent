@@ -18,7 +18,8 @@ from l2_agent.knowledge import Point
 from l2_agent.mind.cli import render
 from l2_agent.pilot import Departure, Lead, Pilot
 from l2_agent.session import Dialog, Link, Npc, Trade
-from l2_agent.travel import HOLE_TIMES, Traveller
+from l2_agent.travel import HOLE_TIMES, UNSTUCK_TRIES, Traveller
+from l2_client import packets
 
 GATEKEEPER = 30080
 
@@ -242,7 +243,7 @@ class ObserverTest(unittest.TestCase):
 
         s.wait_until = wait_until
         t = Traveller.__new__(Traveller)
-        t.session = s
+        t.session, t.nav = s, SimpleNamespace(stand_up=lambda: None)
         t.observer = SimpleNamespace(leaving=lambda kind, **k: told.append(("leaving", kind)),
                                      after_jump=lambda: told.append(("after", None)))
         self.assertTrue(t.escape())
@@ -268,18 +269,63 @@ class HoleTest(unittest.TestCase):
         t._get_out = out
         return t
 
-    def test_who_is_held_fast_is_known(self):
-        """2026-12-26: a character stood for hours, no step, scroll or /unstuck moved it."""
+    def unstuck(self, happens):
+        """``happens(cast, seconds into it, clock, state)`` at every half second of an /unstuck; (worked, state)."""
         from l2_agent.journal import Journal  # noqa: PLC0415
 
-        for waits, attackers, frozen in ((311.0, [], True), (3.0, [1], False)):
-            t, clock = self.traveller(), [1000.0]
-            t.frozen, t.observer, t.fighter = False, None, SimpleNamespace(attackers=lambda: attackers)
-            t.session.journal, t.session.idle = Journal(), lambda _s: None
-            t.session.wait_until = lambda cond, _t: clock.__setitem__(0, clock[0] + waits)
-            with mock.patch("l2_agent.travel.time.time", lambda: clock[0]):
-                self.assertFalse(t._unstuck())
-            self.assertEqual(t.frozen, frozen)
+        t, state = self.traveller(), SimpleNamespace(now=1000.0, casts=0, attackers=[], fights=0, sent=[], stood=[])
+        s = t.session
+        t.frozen, t.observer = False, None
+        t.nav = SimpleNamespace(stand_up=lambda: state.stood.append(state.now))
+
+        def defend(timeout):
+            state.fights, state.attackers = state.fights + 1, []
+
+        t.fighter = SimpleNamespace(attackers=lambda: state.attackers, outclassed=lambda: False, defend=defend)
+        s.journal, s.idle, s.cast_broken_at, s.world.dead = Journal(), lambda _s: None, 0.0, False
+        s.send = state.sent.append
+
+        def wait_until(cond, seconds):
+            state.casts, began = state.casts + 1, state.now
+            while not cond() and state.now < began + seconds:
+                state.now += 0.5
+                happens(state.casts, state.now - began, state, s)
+
+        s.wait_until = wait_until
+        with mock.patch("l2_agent.travel.time.time", lambda: state.now):
+            return t._unstuck(), t.frozen, state
+
+    def test_who_is_held_fast_is_known(self):
+        """2026-12-26: a character stood for hours, no step, scroll or /unstuck moved it."""
+        ok, frozen, state = self.unstuck(lambda *_: None)
+        self.assertEqual((ok, frozen, state.casts), (False, True, 1))
+
+    def test_a_monster_stops_the_cast_and_is_fought(self):
+        """2026-12-27: the cast went on for the server, the character could not strike back and died of one monster."""
+        def happens(cast, at, state, s):
+            if cast == 1 and at == 38.0:
+                state.attackers = [1]
+            if cast == 2 and at == 300.0:
+                s.world.teleports += 1
+
+        ok, frozen, state = self.unstuck(happens)
+        self.assertEqual((ok, frozen, state.casts, state.fights), (True, False, 2, 1))
+        self.assertIn(packets.build_target_cancel(cast_too=True), state.sent)
+
+    def test_monsters_for_ever(self):
+        def happens(cast, at, state, s):
+            if at == 10.0:
+                state.attackers = [1]
+
+        ok, frozen, state = self.unstuck(happens)
+        self.assertEqual((ok, frozen, state.casts), (False, False, UNSTUCK_TRIES))
+
+    def test_a_blow_breaks_the_cast(self):
+        def happens(cast, at, state, s):
+            if at == 10.0:
+                s.cast_broken_at = state.now
+
+        self.assertLess(self.unstuck(happens)[2].now, 1000.0 + 20 * UNSTUCK_TRIES)
 
     def test_the_third_time_it_gets_out(self):
         t = self.traveller()

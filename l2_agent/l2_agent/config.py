@@ -47,6 +47,9 @@ class CharacterConfig:
     #: the character takes part in clans (:mod:`l2_agent.clan`): founds one, gives to its warehouse, leads it. Off
     #: until it has been tried on the live server; ``--clans`` or ``L2_CLANS=1`` turns it on
     clans: bool = field(default_factory=lambda: os.environ.get("L2_CLANS") == "1")
+    #: what the player wants of the game steers what it does (:mod:`l2_agent.aims`). Off until it has been tried on the
+    #: live server; ``--aims`` or ``L2_AIMS=1`` turns it on
+    aims: bool = field(default_factory=lambda: os.environ.get("L2_AIMS") == "1")
 
 
 @dataclass
@@ -57,6 +60,9 @@ class State:
     failed: dict[str, int] = field(default_factory=dict)
     #: quest id -> kills of its monsters since the last quest item (:class:`~.questneeds.Harvest`)
     fruitless: dict[str, int] = field(default_factory=dict)
+    #: quest id -> [seconds hunted for it, quest items got]; the quests left as too slow -> at which level
+    quest_pace: dict[str, list[float]] = field(default_factory=dict)
+    quest_slow: dict[str, int] = field(default_factory=dict)
     #: quest id -> {item id: how many} its NPC waits for: not gone on with before they are there or affordable
     quest_lacks: dict[str, dict[str, int]] = field(default_factory=dict)
     deaths: int = 0

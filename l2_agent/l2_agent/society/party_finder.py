@@ -19,7 +19,9 @@ import time
 from dataclasses import dataclass, field
 
 from ..density import most_fierce
+from ..knowledge import NO_WAY
 from ..mind.directives import BIASES, MODES
+from ..mind.rally import NOBODY, WITH
 from .ads import GATHERS, SEEKS, Ad, AdMemory, AdReader
 from .party_contract import ROLE_WORDS, PartyContract
 from .party_life import PartyLife
@@ -48,9 +50,15 @@ TYPES_S, ANSWERS_S = 8.0, 20.0
 #: the same player is not asked again for so long
 AGAIN_S = 1200.0
 #: a party short of its size leaves after so long with three, after this with two
-GATHER_S, GATHER_LONG_S = 420.0, 900.0
-#: the members' "готовий" is waited for so long
-READY_S = 300.0
+GATHER_S, GATHER_LONG_S = 420.0, 600.0
+#: who waits for the others out among the monsters goes to a town after so long. 2026-12-27 a healer of level 59 stood a
+#: quarter of an hour between them for the party it had joined, at half of its HP
+SHELTER_S = 30.0
+#: a party that has not set out after so long is given up by whoever waits in it
+CANCEL_S = 1800.0
+#: the members' "готовий" is waited for so long; who is late comes after them, and is met before the monsters
+#: (:class:`~l2_agent.mind.rally.Rally`)
+READY_S = 150.0
 #: a command (a journey, a shopping trip) not heard of for so long is given up
 COMMAND_S = 1500.0
 #: a mode is sent again when the status still shows another one after so long
@@ -61,6 +69,8 @@ SILENT_S = 120.0
 GONE_S = 30.0
 #: "банки закінчились" at most this often
 RESUPPLY_S = 1500.0
+#: ... after a trip that brought nothing so soon again; so many looks into the shop before a party leaves without shots
+RESUPPLY_AGAIN_S, SHOPS_BEFORE = 240.0, 2
 #: this far from the middle of the party's place its people are not there (they came to life in a town); nearer than
 #: this the leader has looked there
 AT_PLACE, IN_PLACE = 8000.0, 1200.0
@@ -155,7 +165,13 @@ class PartyFinder:
         self._out: list = []
         self._ready: set[str] = set()
         self._asked_ready = 0.0
+        #: how often it shopped for shots before leaving with its party
+        self._shopped = 0
+        #: it died so often on the way to the place, alone
+        self._way_deaths = 0
         self._told_shopping = False
+        #: while this party gathers it went to a town to wait there
+        self._sheltered = False
         self._went = False
         self._asked: dict[str, float] = {}
         self._bad: dict[str, float] = {}
@@ -243,6 +259,7 @@ class PartyFinder:
             self.life.died(now)
             if self.trip is not None and self.trip.what == "travel":
                 self.life.died(now)  # alone on the way: the next try leads past the same monsters
+                self._way_deaths += 1
         elif kind == "invite_answer" and e.get("name") == self.invited[0]:
             if not e.get("accepted"):
                 self.ads.forget(self.invited[0])
@@ -257,7 +274,7 @@ class PartyFinder:
     def _line(self, channel: str, name: str, text: str, now: float) -> bool:
         if not name or name == self._status.get("name"):
             return False
-        if channel in ("all", "shout", "trade"):
+        if channel in ("all", "shout", "trade", "clan"):
             ad = self.reader.read(name, text, now)
             if ad is None:
                 return False
@@ -540,7 +557,7 @@ class PartyFinder:
         able = [ad for ad in self.ads.recent(SEEKS, now)
                 if ad.author not in self._asked and self._attitude(ad.author) > -0.2
                 and (ad.level is None or abs(ad.level - self._level) <= SPREAD)
-                and (not ad.role or ad.role in wanted or ad.role == "spoiler" and "dps" in wanted)]
+                and (not ad.role or ad.role in wanted or ad.role in ("spoiler", "support") and "dps" in wanted)]
         if able:
             ad = max(able, key=lambda a: (a.role == wanted[0], self._attitude(a.author), a.at))
             self._asked[ad.author] = now
@@ -548,9 +565,17 @@ class PartyFinder:
             self._whisper_to(ad.author, "offer", now, level=self._level, role=self._role,
                              place=self.place or "поля")
             return
-        text = self.gather_line(self._status, wanted, self.place, now)
+        self._advertise(self.gather_line(self._status, wanted, self.place, now))
+
+    def _advertise(self, text: str | None) -> None:
+        """
+        To everybody around, and to the clan: a shout is heard in one region only. 2026-12-27 a healer of level 59
+        called three times by itself while two of its clan with levels that fit hunted alone in other regions.
+        """
         if text:
             self._out.append(Say("shout", text, kind="party_ad"))
+            if (self._status.get("clan") or {}).get("name"):
+                self._out.append(Say("clan", text, kind="party_ad"))
 
     def _ask_in(self, now: float) -> None:
         """Who looks for a place: an ad that wants it is answered, else its own ad; and it does not wait for ever."""
@@ -559,9 +584,7 @@ class PartyFinder:
         if now >= self._waits_until:
             self._begin_party(now)
             return
-        text = self.lfp_line(self._status, self._role, now)
-        if text:
-            self._out.append(Say("shout", text, kind="party_ad"))
+        self._advertise(self.lfp_line(self._status, self._role, now))
 
     def _fitting(self, now: float) -> list[Ad]:
         """The ads of others who gather a party and want one like it."""
@@ -600,6 +623,8 @@ class PartyFinder:
         if self.state not in (GATHERING, PLAYING):
             self.state, self.since, self.talk, self.expected = GATHERING, now, None, ("", 0.0)
             self._ready, self._asked_ready, self._went, self._told_shopping = set(), 0.0, False, False
+            self._shopped = self._way_deaths = 0
+            self._sheltered = False
             self.life.begin(now)
             self._seen = set()
             if not self.organizes:
@@ -633,6 +658,14 @@ class PartyFinder:
 
     def _gather(self, now: float, leads: bool) -> None:
         members = {m["name"] for m in self._status["party"] if m.get("name")}
+        if now - self.since > CANCEL_S:
+            self._out.append(Say("party", self.talk_words.say("farewell_wait"),
+                                 then=(self._command("leave_party", "the party did not set out"),)))
+            self._leave(now)
+            self._gone_until = now + GONE_S
+            return
+        if self._shelter(now):
+            return
         if not leads:
             self._mode("hold", now)
             if now - self.since > SILENT_S and not self.place and not self._asked_ready \
@@ -652,6 +685,11 @@ class PartyFinder:
             self._prepare(now)
             return
         if members <= self._ready or now - self._asked_ready > READY_S:
+            if "shots" in self._short() and self._shopped < SHOPS_BEFORE:  # nobody leads a party out without them
+                self._shopped += 1
+                self._out.append(Say("party", self.talk_words.say("shopping")))
+                self._prepare(now, "shopping")
+                return
             known = {p["place"] for p in self._status.get("places") or []}
             if not self.place or self.place in known - {p["place"] for p in self._open_places(size)}:
                 self.place = self._choose_place(now, size) or self.place  # chosen for more than have come
@@ -663,9 +701,20 @@ class PartyFinder:
                 self.state = PLAYING  # no place known: where they stand
             self._seen = members
 
+    def _shelter(self, now: float) -> bool:
+        """Out among the monsters: to a town, the others are waited for there."""
+        in_town = (self._status.get("supplies") or {}).get("in_town")
+        if self._sheltered or self._asked_ready or in_town is not False or now - self.since < SHELTER_S:
+            return False
+        self._sheltered = True
+        self._start("town", now, "waits for the others in a safe place")
+        return True
+
     def _play(self, now: float, leads: bool) -> None:
         status = self._status
         members = {m["name"] for m in status["party"] if m.get("name")}
+        if self._shops(now):
+            return
         if leads:
             if members - self._seen and self.place:
                 self._out.append(Say("party", self.talk_words.say("here", place=self.place)))
@@ -683,14 +732,6 @@ class PartyFinder:
             self._behind_since = 0.0
             self._travel(now)
             return
-        supplies = status.get("supplies") or {}
-        out_of = next((lack["what"] for lack in supplies.get("lacks") or [] if lack.get("stops")), None)
-        if out_of and not supplies.get("in_town") and now - self._resupply_at > RESUPPLY_S \
-                and not any(m.get("attacks_me") for m in status.get("monsters") or []):
-            self._resupply_at = now
-            self._out.append(Say("party", self.talk_words.say("resupply", lack=LACK_WORDS.get(out_of, out_of))))
-            self._start("resupply", now, "out of supplies")
-            return
         puller = self.contract.puller
         healers = [n for n, r in self.contract.roles.items() if r == "healer" and n != status.get("name")]
         named = (self._mode_now().get("args") or {}).get("healer")
@@ -698,7 +739,34 @@ class PartyFinder:
         if puller == status.get("name"):
             self._mode("lead", now, **({"healer": healer} if healer else {}))
         else:
-            self._mode("party_play", now, leader=puller, role=self._role, **({"healer": healer} if healer else {}))
+            role = "dps" if self._role == "support" else self._role
+            self._mode("party_play", now, leader=puller, role=role, **({"healer": healer} if healer else {}))
+
+    def _short(self) -> list[str]:
+        """What it has the adena for and too little of, the most needed first."""
+        supplies = self._status.get("supplies") or {}
+        short = [lack["what"] for lack in supplies.get("lacks") or [] if lack.get("stops")]
+        if supplies.get("sold_in") and "shots" not in short:  # no merchant has them, but it heard where players do
+            short.append("shots")
+        return short
+
+    def _shops(self, now: float) -> bool:
+        """
+        Something ran out: to a town for it, or into the shops of the one it stands in (a death took it there), before
+        the hunt goes on. The leader too: 2026-12-27 two led their parties for an hour and more without a shot.
+        """
+        short = self._short()
+        if not short or now - self._resupply_at <= RESUPPLY_S \
+                or any(m.get("attacks_me") for m in self._status.get("monsters") or []):
+            return False
+        self._resupply_at = now
+        if self._status["supplies"].get("in_town") and not self._status["supplies"].get("sold_in"):
+            self._out.append(Say("party", self.talk_words.say("shopping")))
+            self._prepare(now, "return" if self.place else "shopping")
+        else:
+            self._out.append(Say("party", self.talk_words.say("resupply", lack=LACK_WORDS.get(short[0], short[0]))))
+            self._start("resupply", now, "out of supplies")
+        return True
 
     def _off_place(self) -> float:
         """
@@ -752,6 +820,7 @@ class PartyFinder:
         self._bad[self.place] = now
         place = self._choose_place(now, len(self._status.get("party") or []) + 1)
         self.life.moved()
+        self._way_deaths = 0
         if not place or place == self.place:
             return False
         self.place, self.place_level, self._calls = place, self._level, 0
@@ -788,7 +857,11 @@ class PartyFinder:
 
     def _travel(self, now: float) -> None:
         self._went = True
-        self._start("travel", now, "to the party's place", place=self.place, level=self.place_level or self._level)
+        puller = self.contract.puller
+        args = {"leader": puller} if puller and puller not in ("me", self._status.get("name")) else {}
+        if self._way_deaths:
+            args["alone"] = False  # it died there by itself once: not again without the others
+        self._start("travel", now, "to the party's place", place=self.place, level=self.place_level or self._level, **args)
 
     def _arrived(self, ok: bool, note: str, now: float) -> None:
         """The end of a command that took a while."""
@@ -800,6 +873,9 @@ class PartyFinder:
             key, words = ("ready_less", {"lack": short[0]}) if short else ("ready", {})
             if self._status.get("party_leader") != "me":
                 self._out.append(Say("party", self.talk_words.say(key, **words)))
+        elif trip.what == "resupply":
+            if not ok:
+                self._resupply_at = now - RESUPPLY_S + RESUPPLY_AGAIN_S
         elif trip.what == "return":
             self._travel(now)
         elif trip.what == "travel":
@@ -808,6 +884,18 @@ class PartyFinder:
             if not ok:
                 self.life.goes_back(now)
             self.state = PLAYING
+            if ok and note.startswith(WITH):  # they set out from the gatekeeper together: no call to the place meanwhile
+                self._calls, self._called_at = max(self._calls, 1), now
+            elif note.startswith(NO_WAY) and self._status.get("party_leader") == "me" and not self._move(now):
+                self._out.append(Say("party", self.talk_words.say("farewell_wait"),
+                                     then=(self._command("leave_party", "no place to go to"),)))
+                self._leave(now)
+                self._gone_until = now + GONE_S
+            elif note == NOBODY and not (self._status.get("party_leader") == "me" and self._move(now)):
+                self._out.append(Say("party", self.talk_words.say("farewell_lost"),
+                                     then=(self._command("leave_party", "died on the way there, nobody to go with"),)))
+                self._leave(now)
+                self._gone_until = now + GONE_S
 
     def _mode_now(self) -> dict:
         """The mode of play the status shows."""
@@ -833,9 +921,9 @@ class PartyFinder:
 
 
 def _role_of(class_id: int) -> str:
-    from ..roles import role_of  # noqa: PLC0415 (reads the skill data)
+    from ..roles import party_role  # noqa: PLC0415 (reads the skill data)
 
-    return role_of(class_id)
+    return party_role(class_id)
 
 
 __all__ = ["ALONE", "GATHERING", "PLAYING", "SEEKING", "Ad", "PartyFinder", "Say"]
