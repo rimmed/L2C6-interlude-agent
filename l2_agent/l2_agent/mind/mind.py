@@ -808,6 +808,7 @@ class Mind:
             ok, note = self._to_town()
             if not ok:
                 return False, note
+            c.hunt_check.shots_of_players(time.time(), party=bool(s.party))  # before the merchant's
             done = c.equipment.supply(1.0, gear=False)
             c.equipment.stock(c.hunt_check.order(party=bool(s.party)))
             shots = self._stock_shots()
@@ -820,6 +821,7 @@ class Mind:
             return self._travel(a["place"], a.get("level"))
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
+            c.hunt_check.shots_of_players(time.time(), party=bool(s.party))
             done = c.equipment.supply(1.0, gear=False, **c.supply_market())
             return done, f"adena {before} -> {s.adena}, shots {self._stock_shots()}"
         if k == "log_out":
