@@ -538,6 +538,12 @@ class Fighter:
             if not near:
                 return False
             item = min(near, key=lambda i: world.distance_to(i["x"], i["y"]))
+            if not self.approach.comes_back(Point(int(item["x"]), int(item["y"]), int(item["z"]))):
+                self.loot_left += 1
+                log.info("Left %s: no way back from %s", s.knowledge.item_name(item.get("item_id", 0)),
+                         (item["x"], item["y"], item["z"]))
+                self._drop_loot(item["object_id"])
+                return False
             self._pickup_tries = 0
         far = world.distance_to(item["x"], item["y"])
         if far > PICKUP_WALK:

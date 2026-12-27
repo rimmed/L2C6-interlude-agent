@@ -133,6 +133,9 @@ class Approach:
             return Step.HIT
         here = Point(*map(int, s.position))
         route = self.route(here, spot)
+        if route is not None and not self.comes_back(route[-1]):
+            log.info("Leaves %s alone: no way back from %s", target, route[-1])
+            route = None
         if route is None:
             self.failed[target] = now + FAILED_S
             log.debug("No way to %s at %s", target, spot)
@@ -182,6 +185,11 @@ class Approach:
         if not route or route[-1].distance(spot.x, spot.y) > CLOSE or LocalMap.way_of(here, route) > LONGEST:
             return None
         return route
+
+    def comes_back(self, spot: Point) -> bool:
+        """Whether a short way leads from ``spot`` back to where the character is."""
+        geomap = self.nav.geomap
+        return geomap is None or geomap.comes_back(spot, Point(*map(int, self.session.position)))
 
     def way_length(self, target: int, now: float) -> float | None:
         """How far the target is on foot, ``None``: no way to it."""

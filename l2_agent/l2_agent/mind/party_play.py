@@ -84,6 +84,8 @@ HOLD_TRIES = 2
 #: a leader farther than this went to a town (a scroll, a death): the follower waits at its spot instead of walking after
 LEADER_AWAY = 4000.0
 HOLD_FAR = 3000.0
+#: a pulled monster that hits nobody is followed so far past the edge of the directive's ground
+FIELD_EDGE = 400.0
 EMERGENCY_SKILLS = frozenset({92, 110})  # Shield Stun, Ultimate Defense
 #: back to "free" only this far above the limit, so the tier does not flicker
 MP_HYSTERESIS = 0.05
@@ -150,6 +152,8 @@ class PartyPlay:
         #: the numbers (:mod:`tuning`): the mind's dict, which it reloads when tuning.json changes
         self.tuning = tuning if tuning is not None else dict(DEFAULTS)
         self._radius = radius
+        #: the ground the directive names, a place and a radius: the party does not hunt its way out of it
+        self.field = anchor if way == "lead" and radius else None
         self.pull: int = 0
         self._pull_at = 0.0
         self._pulled_back = False
@@ -974,11 +978,27 @@ class PartyPlay:
             return
         entry = s.world.char.radar.entries.get(self.pull, {})
         on_me = entry.get("attacking_me_until", 0.0) > now or self.pull in self.party_hits
+        if not on_me and self.pull not in self.on_party and self._off_field(self._entry(self.pull), FIELD_EDGE):
+            self._give_up(self.pull, now, "it left the field")
+            return
         if not on_me and now - self._pull_at > self.tuning["pull_timeout_s"]:
             self._give_up(self.pull, now, "not reached in time")
             return
         if not on_me and s.world.target_id != self.pull and self.fight.choice.last.object_id in (0, self.pull) and now - self._engaged_at > 5.0:
             self._engage(self.pull)  # the model let it go before it came
+
+    def _off_field(self, spot: dict | None, spare: float = 0.0) -> bool:
+        """Whether a monster is outside the ground of the directive by more than ``spare`` (without one: never)."""
+        return self.field is not None and spot is not None \
+            and self.field.distance(spot["x"], spot["y"]) > self.radius + spare
+
+    def _back_to_field(self) -> None:
+        """Nothing to fight and off the field (a chase, a walk with the others): a leg of the way back."""
+        x, y, _ = self.session.position
+        if self._off_field({"x": x, "y": y}):
+            self.note = "goes back to the field"
+            self.nav.move_to(self.field, arrive=self.radius / 2, timeout=8.0,
+                             interrupt=lambda: bool(self.threats(time.time())))
 
     def _no_match(self, entry: dict) -> bool:
         """
@@ -1009,7 +1029,7 @@ class PartyPlay:
             npc = s.npcs.get(oid)
             if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now or by_raid(e, raid):
                 continue
-            if self._no_match(e):
+            if self._no_match(e) or self._off_field(e):
                 continue
             if self._skip.get(oid, 0.0) > now or not s.noticed(oid, now):
                 continue  # given up a moment ago, or just come into sight
@@ -1027,6 +1047,9 @@ class PartyPlay:
         if candidates and not self.preparation.ready(now):
             return
         for _, way, oid, e in sorted(candidates, key=lambda c: c[:3]):
+            if not self.fighter.approach.comes_back(Point(int(e["x"]), int(e["y"]), int(e.get("z", z)))):
+                self._give_up(oid, now, "no way back from it")
+                continue
             if s.world.sitting:
                 s.send(packets.build_request_action_use(0))  # monsters came back: up
             self.pull, self._pull_at, self._pulled_back = oid, now, False
@@ -1035,6 +1058,7 @@ class PartyPlay:
             self.note = f"pulls {e.get('name')}"
             self._engage(self.pull)
             return
+        self._back_to_field()
 
     def _out_of_camps(self, candidates: list[tuple], home: Point) -> list[tuple]:
         """

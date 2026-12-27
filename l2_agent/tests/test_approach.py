@@ -59,6 +59,16 @@ class PlacesTest(unittest.TestCase):
                 # walking the turns the line clears at the latest at the last one
                 self.assertTrue(any(ways.clear(p, spot, 40.0) or p.distance(spot.x, spot.y) <= 60 for p in route))
 
+    def test_the_rim_of_a_crater_is_a_step_without_return(self):
+        """2026-12-27: an herb lay one cell below the rim of the Ivory Tower's crater; back it was 25,000 on foot."""
+        rim, herb = Point(88696, 23560, -3632), Point(88690, 23538, -3664)
+        self.assertFalse(self.geomap.comes_back(herb, rim))
+        self.assertTrue(self.geomap.comes_back(rim, herb), "down is open")
+        self.assertTrue(self.geomap.comes_back(Point(88758, 23926, -3592), rim))
+        self.assertTrue(self.geomap.comes_back(herb, Point(88760, 23520, -3680)), "in the hole already")
+        for a, b, _ in PLACES:
+            self.assertTrue(self.geomap.comes_back(Point(*b, Z), Point(*a, Z)), (a, b))
+
     def test_the_length_agrees_with_the_path_search(self):
         for a, b, _ in PLACES:
             here, spot = Point(*a, Z), Point(*b, Z)
