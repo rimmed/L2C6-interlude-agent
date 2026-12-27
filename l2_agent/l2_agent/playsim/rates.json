@@ -1,0 +1,98 @@
+{
+ "source": "run200c, 250 agents, 2474 agent hours, 2026-12-26 18:45 - 12-27 04:45 UTC; run3h, 100 agents, 2026-12-27 (stores of 24-31)",
+ "bands": {
+  "15": {
+   "solo_xp": 520800,
+   "party_xp": 172700,
+   "solo_adena": 76300,
+   "party_adena": 27800,
+   "solo_deaths": 0.33,
+   "party_deaths": 0.04,
+   "hunt_min": 5.5,
+   "quest_min": 7.1,
+   "quest_done": 0.06,
+   "sell_min": 9.2,
+   "sells": 0.005,
+   "sale_adena": 4842,
+   "offline_min": 146,
+   "offline_sells": 0.018,
+   "offline_adena": 4894,
+   "party_min": [
+    35,
+    60,
+    85
+   ],
+   "seek_min": [
+    1.0,
+    5.9,
+    18.9
+   ],
+   "craft_min": 7.3,
+   "craft_gain": 2317
+  },
+  "24": {
+   "solo_xp": 560600,
+   "party_xp": 331900,
+   "solo_adena": 65400,
+   "party_adena": 44200,
+   "solo_deaths": 0.27,
+   "party_deaths": 0.03,
+   "hunt_min": 3.4,
+   "quest_min": 6.6,
+   "quest_done": 0.01,
+   "sell_min": 12.1,
+   "sells": 0.01,
+   "sale_adena": 18624,
+   "offline_min": 149,
+   "offline_sells": 0.069,
+   "offline_adena": 35730,
+   "party_min": [
+    20,
+    48,
+    73
+   ],
+   "seek_min": [
+    1.0,
+    5.7,
+    21.3
+   ],
+   "craft_min": 2.2,
+   "craft_gain": 2210
+  },
+  "32": {
+   "solo_xp": 717200,
+   "party_xp": 515700,
+   "solo_adena": 82900,
+   "party_adena": 62100,
+   "solo_deaths": 0.16,
+   "party_deaths": 0.07,
+   "hunt_min": 5.8,
+   "quest_min": 3.6,
+   "quest_done": 0.02,
+   "sell_min": 8.5,
+   "sells": 0.009,
+   "sale_adena": 16384,
+   "offline_min": 146,
+   "offline_sells": 0.091,
+   "offline_adena": 42882,
+   "party_min": [
+    20,
+    46,
+    69
+   ],
+   "seek_min": [
+    1.0,
+    7.3,
+    27.3
+   ],
+   "craft_min": 1.2,
+   "craft_gain": 1176
+  }
+ },
+ "party_accept": 0.83,
+ "party_size": 4.6,
+ "shots_sell": 0.6,
+ "browse_min": 0.4,
+ "said_an_hour": 26,
+ "answered": 0.65
+}

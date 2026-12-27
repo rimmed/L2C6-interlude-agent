@@ -47,6 +47,9 @@ class CharacterConfig:
     #: the character takes part in clans (:mod:`l2_agent.clan`): founds one, gives to its warehouse, leads it. Off
     #: until it has been tried on the live server; ``--clans`` or ``L2_CLANS=1`` turns it on
     clans: bool = field(default_factory=lambda: os.environ.get("L2_CLANS") == "1")
+    #: what the player wants of the game steers what it does (:mod:`l2_agent.aims`). Off until it has been tried on the
+    #: live server; ``--aims`` or ``L2_AIMS=1`` turns it on
+    aims: bool = field(default_factory=lambda: os.environ.get("L2_AIMS") == "1")
 
 
 @dataclass

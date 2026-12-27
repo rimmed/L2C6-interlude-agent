@@ -74,12 +74,14 @@ class ClanDesk:
     """One character's clan business."""
 
     def __init__(self, session: Session, agent: str, persona, traveller: Traveller, talker: Talker, trader: Trader,
-                 state_dir: Path, reserve: int = 0, rng: random.Random | None = None):
+                 state_dir: Path, reserve: int = 0, rng: random.Random | None = None, plan=None):
         self.session = session
         self.persona = persona
         self.rng = rng or random.Random()
         self.reserve = reserve
         self.leaning = ClanLeaning.of(persona)
+        if plan is not None:  # what the player wants tonight (``l2_agent.aims``)
+            self.leaning = self.leaning.lifted(plan.lift("clan"), plan.lift("lead"))
         self.memory = ClanMemory(agent, Path(state_dir) / "clan" / f"{agent}.json")
         self.choice = ClanChoice(self.leaning, self.memory, self.rng)
         self.leader = ClanLeader(self.leaning, self.memory, rng=self.rng)

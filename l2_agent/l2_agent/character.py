@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import random
 import time
 from dataclasses import dataclass
 
 from l2_client import packets
 
+from . import likes
 from .clan.desk import ClanDesk
 from .combat import Fighter
 from .config import CharacterConfig, State
@@ -73,26 +73,11 @@ QUICK_STEP_S = 1.5
 CAREER_FEAR = 0.12
 #: a character that saves for a fare hunts monsters this many levels lower
 SAVING_BELOW = 2.5
-#: the step under way gets this much on top, so the player does not waver
-INERTIA = 0.06
 #: minutes left in the session from which on the character thinks of an offline store, and the chance of one at the
 #: end of a session for a player not keen on trading at all (a keen one always)
 OFFLINE_WHEN_MIN, OFFLINE_FLOOR = 15.0, 0.4
 #: how many of its own shots a crafter keeps ready
 OWN_SHOTS = 1000
-#: how much who became a crafter likes to work for sale, whatever it brings: at 0.35 the one crafter of a run of 230
-#: agents (2026-12-26) left it for quests and hunting each time, and no store of the world had shots
-CRAFT_LIKED = 0.5
-#: ... and how much everybody likes to sit in a store of its own, and to go to a market for it. At 0.3 and 0.2 quests
-#: and hunting won nearly always: 230 agents opened 15 stores in 75 minutes (2026-12-26). Goods that found no buyer
-#: are not put up again (:class:`~.market.demand.DemandMemory`), so nobody sits there for nothing all day
-SELL_LIKED, TRIP_LIKED = 0.5, 0.4
-#: ... and how much more a crafter with a full shelf: it made the goods to sell them. Three of six crafters made
-#: 2600-3000 soulshots each on 2026-12-26 and opened no store in 3.5 hours: at 0.51 it lost to a quest of 0.64
-WARES_LIKED = 0.25
-#: ... and how much less anybody likes it after each stay that sold nothing: 129 of 143 stays of 2026-12-27 did not,
-#: and the next one began a minute or two later: 41 % of the time alone went by in stores
-VAIN_FACTOR = 0.6
 #: how much a crafter likes to sit in a buy store for the goods it lacks, and how long after one it does something else
 BUY_LIKED, BUY_AGAIN_S = 0.45, 1200.0
 #: without shots it takes monsters so many levels lower. Four characters of level 28-31 (2026-12-26) killed 7-46 %
@@ -106,10 +91,6 @@ SHOTS_KNOWN = 0.97
 STOCKROOM_LIKED = 0.75
 #: what it made for the player's other dwarf is brought there before the next order
 HANDOVER_LIKED = 0.8
-#: after a stay in its store a crafter likes to work so much more, and to sit down again so much less, until it did
-CRAFT_AFTER_SALE = 0.2
-#: options this far below the best are not considered
-SPREAD = 0.25
 #: a ground is left for another one from this boredom on
 BORED = 0.7
 
@@ -126,10 +107,12 @@ class Character:
     """A character on its account, played by the persona and the mood of its agent."""
 
     def __init__(self, login: SessionConfig, persona: Persona, mood: Mood, geomap: GeoMap | None,
-                 cfg: CharacterConfig | None = None, agent: str = ""):
+                 cfg: CharacterConfig | None = None, agent: str = "", plan=None):
         self.login_cfg = login
         self.persona = persona
         self.mood = mood
+        #: what the player wants of the game (``l2_agent.aims.PlayerPlan``), the same for all its characters
+        self.plan = plan
         self.geomap = geomap
         self.cfg = cfg or CharacterConfig()
         self.agent = agent or login.account
@@ -159,6 +142,7 @@ class Character:
         self.market: MarketDesk | None = None
         self.signs: SignsDesk | None = None
         self.clan_desk: ClanDesk | None = None
+        self.watch = None
         #: brings another dwarf of the player what this one made for it (``l2_agent.craft.handover``)
         self.handover = None
 
@@ -214,11 +198,15 @@ class Character:
                                    self.talker, self.trader, self.hunter, self.cfg.state_dir, rng=self.rng)
         if self.cfg.clans:
             self.clan_desk = ClanDesk(s, self.agent, self.persona, self.traveller, self.talker, self.trader,
-                                      self.cfg.state_dir, reserve=self.cfg.reserve, rng=self.rng)
+                                      self.cfg.state_dir, reserve=self.cfg.reserve, rng=self.rng, plan=self.plan)
         s.listeners.append(self._refresh_status)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
         self.errands.settle(3.0)
+        if self.plan is not None:
+            from .aims.watch import PlanWatch  # noqa: PLC0415
+
+            self.watch = PlanWatch(self.plan, self)  # before the market tells what the offline store sold
         self.left_offline = False
         if self.market is not None:
             self.market.offline.back()  # an offline store left last time: what it sold
@@ -244,7 +232,10 @@ class Character:
             return False
         if not self.traveller.town.contains(*s.position[:2]):
             return False
-        return self.rng.random() < OFFLINE_FLOOR + (1.0 - OFFLINE_FLOOR) * self.persona.economy and m.offline.wanted()
+        keen = OFFLINE_FLOOR + (1.0 - OFFLINE_FLOOR) * self.persona.economy
+        if self.plan is not None:
+            keen += self.plan.lift("offline_shop")
+        return self.rng.random() < keen and m.offline.wanted()
 
     def leave_offline(self, kind: str = "sell", items: list[tuple[int, int, int]] | None = None,
                       title: str | None = None) -> bool:
@@ -266,6 +257,9 @@ class Character:
             self.session = None  # the server closed the connection; the character stays in the world as a store
         if self.market is not None and self.session is not None and self.market.shop.kind is not None:
             self.market.shop.close()  # left open it would stay as an offline store: that is leave_offline's call
+        if self.watch is not None:
+            self.watch.close()
+            self.watch = None
         if self.mind is not None:
             self.mind.close()
             self.mind = None
@@ -361,6 +355,8 @@ class Character:
         self._status(step, "ok" if ok else "failed")
         if self.mind is not None and step[0] != "mind":
             self.mind.feed.emit("step_finished", step=list(step), ok=bool(ok))
+        if self.watch is not None:
+            self.watch.step_done(step, bool(ok))
         self._note_result(step, ok)
         self._pace(ok, time.time() - started)
         self.state.deaths += self.fighter.deaths
@@ -425,11 +421,8 @@ class Character:
                          key=lambda o: -o.score)
         if self.mind is not None:
             self.mind.options = options
-        best = [o for o in options if o.score >= options[0].score - SPREAD]
-        if options[0].step == ("shots",):  # it is out of them: a seller may be gone when it comes back
-            best = options[:1]
-        weights = [math.exp((o.score - best[0].score) / mood.noise) for o in best]
-        chosen = self.rng.choices(best, weights=weights)[0]
+        # out of shots it goes for them at once: a seller may be gone when it comes back
+        chosen = options[0] if options[0].step == ("shots",) else likes.pick(options, mood.noise, self.rng)
         log.info("Options: %s | tilt %.2f bored %.2f tired %.2f",
                  ", ".join(f"{'/'.join(map(str, o.step))} {o.score:.2f}" for o in options[:6]),
                  mood.tilt, mood.boredom, mood.fatigue)
@@ -444,7 +437,9 @@ class Character:
             count *= 0.5 ** ((now - at) / FORGIVE_S)
             score = option.score * FAILURE_FACTOR ** count
             if option.step == self._step:
-                score += INERTIA
+                score += likes.INERTIA
+            if self.plan is not None:
+                score += self.plan.lift(option.step[0])
             out.append(Option(option.step, clamp(score)))
         return out
 
@@ -463,7 +458,7 @@ class Character:
         """Everything the character could do now."""
         s, p = self.session, self.persona
         level = s.char.level
-        out = [Option(("hunt",), 0.42 + 0.22 * p.progress - 0.3 * self.mood.boredom)]
+        out = [Option(("hunt",), likes.hunt(p, self.mood.boredom))]
         errand = self.errands.pending()
         if errand:
             out.append(Option(("errand", errand), 0.95))
@@ -521,7 +516,7 @@ class Character:
         if self.traveller.here == region.area and region.travel_to and level >= TRAVEL_LEVEL and not career:
             fee = self.traveller.fee(region.gatekeeper, region.travel_to) or 0
             if s.adena >= fee + self.cfg.reserve:
-                out.append(Option(("travel", level), clamp(0.35 + 0.12 * (level - TRAVEL_LEVEL) + 0.2 * p.openness)))
+                out.append(Option(("travel", level), likes.travel(p, level - TRAVEL_LEVEL)))
         return out
 
     def _quest_options(self) -> list[Option]:
@@ -540,7 +535,7 @@ class Character:
                 continue  # leads out of the area
             # a quest made for a much lower level pays little
             stale = clamp((s.char.level - facts.min_level - 4) / 12.0)
-            want = 0.55 + 0.2 * p.conscientiousness if started else 0.42 + 0.3 * p.exploration
+            want = likes.quest(p, started)
             # short of the fare it does not go for it at all: monsters that much weaker drop nothing either
             worth = 1.0 - (1.0 if saving else 0.5) * stale
             out.append(Option(("quest", quest_id), want * worth * self._near(giver, 0.6)))
@@ -555,13 +550,10 @@ class Character:
         wishes = bool(m.wanting) and not self._must_shop()
         if m.unseen():
             out.append(Option(("browse_shops",), WISHED_STORES if wishes and m.unseen("sell")
-                              else 0.2 + 0.25 * p.economy + 0.15 * p.openness))
+                              else likes.browse(p)))
         if m.bargains():
-            out.append(Option(("shop_buy",), WISHED_STORES if wishes else 0.4 + 0.2 * p.economy))
+            out.append(Option(("shop_buy",), WISHED_STORES if wishes else likes.bargain(p)))
         minute = m.view().minute_value
-
-        def squash(gain: float) -> float:
-            return max(gain, 0.0) / (max(gain, 0.0) + minute * 10.0)
 
         if m.craft is not None:
             if m.craft.to_learn():
@@ -572,8 +564,7 @@ class Character:
                 out.append(Option(("handover",), HANDOVER_LIKED))
             order = m.craft.order()
             if order is not None:  # its own shots before the hunt; for sale it is work like any other
-                out.append(Option(("craft",), 0.7 if order.own else clamp(
-                    CRAFT_LIKED + 0.4 * squash(order.gain) + 0.25 * p.economy + CRAFT_AFTER_SALE * self._sat)))
+                out.append(Option(("craft",), 0.7 if order.own else likes.craft(p, order.gain, minute, self._sat)))
             if m.market_spot() is not None and time.time() - self._bought_at > BUY_AGAIN_S:
                 goods = m.buy_items()
                 if goods:  # what it lacks for its next piece of gear: it waits for the sellers in a store
@@ -584,24 +575,22 @@ class Character:
         if m.minutes_left() < OFFLINE_WHEN_MIN and m.market_spot() is not None:
             goods = m.plan(offline=True)
             if any(d.path == "market_sell" for d in goods):
-                out.append(Option(("offline_shop",), clamp(0.6 + 0.3 * p.economy)))
+                out.append(Option(("offline_shop",), likes.offline_shop(p)))
             decisions = m.plan()
         if m.chosen("market_sell") and m.market_spot() is not None:
             wares = m.craft.wares() if m.craft is not None else 0.0
-            liked = clamp(SELL_LIKED + 0.5 * squash(m.gain("market_sell")) + 0.15 * (p.economy - 0.5) + WARES_LIKED * wares)
-            if order is not None and self._sat:  # with a full shelf both are at 1: it would sit down again
-                liked -= CRAFT_AFTER_SALE
-            out.append(Option(("market_sell",), liked * VAIN_FACTOR ** (m.vain() * (1.0 - wares))))
+            out.append(Option(("market_sell",), likes.sell(p, m.gain("market_sell"), minute, wares, m.vain(),
+                                                           order is not None and self._sat)))
         trip = m.trip_gain() if m.minutes_left() >= OFFLINE_WHEN_MIN else 0.0
         if trip > 0:  # no market here: worth the way to one
-            out.append(Option(("market_trip",), clamp(TRIP_LIKED + 0.5 * squash(trip) + 0.2 * (p.economy - 0.5))))
+            out.append(Option(("market_trip",), likes.trip(p, trip, minute)))
         if m.chosen("sell_to_buyshop"):
-            out.append(Option(("sell_to_buyshop",), clamp(0.35 + 0.5 * squash(m.gain("sell_to_buyshop")))))
+            out.append(Option(("sell_to_buyshop",), clamp(0.35 + 0.5 * likes.squash(m.gain("sell_to_buyshop"), minute))))
         if m.chosen("keep"):
             out.append(Option(("warehouse_deposit",), clamp(0.3 + 0.08 * len(m.chosen("keep")) + 0.1 * p.conscientiousness)))
         if m.chosen("npc_sell"):
             adena = sum(d.adena.get("npc_sell", 0.0) for d in m.chosen("npc_sell"))
-            out.append(Option(("npc_sell",), clamp(0.2 + 0.4 * min(adena / (minute * 5.0), 1.0))))
+            out.append(Option(("npc_sell",), likes.npc_sell(adena, minute)))
         return out
 
     def _market_stop(self) -> bool:

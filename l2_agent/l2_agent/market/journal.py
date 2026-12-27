@@ -15,6 +15,8 @@ class MarketLog:
 
     def __init__(self, agent: str, root: Path | None = None):
         self.agent = agent
+        #: called with every line (``l2_agent.aims.watch``)
+        self.listener = None
         self.path = (root or MARKET_DIR) / f"{agent}.jsonl"
 
     def write(self, kind: str, **fields) -> dict:
@@ -22,6 +24,8 @@ class MarketLog:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
+        if self.listener is not None:
+            self.listener(line)
         return line
 
     def read(self) -> list[dict]:

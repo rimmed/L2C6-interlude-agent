@@ -12,6 +12,7 @@ import json
 import math
 import random
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -102,10 +103,12 @@ class Mood:
     started: float = field(default_factory=time.time)
     break_at: float = field(default_factory=time.time)
     _updated: float = field(default_factory=time.time)
+    #: a simulation has its own time
+    clock: Callable[[], float] = field(default=time.time, repr=False)
 
     def update(self, activity: str | None = None, now: float | None = None) -> None:
         """Let time pass; ``activity`` is what the character did meanwhile."""
-        now = time.time() if now is None else now
+        now = self.clock() if now is None else now
         passed, self._updated = max(now - self._updated, 0.0), now
         self.tilt *= 0.5 ** (passed / (TILT_HALF_S * (1.5 - self.persona.stability)))
         if activity is None:
@@ -121,12 +124,12 @@ class Mood:
 
     @property
     def fatigue(self) -> float:
-        return clamp((time.time() - self.started) / 3600.0 / self.persona.stamina_h)
+        return clamp((self.clock() - self.started) / 3600.0 / self.persona.stamina_h)
 
     @property
     def break_due(self) -> float:
         """0 just after a break, 1 when the next one is due, more when it is late."""
-        return (time.time() - self.break_at) / 60.0 / self.persona.break_every_min
+        return (self.clock() - self.break_at) / 60.0 / self.persona.break_every_min
 
     @property
     def noise(self) -> float:

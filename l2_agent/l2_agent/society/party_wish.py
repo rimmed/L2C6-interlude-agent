@@ -62,6 +62,7 @@ class PartyWish:
             + min(0.1 * died, 0.3) + 0.25 * float(mood.get("boredom") or 0.0) + self.whim
         if status.get("class_id") in SUPPORTS:
             wish = max(wish, SUPPORT_WISH)
+        wish += float((status.get("aims") or {}).get("party") or 0.0)  # what the player wants of the game
         wish -= WARES_WISH * float((status.get("market") or {}).get("wares") or 0.0)
         lacks = (status.get("supplies") or {}).get("lacks") or []
         if any(lack.get("what") == "shots" and not lack.get("have") for lack in lacks):

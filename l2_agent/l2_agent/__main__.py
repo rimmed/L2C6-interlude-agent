@@ -48,6 +48,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="Ask for //gmspeed N after login (tests: the character must have GM access)")
     p.add_argument("--mind", action="store_true",
                    help="Take directives from a mind (python -m l2_agent.mind); without one the character holds its spot")
+    p.add_argument("--aims", action="store_true", help="what the player wants of the game steers it (l2_agent.aims)")
     p.add_argument("--clans", action="store_true", help="the character takes part in clans (l2_agent.clan)")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
@@ -89,7 +90,8 @@ def main(argv: list[str] | None = None) -> int:
         pilot = Pilot([Window(login(*text.split(",")[:2], None, 0), pilot=args.account) for text in args.buffer],
                       role=BufferPlay, geo=GeoMap() if GEODATA.exists() else None)
     agent = Agent(args.agent or args.account, logins, CharacterConfig(gm_speed=args.gm_speed, mind=args.mind,
-                                                                  **({"clans": True} if args.clans else {})),
+                                                                  **({"clans": True} if args.clans else {}),
+                                                                  **({"aims": True} if args.aims else {})),
                   pilot=pilot, healer=args.healer, smith=args.smith)
     try:
         if args.explore:
