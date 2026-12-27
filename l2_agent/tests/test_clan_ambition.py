@@ -280,6 +280,27 @@ class CompanyTest(unittest.TestCase):
         quest.called_off = lambda: True  # the leader has called it to the giants meanwhile
         self.assertEqual((quest.errand("eggs"), len(homes)), ("eggs", 1))
 
+    def test_the_gravekeeper_in_sight_is_walked_up_to(self):
+        """2026-12-27: seen 2200 away in its hall, and the leader hunted round the place where it had seen it."""
+        server = Server()
+        server.position = (172200, 18400, 0)
+        server.distance = lambda x, y: math.hypot(server.position[0] - x, server.position[1] - y)
+        server.npcs[1] = SimpleNamespace(npc_id=A.GRAVEKEEPER, dead=False, x=170000, y=18000, z=0)
+        homes = []
+
+        def reach(place, arrive=0, interrupt=None):
+            if not interrupt():
+                server.position = (place.x, place.y, place.z)
+            return True
+
+        def hunt(home, monsters, timeout, max_deaths, until):
+            homes.append(home)
+            server.npcs = {2: SimpleNamespace(npc_id=A.COFFER, dead=False, x=home.x, y=home.y, z=0)}
+
+        server.reach, server.hunt = reach, hunt
+        ClanAmbition(server, server, server, server)._keeper(None)
+        self.assertEqual((homes, server.talks), ([Point(170000, 18000, 0)], [A.COFFER]))
+
     def test_the_dragon_valley_is_entered_by_its_gate(self):
         """2026-12-27: Hardin's Academy is the gatekeeper nearest to Lutz, and has no way to it."""
         server = Server()

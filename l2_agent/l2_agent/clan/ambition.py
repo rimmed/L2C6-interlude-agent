@@ -43,6 +43,8 @@ PLACES = {CLEO: Point(160611, 21236, -3714)}
 #: the Dragon Valley is entered where the gatekeepers of Giran send one (Antharas' Lair); Hardin's Academy lies nearer to
 #: it, but behind the mountains
 VALLEY_GATE = Point(131557, 114509, -3712)
+#: so near to the gravekeeper the fight with it begins
+BESIDE = 700
 #: who takes part in the hunts: the monsters are level 54 to 65
 HUNTER_LEVEL = 55
 #: the parts a member can come to, as the leader calls them in the clan's chat
@@ -268,6 +270,15 @@ class ClanAmbition:
     def _sees(self, *npc_ids: int) -> bool:
         return any(npc.npc_id in npc_ids and not npc.dead for npc in self.session.npcs.values())
 
+    def _seen(self, npc_id: int):
+        s = self.session
+        return min((npc for npc in s.npcs.values() if npc.npc_id == npc_id and not npc.dead),
+                   key=lambda npc: s.distance(npc.x, npc.y), default=None)
+
+    def _beside(self, npc_id: int) -> bool:
+        npc = self._seen(npc_id)
+        return npc is not None and self.session.distance(npc.x, npc.y) <= BESIDE
+
     def _wyrms(self, step: Wyrms) -> None:
         s = self.session
         if not self._go_to(step.npc_id):
@@ -301,13 +312,18 @@ class ClanAmbition:
         for turn in range(KEEPER_TRIES):
             if self._sees(COFFER):
                 break
-            if not self._sees(GRAVEKEEPER):
+            keeper = self._seen(GRAVEKEEPER)
+            if keeper is not None:  # in sight is not beside: it may stand in its hall, 2000 away behind a wall
+                self.traveller.reach(Point(int(keeper.x), int(keeper.y), int(keeper.z)), arrive=BESIDE,
+                                     interrupt=lambda: self._sees(COFFER))
+            else:
                 spots = sorted(s.knowledge.spawn_points(GRAVEKEEPER), key=lambda p: s.distance(p.x, p.y))
                 if not spots:
                     self.refusal = "no place of the gravekeeper known"
                     return
                 if not self.traveller.reach(spots[turn % len(spots)], arrive=500,
-                                            interrupt=lambda: self._sees(GRAVEKEEPER, COFFER)) and s.world.dead:
+                                            interrupt=lambda: self._sees(COFFER) or self._beside(GRAVEKEEPER)) \
+                        and s.world.dead:
                     self.refusal = "died on the way to the gravekeeper"
                     return
             self.hunter.hunt(Point(*map(int, s.position)), monsters={GRAVEKEEPER, SLAVE}, timeout=240.0, max_deaths=1,
