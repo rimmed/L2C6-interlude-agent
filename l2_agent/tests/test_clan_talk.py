@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from l2_agent.clan.memory import ClanMemory
-from l2_agent.clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, read
+from l2_agent.clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, read, read_need
 from l2_agent.market.places import MARKETS
 from l2_agent.mind.port import append_line
 from l2_agent.persona import MOTIVES, TRAITS, Persona
@@ -226,6 +226,53 @@ class TalkTest(unittest.TestCase):
         self.tell(member, status("Kael", 30, WOLVES, {"leader": False, "may_invite": False, "room": 5}))
         self.assertFalse(member.event(self.chat("Pip", "візьміть в клан, 30 маг", "whisper"), NOW))
         self.assertEqual(member.step(NOW + 1), [])
+
+    def test_officer_names_the_level_of_the_clans_ad(self):
+        """A member with the right to invite writes no ad until it heard the clan's, then names the same level."""
+        officer = self.talk("Kael", BOSS)
+        self.assertTrue(officer.leaning.officer)
+        own = {"leader": False, "may_invite": True, "room": 5, "recruits": True}
+        self.tell(officer, status("Kael", 30, WOLVES, own))
+        for minute in range(0, 600, 10):
+            self.tell(officer, status("Kael", 30, WOLVES, own, at=NOW + 60 * minute))
+            self.assertEqual([s for s in self.split(officer.step(NOW + 60 * minute))[0] if s.channel == "shout"], [])
+        later = NOW + 36000
+        self.tell(officer, status("Kael", 30, WOLVES, own, at=later))
+        officer.event(self.chat("Aldric", Recruiter(random.Random(2)).ad("Wolves", 29)), later)
+        self.assertEqual(self.split(officer.step(later + 1))[0], [])  # the leader has just called
+        ads = []
+        for minute in range(10, 600, 10):
+            self.tell(officer, status("Kael", 30, WOLVES, own, at=later + 60 * minute))
+            ads += [s for s in self.split(officer.step(later + 60 * minute))[0] if s.channel == "shout"]
+        self.assertTrue(ads)
+        self.assertEqual({read(s.text).level for s in ads}, {29})
+
+    def test_leader_calls_the_clan_and_a_member_takes_the_call(self):
+        boss, member = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)
+        wolves = {**WOLVES, "online": 3}
+        call = {"kind": "adena", "amount": 1850000, "level": 2, "item": 0}
+        self.tell(boss, status("Aldric", 40, wolves, leader_self(call=call, recruits=False)))
+        says, _ = self.split(boss.step(NOW))
+        line = next(s for s in says if s.channel == "clan")
+        self.assertEqual(read_need(line.text), {**call, "amount": 1900000})  # as players write it: 1.9кк
+        self.assertEqual([s for s in self.split(boss.step(NOW + 600))[0] if s.channel == "clan"], [])  # not again soon
+        self.tell(member, status("Mira", 30, wolves, {"leader": False}))
+        self.assertTrue(member.event(self.chat("Aldric", line.text, "clan"), NOW + 1))
+        says, commands = self.split(member.step(NOW + 2))
+        self.assertEqual([(c["kind"], c["args"]) for c in commands], [("clan_call", {**call, "amount": 1900000})])
+        self.assertTrue(all(s.channel == "clan" for s in says))
+        # a call of somebody who is not the leader, and other words of the leader, are no call
+        self.assertFalse(member.event(self.chat("Kael", line.text, "clan"), NOW + 3))
+        self.assertFalse(member.event(self.chat("Aldric", "всім привіт", "clan"), NOW + 4))
+        # the thing for the third level
+        item = {"kind": "item", "amount": 1, "level": 3, "item": 1419}
+        self.tell(boss, status("Aldric", 40, wolves, leader_self(call=item, recruits=False), at=NOW + 10))
+        line = next(s for s in self.split(boss.step(NOW + 10))[0] if s.channel == "clan")
+        self.assertEqual(read_need(line.text), item)
+        # nobody else online: the leader does not talk to itself
+        alone = self.talk("Bran", BOSS)
+        self.tell(alone, status("Bran", 40, {**WOLVES, "leader": "Bran", "online": 1}, leader_self(call=call, recruits=False)))
+        self.assertEqual([s for s in self.split(alone.step(NOW))[0] if s.channel == "clan"], [])
 
     def test_friend_without_a_clan_is_called(self):
         boss = self.talk("Aldric", BOSS)

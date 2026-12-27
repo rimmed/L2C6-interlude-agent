@@ -42,7 +42,7 @@ from .. import buffsets
 from .. import cubics as cubic_skills
 from .. import servitors as _servitors
 from ..approach import SPELL_CLASSES
-from ..combat import CombatConfig, Fighter, by_raid, raid_spots
+from ..combat import TOO_STRONG, CombatConfig, Fighter, by_raid, raid_spots
 from ..density import most_fierce
 from ..knowledge import Point
 from ..navigation import Navigator
@@ -256,7 +256,9 @@ class PartyPlay:
 
     def focus(self, mob: int, seconds: float = 30.0) -> bool:
         """The mind names a monster to fight now: take it at once and keep it wanted for ``seconds``."""
-        if self._unhide(mob) is None or npc_data.is_raid(self._unhide(mob).get("npc_id") or 0):
+        entry = self._unhide(mob)
+        if entry is None or npc_data.is_raid(entry.get("npc_id") or 0) \
+                or self._no_match(entry) and entry.get("attacking_me_until", 0.0) <= time.time() and mob not in self.on_party:
             return False
         self._focus = (mob, time.time() + seconds)
         self._engage(mob)
@@ -558,9 +560,12 @@ class PartyPlay:
             log.info("Drinks %s", executor.drink_buff_potions(now))
 
     def _calm(self, now: float) -> bool:
-        """In a party, standing, with nobody of it in a fight and no pull under way: a moment for a long cast."""
+        """
+        Standing, with nobody of the party in a fight and no pull under way: a moment for a long cast. Alone only when it
+        leads and there is something to pull: who waits for the others saves the crystals.
+        """
         world = self.session.world
-        return bool(self.members()) and not (
+        return bool(self.members() or self.way == "lead" and self.room_monsters(now)) and not (
             world.sitting or self.pull or self.on_party or self.party_hits or world.target_alive()
             or self.fighter.attackers(now) or now < self.waiting.trade_until or now < self._reading_until)
 
@@ -964,6 +969,14 @@ class PartyPlay:
         if not on_me and s.world.target_id != self.pull and self.fight.choice.last.object_id in (0, self.pull) and now - self._engaged_at > 5.0:
             self._engage(self.pull)  # the model let it go before it came
 
+    def _no_match(self, entry: dict) -> bool:
+        """
+        Whether a monster is far above everybody in the party: not begun with, whoever it hits fights it all the same
+        (2026-12-26: a quest monster of level 60 among those of level 30 killed four of two parties).
+        """
+        best = max([getattr(self.session.char, "level", 0) or 0, *(m.get("level") or 0 for m in self.members().values())])
+        return bool(best) and (entry.get("level") or 0) > best + TOO_STRONG
+
     def _choose_pull(self, now: float) -> None:
         """
         The next monster: the nearest on foot, on the same floor, first those within ``pull_radius`` of the party (the
@@ -984,6 +997,8 @@ class PartyPlay:
         for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
             npc = s.npcs.get(oid)
             if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now or by_raid(e, raid):
+                continue
+            if self._no_match(e):
                 continue
             if self._skip.get(oid, 0.0) > now or not s.noticed(oid, now):
                 continue  # given up a moment ago, or just come into sight

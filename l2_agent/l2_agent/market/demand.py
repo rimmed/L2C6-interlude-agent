@@ -70,6 +70,14 @@ class DemandMemory:
                     bought += weight
         return (BASE_WEIGHS * base + bought) / (BASE_WEIGHS + bought + left)
 
+    def wished(self, most: int) -> list[int]:
+        """What it has seen bought or asked for, the most first."""
+        now, weights = self.clock(), {}
+        for sighting in self.seen:
+            if sighting[2] != "left":
+                weights[sighting[1]] = weights.get(sighting[1], 0.0) + self._weight(sighting, now)
+        return sorted(weights, key=lambda i: -weights[i])[:most]
+
     # -- kept between runs ---------------------------------------------------------
 
     def save(self) -> None:

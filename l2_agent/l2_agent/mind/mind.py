@@ -61,7 +61,7 @@ ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
 FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
         "gesture", "choose_room", "clan_invite", "clan_answer", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
-        "clan_steer")
+        "clan_steer", "clan_call")
 #: what a dead character cannot do: refused, not put off until it is raised
 LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
@@ -340,6 +340,9 @@ class Mind:
         if not shot or shots_left(self.session, shot) >= SELF_SUPPLY_BELOW or self.session.adena < 10000:
             return
         self._supplied_at = now
+        if not c.equipment.has_merchant(shot):
+            self.feed.emit("self_supply", id="", note="no merchant has shots: plays on without")
+            return
         if self.session.position[2] < NO_WAY_BACK_Z:
             if self.session.party:
                 self.chatter.say("party", "СС закінчились, а назад у кати сам не пройду. б'ю без шотів", now=now)
@@ -537,6 +540,8 @@ class Mind:
             s.send(packets.build_answer_join_ally(a["accept"]))
             clan.ally_invite = None
             return True, ""
+        if k == "clan_call":  # the leader's call for a need, heard in the clan's chat
+            return (True, "") if desk.called(a) else (False, "no call a member of a clan takes")
         if k == "clan_steer":
             if not desk.is_leader:
                 return False, "not the leader of a clan"
@@ -737,7 +742,7 @@ class Mind:
             self.play = None  # the mode plays on from where the character is now (hold: its new spot)
         if k == "go_to":
             if a.get("town"):
-                return self._use(SCROLL_OF_ESCAPE)
+                return self._to_town()
             if a.get("player"):
                 oid = self._player(a["player"])
                 spot = PartyPlay(s, c.fighter, c.fighter.nav).where(oid)
@@ -799,13 +804,12 @@ class Mind:
             shot = c.equipment._shot_item()
             return True, f"shot {shot}, {s.item_count(shot) if shot else 0} in the bag"
         if k == "town":
-            return self._use(SCROLL_OF_ESCAPE)
+            return self._to_town()
         if k == "resupply":  # to a town and back to this spot: scroll, shop, the way back over the gatekeepers
             spot = Point(*map(int, s.position))
-            ok, note = self._use(SCROLL_OF_ESCAPE)
+            ok, note = self._to_town()
             if not ok:
                 return False, note
-            s.wait_until(lambda: s.distance(spot.x, spot.y) > 2000, 30.0)
             done = c.equipment.supply(1.0, gear=False)
             c.equipment.stock(c.hunt_check.order(party=bool(s.party)))
             shots = self._stock_shots()
@@ -892,9 +896,16 @@ class Mind:
             self._places_of = (level, self.session.knowledge.hunting_places(level))
         x, y, _ = self.session.position
         deadly, now = self.character.fighter.deadly, time.time()
+        gather = getattr(self.character, "hunter", None) and self.character.hunter.gather
+
+        def ordered(place: dict) -> dict:
+            liking = gather.place_liking({int(i): n for i, n in place.get("npcs", {}).items()}) if gather else 1.0
+            return {"ordered": round(liking, 2)} if liking > 1.0 else {}
+
         return [{"place": p["place"], "count": p["count"], "crowd": p.get("crowd", 0), "fierce": p.get("fierce", 0),
+                 "way": p.get("way", 0),
                  "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
-                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {})} for p in self._places_of[1]]
+                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}), **ordered(p)} for p in self._places_of[1]]
 
     def _went_to(self) -> dict | None:
         """The place of the last journey and how far its middle is, for the status."""
@@ -1018,7 +1029,9 @@ class Mind:
             return 0
         price = max(int(s.knowledge.item_price(shot) * 1.2), 1)  # with the tax
         count = min(int(t["ss_buy_target"]) - s.item_count(shot), int(max(s.adena - t["adena_reserve"], 0) // price))
-        grocer = eq.traveller.merchant(LESSER_HEALING_POTION)
+        if self.character.market is not None and count >= 50:
+            count -= self.character._shots_of_players(shot, count)
+        grocer = eq.traveller.merchant(LESSER_HEALING_POTION) if eq.has_merchant(shot) else None
         if count >= 50 and grocer is not None:
             eq.trader.buy(grocer, {shot: count})
         return s.item_count(shot)
@@ -1048,6 +1061,20 @@ class Mind:
         self.character.equipment.auto_shots()
         self.feed.emit("shots_on", item_id=shot, left=self.session.item_count(shot))
         log.info("Hits without soulshots, %d in the bag: automatic shots on again", self.session.item_count(shot))
+
+    def _to_town(self) -> tuple[bool, str]:
+        """
+        To the nearest town with a Scroll of Escape; who is in one stays there. It waits for the 20 s cast: the server
+        lets nobody walk meanwhile, and the next step (a store to look at, the way to the hunt) stood still through it
+        and then found itself somewhere else.
+        """
+        c = self.character
+        if c.in_town:
+            return True, "in the town already"
+        if not self.session.items_of(SCROLL_OF_ESCAPE):
+            return False, "no such item"
+        ok = c.traveller.escape()
+        return ok, f"at {self.session.position}" if ok else "the cast was broken"
 
     def _use(self, item_id: int) -> tuple[bool, str]:
         s = self.session

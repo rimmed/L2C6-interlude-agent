@@ -35,6 +35,38 @@ _LEVEL = r"\b(\d{1,2})\b"
 _NAME = re.compile(r"(?:клан\w*|[ck]lan\w*)[\s:\"«']+([A-Za-z0-9]{2,16})\b", re.I)
 
 
+#: the leader's call for a need of the clan: "бракує 650к", "не вистачає 1.2кк", and the clan level it is for
+_NEED = r"\b(zbira\w*|braku\w*|ne vistaca\w*|skida\w*|treba|potrib\w*|shukaemo)\b"
+_AMOUNT = re.compile(r"(\d+(?:[.,]\d+)?)\s*(кк|kk|к|k)(?![\w])", re.I)
+_FOR_LEVEL = re.compile(r"\b(\d)\s*(?:рівень|рівня|рівн\w*|лвл|lvl|level)", re.I)
+#: things a clan's level takes that can be handed over: the name in a line -> item id
+NEED_ITEMS = {"blood mark": 1419}
+
+
+def amount_words(adena: int) -> str:
+    """An amount as players write it: 650к, 1.2кк."""
+    if adena >= 1000000:
+        return f"{adena / 1000000:.1f}".rstrip("0").rstrip(".") + "кк"
+    return f"{max(round(adena / 1000), 1)}к"
+
+
+def read_need(text: str) -> dict | None:
+    """The leader's call in the clan's chat: ``{kind, amount, level, item}`` (:class:`~.growth.ClanNeed`), or ``None``."""
+    low = skeleton(text)
+    if not re.search(_NEED, low):
+        return None
+    level = _FOR_LEVEL.search(text)
+    for name, item in NEED_ITEMS.items():
+        if name in text.lower():
+            return {"kind": "item", "amount": 1, "level": int(level.group(1)) if level else 0, "item": item}
+    amount = _AMOUNT.search(text)
+    if amount is None or not level:
+        return None
+    number = float(amount.group(1).replace(",", "."))
+    adena = int(number * (1000000 if len(amount.group(2)) == 2 else 1000))
+    return {"kind": "adena", "amount": adena, "level": int(level.group(1)), "item": 0}
+
+
 @dataclass(frozen=True)
 class ClanLine:
     """What one chat line said about a clan."""
@@ -116,6 +148,14 @@ class Recruiter:
                  "вибачте, піду далі, тут нікого не буває. удачі всім", "дякую за все, але я піду. бувайте")
     BYE_ANGRY = ("все, з мене досить. бувайте", "я пішов, так не граються", "бувайте, мені тут не подобається")
     THANKS = ("дякую, {name}!", "{name}, дякую за внесок у клан", "о, {name} поповнив склад. дякую!")
+    NEEDS_ADENA = ("збираємо на {level} рівень клану, бракує {amount}. хто може, киньте на склад клану",
+                   "народ, до {level} рівня клану не вистачає {amount} адени, скидаємось на склад клану",
+                   "на {level} лвл клану треба ще {amount}, кидайте на склад клану хто скільки може")
+    NEEDS_ITEM = ("на {level} рівень клану потрібен {item}. у кого є або хто виб'є, покладіть на склад клану",
+                  "шукаємо {item} на {level} лвл клану, падає з Blood Queen в Долині Драконів. кладіть на склад клану",
+                  "народ, для {level} рівня клану треба {item}. якщо в когось є, киньте на склад")
+    WILL_GIVE = ("ок, закину", "зараз скину трохи", "+ скинусь", "добре, кину що можу", "закину як буду в місті")
+    WILL_HUNT = ("гляну, може виб'ю", "спробую вибити", "ок, пошукаю", "як буде, покладу на склад")
     LEVEL_UP = ("клан тепер {level} рівня, вітаю всіх!", "є {level} рівень клану! дякую всім, хто скидався",
                 "апнули клан до {level}, молодці")
 

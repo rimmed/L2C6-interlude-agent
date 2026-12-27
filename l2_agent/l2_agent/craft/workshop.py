@@ -10,6 +10,7 @@ from typing import Callable
 from l2_client import packets
 
 from ..journal import FAILED, INTERRUPTED, OK, REFUSED, recorded
+from .bill import Step
 from .recipes import ANSWER_S, Recipe, RecipeBook
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,8 @@ class Workshop:
     def __init__(self, book: RecipeBook, session):
         self.book = book
         self.session = session
+        #: seconds spent resting for MP so far
+        self.waited = 0.0
 
     # -- crystals ------------------------------------------------------------------------------------------------------
 
@@ -102,7 +105,9 @@ class Workshop:
             elif not self.possible(recipe):
                 made.stopped = "no materials"
             elif s.char.cur_mp < recipe.mp:
+                since = time.time()
                 made.stopped = self._rest(recipe.mp, recipe.mp * (runs - made.runs), interrupted)
+                self.waited += time.time() - since
             else:
                 asked = time.time()
                 pieces = self._once(recipe)
@@ -114,6 +119,18 @@ class Workshop:
         self._stand()
         log.info("Crafted %s: %d pieces in %d of %d runs %s", recipe.name, made.pieces, made.runs, runs, made.stopped)
         return made
+
+    def work(self, steps: list[Step], interrupted: Callable[[], bool] = lambda: False) -> Made:
+        """
+        The parts one after the other, then the thing itself; what came of the thing. A part that was not finished
+        stops the work: what is made stays in the bag, and the next order goes on from there.
+        """
+        *parts, last = steps
+        for step in parts:
+            made = self.craft(step.recipe, step.runs, interrupted)
+            if made.runs < step.runs:
+                return Made(last.runs, stopped=made.stopped)
+        return self.craft(last.recipe, last.runs, interrupted)
 
     def _attacked(self) -> bool:
         now = time.time()

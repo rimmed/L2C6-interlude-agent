@@ -16,10 +16,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from l2_agent.clan.bank import DEPOSIT_FEE, ClanBank
-from l2_agent.clan.desk import ClanDesk
+from l2_agent.clan.desk import AGAIN_S, NO_MASTER_AGAIN_S, ClanDesk
+from l2_agent.clan.growth import BLOOD_MARK, ClanGrowth
 from l2_agent.clan.hall import Auction, HallDesk, parse_auctions
 from l2_agent.clan.leader import RANK_PRIVILEGES
-from l2_agent.clan.office import CLAN_MASTERS, LEVELS, SKILLS, ClanOffice, item_count_of
+from l2_agent.clan.office import CLAN_MASTERS, LEVELS, NO_MASTER, SKILLS, ClanOffice, item_count_of
 from l2_agent.clan.state import ClanMember, ClanState, Privilege
 from l2_agent.dialog import Talker
 from l2_agent.mind import directives
@@ -263,29 +264,47 @@ class OfficeTest(unittest.TestCase):
 
 
 class FakeTrader:
-    """The clan warehouse behind ``Trader._warehouse``."""
+    """The clan warehouse behind ``Trader._warehouse``: adena and things."""
 
-    def __init__(self, session: FakeSession, stored: int = 0, leader: bool = True):
+    def __init__(self, session: FakeSession, stored: int = 0, leader: bool = True, things: dict | None = None):
         self.session, self.stored, self.leader, self.opened = session, stored, leader, []
+        self.things: dict[int, int] = dict(things or {})
 
     def _warehouse(self, npc_id: int, kind: str, clan: bool = False):
         self.opened.append((kind, clan))
         s = self.session
         if kind == "deposit":
             items = [dict(i) for i in s.char.items]
-        elif not self.stored:
+        elif not self.stored and not self.things:
             return None
         else:
-            items = [{"item_id": ADENA, "count": self.stored, "object_id": 9001}]
+            items = [{"item_id": ADENA, "count": self.stored, "object_id": 9001}] if self.stored else []
+            items += [{"item_id": i, "count": n, "object_id": 9100 + i} for i, n in self.things.items() if n]
+        by_object = {i["object_id"]: i["item_id"] for i in items}
+
+        def carried(item_id: int) -> dict:
+            found = next((i for i in s.char.items if i["item_id"] == item_id), None)
+            if found is None:
+                found = {"item_id": item_id, "count": 0, "object_id": 6000 + item_id}
+                s.char.items.append(found)
+            return found
 
         def on_send(packet: bytes):
-            _count, _object_id, amount = struct.unpack_from("<iii", packet, 3)
-            if kind == "deposit":
+            _count, object_id, amount = struct.unpack_from("<iii", packet, 3)
+            item_id = by_object[object_id]
+            if kind == "deposit" and item_id == ADENA:
                 s.pay(amount + DEPOSIT_FEE)
                 self.stored += amount
-            elif self.leader:
+            elif kind == "deposit":
+                carried(item_id)["count"] -= amount
+                s.pay(DEPOSIT_FEE)
+                self.things[item_id] = self.things.get(item_id, 0) + amount
+            elif self.leader and item_id == ADENA:
                 s.pay(-amount)
                 self.stored -= amount
+            elif self.leader:
+                carried(item_id)["count"] += amount
+                self.things[item_id] -= amount
 
         s.on_send = on_send
         return {"items": items, "kind": kind, "received": time.time()}
@@ -313,6 +332,23 @@ class BankTest(unittest.TestCase):
         self.assertEqual(bank.look(), 700000)
         self.assertEqual(bank.take(650000), 650000)
         self.assertEqual((s.adena, bank.adena), (651000, 50000))
+
+    def test_things_for_the_clans_level(self):
+        """A member puts a Blood Mark in; the leader sees it and takes it out."""
+        s = FakeSession(adena=1000, items={BLOOD_MARK: 1})
+        trader = FakeTrader(s)
+        member = ClanBank(s, Walk(None), trader)
+        self.assertEqual(member.give_item(BLOOD_MARK), 1)
+        self.assertEqual((s.item_count(BLOOD_MARK), trader.things, s.adena), (0, {BLOOD_MARK: 1}, 1000 - DEPOSIT_FEE))
+        self.assertEqual(member.give_item(BLOOD_MARK), 0)
+        boss = FakeSession(adena=0)
+        trader.session = boss
+        bank = ClanBank(boss, Walk(None), trader)
+        self.assertEqual(bank.look(), 0)
+        self.assertEqual(bank.items, {BLOOD_MARK: 1})
+        self.assertEqual(bank.take_item(BLOOD_MARK), 1)
+        self.assertEqual((boss.item_count(BLOOD_MARK), bank.items[BLOOD_MARK]), (1, 0))
+        self.assertEqual(bank.take_item(BLOOD_MARK), 0)
 
     def test_empty_warehouse_and_a_member_that_may_not_take(self):
         bank, _, _ = self.bank(1000)
@@ -402,9 +438,10 @@ class DeskTest(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
 
-    def desk(self, s: FakeSession, who: Persona = BOSS, server=None, stored: int = 0) -> ClanDesk:
+    def desk(self, s: FakeSession, who: Persona = BOSS, server=None, stored: int = 0, things=None) -> ClanDesk:
         master = Master(s, server)
-        desk = ClanDesk(s, "agent1", who, Walk(village_master()), master, FakeTrader(s, stored), Path(self.folder.name),
+        self.trader = FakeTrader(s, stored, things=things)
+        desk = ClanDesk(s, "agent1", who, Walk(village_master()), master, self.trader, Path(self.folder.name),
                         reserve=50000, rng=random.Random(2))
         desk.master = master
         return desk
@@ -420,6 +457,17 @@ class DeskTest(unittest.TestCase):
         invited = FakeSession(level=30)
         invited.clan.invite = {"clan": "Hawks", "requester_id": 5, "pledge_type": 0}
         self.assertEqual(self.steps(self.desk(invited)), {})  # first the invitation it has
+
+    def test_no_master_found_is_tried_again_soon(self):
+        """A village master not found (a late answer of the knowledge service) closes the step for minutes, not an hour."""
+        desk = self.desk(FakeSession(level=30))
+        desk.office.master = lambda: None
+        self.assertFalse(desk.run("create"))
+        self.assertEqual(desk.refusal, NO_MASTER)
+        now = time.time()
+        self.assertFalse(desk._open("create", now + NO_MASTER_AGAIN_S - 5))
+        self.assertTrue(desk._open("create", now + NO_MASTER_AGAIN_S + 5))
+        self.assertLess(NO_MASTER_AGAIN_S, AGAIN_S)
 
     def test_founding_writes_the_charter(self):
         s = FakeSession(level=30)
@@ -455,6 +503,91 @@ class DeskTest(unittest.TestCase):
         self.assertIn("level_up", self.steps(desk))
         self.assertTrue(desk.run("level_up"))
         self.assertEqual((s.clan.level, s.adena), (2, 2500000))  # 2400000 taken out; the server takes the price itself
+
+    def test_the_leader_calls_for_adena_and_a_member_gives_more(self):
+        s = FakeSession(level=40, adena=100000, sp=150000)
+        in_clan(s)
+        s.clan.level = 1
+        boss = self.desk(s, stored=400000)
+        boss.memory.joined("Wolves")
+        boss.run("bank")
+        call = boss.brief()["call"]
+        self.assertEqual(call, {"kind": "adena", "amount": 2000000, "level": 2, "item": 0})
+        self.assertEqual(boss.brief()["next"], "adena")
+        # a member that gave an hour ago gives again when the leader calls, and more than by itself
+        m = FakeSession(name="Mira", level=30, adena=900000)
+        in_clan(m, leader="Aldric")
+        m.clan.level = 1
+        member = self.desk(m, persona(agreeableness=0.8, conscientiousness=0.8, social=0.8, teamplay=0.8))
+        member.watch()
+        usual = member.choice.gift(m.adena, member.reserve, time.time())
+        member.memory.gave(1000, time.time() - 3600)
+        self.assertNotIn("give", self.steps(member))
+        self.assertFalse(boss.called(call))  # the leader takes no call
+        self.assertTrue(member.called(call))
+        self.assertEqual(member.brief()["call"], call)
+        self.assertIn("give", self.steps(member))
+        self.assertTrue(member.run("give"))
+        self.assertGreater(self.trader.stored, usual)
+        self.assertLess(m.adena, 900000 - usual)
+        self.assertGreaterEqual(m.adena, member.reserve)
+        self.assertNotIn("give", self.steps(member))  # not again at once
+        # the clan has the level: the call is over
+        m.clan.level = 2
+        self.assertNotIn("call", member.brief())
+
+    def test_blood_mark_for_the_third_level(self):
+        """The leader calls for the Blood Mark, a member that has one brings it, the leader takes it and levels."""
+        s = FakeSession(level=45, adena=5000, sp=400000)
+        in_clan(s)
+        s.clan.level = 2
+        boss = self.desk(s, server=lambda command: setattr(s.clan, "level", s.clan.level + 1), stored=1000)
+        boss.memory.joined("Wolves")
+        boss.memory.current["ranks_set"] = True
+        boss.run("bank")
+        call = boss.brief()["call"]
+        self.assertEqual(call, {"kind": "item", "amount": 1, "level": 3, "item": BLOOD_MARK})
+        self.assertEqual(boss.wanted(), {})  # level 45: the Blood Queens (60) are not for it
+        s.char.level = 58
+        self.assertIn(BLOOD_MARK, boss.wanted())
+        warehouse = self.trader
+        m = FakeSession(name="Mira", level=61, adena=50000)
+        in_clan(m, leader="Aldric")
+        m.clan.level = 2
+        member = self.desk(m, persona(agreeableness=0.8, conscientiousness=0.8, social=0.8, teamplay=0.8))
+        member.watch()
+        self.assertEqual(member.wanted(), {})
+        member.called(call)
+        self.assertIn(BLOOD_MARK, member.wanted())  # it would hunt where the thing drops
+        self.assertLess(member.wanted()[BLOOD_MARK], boss.wanted()[BLOOD_MARK])
+        self.assertNotIn("bring", self.steps(member))
+        m.char.items.append({"item_id": BLOOD_MARK, "count": 1, "object_id": 6000 + BLOOD_MARK})
+        self.assertEqual(member.wanted(), {})  # it has one
+        self.assertIn("bring", self.steps(member))
+        self.assertTrue(member.run("bring"))
+        self.assertEqual(self.trader.things, {BLOOD_MARK: 1})
+        # the leader looks into the warehouse sooner than usual, sees the mark and raises the level
+        warehouse.things, warehouse.session = self.trader.things, s
+        boss.bank.trader = warehouse
+        boss.bank.seen_at -= 3600
+        self.assertIn("bank", self.steps(boss))
+        self.assertTrue(boss.run("bank"))
+        self.assertEqual(boss.missing(), {})
+        self.assertIn("level_up", self.steps(boss))
+        self.assertTrue(boss.run("level_up"))
+        self.assertEqual((s.clan.level, s.item_count(BLOOD_MARK)), (3, 1))  # the server takes the mark itself
+
+    def test_no_call_at_level_0_and_for_a_quests_reward(self):
+        growth = ClanGrowth()
+        self.assertIsNone(growth.need(0, {"adena": 600000}))  # no warehouse yet: the leader saves alone
+        self.assertIsNone(growth.need(1, {"adena": 5000}))  # not worth a call
+        self.assertIsNone(growth.need(3, {"item": 3874, "quest": 501}))
+        self.assertIsNone(growth.need(5, {"reputation": 100, "members": 3}))
+        self.assertEqual(growth.need(1, {"adena": 600000, "sp": 5}).kind, "adena")
+        self.assertEqual([growth.step(level, missing) for level, missing in (
+            (1, {}), (1, {"adena": 5, "sp": 5}), (3, {"item": 3874, "quest": 501, "sp": 1}), (2, {"item": BLOOD_MARK}),
+            (1, {"sp": 9}), (5, {"members": 2}), (8, {"level": 8}))],
+            ["level_up", "adena", "quest", "item", "sp", "members", "top"])
 
     def test_a_clan_of_level_0_has_no_warehouse(self):
         """The server answers "only clans of level 1 or higher can use a clan warehouse" (seen live 2026-12-27)."""

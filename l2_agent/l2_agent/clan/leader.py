@@ -8,6 +8,7 @@ Like :class:`~.choice.ClanChoice` it has no game in it. The goal it names (:meth
 
 from __future__ import annotations
 
+import os
 import random
 
 from l2_client import packets
@@ -29,8 +30,11 @@ RANK_PRIVILEGES = {
     MEMBER: P.ACCESS_WAREHOUSE | DOORS,
     ACADEMY: DOORS,
 }
+#: the length of a clan's "day" in seconds: ``L2_CLAN_DAY_S`` shortens it for a test run (the ranks a leader gives by
+#: itself and the patience with members that are gone take days of play otherwise)
+DAY_S = float(os.environ.get("L2_CLAN_DAY_S") or 86400.0)
 #: days in the clan and the leader's attitude that make a trusted member, an officer, the deputy
-TRUSTED_AFTER_S, OFFICER_AFTER_S = 2 * 86400.0, 7 * 86400.0
+TRUSTED_AFTER_S, OFFICER_AFTER_S = 2 * DAY_S, 7 * DAY_S
 TRUSTED_FROM, OFFICER_FROM, DEPUTY_FROM = 0.1, 0.3, 0.5
 #: a member not seen for this many days is let go by a typical leader (a patient one waits twice as long)
 GONE_DAYS = 10.0
@@ -94,7 +98,7 @@ class ClanLeader:
 
     def expels(self, state: ClanState, attitudes: dict[str, float], now: float, own: str) -> list[tuple[str, str]]:
         """Members to let go now: (name, why), ``gone`` for long or ``quarrel``."""
-        patience = GONE_DAYS * 86400.0 * (0.5 + self.leaning.loyalty)
+        patience = GONE_DAYS * DAY_S * (0.5 + self.leaning.loyalty)
         out = []
         for member in state.members.values():
             if member.name == own:

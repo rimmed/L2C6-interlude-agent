@@ -13,8 +13,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from l2_agent.journal import Journal
 from l2_agent.longrun import cli
 from l2_agent.longrun.launcher import Launcher, Machine, Player
+from l2_agent.longrun.play import OPEN, Places, PlayReport
+from l2_agent.longrun.ramp import Ramp
 from l2_agent.longrun.report import RunReport
 from l2_agent.longrun.supervisor import CRASHES, HANGS_S, LEAST_REST_S, RunSupervisor
 from l2_agent.mind.directives import parse_command
@@ -59,6 +62,96 @@ class Fake:
         return self.left
 
 
+class RampTest(unittest.TestCase):
+
+    def grow(self, ramp, mb_each, cpu_each, minutes=200):
+        now, lines = 1000.0, []
+        online = 0
+        for _ in range(minutes):
+            now += 60.0
+            line = ramp.look(now, online, 36_000 - int(mb_each * online), 40_000, 0.95 - cpu_each * online)
+            lines += [line] if line else []
+            online = ramp.target
+        return lines
+
+    def test_it_grows_while_the_reserve_holds(self):
+        ramp = Ramp([100, 150, 200, 250, 300], hold_s=600.0)
+        lines = self.grow(ramp, 100.0, 0.001)
+        # 250 leave 11,000 of 40,000 MB; 300 would leave 6,000
+        self.assertEqual((ramp.target, ramp.stopped), (250, True))
+        self.assertEqual([x["goes_on"] for x in lines], [True, True, True, False])
+
+    def test_the_processor_and_the_others_memory_count(self):
+        ramp = Ramp([100, 200], hold_s=600.0)
+        self.grow(ramp, 10.0, 0.004)
+        self.assertEqual(ramp.target, 100)  # 200 would leave 15 %
+        ramp = Ramp([100, 200], hold_s=600.0, spare_mb=8000)
+        self.grow(ramp, 100.0, 0.0)
+        self.assertEqual(ramp.target, 100)
+
+    def test_a_step_that_never_fills_is_not_judged(self):
+        ramp = Ramp([100, 200], hold_s=60.0)
+        for i in range(100):
+            self.assertIsNone(ramp.look(i * 60.0, 90, 30_000, 40_000, 0.9))
+
+
+class QuestLogTest(unittest.TestCase):
+
+    def test_the_journal_notes_what_changed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Journal(Path(tmp) / "a.jsonl")
+            for before, now in ((None, {5: 1}), ({5: 1}, {5: 1}), ({5: 1}, {5: 2, 42: 1}), ({5: 2, 42: 1}, {42: 1})):
+                journal.quests(before, now)
+            rows = [json.loads(line) for line in (Path(tmp) / "a.jsonl").read_text().splitlines()]
+        self.assertEqual([(r.get("has"), r.get("started"), r.get("gone"), r.get("advanced")) for r in rows],
+                         [({"5": 1}, None, None, None), (None, [42], [], {"5": 2}), (None, [], [5], {})])
+
+
+class PlayReportTest(unittest.TestCase):
+
+    def test_places_quests_and_growth(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+
+        def write(path, rows):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+        write(root / "run.jsonl", [{"time": 0.0, "kind": "run", "players": [["a", "Anna"], ["b", "Bob"]]},
+                                   {"time": 1.0, "kind": "started", "account": "a"}, {"time": 5000.0, "kind": "run_over"}])
+        beat = {"kind": "heartbeat", "adena": 10}
+        write(root / "mind" / "a" / "events.jsonl", [
+            {"time": 2.0, "kind": "agent_started"}, {**beat, "time": 60.0, "at": [0, 0, 0], "level": 15, "exp": 100, "kills": 0},
+            {**beat, "time": 150.0, "at": [100, 0, 0], "level": 16, "exp": 300, "kills": 4},
+            {"time": 160.0, "kind": "died", "at": [90, 0, 0]},
+            {"time": 170.0, "kind": "chat", "own": True, "channel": "shout", "text": "hi"},
+            {**beat, "time": 2000.0, "at": [90000, 0, 0], "level": 16, "exp": 300, "kills": 4}])
+        write(root / "journal" / "a.jsonl", [
+            {"time": 10.0, "kind": "quest_log", "has": {"5": 1}, "class_id": 10},
+            {"time": 20.0, "kind": "quest_log", "started": [42, 43], "gone": [], "advanced": {}},
+            {"time": 30.0, "kind": "quest_log", "started": [], "gone": [], "advanced": {"42": 2}},
+            {"time": 35.0, "kind": "quest_items", "quest": 42, "got": {"7": 3}, "handed": {}},
+            {"time": 36.0, "kind": "quest_items", "quest": 42, "got": {}, "handed": {"7": 2}},
+            {"time": 39.0, "kind": "quest_abort", "status": "ok", "quest": 43},
+            {"time": 40.0, "kind": "quest_log", "started": [], "gone": [43], "advanced": {}},
+            {"time": 50.0, "kind": "quest_log", "started": [], "gone": [42], "advanced": {}},
+            {"time": 50.0, "kind": "step", "step": ["quest", 42], "status": "ok", "seconds": 30.0},
+            {"time": 160.0, "kind": "death", "attackers": ["Wolf"]}])
+        r = PlayReport.read(root, root / "mind", root / "market", root / "journal", Places([("Ruins", 0.0, 0.0)]))
+        a, = r.agents
+        self.assertEqual((a.seconds, a.kills, a.deaths, a.quests), (90.0, 4, 1, {42, 43}))
+        self.assertEqual((r.kills_in["Ruins"], r.deaths_in["Ruins"], r.who_in[OPEN]), (4, 1, {"Anna"}))
+        self.assertEqual((r.quests[42].done["Anna"], r.quests[42].advanced, r.quests[43].gave_up, r.quests[5].had),
+                         (1, 1, {"Anna"}, {"Anna"}))
+        self.assertEqual((r.quests[42].got, r.quests[42].handed), (3, 2))
+        self.assertFalse(r.quests[43].done)
+        text = r.write(root, lambda n: f"q{n}")
+        self.assertIn("Wolf 1", text)
+        for name in ("agents", "places", "quests", "chat"):
+            self.assertGreater(len((root / f"{name}.csv").read_text().splitlines()), 1)
+
+
 class SupervisorTest(unittest.TestCase):
 
     def setUp(self):
@@ -85,6 +178,48 @@ class SupervisorTest(unittest.TestCase):
     def lines(self, kind):
         rows = map(json.loads, (self.folder / "run.jsonl").read_text().splitlines())
         return [r for r in rows if r["kind"] == kind]
+
+    def test_a_ramp_and_a_number_by_hand(self):
+        self.run_.ramp = Ramp([2, 4], hold_s=120.0)
+        self.fake.left = Machine(30_000, 50_000, 1.0, 900, 40_000, 0.9)
+        self.steps(60)
+        self.assertEqual(len(self.names), 2)
+        self.steps(300)
+        self.assertEqual(len(self.names), 4)
+        self.assertTrue(self.lines("ramp")[0]["goes_on"])
+        self.run_.by_hand.write_text("1")
+        self.assertEqual(self.run_.online, 1)  # nobody new comes; who plays goes on
+        self.steps(20)
+        self.assertEqual(len(self.names), 4)
+
+    def test_the_hours_count_from_a_number_in_the_game(self):
+        clock = [self.now]
+
+        def tick(seconds):
+            clock[0] += max(seconds, 1.0)
+
+        with mock.patch("l2_agent.longrun.supervisor.time") as t, mock.patch.object(self.run_, "finish"), \
+                mock.patch.object(self.run_, "_status_at", lambda seat: clock[0]):
+            t.time.side_effect, t.sleep.side_effect = lambda: clock[0], tick
+            self.run_.run(self.now + 1e5, count_from=3, hours=1.0)
+        line, = self.lines("counting")
+        self.assertEqual(line["online"], 3)
+        self.assertAlmostEqual(clock[0], line["until"], delta=3.0)
+        self.assertEqual(cli.counting(self.folder), line["until"])
+
+    def test_without_memory_somebody_goes_to_bed(self):
+        self.steps(60)
+        self.fake.left = Machine(3000, 50_000, 1.0, 900)
+        self.steps(60)
+        line = self.lines("shed")[0]
+        commands = (self.folder / "mind" / line["account"] / "commands.jsonl").read_text()
+        self.assertEqual(parse_command(json.loads(commands.splitlines()[0])).kind, "log_out")
+
+    def test_a_run_is_taken_up_again(self):
+        self.steps(120)
+        self.assertEqual(cli.begin_of(self.folder), self.lines("run")[0]["time"])
+        self.assertEqual(cli.reached(self.folder), 4)
+        self.assertEqual(cli.begin_of(self.folder / "none"), 0.0)
 
     def test_the_seats_are_filled_one_after_another(self):
         self.steps(4)
@@ -307,7 +442,8 @@ class CommandLineTest(unittest.TestCase):
             cli.main(["run", str(plan), "--online", "100", "--hours", "10", "--", "--llm", "--plan"])
             self.assertEqual(launcher.call_args.args[0],
                              ["--parties", "--market-chat", "--sessions", "1.0", "--llm", "--plan"])
-            self.assertEqual((run.call_args.args[1], run.return_value.run.call_args.args), (100, (10.0,)))
+            self.assertEqual(run.call_args.args[1], 100)
+            self.assertAlmostEqual(run.return_value.run.call_args.args[0], time.time() + 36000.0, delta=60.0)
             cli.main(["run", str(plan), "--online", "1", "--hours", "1", "--no-parties"])
             self.assertEqual(launcher.call_args.args[0], ["--market-chat", "--sessions", "1.0"])
 

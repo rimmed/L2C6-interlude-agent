@@ -438,6 +438,12 @@ def needs_summon(skill_id: int) -> bool:
     return bool(attrs) and attrs.target_type in ("SERVITOR", "PET", "SUMMON")
 
 
+def targets_self(skill_id: int) -> bool:
+    """The skill needs no selected target: it goes to the caster, its party, clan or servitor."""
+    attrs = _ATTRS.get(skill_id)
+    return bool(attrs) and attrs.target_type in _SELF_TARGETS
+
+
 def summons_servitor(skill_id: int) -> bool:
     """The skill brings a servitor or pet (not a cubic): the server refuses it while one is out."""
     attrs = _ATTRS.get(skill_id)

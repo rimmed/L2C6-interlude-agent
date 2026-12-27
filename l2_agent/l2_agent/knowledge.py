@@ -72,6 +72,21 @@ TALKING_ISLAND = Area("Talking Island", -118000, -60000, 200000, 262000)
 
 log = logging.getLogger(__name__)
 
+#: the soulshots, spiritshots and blessed spiritshots of the grades D to S: no merchant of the default shops has them
+GRADED_SHOTS = frozenset((1463, 1464, 1465, 1466, 1467, 2510, 2511, 2512, 2513, 2514, 3948, 3949, 3950, 3951, 3952))
+
+
+def unsold() -> frozenset[int]:
+    """
+    What the agent takes for not sold by any merchant, whatever the lists say: ``L2_UNSOLD`` holds item ids, or
+    ``shots`` for :data:`GRADED_SHOTS` (to play as in the default shops before the server has them).
+    """
+    out: set[int] = set()
+    for word in os.environ.get("L2_UNSOLD", "").replace(",", " ").split():
+        out |= GRADED_SHOTS if word == "shots" else {int(word)}
+    return frozenset(out)
+
+
 #: how long the agent waits before asking again for the local reference it could not get
 REF_RETRY_S = 30.0
 #: the language model's answer to a look-up while the service is down
@@ -274,18 +289,31 @@ class Knowledge:
         """What the monsters around (x, y) drop or give to a spoil."""
         return self._ask(set, "spot_items", x=float(x), y=float(y))
 
+    def givers(self, item_ids: list[int], level_min: int = 0, level_max: int = 100) -> list[dict]:
+        """The monsters that give one of the items: ``npc_id``, ``level``, ``item_id``, ``kind`` (drop / spoil),
+        ``count`` (pieces a kill, on the average)."""
+        return self._ask(list, "givers", item_ids=sorted(int(i) for i in item_ids), level_min=int(level_min),
+                         level_max=int(level_max))
+
     # -- trade, quests, skills, teleports ----------------------------------------------------------------------------
 
     def buylists_of(self, npc_id: int) -> list[dict]:
         """The rows of the merchant's lists: ``list_id``, ``item_id``, ``price``, ``count``, ``npc_ids``."""
-        return self._ask(list, "buylists_of", npc_id=int(npc_id))
+        return self._sold(self._ask(list, "buylists_of", npc_id=int(npc_id)))
 
     def buylist_rows(self, item_ids: list[int] | None = None, npc_ids: list[int] | None = None) -> list[dict]:
-        return self._ask(list, "buylist_rows", item_ids=sorted(item_ids) if item_ids is not None else None,
-                         npc_ids=sorted(npc_ids) if npc_ids is not None else None)
+        return self._sold(self._ask(list, "buylist_rows", item_ids=sorted(item_ids) if item_ids is not None else None,
+                                    npc_ids=sorted(npc_ids) if npc_ids is not None else None))
+
+    @staticmethod
+    def _sold(rows: list[dict]) -> list[dict]:
+        hidden = unsold()
+        return [row for row in rows if int(row["item_id"]) not in hidden] if hidden else rows
 
     def sellers_of(self, item_id: int, area: Area | None = None) -> list[int]:
         """Merchants (NPC ids) whose lists hold ``item_id``, those with a spawn in ``area`` when given."""
+        if int(item_id) in unsold():
+            return []
         return self._ask(list, "sellers_of", item_id=int(item_id), area=area)
 
     def recipes(self, ids: list[int] | None = None, item_ids: list[int] | None = None,

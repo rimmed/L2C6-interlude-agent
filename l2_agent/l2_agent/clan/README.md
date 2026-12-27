@@ -65,3 +65,18 @@ when its SP, the adena (its own and the warehouse's) and the item are there.
   (`clan_self.needs`), nothing goes for them yet.
 - No clan wars, sieges, castles, manor (PvP layer first).
 - The hall: bids only; no functions, no doors, nothing sold.
+
+## Growing through the levels
+
+`growth.py`. The leader's desk knows what the next level lacks (`ClanDesk.missing`, the clan's warehouse counted in) and
+turns the part the members can bring into one `ClanNeed`: adena (levels 1 and 2, from level 1 on: a clan of level 0 has
+no warehouse and its leader saves alone) or a thing that can be handed over (the Blood Mark of level 3; it drops from
+the Blood Queens of the Dragon Valley, level 60). The leader says it in the clan's chat every few hours
+(`ClanTalk._call_clan`); a member's talk reads the line (`recruit.read_need`) and passes it to its character as the
+command `clan_call`. A called member gives more adena and sooner than by itself (`ClanDuty.gift`), likes the hunting
+grounds where the thing drops (`ClanDesk.wanted` feeds the market's `GatherWish`), and puts the thing into the clan's
+warehouse (step `bring`). The leader looks into the warehouse more often while it waits, takes the thing out and raises
+the level. The quests of levels 4 and 5 (501, 503) are not played yet: `brief()["next"]` says `quest`.
+
+`L2_CLAN_DAY_S` shortens the clan's "day" for a test run (default 86400): the ranks a leader gives by itself come after
+2 and 7 such days, a member gone for 10 is let go.

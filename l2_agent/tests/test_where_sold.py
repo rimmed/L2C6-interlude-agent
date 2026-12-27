@@ -1,0 +1,43 @@
+"""Where a player looks for the shots no merchant has."""
+
+import unittest
+
+from l2_agent.market.places import MARKETS
+from l2_agent.market.where_sold import EMPTY_S, SOLD_S, WhereSold
+
+SHOT, NOW = 1463, 1e6
+
+
+class WhereSoldTest(unittest.TestCase):
+    def setUp(self):
+        self.where = WhereSold()
+        self.gludin = MARKETS["Gludin"].x + 100, MARKETS["Gludin"].y
+
+    def pick(self, now=NOW):
+        return self.where.pick(SHOT, *self.gludin, now)
+
+    def test_the_nearest_until_it_was_there_in_vain(self):
+        self.assertEqual(self.pick(), "Gludin")
+        self.where.in_vain(SHOT, "Gludin", NOW)
+        self.assertEqual(self.pick(NOW + 60), "")
+        self.assertEqual(self.pick(NOW + EMPTY_S + 1), "Gludin")
+
+    def test_where_somebody_sells_them(self):
+        self.where.seen(SHOT, "Dion", NOW - 100)
+        self.assertEqual(self.pick(), "Dion")
+        self.where.seen(SHOT, "Gludio", NOW - 900)
+        self.assertEqual(self.pick(), "Gludio")  # nearer
+        self.where.in_vain(SHOT, "Gludio", NOW)
+        self.assertEqual(self.pick(NOW + 1), "Dion")
+        self.where.seen(SHOT, "Gludio", NOW + 2)
+        self.assertEqual(self.pick(NOW + 3), "Gludio")
+        self.assertEqual(self.where.known(SHOT, NOW + SOLD_S + 10), [])
+        self.assertEqual(self.where.known(2510, NOW), [])
+
+    def test_no_town_named(self):
+        self.where.seen(SHOT, "", NOW)
+        self.assertEqual(self.where.known(SHOT, NOW), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
