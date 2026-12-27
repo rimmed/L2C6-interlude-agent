@@ -220,6 +220,14 @@ class MemberTest(unittest.TestCase):
         self.assertEqual(low.errand(P.SYMBOL_PART), "")
         self.assertIn("40", low.refusal)
 
+    def test_a_way_that_ends_early_does_not_end_the_errand(self):
+        s = Bag()
+        road = Road()
+        road.go_to_npc = lambda npc: False
+        proof = AllianceProof(s, Runner(s, lambda npc, prefer: None), None, road)
+        self.assertEqual(proof.errand(P.SYMBOL_PART), P.SYMBOL_PART)
+        self.assertIn("no way", proof.refusal)
+
     def test_the_herb_the_boxes_and_the_blood(self):
         s, road = Bag(level=50), Road()
         state = {"boxes": False}

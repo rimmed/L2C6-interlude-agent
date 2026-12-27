@@ -251,7 +251,10 @@ class AllianceProof:
         if s.char.level < MEMBER_LEVEL:
             self.refusal = f"the statue takes level {MEMBER_LEVEL}+"
             return ""
-        dialog = q.open(STATUE, q.book.facts(QUEST)) if self.traveller.go_to_npc(STATUE) else None
+        if not self.traveller.go_to_npc(STATUE):
+            self.refusal = "no way to the statue yet"
+            return SYMBOL_PART
+        dialog = q.open(STATUE, q.book.facts(QUEST))
         link = next((lk for lk in (dialog.links if dialog else []) if lk.command.endswith("30757-03.htm")), None)
         if link is None:
             self.refusal = "the statue asks for no life (three symbols are given, or the leader has not come to it)"
