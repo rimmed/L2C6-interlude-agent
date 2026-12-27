@@ -130,7 +130,7 @@ class ClanDesk:
         s, m, state = self.session, self.memory, self.state
         if state.in_clan and state.listed_at:
             if m.current.get("clan") != state.name:
-                if m.current:
+                if m.current.get("clan"):
                     m.left("expelled", now)
                 m.joined(state.name, now)
                 m.save()

@@ -551,6 +551,24 @@ class DeskTest(unittest.TestCase):
         m.clan.level = 2
         self.assertNotIn("call", member.brief())
 
+    def test_a_call_heard_before_the_member_list(self):
+        """The leader calls the moment somebody joins: the list of members comes later, and nobody was thrown out."""
+        m = FakeSession(name="Mira", level=30, adena=900000)
+        in_clan(m, leader="Aldric")
+        m.clan.level = 1
+        member = self.desk(m)
+        listed, m.clan.listed_at = m.clan.listed_at, 0.0
+        call = {"kind": "adena", "amount": 2000000, "level": 2, "item": 0}
+        self.assertTrue(member.called(call))
+        m.clan.listed_at = listed
+        member.watch()
+        self.assertEqual(member.memory.current["clan"], m.clan.name)
+        self.assertEqual(member.brief()["call"], call)
+        self.assertEqual(member.memory.history, [])
+        member.memory.current = {"call": call}  # as an older version saved it
+        member.memory.left("expelled")
+        self.assertEqual((member.memory.current, member.memory.history), ({}, []))
+
     def test_blood_mark_for_the_third_level(self):
         """The leader calls for the Blood Mark, a member that has one brings it, the leader takes it and levels."""
         s = FakeSession(level=45, adena=5000, sp=400000)

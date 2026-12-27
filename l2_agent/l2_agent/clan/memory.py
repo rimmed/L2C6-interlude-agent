@@ -121,15 +121,18 @@ class ClanMemory:
     def joined(self, name: str, now: float | None = None) -> None:
         now = time.time() if now is None else now
         if self.current.get("clan") != name:
-            self.current = {"clan": name, "joined": now, "given": 0, "gave_at": 0.0}
+            # what it was told before the list of members came (the leader's call) belongs to this clan
+            told = {} if "clan" in self.current else self.current
+            self.current = {**told, "clan": name, "joined": now, "given": 0, "gave_at": 0.0}
             self.quiet_since = 0.0
 
     def left(self, why: str, now: float | None = None, leader: bool = False) -> None:
         """The player is in no clan any more: it left (``quiet``, ``angry``, ``own``), was ``expelled``, ``dissolved``."""
         now = time.time() if now is None else now
-        if not self.current:
+        name = self.current.get("clan")
+        if not name:
+            self.current = {}
             return
-        name = self.current["clan"]
         self.history.append({"clan": name, "joined": self.current.get("joined", 0.0), "left": now, "why": why})
         del self.history[:-HISTORY_KEPT]
         event = {"quiet": "left_quiet", "angry": "left_angry", "expelled": "expelled_me"}.get(why)
