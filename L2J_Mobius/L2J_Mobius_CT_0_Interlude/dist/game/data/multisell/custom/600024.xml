@@ -3,24 +3,8 @@
 	<npcs>
 		<npc>-1</npc> <!-- CB -->
 	</npcs>
-	<item>
-		<!-- Adena -->
-		<ingredient count="10000000" id="57" />
-		<!-- Proof of Blood -->
-		<production count="1" id="1419" />
-	</item>
-	<item>
-		<!-- Adena -->
-		<ingredient count="20000000" id="57" />
-		<!-- Proof of Alliance -->
-		<production count="1" id="3874" />
-	</item>
-	<item>
-		<!-- Adena -->
-		<ingredient count="40000000" id="57" />
-		<!-- Proof of Aspiration -->
-		<production count="1" id="3870" />
-	</item>
+	<!-- Proof of Blood (1419), Proof of Alliance (3874) and Proof of Aspiration (3870) were sold here for 10, 20 and
+	     40 million adena; removed 2026-12-26: clan levels 3 to 5 are earned by the Blood Queen and quests 501 and 503. -->
 	<item>
 		<!-- Adena -->
 		<ingredient count="1" id="57" />

@@ -172,7 +172,7 @@ class ChatRouter:
             to = ME
         elif named:
             to = NOBODY  # a line for someone else
-        elif channel == "party" or channel == "all" and speaker in self.party:
+        elif channel in ("party", "clan", "alliance") or channel == "all" and speaker in self.party:
             to = PARTY  # a member that types in the open chat means us as well
         elif channel in ("all", "shout", "trade", "hero"):
             to = ALL

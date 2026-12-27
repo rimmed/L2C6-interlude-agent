@@ -20,6 +20,8 @@ from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 
+from l2_client import packets
+
 from . import logctx, parking
 from .knowledge import Point
 from .session import Session
@@ -260,12 +262,34 @@ class Pilot:
                 self.main.own_windows = {w.session.conn.character_name.lower() for w in self.windows
                                          if w.state == UP and getattr(w, "session", None) is not None
                                          and getattr(w.session, "conn", None) is not None}
+            self._clan_invites()
             self._enter_next(now)
             if now - self._report_at >= REPORT_S:
                 self._report(now)
         finally:
             self._busy = False
             self._next = now + self.rng.uniform(*SERVE_S)
+
+    def _clan_invites(self) -> None:
+        """A window takes the invitation of its main character into the clan: the player's characters keep together."""
+        main = self.main
+        if main is None:
+            return
+        for w in self.windows:
+            clan = getattr(getattr(w, "session", None), "clan", None) if w.state == UP else None
+            invite = clan.invite if clan is not None else None
+            if invite and invite["requester_id"] == main.char.object_id:
+                w.session.send(packets.build_answer_join_pledge(True))
+                w.session.clan.invite = None
+
+    def clanless(self) -> list[tuple[str, int]]:
+        """The windows in sight of the main character that are in no clan: (name, object id)."""
+        main = self.main
+        if main is None:
+            return []
+        return [(w.session.conn.character_name, w.session.char.object_id) for w in self.windows
+                if w.state == UP and w.session is not None and not w.session.clan.in_clan
+                and w.session.char.object_id in main.players]
 
     def _enter_next(self, now: float) -> None:
         if any(w.state == CONNECTING for w in self.windows) or now - self._last_login < self._login_gap:

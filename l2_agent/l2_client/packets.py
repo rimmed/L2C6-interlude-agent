@@ -147,7 +147,30 @@ class GameServerPacket(IntEnum):
     PRIVATE_STORE_MANAGE_LIST_BUY = 0xB7
     PRIVATE_STORE_LIST_BUY = 0xB8
     PRIVATE_STORE_MSG_BUY = 0xB9
+    MANAGE_PLEDGE_POWER = 0x30
+    ASK_JOIN_PLEDGE = 0x32
+    JOIN_PLEDGE = 0x33
+    PLEDGE_SHOW_MEMBER_LIST_ALL = 0x53
+    PLEDGE_SHOW_MEMBER_LIST_UPDATE = 0x54
+    PLEDGE_SHOW_MEMBER_LIST_ADD = 0x55
+    PLEDGE_SHOW_MEMBER_LIST_DELETE = 0x56
+    PLEDGE_SHOW_MEMBER_LIST_DELETE_ALL = 0x82
+    PLEDGE_INFO = 0x83
+    PLEDGE_SHOW_INFO_UPDATE = 0x88
+    PLEDGE_STATUS_CHANGED = 0xCD
     EX_PACKET = 0xFE
+
+
+class GameServerExPacket(IntEnum):
+    """Sub-opcodes (uint16) of :attr:`GameServerPacket.EX_PACKET` the clan state reads."""
+
+    PLEDGE_SKILL_LIST = 0x39
+    PLEDGE_SKILL_LIST_ADD = 0x3A
+    PLEDGE_POWER_GRADE_LIST = 0x3B
+    PLEDGE_RECEIVE_POWER_INFO = 0x3C
+    PLEDGE_RECEIVE_MEMBER_INFO = 0x3D
+    PLEDGE_RECEIVE_WAR_LIST = 0x3E
+    PLEDGE_RECEIVE_SUB_PLEDGE_CREATED = 0x3F
 
 
 class GameClientPacket(IntEnum):
@@ -216,6 +239,15 @@ class GameClientPacket(IntEnum):
     REQUEST_PRIVATE_STORE_SELL = 0x96
     REQUEST_RECIPE_BOOK_OPEN = 0xAC
     REQUEST_RECIPE_ITEM_MAKE_SELF = 0xAF
+    REQUEST_JOIN_PLEDGE = 0x24
+    REQUEST_ANSWER_JOIN_PLEDGE = 0x25
+    REQUEST_WITHDRAWAL_PLEDGE = 0x26
+    REQUEST_OUST_PLEDGE_MEMBER = 0x27
+    REQUEST_JOIN_ALLY = 0x82
+    REQUEST_ANSWER_JOIN_ALLY = 0x83
+    REQUEST_PLEDGE_POWER = 0xC0
+    REQUEST_PLEDGE_MEMBER_LIST = 0x3C
+    REQUEST_PLEDGE_INFO = 0x66
     EX_PACKET = 0xD0
 
 
@@ -223,6 +255,11 @@ class GameClientExPacket(IntEnum):
     """Sub-opcodes (uint16) of :attr:`GameClientPacket.EX_PACKET`."""
 
     REQUEST_AUTO_SOUL_SHOT = 0x05
+    REQUEST_PLEDGE_POWER_GRADE_LIST = 0x1A
+    REQUEST_PLEDGE_MEMBER_POWER_INFO = 0x1B
+    REQUEST_PLEDGE_SET_MEMBER_POWER_GRADE = 0x1C
+    REQUEST_PLEDGE_MEMBER_INFO = 0x1D
+    REQUEST_PLEDGE_WAR_LIST = 0x1E
 
 
 class SystemMessageId(IntEnum):
@@ -642,6 +679,88 @@ def build_answer_join_party(accept: bool) -> bytes:
 def build_withdraw_party() -> bytes:
     """RequestWithdrawalParty (0x2B): leave the party."""
     return pack(bytearray([GameClientPacket.REQUEST_WITHDRAWAL_PARTY]))
+
+# ---------------------------------------------------------------------------
+# Clan (pledge) requests
+# ---------------------------------------------------------------------------
+
+#: the units of a clan (``pledge_type``): the main clan, the academy, two royal guards, four orders of knights
+PLEDGE_MAIN, PLEDGE_ACADEMY = 0, -1
+PLEDGE_ROYAL_GUARDS, PLEDGE_KNIGHTS = (100, 200), (1001, 1002, 2001, 2002)
+
+
+def _ex(sub: int, payload: bytes = b"") -> bytes:
+    return pack(bytearray([GameClientPacket.EX_PACKET]) + struct.pack("<H", sub) + payload)
+
+
+def build_request_join_pledge(object_id: int, pledge_type: int = PLEDGE_MAIN) -> bytes:
+    """RequestJoinPledge (0x24): invite the player ``object_id`` (in the world) into a unit of the clan."""
+    return pack(bytearray([GameClientPacket.REQUEST_JOIN_PLEDGE]) + struct.pack("<ii", object_id, pledge_type))
+
+
+def build_answer_join_pledge(accept: bool) -> bytes:
+    """RequestAnswerJoinPledge (0x25): the answer to AskJoinPledge."""
+    return pack(bytearray([GameClientPacket.REQUEST_ANSWER_JOIN_PLEDGE]) + struct.pack("<i", int(accept)))
+
+
+def build_pledge_power(grade: int, privileges: int) -> bytes:
+    """RequestPledgePower (0xC0), action 2: the leader sets what the members of a rank (1-9) may do."""
+    return pack(bytearray([GameClientPacket.REQUEST_PLEDGE_POWER]) + struct.pack("<iii", grade, 2, privileges))
+
+
+def build_request_join_ally(object_id: int) -> bytes:
+    """RequestJoinAlly (0x82): the alliance's leader invites the clan of the targeted clan leader."""
+    return pack(bytearray([GameClientPacket.REQUEST_JOIN_ALLY]) + struct.pack("<i", object_id))
+
+
+def build_answer_join_ally(accept: bool) -> bytes:
+    """RequestAnswerJoinAlly (0x83): the answer to AskJoinAlly."""
+    return pack(bytearray([GameClientPacket.REQUEST_ANSWER_JOIN_ALLY]) + struct.pack("<i", int(accept)))
+
+
+def build_withdraw_pledge() -> bytes:
+    """RequestWithdrawalPledge (0x26): leave the clan (not for its leader, not in combat)."""
+    return pack(bytearray([GameClientPacket.REQUEST_WITHDRAWAL_PLEDGE]))
+
+
+def build_oust_pledge_member(name: str) -> bytes:
+    """RequestOustPledgeMember (0x27): expel the member ``name`` (needs the privilege)."""
+    return pack(bytearray([GameClientPacket.REQUEST_OUST_PLEDGE_MEMBER]) + _utf16(name))
+
+
+def build_request_pledge_member_list() -> bytes:
+    """RequestPledgeMemberList (0x3C): ask for PledgeShowMemberListAll of the character's clan."""
+    return pack(bytearray([GameClientPacket.REQUEST_PLEDGE_MEMBER_LIST]))
+
+
+def build_request_pledge_info(clan_id: int) -> bytes:
+    """RequestPledgeInfo (0x66): ask for the name of a clan seen on a player (PledgeInfo)."""
+    return pack(bytearray([GameClientPacket.REQUEST_PLEDGE_INFO]) + struct.pack("<i", clan_id))
+
+
+def build_request_pledge_power_grade_list() -> bytes:
+    """RequestPledgePowerGradeList (ex 0x1A): the ranks of the clan and how many members hold each."""
+    return _ex(GameClientExPacket.REQUEST_PLEDGE_POWER_GRADE_LIST)
+
+
+def build_request_pledge_member_power_info(name: str) -> bytes:
+    """RequestPledgeMemberPowerInfo (ex 0x1B): the rank and the privileges of a member."""
+    return _ex(GameClientExPacket.REQUEST_PLEDGE_MEMBER_POWER_INFO, struct.pack("<i", 0) + _utf16(name))
+
+
+def build_pledge_set_member_power_grade(name: str, grade: int) -> bytes:
+    """RequestPledgeSetMemberPowerGrade (ex 0x1C): give the member ``name`` the rank ``grade`` (1 highest .. 9)."""
+    return _ex(GameClientExPacket.REQUEST_PLEDGE_SET_MEMBER_POWER_GRADE, _utf16(name) + struct.pack("<i", grade))
+
+
+def build_request_pledge_member_info(name: str) -> bytes:
+    """RequestPledgeMemberInfo (ex 0x1D): the title, rank and unit of a member."""
+    return _ex(GameClientExPacket.REQUEST_PLEDGE_MEMBER_INFO, struct.pack("<i", 0) + _utf16(name))
+
+
+def build_request_pledge_war_list(attackers: bool = False) -> bytes:
+    """RequestPledgeWarList (ex 0x1E): the clans the clan declared war on, or the ones that declared it on the clan."""
+    return _ex(GameClientExPacket.REQUEST_PLEDGE_WAR_LIST, struct.pack("<ii", 0, int(attackers)))
 
 
 def build_trade_request(object_id: int) -> bytes:
@@ -1540,6 +1659,165 @@ def parse_party_spelled(body: bytes) -> dict:
     return {"kind": kind, "object_id": object_id,
             "effects": [{"skill_id": i, "level": lvl, "seconds": t} for i, lvl, t in effects]}
 
+# ---------------------------------------------------------------------------
+# Clan (pledge) packets
+# ---------------------------------------------------------------------------
+
+_PLEDGE_HEAD = ("crest_id", "level", "castle_id", "hall_id", "rank", "reputation")
+
+
+def _parse_pledge_tail(body: bytes, pos: int) -> tuple[dict, int]:
+    """What PledgeShowMemberListAll and PledgeShowInfoUpdate share: from the crest to the war flag."""
+    head = dict(zip(_PLEDGE_HEAD, struct.unpack_from("<6i", body, pos)))
+    pos += 24 + 8  # two unused ints
+    head["ally_id"] = struct.unpack_from("<i", body, pos)[0]
+    head["ally_name"], pos = _read_utf16le_string(body, pos + 4)
+    head["ally_crest_id"], at_war = struct.unpack_from("<ii", body, pos)
+    head["at_war"] = bool(at_war)
+    return head, pos + 8
+
+
+def parse_pledge_member_list_all(body: bytes) -> dict:
+    """
+    PledgeShowMemberListAll (0x53): the clan (``clan_id``, ``name``, ``leader``, level, castle, clan hall,
+    reputation, alliance, war) and the ``members`` of the unit ``pledge_type``: {name, level, class_id, female, race,
+    object_id (0 when offline), online, has_sponsor, pledge_type}.
+    """
+    _main_or_sub, clan_id, pledge_type = struct.unpack_from("<iii", body, 1)
+    name, pos = _read_utf16le_string(body, 13)
+    leader, pos = _read_utf16le_string(body, pos)
+    head, pos = _parse_pledge_tail(body, pos)
+    count = struct.unpack_from("<i", body, pos)[0]
+    pos += 4
+    members = []
+    for _ in range(count):
+        member_name, pos = _read_utf16le_string(body, pos)
+        level, class_id, female, race, object_id, has_sponsor = struct.unpack_from("<6i", body, pos)
+        pos += 24
+        members.append({"name": member_name, "level": level, "class_id": class_id, "female": bool(female),
+                        "race": race, "object_id": object_id, "online": object_id != 0,
+                        "has_sponsor": bool(has_sponsor), "pledge_type": pledge_type})
+    return {"clan_id": clan_id, "pledge_type": pledge_type, "name": name, "leader": leader, **head, "members": members}
+
+
+def parse_pledge_member_update(body: bytes) -> dict:
+    """
+    PledgeShowMemberListUpdate (0x54): a member's level, class or presence changed. An offline member comes with
+    ``object_id`` 0, and then its ``pledge_type`` is not sent (None).
+    """
+    name, pos = _read_utf16le_string(body, 1)
+    level, class_id, female, race, object_id, pledge_type, has_sponsor = struct.unpack_from("<7i", body, pos)
+    return {"name": name, "level": level, "class_id": class_id, "female": bool(female), "race": race,
+            "object_id": object_id, "online": object_id != 0, "pledge_type": pledge_type if object_id else None,
+            "has_sponsor": bool(has_sponsor)}
+
+
+def parse_pledge_member_add(body: bytes) -> dict:
+    """PledgeShowMemberListAdd (0x55): a new member (or one of a sub-unit, sent after the main list)."""
+    name, pos = _read_utf16le_string(body, 1)
+    level, class_id, _zero, _one, online, pledge_type = struct.unpack_from("<6i", body, pos)
+    return {"name": name, "level": level, "class_id": class_id, "online": bool(online), "pledge_type": pledge_type}
+
+
+def parse_pledge_member_delete(body: bytes) -> str:
+    """PledgeShowMemberListDelete (0x56): the name of the member that left or was expelled."""
+    return _read_utf16le_string(body, 1)[0]
+
+
+def parse_pledge_info_update(body: bytes) -> dict:
+    """PledgeShowInfoUpdate (0x88): the clan's level, castle, clan hall, reputation, alliance and war flag."""
+    clan_id = struct.unpack_from("<i", body, 1)[0]
+    return {"clan_id": clan_id, **_parse_pledge_tail(body, 5)[0]}
+
+
+def parse_pledge_status_changed(body: bytes) -> dict:
+    """PledgeStatusChanged (0xCD): who leads the clan, its crest and alliance."""
+    leader_id, clan_id, crest_id, ally_id, ally_crest_id = struct.unpack_from("<5i", body, 1)
+    return {"leader_id": leader_id, "clan_id": clan_id, "crest_id": crest_id, "ally_id": ally_id,
+            "ally_crest_id": ally_crest_id}
+
+
+def parse_pledge_info(body: bytes) -> dict:
+    """PledgeInfo (0x83): the name of a clan and of its alliance (the answer to RequestPledgeInfo)."""
+    clan_id = struct.unpack_from("<i", body, 1)[0]
+    name, pos = _read_utf16le_string(body, 5)
+    return {"clan_id": clan_id, "name": name, "ally_name": _read_utf16le_string(body, pos)[0]}
+
+
+def parse_ask_join_ally(body: bytes) -> dict:
+    """AskJoinAlly (0xA8): the player ``requester_id`` invites the character's clan into the alliance ``ally``."""
+    return {"requester_id": struct.unpack_from("<i", body, 1)[0], "ally": _read_utf16le_string(body, 5)[0]}
+
+
+def parse_ask_join_pledge(body: bytes) -> dict:
+    """
+    AskJoinPledge (0x32): the player ``requester_id`` invites the character into the clan ``clan``. An invitation
+    into a sub-unit carries the unit too (``pledge_type``, and ``unit`` for a guard or an order of knights).
+    """
+    requester_id = struct.unpack_from("<i", body, 1)[0]
+    first, pos = _read_utf16le_string(body, 5)
+    if pos + 4 > len(body):  # the main clan: only its name follows
+        return {"requester_id": requester_id, "clan": first, "pledge_type": PLEDGE_MAIN, "unit": ""}
+    pledge_type = struct.unpack_from("<i", body, pos)[0]
+    clan = _read_utf16le_string(body, pos + 4)[0]
+    return {"requester_id": requester_id, "clan": clan, "pledge_type": pledge_type,
+            "unit": first if pledge_type > 0 else ""}
+
+
+def parse_pledge_skill_list(body: bytes) -> dict[int, int]:
+    """PledgeSkillList (ex 0x39): the clan's skills, skill id -> level."""
+    count = struct.unpack_from("<i", body, 3)[0]
+    return dict(struct.unpack_from("<ii", body, 7 + 8 * i) for i in range(count))
+
+
+def parse_pledge_skill_add(body: bytes) -> tuple[int, int]:
+    """PledgeSkillListAdd (ex 0x3A): (skill id, level) the clan has learned."""
+    return struct.unpack_from("<ii", body, 3)
+
+
+def parse_pledge_power_grades(body: bytes) -> dict[int, int]:
+    """PledgePowerGradeList (ex 0x3B): rank -> how many members hold it."""
+    count = struct.unpack_from("<i", body, 3)[0]
+    return dict(struct.unpack_from("<ii", body, 7 + 8 * i) for i in range(count))
+
+
+def parse_pledge_power_info(body: bytes) -> dict:
+    """PledgeReceivePowerInfo (ex 0x3C): the rank of a member and the privileges of that rank (a bit mask)."""
+    grade = struct.unpack_from("<i", body, 3)[0]
+    name, pos = _read_utf16le_string(body, 7)
+    return {"name": name, "grade": grade, "privileges": struct.unpack_from("<I", body, pos)[0]}
+
+
+def parse_pledge_member_info(body: bytes) -> dict:
+    """PledgeReceiveMemberInfo (ex 0x3D): a member's unit, title, rank and its apprentice or sponsor."""
+    pledge_type = struct.unpack_from("<i", body, 3)[0]
+    name, pos = _read_utf16le_string(body, 7)
+    title, pos = _read_utf16le_string(body, pos)
+    grade = struct.unpack_from("<i", body, pos)[0]
+    unit, pos = _read_utf16le_string(body, pos + 4)
+    return {"name": name, "pledge_type": pledge_type, "title": title, "grade": grade, "unit": unit,
+            "partner": _read_utf16le_string(body, pos)[0]}
+
+
+def parse_pledge_war_list(body: bytes) -> dict:
+    """PledgeReceiveWarList (ex 0x3E): ``attackers`` False = clans war is declared on, True = clans that declared."""
+    tab, _page, count = struct.unpack_from("<iii", body, 3)
+    pos, clans = 15, []
+    for _ in range(count):
+        if pos + 2 > len(body):  # the server counts clans that no longer exist and skips them
+            break
+        name, pos = _read_utf16le_string(body, pos)
+        pos += 8
+        clans.append(name)
+    return {"attackers": bool(tab), "clans": clans}
+
+
+def parse_sub_pledge_created(body: bytes) -> dict:
+    """PledgeReceiveSubPledgeCreated (ex 0x3F): a sub-unit of the clan: its ``pledge_type``, name and leader."""
+    pledge_type = struct.unpack_from("<i", body, 7)[0]
+    name, pos = _read_utf16le_string(body, 11)
+    return {"pledge_type": pledge_type, "name": name, "leader": _read_utf16le_string(body, pos)[0]}
+
 
 def parse_radar_control(body: bytes) -> dict:
     """RadarControl (0xEB): an arrow on the map, as quests set it (``show`` 0 adds, 1 removes one, 2 removes all)."""
@@ -1660,11 +1938,12 @@ _CHAR_INFO_TITLE_TO_STORE = 5 * 4 + 6
 
 
 def parse_char_info_store(body: bytes) -> dict:
-    """CharInfo (0x03): the player's ``title``, whether it ``sits`` and its private store type (``store``)."""
+    """CharInfo (0x03): the player's ``title``, clan and alliance, whether it ``sits``, its private store (``store``)."""
     name_end = _read_utf16le_string(body, 21)[1]
     pos = name_end + 12 + _CHAR_INFO_TO_TITLE
     title, pos = _read_utf16le_string(body, pos)
+    clan_id, _crest, ally_id = struct.unpack_from("<iii", body, pos) if pos + 12 <= len(body) else (0, 0, 0)
     pos += _CHAR_INFO_TITLE_TO_STORE
     if pos >= len(body):
         return {}
-    return {"title": title, "sits": body[pos - 6] == 0, "store": body[pos]}
+    return {"title": title, "sits": body[pos - 6] == 0, "store": body[pos], "clan_id": clan_id, "ally_id": ally_id}

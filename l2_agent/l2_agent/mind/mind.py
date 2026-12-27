@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
+from ..clan.state import Privilege
 from ..equipment import shots_in_bag, shots_left
 from ..huntcheck import HUNT_MIN
 from ..knowledge import Point, find_place
@@ -30,9 +31,9 @@ from ..market.places import Landmark, landmark_in, nearest_market
 from ..roles import role_of
 from ..rooms.table import dungeon_at
 from ..social import Social
+from ..talk.chooser import ReplyChooser
 from . import healer as _healer
 from . import party_play as _party_play
-from ..talk.chooser import ReplyChooser
 from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .events import EventFeed
@@ -58,7 +59,8 @@ SUPPLIES_VIEW_S = 15.0
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
 FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
-        "gesture", "choose_room")
+        "gesture", "choose_room", "clan_invite", "clan_answer", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
+        "clan_steer")
 #: what a dead character cannot do: refused, not put off until it is raised
 LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
@@ -506,7 +508,66 @@ class Mind:
         if k == "choose_room":
             rooms = self.character.fighter.rooms
             return (True, "") if rooms.wish(a["room"]) else (False, "not a room to choose now")
+        if k.startswith(("clan_", "ally_")):
+            return self._clan_fast(k, a)
         return False, f"not a fast action: {k}"
+
+    def _clan_fast(self, k: str, a: dict) -> tuple[bool, str]:
+        """The clan's actions of one packet: invite, answer, expel, give a rank, the leader's wishes."""
+        s, desk = self.session, self.character.clan_desk
+        clan = s.clan
+        if desk is None:
+            return False, "clans are off for this character"
+        if k == "clan_answer":
+            if clan.invite is None:
+                return False, "no invitation into a clan"
+            s.send(packets.build_answer_join_pledge(a["accept"]))
+            clan.invite = None
+            return True, ""
+        if k == "ally_answer":
+            if clan.ally_invite is None:
+                return False, "no invitation into an alliance"
+            s.send(packets.build_answer_join_ally(a["accept"]))
+            clan.ally_invite = None
+            return True, ""
+        if k == "clan_steer":
+            if not desk.is_leader:
+                return False, "not the leader of a clan"
+            desk.steer(**a)
+            return True, ""
+        if not clan.in_clan:
+            return False, "in no clan"
+        if k in ("clan_invite", "ally_invite"):
+            oid = self._player(a["player"])
+            if oid is None:
+                return False, "player not in sight"  # the server takes an invitation only of a targeted player
+            if k == "ally_invite":
+                if not desk.is_leader or not clan.ally_id:
+                    return False, "only the leader of an alliance invites a clan"
+                s.send(packets.build_request_join_ally(oid))
+                return True, "asked"
+            unit = int(a.get("unit", packets.PLEDGE_MAIN))
+            if not desk.may(Privilege.INVITE_MEMBER):
+                return False, "no right to invite"
+            if clan.room(unit) <= 0:
+                return False, "no room in the unit"
+            s.send(packets.build_request_join_pledge(oid, unit))
+            return True, "asked"
+        member = clan.member(a["player"])
+        if member is None:
+            return False, "not a member of the clan"
+        if k == "clan_expel":
+            if not desk.may(Privilege.REMOVE_MEMBER):
+                return False, "no right to expel"
+            s.send(packets.build_oust_pledge_member(member.name))
+            return True, ""
+        if k == "clan_rank":
+            if not desk.is_leader or not 1 <= int(a["grade"]) <= 9:
+                return False, "only the leader gives ranks (1-9)"
+            s.send(packets.build_pledge_set_member_power_grade(member.name, int(a["grade"])))
+            member.grade = int(a["grade"])
+            return True, ""
+        return False, f"not a clan action: {k}"
 
     def _take(self, command) -> None:
         self._mind_at = time.time()
@@ -768,6 +829,20 @@ class Mind:
             return self._market(k, a, d.created)
         if k == "signs":
             return self._signs(a)
+        if k in ("clan", "clan_leave"):
+            desk = c.clan_desk
+            if desk is None:
+                return False, "clans are off for this character"
+            if k == "clan_leave":
+                ok = desk.run("leave", why=str(a.get("reason") or "own"))
+            else:
+                step, more = a["step"], {}
+                if step in ("create", "ally") and a.get("name"):
+                    more["name"] = a["name"]
+                if step in ("give", "bid") and a.get("adena"):
+                    more["adena" if step == "give" else "amount"] = int(a["adena"])
+                ok = desk.run(step, **more)
+            return ok, "" if ok else desk.refusal
         return False, f"unknown action {k}"
 
     def _prepare(self, dungeon: bool, minutes: float, trip: bool) -> tuple[bool, str]:
@@ -1016,6 +1091,7 @@ class Mind:
             if (info.get("name") or "").lower() in own:
                 continue
             players.append({"name": info.get("name"), "base_class": info.get("base_class"),
+                            "clan": bool(info.get("clan_id")),
                             "distance": round(math.hypot(px - x, py - y))})
         monsters = sorted(({"name": e.get("name"), "level": e.get("level"), "distance": round(math.hypot(e["x"] - x, e["y"] - y)),
                             "hp": _pct(e.get("cur_hp"), e.get("max_hp")) if e.get("max_hp") else None,
@@ -1043,6 +1119,8 @@ class Mind:
             "companions": self.companions() if self.companions is not None else [],
             "party_leader": None if not s.party or not party else ("me" if s.party.leader_id == char.object_id else next(
                 (m["name"] for m in party if m["leader"]), None)),
+            "clan": s.clan.summary() or None,
+            "clan_self": c.clan_desk.brief() if c.clan_desk is not None else None,
             "invited_by": self.social.invited_by, "trade": None if s.trade is None else {
                 "partner": (s.player_info.get(s.trade.partner_id) or {}).get("name"), "own": s.trade.own,
                 "other": s.trade.other, "own_ok": s.trade.own_ok, "other_ok": s.trade.other_ok},
@@ -1093,8 +1171,10 @@ class Mind:
     _market_adena: int | None = None
 
     def _market_view(self, now: float) -> dict | None:
-        """What it would sell and buy at its own prices (the society's trade talk reads it), every 30 s; on a market
-        after every purchase and sale too: what the merchant took must not be haggled over any more."""
+        """
+        What it would sell and buy at its own prices (the society's trade talk reads it), every 30 s; on a market
+        after every purchase and sale too: what the merchant took must not be haggled over any more.
+        """
         c = self.character
         if c.market is None:
             return None

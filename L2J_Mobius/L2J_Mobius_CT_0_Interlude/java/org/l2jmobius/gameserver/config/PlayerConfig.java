@@ -173,6 +173,7 @@ public class PlayerConfig
 	public static double ALT_GAME_CREATION_SP_RATE;
 	public static boolean ALT_BLACKSMITH_USE_RECIPES;
 	public static boolean ALT_CLAN_LEADER_INSTANT_ACTIVATION;
+	public static int CLAN_PENALTIES_IN_MINUTES_FOR_TESTS;
 	public static int ALT_CLAN_JOIN_DAYS;
 	public static int ALT_CLAN_CREATE_DAYS;
 	public static int ALT_CLAN_DISSOLVE_DAYS;
@@ -446,6 +447,7 @@ public class PlayerConfig
 		ALT_GAME_CREATION_SP_RATE = config.getDouble("AltGameCreationSpRate", 1);
 		ALT_BLACKSMITH_USE_RECIPES = config.getBoolean("AltBlacksmithUseRecipes", true);
 		ALT_CLAN_LEADER_INSTANT_ACTIVATION = config.getBoolean("AltClanLeaderInstantActivation", false);
+		CLAN_PENALTIES_IN_MINUTES_FOR_TESTS = config.getInt("ClanPenaltiesInMinutesForTests", 0);
 		ALT_CLAN_JOIN_DAYS = config.getInt("DaysBeforeJoinAClan", 1);
 		ALT_CLAN_CREATE_DAYS = config.getInt("DaysBeforeCreateAClan", 10);
 		ALT_CLAN_DISSOLVE_DAYS = config.getInt("DaysToPassToDissolveAClan", 7);
@@ -537,5 +539,20 @@ public class PlayerConfig
 		RANDOMIZE_AUTO_ATTACK_DAMAGE = config.getBoolean("RandomizeAutoAttackDamage", true);
 		RANDOMIZE_PHYSICAL_SKILL_DAMAGE = config.getBoolean("RandomizePhysicalSkillDamage", true);
 		RANDOMIZE_MAGICAL_SKILL_DAMAGE = config.getBoolean("RandomizeMagicalSkillDamage", true);
+	}
+	
+	/**
+	 * How long a clan or alliance waiting time lasts.
+	 * @param days the days of the setting (DaysBeforeJoinAClan and the like)
+	 * @return the time in milliseconds: the days, or ClanPenaltiesInMinutesForTests minutes when that test setting is above 0
+	 */
+	public static long clanPenaltyMillis(int days)
+	{
+		if (CLAN_PENALTIES_IN_MINUTES_FOR_TESTS > 0)
+		{
+			return CLAN_PENALTIES_IN_MINUTES_FOR_TESTS * 60000L;
+		}
+		
+		return days * 86400000L;
 	}
 }
