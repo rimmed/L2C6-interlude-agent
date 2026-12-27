@@ -10,14 +10,17 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from l2_agent.density import FROM_LEVEL, Density, most_fierce
 from l2_agent.hunting import Hunter
+from l2_agent.kbservice import mob_clans
 from l2_agent.kbservice.client import KbError
 from l2_agent.kbservice.tables import KbTables
 from l2_agent.knowledge import Knowledge, Point
 from l2_agent.quests import QuestRunner
-from l2_agent.society.party_finder import GATHERING
+from l2_agent.society.party_finder import GATHERING, PLAYING
+from l2_agent.society.party_life import PARTY_DEATHS
 from tests.test_deadly import finder
 from tests.test_kb import world
 from tests.test_party_play import make
@@ -25,8 +28,8 @@ from tests.test_party_play import make
 CAMP, LOOSE = 0, 50000
 
 
-def density(level=30, members=1, fierce=lambda x: 6 if x < 5000 else 1):
-    """``fierce``: how many live around x."""
+def density(level=30, members=1, fierce=lambda x: 6 if x < 5000 else 1, packs=lambda x: 1):
+    """``fierce``: how many live around x; ``packs``: how many come at once there."""
     asked = []
 
     def fierce_at(points, _level):
@@ -34,7 +37,8 @@ def density(level=30, members=1, fierce=lambda x: 6 if x < 5000 else 1):
         return [fierce(p.x) for p in points]
 
     party = SimpleNamespace(members=dict.fromkeys(range(members - 1))) if members > 1 else None
-    out = Density(SimpleNamespace(char=SimpleNamespace(level=level), party=party, knowledge=SimpleNamespace(fierce_at=fierce_at)))
+    out = Density(SimpleNamespace(char=SimpleNamespace(level=level), party=party, knowledge=SimpleNamespace(
+        fierce_at=fierce_at, packs_at=lambda points, _level: [packs(p.x) for p in points])))
     out.asked = asked
     return out
 
@@ -61,6 +65,11 @@ class DensityTest(unittest.TestCase):
         d.session.knowledge.fierce_at = answer
         self.assertEqual(d.too_much([(0, 0, 0)]), [True])
 
+    def test_a_spot_closed_to_one(self):
+        self.assertTrue(density(members=5).closed_to_one((0, 0, 0)), "whoever else is in the party")
+        self.assertFalse(density().closed_to_one((50000, 0, 0)))
+        self.assertTrue(density(packs=lambda x: 3).closed_to_one((50000, 0, 0)))
+
     def test_the_tables_count_the_aggressive_ones_on_the_floor(self):
         with tempfile.TemporaryDirectory() as folder:
             world(Path(folder))
@@ -71,6 +80,24 @@ class DensityTest(unittest.TestCase):
             self.assertEqual(t.fierce_along((-9000, 1000, -2500), (9000, 1000, -2500), 30), 3, "on the way, a hill between")
             self.assertEqual(t.fierce_along((-9000, 9000, -2500), (9000, 9000, -2500), 30), 0)
 
+    def test_the_tables_count_who_comes_when_one_is_hit(self):
+        clans = {2: (300, frozenset({"GOBLIN"})), 1: (300, frozenset({"GOBLIN"})), 3: (300, frozenset({"ORC"}))}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(mob_clans, "load", lambda: clans):
+            world(Path(folder))
+            t = KbTables(folder, prefix="t_")
+            here, orcs = (1200, 900, -3000), (52000, 50000, -3000)
+            self.assertEqual(t.packs_at([here, orcs, (90000, 0, 0)], 30), [3, 4, 0], "the goblins of level 5 do not count")
+            self.assertEqual(t.packs_at([here], 5), [7], "the peaceful ones call their lord")
+            self.assertEqual(t.pack_along((-9000, 900, -2500), (9000, 900, -2500), 30), 3)
+
+    def test_the_datapack_says_who_helps_whom(self):
+        clans = mob_clans.load()
+        talakin, archer, wind = (clans[i][1] for i in (20755, 20756, 21026))
+        self.assertTrue(mob_clans.helps(talakin, archer))
+        self.assertFalse(mob_clans.helps(talakin, wind))
+        self.assertTrue(mob_clans.helps(talakin, frozenset({"ALL"})))
+        self.assertFalse(mob_clans.helps(frozenset(), frozenset({"ALL"})))
+
     def test_an_old_service_does_not_stop_the_hunt(self):
         asked = []
 
@@ -79,7 +106,7 @@ class DensityTest(unittest.TestCase):
             raise KbError("unknown method 'fierce_at'")
 
         k = Knowledge.__new__(Knowledge)
-        k.kb, k._no_fierce = SimpleNamespace(call=call), False
+        k.kb, k._unknown = SimpleNamespace(call=call), set()
         with self.assertLogs("l2_agent.knowledge", "WARNING"):
             self.assertIsNone(k.fierce_at([Point(0, 0, 0)], 30))
         self.assertIsNone(k.fierce_at([Point(0, 0, 0)], 30))
@@ -170,19 +197,26 @@ class AloneTest(unittest.TestCase):
 class PartyTest(unittest.TestCase):
     """A party on the ground."""
 
-    def lead(self, here, camp):
+    def lead(self, here, camp, packs=None):
         """The leader at 0, a monster 700 off among ``camp`` aggressive ones and one 900 off among 1."""
         s, play = make(way="lead")
         s.mob(10, 700, 0, name="Ol Mahum Captain")
         s.mob(11, -900, 0, name="Wolf")
         around = {0: here, 700: camp, -900: 1}
-        play.fighter.density = density(members=2, fierce=lambda x: around[min(around, key=lambda k: abs(k - x))])
+        play.fighter.density = density(members=2, fierce=lambda x: around[min(around, key=lambda k: abs(k - x))],
+                                       packs=lambda x: (packs or {}).get(min(around, key=lambda k: abs(k - x)), 1))
         play.tick(time.time())
         return play
 
     def test_the_leader_does_not_pull_into_the_camp(self):
         self.assertEqual(self.lead(here=1, camp=6).pull, 11)
         self.assertEqual(self.lead(here=1, camp=2).pull, 10)
+
+    def test_nor_where_a_big_pack_comes(self):
+        """2026-12-27: a Talakin, its archers and raiders, five at once; two of them are aggressive."""
+        self.assertEqual(self.lead(here=1, camp=1, packs={700: 5}).pull, 11)
+        self.assertEqual(self.lead(here=1, camp=1, packs={700: 2}).pull, 10)
+        self.assertEqual(self.lead(here=1, camp=1, packs={0: 5, 700: 5}).pull, 10, "they stand among them already")
 
     def test_where_it_stands_among_them_it_goes_on_but_not_to_more(self):
         self.assertEqual(self.lead(here=6, camp=6).pull, 10)
@@ -205,6 +239,37 @@ class PartyTest(unittest.TestCase):
 
         self.assertEqual(chosen(1, 6), {"1"})
         self.assertEqual(chosen(5, 6), {"5"}, "with nothing better the least of them")
+
+    def test_no_place_with_packs(self):
+        def place(name, pack, count=20, **more):
+            return {"place": name, "count": count, "distance": 0, "crowd": 5, "fierce": 3, "pack": pack, **more}
+
+        def chosen(*places):
+            f = finder(places=list(places))
+            return {f._choose_place(1000.0) for _ in range(40)}
+
+        self.assertEqual(chosen(place("Fortress", 4, 900), place("Hill", 1, fierce=7)), {"Hill"})
+        self.assertEqual(chosen(place("Fortress", 4), place("Isle", 3)), {"Fortress", "Isle"}, "all are like that")
+        self.assertEqual(chosen(place("Fortress", 4), place("Hill", 1, deadly=True)), {"Fortress"})
+        hill = place("Hill", 1, fierce=4)
+        for size, able in ((3, {"Hill", "Den"}), (2, {"Den"})):
+            f = finder(places=[hill, place("Den", 2, fierce=2)])
+            f.size = size
+            self.assertEqual({p["place"] for p in f._open_places(size)}, able)
+        f = finder(places=[place("Fortress", 4), place("Hill", 1)])
+        self.assertEqual(f._packed(), {"Fortress"})
+
+    def test_a_place_that_killed_the_party_is_remembered_after_it(self):
+        f = finder(places=[])
+        f.place, f.state = "Fortress", PLAYING
+        for i in range(PARTY_DEATHS):
+            f.life.falls.append(1000.0 + i)
+        f._leave(1010.0)
+        self.assertIn("Fortress", f._bad)
+        f.place = "Hill"
+        f.life.moved()
+        f._leave(1020.0)
+        self.assertNotIn("Hill", f._bad)
 
     def test_the_place_is_weighed_for_those_who_go(self):
         """2026-12-26: chosen for five, and two went there."""

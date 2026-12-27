@@ -63,6 +63,9 @@ DANGER_RADIUS = 1200.0
 #: the aggressive monsters around a spot are those this near to it, on its floor, not more than so many levels under the
 #: character's (:mod:`.density`)
 FIERCE_REACH, FIERCE_FLOOR, FIERCE_BELOW = 1500.0, 300.0, 4
+#: the packs around a spot (monsters that call each other for help) are looked at this near, so far above and below it, down
+#: to so many levels under the character's
+PACK_REACH, PACK_FLOOR, PACK_BELOW = 900.0, 500.0, 6
 
 #: Talking Island with its village, to the end of the map in the west (Almors stands at x -118618); the test region of
 #: the agent.
@@ -147,8 +150,8 @@ class Knowledge:
         from .kbservice.client import KbClient, KbUnavailable  # noqa: PLC0415
 
         self._unavailable = KbUnavailable
-        #: the service is an old one without :meth:`fierce_at`
-        self._no_fierce = False
+        #: the questions about the monsters around a spot that the service, an old one, does not know
+        self._unknown: set[str] = set()
         addr = addr or os.environ.get("L2_KB")
         if store is not None or (client is None and addr == "local"):
             self.kb = _InProcess(store)
@@ -263,19 +266,29 @@ class Knowledge:
         How many aggressive monsters live around each point (:meth:`.kbservice.tables.KbTables.fierce_at`); ``None``
         while the service is down, or when it is an old one that does not know the question.
         """
+        return self._around("fierce_at", points, level)
+
+    def packs_at(self, points: list[Point], level: int) -> list[int] | None:
+        """
+        How many monsters come at once for one that is hit, around each point
+        (:meth:`.kbservice.tables.KbTables.packs_at`); ``None`` as with :meth:`fierce_at`.
+        """
+        return self._around("packs_at", points, level)
+
+    def _around(self, question: str, points: list[Point], level: int) -> list[int] | None:
         if not points:
             return []
-        if self._no_fierce:
+        if question in self._unknown:
             return None
         from .kbservice.client import KbError, KbUnavailable  # noqa: PLC0415
 
         try:
-            return self.kb.call("fierce_at", points=[(int(p.x), int(p.y), int(p.z)) for p in points], level=int(level))
+            return self.kb.call(question, points=[(int(p.x), int(p.y), int(p.z)) for p in points], level=int(level))
         except KbUnavailable:
             return None
         except KbError as e:
-            self._no_fierce = True
-            log.warning("The knowledge service does not count the monsters around a spot: %s", e)
+            self._unknown.add(question)
+            log.warning("The knowledge service does not count the monsters around a spot (%s): %s", question, e)
             return None
 
     def npcs_in(self, area: Area, types: tuple[str, ...] | None = None) -> list[dict]:

@@ -49,6 +49,7 @@ from .signs.desk import SignsDesk
 from .skills import SkillTrainer
 from .trade import Trader
 from .travel import Frozen, Traveller
+from .windowtrip import SCROLL_OF_ESCAPE
 from .trial_report import TrialReport
 
 log = logging.getLogger(__name__)
@@ -119,6 +120,9 @@ class Option:
 class Character:
     """A character on its account, played by the persona and the mood of its agent."""
 
+    #: it has come into the game a moment ago
+    _just_in = False
+
     def __init__(self, login: SessionConfig, persona: Persona, mood: Mood, geomap: GeoMap | None,
                  cfg: CharacterConfig | None = None, agent: str = "", plan=None):
         self.login_cfg = login
@@ -171,6 +175,7 @@ class Character:
 
     def log_in(self) -> None:
         """Enter the game (a new account gets its character first) and get ready to play."""
+        self._just_in = True
         s = self.session = Session(self.login_cfg)
         s.connect()
         if self.cfg.gm_speed:
@@ -370,7 +375,8 @@ class Character:
             s.journal.write({"kind": "finished", "status": "ok"})
             self._status(("finished",))
             return False
-        step = self._choose()
+        step = ("leave_camp",) if self._just_in and self._woke_in_a_camp() else self._choose()
+        self._just_in = False
         log.info("=== %s (level %d, %d adena, %d potions, %s, at %s)", step, s.char.level, s.adena,
                  healing_potions(s), self.traveller.here.name, s.position)
         self._step = step
@@ -719,6 +725,28 @@ class Character:
             return False
         s.wait_until(lambda: self.in_fight or self._market_stop(), self.rng.uniform(*COMPANY_S))
         return True
+
+    def _woke_in_a_camp(self) -> bool:
+        """
+        It left the game with its party among monsters too many for one, and is there again by itself. 2026-12-27: a
+        warlock went on with the hunt where the run before had ended and died at once.
+        """
+        return self.hunter.alone and self._in_a_camp()
+
+    def _in_a_camp(self) -> bool:
+        s = self.session
+        return not s.world.dead and not self.in_town and self.fighter.density.closed_to_one(s.position)
+
+    def leave_for_the_night(self) -> None:
+        """
+        Before it leaves the game: with a scroll out of a place where one alone does not last. 2026-12-27 two died
+        eight and nineteen seconds after they had come back into the game, before they could do anything.
+        """
+        if self._in_a_camp() and self.session.items_of(SCROLL_OF_ESCAPE):
+            self.traveller.escape()
+
+    def _do_leave_camp(self) -> bool:
+        return self.traveller.go_home(unstuck=False)
 
     def _must_shop(self) -> bool:
         """The hunt cannot go on without a shop, and the last visit to one was no failure."""

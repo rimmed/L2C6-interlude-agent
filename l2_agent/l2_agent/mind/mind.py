@@ -865,6 +865,7 @@ class Mind:
             done = c.equipment.supply(1.0, gear=False, **c.supply_market())
             return done, f"adena {before} -> {s.adena}, shots {self._stock_shots()}"
         if k == "log_out":
+            c.leave_for_the_night()
             self.logout = True
             return True, ""
         if k == "to_market":
@@ -981,7 +982,7 @@ class Mind:
             return {"ordered": round(liking, 2)} if liking > 1.0 else {}
 
         return [{"place": p["place"], "count": p["count"], "crowd": p.get("crowd", 0), "fierce": p.get("fierce", 0),
-                 "way": p.get("way", 0),
+                 "way": p.get("way", 0), "pack": p.get("pack", 0),
                  "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
                  **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}), **ordered(p)} for p in found]
 

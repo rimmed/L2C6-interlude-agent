@@ -14,10 +14,11 @@ from ..talk.phrases import WAITS
 
 #: a persona stays about this long in one party (seconds, median), a team player longer
 STAY_S = 5400.0
-#: this many own deaths within DEATHS_S and it leaves; this many and the leader looks for another place
-LEAVES_AFTER, MOVES_AFTER, DEATHS_S = 5, 3, 1800.0
-#: ... and so many of all it sees: the leader itself may be the one who gets away each time
-PARTY_DEATHS = 5
+#: this many own deaths within DEATHS_S and it leaves
+LEAVES_AFTER, DEATHS_S = 5, 1800.0
+#: so many of all it sees, its own too, and the leader looks for another place. 2026-12-27 two parties went on
+#: at the Fortress of Resistance after their third death and lost six more
+PARTY_DEATHS = 3
 #: nobody of the party in sight for so long: it is lost
 LOST_S = 90.0
 #: the leader sees no monster for so long: on to where they are
@@ -84,9 +85,8 @@ class PartyLife:
         return "farewell" if tired or now - self.since > self.stays_s else None
 
     def too_hard(self, now: float) -> bool:
-        """Whether the leader should look for another place."""
-        own = self._recent(self.deaths, now)
-        return own >= MOVES_AFTER or own + self._recent(self.falls, now) >= PARTY_DEATHS
+        """Whether the place is nothing for the party: the leader looks for another one."""
+        return self._recent(self.deaths, now) + self._recent(self.falls, now) >= PARTY_DEATHS
 
     def moved(self) -> None:
         self.deaths.clear()

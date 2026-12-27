@@ -58,6 +58,22 @@ class LoneSupportTest(unittest.TestCase):
         self.assertTrue(c._do_company())
         self.assertEqual((len(went), [w for w, _ in waits]), (1, [False, True]))
 
+    def test_who_wakes_in_a_camp_leaves_it(self):
+        def camp(town=False, alone=True, closed=True, scrolls=1):
+            c, went = character(alone=alone), []
+            c.traveller.town = SimpleNamespace(contains=lambda x, y: town)
+            c.traveller.escape = lambda: went.append("scroll")
+            c.fighter = SimpleNamespace(density=SimpleNamespace(closed_to_one=lambda spot: closed))
+            c.session.world, c.session.items_of = SimpleNamespace(dead=False), lambda item: [1] * scrolls
+            c.leave_for_the_night()
+            return c._woke_in_a_camp(), went
+
+        self.assertEqual(camp(), (True, ["scroll"]))
+        self.assertEqual(camp(alone=False), (False, ["scroll"]), "it comes back without the party")
+        self.assertEqual(camp(scrolls=0), (True, []))
+        for kw in ({"town": True}, {"closed": False}):
+            self.assertEqual(camp(**kw), (False, []), kw)
+
 
 if __name__ == "__main__":
     unittest.main()
