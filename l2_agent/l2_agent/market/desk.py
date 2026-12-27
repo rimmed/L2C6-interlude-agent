@@ -26,8 +26,8 @@ from ..gear import GearRater, _slot, grade_of
 from ..knowledge import GRADED_SHOTS, Point
 from ..roles import SPOIL
 from .browse import ShopBrowser
-from .deal import DealResult, DirectDeal
 from .clientele import Clientele
+from .deal import DealResult, DirectDeal
 from .demand import DemandMemory
 from .disposition import Decision, LootDisposition, MarketView
 from .gather_wish import GatherWish
@@ -407,6 +407,7 @@ class MarketDesk:
                 d.price = self.craft.price(d.batch.item_id)
         self.decided_at = time.time()
         if write:
+            self.clientele.save()
             for d in self.decisions:
                 self.log.write("decision", **d.line(), on_market=view.on_market, offline=offline, level=s.char.level,
                                carried=s.adena)
@@ -629,7 +630,6 @@ class MarketDesk:
                 self.log.write("markdown", item_id=item_id, price=item.get("price"),
                                marks=self.prices.shelf[item_id]["marks"])
         self.demand.save()
-        self.clientele.save()
 
     def buy_items(self) -> list[tuple[int, int, int]]:
         """
