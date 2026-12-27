@@ -131,12 +131,13 @@ class QuestRunner:
         Talk to ``npc_id`` about the quest and follow its links forward (the start event first, never a dead end)
         until the dialog has no more; return the last dialog. ``prefer``: events to take where a page offers a choice.
         """
-        dialog = self.open(npc_id, facts)
+        dialog, taken = self.open(npc_id, facts), set()
         for _ in range(max_links):
             link = next((lk for event in prefer for lk in (dialog.links if dialog else []) if lk.command.endswith(event)), None) \
                 or self._forward_link(dialog, facts)
-            if link is None:
+            if link is None or link.command in taken:  # an event without a page of its own: not again
                 break
+            taken.add(link.command)
             dialog = self.talker.follow(link) or dialog
         if dialog is not None:
             log.info("[%s] %s: %s", facts.name, self.session.knowledge.npc_name(npc_id),
