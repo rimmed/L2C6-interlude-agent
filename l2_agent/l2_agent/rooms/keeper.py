@@ -606,8 +606,7 @@ class RoomKeeper:
         """«Займаємо цю кімнату», «будемо тут»: the room of the one who says it is ours; «за мною», «йдемо далі»: free again."""
         text = str(line["text"]).lower()
         if MOVE_ON.search(text):
-            if not line["own"]:
-                self.kept, self.stays = 0, None
+            self.kept, self.stays = 0, None
             return
         if not KEEP.search(text) or NOT_KEEP.search(text) or self.kept and AGREES.search(text):
             return
@@ -1002,7 +1001,7 @@ class RoomKeeper:
             others = len(self.near(mates)) > 1
             if self._notice[0] != order.room:
                 self._notice = (order.room, now)
-                if others:
+                if others and order.room != self.fixed:  # back to the room we keep: «йдемо далі» would give it up
                     self.said.append(WORDS["go"])
             if others and not further and now - self._notice[1] < NOTICE_S:
                 return Order("stand", "goes on", room=order.room)

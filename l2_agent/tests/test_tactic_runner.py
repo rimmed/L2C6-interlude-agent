@@ -824,6 +824,24 @@ class KeepRoomTest(RunnerCase):
         order = keeper.decide(now + NOTICE_S + 0.1)
         self.assertEqual((order.kind, order.room), ("go", 2))
 
+    def test_on_the_way_back_to_the_kept_room_nobody_is_told_to_go_on(self):
+        s, play, keeper = self.two((600, 0))
+        s.players = {o: (500, 0) for o in s.players}
+        keeper.kept = 2
+        keeper.survey = lambda now: {2: (100.0, None)}
+        now = time.time()
+        orders = [keeper._elsewhere(now + later, keeper.mates(), False) for later in (0, NOTICE_S + 0.1)]
+        self.assertEqual((orders[-1].kind, orders[-1].room), ("go", 2))
+        self.assertNotIn(WORDS["go"], keeper.said)
+
+    def test_a_word_to_go_on_frees_the_room_for_all(self):
+        for own, who in ((True, TANK), (False, CRYER)):
+            s, play, keeper = self.two((600, 0))
+            keeper.kept = 1
+            self.line(s, "йдемо далі", who, own=own)
+            keeper._listen(time.time(), keeper.mates())
+            self.assertEqual(keeper.kept, 0)
+
     def test_a_room_asked_for_comes_before_a_chosen_one(self):
         s, play, keeper = self.two((600, 0))
         keeper.choice = {2: (100.0, None)}
