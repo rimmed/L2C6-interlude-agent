@@ -24,7 +24,8 @@ BUY_SLOTS = {True: 5, False: 4}
 DWARF = 4
 #: SystemMessages that refuse a store: "You cannot open a Private Store here.", "... engaged in combat ...",
 #: "Incorrect item count.", "The purchase price is higher than the amount of money that you have ..."
-REFUSED = {1296: "no store here", 1135: "in combat", 347: "bad item count", 720: "too little adena"}
+NO_STORE_HERE = "no store here"
+REFUSED = {1296: NO_STORE_HERE, 1135: "in combat", 347: "bad item count", 720: "too little adena"}
 OPEN_TYPES = {"sell": (packets.STORE_SELL, packets.STORE_PACKAGE_SELL), "buy": (packets.STORE_BUY,)}
 
 

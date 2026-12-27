@@ -5,6 +5,7 @@ A crafter on the market: what it makes, what it buys for it, what it sells (:mod
 Run from ``l2_agent/``: ``python -m unittest tests.test_crafter``.
 """
 
+import math
 import random
 import tempfile
 import unittest
@@ -74,7 +75,8 @@ class CrafterCase(unittest.TestCase):
         spot = MARKETS["Gludin"]
         items = [{"object_id": n, "item_id": i, "count": c, "equipped": 0} for n, (i, c) in enumerate(bag.items(), 1)]
         s = SimpleNamespace(
-            knowledge=world or World(), adena=adena, position=(spot.x, spot.y, spot.z), shops={}, chat=[],
+            knowledge=world or World(), adena=adena, position=(spot.x, spot.y, spot.z), shops={}, chat=[], players={}, npcs={},
+            players_sitting=set(), players_seated=set(),
             recipe_books={True: {20} if known else set()}, distance=lambda x, y: 0.0,
             item_count=lambda i: sum(x["count"] for x in items if x["item_id"] == i),
             char=SimpleNamespace(items=items, level=30, class_id=56, max_mp=300,
@@ -187,10 +189,41 @@ class MarketTest(CrafterCase):
 
     def test_another_place_when_one_is_out_of_reach(self):
         desk, walked = self.crafter({}), []
-        desk.session.players_sitting, desk.session.players, desk.session.npcs = set(), {}, {}
         desk._walk_to = lambda x, y, arrive=60.0: walked.append((x, y)) or len(walked) == 2
         self.assertTrue(desk._go_to_place())
         self.assertEqual(len(set(walked)), 2)
+
+    def test_a_full_square(self):
+        """2026-12-26: 324 stores were refused, 270 of them within 67 of another store."""
+        desk = self.crafter({SHOT: 100})
+        s, spot = desk.session, MARKETS["Gludin"]
+        s.distance = lambda x, y: math.hypot(x - s.position[0], y - s.position[1])
+        s.shops = {n: {"x": spot.x + 60 * (n % 15 - 7), "y": spot.y + 60 * (n // 15 - 7)} for n in range(225)}
+        s.players_seated, s.players = {900}, {900: (spot.x + 600, spot.y)}
+        taken = [(b["x"], b["y"]) for b in s.shops.values()] + [s.players[900]]
+
+        def walk(x, y, arrive=60.0):  # it stops short of the place, as the server lets it
+            s.position = (x - 0.7 * arrive, y - 0.7 * arrive, spot.z)
+            return True
+        desk._walk_to, opened = walk, []
+
+        def open_sell(order, title):
+            opened.append(s.position[:2])
+            desk.shop.refusal = "no store here" if len(opened) < 3 else ""
+            return len(opened) == 3
+        desk.shop.open_sell = open_sell
+        self.assertTrue(desk.open_sell([(SHOT, 100, 10)]))
+        self.assertEqual(len(opened), 3)
+        for n, at in enumerate(opened):  # none where one sits, none where it was refused
+            self.assertGreater(min(math.dist(at, t) for t in taken + opened[:n]), 69.0)
+
+    def test_no_room_no_store(self):
+        desk = self.crafter({SHOT: 100})
+        s = desk.session
+        s.shops = {n: {"x": s.position[0] + 80 * (n % 30 - 15), "y": s.position[1] + 80 * (n // 30 - 15)} for n in range(900)}
+        desk._walk_to = lambda *a: True
+        desk.shop.open_sell = lambda *a: self.fail("opened beside another store")
+        self.assertFalse(desk.open_sell([(SHOT, 100, 10)]))
 
     def test_the_gear_to_break_is_not_for_sale(self):
         self.assertEqual({g["item_id"] for g in self.crafter({BOOTS: 1, SWORD: 1}).goods()}, {SWORD})
