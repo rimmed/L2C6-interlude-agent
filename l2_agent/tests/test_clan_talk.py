@@ -476,6 +476,23 @@ class SocietyTest(unittest.TestCase):
         self.assertEqual(kinds.count("say"), 2)  # the ad and "беремо"
         self.assertIn("Mira", self.society.links[0].clan_talk.promised)
 
+    def test_who_waits_for_a_first_directive_is_set_free(self):
+        """2026-12-27: after three hours offline 19 of 19 clan members stood in \"hold\" for good."""
+        def waits(id_):
+            state = json.loads((self.root / "mind" / "Mira" / "status.json").read_text())
+            self.write("Mira", {**state, "directives": [{"id": id_, "kind": "hold", "args": {}}]})
+
+        def freed():
+            return sum(c["kind"] == "free" for c in self.commands("Mira"))
+
+        waits("c17")  # a player told it to wait
+        self.run_for(5)
+        self.assertEqual(freed(), 0)
+        waits("default")
+        self.run_for(20)
+        self.assertEqual(freed(), 1)
+        self.assertEqual([c for c in self.commands("Aldric") if c["kind"] == "free"], [])
+
     def test_a_word_of_several_lines_is_said_to_the_end(self):
         """2026-12-27: of the leader's four lines about the herbs the clan read three."""
         self.run_for(1)

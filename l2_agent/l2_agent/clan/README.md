@@ -56,6 +56,8 @@ python -m l2_agent.longrun run plan.json --online N --hours H --clans
 L2_CLAN_WAIT_MIN=10   # with Player.ini ClanPenaltiesInMinutesForTests = 10 on a test server
 ```
 
+Without `--parties` the society sets a member free that waits for its first directive (`hold` after a login).
+
 `CharacterConfig.clans` gives a character its `ClanDesk`; it is off until the live tests are done: start the agent
 with `--clans` or with `L2_CLANS=1` in its environment. A founder founds a clan from level
 10-20 (by its leadership); members give 2-8 % of their spare adena a few times a day; the leader raises the level

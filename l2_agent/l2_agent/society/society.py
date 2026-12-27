@@ -86,6 +86,8 @@ CHANNEL_EVERY_S = {"all": 20.0, "shout": 120.0, "trade": 120.0, "party": 2.0, "w
                     "alliance": 5.0}
 
 
+#: an agent without a directive is set free at most so often
+FREE_EVERY_S = 60.0
 #: what the planner leaves alone while the agent is in a party or agrees on one (:attr:`.PartyFinder.busy`) ...
 PARTY_BUSINESS = {"hold", "party_play", "lead", "free", "go_to", "travel", "town", "resupply", "prepare"}
 #: ... and always, when the agents find their parties themselves: a party of its own making, or a wait that nobody ends
@@ -127,6 +129,8 @@ class Link:
     quiet: list[tuple[str, float, list[dict]]] = field(default_factory=list)
     said_at: dict[str, float] = field(default_factory=dict)
     trade_partner: str = ""
+    #: when it was let go on alone (:meth:`Society._let_play`)
+    freed_at: float = 0.0
     invites: list[tuple[str, float]] = field(default_factory=list)  # (inviter, when to decide)
 
     @property
@@ -300,6 +304,8 @@ class Society:
             if self.parties:
                 self._party(link, now)
             if link.clan_talk is not None:
+                if not self.parties:  # the party search does it itself
+                    self._let_play(link, now)
                 self._clan(link, now)
             self._market_shout(link, now)
             self._buff_reminder(link, now)
@@ -402,6 +408,18 @@ class Society:
             self._schedule(link, out.channel, text, out.to, now,
                            {"speaker": out.to, "channel": out.channel, "kind": out.kind, "backend": "party"},
                            list(out.then), tries=TRIES if out.kind == "party_talk" else 0)
+
+    def _let_play(self, link: Link, now: float) -> None:
+        """
+        A clan member lives its own life: one that waits for its first directive is set free. The mind keeps the mode
+        of a character for half an hour, so who logged in after a longer time stood where it was (2026-12-27: 19 of 19).
+        """
+        state = link.status
+        if state.get("time", 0) < now - 30.0 or state.get("party") or now - link.freed_at < FREE_EVERY_S:
+            return
+        if any(d.get("kind") == "hold" and d.get("id") == "default" for d in state.get("directives") or []):
+            link.freed_at = now
+            self._send(link, {"kind": "free", "args": {}, "why": "no directive after the login: it plays by itself"})
 
     def _clan(self, link: Link, now: float) -> None:
         """The agent's clan talk: its lines go out as they are (a clan's name must not be mistyped)."""
