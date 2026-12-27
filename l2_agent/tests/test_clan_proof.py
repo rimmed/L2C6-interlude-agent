@@ -1,0 +1,287 @@
+"""
+The clan's quest for its fourth level, Proof of Clan Alliance (:mod:`l2_agent.clan.proof`): the leader's stages, a
+member's parts, and how the clan agrees on them in its chat and hands the things over.
+
+    python -m unittest tests.test_clan_proof
+"""
+
+import random
+import tempfile
+import unittest
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+
+from l2_agent.clan import proof as P
+from l2_agent.clan.memory import ClanMemory
+from l2_agent.clan.proof import AllianceProof
+from l2_agent.clan.recruit import Recruiter, read_quest
+from l2_agent.persona import MOTIVES, TRAITS, Persona
+from l2_agent.society.clan_talk import ClanTalk
+from l2_agent.society.party_finder import Say
+
+NOW = 1.7e9
+
+
+@dataclass
+class Facts:
+    """The quest's facts the runner hands out."""
+
+    id: int
+    kill_npcs: list
+    name: str = "Proof of Clan Alliance"
+
+
+class Bag:
+    """A session as the quest sees it: the bag, the quest list, the NPCs in sight."""
+
+    def __init__(self, level=45, adena=50000, **items):
+        self.char = SimpleNamespace(level=level, name="Mira")
+        self.items = {int(k): v for k, v in items.items()}
+        self.adena = adena
+        self.quests: dict[int, int] = {}
+        self.npcs: dict[int, SimpleNamespace] = {}
+
+    def item_count(self, item: int) -> int:
+        return self.items.get(item, 0)
+
+    def wait_until(self, predicate, timeout, step=0.1) -> bool:
+        return bool(predicate())
+
+    def idle(self, seconds: float) -> None:
+        pass
+
+
+class Runner:
+    """The quest runner: ``server(npc, prefer)`` plays the server's part of a talk."""
+
+    def __init__(self, s: Bag, server):
+        self.session, self.server, self.talks, self.hunts = s, server, [], []
+        self.book = SimpleNamespace(facts=lambda quest: Facts(quest, []))
+        self.talker = SimpleNamespace(follow=lambda link: self.server(P.STATUE, (link.command,)))
+
+    def refresh(self):
+        return self.session.quests
+
+    def advance(self, npc, facts, prefer=()):
+        self.talks.append(npc)
+        return self.server(npc, prefer)
+
+    def open(self, npc, facts=None):
+        self.talks.append(npc)
+        return SimpleNamespace(links=[SimpleNamespace(command="Script Q00501_ProofOfClanAlliance 30757-03.htm")])
+
+    def hunt_spread(self, facts, until, timeout):
+        self.hunts.append(facts)
+        self.server("hunt", ())
+        return SimpleNamespace(reason="done" if until() else "timeout")
+
+
+class Road:
+    """The traveller: every way is open."""
+
+    def __init__(self):
+        self.went = []
+
+    def go_to_npc(self, npc) -> bool:
+        self.went.append(npc)
+        return True
+
+
+class LeaderTest(unittest.TestCase):
+    """The leader's side: Sir Kristof, Kalis, the wait, the poison, the antidote."""
+
+    def test_stages_follow_the_condition_and_the_bag(self):
+        s = Bag()
+        proof = AllianceProof(s, None, None, None)
+        self.assertEqual(proof.stage(), P.START)
+        s.quests[P.QUEST] = 1
+        self.assertEqual(proof.stage(), P.KALIS_FIRST)
+        s.quests[P.QUEST] = 2
+        self.assertEqual(proof.stage(), P.WAIT_SYMBOLS)
+        s.items[P.SYMBOL] = 3
+        self.assertEqual(proof.stage(), P.POISON)
+        s.quests[P.QUEST], s.items = 3, {P.RECIPE: 1}
+        self.assertEqual(proof.stage(), P.POISONED)
+        s.items[P.BLOOD] = 1
+        self.assertEqual(proof.stage(), P.ANTIDOTE_NOW)
+        s.quests[P.QUEST], s.items = 4, {P.VOUCHER: 1}
+        self.assertEqual(proof.stage(), P.REPORT)
+        s.quests, s.items = {}, {P.PROOF: 1}
+        self.assertEqual(proof.stage(), P.DONE)
+
+    def test_the_leader_goes_through_the_quest(self):
+        s, road = Bag(level=52), Road()
+
+        def server(npc, prefer):
+            cond = s.quests.get(P.QUEST)
+            if npc == P.KRISTOF and cond is None:
+                s.quests[P.QUEST] = 1
+            elif npc == P.KALIS and cond == 1:
+                s.quests[P.QUEST] = 2
+            elif npc == P.KALIS and cond == 2 and s.item_count(P.SYMBOL) >= 3 and "30759-07.htm" in prefer:
+                s.quests[P.QUEST], s.items = 3, {P.RECIPE: 1}
+            elif npc == P.KALIS and cond == 3 and s.item_count(P.BLOOD):
+                s.quests[P.QUEST], s.items = 4, {P.VOUCHER: 1, P.ANTIDOTE: 1}
+            elif npc == P.KRISTOF and cond == 4:
+                s.quests, s.items = {}, {P.PROOF: 1}
+
+        runner = Runner(s, server)
+        proof = AllianceProof(s, runner, None, road)
+        self.assertTrue(proof.lead())  # Sir Kristof, then Kalis
+        self.assertEqual((runner.talks, proof.stage()), ([P.KRISTOF, P.KALIS], P.WAIT_SYMBOLS))
+        self.assertTrue(proof.lead())  # it waits beside Kalis
+        self.assertEqual((road.went, proof.stage()), ([P.KALIS], P.WAIT_SYMBOLS))
+        s.items[P.SYMBOL] = 3  # the members handed them over
+        self.assertTrue(proof.lead())
+        self.assertEqual(proof.stage(), P.POISONED)
+        self.assertTrue(proof.lead())  # held by the poison, it waits
+        s.items[P.BLOOD] = 1
+        self.assertTrue(proof.lead())  # the antidote and straight to Sir Kristof
+        self.assertEqual((proof.stage(), runner.talks[-2:]), (P.DONE, [P.KALIS, P.KRISTOF]))
+
+    def test_a_refusal_is_said(self):
+        s = Bag()
+        proof = AllianceProof(s, Runner(s, lambda npc, prefer: None), None, Road())
+        self.assertFalse(proof.lead())
+        self.assertIn("Kristof", proof.refusal)
+
+
+class MemberTest(unittest.TestCase):
+    """A member's parts: the statue, a herb, the boxes, the way to the leader."""
+
+    def test_the_statue_gives_a_symbol_and_it_goes_to_the_leader(self):
+        s, road = Bag(level=41), Road()
+        runner = Runner(s, lambda npc, prefer: s.items.update({P.SYMBOL: 1}))
+        proof = AllianceProof(s, runner, None, road)
+        self.assertEqual(proof.errand(P.SYMBOL_PART), P.DELIVER)
+        self.assertEqual(proof.holds(), P.SYMBOL)
+        self.assertEqual((proof.errand(P.DELIVER), road.went), (P.DELIVER, [P.KALIS]))
+        s.items.clear()  # handed over
+        self.assertEqual(proof.errand(P.DELIVER), "")
+        low = AllianceProof(Bag(level=39), runner, None, road)
+        self.assertEqual(low.errand(P.SYMBOL_PART), "")
+        self.assertIn("40", low.refusal)
+
+    def test_the_herb_the_boxes_and_the_blood(self):
+        s, road = Bag(level=50), Road()
+        state = {"boxes": False}
+
+        def server(npc, prefer):
+            if npc == "hunt":
+                s.items[P.HERBS[20644]] = 1
+            elif npc == P.ATHREA and not state["boxes"] and "30758-03.htm" in prefer:
+                state["boxes"] = True
+                s.npcs = {i: SimpleNamespace(npc_id=P.BOXES[i % 5]) for i in range(16)}
+            elif npc == P.ATHREA and not s.npcs:
+                s.items[P.BLOOD] = 1
+
+        hunter = SimpleNamespace(hunt=lambda home, until, timeout, monsters: s.npcs.clear())
+        runner = Runner(s, server)
+        proof = AllianceProof(s, runner, hunter, road)
+        self.assertEqual(proof.errand(P.HERB_PART, 20644), P.DELIVER)
+        self.assertEqual(runner.hunts[0].kill_npcs, [20644])
+        self.assertEqual((proof.holds(), road.went), (P.BLOOD, [P.KALIS]))
+
+    def test_no_boxes_yet_and_no_herb_yet(self):
+        s = Bag(level=50)
+        runner = Runner(s, lambda npc, prefer: None)
+        proof = AllianceProof(s, runner, None, Road())
+        self.assertEqual(proof.errand(P.HERB_PART, 20685), P.HERB_PART)
+        self.assertIn("no herb", proof.refusal)
+        s.items[P.HERBS[20685]] = 1
+        self.assertEqual(proof.errand(P.HERB_PART, 20685), P.HERB_PART)  # the others are still hunting
+        self.assertIn("no boxes", proof.refusal)
+        self.assertEqual(proof.errand(P.HERB_PART, 1), P.HERB_PART)  # it has a herb: the shaman's name does not matter
+
+
+def persona(**values) -> Persona:
+    return Persona({t: values.get(t, 0.5) for t in TRAITS}, {m: values.get(m, 0.5) for m in MOTIVES})
+
+
+LOYAL = dict(social=0.9, teamplay=0.9, extraversion=0.8, agreeableness=0.9, conscientiousness=0.9)
+WOLVES = {"id": 7, "name": "Wolves", "leader": "Aldric", "level": 3, "reputation": 0, "members": 5, "online": 5,
+          "ally": ""}
+
+
+class TalkTest(unittest.TestCase):
+    """The clan agrees on the quest in its chat."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+
+    def talk(self, name: str, seed: int = 1) -> ClanTalk:
+        talk = ClanTalk(persona(**LOYAL), random.Random(seed),
+                        ClanMemory(name, Path(self.folder.name) / f"{name}.heard.json"))
+        talk.persona_name = name
+        return talk
+
+    @staticmethod
+    def status(name, clan_self, level=45, players=(), at=NOW, **more) -> dict:
+        return {"name": name, "level": level, "class_id": 0, "time": at, "clan": WOLVES, "position": [0, 0, 0],
+                "clan_self": {"can_join": True, **clan_self},
+                "players": [{"name": p, "clan": True, "distance": d} for p, d in players], **more}
+
+    @staticmethod
+    def said(out: list, channel: str = "clan") -> list[Say]:
+        return [o for o in out if isinstance(o, Say) and o.channel == channel]
+
+    @staticmethod
+    def commands(out: list) -> list[dict]:
+        return [o for o in out if not isinstance(o, Say)] + [c for o in out if isinstance(o, Say) for c in o.then]
+
+    def chat(self, speaker: str, text: str) -> dict:
+        return {"kind": "chat", "name": speaker, "channel": "clan", "text": text}
+
+    def test_symbols_herbs_and_the_hand_over(self):
+        members = [{"name": n, "level": 45, "online": True, "grade": 5, "unit": 0, "seen": 0}
+                   for n in ("Mira", "Kael", "Bran", "Dana")]
+        boss = self.talk("Aldric")
+        lead = {"leader": True, "may_invite": False, "room": 0, "members": members, "recruits": False,
+                "quest": {"id": 501, "stage": P.WAIT_SYMBOLS, "symbols": 0}}
+        boss.told(self.status("Aldric", lead))
+        call = self.said(boss.step(NOW))[0]
+        self.assertEqual(read_quest(call.text), {"part": "symbol"})
+        self.assertEqual(self.said(boss.step(NOW + 60)), [])  # not again at once
+        # three members come, the leader remembers who
+        mira = self.talk("Mira", 2)
+        mira.told(self.status("Mira", {"leader": False}))
+        mira.rng.random = lambda: 0.0  # willing
+        self.assertTrue(mira.event(self.chat("Aldric", call.text), NOW + 1))
+        out = mira.step(NOW + 2)
+        self.assertEqual(read_quest(self.said(out)[0].text), {"part": "going"})
+        self.assertEqual(self.commands(out), [{"kind": "clan_errand", "args": {"quest": 501, "part": "symbol"},
+                                               "why": "Aldric needs three members at the statue"}])
+        for name in ("Mira", "Kael", "Bran"):
+            self.assertTrue(boss.event(self.chat(name, Recruiter(random.Random(3)).line("q_going")), NOW + 5))
+        low = self.talk("Pip", 3)
+        low.told(self.status("Pip", {"leader": False}, level=35))
+        self.assertFalse(low.event(self.chat("Aldric", call.text), NOW + 1))  # the statue takes 40+
+        # with the symbol beside the leader: a trade, the symbol in, OK
+        mira.told(self.status("Mira", {"leader": False, "errand": {"quest": 501, "part": "deliver", "holds": P.SYMBOL}},
+                              players=[("Aldric", 900)], at=NOW + 300))
+        self.assertEqual(self.commands(mira.step(NOW + 300)), [])  # not near enough yet
+        mira.told(self.status("Mira", {"leader": False, "errand": {"quest": 501, "part": "deliver", "holds": P.SYMBOL}},
+                              players=[("Aldric", 90)], at=NOW + 320))
+        self.assertEqual([c["kind"] for c in self.commands(mira.step(NOW + 320))], ["trade_open"])
+        self.assertEqual(self.commands(mira.step(NOW + 325)), [])  # one trade at a time
+        mira.event({"kind": "trade_changed", "player": "Aldric", "own": [], "other": []}, NOW + 326)
+        self.assertEqual([(c["kind"], c["args"]) for c in self.commands(mira.step(NOW + 327))],
+                         [("trade_add", {"item_id": P.SYMBOL, "count": 1}), ("trade_confirm", {})])
+        # poisoned, the leader sends the three that came for the herbs, each for its own
+        boss.told(self.status("Aldric", {**lead, "quest": {"id": 501, "stage": P.POISONED, "symbols": 0}}, at=NOW + 600))
+        herbs = self.said(boss.step(NOW + 600))[0]
+        self.assertEqual(read_quest(herbs.text), {"part": "herb", "who": {"mira": 20685, "kael": 20644, "bran": 20576}})
+        kael = self.talk("Kael", 4)
+        kael.told(self.status("Kael", {"leader": False}, at=NOW + 600))
+        kael.rng.random = lambda: 0.0
+        self.assertTrue(kael.event(self.chat("Aldric", herbs.text), NOW + 601))
+        self.assertEqual(self.commands(kael.step(NOW + 602))[0]["args"], {"quest": 501, "part": "herb", "monster": 20644})
+        dana = self.talk("Dana", 5)
+        dana.told(self.status("Dana", {"leader": False}, at=NOW + 600))
+        self.assertFalse(dana.event(self.chat("Aldric", herbs.text), NOW + 601))  # not named
+
+
+if __name__ == "__main__":
+    unittest.main()

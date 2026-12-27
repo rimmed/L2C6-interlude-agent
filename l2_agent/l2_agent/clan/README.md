@@ -80,3 +80,23 @@ the level. The quests of levels 4 and 5 (501, 503) are not played yet: `brief()[
 
 `L2_CLAN_DAY_S` shortens the clan's "day" for a test run (default 86400): the ranks a leader gives by itself come after
 2 and 7 such days, a member gone for 10 is let go.
+
+## The quest for the fourth level (501, Proof of Clan Alliance)
+
+`proof.py`, `AllianceProof`. The quest is the clan's: the leader starts it at Sir Kristof Rodemai (Giran) and waits
+beside Kalis (north of Oren, next to the Statue of Offering); three members of level 40+ offer their lives to the statue
+and hand their Symbols of Loyalty to the leader; the leader drinks Kalis' poison (70 minutes; it holds the leader in
+place); the same three hunt one herb each (three kinds of shamans), Athrea's 16 boxes die, the Blood of Eva goes to the
+leader, Kalis and Sir Kristof do the rest.
+
+- The leader's stage is read from the quest's condition and the bag (`AllianceProof.stage`), so nothing is lost by a
+  restart. The desk's step `quest` does the next step (`lead`); it is offered when the clan is of level 3 and has
+  three members of 40+ beside the leader, and comes before everything once the quest is under way.
+- A member's part comes from the leader in the clan's chat: the clan talk reads the leader's lines
+  (`recruit.read_quest`) and sends the command `clan_errand`; the desk's step `errand` does the part (`symbol`, `herb`
+  with the shaman's id, `deliver`). A member that carries a symbol or the blood is on its way to the leader by itself.
+- The things change hands in a plain trade: the member's clan talk opens it beside the leader and puts the thing in;
+  the leader's mind takes a trade of a clanmate as it takes one of a party member.
+
+Not live-tested yet. Known open points: the leader under the poison only stands and waits (it does not sit or drink
+by this code); a member killed by the statue comes back by its usual way after a death.

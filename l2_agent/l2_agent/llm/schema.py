@@ -19,7 +19,7 @@ MARKET_KINDS = ("shop_open", "shop_close", "shop_browse", "shop_buy", "shop_sell
 #: the kinds of a planner of the play (no market, no cancel by id, no raw trade items)
 #: the clan's commands: the society's clan talk sends them (:mod:`l2_agent.society.clan_talk`); a planner gets only ...
 CLAN_KINDS = ("clan_invite", "clan_answer", "clan_leave", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
-              "clan", "clan_steer", "clan_call")
+              "clan", "clan_steer", "clan_call", "clan_errand")
 #: ... these, and only for the leader of a clan: its wishes for the clan and the steps of its desk
 LEADER_KINDS = ("clan_steer", "clan")
 PLAY_KINDS = tuple(k for k in (*D.MODES, *D.BIASES, *D.ACTIONS, "tune")

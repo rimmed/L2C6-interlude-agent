@@ -21,6 +21,7 @@ from l2_agent.clan.growth import BLOOD_MARK, ClanGrowth
 from l2_agent.clan.hall import Auction, HallDesk, parse_auctions
 from l2_agent.clan.leader import RANK_PRIVILEGES
 from l2_agent.clan.office import CLAN_MASTERS, LEVELS, NO_MASTER, SKILLS, ClanOffice, item_count_of
+from l2_agent.clan.proof import AllianceProof
 from l2_agent.clan.state import ClanMember, ClanState, Privilege
 from l2_agent.dialog import Talker
 from l2_agent.mind import directives
@@ -576,6 +577,41 @@ class DeskTest(unittest.TestCase):
         self.assertIn("level_up", self.steps(boss))
         self.assertTrue(boss.run("level_up"))
         self.assertEqual((s.clan.level, s.item_count(BLOOD_MARK)), (3, 1))  # the server takes the mark itself
+
+    def test_the_clans_quest_is_a_step_of_the_leader_and_an_errand_of_a_member(self):
+        s = FakeSession(level=52, adena=50000, sp=1500000)
+        s.quests = {}
+        in_clan(s, members=(("Mira", 5, True), ("Kael", 5, True)))
+        s.clan.level = 3
+        boss = self.desk(s)
+        boss.memory.joined("Wolves")
+        boss.memory.current["ranks_set"] = True
+        boss.proof = AllianceProof(s, None, None, None)
+        self.assertNotIn("quest", self.steps(boss))  # two members of 40+: the statue wants three
+        s.clan.members["bran"] = ClanMember("Bran", 44, 0, packets.PLEDGE_MAIN, True, grade=5)
+        self.assertAlmostEqual(self.steps(boss)["quest"], 0.55)
+        self.assertEqual(boss.brief()["quest"], {"id": 501, "stage": "start", "symbols": 0})
+        s.quests[501] = 2  # under way: nothing else comes first
+        self.assertAlmostEqual(self.steps(boss)["quest"], 0.9)
+        self.assertEqual(boss.brief()["quest"]["stage"], "symbols")
+        s.clan.level = 4
+        self.assertNotIn("quest", self.steps(boss))
+        # a member takes the part it is sent on, and one that carries a symbol is on its way without being told
+        m = FakeSession(name="Mira", level=45, adena=1000)
+        m.quests = {}
+        in_clan(m, leader="Aldric")
+        m.clan.level = 3
+        member = self.desk(m, persona())
+        member.watch()
+        member.proof = AllianceProof(m, None, None, None)
+        self.assertNotIn("errand", self.steps(member))
+        self.assertFalse(boss.sent({"quest": 501, "part": "symbol"}))  # the leader takes no errand
+        self.assertTrue(member.sent({"quest": 501, "part": "herb", "monster": 20644}))
+        self.assertIn("errand", self.steps(member))
+        self.assertEqual(member.brief()["errand"]["monster"], 20644)
+        member.memory.current.pop("errand")
+        m.char.items.append({"item_id": 3837, "count": 1, "object_id": 9837})
+        self.assertEqual((member.errand()["part"], member.brief()["errand"]["holds"]), ("deliver", 3837))
 
     def test_no_call_at_level_0_and_for_a_quests_reward(self):
         growth = ClanGrowth()

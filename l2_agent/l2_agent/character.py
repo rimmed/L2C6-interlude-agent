@@ -33,6 +33,7 @@ from .market.desk import MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
+from .clan.proof import AllianceProof
 from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
@@ -204,6 +205,7 @@ class Character:
         if self.cfg.clans:
             self.clan_desk = ClanDesk(s, self.agent, self.persona, self.traveller, self.talker, self.trader,
                                       self.cfg.state_dir, reserve=self.cfg.reserve, rng=self.rng)
+            self.clan_desk.proof = AllianceProof(s, self.quests, self.hunter, self.traveller)
             if self.market is not None:
                 self.market.clan_wants = self.clan_desk.wanted  # e.g. a Blood Mark for the clan's third level
         s.listeners.append(self._refresh_status)
