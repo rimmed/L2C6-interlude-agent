@@ -61,7 +61,7 @@ ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
 FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
         "gesture", "choose_room", "clan_invite", "clan_answer", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
-        "clan_steer", "clan_call")
+        "clan_steer", "clan_call", "clan_errand")
 #: what a dead character cannot do: refused, not put off until it is raised
 LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item")
 #: an Attack's hit flag: the hit carried a soulshot
@@ -443,7 +443,9 @@ class Mind:
         """Whether the player is of the party or a friend."""
         s = self.session
         name = (self.feed.name_of(oid) or "").lower()
-        return bool(name) and bool(s.party and oid in s.party.members or name in self.friends)
+        clan = getattr(s, "clan", None)  # a clanmate hands over what the clan's quest needs
+        return bool(name) and bool(s.party and oid in s.party.members or name in self.friends
+                                   or clan is not None and clan.in_clan and clan.member(name) is not None)
 
     def _beside(self, oid: int) -> bool:
         at = getattr(self.session, "players", {}).get(oid)
@@ -542,6 +544,8 @@ class Mind:
             return True, ""
         if k == "clan_call":  # the leader's call for a need, heard in the clan's chat
             return (True, "") if desk.called(a) else (False, "no call a member of a clan takes")
+        if k == "clan_errand":  # a part of the clan's quest, agreed in the clan's chat
+            return (True, "") if desk.sent(a) else (False, "no part of a clan's quest for this character")
         if k == "clan_steer":
             if not desk.is_leader:
                 return False, "not the leader of a clan"

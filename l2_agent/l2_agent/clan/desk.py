@@ -44,6 +44,8 @@ from .office import (
     WAREHOUSE_LEVEL,
     ClanOffice,
 )
+from .proof import CLAN_LEVEL as PROOF_LEVEL
+from .proof import DELIVER, DONE, MEMBER_LEVEL, START, SYMBOLS, AllianceProof
 from .state import Privilege
 
 log = logging.getLogger(__name__)
@@ -60,8 +62,10 @@ CALLED_BANK_EVERY_S = 1800.0
 WATCH_EVERY_S = 10.0
 #: members listed in the brief at most
 MEMBERS_SHOWN = 60
-STEPS = ("create", "ranks", "level_up", "give", "bring", "bank", "skills", "academy", "guard", "knights", "halls",
-         "bid", "ally", "own", "leave")
+#: a member does the part of the clan's quest it was sent on for so long
+ERRAND_S = 4 * 3600.0
+STEPS = ("create", "ranks", "level_up", "give", "bring", "quest", "errand", "bank", "skills", "academy", "guard", "knights",
+         "halls", "bid", "ally", "own", "leave")
 
 
 def _clamp(x: float) -> float:
@@ -92,6 +96,8 @@ class ClanDesk:
         self.office = ClanOffice(session, traveller, talker)
         self.bank = ClanBank(session, traveller, trader)
         self.hall = HallDesk(session, traveller, talker)
+        #: the clan's quest for its fourth level (the character gives it its quest runner and hunter)
+        self.proof: AllianceProof | None = None
         #: the player's other characters beside this one that are in no clan: [(name, object id)] (``Pilot.clanless``)
         self.windows = lambda: []
         #: why the character leaves its clan (set before the request, read when the server lets it go)
@@ -178,6 +184,33 @@ class ClanDesk:
             return None  # old, or the clan has that level by now
         return ClanNeed.load(heard)
 
+    def sent(self, errand: dict, now: float | None = None) -> bool:
+        """The leader sent the member on a part of the clan's quest (agreed in the clan's chat)."""
+        if self.proof is None or not self.state.in_clan or self.is_leader or not errand.get("part"):
+            return False
+        self.memory.current["errand"] = {"quest": int(errand.get("quest") or 0), "part": str(errand["part"]),
+                                         "monster": int(errand.get("monster") or 0),
+                                         "at": time.time() if now is None else now}
+        self.memory.save()
+        return True
+
+    def errand(self, now: float | None = None) -> dict | None:
+        """The part of the clan's quest the member is on; one that carries a thing of it is on its way to the leader."""
+        now = time.time() if now is None else now
+        if self.proof is None or not self.state.in_clan or self.is_leader:
+            return None
+        errand = self.memory.current.get("errand")
+        if errand and now - float(errand.get("at") or 0.0) <= ERRAND_S:
+            return errand
+        if self.proof.holds():
+            return {"quest": 501, "part": DELIVER, "monster": 0, "at": now}
+        return None
+
+    def helpers(self) -> int:
+        """Members beside the leader that the statue would take (level 40+)."""
+        return sum(1 for member in self.state.members.values()
+                   if member.level >= MEMBER_LEVEL and not self.state.is_leader(member.name))
+
     def wanted(self) -> dict[int, int]:
         """Things the clan needs that this character would hunt for: item id -> what one is worth to it."""
         need = self.call()
@@ -210,6 +243,10 @@ class ClanDesk:
         need = self.call(now)
         if need is not None:
             out["call"] = need.dump()
+        if self.proof is not None and leads and state.level == PROOF_LEVEL:
+            out["quest"] = self.proof.brief(True)
+        elif (errand := self.errand(now)) is not None:
+            out["errand"] = {**errand, **self.proof.brief(False)}
         if leads or out["may_invite"]:
             members = sorted(state.members.values(), key=lambda member: (not member.online, member.name))
             out["members"] = [{"name": member.name, "level": member.level, "online": member.online,
@@ -264,7 +301,14 @@ class ClanDesk:
                 and any(now - self._invited_own.get(name, 0.0) > 600.0 for name, _ in own):
             offer("own", 0.7)
         if not self.is_leader:
+            if self.errand(now) is not None:
+                offer("errand", 0.8)
             return out
+        if self.proof is not None and state.level == PROOF_LEVEL and (stage := self.proof.stage()) != DONE:
+            if stage != START:
+                offer("quest", 0.9)  # under way: the members wait for it, and the poison does not
+            elif self.helpers() >= SYMBOLS:
+                offer("quest", 0.55)
         if not self.memory.charter:  # a clan made for it (by a GM, or before this code): it writes its charter now
             self.leader.charter = ClanCharter.draw(self.persona, s.char.level, self.rng)
             self.memory.charter = self.leader.charter.dump()
@@ -377,6 +421,30 @@ class ClanDesk:
             return False
         self.refusal = f"the clan has a warehouse from level {WAREHOUSE_LEVEL} on"
         return True
+
+    def _quest(self) -> bool:
+        """The leader's next step of the clan's quest."""
+        if self.proof is None or not self.is_leader or self.state.level != PROOF_LEVEL:
+            self.refusal = "no quest of the clan to lead now"
+            return False
+        ok = self.proof.lead()
+        self.refusal = self.proof.refusal
+        return ok
+
+    def _errand(self) -> bool:
+        """The member's part of the clan's quest, as far as it goes now."""
+        errand = self.errand()
+        if errand is None:
+            self.refusal = "sent on no part of the clan's quest"
+            return False
+        following = self.proof.errand(errand["part"], errand.get("monster", 0))
+        self.refusal = self.proof.refusal
+        if following:
+            self.memory.current["errand"] = {**errand, "part": following,
+                                             "at": errand["at"] if following == errand["part"] else time.time()}
+        else:
+            self.memory.current.pop("errand", None)
+        return not self.refusal
 
     def _bring(self) -> bool:
         """Put the thing the leader called for into the clan's warehouse."""

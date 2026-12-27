@@ -67,6 +67,31 @@ def read_need(text: str) -> dict | None:
     return {"kind": "adena", "amount": adena, "level": int(level.group(1)), "item": 0}
 
 
+#: the clan's quest for its fourth level (501), as its leader and members speak of it in the clan's chat
+SHAMANS = {"Vanor Silenos Shaman": 20685, "Harit Lizardman Shaman": 20644, "Oel Mahum Witch Doctor": 20576}
+_STATUE = r"\bstatu\w*"
+_GOING = r"\b(idu|bizu|vze idu|zaraz budu)\b"
+_SENT = re.compile(r"([A-Za-z0-9]{2,16}) (?:з|на|from) (" + "|".join(SHAMANS) + ")", re.I)
+
+
+def read_quest(text: str) -> dict | None:
+    """
+    A line of the clan's quest: ``{"part": "symbol"}`` (the leader calls three members to the statue),
+    ``{"part": "herb", "who": {name: shaman id}}`` (it sends them for the herbs), ``{"part": "going"}`` (a member
+    answers that it comes), or ``None``.
+    """
+    sent = {name.lower(): next(i for shaman, i in SHAMANS.items() if shaman.lower() == which.lower())
+            for name, which in _SENT.findall(text)}
+    if sent:
+        return {"part": "herb", "who": sent}
+    low = skeleton(text)
+    if not re.search(_STATUE, low):
+        return None
+    if re.search(_GOING, low):
+        return {"part": "going"}
+    return {"part": "symbol"} if re.search(r"\b40\b", low) else None
+
+
 @dataclass(frozen=True)
 class ClanLine:
     """What one chat line said about a clan."""
@@ -156,6 +181,17 @@ class Recruiter:
                   "народ, для {level} рівня клану треба {item}. якщо в когось є, киньте на склад")
     WILL_GIVE = ("ок, закину", "зараз скину трохи", "+ скинусь", "добре, кину що можу", "закину як буду в місті")
     WILL_HUNT = ("гляну, може виб'ю", "спробую вибити", "ок, пошукаю", "як буде, покладу на склад")
+    Q_SYMBOLS = ("роблю квест на 4 рівень клану. треба троє 40+ до статуї біля Kalis (на північ від Орена), "
+                 "символ потім мені в трейд",
+                 "народ, квест на альянс: потрібні троє 40+ до статуї жертвоприношення. я стою поруч, біля Kalis",
+                 "хто 40+ і вільний? треба троє до статуї біля Kalis для квесту на 4 лвл клану, символи мені")
+    Q_GOING = ("+ йду до статуї", "йду до статуї, буду за кілька хвилин", "+ біжу до статуї")
+    Q_HERBS = ("отруту випив, часу година. трави: {a} з Vanor Silenos Shaman, {b} з Harit Lizardman Shaman, "
+               "{c} з Oel Mahum Witch Doctor. потім усі до Атреї на скрині, кров мені",
+               "я під отрутою. {a} з Vanor Silenos Shaman, {b} з Harit Lizardman Shaman, {c} з Oel Mahum Witch Doctor: "
+               "по траві з кожного, далі Атрея і скрині, кров несіть мені")
+    Q_OK = ("ок, пішов", "+ зрозумів", "ок, зроблю")
+    Q_DONE = ("квест зроблено, дякую всім! беру 4 рівень", "є Proof of Alliance. дякую, без вас ніяк")
     LEVEL_UP = ("клан тепер {level} рівня, вітаю всіх!", "є {level} рівень клану! дякую всім, хто скидався",
                 "апнули клан до {level}, молодці")
 
