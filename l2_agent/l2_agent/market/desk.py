@@ -62,6 +62,8 @@ TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
 TRADER_BUYS_TO, TRADER_SELLS_FROM = 0.85, 0.95
 #: at most this share of the adena goes to one purchase from a player
 SPENDS = 0.4
+#: it begins to haggle for the shots it needs at this share of the most it pays
+SHOTS_BID = 0.85
 #: so far it walks to look for shots in the players' stores when a merchant has them too
 SHOTS_WALK = 4000.0
 #: a store's list looked at this long ago is looked at again
@@ -425,13 +427,17 @@ class MarketDesk:
         for i, n in wanted.items():
             most = p.most(i)
             if i == shot_item:  # it needs them: any player's under the merchant's price will do
-                most = max(most, int(self.sources.worth(i)))
+                most = max(most, round(self.sources.worth(i)))
             elif i in crafts:
                 most = crafts[i][1]
             elif economy >= TRADER_ECONOMY:  # bought to be sold again: with a margin
                 most = min(most, int(p.value(i) * TRADER_BUYS_TO))
-            out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": n, "bid": min(p.bid(i), most),
-                        "most": most, "value": round(p.value(i)), **({"craft": True} if i in crafts and self.stock.kind(i) != "recipe" else {})})
+            bid = p.bid(i)
+            if i == shot_item:  # 6 for what costs a crafter 10 and at the merchant 12 ends every talk
+                bid = max(bid, int(most * SHOTS_BID))
+            craft = {"craft": True} if i in crafts and self.stock.kind(i) != "recipe" else {}
+            out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": n, "bid": min(bid, most),
+                        "most": most, "value": round(p.value(i)), **craft})
         for wish in wishes:
             i, most = wish["item_id"], wish["most"]
             if i not in wanted:
@@ -645,15 +651,17 @@ class MarketDesk:
             far = self.session.distance(spot.x, spot.y) > SHOTS_WALK
             if far and self.session.knowledge.sellers_of(shot) or not self.go_to():
                 return 0
-        most, bought = max(self.prices.most(shot), int(self.sources.worth(shot))), 0
-        self.wanting[shot] = {"item_id": shot, "count": count, "most": most}
+        most, bought = max(self.prices.most(shot), round(self.sources.worth(shot))), 0
         self.browse("sell", stop=stop)
+        # only now: while it looks around the list of its wants is made anew, without the shots it still has enough of
+        self.wanting[shot] = {"item_id": shot, "count": count, "most": most}
         for seller, item_id, pieces, price in self.bargains():
             if item_id == shot and bought < count and not (stop is not None and stop()):
                 bought += self.buy_from(seller, shot, min(pieces, count - bought), price)
-        self.wanting[shot]["count"] -= bought
-        if self.wanting[shot]["count"] <= 0:
-            del self.wanting[shot]
+        if bought >= count:
+            self.wanting.pop(shot, None)
+        elif shot in self.wanting:
+            self.wanting[shot]["count"] = count - bought
         self.prices.save()
         return bought
 
