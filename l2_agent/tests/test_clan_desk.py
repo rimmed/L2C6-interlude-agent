@@ -678,6 +678,27 @@ class DeskTest(unittest.TestCase):
         self.assertTrue(boss.run("level_up"))
         self.assertEqual((s.clan.level, s.item_count(BLOOD_MARK)), (3, 1))  # the server takes the mark itself
 
+    def test_an_order_that_comes_during_a_part_is_kept(self):
+        """2026-12-27: the way to the statue ended after the leader's order for the herb, and took the order away."""
+        s = FakeSession(name="Mira", level=52)
+        s.quests = {}
+        in_clan(s, leader="Aldric")
+        member = self.desk(s)
+        member.memory.joined("Wolves")
+        herb = {"quest": 501, "part": "herb", "monster": 20685}
+
+        def errand(part, monster=0):
+            if part == "symbol":
+                member.sent(herb)
+            return ""
+
+        member.proof = SimpleNamespace(errand=errand, refusal="", holds=lambda: 0)
+        member.sent({"quest": 501, "part": "symbol"}, time.time() - 60)
+        member.run("errand")
+        self.assertEqual(member.memory.current["errand"]["part"], "herb")
+        member.run("errand")
+        self.assertNotIn("errand", member.memory.current)
+
     def test_the_clans_quest_is_a_step_of_the_leader_and_an_errand_of_a_member(self):
         s = FakeSession(level=52, adena=50000, sp=1500000)
         s.quests = {}

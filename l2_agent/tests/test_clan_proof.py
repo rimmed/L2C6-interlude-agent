@@ -278,6 +278,13 @@ class TalkTest(unittest.TestCase):
         kael.rng.random = lambda: 0.0
         self.assertTrue(kael.event(self.chat("Aldric", herbs.text), NOW + 601))
         self.assertEqual(self.commands(kael.step(NOW + 602))[0]["args"], {"quest": 501, "part": "herb", "monster": 20644})
+        # still on its way to the statue (called twice), or with the symbol handed over: the herb goes first
+        for errand, goes in (({"part": "symbol", "holds": 0}, True), ({"part": "deliver", "holds": 0}, True),
+                             ({"part": "deliver", "holds": P.BLOOD}, False), ({"part": "herb", "holds": 0}, False)):
+            bran = self.talk("Bran", 6)
+            bran.told(self.status("Bran", {"leader": False, "errand": {"quest": 501, **errand}}, at=NOW + 600))
+            bran.rng.random = lambda: 0.0
+            self.assertEqual(bran.event(self.chat("Aldric", herbs.text), NOW + 601), goes)
         dana = self.talk("Dana", 5)
         dana.told(self.status("Dana", {"leader": False}, at=NOW + 600))
         self.assertFalse(dana.event(self.chat("Aldric", herbs.text), NOW + 601))  # not named

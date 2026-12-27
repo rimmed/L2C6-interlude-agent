@@ -27,7 +27,7 @@ from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
 from ..clan.ambition import HUNTER_LEVEL, PART_MONSTERS
 from ..clan.ambition import QUEST as AMBITION_QUEST
-from ..clan.proof import DELIVER, MEMBER_LEVEL, POISONED, SYMBOL_PART, WAIT_SYMBOLS
+from ..clan.proof import BLOOD, DELIVER, MEMBER_LEVEL, POISONED, SYMBOL_PART, WAIT_SYMBOLS
 from ..clan.proof import QUEST as PROOF_QUEST
 from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_level, read_need, read_put, read_quest
 from ..clan.state import ClanMember, ClanState
@@ -497,7 +497,11 @@ class ClanTalk:
             if quest["part"] == "going" and speaker not in self._helpers:
                 self._helpers.append(speaker)
             return quest["part"] == "going"
-        if not from_leader or self.me.get("errand"):
+        errand = self.me.get("errand") or {}
+        # the poisoned leader has its symbols: who is named for a herb leaves the way to the statue
+        past = quest["part"] == "herb" and errand.get("part") in (SYMBOL_PART, DELIVER) and not errand.get("herb") \
+            and errand.get("holds") != BLOOD
+        if not from_leader or errand and not past:
             return False
         if quest["part"] == SYMBOL_PART:
             if int(self._status.get("level") or 0) < MEMBER_LEVEL or self.rng.random() > 0.5 + 0.5 * self.leaning.loyalty:

@@ -524,6 +524,9 @@ class ClanDesk:
         quest = self.quest(int(errand["quest"]))
         following = quest.errand(errand["part"], errand.get("monster", 0))
         self.refusal = quest.refusal
+        now_on = self.memory.current.get("errand") or {}
+        if (now_on.get("at"), now_on.get("part")) != (errand["at"], errand["part"]):
+            return not self.refusal  # the leader sent it on something else meanwhile
         if following:
             self.memory.current["errand"] = {**errand, "part": following,
                                              "at": errand["at"] if following == errand["part"] else time.time()}
