@@ -1,0 +1,8 @@
+{"kind": "hold", "args": {"x": 85310, "y": 23000, "z": -3512}, "why": "until the friend is here", "id": "c1798396805-3d2fec"}
+{"kind": "hold", "args": {"x": 85310, "y": 23000, "z": -3512}, "why": "until the friend is here", "id": "c1798396811-7d2371"}
+{"kind": "invite", "args": {"player": "Nerissha"}, "why": "the owner's party", "id": "c1798397107-94c46f"}
+{"kind": "lead", "args": {"healer": "Nerissha", "x": 87500, "y": 26500, "z": -3590, "radius": 2500}, "why": "the owner's party", "id": "c1798397153-cfbddf"}
+{"kind": "lead", "args": {"healer": "Nerissha", "x": 87500, "y": 26500, "z": -3590, "radius": 2500}, "why": "the friend said not to wait", "id": "c1798398028-666440"}
+{"kind": "go_to", "args": {"x": 88760, "y": 23928, "z": -3592}, "why": "out of the crater", "id": "c1798398564-d0ee94"}
+{"kind": "lead", "args": {"healer": "Nerissha", "x": 88000, "y": 26600, "z": -3590, "radius": 2000}, "why": "the field away from the rim of the crater", "id": "c1798398746-b1f895"}
+{"kind": "log_out", "args": {}, "why": "the game is over", "id": "c1798400638-84c184"}
