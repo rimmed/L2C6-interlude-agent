@@ -1,0 +1,40 @@
+"""In which market town a thing was seen or offered for sale by players, and where a look for it was in vain."""
+
+from __future__ import annotations
+
+from .places import MARKETS, nearest_market
+
+#: a store seen or an offer heard this long ago says little about now; a town without it is left alone as long
+SOLD_S, EMPTY_S = 5400.0, 2700.0
+
+
+class WhereSold:
+    """The memory of one player for one session."""
+
+    def __init__(self):
+        self._sold: dict[tuple[int, str], float] = {}
+        self._empty: dict[tuple[int, str], float] = {}
+
+    def seen(self, item_id: int, town: str, now: float) -> None:
+        if town in MARKETS:
+            self._sold[item_id, town] = max(now, self._sold.get((item_id, town), 0.0))
+
+    def in_vain(self, item_id: int, town: str, now: float) -> None:
+        self._empty[item_id, town] = now
+
+    def known(self, item_id: int, now: float) -> list[str]:
+        """The towns it is sold in as far as the player knows, the latest news first."""
+        towns = [(at, town) for (i, town), at in self._sold.items()
+                 if i == item_id and now - at < SOLD_S and at > self._empty.get((i, town), 0.0)]
+        return [town for _, town in sorted(towns, reverse=True)]
+
+    def pick(self, item_id: int, x: float, y: float, now: float) -> str:
+        """
+        The town to look for it in: the nearest it is known to be sold in, else the nearest one when that was not
+        looked at of late; ``""``: none, until somebody offers it.
+        """
+        known = self.known(item_id, now)
+        if known:
+            return min(known, key=lambda town: MARKETS[town].distance(x, y))
+        near = nearest_market(x, y)[0]
+        return "" if now - self._empty.get((item_id, near), -EMPTY_S) < EMPTY_S else near

@@ -256,7 +256,7 @@ class DoCraftTest(GearCase):
     def test_from_the_warehouse_to_the_necklace(self):
         desk = self.smith({i: n for i, n in GOODS.items() if i != STEM})
         desk.stockroom.moved(STEM, 100)
-        s, done = desk.session, []
+        s, done, worn = desk.session, [], []
 
         def add(item_id, count):
             s.char.items.append({"object_id": 900 + item_id, "item_id": item_id, "count": count, "equipped": 0})
@@ -271,11 +271,13 @@ class DoCraftTest(GearCase):
         desk.shop.close = lambda: True
         player = SimpleNamespace(
             market=desk, session=s, _market_stop=lambda: False,
-            equipment=SimpleNamespace(stock=lambda buy: [add(i, n) for i, n in buy.items()]),
+            equipment=SimpleNamespace(stock=lambda buy: [add(i, n) for i, n in buy.items()],
+                                      wear_best=lambda: worn.append(1)),
             workshop=SimpleNamespace(work=lambda steps, _stop: done.extend(steps) or Made(1, 1, 1)))
         self.assertTrue(Character._do_craft(player))
         self.assertEqual([(step.recipe.product_id, step.runs) for step in done],
                          [(HEMP, 20), (COKES, 5), (MOLD, 1), (DEVOTION, 1)])
+        self.assertEqual(worn, [1])  # it may be better than its own: that one is for sale then
 
     def test_nothing_is_made_when_the_merchant_had_nothing(self):
         desk = self.smith(GOODS)

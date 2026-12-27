@@ -95,7 +95,9 @@ BUY_LIKED, BUY_AGAIN_S = 0.45, 1200.0
 #: slower without shots on the same ground and died no more often; two levels lower brought them nothing
 UNSHOT_BELOW = 1.0
 #: a trip to a market for shots no merchant has: with this much adena, at most this often
-SHOTS_TRIP_ADENA, SHOTS_TRIP_S = 10_000, 2700.0
+SHOTS_TRIP_ADENA, SHOTS_TRIP_S = 10_000, 600.0
+#: how much it wants to go where they are sold: before the store with its own goods
+SHOTS_KNOWN = 0.97
 #: a crafter in a town looks once what its warehouse holds: the materials and recipes there decide what it makes
 STOCKROOM_LIKED = 0.75
 #: options this far below the best are not considered
@@ -462,8 +464,10 @@ class Character:
         if not self.hunt_check.ready(in_town=False) and not self.in_town:
             shop = max(shop, MUST_SHOP + 0.15)  # out of something out there: home for more
         if self.market is not None and self.hunt_check.only_players_have_shots() and s.adena >= SHOTS_TRIP_ADENA \
-                and time.time() - self._shots_trip_at >= SHOTS_TRIP_S:
-            out.append(Option(("shots",), 0.5 + 0.2 * p.conscientiousness))
+                and time.time() - self._shots_trip_at >= SHOTS_TRIP_S and (town := self._shots_town()):
+            shot = self.equipment._shot_item()
+            sold = town in self.market.where.known(shot, time.time())
+            out.append(Option(("shots",), SHOTS_KNOWN if sold else 0.5 + 0.2 * p.conscientiousness))
         if shop > 0.15:
             low = career and s.item_count(LESSER_HEALING_POTION) < self.cfg.potions_min and s.adena >= 3000
             out.append(Option(("shop", level), max(shop, 0.86) if low else shop))
@@ -705,13 +709,22 @@ class Character:
         return got
 
     def _do_shots(self) -> bool:
-        """To the nearest market for the shots no merchant has; without a seller there it plays on without."""
-        shot = self.equipment._shot_item()
-        if not shot or not self.market.go_to():
+        """
+        To a market for the shots no merchant has, one they are known to be sold on if there is any; without a seller
+        there it plays on without, until it hears of one.
+        """
+        shot, town = self.equipment._shot_item(), self._shots_town()
+        if not shot or not town or not self.market.go_to(town):
             return False  # no way there from here: from the next place perhaps
         self._shots_trip_at = time.time()
-        self._shots_of_players(shot, self.hunt_check.norms()[SHOTS].full)
+        if not self._shots_of_players(shot, self.hunt_check.norms()[SHOTS].full) and not self.in_fight:
+            self.market.where.in_vain(shot, town, time.time())
         return True
+
+    def _shots_town(self) -> str:
+        """Where to look for the shots it needs, ``""``: nowhere for now."""
+        self.market.hear()
+        return self.market.where.pick(self.equipment._shot_item() or 0, *self.session.position[:2], time.time())
 
     def _own_shots(self) -> dict[int, int]:
         shot = self.equipment._shot_item()
@@ -751,6 +764,8 @@ class Character:
             log.info("Not all goods for %s are there", order.recipe.name)
             return False
         made = self.workshop.work(bill.steps, self._market_stop)
+        if made.runs and planner.is_gear(order.recipe.product_id):
+            self.equipment.wear_best()  # better than what it wears: that one goes to the store then
         self.market.log.write("craft", item_id=order.recipe.product_id, runs=made.runs, count=made.pieces,
                               cost=round(order.cost, 1), price=order.price, own=order.own, stopped=made.stopped)
         return made.runs > 0
