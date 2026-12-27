@@ -102,6 +102,12 @@ class CraftPlanner:
         parts = {i for r in known for i, _ in r.ingredients}
         return [r for r in known if r.product_id not in parts]
 
+    def can_make(self, item_id: int) -> bool:
+        """It knows how, has the skill and the MP for it, and the goods are to be had now."""
+        s = self.session
+        recipes = [r for r in self.finals() if r.product_id == item_id and r.mp <= (s.char.max_mp or 0) and not self.book.refusal(r)]
+        return bool(recipes) and (order := self.order()) is not None and order.recipe in recipes
+
     def supply(self) -> dict[int, int]:
         """What it makes for itself and for the other dwarves of its circle (item id -> how many)."""
         out = dict(self.own())

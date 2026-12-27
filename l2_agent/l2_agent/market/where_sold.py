@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from .places import MARKETS
 
-#: a store seen or an offer heard this long ago says little about now; a town without it is left alone as long
-SOLD_S, EMPTY_S = 5400.0, 2700.0
+#: a store seen or an offer heard this long ago says little about now (who has shots tells of them every 10-20 minutes;
+#: 2026-12-27 three went to Gludio for some sold out long ago); a town without it is left alone as long
+SOLD_S, EMPTY_S = 1800.0, 2700.0
 
 
 class WhereSold:

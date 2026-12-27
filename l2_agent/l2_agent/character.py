@@ -507,8 +507,7 @@ class Character:
         shop = self.equipment.need_of_shop(p.conscientiousness)
         if not self.hunt_check.ready(in_town=False) and not self.in_town:
             shop = max(shop, MUST_SHOP + 0.15)  # out of something out there: home for more
-        if self.market is not None and self.hunt_check.only_players_have_shots() and s.adena >= SHOTS_TRIP_ADENA \
-                and time.time() - self._shots_trip_at >= SHOTS_TRIP_S and (town := self._shots_town()):
+        if self._may_look_for_shots() and (town := self._shots_town()):
             shot = self.equipment._shot_item()
             sold = town in self.market.where.known(shot, time.time())
             out.append(Option(("shots",), SHOTS_KNOWN if sold else 0.5 + 0.2 * p.conscientiousness))
@@ -778,6 +777,18 @@ class Character:
         if count > 0 and not self._shots_of_players(shot, count) and not self.in_fight:
             self.market.where.in_vain(shot, town, time.time())
         return True
+
+    def _may_look_for_shots(self) -> bool:
+        return self.market is not None and self.hunt_check.only_players_have_shots() \
+            and self.session.adena >= SHOTS_TRIP_ADENA and time.time() - self._shots_trip_at >= SHOTS_TRIP_S \
+            and not self.market.makes(self.equipment._shot_item())
+
+    def shots_sold_in(self) -> str:
+        """The town it knows players sell the shots in that it is out of, ``""``: not out of them, or it knows none."""
+        if not self._may_look_for_shots():
+            return ""
+        town = self._shots_town()
+        return town if town in self.market.where.known(self.equipment._shot_item(), time.time()) else ""
 
     def _shots_town(self) -> str:
         """Where to look for the shots it needs, ``""``: nowhere for now."""

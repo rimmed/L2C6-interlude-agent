@@ -99,12 +99,20 @@ class MarketEveningTest(unittest.TestCase):
         """2026-12-27: two of 52 ads named shots, and the buyers went from town to town in vain."""
         shots = {"item_id": 1463, "name": "Soulshot: D-grade", "count": 3000, "ask": 11, "least": 9, "value": 11}
         link = SimpleNamespace(name="Gnom", talker=None, status={
-            "market": {"goods": [goods(ask=100, count=500), shots], "wants": [], "town": "Gludin"}})
+            "market": {"goods": [goods(ask=100, count=500), shots], "wants": [], "town": "Gludin", "on_market": True}})
         talk = MarketTalk(random.Random(2))
         lines = [(t, line) for t in range(0, 3600, 30) if (line := talk.shout(link, float(t)))]
         told = [t for t, line in lines if "сс д" in line and line.endswith("Gludin")]
         self.assertEqual(told[0], 0)
         self.assertTrue(3 <= len(told) <= 7, told)
+        self.assertIsNotNone(talk._shots_ad(link, 5000.0))
+        shots["count"] += 500
+        self.assertIsNone(talk._shots_ad(link, 5010.0))
+        shots["count"] += 500
+        self.assertIsNotNone(talk._shots_ad(link, 5020.0), "a new batch is told of at once")
+        link.status["market"]["on_market"] = False
+        self.assertIsNone(talk._shots_ad(link, 9000.0), "it is away: nobody would find it")
+        link.status["market"]["on_market"] = True
         shots["count"] = 100
         self.assertIsNone(talk._shots_ad(link, 9000.0), "a handful waits its turn among the other goods")
 
@@ -115,7 +123,7 @@ class MarketEveningTest(unittest.TestCase):
         self.assertEqual(set(names), GRADED_SHOTS)
         for item_id, name in names.items():
             link = SimpleNamespace(name="Gnom", talker=None, status={"market": {
-                "goods": [{"item_id": item_id, "name": name, "count": 900, "ask": 60, "least": 50}], "town": "Giran"}})
+                "goods": [{"item_id": item_id, "name": name, "count": 900, "ask": 60, "least": 50}], "town": "Giran", "on_market": True}})
             line = MarketTalk(random.Random(item_id)).shout(link, 0.0)
             self.assertEqual([(o.side, o.item_id) for o in parse_offer(line, names, lambda _i: 60)], [("wts", item_id)], line)
 

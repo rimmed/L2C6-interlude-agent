@@ -79,7 +79,7 @@ class CrafterCase(unittest.TestCase):
         spot = MARKETS["Gludin"]
         items = [{"object_id": n, "item_id": i, "count": c, "equipped": 0} for n, (i, c) in enumerate(bag.items(), 1)]
         s = SimpleNamespace(
-            knowledge=world or World(), adena=adena, position=(spot.x, spot.y, spot.z), shops={}, chat=[], players={}, npcs={},
+            settle_bag=lambda: None, bag_at=0.0, knowledge=world or World(), adena=adena, position=(spot.x, spot.y, spot.z), shops={}, chat=[], players={}, npcs={},
             players_sitting=set(), players_seated=set(),
             recipe_books={True: {20} if known else set()}, distance=lambda x, y: 0.0,
             item_count=lambda i: sum(x["count"] for x in items if x["item_id"] == i),
@@ -239,6 +239,25 @@ class MarketTest(CrafterCase):
         self.assertEqual(len(opened), 3)
         for n, at in enumerate(opened):  # none where one sits, none where it was refused
             self.assertGreater(min(math.dist(at, t) for t in taken + opened[:n]), 69.0)
+
+    def test_the_store_after_a_sale_has_what_is_left(self):
+        """2026-12-27: a dwarf sat 16 minutes with 2676 soulshots it had just sold; the server showed an empty store."""
+        desk, offered = self.crafter({SHOT: 1600}), []
+        desk._walk_to = lambda *_a, **_k: True
+        desk.shop.open_sell = lambda order, _title: offered.append(order) or True
+        desk.plan()
+
+        def settle():
+            desk.session.char.items[0]["count"], desk.session.bag_at = 900, time.time() + 1.0
+        desk.session.settle_bag = settle
+        self.assertTrue(desk.open_sell())
+        self.assertEqual([count for _object, count, _price in offered[0]], [900])
+
+    def test_a_crafter_does_not_buy_what_it_makes(self):
+        self.assertTrue(self.crafter({}).makes(SHOT))
+        self.assertFalse(self.crafter({}, known=False).makes(SHOT))
+        self.assertFalse(self.crafter({}, adena=1000).makes(SHOT), "no adena for the materials: it cannot")
+        self.assertFalse(self.crafter({}, world=World(gear=False)).makes(SHOT), "no crystals to be had")
 
     def test_no_room_no_store(self):
         desk = self.crafter({SHOT: 100})

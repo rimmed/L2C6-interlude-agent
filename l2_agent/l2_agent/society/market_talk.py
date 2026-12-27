@@ -26,8 +26,8 @@ TALK_S = 300.0
 #: an agent's own WTS / WTB in the trade chat at most this often (and only with goods worth it)
 SHOUT_EVERY_S = (900.0, 1800.0)
 SHOUT_WORTH = 1000
-#: shots for sale are told of again after so long, and a handful is not worth anybody's way
-SHOTS_EVERY_S, SHOTS_LEAST = (600.0, 1200.0), 200
+#: shots for sale are told of again after so long, or when there are so many more; a handful is not worth anybody's way
+SHOTS_EVERY_S, SHOTS_MORE, SHOTS_LEAST = (600.0, 1200.0), 1000, 200
 #: whispers answer an ad for so long
 AD_S = 900.0
 #: a deal agreed on is the only one until it is done or called off, or so long (the way there and the wait)
@@ -105,8 +105,8 @@ class MarketTalk:
         self.rng = rng or random.Random()
         self.talks: dict[tuple[str, str], Talk] = {}
         self.shout_at: dict[str, float] = {}
-        #: agent -> when it may tell of its shots again
-        self.shots_at: dict[str, float] = {}
+        #: agent -> shots it told of: item id -> (when to tell again, how many there were)
+        self.shots_told: dict[str, dict[int, tuple[float, int]]] = {}
         #: agent -> its own last ad: (side, town, when); a whisper after it is about these things
         self.advertised: dict[str, tuple[str, str, float]] = {}
         #: hagglings that came to nothing: (agent, player) -> (the talk, when)
@@ -449,13 +449,17 @@ class MarketTalk:
         """
         market = self._market(link)
         town = str(market.get("town") or "")
-        if not town or now < self.shots_at.get(link.name, 0.0):
+        if not town or not market.get("on_market"):  # it works out of the town yet: nobody would find it
             return None
+        told = self.shots_told.setdefault(link.name, {})
         shots = [g for g in market.get("goods", []) if int(g["item_id"]) in GRADED_SHOTS and g.get("count", 0) >= SHOTS_LEAST]
-        if not shots:
+        new = [g for g in shots if (last := told.get(int(g["item_id"]))) is None or now >= last[0]
+               or g["count"] >= last[1] + SHOTS_MORE]
+        if not new:
             return None
+        for g in shots:
+            told[int(g["item_id"])] = (now + self.rng.uniform(*SHOTS_EVERY_S), int(g["count"]))
         self.advertised[link.name] = ("wts", town, now)
-        self.shots_at[link.name] = now + self.rng.uniform(*SHOTS_EVERY_S)
         names = ", ".join(self._called(g) for g in sorted(shots, key=lambda g: -g["count"])[:3])
         return f"{self.rng.choice(SHOUT_SELL).format(names=names)}, {town}"
 

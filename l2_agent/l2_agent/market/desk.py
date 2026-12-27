@@ -504,6 +504,8 @@ class MarketDesk:
         shots = shots_left(s, shot_item) if shot_item else 0
         if shot_item and shots < shot_target / 2:
             wanted[shot_item] = shot_target - shots
+        for item_id in [i for i in wanted if self.makes(i)]:
+            del wanted[item_id]  # two dwarves sold one another the same 2000 soulshots to and fro
         if economy >= TRADER_ECONOMY:
             for item_id in TRADE_MATERIALS:
                 wanted.setdefault(item_id, TRADER_WANTS)
@@ -560,6 +562,7 @@ class MarketDesk:
                     self.demand.note(item_id, "sold", player)
             self.prices.save()
             self.demand.save()
+            self.session.settle_bag()  # what comes next is planned with the true bag
             if 57 in give and self.wear is not None and any(self._slot_of(i) for i in goods):
                 self.wear()
         return result
@@ -593,7 +596,11 @@ class MarketDesk:
     def open_sell(self, items: list[tuple[int, int, int]] | None = None, title: str | None = None) -> bool:
         """Go to the market and open a sell store with ``items`` (item id, count, price) or the decided batches."""
         s = self.session
-        items = self.sell_items() if items is None else items
+        s.settle_bag()
+        if items is None:
+            if s.bag_at > self.decided_at:  # sold since then: 2026-12-27 two dwarves sat 16 and 20 minutes with a store
+                self.plan()  # of shots that were gone or their own
+            items = self.sell_items()
         if not items:
             return False
         order, names = [], []
@@ -626,6 +633,7 @@ class MarketDesk:
         sit = minutes if minutes is not None else 10.0 + 20.0 * self.disposition.patience
         listed, since = list(self.shop.listed), time.time()
         deals = self.shop.sit(sit, stop)
+        self.session.settle_bag()
         self.shelved(listed, (time.time() - since) / 3600.0, {d["item_id"] for d in deals})
         self.prices.save()
         if deals:
@@ -782,6 +790,10 @@ class MarketDesk:
         if not self.session.knowledge.sellers_of(shot):
             worth = max(worth, round(self.session.knowledge.item_price(shot) * NPC_TAX * SHOTS_SCARCE))
         return max(self.prices.most(shot), worth)
+
+    def makes(self, item_id: int) -> bool:
+        """A crafter that can work now and has the recipe: it buys none of these of players."""
+        return self.craft is not None and self.craft.can_make(item_id)
 
     def buy_shots(self, shot: int, count: int, stop: Callable[[], bool] | None = None) -> int:
         """
