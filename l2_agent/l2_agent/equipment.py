@@ -73,6 +73,10 @@ def weapon_of(session):
                  and (row := knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"), None)
 
 
+#: with fewer blessed spiritshots than this a mystic takes the plain ones it has
+BLESSED_LEAST = 10
+
+
 def shot_of(session) -> int | None:
     """
     The shot the weapon in hand takes (``None``: no weapon, or the bag is not known). A mystic's is the blessed one while
@@ -84,8 +88,10 @@ def shot_of(session) -> int | None:
     grade = weapon["crystal_type"] if isinstance(weapon["crystal_type"], str) else ""
     if not is_mage(session.char.class_id):
         return SOULSHOTS.get(grade)
-    blessed = BLESSED_SPIRITSHOTS.get(grade)
-    return blessed if any(i["item_id"] == blessed for i in session.char.items) else SPIRITSHOTS.get(grade)
+    blessed, plain = BLESSED_SPIRITSHOTS.get(grade), SPIRITSHOTS.get(grade)
+    count = {i["item_id"]: int(i.get("count", 1)) for i in session.char.items}
+    # the last few, too few for a cast, do not keep it from the plain ones it has
+    return blessed if count.get(blessed, 0) >= (BLESSED_LEAST if plain in count else 1) else plain
 
 
 def arrows_of(session) -> int | None:
@@ -94,14 +100,20 @@ def arrows_of(session) -> int | None:
     return ARROWS[grade_of(weapon)] if weapon is not None and weapon["weapon_type"] == BOW else None
 
 
+def shot_kinds(shot: int) -> tuple[int, ...]:
+    """``shot`` and what does as well for the weapon: the plain and the blessed spiritshots of a grade, ``shot`` first."""
+    grade = next((g for kinds in (SPIRITSHOTS, BLESSED_SPIRITSHOTS) for g, i in kinds.items() if i == shot), None)
+    other = {SPIRITSHOTS.get(grade), BLESSED_SPIRITSHOTS.get(grade)} - {None, shot}
+    return shot, *sorted(other)
+
+
 def shots_left(session, shot: int | None) -> int:
     """
     How many of ``shot`` are in the bag, with what does as well: the beginner's in a weapon without a grade, the
     plain and the blessed ones of a grade for each other.
     """
-    grade = next((g for kinds in (SPIRITSHOTS, BLESSED_SPIRITSHOTS) for g, i in kinds.items() if i == shot), None)
     beginner = {SOULSHOTS[""]: SOULSHOT_BEGINNER, SPIRITSHOTS[""]: SPIRITSHOT_BEGINNER}.get(shot)
-    fit = {shot, beginner, SPIRITSHOTS.get(grade), BLESSED_SPIRITSHOTS.get(grade)} - {None}
+    fit = {*shot_kinds(shot), beginner} - {None}
     return sum(session.item_count(i) for i in fit)
 
 

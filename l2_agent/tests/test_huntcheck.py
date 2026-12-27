@@ -173,10 +173,11 @@ class PlayersShotsTest(unittest.TestCase):
         market = SimpleNamespace(buy_shots=lambda shot, count, stop: stops.append(stop()) or 300, where=where,
                                  go_to=lambda town: trips.append(town) or len(trips) > 1)
         bag = self.bag()
-        me = SimpleNamespace(session=bag, market=market, in_fight=False, mind=SimpleNamespace(interrupt=lambda: True), _shots_trip_at=0.0,
+        me = SimpleNamespace(session=bag, market=market, in_fight=False, mind=SimpleNamespace(interrupt=lambda: True, deal_waits=lambda: False), _shots_trip_at=0.0,
                              equipment=SimpleNamespace(auto_shots=lambda: None, _shot_item=lambda: SHOT),
                              hunt_check=check(bag))
         me._shots_town = lambda: "Dion"
+        me._deal_waits = lambda: Character._deal_waits(me)
         me._shots_of_players = lambda shot, count: Character._shots_of_players(me, shot, count)
         self.assertEqual(me._shots_of_players(SHOT, 300), 300)
         self.assertEqual(stops, [False])
@@ -200,6 +201,15 @@ class PlayersShotsTest(unittest.TestCase):
             me.fighter = SimpleNamespace(rooms=SimpleNamespace(asked_rest=0.0))
             self.assertTrue(Mind._act(mind, SimpleNamespace(kind=kind, args={}))[0])
             self.assertEqual(done, [("players", True), "merchant"], kind)
+
+    def test_a_mage_takes_the_plain_ones_when_nobody_has_blessed(self):
+        """2026-12-27: a mage looked for blessed ones in three towns while plain ones were for sale."""
+        plain, blessed = 2510, 3948
+        asked = []
+        me = SimpleNamespace(in_fight=False, _deal_waits=lambda: False, equipment=SimpleNamespace(auto_shots=lambda: None),
+                             market=SimpleNamespace(buy_shots=lambda i, n, stop: asked.append((i, n)) or (600 if i == plain else 100)))
+        self.assertEqual(Character._shots_of_players(me, blessed, 700), 700)
+        self.assertEqual(asked, [(blessed, 700), (plain, 600)])
 
     def test_no_merchant_has_shots_it_goes_to_the_players_and_back(self):
         """2026-12-27: five of the seven without shots were in a party, and none of them ever went for any."""

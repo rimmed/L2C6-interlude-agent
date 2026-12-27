@@ -163,6 +163,8 @@ class MarketDesk:
         self.minutes_left: Callable[[], float] = lambda: 120.0
         self.decisions: list[Decision] = []
         self.decided_at = 0.0
+        #: a store opened while it waits for a partner is not closed yet
+        self._minds_store = False
 
     def dress(self, rater: GearRater, wear: Callable[[], None]) -> GearWish:
         """Let it buy gear: ``rater`` tells what is better than the worn, ``wear`` puts the best of the bag on."""
@@ -550,7 +552,8 @@ class MarketDesk:
         self.shop.close()  # the server lets nobody trade who sits in a store
         dd = DirectDeal(self.session, social, self.prices.honesty, self.rng, say,
                         lambda x, y: self._walk_to(x, y, 80.0), self.session.knowledge.item_name, self.log,
-                        lambda spot, stop: self._go_meet(spot, stop))
+                        lambda spot, stop: self._go_meet(spot, stop),
+                        lambda open_: self._sell_beside(give) if open_ else self._close_store())
         result = dd.run(player, give, take, wait_s, spoke, off, place, town, heard)
         if result.status == "done":
             adena = take.get(57, 0) or give.get(57, 0)
@@ -643,6 +646,29 @@ class MarketDesk:
             self._vain = (self.vain() + 1.0, time.time())
         return True
 
+    def _sell_beside(self, give: dict[int, int]) -> bool:
+        """The own store with the goods that are not promised to the partner it waits for (``give``)."""
+        if not self.on_market:
+            return False
+        self.plan()
+        items = [(i, n - give.get(i, 0), price) for i, n, price in self.sell_items() if n > give.get(i, 0)]
+        self._minds_store = bool(items) and self.open_sell(items)
+        return self._minds_store
+
+    def _close_store(self) -> None:
+        """The end of a store nobody sat in by :meth:`market_sell`: its deals go to the journal and the shelf clocks."""
+        if not self._minds_store:
+            return
+        self._minds_store = False
+        listed, hours = list(self.shop.listed), (time.time() - self.shop.opened_at) / 3600.0
+        deals = self.shop.sales(self.shop.opened_at)
+        self.shop.close()
+        for deal in deals:
+            self.log.write("store_deal", store="sell", **deal, price=self.shop.price(deal["item_id"]))
+        self.session.settle_bag()
+        self.shelved(listed, hours, {d["item_id"] for d in deals})
+        self.prices.save()
+
     def vain(self) -> float:
         """How many stays in its store sold nothing since the last sale, the older ones fading."""
         count, at = self._vain
@@ -723,12 +749,19 @@ class MarketDesk:
                 if now - self.browser.looked.get(shop["object_id"], 0) > LOOK_AGAIN_S]
 
     def browse(self, kind: str | None = None, limit: int = 6, stop: Callable[[], bool] | None = None,
-               first: set[str] = frozenset()) -> int:
-        """Look into the stores in sight not looked into of late, those of ``first`` before others, until ``stop()``; how many."""
-        looked = 0
-        for shop in sorted(self.unseen(kind), key=lambda shop: shop.get("name") not in first)[:limit]:
-            if stop is not None and stop():
+               first: Callable[[], set[str]] = set) -> int:
+        """
+        Look into the stores in sight not looked into of late, until ``stop()``; how many. Those of ``first()``, asked
+        before each, come before others: an ad may be heard on the way.
+        """
+        looked, tried = 0, set()
+        while len(tried) < limit and not (stop is not None and stop()):
+            named = first()
+            shop = min((shop for shop in self.unseen(kind) if shop["object_id"] not in tried),
+                       key=lambda shop: shop.get("name") not in named, default=None)
+            if shop is None:
                 break
+            tried.add(shop["object_id"])
             got = self.browser.look(shop["object_id"])
             self.browser.looked[shop["object_id"]] = time.time()  # one that did not open is not tried at once again
             if got is not None:
@@ -827,9 +860,8 @@ class MarketDesk:
                 return 0
         most, bought = self._most_for_shots(shot), 0
         # 2026-12-27: three stood in the town of a seller and left without shots, its store was not among the nearest six
-        self.hear()
         self.browse("sell", SHOTS_LOOKS, lambda: stop is not None and stop() or self._offered(shot, most) >= count,
-                    self.where.sellers(shot, time.time()))
+                    lambda: self.hear() or self.where.sellers(shot, time.time()))
         # only now: while it looks around the list of its wants is made anew, without the shots it still has enough of
         self.wanting[shot] = {"item_id": shot, "count": count, "most": most}
         for seller, item_id, pieces, price in self.bargains():
