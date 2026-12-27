@@ -62,6 +62,45 @@ class ClanBank:
         log.info("Clan warehouse: gave %d adena", given)
         return given
 
+    def put(self, goods: dict[int, int]) -> dict[int, int]:
+        """Put things of the bag (item id -> count, adena too) into the clan's warehouse in one go; what went in."""
+        s = self.session
+        self.refusal = ""
+        npc_id = self.keeper()
+        wh = self.trader._warehouse(npc_id, "deposit", clan=True) if npc_id is not None else None
+        order, before = [], {}
+        for item in (wh or {}).get("items", []):
+            item_id = item["item_id"]
+            count = min(goods.get(item_id, 0) - sum(n for _, i, n in order if i == item_id), int(item["count"]))
+            if count > 0:
+                order.append((item["object_id"], item_id, count))
+                before[item_id] = s.item_count(item_id)
+        if not order:
+            self.refusal = "nothing of it to put there" if wh else "the clan's warehouse did not open"
+            return {}
+        s.transact(packets.build_warehouse_deposit([(oid, n) for oid, _, n in order]))
+        s.wait_until(lambda: all(s.item_count(i) < n for i, n in before.items()), 4.0)
+        fee = DEPOSIT_FEE * len(order)
+        given = {i: n - s.item_count(i) - (fee if i == ADENA else 0) for i, n in before.items() if s.item_count(i) < n}
+        if not given:
+            self.refusal = "the server did not take it"
+        elif self.adena is not None:
+            self.adena += given.get(ADENA, 0)
+        log.info("Clan warehouse: put %s", given)
+        return given
+
+    def stock(self) -> dict[int, int] | None:
+        """The leader looks what lies there (item id -> count), ``None``: no warehouse keeper near."""
+        npc_id = self.keeper()
+        if npc_id is None:
+            return None
+        out: dict[int, int] = {}
+        # an empty warehouse opens no list: the server only says that nothing is deposited
+        for item in (self.trader._warehouse(npc_id, "withdraw", clan=True) or {}).get("items", []):
+            out[item["item_id"]] = out.get(item["item_id"], 0) + int(item["count"])
+        self.adena, self.seen_at = out.get(ADENA, 0), time.time()
+        return out
+
     def look(self) -> int | None:
         """The leader looks how much adena the clan has (``None``: the warehouse did not open)."""
         npc_id = self.keeper()
