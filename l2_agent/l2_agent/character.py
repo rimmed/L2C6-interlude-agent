@@ -92,6 +92,8 @@ BUY_LIKED, BUY_AGAIN_S = 0.45, 1200.0
 UNSHOT_BELOW = 1.0
 #: a trip to a market for shots no merchant has: with this much adena, at most this often
 SHOTS_TRIP_ADENA, SHOTS_TRIP_S = 10_000, 2700.0
+#: a crafter in a town looks once what its warehouse holds: the materials and recipes there decide what it makes
+STOCKROOM_LIKED = 0.75
 #: options this far below the best are not considered
 SPREAD = 0.25
 #: a ground is left for another one from this boredom on
@@ -517,6 +519,8 @@ class Character:
         if m.craft is not None:
             if m.craft.to_learn():
                 out.append(Option(("recipe",), 0.85))
+            if not m.stockroom.known:
+                out.append(Option(("stockroom",), STOCKROOM_LIKED))
             order = m.craft.order()
             if order is not None:  # its own shots before the hunt; for sale it is work like any other
                 out.append(Option(("craft",), 0.7 if order.own else clamp(
@@ -683,17 +687,19 @@ class Character:
         return done
 
     def _shots_of_players(self, shot: int, count: int) -> int:
-        got = self.market.buy_shots(shot, count, stop=self._market_stop)
+        # half a minute at the stores: only a monster ends it. The mind orders it too, and it is at the head of a party
+        # or behind its leader then, which :meth:`_market_stop` takes for another command
+        got = self.market.buy_shots(shot, count, stop=lambda: self.in_fight)
         if got:
             self.equipment.auto_shots()
         return got
 
     def _do_shots(self) -> bool:
         """To the nearest market for the shots no merchant has; without a seller there it plays on without."""
-        self._shots_trip_at = time.time()
         shot = self.equipment._shot_item()
         if not shot or not self.market.go_to():
-            return False
+            return False  # no way there from here: from the next place perhaps
+        self._shots_trip_at = time.time()
         self._shots_of_players(shot, self.hunt_check.norms()[SHOTS].full)
         return True
 
@@ -704,6 +710,14 @@ class Character:
     def _do_recipe(self) -> bool:
         """Learn the recipes in the bag."""
         return any([self.recipes.learn(recipe) for recipe in self.market.craft.to_learn()])
+
+    def _do_stockroom(self) -> bool:
+        """See what the warehouse holds from before it was a crafter, and take the recipes it can learn out of it."""
+        room = self.market.stockroom
+        if not room.look():
+            return False
+        room.fetch(self.market.craft.stowed_recipes(room.counts))
+        return True
 
     def _do_craft(self) -> bool:
         """One order: the goods from the merchants, crystals out of the spare gear, then the work."""
