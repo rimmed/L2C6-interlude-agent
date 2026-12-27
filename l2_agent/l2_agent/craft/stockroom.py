@@ -20,10 +20,14 @@ class Stockroom:
         self.traveller = traveller
         self.path = path
         self.counts: dict[int, int] = {}
+        #: the whole list was seen once: what lies there from before is known
+        self.known = False
         if path is not None and path.exists():
             try:
-                self.counts = {int(i): int(n) for i, n in json.loads(path.read_text(encoding="utf-8")).items()}
-            except (OSError, ValueError, AttributeError):
+                kept = json.loads(path.read_text(encoding="utf-8"))
+                self.counts = {int(i): int(n) for i, n in kept["counts"].items()}
+                self.known = bool(kept["known"])
+            except (OSError, ValueError, AttributeError, KeyError, TypeError):
                 log.warning("%s is damaged: the warehouse counts as empty until it is seen", path)
         if trader is not None:
             trader.stockroom = self
@@ -35,7 +39,7 @@ class Stockroom:
 
     def seen(self, items: list[dict]) -> None:
         """The whole list of the warehouse."""
-        self.counts = {}
+        self.counts, self.known = {}, True
         for item in items:
             self.counts[item["item_id"]] = self.counts.get(item["item_id"], 0) + int(item["count"])
         self._save()
@@ -49,9 +53,18 @@ class Stockroom:
 
     # -- the crafter -----------------------------------------------------------------------------------------------------
 
-    def fetch(self, item_ids: set[int]) -> list[int]:
+    def look(self) -> bool:
+        """See what lies there. An empty warehouse shows no list: then it is known to be empty."""
+        self.fetch(set(), look=True)
+        if not self.known and self.traveller is not None \
+                and self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse) is not None:
+            self.known = True
+            self._save()
+        return self.known
+
+    def fetch(self, item_ids: set[int], look: bool = False) -> list[int]:
         """Take the whole stacks of ``item_ids`` out at the nearest warehouse; the ids taken."""
-        if not item_ids or self.trader is None or self.traveller is None:
+        if not (item_ids or look) or self.trader is None or self.traveller is None:
             return []
         for _ in range(2):  # the nearest may be a freightman: then the next one
             keeper = self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse)
@@ -67,5 +80,5 @@ class Stockroom:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         new = self.path.with_suffix(".tmp")
-        new.write_text(json.dumps(self.counts), encoding="utf-8")
+        new.write_text(json.dumps({"known": self.known, "counts": self.counts}), encoding="utf-8")
         new.replace(self.path)

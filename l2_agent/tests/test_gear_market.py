@@ -273,6 +273,15 @@ class DemandTest(MarketCase):
                 view = MarketView(on_market=True, offline=offline, minute_value=100.0)
                 self.assertEqual(book.decide(batch, view).path, path)
 
+    def test_a_wish_with_a_price_brings_the_ask_down(self):
+        session = character(worn=(FINE_PLATE, SWORD), bag=(PLATE,))
+        desk = self.desk(session)
+        before = desk.prices.ask(PLATE)
+        session.chat = [{"time": time.time() + 1.0, "own": False, "name": "Tetera", "text": "куплю Plate по 11к"}]
+        desk.hear()
+        self.assertGreater(before, desk.prices.ask(PLATE))
+        self.assertGreater(desk.prices.ask(PLATE), 11_000)
+
     def test_the_desk_hears_and_sells(self):
         session = character(worn=(FINE_PLATE, SWORD), bag=(PLATE,))
         desk = self.desk(session)
@@ -373,10 +382,12 @@ class BrowseTest(MarketCase):
 class SellingLikedTest(unittest.TestCase):
     """Goods worth a store win against a middling quest (0.55) and the hunt, whatever they bring."""
 
-    def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0):
+    def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0,
+                known=True):
         desk = SimpleNamespace(
             wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
-            craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order, wares=lambda: wares), plan=lambda **_: [1],
+            craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order, wares=lambda: wares),
+            stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
             minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
             chosen=lambda way: [1] if way == "market_sell" else [], gain=lambda _way: gain,
             trip_gain=lambda: 0.0 if on_market else gain, buy_items=lambda: list(lacks))
@@ -386,6 +397,10 @@ class SellingLikedTest(unittest.TestCase):
             persona=SimpleNamespace(economy=economy, openness=0.5, conscientiousness=0.5),
             traveller=SimpleNamespace(town=SimpleNamespace(contains=lambda *_: True)))
         return {o.step[0]: o.score for o in Character._market_options(player)}
+
+    def test_a_crafter_looks_into_its_warehouse_once(self):
+        self.assertGreater(self.options(known=False)["stockroom"], 0.7)
+        self.assertNotIn("stockroom", self.options())
 
     def test_a_store_here(self):
         self.assertGreater(self.options()["market_sell"], 0.6)

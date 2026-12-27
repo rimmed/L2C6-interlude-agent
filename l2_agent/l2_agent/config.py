@@ -49,6 +49,10 @@ class State:
 
     done_quests: list[int] = field(default_factory=list)
     failed: dict[str, int] = field(default_factory=dict)
+    #: quest id -> kills of its monsters since the last quest item (:class:`~.questneeds.Harvest`)
+    fruitless: dict[str, int] = field(default_factory=dict)
+    #: quest id -> {item id: how many} its NPC waits for: not gone on with before they are there or affordable
+    quest_lacks: dict[str, dict[str, int]] = field(default_factory=dict)
     deaths: int = 0
     started: float = field(default_factory=time.time)
     #: the first class it goes for (``profession.PROFESSIONS``), 0: not chosen yet

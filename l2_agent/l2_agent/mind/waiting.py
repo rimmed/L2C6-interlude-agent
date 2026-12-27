@@ -26,6 +26,8 @@ FURTHER = re.compile(r"\b(го|пішли|йдемо?) далі\b")
 OVERRIDE_S, OVERRIDE_HP = 120.0, 0.5
 #: standing this long the character says why; the same reason again only after this long or after a fight
 SAY_AFTER_S, SAY_AGAIN_S = 10.0, 120.0
+#: the healer that was named and is not in the party is waited for this long: it may come (back) in a moment
+HEALER_GONE_S = 300.0
 #: reason -> (what the status shows, what the party reads)
 REASONS = {
     "stop": ("told to stop", "стою, скажи «веди» як можна"),
@@ -60,6 +62,8 @@ class Waiting:
         #: shots are about to change hands (:class:`supplies.Supplies`) until then
         self.trade_until = 0.0
         self._since = 0.0
+        #: since when the healer named is not in the party, 0: it is
+        self._no_healer_since = 0.0
         self._said: dict[str, float] = {}
 
     def _listen(self) -> None:
@@ -123,12 +127,14 @@ class Waiting:
         char = self.play.session.char
         return char.cur_hp / char.max_hp if char.max_hp else 1.0
 
-    def healer(self) -> str | None:
+    def healer(self, now: float) -> str | None:
         """What about the healer keeps the leader waiting."""
         play, t = self.play, self.play.tuning
         members, healer = play.members(), play.healer_id()
         if play.healer and healer not in members:
-            return "healer_missing"
+            self._no_healer_since = self._no_healer_since or now
+            return "healer_missing" if now - self._no_healer_since < HEALER_GONE_S else None
+        self._no_healer_since = 0.0
         if healer is None:
             return None  # alone, or a party without one: nobody to wait for
         spot, m = play.where(healer), members.get(healer, {})
@@ -153,7 +159,7 @@ class Waiting:
             return "hp"
         if go:
             return None
-        healer = self.healer()
+        healer = self.healer(now)
         if healer is not None:
             return healer
         if self.play.recovering() and not self.play.room_monsters(now):

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from l2_agent import escort, huntcheck
+from l2_agent.character import Character
 from l2_agent.equipment import BLESSED_SPIRITSHOTS, SOULSHOTS, SPIRITSHOTS, Equipment, shots_left
 from l2_agent.huntcheck import ESCAPE, HEALING, MANA, RAISE, SHOTS, HuntCheck
 from l2_agent.knowledge import GRADED_SHOTS, Knowledge
@@ -107,6 +108,22 @@ class PlayersShotsTest(unittest.TestCase):
         c = check(self.bag())
         self.assertFalse(c.only_players_have_shots())
         self.assertNotIn(SHOT, c.from_players())
+
+    def test_in_a_party_it_looks_at_the_stores_too(self):
+        """The mind has another mode than ``free`` in a party, which stops the steps of the character itself."""
+        stops, trips = [], []
+        market = SimpleNamespace(buy_shots=lambda shot, count, stop: stops.append(stop()) or 300,
+                                 go_to=lambda: trips.append(1) or len(trips) > 1)
+        me = SimpleNamespace(market=market, in_fight=False, mind=SimpleNamespace(interrupt=lambda: True), _shots_trip_at=0.0,
+                             equipment=SimpleNamespace(auto_shots=lambda: None, _shot_item=lambda: SHOT),
+                             hunt_check=check(self.bag()))
+        me._shots_of_players = lambda shot, count: Character._shots_of_players(me, shot, count)
+        self.assertEqual(me._shots_of_players(SHOT, 300), 300)
+        self.assertEqual(stops, [False])
+        self.assertFalse(Character._do_shots(me))  # no way to the market from there
+        self.assertEqual(me._shots_trip_at, 0.0)  # that was no trip: from the next place
+        self.assertTrue(Character._do_shots(me))
+        self.assertGreater(me._shots_trip_at, 0.0)
 
     def test_players_come_before_the_merchant(self):
         bag, asked = self.bag(), []

@@ -106,11 +106,18 @@ class CraftPlanner:
 
     def to_learn(self) -> list[Recipe]:
         """The recipes in the bag the character does not know yet and could."""
+        return self._new_recipes(item["item_id"] for item in self.session.char.items)
+
+    def stowed_recipes(self, item_ids) -> set[int]:
+        """Those of ``item_ids`` that are recipes it could learn."""
+        return {recipe.item_id for recipe in self._new_recipes(item_ids)}
+
+    def _new_recipes(self, item_ids) -> list[Recipe]:
         found = []
-        for item in self.session.char.items:
-            row = self.session.knowledge.item(item["item_id"])
+        for item_id in item_ids:
+            row = self.session.knowledge.item(item_id)
             if row is not None and row["etcitem_type"] == "RECIPE":
-                recipe = self.book.by_item(item["item_id"])
+                recipe = self.book.by_item(item_id)
                 if recipe is not None and not self.book.refusal(recipe) and not self.book.knows(recipe):
                     found.append(recipe)
         return found

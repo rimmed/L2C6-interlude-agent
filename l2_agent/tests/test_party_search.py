@@ -247,6 +247,21 @@ class FinderTest(unittest.TestCase):
         self.assertEqual(self.finder.state, PLAYING)
         self.assertIn("lead", self.kinds(self.turn()), "the tank goes first")
 
+    def test_the_leader_hears_of_another_healer(self):
+        """2026-12-26: the healer named had left, the order to lead stayed the same and the party stood for good."""
+        def leads(*names, healer=None):
+            args = {} if healer is None else {"healer": healer}
+            party = [{"name": n, "class_id": 15, "level": 25, "leader": False, "distance": 100} for n in names]
+            party.append({"name": "Hitter", "class_id": 2, "level": 25, "leader": False, "distance": 100})
+            out = self.turn(60.0, party=party, party_leader="me", directives=[{"id": "p1", "kind": "lead", "args": args}])
+            return [o["args"] for o in out if not isinstance(o, Say) and o["kind"] == "lead"]
+        self.finder.state, self.finder.since, self.finder.organizes = PLAYING, self.now, True
+        self.assertEqual(leads("Ann", healer="Ann"), [])
+        self.assertEqual(leads("Bea", "Ann", healer="Ann"), [], "the one it has already")
+        self.assertEqual(leads("Bea", healer="Ann"), [{"healer": "Bea"}])
+        self.assertEqual(leads(healer="Bea"), [{}], "none any more")
+        self.assertEqual(leads(), [])
+
     def test_one_goodbye_while_the_status_still_shows_the_party(self):
         # oldblade said it six times in ten seconds: the status is up to three seconds old, the logout takes longer
         party = [{"name": "Lead", "class_id": 15, "level": 26, "leader": True, "distance": 100}]
