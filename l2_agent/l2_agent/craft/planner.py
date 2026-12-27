@@ -69,7 +69,8 @@ class CraftPlanner:
 
     def __init__(self, book: RecipeBook, sources: ItemSources, demand: DemandMemory,
                  own: Callable[[], dict[int, int]] = dict, shots: frozenset[int] = frozenset(),
-                 stowed: Callable[[int], int] = lambda _item_id: 0):
+                 stowed: Callable[[int], int] = lambda _item_id: 0,
+                 interest: Callable[[int], float] = lambda _item_id: 1.0):
         self.book = book
         self.session = book.session
         self.sources = sources
@@ -79,6 +80,8 @@ class CraftPlanner:
         self.shots = shots
         #: how many of a thing lie in its warehouse
         self.stowed = stowed
+        #: how many of the players about could use a thing and pay for it (0 to 1)
+        self.interest = interest
         self.recipe_worth = RECIPE_WORTH
         #: which recipes are worth a place in the book
         self.places = RecipeShelf(self)
@@ -199,8 +202,8 @@ class CraftPlanner:
         return STOCK_RUNS if recipe.product_id in self.shots else PART_STOCK
 
     def sells_unseen(self, item_id: int) -> float:
-        """The chance that a thing nobody was seen to buy sells: a part is for the other crafters only."""
-        return SELLS if item_id in self.shots or self.is_gear(item_id) else PART_SELLS
+        """The chance that a thing nobody was seen to buy sells: gear by who is about, a part to other crafters only."""
+        return SELLS * self.interest(item_id) if item_id in self.shots or self.is_gear(item_id) else PART_SELLS
 
     def _margin(self, item_id: int) -> float:
         return GEAR_MARGIN if self.is_gear(item_id) else MARGIN
