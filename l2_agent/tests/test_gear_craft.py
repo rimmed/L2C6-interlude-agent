@@ -270,7 +270,7 @@ class DoCraftTest(GearCase):
         desk.stockroom.fetch = fetch
         desk.shop.close = lambda: True
         player = SimpleNamespace(
-            market=desk, session=s, _market_stop=lambda: False,
+            _tell_circle=lambda: None, market=desk, session=s, _market_stop=lambda: False,
             equipment=SimpleNamespace(stock=lambda buy: [add(i, n) for i, n in buy.items()],
                                       wear_best=lambda: worn.append(1)),
             workshop=SimpleNamespace(waited=0.0, work=lambda steps, _stop: done.extend(steps) or Made(1, 1, 1)))
