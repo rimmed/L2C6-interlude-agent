@@ -198,16 +198,16 @@ class RaiseTest(unittest.TestCase):
     def test_the_lead_does_not_pull_with_a_dead_healer(self):
         s, play = make()
         play.way = "lead"
-        self.assertIsNone(play.waiting.healer())
+        self.assertIsNone(play.waiting.healer(time.time()))
         s.party.members[PROPHET]["cur_hp"] = 0
-        self.assertEqual(play.waiting.healer(), "healer_dead")
+        self.assertEqual(play.waiting.healer(time.time()), "healer_dead")
 
     def test_the_lead_waits_for_its_healer_to_join(self):
         s, play = make()
         play.way = "lead"
         prophet = s.party.members.pop(PROPHET)
         s.player_info[PROPHET] = prophet  # in sight, not in the party
-        self.assertEqual(play.waiting.healer(), "healer_missing")
+        self.assertEqual(play.waiting.healer(time.time()), "healer_missing")
 
     def test_potions_are_kept_with_a_healer_near(self):
         s, play = make()

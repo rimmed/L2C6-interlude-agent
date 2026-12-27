@@ -131,6 +131,8 @@ class Traveller:
         #: when a way from here was not found, and from where (a square of ``HOLE_CELL``); when it last got out
         self._no_ways: deque[tuple[float, tuple[int, int]]] = deque(maxlen=HOLE_TIMES)
         self._got_out_at = 0.0
+        #: neither feet nor a scroll nor /unstuck moved it, with nothing attacking: the server holds the character fast
+        self.frozen = False
         #: the last journey was not made because the windows could not follow a jump
         self.held_back = False
 
@@ -289,14 +291,16 @@ class Traveller:
     @recorded("unstuck", lambda self: {})
     def _unstuck(self) -> bool:
         s = self.session
-        teleports = s.world.teleports
+        teleports, asked_at = s.world.teleports, time.time()
         s.idle(0.6)
         if self.observer is not None:
             self.observer.leaving("unstuck")
         s.send(packets.build_user_command(UNSTUCK))
         s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or bool(self.fighter.attackers()), UNSTUCK_CAST_S)
         if s.world.teleports == teleports or s.world.dead:
-            s.journal.hint(INTERRUPTED, "the cast was broken")
+            # 2026-12-26: a character stood for hours, every step and scroll refused; whoever was in its place entered anew
+            self.frozen = not s.world.dead and time.time() - asked_at >= UNSTUCK_CAST_S
+            s.journal.hint(INTERRUPTED, "nothing moves the character" if self.frozen else "the cast was broken")
             return False
         s.idle(2.0)
         return True

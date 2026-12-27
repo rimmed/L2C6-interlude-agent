@@ -63,6 +63,9 @@ class Agent:
                         over = True
                         return
                     self._play(self.rng.choice(left))
+                elif self.playing.traveller.frozen:
+                    log.warning("Nothing moves %s: out of the game and in again", self.playing.account)
+                    self._play(self.playing)
                 elif self.characters[0].cfg.mind:
                     continue  # breaks and other characters are the mind's to decide
                 elif self._wants_another():
@@ -80,7 +83,7 @@ class Agent:
         """Leave the game with the character played so far and enter it with ``character``."""
         if self.playing is not None:
             log.info("%s changes from %s to %s", self.name, self.playing.account, character.account)
-            self.playing.log_out(offline=True)
+            self.playing.log_out(offline=character is not self.playing)
             self.mood.boredom *= 0.4  # something else to look at
             time.sleep(LEAVE_S)
         self.playing, self._since = character, time.time()

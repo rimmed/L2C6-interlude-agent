@@ -13,6 +13,7 @@ import math
 import os
 import random
 import time
+from collections import deque
 from pathlib import Path
 from typing import Callable
 
@@ -31,9 +32,9 @@ from .gear_wish import GearWish, market_fare
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
 from .places import MARKETS, REACH, TOWN_REACH, nearest_market
-from .prices import DEAR_FROM, PriceBook
+from .prices import DEAR_FROM, WANTED, PriceBook
 from .relevance import Context, Relevance
-from .shop import PrivateShop
+from .shop import NO_STORE_HERE, PrivateShop
 from .sources import ItemSources
 from .stock import StockPolicy
 from .town_shops import TownShops
@@ -44,10 +45,16 @@ log = logging.getLogger(__name__)
 MARKET_RADIUS = 1500.0
 #: places for the store it walks to before it opens where it stands
 PLACES_TRIED = 3
-#: a store is put this far from the spot's centre, and this far from a sitting player / an NPC (the server's limits
-#: ShopMinRangeFromPlayer 50, ShopMinRangeFromNpc 100, with a margin)
-SPREAD = (80.0, 400.0)
+#: so many times it opens the store, each at another place, when the server says "not here"
+OPENED_AT = 3
+#: a store is put at least this far from the spot's centre, and this far from a sitting player / an NPC (the server's
+#: limits ShopMinRangeFromPlayer 50, ShopMinRangeFromNpc 100, with a margin)
+SPREAD = 80.0
 FROM_PLAYER, FROM_NPC = 70.0, 130.0
+#: the square is full (a hundred offline stores stand there after a night): so far from its centre then, step by step
+SPREAD_FULL, PLACES_LOOKED = (400.0, 650.0, 1000.0), 12
+#: it stops this near to the place it chose
+PLACE_ARRIVE = 30.0
 #: what a minute of play brings per character level (adena): an estimate until the journals tell
 ADENA_PER_LEVEL_MIN = 40.0
 #: store titles: {names} are the goods (cut to the 29 letters the server takes)
@@ -111,7 +118,7 @@ class MarketDesk:
                                 root / "prices" / f"{agent}.json", sold_by_npc=lambda i: bool(k.sellers_of(i)),
                                 memory=memory, seed=agent, relevance=self._relevance,
                                 importance_mode=importance_mode or os.environ.get("L2_PRICE_IMPORTANCE", "relevance"),
-                                rare=self._rare)
+                                rare=self._rare, gear=self._is_gear)
         self.stock = StockPolicy(k.item, traits.get("conscientiousness", 0.5), keep, self._craft_level)
         #: what it has seen the players buy, its own as the prices
         self.demand = DemandMemory(self._kind, root / "demand" / f"{agent}.json")
@@ -122,6 +129,8 @@ class MarketDesk:
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng, self.demand, self._common,
                                            lambda i: self.town_shops.price(i, self.town) if self._is_gear(i) else None)
         self.shop = PrivateShop(session, self.log)
+        #: where the server let it open no store
+        self._no_store: deque[tuple[float, float]] = deque(maxlen=20)
         self.browser = ShopBrowser(session, self._walk_to, self.prices, self.log)
         self.offline = OfflineShop(self, root / "offline" / f"{agent}.json")
         self.minutes_left: Callable[[], float] = lambda: 120.0
@@ -303,20 +312,26 @@ class MarketDesk:
         far = self.session.distance(spot.x, spot.y) > 2 * TOWN_REACH
         return bool((self.traveller.reach if far else self.traveller.walk)(spot, arrive=150.0, interrupt=stop))
 
+    def _room_at(self, x: float, y: float, margin: float = 0.0) -> bool:
+        """Whether a store may stand at (x, y): far enough from who sits there, the stores and the NPCs."""
+        s = self.session
+        busy = [(shop["x"], shop["y"]) for shop in s.shops.values() if "x" in shop]
+        busy += [s.players[o] for o in s.players_sitting | s.players_seated if o in s.players]
+        busy += self._no_store
+        return all(math.hypot(x - a, y - b) >= FROM_PLAYER + margin for a, b in busy) \
+            and all(math.hypot(x - n.x, y - n.y) >= FROM_NPC + margin for n in s.npcs.values())
+
     def free_place(self) -> Point | None:
-        """A spot near the market's centre with room for a store."""
-        s, spot = self.session, self.market_spot()
+        """A spot near the market's centre with room for a store, farther off when the square is full."""
+        spot = self.market_spot()
         if spot is None:
             return None
-        busy = [(shop["x"], shop["y"]) for shop in s.shops.values() if "x" in shop]
-        busy += [s.players[o] for o in s.players_sitting if o in s.players]
-        npcs = [(n.x, n.y) for n in s.npcs.values()]
-        for _ in range(12):
-            angle, r = self.rng.uniform(0, 2 * math.pi), self.rng.uniform(*SPREAD)
-            x, y = spot.x + r * math.cos(angle), spot.y + r * math.sin(angle)
-            if all(math.hypot(x - a, y - b) >= FROM_PLAYER for a, b in busy) \
-                    and all(math.hypot(x - a, y - b) >= FROM_NPC for a, b in npcs):
-                return Point(int(x), int(y), spot.z)
+        for most in SPREAD_FULL:
+            for _ in range(PLACES_LOOKED):
+                angle, r = self.rng.uniform(0, 2 * math.pi), self.rng.uniform(SPREAD, most)
+                x, y = spot.x + r * math.cos(angle), spot.y + r * math.sin(angle)
+                if self._room_at(x, y, PLACE_ARRIVE):  # it may stop that much short of it
+                    return Point(int(x), int(y), spot.z)
         return None
 
     # -- deciding ------------------------------------------------------------
@@ -360,9 +375,11 @@ class MarketDesk:
         self._heard_at = lines[-1]["time"]
         names = {b.item_id: b.name for b in self.stock.batches(self.session.char.items)}
         for line in lines:
-            for offer in parse_offer(line["text"], names):
+            for offer in parse_offer(line["text"], names, self.prices.value):
                 if offer.side == "wtb" and offer.item_id in names:
                     self.demand.note(offer.item_id, "asked", line["name"])
+                    if offer.price:
+                        self.prices.see(offer.item_id, offer.price, WANTED, line["name"], now=line["time"])
 
     def chosen(self, path: str) -> list[Decision]:
         return [d for d in self.decisions if d.path == path]
@@ -500,7 +517,7 @@ class MarketDesk:
         """Go to the market and open a sell store with ``items`` (item id, count, price) or the decided batches."""
         s = self.session
         items = self.sell_items() if items is None else items
-        if not items or not self._go_to_place():
+        if not items:
             return False
         order, names = [], []
         for item_id, count, price in items:
@@ -510,14 +527,16 @@ class MarketDesk:
             order.append((stack["object_id"], min(count, int(stack.get("count", 1))), int(price)))
             names.append(s.knowledge.item_name(item_id))
         order = order[:self.shop.slots(True)]
-        return bool(order) and self.shop.open_sell(order, title or self.title(names[:len(order)], True))
+        title = title or self.title(names[:len(order)], True)
+        return bool(order) and self._open_somewhere(lambda: self.shop.open_sell(order, title))
 
     def open_buy(self, wanted: list[tuple[int, int, int]], title: str | None = None) -> bool:
         """Go to the market and open a buy store for (item id, count, price)."""
-        if not wanted or not self._go_to_place():
+        if not wanted:
             return False
         names = [self.session.knowledge.item_name(i) for i, _, _ in wanted]
-        return self.shop.open_buy(wanted, title or self.title(names, False))
+        title = title or self.title(names, False)
+        return self._open_somewhere(lambda: self.shop.open_buy(wanted, title))
 
     def market_sell(self, minutes: float | None = None, stop: Callable[[], bool] | None = None,
                     items: list[tuple[int, int, int]] | None = None, title: str | None = None) -> bool:
@@ -564,9 +583,21 @@ class MarketDesk:
             place = self.free_place()
             if place is None:
                 break
-            if self._walk_to(place.x, place.y, 30.0):
+            if self._walk_to(place.x, place.y, PLACE_ARRIVE) and self._room_at(*self.session.position[:2]):
+                return True  # nobody sat down there on the way
+        return self.on_market and self._room_at(*self.session.position[:2])
+
+    def _open_somewhere(self, open_: Callable[[], bool]) -> bool:
+        """Go to a place on the market and ``open_()`` the store; another place when the server allows none there."""
+        for _ in range(OPENED_AT):
+            if not self._go_to_place():
+                return False
+            if open_():
                 return True
-        return self.on_market
+            if self.shop.refusal != NO_STORE_HERE:
+                return False
+            self._no_store.append(tuple(self.session.position[:2]))
+        return False
 
     def unseen(self, kind: str | None = None) -> list[dict]:
         """The stores in sight not looked into of late, nearest first."""
