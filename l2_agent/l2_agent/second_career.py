@@ -55,6 +55,8 @@ NEST_WARY = 15
 #: a duel of the servitors: this long at most, the servitor this healthy before, the order to attack again so often
 DUEL_S, FRESH, REST_S, ORDER_S = 240.0, 0.8, 120.0, 4.0
 SERVITOR_ATTACK = 22
+#: the other servitor of a duel is one for everybody and comes back 180 s after it lost
+RIVAL_BACK_S = 190.0
 #: the cast of a root takes this long at most
 ROOT_CAST_S = 4.0
 #: what a quest wants beside its own items: materials, arrows for its bow, and its weapons, which can be sold
@@ -508,6 +510,10 @@ class SecondCareer(Career):
         while not ready() and time.time() < until and not s.world.dead:
             keeper.tick(time.time(), calm=True)
             s.pump(0.05)
+        if s.find_npc(step.monster) is None and ready():  # another summoner has just won here
+            log.info("[%s] waits for %s", facts.name, s.knowledge.npc_name(step.monster))
+            s.wait_until(lambda: s.find_npc(step.monster) is not None or s.world.dead or keeper.pet() is None,
+                         RIVAL_BACK_S)
         monster = s.find_npc(step.monster)
         if monster is None or not ready():
             log.info("[%s] no duel: %s", facts.name, "no servitor" if monster else "the other one is not here")
