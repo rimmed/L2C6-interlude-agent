@@ -16,10 +16,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from l2_agent.clan.bank import DEPOSIT_FEE, ClanBank
-from l2_agent.clan.desk import ClanDesk
+from l2_agent.clan.desk import AGAIN_S, NO_MASTER_AGAIN_S, ClanDesk
 from l2_agent.clan.hall import Auction, HallDesk, parse_auctions
 from l2_agent.clan.leader import RANK_PRIVILEGES
-from l2_agent.clan.office import CLAN_MASTERS, LEVELS, SKILLS, ClanOffice, item_count_of
+from l2_agent.clan.office import CLAN_MASTERS, LEVELS, NO_MASTER, SKILLS, ClanOffice, item_count_of
 from l2_agent.clan.state import ClanMember, ClanState, Privilege
 from l2_agent.dialog import Talker
 from l2_agent.mind import directives
@@ -420,6 +420,17 @@ class DeskTest(unittest.TestCase):
         invited = FakeSession(level=30)
         invited.clan.invite = {"clan": "Hawks", "requester_id": 5, "pledge_type": 0}
         self.assertEqual(self.steps(self.desk(invited)), {})  # first the invitation it has
+
+    def test_no_master_found_is_tried_again_soon(self):
+        """A village master not found (a late answer of the knowledge service) closes the step for minutes, not an hour."""
+        desk = self.desk(FakeSession(level=30))
+        desk.office.master = lambda: None
+        self.assertFalse(desk.run("create"))
+        self.assertEqual(desk.refusal, NO_MASTER)
+        now = time.time()
+        self.assertFalse(desk._open("create", now + NO_MASTER_AGAIN_S - 5))
+        self.assertTrue(desk._open("create", now + NO_MASTER_AGAIN_S + 5))
+        self.assertLess(NO_MASTER_AGAIN_S, AGAIN_S)
 
     def test_founding_writes_the_charter(self):
         s = FakeSession(level=30)

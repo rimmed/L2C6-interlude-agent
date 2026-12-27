@@ -37,6 +37,7 @@ from .office import (
     KNIGHTS_LEVEL,
     LEVELS,
     MAX_LEVEL,
+    NO_MASTER,
     ROYAL_GUARD_COST,
     ROYAL_GUARD_LEVEL,
     WAREHOUSE_LEVEL,
@@ -48,6 +49,8 @@ log = logging.getLogger(__name__)
 
 #: a step that failed is not tried again for so long
 AGAIN_S = 3600.0
+#: ... but one that only found no village master (a late answer of the knowledge service) is tried again soon
+NO_MASTER_AGAIN_S = 300.0
 #: the leader looks into the clan's warehouse this often
 BANK_EVERY_S = 4 * 3600.0
 #: the status brings the memory up to the game this often
@@ -268,8 +271,9 @@ class ClanDesk:
             return False
         ok = bool(step(**args))
         if not ok:
-            self._failed[what] = time.time()
             self.refusal = self.refusal or self.office.refusal or self.bank.refusal or self.hall.refusal
+            soon = AGAIN_S - NO_MASTER_AGAIN_S if self.refusal == NO_MASTER else 0.0
+            self._failed[what] = time.time() - soon
             log.info("Clan step %s failed: %s", what, self.refusal)
         self.watch()
         self.memory.save()

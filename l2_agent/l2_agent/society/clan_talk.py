@@ -90,6 +90,8 @@ class ClanTalk:
         self.first_seen: dict[str, float] = {}
         self._out: list = []
         self._invited_at = 0.0
+        #: a member: the level its clan takes from, as heard in the clan's ad (0: not heard, so it writes none)
+        self._ad_level = 0
         self._ad_at = self._seek_at = self._call_at = self._rank_at = self._expel_at = self._weighed_at = 0.0
         self._left = False
 
@@ -225,6 +227,10 @@ class ClanTalk:
         if said is None:
             return False
         if said.kind == AD:
+            if self.clan and said.clan.lower() == str(self.clan.get("name") or "").lower():
+                self._ad_at = now  # a clanmate has just called: not twice in a row
+                if said.level and not self.me.get("leader"):
+                    self._ad_level = said.level  # the level the clan takes from, as its ad says
             if not self.clan:
                 self.memory.heard_ad(said.clan, speaker, said.level, now)
             return True
@@ -276,7 +282,7 @@ class ClanTalk:
         attitude = self._attitude(speaker)
         if attitude <= REFUSES_BELOW:
             return None
-        low = level is not None and level and level < self.leader.charter.min_level and attitude < FRIEND_FROM
+        low = level is not None and level and level < self._takes_from() and attitude < FRIEND_FROM
         if low:
             academy = rooms.get(packets.PLEDGE_ACADEMY, 0) > 0 and self.leader.charter.academy and level < 40
             return packets.PLEDGE_ACADEMY if academy else None
@@ -289,8 +295,8 @@ class ClanTalk:
             return False
         unit = self._unit_for(level or None, speaker)
         if unit is None:
-            low = level and level < self.leader.charter.min_level
-            self._say("whisper", self.words.line("no_level", level=self.leader.charter.min_level) if low
+            low = level and level < self._takes_from()
+            self._say("whisper", self.words.line("no_level", level=self._takes_from()) if low
                       else self.words.line("no_room"), speaker)
             return True
         self._promise(speaker, unit, now, answer=True, level=level)
@@ -304,7 +310,7 @@ class ClanTalk:
             return
         town = self._town()
         if unit == packets.PLEDGE_ACADEMY:
-            self._say("whisper", self.words.line("takes_academy", level=self.leader.charter.min_level), speaker)
+            self._say("whisper", self.words.line("takes_academy", level=self._takes_from()), speaker)
         elif town and self._free() and speaker not in self._near():
             # it waits on the market square, where the other one finds it
             self._say("whisper", self.words.line("takes_at", town=town), speaker,
@@ -409,6 +415,12 @@ class ClanTalk:
             self._say("clan", self.words.line("bye_" + why),
                       then=(self._command("clan_leave", f"leaves the clan: {why}", reason=why),))
 
+    def _takes_from(self) -> int:
+        """The level the clan takes from: the leader's charter; a member goes by the clan's ad it heard."""
+        if self.me.get("leader") or not self._ad_level:
+            return self.leader.charter.min_level
+        return self._ad_level
+
     def _recruit(self, now: float) -> None:
         """With the right to invite: invite who was promised a place and stands in sight, call friends, write the ad."""
         near, me = self._near(), self.me
@@ -430,11 +442,14 @@ class ClanTalk:
                 self._call(self.rng.choice(friends), now)
                 return
         keen = 0.5 * self.leaning.leadership + 0.5 * self._trait("extraversion")
-        if (me.get("leader") or self.leaning.officer) and self._town() \
+        if not self._ad_at and not me.get("leader"):  # a member's first ad at a moment of its own, not with the leader's
+            self._ad_at = now - AD_EVERY_S * self.rng.uniform(0.0, 1.0)
+        level = self._takes_from() if me.get("leader") else self._ad_level
+        if (me.get("leader") or self.leaning.officer) and level and self._town() \
                 and now - self._ad_at > AD_EVERY_S * (3.0 - 2.0 * keen) * self.rng.uniform(0.8, 1.3):
             self._ad_at = now
             academy = int((me.get("units") or {}).get(str(packets.PLEDGE_ACADEMY), 0)) > 0 and self.leader.charter.academy
-            self._say("shout", self.words.ad(str(self.clan.get("name")), self.leader.charter.min_level, academy),
+            self._say("shout", self.words.ad(str(self.clan.get("name")), level, academy),
                       kind="clan_ad")
 
     def _lead(self, now: float) -> None:

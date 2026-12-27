@@ -103,6 +103,9 @@ def item_count_of(item: int) -> int:
     return 1 if item in (TOMBSTONE, CRADLE) else 10
 
 
+#: the refusal when no village master was found or reached (often a late answer of the knowledge service)
+NO_MASTER = "no village master in reach"
+
 class ClanOffice:
     """The clan's steps at a village master."""
 
@@ -174,7 +177,7 @@ class ClanOffice:
         npc_id = self.master()
         dialog = self.traveller.visit(npc_id) if npc_id is not None else None
         if dialog is None:
-            self.refusal = "no village master in reach"
+            self.refusal = NO_MASTER
             return None
         for pattern in (r"Script ClanMaster$", *path):
             link = self.talker.choose(dialog, pattern)

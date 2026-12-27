@@ -227,6 +227,26 @@ class TalkTest(unittest.TestCase):
         self.assertFalse(member.event(self.chat("Pip", "візьміть в клан, 30 маг", "whisper"), NOW))
         self.assertEqual(member.step(NOW + 1), [])
 
+    def test_officer_names_the_level_of_the_clans_ad(self):
+        """A member with the right to invite writes no ad until it heard the clan's, then names the same level."""
+        officer = self.talk("Kael", BOSS)
+        self.assertTrue(officer.leaning.officer)
+        own = {"leader": False, "may_invite": True, "room": 5, "recruits": True}
+        self.tell(officer, status("Kael", 30, WOLVES, own))
+        for minute in range(0, 600, 10):
+            self.tell(officer, status("Kael", 30, WOLVES, own, at=NOW + 60 * minute))
+            self.assertEqual([s for s in self.split(officer.step(NOW + 60 * minute))[0] if s.channel == "shout"], [])
+        later = NOW + 36000
+        self.tell(officer, status("Kael", 30, WOLVES, own, at=later))
+        officer.event(self.chat("Aldric", Recruiter(random.Random(2)).ad("Wolves", 29)), later)
+        self.assertEqual(self.split(officer.step(later + 1))[0], [])  # the leader has just called
+        ads = []
+        for minute in range(10, 600, 10):
+            self.tell(officer, status("Kael", 30, WOLVES, own, at=later + 60 * minute))
+            ads += [s for s in self.split(officer.step(later + 60 * minute))[0] if s.channel == "shout"]
+        self.assertTrue(ads)
+        self.assertEqual({read(s.text).level for s in ads}, {29})
+
     def test_friend_without_a_clan_is_called(self):
         boss = self.talk("Aldric", BOSS)
         self.attitudes["Aldric"] = {"Seliora": 0.6, "Stranger": 0.0}
