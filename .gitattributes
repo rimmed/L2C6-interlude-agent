@@ -12,6 +12,7 @@ l2_playeractions/playeraction20004.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction20005.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction20006.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction20007.log filter=lfs diff=lfs merge=lfs -text
+l2_playeractions/playeraction20008.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10000.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10009.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction10010.log filter=lfs diff=lfs merge=lfs -text
