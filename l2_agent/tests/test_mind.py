@@ -219,6 +219,31 @@ class DeadTest(unittest.TestCase):
         mind._take({"kind": "trade_confirm", "why": "x"})
         self.assertEqual(order[-1], "at once")
 
+    def test_who_plays_by_itself_stands_while_a_trade_is_open(self):
+        """2026-12-28: a member pressed OK, went to open a store, and the trade with its leader never ended."""
+        from types import SimpleNamespace
+
+        from l2_agent.mind.mind import Mind
+
+        mind, waits = Mind.__new__(Mind), []
+
+        def wait_until(cond, seconds):
+            waits.append(seconds)
+            self.assertFalse(cond())
+            mind.session.trade = None
+            self.assertTrue(cond())
+
+        mind.session = SimpleNamespace(trade=SimpleNamespace(own=[1], other=[]), wait_until=wait_until)
+        mind.character, mind.hot_reload, mind.logout = SimpleNamespace(in_fight=False), lambda: [], False
+        mind.book = DirectiveBook()
+        mind.run_actions()
+        self.assertEqual(waits, [])  # in a mode of the mind it is the mind's to stand
+        mind.book.add(parse_command({"kind": "free", "why": "x"}))
+        mind.run_actions()
+        self.assertEqual(len(waits), 1)
+        mind.run_actions()  # no window: the next step
+        self.assertEqual(len(waits), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

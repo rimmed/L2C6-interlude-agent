@@ -731,12 +731,26 @@ class Mind:
         """A deal agreed on in the chat is to be done: the partner is on its way or waits."""
         return any(d.kind == "deal" for d in self.book.actions)
 
+    def _stands_at_trade(self) -> bool:
+        """
+        A player that plays by itself stays where it is while a trade window is open; whether something waits then.
+        2026-12-28: one pressed OK and went to open a store: the other was 137 away, and the server let neither end it.
+        """
+        s = self.session
+        if self.book.mode.kind != "free" or self._dealing or getattr(s, "trade", None) is None:
+            return False
+        fights = lambda: self.character.in_fight  # noqa: E731
+        s.wait_until(lambda: s.trade is None or bool(self.book.actions) or fights(), WINDOW_LEFT_S + 5.0)
+        return bool(self.book.actions)
+
     def run_actions(self) -> None:
         """Do the actions that wait, in their order."""
         self.hot_reload()
         while not self.logout:
             directive = self.book.next_action()
             if directive is None:
+                if self._stands_at_trade():
+                    continue
                 return
             self._doing = directive.kind
             try:
