@@ -149,6 +149,8 @@ class ClanTalk:
         self._spares: dict[str, int] = {}
         self._have: dict[str, int] = {}
         self._refused: set[tuple[str, int]] = set()
+        #: a healer has heard the call to the statue once
+        self._statue_heard = False
         #: the stage of the clan's quest at the last look: with a new poison the herbs are looked for anew
         self._stage = ""
         #: a member: the herb it spoke of last, and when the part was closed that it could not do
@@ -631,6 +633,11 @@ class ClanTalk:
         if quest["part"] == SYMBOL_PART:
             if self.me.get("gave_symbol"):
                 return False  # the call is for the others
+            if party_role(int(self._status.get("class_id") or 0)) == "healer" and not self._statue_heard:
+                # who gives a symbol hunts a shaman alone: a healer comes only when the call is repeated. 2026-12-28 one of
+                # level 59 did not kill a single shaman of level 49 in half an hour, and the poison ran
+                self._statue_heard = True
+                return False
             if int(self._status.get("level") or 0) < HELPER_LEVEL or self.rng.random() > 0.5 + 0.5 * self.leaning.loyalty:
                 return False
             self._say("clan", self.words.line("q_going"), then=(

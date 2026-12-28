@@ -568,6 +568,11 @@ class TalkTest(unittest.TestCase):
         gave.told(self.status("Odo", {"leader": False, "gave_symbol": True}))
         gave.rng.random = lambda: 0.0
         self.assertFalse(gave.event(self.chat("Aldric", call.text), NOW + 1))  # the leader still waits for the others
+        healer = self.talk("Heal", 8)
+        healer.told({**self.status("Heal", {"leader": False}), "class_id": 16})
+        healer.rng.random = lambda: 0.0
+        self.assertFalse(healer.event(self.chat("Aldric", call.text), NOW + 1))  # it would hunt the shaman alone
+        self.assertTrue(healer.event(self.chat("Aldric", call.text), NOW + 700))  # nobody else has come
         low = self.talk("Pip", 3)
         low.told(self.status("Pip", {"leader": False}, level=35))
         self.assertFalse(low.event(self.chat("Aldric", call.text), NOW + 1))  # the statue takes 40+
