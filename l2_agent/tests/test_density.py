@@ -26,7 +26,7 @@ from l2_agent.society.party_finder import GATHERING, PLAYING
 from l2_agent.society.party_life import PARTY_DEATHS
 from tests.test_deadly import finder
 from tests.test_kb import world
-from tests.test_party_play import make
+from tests.test_party_play import HEALER, make
 
 CAMP, LOOSE = 0, 50000
 
@@ -292,8 +292,9 @@ class PartyTest(unittest.TestCase):
 
     def test_on_the_ground_of_an_order_it_goes_among_them(self):
         """2026-12-28 13:18:25: three Nightmares 1250-1500 away, a tank and its Bishop told to fight there stood for 40 s."""
-        def ordered(x, packs=None):
+        def ordered(x, packs=None, mp=400):
             s, play = make(way="lead")
+            s.party.members[HEALER]["cur_mp"] = mp
             play._radius, play.field, play.ordered_field = 3000.0, None, Point(x, 0, -5000)
             s.mob(10, 1300, 0, name="Nightmare Keeper")
             play.fighter.density = density(members=2, fierce=lambda at: 16 if at > 1000 else 0, packs=lambda at: packs if packs and at > 1000 else 1)
@@ -303,6 +304,7 @@ class PartyTest(unittest.TestCase):
         self.assertEqual(ordered(2000), 10)
         self.assertEqual(ordered(-5000), 0, "not beyond it")
         self.assertEqual(ordered(2000, packs=5), 0, "nor into a pack")
+        self.assertEqual(ordered(2000, mp=10), 0, "nor with a healer that has nothing left")
 
     def test_with_only_the_camp_in_sight_it_looks_for_another_place(self):
         play = self.lead(here=1, camp=6)
