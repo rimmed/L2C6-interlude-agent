@@ -116,6 +116,16 @@ class VainHealTest(unittest.TestCase):
         s._handle_party(G.PARTY_SPELLED, struct.pack("<Biii", G.PARTY_SPELLED, 2, PET, 0), 2.0)
         self.assertEqual(s.servitor_effects, {PET: []}, "it is over")
 
+    def test_who_sits_down_is_where_the_server_says(self):
+        """2026-12-28: a walk ended by sitting down left one a thousand away from where it thought it was."""
+        s = Session.__new__(Session)
+        s.world = SimpleNamespace(char=SimpleNamespace(object_id=ME, x=0, y=0, z=0), pos=(82488, 149080, -3464))
+        s.tracker, s.players_sitting = SimpleNamespace(tracks={ME: object()}), set()
+        s._handle(struct.pack("<Biiiii", G.CHANGE_WAIT_TYPE, MATE, 0, 5, 6, 7), 1.0)
+        self.assertEqual(s.world.pos, (82488, 149080, -3464), "somebody else sat down")
+        s._handle(struct.pack("<Biiiii", G.CHANGE_WAIT_TYPE, ME, 0, 83272, 148424, -3400), 2.0)
+        self.assertEqual((s.world.pos, s.motion, s.char.x), ((83272, 148424, -3400), None, 83272))
+
     @unittest.skipUnless(gameref.DATAPACK_STATS.is_dir(), "no datapack in this checkout")
     def test_the_cures_are_the_datapacks(self):
         found = {}

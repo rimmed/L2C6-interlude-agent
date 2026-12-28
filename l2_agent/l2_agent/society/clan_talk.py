@@ -271,6 +271,7 @@ class ClanTalk:
         elif kind == "directive_failed" and e.get("what") == "trade_open" and self._handing_adena:
             self._handing_adena = 0  # it was not reached, or did not answer: soon again
             self._adena_at = now - HAND_ADENA_EVERY_S + HAND_ADENA_AGAIN_S
+            self._where_at = min(self._where_at, now - HAND_ASK_EVERY_S + HAND_WAITS_MIN * 60.0)  # nor is the next question far
         elif kind == "trade_changed" and self._handing_adena and not e.get("own") and self._with_leader(e):
             adena, self._handing_adena = self._handing_adena, 0  # the leader took the trade: the adena goes in, and OK
             self._handed_adena = adena

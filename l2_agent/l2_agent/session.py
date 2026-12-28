@@ -501,6 +501,13 @@ class Session:
             oid, wait_type = struct.unpack_from("<ii", body, 1)
             if oid == char.object_id:
                 self.stance_at = now
+                if len(body) >= 21:
+                    # sitting down ends a walk where the server has the character: 2026-12-28 one thought it stood beside
+                    # its leader, was a thousand away, and its trade was refused as out of range
+                    x, y, z = struct.unpack_from("<iii", body, 9)
+                    self.tracker.tracks.pop(oid, None)
+                    self.world.pos = (x, y, z)
+                    self.char.x, self.char.y, self.char.z = x, y, z
             elif wait_type in (0, 1):
                 (self.players_sitting.add if wait_type == 0 else self.players_sitting.discard)(oid)
                 if wait_type == 1:
