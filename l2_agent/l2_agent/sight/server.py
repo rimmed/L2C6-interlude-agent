@@ -22,8 +22,9 @@ log = logging.getLogger(__name__)
 
 PAGE = Path(__file__).with_name("page.html")
 ACCOUNT = re.compile(r"^[A-Za-z0-9_]{1,45}$")
-#: the pictures kept of an agent; it is watched on for so long after the last question about it
-KEPT_S, STAYS_S = 600.0, 30.0
+#: the pictures of an agent are kept so long, also after the page is closed; it is told of a watcher for so long after
+#: the last question about it
+KEPT_S, ASKED_S = 600.0, 4.0
 #: how often the file is looked at
 POLL_S = 0.2
 #: an agent whose status is older is not listed (the status is written every minute)
@@ -36,7 +37,7 @@ def events_between(before: dict | None, now: dict) -> list[dict]:
     was = before or {}
     target, last = now["me"]["target"], (was.get("me") or {}).get("target", 0)
     if target != last:
-        choice = now.get("choice") or {}
+        choice = now.get("pull") or now.get("choice") or {}
         mob = next((m for m in now["mobs"] if m["id"] == target), None)
         if target and mob is not None:
             why = choice.get("why") if choice.get("target") == target else None
@@ -59,11 +60,19 @@ class Watched:
         self.pictures: deque[tuple[float, bytes]] = deque()
         self.events: deque[dict] = deque()
         self.asked_at = time.time()
+        #: when this watch began: an older picture is not what goes on now
+        self._since = self.asked_at - 1.0
         self._touched_at, self._seen, self._last = 0.0, 0, None
 
+    def ask(self, now: float) -> None:
+        """Somebody looks at it."""
+        if now - self.asked_at > ASKED_S:
+            self._since = now - 1.0
+        self.asked_at = now
+
     def look(self, now: float) -> None:
-        """Touch the mark when it is time, take a new picture when there is one."""
-        if now - self._touched_at >= TOUCH_S:
+        """Touch the mark when it is time and somebody looks, take a new picture when there is one."""
+        if now - self.asked_at < ASKED_S and now - self._touched_at >= TOUCH_S:
             self._touched_at = now
             self.mark.parent.mkdir(parents=True, exist_ok=True)
             self.mark.touch()
@@ -93,7 +102,7 @@ class Watched:
             if not self.pictures:
                 return None
             if at is None:
-                return self.pictures[-1][1]
+                return self.pictures[-1][1] if self.pictures[-1][0] >= self._since else None
             found = self.pictures[0][1]
             for when, packed in self.pictures:
                 if when > at:
@@ -126,7 +135,7 @@ class SightServer:
         while not self._stop.wait(POLL_S):
             now = time.time()
             with self._lock:
-                self._watched = {k: w for k, w in self._watched.items() if now - w.asked_at < STAYS_S}
+                self._watched = {k: w for k, w in self._watched.items() if now - w.asked_at < KEPT_S}
                 watched = list(self._watched.values())
             for w in watched:
                 try:
@@ -161,7 +170,7 @@ class SightServer:
             w = self._watched.get((n, account))
             if w is None:
                 w = self._watched[n, account] = Watched(self.state_dirs[n], account)
-            w.asked_at = time.time()
+            w.ask(time.time())
             return w
 
     def serve(self, host: str, port: int) -> ThreadingHTTPServer:

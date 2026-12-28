@@ -316,7 +316,7 @@ class Fighter:
         if self.keeps in world.char.radar.entries and decision.mob_object_id is not None:
             decision = replace(decision, mob_object_id=self.keeps)
         elif self.verdicts.on:
-            self._tell_choice(decision, now)
+            self._tell_choice(obs, decision, now)
         if decision.action == "used_skill" and decision.skill_id == SPOIL and not self._may_spoil(now):
             decision = replace(decision, action="attacked", skill_id=None)
         here = s.position
@@ -332,15 +332,17 @@ class Fighter:
         self._last_decision = now
         self._hands_on(now)
 
-    def _tell_choice(self, decision, now: float) -> None:
-        """For who watches: how the model weighed the monsters, and which of those in sight it was not shown."""
+    def _tell_choice(self, obs, decision, now: float) -> None:
+        """For who watches: how the model weighed the monsters, which of those in sight it was not shown or not let choose."""
         s = self.session
         ids, logp = decision.pointers or ((), ())
         ranked = sorted(zip(ids, np.exp(logp)), key=lambda r: -r[1])
         taken = decision.mob_object_id if decision.action in AIMED else s.world.target_id
         self.verdicts.choose("model", taken or 0, "model", now, ranked, "share")
         for oid, e in s.char.radar.entries.items():
-            if oid not in ids:
+            if oid in obs.mob_ids and oid not in ids:
+                self.verdicts.refuse(oid, "attackers_first", "model", now)
+            elif oid not in ids:
                 dz = abs(e.get("z", s.position[2]) - s.position[2])
                 if dz > MAX_TARGET_DZ:
                     self.verdicts.refuse(oid, "floor", "model", now, dz=round(dz), most=MAX_TARGET_DZ)

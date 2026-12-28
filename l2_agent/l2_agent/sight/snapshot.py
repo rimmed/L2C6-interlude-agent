@@ -105,19 +105,24 @@ def _going(character) -> list[list[int]]:
     return turns[at:]
 
 
+def _choice(choice, now: float) -> dict:
+    return {"by": choice.by, "why": choice.why, "target": choice.target, "age": round(now - choice.at, 1), "unit": choice.unit,
+            "ranked": [[m, round(v, 3)] for m, v in choice.ranked[:12]]}
+
+
 def snapshot(character, now: float) -> dict:
     """The picture of a character now."""
     s = character.session
     verdicts = Verdicts.of(s)
     verdicts.keep_only(s.npcs)
-    play, choice = _party_play(character), verdicts.choice
+    play, choice, pull = _party_play(character), verdicts.choice, verdicts.pull
+    if pull is choice or pull is not None and (not pull.target or pull.target != s.world.target_id):
+        pull = None  # told already, or of another monster
     return {
         "time": round(now, 2), "me": _me(character), "party": _party(s), "mobs": _mobs(s, play, verdicts, now),
         "going": _going(character), "step": list(character._step), "play": _play(play) if play is not None else None,
         "rooms": _rooms(character.fighter.rooms),
-        "choice": None if choice is None else {
-            "by": choice.by, "why": choice.why, "target": choice.target, "age": round(now - choice.at, 1), "unit": choice.unit,
-            "ranked": [[m, round(v, 3)] for m, v in choice.ranked[:12]]},
+        "choice": None if choice is None else _choice(choice, now), "pull": None if pull is None else _choice(pull, now),
         "chat": [{"at": round(line["time"]), "channel": line["channel"], "name": line["name"], "text": line["text"], "own": line["own"]}
                  for line in list(s.chat)[-LINES:] if line["channel"] == "party" and now - line["time"] < LINES_S],
     }

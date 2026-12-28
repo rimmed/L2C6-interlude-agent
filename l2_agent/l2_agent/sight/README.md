@@ -16,7 +16,7 @@ does not answer.
   `RoomKeeper._nearest`. It has no say in the choice.
 * `snapshot.py`: the picture of a moment; `writer.py`: writes it twice a second to `<state>/sight/<account>.json` while
   `<account>.watch` is fresh. Nobody watching costs one look at that file a second.
-* `server.py`: touches the mark, keeps the last 10 minutes of whoever is watched, serves the page (`page.html`);
+* `server.py`: touches the mark while somebody asks, keeps the last 10 minutes of whoever is watched, serves the page (`page.html`);
   `ground.py`: the relief, from the geodata.
 
 A new reason: `verdicts.refuse(mob, "key", "who", now, **numbers)` and its words in `WHY` of `page.html`.

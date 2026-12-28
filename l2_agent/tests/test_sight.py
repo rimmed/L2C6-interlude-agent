@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from l2_agent.combat import Fighter
 from l2_agent.knowledge import Point
 from l2_agent.sight.files import WATCHED_S, sight_file, watch_file
 from l2_agent.sight.ground import NOTHING, SIDE, Ground
@@ -106,6 +107,12 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual((got["choice"]["target"], got["choice"]["ranked"][0][0], got["going"]), (10, 10, [[400, 0]]))
         self.assertEqual((got["party"][0]["id"], got["party"][0]["x"], got["play"]["way"]), (HEALER, 200, "lead"))
         self.assertIn("reach", got["play"])
+        self.assertIsNone(got["pull"], "it is the last choice itself")
+        Verdicts.of(s).choose("fight", 10, "leads", now, [(10, 1.5)], "loss")
+        got = snapshot(character, now)
+        self.assertEqual((got["choice"]["by"], got["pull"]["by"], got["pull"]["why"]), ("fight", "pull", "nearest"))
+        s.world.target_id = 11  # another one: the pull does not tell why
+        self.assertIsNone(snapshot(character, now)["pull"])
         s.listeners.clear()  # the play is over: what it did last is not shown as going on
         self.assertIsNone(snapshot(character, now)["play"])
 
@@ -185,8 +192,36 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(json.loads(gzip.decompress(w.picture(now + 1.5)))["me"]["target"], 7)
         self.assertEqual([(e["kind"], e.get("why")) for e in w.events], [("target", "nearest"), ("no_target", None), ("note", None)])
 
+    def test_the_page_is_closed_and_opened_again(self):
+        w, now = Watched(self.root, "acc"), time.time()
+        sight_file(self.root, "acc").write_text(json.dumps(picture(now, 7)))
+        w.look(now)
+        self.assertIsNotNone(w.picture())
+        w.mark.unlink()
+        w.look(now + 10.0)
+        self.assertFalse(w.mark.exists(), "nobody looks: the agent is not told so")
+        w.ask(now + 60.0)
+        w.look(now + 60.0)
+        self.assertTrue(w.mark.exists())
+        self.assertIsNone(w.picture(), "a picture of a minute ago is not the present")
+        self.assertIsNotNone(w.picture(now), "but the past is kept")
+
     def test_events(self):
         self.assertEqual(events_between(picture(1.0, 7), picture(2.0, 7)), [])
+
+
+class ModelTest(unittest.TestCase):
+    """What the model was not shown is told apart from what it was not let choose."""
+
+    def test_attackers_first(self):
+        far = {"z": -4000}
+        s = SimpleNamespace(char=SimpleNamespace(radar=SimpleNamespace(entries={1: {}, 2: {}, 3: {}, 4: far})),
+                            position=(0, 0, 0), world=SimpleNamespace(target_id=1))
+        verdicts = Verdicts.of(s)
+        verdicts.switch(True)
+        decision = SimpleNamespace(action="attacked", mob_object_id=1, pointers=((1,), np.array([0.0])))
+        Fighter._tell_choice(SimpleNamespace(session=s, verdicts=verdicts), SimpleNamespace(mob_ids=(1, 2)), decision, 1.0)
+        self.assertEqual({m: v.why for m, v in verdicts.of_mob.items()}, {1: "model", 2: "attackers_first", 3: "unseen", 4: "floor"})
 
 
 class GroundTest(unittest.TestCase):

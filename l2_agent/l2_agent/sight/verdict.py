@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 
 #: what became of a monster in the last choice
 TAKEN, CANDIDATE, REFUSED = "taken", "candidate", "refused"
+#: those who decide whom to go for, before there is a fight
+PULLS = ("pull", "rooms")
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,8 @@ class Verdicts:
         self.on = False
         self.of_mob: dict[int, Verdict] = {}
         self.choice: Choice | None = None
+        #: the last choice of whom to go for: the fight that follows weighs its own monsters at once
+        self.pull: Choice | None = None
 
     @classmethod
     def of(cls, session) -> Verdicts:
@@ -58,7 +62,7 @@ class Verdicts:
     def switch(self, on: bool) -> None:
         """Begin to keep them, or stop and forget."""
         if self.on and not on:
-            self.of_mob, self.choice = {}, None
+            self.of_mob, self.choice, self.pull = {}, None, None
         self.on = on
 
     def judge(self, mob: int, state: str, why: str, by: str, now: float, **numbers: float) -> None:
@@ -76,6 +80,8 @@ class Verdicts:
             return
         ranked = tuple((int(m), float(v)) for m, v in ranked)
         self.choice = Choice(by, why, target, now, ranked, unit)
+        if by in PULLS:
+            self.pull = self.choice
         for m, value in ranked:
             self.of_mob[m] = Verdict(TAKEN if m == target else CANDIDATE, why if m == target else "", by, now, {unit: value})
         if target and all(m != target for m, _ in ranked):

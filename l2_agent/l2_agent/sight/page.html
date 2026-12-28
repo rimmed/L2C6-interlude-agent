@@ -47,7 +47,7 @@ footer { grid-column:1/-1; border-top:1px solid var(--line); padding:6px 14px 8p
   <span id="state" role="status">Шукаю агентів…</span>
 </header>
 <div id="stage"><canvas id="map" aria-label="Карта навколо агента"></canvas>
-  <div id="legend"><span><i style="background:var(--target)"></i>ціль</span><span><i style="background:var(--fight)"></i>у бою</span><span><i style="background:var(--candidate)"></i>міг узяти</span><span><i style="background:none;border:2px solid var(--refused)"></i>відкинув</span><span>▲▼ вище чи нижче</span></div>
+  <div id="legend"><span><i style="background:var(--target)"></i>ціль</span><span><i style="background:var(--fight)"></i>у бою</span><span><i style="background:var(--candidate)"></i>міг узяти</span><span><i style="background:none;border:2px solid var(--refused)"></i>відкинув</span><span><i style="background:var(--refused);transform:scale(.6)"></i>ще не розглядав</span><span>▲▼ вище чи нижче</span></div>
 </div>
 <aside id="side"></aside>
 <footer>
@@ -72,7 +72,7 @@ const WHY = {
   no_way: n => n.again_s ? `не дійти, спробує за ${n.again_s} с` : "не дійти", no_way_back: () => "звідти не повернутися",
   strong: n => `зависокий рівень: ${n.level}`, unnoticed: () => "ще не помітив", others: () => "його б'є інший гравець",
   raid: () => "рейд-бос або поруч із ним", unwanted: () => "не той, кого шукає", stuck: () => "довго не міг ударити",
-  unseen: () => "модель його не отримала", skipped: () => "щойно відмовився від нього", other_room: () => "в іншій кімнаті",
+  unseen: () => "не серед 10 найближчих, яких бачить модель", attackers_first: () => "спершу ті, хто б'є агента", skipped: () => "щойно відмовився від нього", other_room: () => "в іншій кімнаті",
   farther: () => "далі за обраного", barred: () => "не дістатися", asleep: () => "спить", not_begun: () => "його ще ніхто не бив",
   rescued: () => "ним займається інший", waits: () => "чекає першого удару",
 };
@@ -202,25 +202,27 @@ function side() {
   const m = byId.get(chosen);
   if (m) {
     s = part("Вибраний моб");
-    s.append(el("p", "big", mobName(m)), el("p", "", why(m) || (m.id === p.me.target ? "це його ціль" : m.state === "candidate" ? "підходить, але обрано іншого" : "рішення про нього ще не було")));
+    s.append(el("p", "big", mobName(m)), el("p", "", why(m) || (m.id === p.me.target ? "це його ціль" : m.state === "candidate" ? "підходить, але обрано іншого" : "агент його ще не розглядав")));
     const dz = m.z - p.me.z;
     s.append(el("p", "dim", `${num(far(m))} від агента, ${Math.abs(dz) < 16 ? "на тій самій висоті" : `на ${num(Math.abs(dz))} ${dz > 0 ? "вище" : "нижче"}`}`));
     if (m.by) s.append(el("p", "dim", `вирішує ${BY[m.by] || m.by}${m.age > 3 ? `, ${Math.round(m.age)} с тому` : ""}`));
     out.push(s);
   }
 
-  const c = p.choice;
-  s = part("Чому ця ціль");
   const target = byId.get(p.me.target);
-  s.append(el("p", "big", target ? mobName(target) : "Цілі немає"));
-  if (c) {
+  const told = (c, title) => {
+    s = part(title);
+    if (title === "Чому ця ціль") s.append(el("p", "big", target ? mobName(target) : "Цілі немає"));
+    out.push(s);
+    if (!c) return;
     if (target && c.target !== p.me.target) s.append(el("p", "dim", "Останній вибір був іншим, агент іще б'є цього"));
     else if (c.why) s.append(el("p", "", took(c.why)));
     s.append(el("p", "dim", `вирішує ${BY[c.by] || c.by}${c.age > 3 ? `, ${Math.round(c.age)} с тому` : ""}`));
     for (const [id, v] of c.ranked) s.append(row(byId.get(id), byId.has(id) ? mobName(byId.get(id)) : "уже немає", value(v, c.unit), id === c.target));
     if (c.unit === "loss" && c.ranked.length) s.append(el("p", "dim", "Менше число краще. 1 дорівнює повній смужці HP."));
-  }
-  out.push(s);
+  };
+  told(p.choice, "Чому ця ціль");
+  if (p.pull) told(p.pull, "Чому пішов саме до нього");
 
   const groups = new Map();
   for (const x of p.mobs) if (x.state === "refused" && x.id !== p.me.target) { if (!groups.has(x.why)) groups.set(x.why, []); groups.get(x.why).push(x); }
@@ -312,15 +314,15 @@ function draw() {
   for (const m of [...p.mobs].sort((a, b) => rank(p, a) - rank(p, b))) {
     const q = moved(m, old.get(m.id), k), x = X(q.x), y = Y(q.y);
     if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue;
-    const kind = m.id === p.me.target ? "target" : m.on || m.fought ? "fight" : m.state === "candidate" || m.state === "taken" ? "candidate" : "refused", r = kind === "target" ? 8 : 5.5;
+    const kind = m.id === p.me.target ? "target" : m.on || m.fought ? "fight" : m.state === "candidate" || m.state === "taken" ? "candidate" : m.state === "refused" ? "refused" : "none", r = kind === "target" ? 8 : kind === "none" ? 3 : 5.5;
     spots.push({ x, y, m });
     ctx.globalAlpha = kind === "refused" && m.why === "unnoticed" ? 0.45 : 1;
     ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
-    if (kind === "refused") { ctx.fillStyle = "#14181c"; ctx.fill(); ctx.strokeStyle = COLOR.refused; ctx.lineWidth = 2; ctx.stroke(); } else { ctx.fillStyle = COLOR[kind]; ctx.fill(); }
+    if (kind === "refused") { ctx.fillStyle = "#14181c"; ctx.fill(); ctx.strokeStyle = COLOR.refused; ctx.lineWidth = 2; ctx.stroke(); } else { ctx.fillStyle = COLOR[kind] || COLOR.refused; ctx.fill(); }
     if (m.id === chosen) { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke(); }
     const dz = m.z - p.me.z;
     if (Math.abs(dz) > 150) { ctx.fillStyle = "#e4e8ea"; ctx.font = "9px system-ui"; ctx.textAlign = "center"; ctx.fillText(dz > 0 ? "▲" : "▼", x, y - r - 3); }
-    if (m.hp !== null && m.hp < 1 && kind !== "refused") { ctx.fillStyle = "#000a"; ctx.fillRect(x - 12, y + r + 3, 24, 3); ctx.fillStyle = "#e0605a"; ctx.fillRect(x - 12, y + r + 3, 24 * m.hp, 3); }
+    if (m.hp !== null && m.hp < 1 && kind !== "refused" && kind !== "none") { ctx.fillStyle = "#000a"; ctx.fillRect(x - 12, y + r + 3, 24, 3); ctx.fillStyle = "#e0605a"; ctx.fillRect(x - 12, y + r + 3, 24 * m.hp, 3); }
     ctx.globalAlpha = 1;
     text.push({ off: r + 5, x: x + r + 5, y: y + 4, text: kind === "target" || m.id === chosen ? mobName(m) : labels ? why(m) : "", color: kind === "target" ? COLOR.target : "#c4cdd2", first: kind === "target" || m.id === chosen });
   }
