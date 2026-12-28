@@ -118,6 +118,12 @@ leader, Kalis and Sir Kristof do the rest.
 - The things change hands in a plain trade: the member's clan talk opens it beside the leader and puts the thing in;
   the leader's mind takes a trade of a clanmate as it takes one of a party member.
 
+- Athrea starts her game only when all three herbs are found, and only for the finder of the first. Who has a herb says so,
+  waits beside her for four minutes and lives its own life then; the leader, who has heard of all three, names the first
+  finder and calls everybody that gave a symbol (`boxes`), every five minutes until the blood is there.
+- A member that died three times at a part (of either quest, the way to a muster apart) leaves it alone for two hours and
+  says so (`desk.ERRAND_DEATHS`).
+
 - The poison takes 20 HP a second, 84 000 in all. The leader takes potions for it along (`POISON_HP`), bought in Giran
   before the quest, and drinks one whenever its HP are below three quarters. When it dies all the same, the poison and
   the quest are over: it gives the quest up, says so in the clan's chat, and each member gives up its own (`anew`), for

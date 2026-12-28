@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from l2_agent.clan.bank import DEPOSIT_FEE, ClanBank
-from l2_agent.clan.desk import ERRAND_CLOSED_S, ERRAND_TRIES, AGAIN_S, NO_MASTER_AGAIN_S, UNDER_WAY, ClanDesk
+from l2_agent.clan.desk import ERRAND_CLOSED_S, ERRAND_DEATHS, ERRAND_TRIES, AGAIN_S, NO_MASTER_AGAIN_S, UNDER_WAY, ClanDesk
 from l2_agent.clan.growth import BLOOD_MARK, ClanGrowth
 from l2_agent.clan.hall import Auction, HallDesk, parse_auctions
 from l2_agent.clan.memory import ClanMemory
@@ -776,7 +776,7 @@ class DeskTest(unittest.TestCase):
         member.memory.joined("Wolves")
         herb = {"quest": 501, "part": "herb", "monster": 20685}
         member.proof = SimpleNamespace(errand=lambda part, monster=0: part, refusal="no herb yet", stuck=False,
-                                       holds=lambda: 0, brief=lambda leader: {}, gave=lambda: True)
+                                       holds=lambda: 0, brief=lambda leader: {}, gave=lambda: True, herb=lambda: 0)
         self.assertTrue(member.sent(herb))
         for _ in range(5):  # not yet is not never
             member.run("errand")
@@ -792,6 +792,62 @@ class DeskTest(unittest.TestCase):
         self.assertFalse(member.sent(herb))
         self.assertTrue(member.sent({**herb, "monster": 20644}))
         self.assertTrue(member.sent(herb, time.time() + ERRAND_CLOSED_S + 1))
+
+    def test_a_part_it_dies_at_is_left_alone(self):
+        """2026-12-28: one died five times at the shamans in an hour, five others eight times each on their way to the giants."""
+        for quest, level, part, again, other in ((501, 3, "herb", {"monster": 20685}, {"monster": 20644}),
+                                                 (503, 4, "eggs", {"monster": 20243}, {"part": "muster", "monster": 20654})):
+            s = FakeSession(name="Mira", level=60)
+            s.quests = {}
+            in_clan(s, leader="Aldric")
+            s.clan.level = level
+            member = self.desk(s)
+            member.memory.joined("Wolves")
+            member.fighter = SimpleNamespace(deaths=4)  # those of before are none of it
+            went = []
+
+            def errand(part, monster=0):
+                went.append(part)
+                member.fighter.deaths += 2
+                self.assertEqual(step.called_off(), len(went) > 1)  # it ends a long hunt too
+                return part
+
+            step = SimpleNamespace(errand=errand, refusal="not found", stuck=False, holds=lambda: 0, brief=lambda leader: {},
+                                   gave=lambda: False, herb=lambda: 0)
+            setattr(member, "proof" if quest == 501 else "ambition", step)
+            order = {"quest": quest, "part": part, "monster": 20685 if quest == 501 else 0}
+            self.assertTrue(member.sent(order))
+            for _ in range(2):
+                self.assertIsNotNone(member.errand(), went)
+                member.run("errand")
+            self.assertIsNone(member.errand())
+            closed = member.brief()["errand_closed"]
+            self.assertEqual((closed["part"], closed["deaths"]), (part, 4))
+            self.assertGreaterEqual(4, ERRAND_DEATHS)
+            self.assertFalse(member.sent({**order, **again}))  # whichever of the dragons
+            self.assertTrue(member.sent({**order, **other}))
+            self.assertTrue(member.sent(order, time.time() + ERRAND_CLOSED_S + 1))
+
+    def test_deaths_with_the_party_do_not_end_the_muster(self):
+        s = FakeSession(name="Mira", level=60)
+        s.quests = {}
+        in_clan(s, leader="Aldric")
+        s.clan.level = 4
+        member = self.desk(s)
+        member.memory.joined("Wolves")
+        member.fighter = SimpleNamespace(deaths=0)
+
+        def errand(part, monster=0):
+            member.fighter.deaths += 9
+            return part
+
+        member.ambition = SimpleNamespace(errand=errand, refusal="", brief=lambda leader: {})
+        self.assertTrue(member.sent({"quest": 503, "part": "muster", "monster": 20654}))
+        member.run("errand")
+        self.assertEqual(member.errand()["part"], "muster")
+        self.assertIn("mates", member.brief()["errand"])
+        self.assertTrue(member.sent({"quest": 503, "part": "later"}))
+        self.assertIsNone(member.errand())
 
     def test_where_the_leader_hunts_is_no_new_order(self):
         s = FakeSession(name="Mira", level=60)

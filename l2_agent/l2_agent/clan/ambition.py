@@ -468,6 +468,8 @@ class ClanAmbition:
         """To where the leader hunts, and its monsters beside it for a while; then the leader calls again (``""``)."""
         s = self.session
         self.refusal = ""
+        if part in GROUNDS:
+            return self._to_muster(GROUNDS[part])  # nobody goes there alone, whoever called it
         if part == MUSTER:
             return self._to_muster(GROUNDS[part_of(monster)])
         if part not in PART_MONSTERS:

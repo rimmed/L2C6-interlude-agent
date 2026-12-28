@@ -116,8 +116,11 @@ def read_quest(text: str) -> dict | None:
     "monster": shaman id}`` (it has the shaman's herb, or cannot get at it; 0: at the statue), ``{"part": "no symbol"}`` (it was named for a herb, but the statue never had
     a symbol of it), ``{"part": "here", "x": x, "y": y}`` (the leader tells its company where it hunts; ``"monster"``: only that one is needed any more), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
     of the quest for the fifth level), ``{"part": "muster", "monster": id}`` (it calls the clan together, to go to that
-    monster as a party), ``{"part": "later"}`` (the muster is over), or ``None``.
+    monster as a party), ``{"part": "later"}`` (the muster is over), ``{"part": "boxes", "first": name}`` (all three herbs are
+    found: to Athrea, the one named speaks with her), or ``None``.
     """
+    if boxes := re.search(r"три трави є.*?([A-Za-z0-9]{2,16}).*атре", text, re.I):
+        return {"part": "boxes", "first": boxes[1]}
     if re.search(r"збір (скасовую|закінчено)", text.lower()):
         return {"part": "later"}
     if re.search(r"\bзбір\b.*гейткіпер", text.lower()):
@@ -275,6 +278,10 @@ class Recruiter:
     Q_STUCK = ("з {shaman} не виходить, дай комусь іншому", "не можу взяти траву з {shaman}, хай хтось інший")
     Q_STUCK_STATUE = ("не можу дістатись до статуї, шукай когось замість мене", "до статуї ніяк не виходить, без мене")
     Q_NO_SYMBOL = ("я символу не давав, мені трава не випаде. пошли іншого", "не я: не давав символ статуї, хай іде хто давав")
+    #: all three herbs are found: the finder of the first starts Athrea's game, whoever gave a symbol breaks the boxes
+    Q_BOXES = ("усі три трави є! {name}, починай у Атреї, решта теж туди, б'ємо скрині", "три трави є. {name}, говори з Атреєю, всі до неї на скрині")
+    #: a member died too often on a part of the quest for the fifth level
+    Q_FELL = ("я вже {deaths} рази ліг, сам туди більше не йду. підемо разом, тоді кличте", "ліг {deaths} рази, далі сам не полізу. зберемо паті, буду")
     Q_NO_HERB = ("з травами цього разу не склалось. наберемо сильніших і ще раз", "без усіх трав антидоту не буде, спробуємо пізніше")
     Q_ANEW = ("отрута мене добила, починаємо квест на альянс спочатку", "не вижив під отрутою. квест на альянс заново")
     Q_OK = ("ок, пішов", "+ зрозумів", "ок, зроблю")

@@ -267,6 +267,7 @@ class TalkTest(unittest.TestCase):
         self.assertEqual(self.hears({}, call, level=40), (False, []))
         self.assertEqual(self.hears({"errand": {"part": "eggs"}}, call), (True, [order]))  # it had agreed to the drakes
         self.assertEqual(self.hears({"errand": order}, call), (True, []))
+        self.assertEqual(self.hears({}, Recruiter.Q_HUNT["giants"][0]), (True, [order]))  # nobody goes there alone
         self.assertEqual(self.hears({"errand": order}, Recruiter.Q_MUSTER["graves"][0]), (True, [{**order, "monster": 20668}]))
         self.assertEqual(self.hears({"errand": order}, Recruiter.Q_ENOUGH[0]), (True, [{"quest": 503, "part": "later"}]))
 
