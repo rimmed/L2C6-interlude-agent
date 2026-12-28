@@ -438,6 +438,15 @@ def needs_summon(skill_id: int) -> bool:
     return bool(attrs) and attrs.target_type in ("SERVITOR", "PET", "SUMMON")
 
 
+def needs_corpse(skill_id: int) -> bool:
+    """
+    The skill goes to a dead target (Parasite Burst, Corpse Life Drain ...): the server refuses it on a living one. The
+    agent lets go of its target the moment it dies, so it never has one for such a skill.
+    """
+    attrs = _ATTRS.get(skill_id)
+    return bool(attrs) and "CORPSE" in attrs.target_type
+
+
 def targets_self(skill_id: int) -> bool:
     """The skill needs no selected target: it goes to the caster, its party, clan or servitor."""
     attrs = _ATTRS.get(skill_id)
