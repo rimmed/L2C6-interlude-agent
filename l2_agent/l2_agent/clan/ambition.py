@@ -328,7 +328,7 @@ class ClanAmbition:
         self._hunts = True
         try:
             result = self.quests.hunt_spread(replace(facts, kill_npcs=monsters), until=lambda: step.full(s.item_count),
-                                             timeout=HUNT_S, wanted=lambda: step.wanted(s.item_count))
+                                             timeout=HUNT_S, wanted=lambda: step.wanted(s.item_count), fullest=True)
         finally:
             self._hunts = False
         log.info("Pursuit of Clan Ambition: %s: %s", {item: s.item_count(item) for item, _ in step.givers}, result)

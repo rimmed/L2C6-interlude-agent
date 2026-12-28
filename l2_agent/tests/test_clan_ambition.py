@@ -119,7 +119,7 @@ class Server:
             self.quests.pop(A.QUEST)
             self.give(A.SEAL, 1)
 
-    def hunt_spread(self, facts, until, timeout, wanted=None):
+    def hunt_spread(self, facts, until, timeout, wanted=None, fullest=False):
         for _ in range(200):
             if until():
                 break

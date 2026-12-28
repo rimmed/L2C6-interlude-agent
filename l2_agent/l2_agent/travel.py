@@ -904,7 +904,7 @@ class Traveller:
                     and not s.world.dead:
                 # no way down to the gatekeeper (2026-12-28 a member stood on a ledge with the clan's herb for ten
                 # minutes, scrolls in the bag): to a town by a scroll, once
-                if not cut_off and may_jump and self._stand(hops[0].npc_id).distance(*s.position[:2]) > IN_TOWN \
+                if not cut_off and may_jump and self._stand(hops[0].npc_id).distance(*s.position[:2]) > TOWN \
                         and (self.escape() if s.item_count(SCROLL_OF_ESCAPE) else self._unstuck()):
                     cut_off = True
                     continue

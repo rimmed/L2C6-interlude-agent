@@ -768,7 +768,8 @@ class ClanTalk:
                 self.memory.save()
             if what == "no symbol":
                 self._no_symbol.add(name)
-                if POISONED in self._quest_said:
+                self._spares.pop(name, None)
+                if POISONED in self._quest_said and name in self._herbs:  # one of the three: somebody else at once
                     self._quest_said[POISONED] = float("-inf")
 
     def _tell_quest(self, now: float) -> None:

@@ -369,6 +369,10 @@ class TalkTest(unittest.TestCase):
         self.assertEqual(self.sent(boss.step(NOW + 61)), {"odo": 20685})  # Pip is too low for a shaman
         boss.told(self.status("Aldric", lead, at=NOW + 70))
         self.assertEqual(self.sent(boss.step(NOW + 70)), {})
+        # Odo gave none: the three are not told all over again
+        self.assertTrue(boss.event(self.chat("Odo", Recruiter(random.Random(1)).line("q_no_symbol")), NOW + 71))
+        boss.told(self.status("Aldric", lead, at=NOW + 72))
+        self.assertEqual(self.said(boss.step(NOW + 72)), [])
         # later on, too, nobody goes for the found one, whoever came first
         boss.memory.helpers.reverse()
         boss.memory.helpers.remove("Bran")

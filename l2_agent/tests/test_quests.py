@@ -267,6 +267,15 @@ class HarvestTest(unittest.TestCase):
         runner.hunt_spread(facts, until=lambda: len(homes) == 5 and not alive[0], timeout=600, spot_s=75.0)
         self.assertEqual(homes, [0, 0, 0, 0, 9000])
 
+    def test_with_company_to_the_fullest_place(self):
+        """2026-12-28: eight of a clan walked between places of one and two wyrms, and one of four lay beside."""
+        runner = QuestRunner(self.s, None, None, None)
+        self.s.position = (0, 0, 0)
+        self.s.players_near = lambda *a: 8 if a[0] == 9000 else 0  # its own people
+        spots = [(Point(100, 0, 0), 2), (Point(9000, 0, 0), 4), (Point(30000, 0, 0), 4)]
+        runner.fullest = True
+        self.assertEqual({runner._draw_spot(spots).x for _ in range(20)}, {9000})
+
 
 class BringTest(unittest.TestCase):
     """What the character does about an item its quest waits for."""
