@@ -129,6 +129,12 @@ class PartyTalk:
         return place_in(text)
 
     @staticmethod
+    def goes_for_shots(text: str) -> bool:
+        """"соски закінчились, збігаю в місто": one of the party goes for shots."""
+        s = skeleton(unslip(text, KNOWN))
+        return "?" not in text and bool(re.search(r"\bsosk\w*|\bsosok\b", s) and re.search(r"\bzbihau\b|\bv misto\b", s))
+
+    @staticmethod
     def regroups(text: str) -> bool:
         """"вертайтесь в місто": the leader wants the party back in the town, to set out anew."""
         return "?" not in text and bool(re.search(r"\bвертайтесь\b", unslip(text, KNOWN).lower()))

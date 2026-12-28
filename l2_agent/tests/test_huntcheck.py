@@ -177,6 +177,7 @@ class PlayersShotsTest(unittest.TestCase):
                              equipment=SimpleNamespace(auto_shots=lambda: None, _shot_item=lambda: SHOT),
                              hunt_check=check(bag))
         me._shots_town = lambda: "Dion"
+        me._shots_for_the_party = lambda: Character._shots_for_the_party(me)
         me._deal_waits = lambda: Character._deal_waits(me)
         me._shots_of_players = lambda shot, count: Character._shots_of_players(me, shot, count)
         self.assertEqual(me._shots_of_players(SHOT, 300), 300)
@@ -191,7 +192,7 @@ class PlayersShotsTest(unittest.TestCase):
         for kind in ("resupply", "shop"):
             done = []
             me = SimpleNamespace(
-                shots_sold_in=lambda: "", supply_market=dict, has_shopping=lambda party: True, traveller=SimpleNamespace(reach=lambda *_a, **_k: True),
+                shots_sold_in=lambda: "", shots_looked_for_in=lambda: "", supply_market=dict, has_shopping=lambda party: True, traveller=SimpleNamespace(reach=lambda *_a, **_k: True),
                 hunt_check=SimpleNamespace(shots_of_players=lambda _now, party: done.append(("players", party)),
                                            order=lambda **_: {SHOT: 10}),
                 equipment=SimpleNamespace(supply=lambda *_a, **_k: done.append("merchant") or True, stock=lambda _order: None))

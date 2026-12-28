@@ -38,6 +38,7 @@ from . import healer as _healer
 from . import party_play as _party_play
 from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
+from .errand import PartyErrand
 from .events import EventFeed
 from .hot import HotReload
 from .party_play import PartyPlay
@@ -171,6 +172,8 @@ class Mind:
         self.talk.listen(self.port.past_chat(), time.time())  # what it said before a new login is not said again
         self.social = Social(s)
         self.play: PartyPlay | None = None
+        #: shots for the others of the party, brought from the players' market
+        self.errand = PartyErrand(s)
         #: the windows beside the character (``Pilot.companions``), set when it has some; the run to its buffers
         #: (``l2_agent.buffrun.BuffRun``): its party play stops for it when the buffs are due
         self.companions = None
@@ -705,6 +708,8 @@ class Mind:
                 {"kind": "deal", "why": "shots within the party", "ttl": 60, "args": {
                     "player": player, "wait_s": 40, **{k: [{"item_id": i, "count": n} for i, n in items.items()]
                                                        for k, items in (("give", give), ("take", take)) if items}}})
+            self.play.supplies.errand = self.errand
+            self.play.supplies.shot = c.equipment._shot_item
             # to the anchor only for a new directive: a hot reload of the play (fresh) must not send it back there
             if new_mode and anchor is not None and s.distance(anchor.x, anchor.y) > 300:
                 c.traveller.walk(anchor, arrive=150, interrupt=self._listening(lambda: self.book.interrupt(generation)))
@@ -872,7 +877,8 @@ class Mind:
             return self._to_town()
         if k == "resupply":  # to a town and back to this spot: scroll, shop, the way back over the gatekeepers
             spot = Point(*map(int, s.position))
-            if town := c.shots_sold_in():  # no merchant has them: to the players' market, as the step alone does
+            # no merchant has them: to the players' market, as the step alone does
+            if town := c.shots_sold_in() or c.shots_looked_for_in():
                 ok = c._do_shots()
                 if c.in_town:  # and what a merchant does have
                     c.equipment.supply(1.0, gear=False, **c.supply_market())
@@ -1099,7 +1105,9 @@ class Mind:
             used = supplies.used() if supplies is not None else None
             if used:
                 c.hunt_check.rate = supplies.rate(used)
-            self._supplies_at, self._supplies_cache = now, {"in_town": town, "sold_in": c.shots_sold_in(), **c.hunt_check.brief(
+            self._supplies_at, self._supplies_cache = now, {
+                "in_town": town, "sold_in": c.shots_sold_in(), "look_in": c.shots_looked_for_in(),
+                "asks_for": c.shot_of_players(), **c.hunt_check.brief(
                 dungeon=dungeon_at(*self.session.position) is not None, party=bool(self.session.party), in_town=town)}
         return self._supplies_cache
 
@@ -1384,6 +1392,7 @@ class Mind:
             self._market_at, self._market_cache = now, {
                 "town": c.market.town, "on_market": c.market.on_market,
                 "goods": c.market.goods(), "wares": round(c.market.craft.wares(), 2) if c.market.craft is not None else 0.0,
+                "work": c.market.craft is not None and c.market.craft.busy(c.market.on_market),
                 "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy, lacks)}
         return self._market_cache
 

@@ -107,6 +107,8 @@ class MarketTalk:
         self.shout_at: dict[str, float] = {}
         #: agent -> shots it told of: item id -> (when to tell again, how many there were)
         self.shots_told: dict[str, dict[int, tuple[float, int]]] = {}
+        #: agent -> when it may ask for shots again
+        self.shots_asked: dict[str, float] = {}
         #: agent -> its own last ad: (side, town, when); a whisper after it is about these things
         self.advertised: dict[str, tuple[str, str, float]] = {}
         #: hagglings that came to nothing: (agent, player) -> (the talk, when)
@@ -404,6 +406,8 @@ class MarketTalk:
         """Now and then a WTS (or a trader's WTB) of the agent in the trade chat."""
         if not self.partner(link, now) and (shots := self._shots_ad(link, now)):
             return shots
+        if not self.partner(link, now) and (asks := self._asks_for_shots(link, now)):
+            return asks
         due = self.shout_at.get(link.name)
         if due is None:
             self.shout_at[link.name] = now + self.rng.uniform(*SHOUT_EVERY_S) * self.rng.random()
@@ -468,6 +472,21 @@ class MarketTalk:
         self.advertised[link.name] = ("wts", town, now)
         names = ", ".join(self._called(g) for g in sorted(shots, key=lambda g: -g["count"])[:3])
         return f"{self.rng.choice(SHOUT_SELL).format(names=names)}, {town}"
+
+    def _asks_for_shots(self, link, now: float) -> str | None:
+        """
+        Who is out of the shots no merchant has asks for them in the trade chat; one of a party asks the party. 2026-12-28
+        nobody did: 35 of 73 ended the hour without, and a crafter sat on 8763 of them.
+        """
+        item_id = int((link.status.get("supplies") or {}).get("asks_for") or 0)
+        want = next((w for w in self._market(link).get("wants", []) if int(w["item_id"]) == item_id), None)
+        if not item_id or want is None or link.status.get("party") or not link.status.get("position") \
+                or now < self.shots_asked.get(link.name, 0.0):
+            return None
+        self.shots_asked[link.name] = now + self.rng.uniform(*SHOTS_EVERY_S)
+        town = str(self._market(link).get("town") or "") or nearest_market(*link.status["position"][:2])[0]
+        self.advertised[link.name] = ("wtb", town, now)
+        return f"{self.rng.choice(SHOUT_BUY).format(names=self._called(want))}, {town}"
 
     @staticmethod
     def _called(entry: dict) -> str:

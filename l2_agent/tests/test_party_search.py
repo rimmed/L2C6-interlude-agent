@@ -17,7 +17,7 @@ from l2_agent.society.ads import GATHERS, SEEKS, Ad, AdMemory, AdReader, FADES_S
 from l2_agent.society.party_contract import PartyContract
 from l2_agent.society.party_finder import ALONE, CANCEL_S, GATHERING, PLAYING, PartyFinder, Say
 from l2_agent.society.party_talk import AGREE, ASK, FACTS, OFFER, REFUSE, WHO, WORDS, PartyTalk
-from l2_agent.society.party_wish import LOOKS_FROM, SAYS_YES_FROM, PartyWish
+from l2_agent.society.party_wish import LOOKS_FROM, SAYS_YES_FROM, WORK_S, PartyWish
 from l2_agent.society.router import QUESTION, SMALLTALK
 from l2_agent.society.style import ukrainian
 from l2_agent.society.talk_guard import MOST, TalkGuard
@@ -196,6 +196,11 @@ class WishTest(unittest.TestCase):
         self.assertTrue(SAYS_YES_FROM <= in_store < LOOKS_FROM, "from its store it answers an ad, and writes none")
         busy = wish.value({"level": 25, "store": {"kind": "sell"}, "market": {"wares": 1.0}}, "dps", 0.0)
         self.assertLess(busy, SAYS_YES_FROM, "a crafter is there to sell")
+        works = PartyWish(persona(teamplay=0.9), rng)
+        works.whim = 0.0
+        work = {"level": 45, "market": {"wares": 0.2, "work": True}}
+        self.assertLess(works.value(work, "dps", 10.0), SAYS_YES_FROM, "goods first")
+        self.assertGreater(works.value(work, "dps", 10.0 + WORK_S), SAYS_YES_FROM, "not all day long")
         fair = wish.value(status, "dps", 0.0)
         self.assertGreater(fair, SAYS_YES_FROM)
         self.assertLess(wish.value({"level": 25, "market": {"wares": 1.0}}, "dps", 0.0), SAYS_YES_FROM, "goods to sell first")
@@ -580,6 +585,16 @@ class FinderTest(unittest.TestCase):
         self.assertNotIn("resupply", self.kinds(self.turn(supplies={**nowhere, "sold_in": ""})))
         begin()
         self.assertEqual(self.kinds(self.turn(supplies={**nowhere, "sold_in": "Dion"})), ["resupply"])
+        begin()  # nor any news of a seller: it looks for one, unless another one has gone
+        self.assertEqual(self.kinds(self.turn(supplies={**nowhere, "look_in": "Dion"})), ["resupply"])
+        begin()
+        self.hear("Heal", "party", "соски закінчились, збігаю в місто")
+        self.assertNotIn("resupply", self.kinds(self.turn(supplies={**nowhere, "look_in": "Dion"})))
+        self.finder.trip = None
+        self.assertIn("resupply", self.kinds(self.turn(1000.0, supplies={**nowhere, "look_in": "Dion"})))
+        begin()
+        self.hear("Heal", "party", "банки закінчились, збігаю в місто")
+        self.assertEqual(self.kinds(self.turn(supplies={**nowhere, "look_in": "Dion"})), ["resupply"])
         begin()
         fight = [{"attacks_me": True}]
         self.assertNotIn("resupply", self.kinds(self.turn(supplies=self.lacking(False, "shots"), monsters=fight)))

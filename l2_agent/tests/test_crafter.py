@@ -130,6 +130,8 @@ class OrderTest(CrafterCase):
         self.assertEqual(self.crafter({SHOT: 100}, own=100).craft.wares(), 0.0)
         self.assertAlmostEqual(self.crafter({SHOT: 1660}, own=100).craft.wares(), 0.5)
         self.assertEqual(self.crafter({SHOT: 9000}).craft.wares(), 1.0)
+        self.assertTrue(self.crafter({SHOT: 1660}, own=100).craft.busy(False), "goods to sell")
+        self.assertFalse(self.crafter({SHOT: 100}, own=100).craft.busy(False), "on the hunt, with nothing to sell")
 
     def test_as_much_as_it_can_pay(self):
         self.assertLess(self.crafter({CRYSTAL: 20}, adena=10_000).craft.order().runs, 5)
@@ -145,6 +147,14 @@ class OrderTest(CrafterCase):
             desk.prices.see(SHOT, 6, "deal", who)
         self.assertIsNone(desk.craft.order())
         self.assertGreaterEqual(desk.craft.price(SHOT), desk.craft.least(SHOT))  # what it has is not given away
+
+    def test_a_price_from_the_days_of_the_merchants_does_not_end_the_work(self):
+        cost = self.crafter({}).craft.order().cost
+        for shots, price, made in ((False, 0.9, True), (True, 0.9, False), (False, 0.7, False)):
+            desk = self.crafter({}, world=World(shots=shots))
+            for who in "abc":
+                desk.prices.see(SHOT, round(cost * price), "deal", who)
+            self.assertEqual(desk.craft.order() is not None, made, (shots, price))
 
     def test_without_shots_at_the_merchants(self):
         order = self.crafter({}, world=World(shots=False)).craft.order()
@@ -165,6 +175,14 @@ class CrystalsTest(CrafterCase):
         desk = self.crafter({SWORD: 1, BOOTS: 1})
         self.assertEqual([i["item_id"] for i in desk.craft.scraps(CRYSTAL, 20)], [BOOTS])
         self.assertEqual(desk.craft.scraps(CRYSTAL, 0), [])
+
+    def test_out_of_the_town_while_it_counts(self):
+        """2026-12-28: a crafter that ran past the border of two towns crashed on a piece without a price."""
+        sources = self.crafter({}).sources
+        here, asked = sources.scrap("D", 1), iter([sources.town()])
+        sources.town = lambda: next(asked, "")
+        self.assertIsNotNone(here)
+        self.assertEqual(sources.scrap("D", 1), here)
 
     def test_a_piece_bought_for_it_is_broken(self):
         desk = self.crafter({SWORD: 1})

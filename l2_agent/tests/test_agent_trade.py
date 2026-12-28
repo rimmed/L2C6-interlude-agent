@@ -120,6 +120,24 @@ class MarketEveningTest(unittest.TestCase):
         shots["count"] = 100
         self.assertIsNone(talk._shots_ad(link, 9000.0), "a handful waits its turn among the other goods")
 
+    def test_who_is_out_of_shots_asks_for_them(self):
+        """2026-12-28: 35 of 73 ended the hour without, nobody wrote a line about it, and a crafter kept 8763."""
+        want = {"item_id": 1464, "name": "Soulshot: C-grade", "count": 2000, "bid": 15, "most": 22, "value": 18}
+        link = SimpleNamespace(name="Voin", talker=None, status={
+            "market": {"goods": [], "wants": [want], "town": ""}, "position": [116000, 76000, -2700], "party": [],
+            "supplies": {"asks_for": 1464}})
+        talk = MarketTalk(random.Random(2))
+        line = talk.shout(link, 100.0)
+        self.assertTrue(line.endswith("Hunters Village"), line)
+        offer, = parse_offer(line)
+        self.assertEqual((offer.side, offer.item_id), ("wtb", 1464))
+        self.assertIsNone(talk._asks_for_shots(link, 130.0))
+        self.assertIsNotNone(talk._asks_for_shots(link, 4000.0))
+        link.status["party"] = [{"name": "X"}]
+        self.assertIsNone(talk._asks_for_shots(link, 9000.0), "the party is asked")
+        link.status.update(party=[], supplies={"asks_for": 0})
+        self.assertIsNone(talk._asks_for_shots(link, 9000.0))
+
     def test_shots_of_every_grade_are_understood(self):
         """The ad for soulshots of B grade said "B-grade": nobody knew what was for sale."""
         kinds = {1463: "Soulshot", 2510: "Spiritshot", 3948: "Blessed Spiritshot"}

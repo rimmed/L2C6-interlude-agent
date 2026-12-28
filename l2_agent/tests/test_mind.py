@@ -443,8 +443,10 @@ class RoleTest(unittest.TestCase):
 
         m = module.Mind.__new__(module.Mind)
         m.book, m.play, m.buff_run, m.tuning = DirectiveBook(), None, None, {}
+        m.errand = None
         m.session = SimpleNamespace(char=SimpleNamespace(class_id=class_id), position=(0, 0, 0))
-        m.character = SimpleNamespace(persona=None, fighter=SimpleNamespace(nav=None, rooms=SimpleNamespace(asked_rest=0.0)))
+        m.character = SimpleNamespace(persona=None, equipment=SimpleNamespace(_shot_item=lambda: None),
+                                      fighter=SimpleNamespace(nav=None, rooms=SimpleNamespace(asked_rest=0.0)))
         m.hot_reload = lambda: []
         with mock.patch.object(module, "_reload_party_play", lambda: False), \
                 mock.patch.object(module, "_healer", SimpleNamespace(HealerPlay=play_of("healer"))), \

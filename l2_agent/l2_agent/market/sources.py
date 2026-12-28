@@ -45,6 +45,10 @@ class ItemSources:
             here = piece[1] / self.crystals_in(piece[0]) if piece is not None else None
         return value if here is None else min(here, value) if self.prices.market(item_id) is not None else here
 
+    def scarce(self, item_id: int) -> bool:
+        """Whether it is a shot of a grade that no merchant sells."""
+        return item_id in GRADED_SHOTS and not self.knowledge.sellers_of(item_id)
+
     def worth(self, item_id: int) -> float:
         """
         The most a player pays who needs the thing: a little under the merchant, whether one stands here or it would
@@ -52,7 +56,7 @@ class ItemSources:
         knows that price: 2026-12-27 two of seven crafters took it for 9 instead of 10, would not ask over 10 for what
         costs 11 with the margin, and made none.
         """
-        if item_id in GRADED_SHOTS and not self.knowledge.sellers_of(item_id):
+        if self.scarce(item_id):
             return self.knowledge.item_price(item_id) * NPC_TAX * SHOTS_SCARCE
         return (self.merchant(item_id) or self.prices.npc_sells(item_id)) * UNDER_MERCHANT
 
@@ -68,9 +72,10 @@ class ItemSources:
     def scrap(self, grade: str, crystals: int) -> tuple[int, float] | None:
         """The piece of ``grade`` the town's merchants sell cheapest with ``crystals`` in it, and its price."""
         found = []
-        for item_id in self.shops.gear(self.town()):
+        # the town is asked for once: who runs may leave its reach between two pieces
+        for item_id, price in self.shops.gear(self.town()).items():
             row = self.knowledge.item(item_id)
             if row is not None and row["crystal_type"] == grade and self.crystals_in(item_id) >= crystals:
-                found.append((self.merchant(item_id), item_id))
+                found.append((price * NPC_TAX, item_id))
         price, item_id = min(found, default=(0.0, 0))
         return (item_id, price) if item_id else None

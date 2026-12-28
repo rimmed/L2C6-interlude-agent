@@ -27,6 +27,10 @@ GEAR_MARGIN = 1.0
 GEAR_SELLS = 0.85
 #: it hopes for at most this much over the prices the players were seen to pay
 SEEN_PRICE = 1.15
+#: ... and this much for shots no merchant sells (any more)
+SEEN_SCARCE = 1.25
+#: a shelf this full is something to sell
+BUSY_WARES = 0.1
 #: runs of one recipe kept on the shelf when everybody buys it (soulshots: 156 a run), fewer when few do
 STOCK_RUNS = 20
 #: ... and pieces of one kind of gear
@@ -234,6 +238,13 @@ class CraftPlanner:
         return max((min(max(self.at_hand(r.product_id) - own.get(r.product_id, 0), 0)
                         / (self.shelf(r) * r.product_count), 1.0) for r in self.finals()), default=0.0)
 
+    def busy(self, in_town: bool) -> bool:
+        """There is something of its work to sell, or in a town something to make for sale."""
+        if self.wares() >= BUSY_WARES:
+            return True
+        order = self.order() if in_town else None
+        return order is not None and not order.own
+
     def shelf(self, recipe: Recipe) -> int:
         """The runs of a full shelf."""
         if self.is_gear(recipe.product_id):
@@ -266,12 +277,20 @@ class CraftPlanner:
         """What the players are likely to pay."""
         seen = self.sources.prices.market(item_id)
         most = min(self._ask(item_id), self.sources.worth(item_id))
-        return most if seen is None else min(most, seen * SEEN_PRICE)
+        return most if seen is None else min(most, seen * self._over_seen(item_id))
+
+    def _over_seen(self, item_id: int) -> float:
+        """
+        How far over the prices seen it may go. Those of shots are from the days when the merchants had them too:
+        2026-12-28 three of six crafters of level 45-64 made none, the price they remembered was 3 % under their cost with
+        the margin.
+        """
+        return SEEN_SCARCE if self.sources.scarce(item_id) else SEEN_PRICE
 
     def _seen(self, item_id: int, price: float) -> float:
         """``price``, or what the players were seen to pay when that is less."""
         seen = self.sources.prices.market(item_id)
-        return price if seen is None else min(price, seen * SEEN_PRICE)
+        return price if seen is None else min(price, seen * self._over_seen(item_id))
 
     def sale(self, item_id: int, cost: float) -> float:
         """What one piece made for ``cost`` is sold for; 0: not worth making."""
