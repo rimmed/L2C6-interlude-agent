@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from l2_agent.density import FROM_LEVEL, Density, most_fierce
+from l2_agent.density import FROM_LEVEL, Density, entries_of, most_fierce, place_for, worth
 from l2_agent.hunting import Hunter
 from l2_agent.kbservice import mob_clans
 from l2_agent.kbservice.client import KbError
@@ -28,7 +28,7 @@ from tests.test_party_play import make
 CAMP, LOOSE = 0, 50000
 
 
-def density(level=30, members=1, fierce=lambda x: 6 if x < 5000 else 1, packs=lambda x: 1):
+def density(level=30, members=1, fierce=lambda x: 6 if x < 5000 else 1, packs=lambda x: 1, tough=lambda x: 1.0):
     """``fierce``: how many live around x; ``packs``: how many come at once there."""
     asked = []
 
@@ -38,7 +38,8 @@ def density(level=30, members=1, fierce=lambda x: 6 if x < 5000 else 1, packs=la
 
     party = SimpleNamespace(members=dict.fromkeys(range(members - 1))) if members > 1 else None
     out = Density(SimpleNamespace(char=SimpleNamespace(level=level), party=party, knowledge=SimpleNamespace(
-        fierce_at=fierce_at, packs_at=lambda points, _level: [packs(p.x) for p in points])))
+        fierce_at=fierce_at, packs_at=lambda points, _level: [packs(p.x) for p in points],
+        tough_at=lambda points, _level: [tough(p.x) for p in points])))
     out.asked = asked
     return out
 
@@ -157,6 +158,25 @@ class AloneTest(unittest.TestCase):
         self.assertEqual({hunter._choose_ground(30.0, False)["name"] for _ in range(20)}, {str(LOOSE)})
         self.assertEqual({hunter._monster_spot([1]).x for _ in range(20)}, {LOOSE})
         self.assertIsNone(self.hunter(loose=False)._choose_ground(30.0, False))
+
+    def test_alone_from_level_61_on_it_takes_weaker_ones(self):
+        for level, asks in ((60, (4, 2)), (70, (8, -3))):
+            hunter = self.hunter()
+            hunter.session.char.level = level
+            asked = []
+            hunter.session.knowledge.hunting_grounds = lambda area, lv, below, above, passive_only: asked.append((below, above)) or []
+            hunter._choose_ground(level - 1.0, False)
+            self.assertEqual(set(asked), {asks})
+
+    def test_the_place_for_so_many(self):
+        middle, edge = ({"place": "Springs", "crowd": c, "fierce": f, "pack": 1, "tough": t} for c, f, t in ((9, 5, 1.0), (4, 1, 1.0)))
+        self.assertIs(place_for([middle, edge], 5, 70), middle)
+        self.assertIs(place_for([middle, edge], 2, 70), edge)
+        self.assertIs(place_for([middle, {**edge, "tough": 3.0}, edge], 2, 70), edge)
+        known = entries_of(lambda level: [{"place": "Springs", "x": level, "edge": {"x": -level}}], 70)
+        self.assertEqual([(p["x"], p["under"]) for p in known], [(70, 0), (-70, 0), (66, 4), (-66, 4), (63, 7), (-63, 7)])
+        self.assertGreater(worth(3, 70, 1, 1.0, 4), worth(1, 70, 1, 1.0, 4))
+        self.assertGreater(worth(1, 40, 1, 1.0, 4), worth(1, 70, 1, 1.0, 4), "a death costs more there")
 
     def test_a_support_alone_hunts_weak_monsters_that_leave_it_alone(self):
         hunter = self.hunter()

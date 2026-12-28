@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from l2_client import packets
 
+from .density import HIGH
 from .geomap import GeoMap
 from .journal import FAILED, INTERRUPTED, OK
 from .knowledge import Point
@@ -50,6 +51,9 @@ SHORT_WALK_S = 5.0
 DANGER_MIN = 1200.0
 #: how many levels below the character an aggressive monster still counts as a match for it
 WARY = 5
+#: ... and from level HIGH on: 2026-12-28 most of those who died alone there were walking, among monsters up to six levels
+#: lower and those that help them
+HIGH_WARY = 10
 #: plans of one walk without progress before it fails
 REPLANS = 3
 
@@ -209,7 +213,8 @@ class Navigator:
     def way(self, start: Point, target: Point) -> list[Point] | None:
         """The turns from ``start`` to ``target`` as the character would walk them; ``None``: no way."""
         s = self.session
-        danger = s.knowledge.threats(start, target, s.char.level - self.wary, company=self.wary > WARY) \
+        wary = max(self.wary, HIGH_WARY) if s.char.level >= HIGH else self.wary
+        danger = s.knowledge.threats(start, target, s.char.level - wary, company=wary > WARY) \
             if start.distance(target.x, target.y) > DANGER_MIN else ()
         return self.geomap.find_path(start, target, danger)
 

@@ -275,6 +275,13 @@ class Knowledge:
         """
         return self._around("packs_at", points, level)
 
+    def tough_at(self, points: list[Point], level: int) -> list[float] | None:
+        """
+        How many times the HP of an ordinary monster of their level those around each point have
+        (:meth:`.kbservice.tables.KbTables.tough_at`); ``None`` as with :meth:`fierce_at`.
+        """
+        return self._around("tough_at", points, level)
+
     def _around(self, question: str, points: list[Point], level: int) -> list[int] | None:
         if not points:
             return []

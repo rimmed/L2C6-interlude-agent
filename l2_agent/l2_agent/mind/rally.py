@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import time
 
-from ..density import PACK, most_fierce
+from ..density import HIGH, PACK, most_fierce
 from ..knowledge import Point
 
 log = logging.getLogger(__name__)
@@ -38,10 +38,14 @@ class Rally:
         self.session, self.traveller, self.where = session, traveller, where
 
     def needed(self, place: dict) -> bool:
-        """More aggressive monsters on the way to ``place`` than one alone can take, and the way is still ahead."""
-        s = self.session
+        """
+        More aggressive monsters on the way to ``place`` than one alone can take, and the way is still ahead. From level
+        HIGH on one is too many: most of those who died alone there on 2026-12-28 were on their way to their party.
+        """
+        s, level = self.session, self.session.char.level
+        most = most_fierce(1, level) - (level >= HIGH)
         if s.party is None or not s.party.members or not place.get("exit") \
-                or place.get("way", 0) <= most_fierce(1) and place.get("way_pack", 0) <= PACK:
+                or place.get("way", 0) <= most and place.get("way_pack", 0) <= PACK:
             return False
         x, y, _ = place["exit"]
         return s.distance(place["x"], place["y"]) + AT_EXIT >= Point(x, y, 0).distance(place["x"], place["y"])

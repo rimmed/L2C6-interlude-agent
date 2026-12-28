@@ -5,6 +5,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_llm``.
 """
 
 import json
+import re
 import tempfile
 import threading
 import time
@@ -12,7 +13,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from l2_agent.llm import prompts, schema
+from l2_agent.llm import prompts, schema, words
 from l2_agent.llm.client import OllamaClient
 from l2_agent.llm.config import LLMConfig
 from l2_agent.llm.log import LLMLog
@@ -286,7 +287,9 @@ class PromptsTest(unittest.TestCase):
                                {"who": "Bramwell", "text": "привіт", "time": 9001.0},
                                {"who": "Seliora", "text": "de ty?", "time": 9010.0}]}
         msgs = prompts.chat_messages(request, now=9011.0)
-        self.assertIn("Necropolis of Sacrifice, HP 80%, MP 50%", msgs[0]["content"])
+        self.assertIn("Necropolis of Sacrifice, HP 80%, adena", msgs[0]["content"])
+        about = prompts.chat_messages({**request, "text": "skilky mp?"}, now=9011.0)
+        self.assertIn("HP 80%, MP 50%, shots", about[0]["content"], "only when it is asked about them")
         self.assertEqual([m["role"] for m in msgs], ["system", "user", "assistant", "user"])
         self.assertEqual(msgs[1]["content"], "Seliora: pryvit")  # the old question is not a turn
         self.assertEqual(msgs[2]["content"], "привіт")
@@ -294,6 +297,31 @@ class PromptsTest(unittest.TestCase):
         again = prompts.retry_messages(msgs, "ты где", "Russian letters")
         self.assertEqual([m["role"] for m in again], ["system", "user", "assistant", "user", "assistant", "user"])
         self.assertIn("Russian letters", again[-1]["content"])
+
+
+class WordsTest(unittest.TestCase):
+    """The words of the game: 2026-12-28 a tenth of the model's lines had words no player says."""
+
+    def test_the_prompt_shows_no_word_a_line_should_not_have(self):
+        for text in (prompts.EXAMPLES.split("\n", 2)[2], prompts.LANGUAGE_FIX, prompts.LANGUAGE_FIRST):
+            for word in ("ладно", "щас", "нет", "ss,", "lvl", "мп"):
+                self.assertNotIn(word, text)
+        for line in prompts.EXAMPLES.splitlines()[2:]:
+            self.assertFalse(re.search("[A-Za-z]", line), line)
+            self.assertFalse(words.on_supplies(line), line)
+            self.assertEqual((words.mend(line), words.odd_word(line)), (line, ""))
+        for word, _ in words.GLOSSARY:
+            self.assertEqual((words.mend(word), words.odd_word(word)), (word, ""))
+
+    def test_mend(self):
+        for wrong, right in (("mp мало, хіпни", "мп мало, хільни"), ("йду в Hot Springs, pm", "йду в Hot Springs, пм"),
+                             ("GG, рушні кончились", "гг, соски закінчились"), ("LFP 28 дд", "LFP 28 дд")):
+            self.assertEqual(words.mend(wrong), right)
+
+    def test_odd_words(self):
+        self.assertIn("банки", words.odd_word("треба купити потели"))
+        self.assertIn("swear", words.odd_word("та блять"))
+        self.assertEqual(words.odd_word("застрахуй мене, худий хліб, лікоть"), "")
 
 
 class SharedFirstTest(unittest.TestCase):

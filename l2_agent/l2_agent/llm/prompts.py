@@ -20,6 +20,7 @@ from ..mind import tuning
 from ..mind.cli import CLASS_NAMES, render, render_event
 from ..talk.situation import ChatSituation
 from .schema import PLAY_KINDS, SAY_MAX, describe
+from .words import glossary, mend, on_supplies
 
 #: trait -> (words when low, words when high); the middle says nothing
 TRAIT_WORDS = {
@@ -42,27 +43,26 @@ LANGUAGE = (f"Chat text: Ukrainian in Cyrillic letters (the game shows it), at m
             "a model. Never write placeholders like [name] - use real names from the state or leave it out. "
             "No Russian words.")
 
-#: the language rule said first in a prompt (and :data:`LANGUAGE_END` last): small models slip into English or Russian
-LANGUAGE_FIRST = ("LANGUAGE: every chat line you write is Ukrainian in Cyrillic letters. Never English sentences, never "
-                  "Russian or surzhyk words. Latin letters only for game slang: ss, buff, lvl, hp, mp, pt, gg, ok, lol, "
-                  "xd, afk, drop, spoil, mob.")
-#: how players write here (a few lines of style, and the Ukrainian words instead of the Russian ones)
-EXAMPLES = """How players here write (the style, not lines to copy; start lines in different ways):
-йду вже
-тягни наступного
-зараз підійду
-дай баф плз
-мп мало, почекай
-хто хілить?
-гг, гарно пішли
-шоти закінчуються, треба в місто
-не тягни двох одразу
-дякс за хіл
-Say добре (not ладно), зараз (not щас), ні (not нет), так (not да), дякую (not спасибо), що (not чьо)."""
+#: the language rule said first in a prompt (and :data:`LANGUAGE_END` last): small models slip into English or Russian. No
+#: word is shown that the lines should not have, neither Latin nor Russian: the model copied both
+LANGUAGE_FIRST = ("LANGUAGE: every chat line you write is Ukrainian in Cyrillic letters, the game's slang too. Never English "
+                  "sentences, never Russian or surzhyk words. Only names of characters, places and items stay as the game spells them.")
+#: how players write here: the words of the game, and a few lines of style. None of them about MP or shots: the model said the
+#: examples word for word, 120 times in six hours "мп мало, треба в місто"
+EXAMPLES = f"""The words of the game as players here say them (use these, never make up others): {glossary()}.
+How players here write (the style only; never copy a line, start each in your own way):
+тут норм, лишаємось
+о, шмот гарний випав
+я на хвилинку, двері
+кого там ще чекаємо
+ну ти даєш, молодець
+може завтра доб'ємо квест"""
 LANGUAGE_END = "Remember: chat text only in Ukrainian Cyrillic, no English, no Russian words."
+#: everybody in the party sees the bars: told every few minutes it reads like a machine
+SUPPLIES_RULE = ("Do not report your MP, HP, potions or shots in the chat: the party sees the bars. Speak of them only when "
+                 "somebody asks, or once when the others have to stop for you.")
 #: the hint of a second try after the filter found English or Russian in a line
-LANGUAGE_FIX = ("Write the same meaning again in Ukrainian Cyrillic: no English words (only game slang like ss, buff, "
-                "lvl) and no Russian words (добре not ладно, зараз not щас, ні not нет).")
+LANGUAGE_FIX = "Write the same meaning again in plain Ukrainian Cyrillic, with the words of the game from the list."
 
 
 def persona_words(persona: dict | None) -> str:
@@ -133,6 +133,7 @@ Commands (kind {{args}}, ? = optional):
 {units()}
 {LANGUAGE}
 {EXAMPLES}
+{SUPPLIES_RULE}
 
 Lookup tools, when you have them, only answer questions about the game; a command is never a tool call, it goes
 only into the JSON answer.
@@ -180,21 +181,26 @@ You are a real person at the keyboard.
 Players often write Ukrainian in Latin letters (translit) with typos; understand it, but answer in Cyrillic.
 {LANGUAGE}
 {EXAMPLES}
+{SUPPLIES_RULE}
 Answer the last line only, in a few words, and do not repeat what you said before. If someone asks whether you are a
 bot, react as a player would: laugh it off, tease back or ignore it; do not insist that you are a human.
 Reply with ONE chat line, only the line itself: no quotes, no name in front. If you have nothing to say, reply -."""
 
 
-def chat_system(status: dict, persona: dict | None = None, role: str = "", notes: str = "") -> str:
-    """:data:`CHAT_RULES` first, then the agent: who, its persona, its notes, where it is and how it is now."""
+def chat_system(status: dict, persona: dict | None = None, role: str = "", notes: str = "", asked: str = "") -> str:
+    """
+    :data:`CHAT_RULES` first, then the agent: who, its persona, its notes, where it is and how it is now; its MP and shots
+    only when the line ``asked`` is about them.
+    """
     persona = persona if persona is not None else status.get("persona") or {}
     party = ", ".join(m.get("name", "?") for m in status.get("party") or []) or "no party"
     items = status.get("items") or {}
+    supplies = f"MP {_pct(status.get('mp'))}, shots {items.get('shots', items.get('soulshot_d', '?'))}, " \
+        if on_supplies(mend(asked)) else ""
     own = "\n".join(x for x in (
         f"You are {character_line(status)}{f', {role}' if role else ''}.",
         f"Personality: {persona_words(persona)}.", wants(status), notes,
-        f"Right now: {status.get('area', '?')}, HP {_pct(status.get('hp'))}, MP {_pct(status.get('mp'))}, shots "
-        f"{items.get('shots', items.get('soulshot_d', '?'))}, adena {status.get('adena', '?')}, party: {party}. You are {_doing(status)}.") if x)
+        f"Right now: {status.get('area', '?')}, HP {_pct(status.get('hp'))}, {supplies}adena {status.get('adena', '?')}, party: {party}. You are {_doing(status)}.") if x)
     return f"{CHAT_RULES}\n\nAbout you:\n{own}\n{LANGUAGE_END}"
 
 
@@ -240,12 +246,12 @@ def chat_messages(request: dict, persona: dict | None = None, role: str = "", no
                   now: float | None = None) -> list[dict]:
     """A chat line for a :meth:`~..society.talker.Talker.request` (its ``state`` is the agent's status)."""
     status = request.get("state") or {}
-    return [{"role": "system", "content": chat_system(status, persona, role, notes)}, *chat_turns(request, now)]
+    return [{"role": "system", "content": chat_system(status, persona, role, notes, str(request.get("text") or ""))}, *chat_turns(request, now)]
 
 
 LOOKUP_SYSTEM = """You look up facts of Lineage 2 (Interlude) for a player's chat line. If the line asks about the game
 (drops, monsters, NPCs, places to hunt, prices, merchants, teleports, quests, skills), call the one tool that answers it.
-Players write Ukrainian, often in Latin letters, with game slang (гк = gatekeeper, шоти/ss = soulshots, лвл = level,
+Players write Ukrainian, often in Latin letters, with game slang (гк = gatekeeper, соски/шоти = soulshots, лвл = level,
 спойл = spoil, бафер = buffer, склад = warehouse). Otherwise reply with -.
 The asker of the tools: {character} in {area}."""
 
@@ -261,4 +267,4 @@ def retry_messages(messages: list[dict], answer: str, problem: str) -> list[dict
     """The same conversation once more, with the rejected answer and why it was rejected."""
     return [*messages, {"role": "assistant", "content": answer},
             {"role": "user", "content": f"That answer cannot be used: {problem}. Answer again, following the rules."
-                                        + (f" {LANGUAGE_FIX}" if "Latin" in problem or "Russian" in problem else "")}]
+                                        + (f" {LANGUAGE_FIX}" if any(w in problem for w in ("Latin", "Russian", "no player says")) else "")}]

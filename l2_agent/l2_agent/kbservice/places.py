@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from ..density import PACK
+from ..density import PACK, fits, most_tough
 from .tables import KbTables
 
 #: monsters of a place from this far below the level to this far above it
@@ -27,6 +27,9 @@ FEW, STEEP = 3, 1500.0
 SPOTS = 3
 #: the richest spots of a place that are looked at: those without big packs go first
 LOOKED_AT = 12
+#: ... and so many more for its edge: a spot for fewer people than the richest one takes, by parties of up to EDGE_MOST
+#: with so many monsters around it at least
+EDGE_LOOKED_AT, EDGE_MOST, EDGE_CROWD = 40, 9, 3
 #: a place's crowd: the monsters no more than CROWD_BELOW under the level this near to its spot, on its floor. They
 #: help each other and come along: the more there are, the bigger a party has to be
 CROWD_REACH, CROWD_FLOOR, CROWD_BELOW = 1500.0, 300.0, 4
@@ -41,7 +44,9 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
     places for ``level``, the richest first; ``way``: those on the way alone, from ``exit`` (x, y, z) of the gatekeeper; ``pack``: how many
     monsters come at once for one that is hit, at the spot or on the way (``way_pack``: there alone); ``npcs``: npc id (a string) -> how many. 2026-12-26: a
     party of two went to a spot with one aggressive monster around it and died five times among the eight on the way
-    there, 9,000 long.
+    there, 9,000 long. ``tough``: how many times the usual HP they have. ``edge``: the same of the spot for the fewest
+    people, when the first one takes more of them. 2026-12-28: at levels 76-78 none of the richest spots was for a party of
+    five or less, and such parties stood in a town for an hour and more.
     """
     t, s, npcs = tables.teleports, tables.spawns, tables.npcs
     named = t[t["name"].notna() & (t["type"] == "NORMAL")].groupby("name", as_index=False)[["x", "y", "z"]].mean()
@@ -77,20 +82,30 @@ def _places(tables: KbTables, s: pd.DataFrame, named: pd.DataFrame, level: int, 
         if total < LEAST:
             continue
         spots = []
-        for row in group.sort_values("n", ascending=False).head(LOOKED_AT).itertuples():
+        for row in group.sort_values("n", ascending=False).head(EDGE_LOOKED_AT).itertuples():
             if not tables.dangerous(float(row.cx), float(row.cy), level):
                 spot = (float(row.cx), float(row.cy), float(row.cz))
                 way, way_pack = (f(exits[name], spot, level) for f in (tables.fierce_along, tables.pack_along))
-                spots.append({"x": int(row.cx), "y": int(row.cy), "z": int(row.cz),
+                spots.append({"tough": round(float(tables.tough_at([spot], level)[0]), 1),
+                              "x": int(row.cx), "y": int(row.cy), "z": int(row.cz),
                               "crowd": _crowd(tables, row.cx, row.cy, row.cz, level),
                               "fierce": max(tables.fierce_at([spot], level)[0], way), "way": way,
                               "pack": max(tables.packs_at([spot], level)[0], way_pack), "way_pack": way_pack})
-        spots = sorted(spots, key=lambda p: max(p["pack"], PACK))[:SPOTS]
+        spots, looked = spots[:LOOKED_AT], spots
+        spots = sorted(spots, key=lambda p: (max(p["pack"], PACK), max(p["tough"], most_tough(1))))[:SPOTS]
         if spots:
+            edge = min((p for p in looked if p["crowd"] >= EDGE_CROWD), key=lambda p: (_least(p, level), -p["crowd"]),
+                       default=spots[0])
             out.append({"place": str(name), "count": total, **spots[0], "exit": [int(v) for v in exits[name]],
+                        **({"edge": edge} if _least(edge, level) < _least(spots[0], level) else {}),
                         "npcs": {str(i): int(n) for i, n in group.groupby("npc_id")["n"].sum().items()},
                         "others": spots[1:]})
     return out
+
+
+def _least(spot: dict, level: int) -> int:
+    """The smallest party of ``level`` that ``spot`` is one for."""
+    return next((n for n in range(1, EDGE_MOST + 1) if fits(spot, n, level)), EDGE_MOST + 1)
 
 
 def _crowd(tables: KbTables, x: float, y: float, z: float, level: int) -> int:

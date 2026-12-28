@@ -118,8 +118,8 @@ class GroundTest(unittest.TestCase):
     def test_weaker_monsters_for_old_spells(self):
         self.assertEqual(self.ask(), (41, 45))
 
-    def test_its_own_level_with_a_servitor_or_a_party(self):
-        self.assertEqual(self.ask(pet={"dead": False, "object_id": 5}), (57, 63))
+    def test_stronger_ones_with_a_servitor_or_a_party(self):
+        self.assertEqual(self.ask(pet={"dead": False, "object_id": 5}), (53, 58), "from 61 on nobody alone hunts its own level")
         self.assertEqual(self.ask(members=(2,)), (57, 63))
 
 

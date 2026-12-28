@@ -193,7 +193,7 @@ class PlaceTest(unittest.TestCase):
         near = [(1, 0, 0), (1, 900, 0), (3, 0, 900), (2, 100, 0), (1, 100, 900), (1, 5000, 0)]
         spawns = pd.DataFrame([{"npc_id": n, "cx": x, "cy": 0, "cz": z if n != 3 else 0, "count": 4, "spawn_name": "18_23"}
                                for n, x, z in near])
-        tables = SimpleNamespace(npcs=npcs, spawns=spawns, dangerous=lambda *a: False, fierce_at=lambda p, lv: [0] * len(p),
+        tables = SimpleNamespace(npcs=npcs, spawns=spawns, dangerous=lambda *a: False, fierce_at=lambda p, lv: [0] * len(p), tough_at=lambda p, lv: [1.0] * len(p),
                                  fierce_along=lambda a, b, lv: 7,
                                  packs_at=lambda p, lv: [1] * len(p), pack_along=lambda a, b, lv: 4, teleports=pd.DataFrame(
             [{"name": "Temple", "type": "NORMAL", "x": 0, "y": 0, "z": 0}]))
@@ -215,7 +215,7 @@ class PlaceTest(unittest.TestCase):
             spawns = pd.DataFrame([{"npc_id": 1, "cx": at[n], "cy": 0, "cz": z, "count": 20, "spawn_name": name}
                                    for n, z, name in rows])
             tables = SimpleNamespace(npcs=npcs, spawns=spawns, teleports=teleports, dangerous=lambda *a: False,
-                                     fierce_at=lambda p, lv: [0] * len(p), fierce_along=lambda a, b, lv: 0,
+                                     fierce_at=lambda p, lv: [0] * len(p), tough_at=lambda p, lv: [1.0] * len(p), fierce_along=lambda a, b, lv: 0,
                                      packs_at=lambda p, lv: [1] * len(p), pack_along=lambda a, b, lv: 1)
             return {p["place"] for p in hunting_places(tables, 77)}
 
@@ -296,9 +296,10 @@ class CallTest(unittest.TestCase):
 
     def test_the_mind_shows_where_it_went(self):
         m = Mind.__new__(Mind)
-        at = {25: 0, 27: 14000}
+        at = {25: 0, 27: 14000, 23: 50000}
         m.session = SimpleNamespace(char=SimpleNamespace(level=27), position=(0, 0, 0), party=None, knowledge=SimpleNamespace(
-            hunting_places=lambda level: [{"place": "Fortress", "x": at[level], "y": 0, "z": 0, "count": 50, "crowd": 4}]))
+            hunting_places=lambda level: [{"place": "Fortress", "x": at[level], "y": 0, "z": 0, "count": 50, "crowd": 4}]
+            if level in at else []))
         m.character = SimpleNamespace(traveller=SimpleNamespace(reach=lambda *a, **k: True),
                                       fighter=SimpleNamespace(deadly=deadly(14000, 0, level=27)))
         m._places_of = (0, [])
@@ -306,7 +307,9 @@ class CallTest(unittest.TestCase):
         self.assertTrue(m._travel("Fortress", 25)[0])
         self.assertEqual(m._went_to(), {"place": "Fortress", "distance": 0})
         m._ways = {}
-        self.assertEqual(m._places(), [{"place": "Fortress", "count": 50, "crowd": 4, "fierce": 0, "way": 0, "pack": 0, "distance": 14000, "deadly": True}])
+        seen = {"place": "Fortress", "count": 50, "crowd": 4, "fierce": 0, "way": 0, "pack": 0, "tough": 0}
+        self.assertEqual(m._places(), [{**seen, "under": 0, "distance": 14000, "deadly": True},
+                                       {**seen, "under": 4, "distance": 50000}])
 
 
 class WayToThePlaceTest(unittest.TestCase):
@@ -336,7 +339,9 @@ class WayToThePlaceTest(unittest.TestCase):
         m = self.mind(100, 101)
         ok, note = m._travel("Valley", 40)
         self.assertEqual((ok, note.startswith(NO_WAY), self.went), (False, True, []))
-        self.assertEqual([p["place"] for p in m._places()], ["Hill"])
+        for _ in range(6):  # a way at a call
+            m._places()
+        self.assertEqual({p["place"] for p in m._places()}, {"Hill"})
 
     def test_the_leader_takes_another_place(self):
         f = finder(party=[{"name": "A", "distance": 100}], party_leader="me",

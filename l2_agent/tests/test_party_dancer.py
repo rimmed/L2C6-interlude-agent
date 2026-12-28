@@ -27,7 +27,7 @@ def make(mp=600, tank_at=(100, 0)):
     s = FakeSession()
     s.char.skills = [{"id": d} for d in (FIRE, INSPIRATION, LIGHT)]
     s.char.cur_mp, s.char.max_mp, s.char.buffs = mp, 600, []
-    s.char.class_id = 34
+    s.char.class_id, s.char.level = 34, 44
     s.char.items = [{"item_id": DUALS, "equipped": True}]
     s.knowledge = SimpleNamespace(item={DUALS: {"type": "Weapon", "weapon_type": "DUAL"},
                                         SWORD: {"type": "Weapon", "weapon_type": "SWORD"}}.get)

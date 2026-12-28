@@ -16,6 +16,7 @@ from l2_client import packets
 from .combat import RAID_CLEAR, Fighter, HuntResult, Tally, judge_hunt
 from .config import CharacterConfig
 from .deadly import DEATHS_S
+from .density import HIGH
 from .journal import recorded
 from .knowledge import Area, Point
 from .market.gather_wish import GatherWish
@@ -63,8 +64,11 @@ SWEEPER, SWEEP_TRIES, SWEEP_EVERY_S, CORPSE_S = 42, 3, 1.5, 120.0
 GROUND_BELOW, GROUND_ABOVE = 4, 2
 #: a support alone hunts monsters so many levels under its own, those that attack nobody first
 SUPPORT_BELOW = (5, 3)
-#: one too high for that (``Hunter.lightly``) has this many levels to choose from
-LIGHTLY_SPAN = 6
+#: anybody alone from level HIGH on. 2026-12-28, deaths an hour of 115 characters: 21-37 among monsters of its level, 2-4
+#: among weak ones; a death costs the experience of half an hour there, of two hours from 70 on
+HIGH_BELOW = (8, 3)
+#: one too high for that (``Hunter.lightly``) has this many levels to choose from: monsters 11 levels lower give nothing
+LIGHTLY_SPAN = 4
 #: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level
 #: on: the one the gatekeepers of the villages take on at. The fields of Dion begin at 18, those of Giran at 28; with 18
 #: here whoever stood there at 15-17 found nothing and asked again every half a minute (2026-12-26)
@@ -186,6 +190,8 @@ class Hunter:
         lightly = self.lightly if self.alone else 0
         if lightly:
             below, above, wanted = lightly + LIGHTLY_SPAN, -lightly, min(wanted, level - lightly - 1.0)
+        elif self.alone and level >= HIGH and above > -HIGH_BELOW[1]:
+            below, above, wanted = max(below, HIGH_BELOW[0]), -HIGH_BELOW[1], min(wanted, level - sum(HIGH_BELOW) / 2)
         below, wanted = below + self._eased, wanted - self._eased
         most = None if ServitorKeeper.of(s).pet() is not None else reach(s.char)
         if self.alone and most is not None and most < level + above:
@@ -239,6 +245,11 @@ class Hunter:
         """One of ``rows`` by chance: near ones with many monsters of about the ``wanted`` level mostly."""
         worth = [math.exp(-((g["level"] - wanted) ** 2) / 4.0) * max(float(g["count"]), 1.0)
                  * (self.gather.liking(g["npc_id"]) if self.gather is not None else 1.0) for g in rows]
+        density = getattr(self.fighter, "density", None)
+        if density is not None and rows and self.session.char.level >= HIGH:  # what a likely death there costs
+            spots = [self._middle(g) for g in rows]
+            worth = [w * share for w, share in zip(worth, density.worth([(p.x, p.y, p.z) for p in spots],
+                                                                        [g["level"] for g in rows]))]
         weights = []
         for g in rows:
             # a place is worth all the fitting monsters around it, not only those of the one spawn

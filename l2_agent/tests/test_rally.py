@@ -16,7 +16,7 @@ class RallyTest(unittest.TestCase):
         self.now, self.spots, self.moves = 1000.0, {1: TOWN, 2: TOWN}, []
         self.attackers = []
         self.session = SimpleNamespace(
-            position=TOWN, world=SimpleNamespace(dead=False), idle=self.idle,
+            char=SimpleNamespace(level=40), position=TOWN, world=SimpleNamespace(dead=False), idle=self.idle,
             party=SimpleNamespace(members={1: {"name": "Tank"}, 2: {"name": "Heal"}}),
             distance=lambda x, y: ((self.session.position[0] - x) ** 2 + (self.session.position[1] - y) ** 2) ** 0.5)
         fighter = SimpleNamespace(attackers=lambda: self.attackers, defend=self.attackers.clear)
@@ -60,6 +60,11 @@ class RallyTest(unittest.TestCase):
         self.assertEqual(self.rally.meet(PLACE, "Tank"), GOES)
         self.assertLess(self.now, 1030.0)
         self.assertEqual(self.rally.meet(PLACE, "Tank", alone=False), NOBODY)
+
+    def test_from_level_61_on_nobody_passes_a_single_one_alone(self):
+        self.session.char.level = 70
+        self.assertTrue(self.rally.needed({**PLACE, "way": 1}))
+        self.assertFalse(self.rally.needed({**PLACE, "way": 0}))
 
     def test_nobody_passes_packs_alone(self):
         packs = {**PLACE, "way": 0, "way_pack": 4}
