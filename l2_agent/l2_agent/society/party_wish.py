@@ -22,6 +22,9 @@ REST_S = (600.0, 2400.0)
 #: a crafter whose shelf is full wants one so much less: it is there to sell. Five of six were taken along between two
 #: stays in their stores on 2026-12-27, and nobody had shots to buy
 WARES_WISH = 0.4
+#: ... and with work to do or goods to sell it joins none before it has been at it for so long: 2026-12-28 a crafter left
+#: 5 minutes after the start with 1967 soulshots in its store, and nobody else in the towns had any
+WORK_S = 7200.0
 #: who has no shots gets some first: in a party it goes where the leader goes, and to no market
 SHOTLESS_WISH = 0.25
 #: who sits in its store looks for nobody, but reads the ads and packs up for one that wants it. 2026-12-27: a bishop
@@ -37,6 +40,8 @@ class PartyWish:
         self.rng = rng or random.Random()
         self.deaths: deque[float] = deque(maxlen=5)
         self.rests_until = 0.0
+        #: when a crafter was first seen with work since its last party, 0: not yet
+        self._works_since = 0.0
         #: the day's mood: the same persona does not always decide the same
         self.whim = self.rng.gauss(0.0, 0.08)
 
@@ -51,6 +56,7 @@ class PartyWish:
 
     def parted(self, now: float) -> None:
         """A party is over: for a while it does its own things."""
+        self._works_since = 0.0
         self.rests_until = now + self.rng.uniform(*REST_S) * (1.5 - self._trait("teamplay"))
         self.whim = self.rng.gauss(0.0, 0.08)
 
@@ -74,4 +80,8 @@ class PartyWish:
             wish -= 0.3  # soon to bed: no new party
         if (status.get("store") or {}).get("kind"):
             wish = min(wish - STORE_WISH, (LOOKS_FROM + SAYS_YES_FROM) / 2)
+        if (status.get("market") or {}).get("work"):
+            self._works_since = self._works_since or now
+            if now - self._works_since < WORK_S:
+                wish = min(wish, SAYS_YES_FROM - 0.05)
         return max(0.0, min(1.0, wish))

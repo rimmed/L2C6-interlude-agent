@@ -481,7 +481,7 @@ class SellingLikedTest(unittest.TestCase):
     """Goods worth a store win against a middling quest (0.55) and the hunt, whatever they bring."""
 
     def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0,
-                known=True, vain=0.0, sat=False):
+                known=True, vain=0.0, sat=False, elsewhere=0.0):
         desk = SimpleNamespace(
             wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
             vain=lambda: vain, looked_for_nothing=lambda: 0,
@@ -489,7 +489,7 @@ class SellingLikedTest(unittest.TestCase):
             stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
             minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
             chosen=lambda way: [1] if way == "market_sell" else [], gain=lambda _way: gain,
-            trip_gain=lambda: 0.0 if on_market else gain, buy_items=lambda: list(lacks))
+            trip_gain=lambda: elsewhere if on_market else gain, buy_items=lambda: list(lacks))
         player = SimpleNamespace(
             market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, handover=None, _must_shop=lambda: False,
             _bought_at=time.time() - sat_ago, _sat=sat,
@@ -515,6 +515,12 @@ class SellingLikedTest(unittest.TestCase):
     def test_the_way_to_a_market(self):
         self.assertGreater(self.options(on_market=False, gain=5000.0)["market_trip"], 0.6)
         self.assertLess(self.options(on_market=False, gain=200.0)["market_trip"], 0.5)
+
+    def test_a_better_market_than_this_one(self):
+        """2026-12-28: with a full shelf the store was at 1, the way at 0.85: no crafter ever moved on."""
+        options = self.options(wares=1.0, gain=1e6, economy=0.6, elsewhere=1e6)
+        self.assertGreater(options["market_trip"], options["market_sell"])
+        self.assertGreater(options["market_sell"], 0.5)
 
     def test_work_for_sale(self):
         order = SimpleNamespace(own=False, gain=500.0)

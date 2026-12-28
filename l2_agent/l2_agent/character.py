@@ -101,6 +101,8 @@ UNSHOT_BELOW = 1.0
 SHOTS_TRIP_ADENA, SHOTS_TRIP_S = 10_000, 600.0
 #: how much it wants to go where they are sold: before the store with its own goods
 SHOTS_KNOWN = 0.97
+#: with little sold here and a better market in reach the store here is liked this much of the way there
+SOLD_LITTLE = 0.8
 #: a crafter in a town looks once what its warehouse holds: the materials and recipes there decide what it makes
 STOCKROOM_LIKED = 0.75
 #: what it made for the player's other dwarf is brought there before the next order
@@ -657,13 +659,15 @@ class Character:
             if any(d.path == "market_sell" for d in goods):
                 out.append(Option(("offline_shop",), likes.offline_shop(p)))
             decisions = m.plan()
+        trip = m.trip_gain() if m.minutes_left() >= OFFLINE_WHEN_MIN else 0.0
+        away = likes.trip(p, trip, minute) if trip > 0 else 0.0  # no market here, or the one here buys nothing
         if m.chosen("market_sell") and m.market_spot() is not None:
             wares = m.craft.wares() if m.craft is not None else 0.0
-            out.append(Option(("market_sell",), likes.sell(p, m.gain("market_sell"), minute, wares, m.vain(),
-                                                           order is not None and self._sat)))
-        trip = m.trip_gain() if m.minutes_left() >= OFFLINE_WHEN_MIN else 0.0
-        if trip > 0:  # no market here: worth the way to one
-            out.append(Option(("market_trip",), likes.trip(p, trip, minute)))
+            sell = likes.sell(p, m.gain("market_sell"), minute, wares, m.vain(), order is not None and self._sat)
+            # with a full shelf it is at 1 here: 2026-12-28 the way to a better town stood at 0.85 and was never taken
+            out.append(Option(("market_sell",), min(sell, away * SOLD_LITTLE) if away else sell))
+        if away:
+            out.append(Option(("market_trip",), away))
         if m.chosen("sell_to_buyshop"):
             out.append(Option(("sell_to_buyshop",), clamp(0.35 + 0.5 * likes.squash(m.gain("sell_to_buyshop"), minute))))
         if m.chosen("keep"):

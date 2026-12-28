@@ -1392,6 +1392,7 @@ class Mind:
             self._market_at, self._market_cache = now, {
                 "town": c.market.town, "on_market": c.market.on_market,
                 "goods": c.market.goods(), "wares": round(c.market.craft.wares(), 2) if c.market.craft is not None else 0.0,
+                "work": c.market.craft is not None and c.market.craft.busy(c.market.on_market),
                 "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy, lacks)}
         return self._market_cache
 

@@ -29,6 +29,8 @@ GEAR_SELLS = 0.85
 SEEN_PRICE = 1.15
 #: ... and this much for shots no merchant sells (any more)
 SEEN_SCARCE = 1.25
+#: a shelf this full is something to sell
+BUSY_WARES = 0.1
 #: runs of one recipe kept on the shelf when everybody buys it (soulshots: 156 a run), fewer when few do
 STOCK_RUNS = 20
 #: ... and pieces of one kind of gear
@@ -235,6 +237,13 @@ class CraftPlanner:
         own = self.supply()
         return max((min(max(self.at_hand(r.product_id) - own.get(r.product_id, 0), 0)
                         / (self.shelf(r) * r.product_count), 1.0) for r in self.finals()), default=0.0)
+
+    def busy(self, in_town: bool) -> bool:
+        """There is something of its work to sell, or in a town something to make for sale."""
+        if self.wares() >= BUSY_WARES:
+            return True
+        order = self.order() if in_town else None
+        return order is not None and not order.own
 
     def shelf(self, recipe: Recipe) -> int:
         """The runs of a full shelf."""

@@ -28,6 +28,15 @@ class WhereSoldTest(unittest.TestCase):
         self.where.seen(SHOT, "Rune", NOW)
         self.assertEqual(self.pick(), "Rune")
 
+    def test_the_hub_before_the_far_towns(self):
+        """2026-12-28: 19 of 35 trips of parties went to Aden and Rune, nobody sold shots there."""
+        field = MARKETS["Rune"].x + 15000, MARKETS["Rune"].y
+        self.assertEqual(self.where.pick(SHOT, *field, NOW), "Giran")
+        self.where.seen(SHOT, "Hunters Village", NOW - SOLD_S - 100)  # old news are better than none
+        self.assertEqual(self.where.pick(SHOT, 130000, 60000, NOW), "Hunters Village")
+        self.where.in_vain(SHOT, "Giran", NOW)
+        self.assertIn(self.where.pick(SHOT, *field, NOW), MARKETS)
+
     def test_where_somebody_sells_them(self):
         self.where.seen(SHOT, "Dion", NOW - 100)
         self.assertEqual(self.pick(), "Dion")

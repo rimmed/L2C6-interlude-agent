@@ -130,6 +130,8 @@ class OrderTest(CrafterCase):
         self.assertEqual(self.crafter({SHOT: 100}, own=100).craft.wares(), 0.0)
         self.assertAlmostEqual(self.crafter({SHOT: 1660}, own=100).craft.wares(), 0.5)
         self.assertEqual(self.crafter({SHOT: 9000}).craft.wares(), 1.0)
+        self.assertTrue(self.crafter({SHOT: 1660}, own=100).craft.busy(False), "goods to sell")
+        self.assertFalse(self.crafter({SHOT: 100}, own=100).craft.busy(False), "on the hunt, with nothing to sell")
 
     def test_as_much_as_it_can_pay(self):
         self.assertLess(self.crafter({CRYSTAL: 20}, adena=10_000).craft.order().runs, 5)
