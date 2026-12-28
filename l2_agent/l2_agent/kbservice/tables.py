@@ -257,10 +257,26 @@ class KbTables:
         return most
 
     @cached_property
+    def _minions(self) -> dict[int, dict[int, int]]:
+        """Npc id of a leader -> its minions (npc id -> how many): no spawn list has them."""
+        return mob_clans.load_minions()
+
+    def _led(self, npc_id: int) -> float:
+        """
+        How many ordinary monsters one of ``npc_id`` is with its minions, 1 without any. Those of half the HP count half:
+        a Tanor Silenos Chieftain and its three shamans fall as fast as two others, and parties of two killed them so.
+        """
+        mine = self._minions.get(npc_id)
+        if not mine:
+            return 1.0
+        return max(sum(n * min(self._hp_time(i), 1.0) for i, n in {npc_id: 1, **mine}.items()), 1.0)
+
+    @cached_property
     def _packs(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """
         x, y, z and level of every monster spawn, and how many come when one of it is hit: itself and those of its clan
-        within its help range, aggressive or not. Of a territory's monsters as many as live on so much of its ground.
+        within its help range, aggressive or not. Of a territory's monsters as many as live on so much of its ground. A
+        leader counts with its minions, each by its strength (:meth:`_led`): they come with it, whoever of them is hit.
         """
         m = self.spawns.merge(self.npcs[["type", "level"]], left_on="npc_id", right_index=True)
         m = m[(m["type"] == "Monster") & m["cx"].notna()].sort_values("cx")
@@ -269,7 +285,8 @@ class KbTables:
         ground = np.array([_ground(t) if fixed != fixed else 0.0 for t, fixed in zip(m["territories"], m["x"])], float)
         known = mob_clans.load()
         clans = [known.get(int(i), (0, frozenset())) for i in m["npc_id"]]
-        size = np.ones(len(m))
+        led = np.array([self._led(int(i)) for i in m["npc_id"]], float)
+        size = led.copy()
         for i, (reach, mine) in enumerate(clans):
             if not mine:
                 continue
@@ -279,7 +296,7 @@ class KbTables:
             for j in np.flatnonzero(near & (level[lo:hi] >= level[i] - PACK_BELOW)) + lo:
                 if mob_clans.helps(mine, clans[j][1]):
                     share = min(math.pi * reach ** 2 / ground[j], 1.0) if ground[j] else 1.0
-                    size[i] += (count[j] - (i == j)) * share
+                    size[i] += (count[j] - (i == j)) * share * led[j]
         return x, y, z, level, size
 
     def _pack(self, x: float, y: float, z: float, level: int, floor: float) -> int:
@@ -311,16 +328,17 @@ class KbTables:
         Npc id -> how many times the HP of an ordinary monster of its level it has: the HP of the table times what its
         passive skill makes of it ("HP Increase (3x)"), which the offline reference has counted in.
         """
+        return {int(i): self._hp_time(int(i)) for i in self.spawns["npc_id"].unique()}
+
+    def _hp_time(self, npc_id: int) -> float:
+        """:attr:`_hp_times` of one, a minion too."""
         from l2_client.tools.data import npc_data  # noqa: PLC0415
 
         npc_data.load_monster_templates()
-        out = {}
-        for i in self.spawns["npc_id"].unique():
-            stats = self.npcs.at[i, "stats"] if i in self.npcs.index and "stats" in self.npcs else None
-            plain = float((stats.get("hp") if isinstance(stats, dict) else 0.0) or 0.0)
-            template = npc_data.get_monster_template(int(i)) if plain > 0 else None
-            out[int(i)] = template.max_hp / plain if template is not None else 1.0
-        return out
+        stats = self.npcs.at[npc_id, "stats"] if npc_id in self.npcs.index and "stats" in self.npcs else None
+        plain = float((stats.get("hp") if isinstance(stats, dict) else 0.0) or 0.0)
+        template = npc_data.get_monster_template(npc_id) if plain > 0 else None
+        return template.max_hp / plain if template is not None else 1.0
 
     @cached_property
     def _tough_arrays(self) -> tuple[np.ndarray, ...]:

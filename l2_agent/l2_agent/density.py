@@ -10,7 +10,10 @@ of four holds three, one of five holds seven.
 Being aggressive is not all: a monster that is hit calls those of its clan near by, the peaceful ones too. Deaths per hour
 and head by how many come at once (eight runs, levels 20-40): in company of three or four 0.1 with one, 0.4 with two, 1.3
 with three, 2 to 3 with five and six; of five and more 0.04, 0.06, 0.6, 4 to 8. The Fortress of Resistance has packs of
-three to six Talakin and Ol Mahum: 27 deaths of parties in 15 hours there against 15 in 69 at Windy Hill.
+three to six Talakin and Ol Mahum: 27 deaths of parties in 15 hours there against 15 in 69 at Windy Hill. The minions of a
+leader come at once too, though no spawn list has them. 62 000 kills of 2026-12-27/28, deaths per thousand of them on the
+ground that counting them closed (few kills: 314 in all) against the ground left open: 105 against 11 alone, 69 against 9 by
+twos and threes, 107 against 4 in company of four and more.
 
 And from level :data:`HIGH` on all of it is less, for a death costs hours there. Deaths per hour and head of 115 characters of
 levels 40-78 in four hours of 2026-12-28: alone 1.0 under level 61; from 61 on 2.5 with at most one aggressive monster around,

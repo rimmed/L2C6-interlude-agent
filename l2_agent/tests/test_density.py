@@ -105,6 +105,28 @@ class DensityTest(unittest.TestCase):
             self.assertEqual(t.packs_at([here], 5), [7], "the peaceful ones call their lord")
             self.assertEqual(t.pack_along((-9000, 900, -2500), (9000, 900, -2500), 30), 3)
 
+    def test_a_leader_comes_with_its_minions(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(mob_clans, "load", dict), \
+                mock.patch.object(mob_clans, "load_minions", lambda: {2: {9: 1, 8: 2}}):
+            world(Path(folder))
+            here = [(1200, 900, -3000)]
+            self.assertEqual(KbTables(folder, prefix="t_").packs_at(here, 30), [4], "they are in no spawn list")
+            weak = KbTables(folder, prefix="t_")
+            weak._hp_time = lambda i: 0.5
+            self.assertEqual(weak.packs_at(here, 30), [2], "with half the HP they count half")
+            giants = KbTables(folder, prefix="t_")
+            giants._hp_time = lambda i: 4.0
+            self.assertEqual(giants.packs_at(here, 30), [4], "that they are tough is told by tough_at")
+
+    def test_the_datapack_says_who_leads_whom(self):
+        led = mob_clans.load_minions()
+        self.assertEqual(led[20941], {20940: 3}, "the Tanor Silenos Chieftain and its shamans")
+        self.assertEqual(led[20767], {20768: 1, 20769: 1, 20770: 1}, "called in the fight")
+        self.assertNotIn(20568, led)
+        folder = Path(__file__).resolve().parents[2] / "L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/game/data/stats/npcs"
+        if folder.exists():
+            self.assertEqual(mob_clans.read_minions(folder), led, "stale: python -m l2_agent.kbservice.mob_clans <npcs>")
+
     def test_the_datapack_says_who_helps_whom(self):
         clans = mob_clans.load()
         talakin, archer, wind = (clans[i][1] for i in (20755, 20756, 21026))
