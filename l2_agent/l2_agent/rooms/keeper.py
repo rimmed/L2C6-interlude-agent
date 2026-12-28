@@ -25,6 +25,7 @@ from l2_client.tools.data import npc_data
 from ..knowledge import Point
 from ..roles import role_of, roots_caster
 from ..servitors import owners
+from ..sight.verdict import CANDIDATE, Verdicts
 from ..talk.phrases import ASKS_ON, BEGIN, WAITS
 from .comfort import JOINS_AGGRESSIVE, JOINS_KIND, Comfort, Fight, Forecast, Member, Verdict
 from .map import FAR, NEAR, SEES, Room, RoomMap
@@ -968,22 +969,41 @@ class RoomKeeper:
     def _nearest(self, now: float, skip=()) -> int:
         """The next monster of our room: the nearest on foot."""
         s = self.session
-        ways = []
+        ways, verdicts = [], Verdicts.of(s)
         for m, e in self.monsters().items():
             if m in skip or not self.may_pull(m, now) or not s.noticed(m, now):
+                if verdicts.on:
+                    verdicts.refuse(m, "skipped" if m in skip else self._why_not(m, e, now), "rooms", now)
                 continue
             straight = s.distance(e["x"], e["y"])
             if straight > 2500 or self.map.room_of(e["x"], e["y"]) is None and straight > 700:
+                verdicts.refuse(m, "far", "rooms", now, n=round(straight))
                 continue
             ways.append((straight, m))
+        walked = []
         best = (math.inf, 0)
         for straight, m in sorted(ways):
             if straight >= best[0]:
-                break
+                verdicts.judge(m, CANDIDATE, "farther", "rooms", now, straight=round(straight))
+                continue
             way = self.approach.way_length(m, now)
-            if way is not None and way < best[0]:
+            if way is None:
+                verdicts.refuse(m, "no_way", "rooms", now)
+                continue
+            walked.append((m, way))
+            if way < best[0]:
                 best = (way, m)
+        if ways:
+            verdicts.choose("rooms", best[1], "nearest", now, sorted(walked, key=lambda w: w[1]), "way")
         return best[1]
+
+    def _why_not(self, mob: int, entry: dict, now: float) -> str:
+        """Why :meth:`may_pull` or the eyes leave a monster out (for who watches)."""
+        if npc_data.is_raid(entry.get("npc_id") or 0):
+            return "raid"
+        if self.watch.theirs(mob, now) or entry.get("by_other_until", 0.0) > now and mob not in self.hit:
+            return "others"
+        return "unnoticed" if self.may_pull(mob, now) else "other_room"
 
     def _elsewhere(self, now: float, mates: list[Mate], further: bool) -> Order:
         """Nothing to hit in our room: wait for it, or go to a better one; where to is not ours to say behind another one."""

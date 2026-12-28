@@ -179,6 +179,8 @@ class TargetChoice:
 
     def __init__(self):
         self.last = Target()
+        #: what the last choice weighed, the cheapest first (:mod:`..sight`)
+        self.weighed: list[Option] = []
         self._since = 0.0
         #: a monster nobody has hit yet that we wait for: (id, since when)
         self._awaited = (0, 0.0)
@@ -226,9 +228,10 @@ class TargetChoice:
     def choose(self, view: View, plan: FightPlan) -> Target:
         """The target now and why."""
         now, me = view.now, view.allies[view.me]
+        self.weighed = []
         if plan.focus[1] > now and plan.focus[0] in view.foes and not view.foes[plan.focus[0]].barred:
             return self._take(Target(plan.focus[0], "hit", "told to"), view)
-        options = self.options(view, plan)
+        options = self.weighed = self.options(view, plan)
         if not options:
             return self._take(self._wait(view), view)
         best = options[0]

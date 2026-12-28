@@ -19,6 +19,7 @@ import numpy as np
 
 from l2_actor.executor import find_healing_potion
 from l2_client import packets
+from l2_client.policy import MAX_TARGET_DZ
 from l2_client.tools.data import npc_data, skill_data
 
 from .approach import Approach, Step
@@ -30,6 +31,7 @@ from .navigation import Navigator
 from .roles import RESURRECTION, heals
 from .rooms.keeper import RoomKeeper
 from .session import FIT_HP, Session
+from .sight.verdict import Verdicts
 from .spells import Resists, reach
 from .support import SupportAlone
 
@@ -81,6 +83,8 @@ class CombatConfig:
 
 
 
+#: the actions that make the monster the model points at the target
+AIMED = ("selected_target", "attacked", "used_skill", "pet_attack")
 #: seconds without a hit on the target after which the character just strikes it
 HANDS_ON_S = 5.0
 
@@ -205,6 +209,8 @@ class Fighter:
         self.loot_left = 0
         self.loot_refused = 0
         self.deaths = 0
+        #: why it leaves monsters alone, for who watches it (:mod:`.sight`)
+        self.verdicts = Verdicts.of(session)
         #: where it died lately: the hunts, the quests and the party's places keep away from there
         self.deadly = DeadlyPlaces()
         #: how many aggressive monsters live where it could go
@@ -259,12 +265,14 @@ class Fighter:
         if spots := raid_spots(s):
             for entry in list(world.char.radar.entries.values()):
                 if entry["object_id"] != world.target_id and entry.get("attacking_me_until", 0.0) <= now and by_raid(entry, spots):
+                    self.verdicts.refuse(entry["object_id"], "raid", "rules", now)
                     world.ignore_target(entry["object_id"], 5.0, now)
         if monsters is not None:
             for entry in list(world.char.radar.entries.values()):
                 # a monster that attacks the agent is fought back whatever it is
                 if entry.get("npc_id") not in monsters and entry["object_id"] != world.target_id \
                         and entry.get("attacking_me_until", 0.0) <= now:
+                    self.verdicts.refuse(entry["object_id"], "unwanted", "rules", now)
                     world.ignore_target(entry["object_id"], 30.0, now)
         executor.sync_cooldowns(now)
         if self.cfg.buff_potions:
@@ -273,6 +281,7 @@ class Fighter:
         self._note_approach(now)
         engaged = world.target_id
         if executor.drop_stuck_target(now):
+            self.verdicts.refuse(engaged, "stuck", "rules", now)
             s.journal.write({"kind": "stuck_target", "status": "note", "target": engaged, "did": list(self.did),
                              "mp": getattr(world.char, "cur_mp", None),
                              "packets": [[round(t - now, 1), w, hex(op), head[:60]] for t, w, op, _, head in list(s.journal.ring)[-25:]]})
@@ -306,6 +315,8 @@ class Fighter:
             self._moved_at = now
         if self.keeps in world.char.radar.entries and decision.mob_object_id is not None:
             decision = replace(decision, mob_object_id=self.keeps)
+        elif self.verdicts.on:
+            self._tell_choice(decision, now)
         if decision.action == "used_skill" and decision.skill_id == SPOIL and not self._may_spoil(now):
             decision = replace(decision, action="attacked", skill_id=None)
         here = s.position
@@ -320,6 +331,21 @@ class Fighter:
                               len(self.attackers(now)), len(world.char.radar.entries)))
         self._last_decision = now
         self._hands_on(now)
+
+    def _tell_choice(self, decision, now: float) -> None:
+        """For who watches: how the model weighed the monsters, and which of those in sight it was not shown."""
+        s = self.session
+        ids, logp = decision.pointers or ((), ())
+        ranked = sorted(zip(ids, np.exp(logp)), key=lambda r: -r[1])
+        taken = decision.mob_object_id if decision.action in AIMED else s.world.target_id
+        self.verdicts.choose("model", taken or 0, "model", now, ranked, "share")
+        for oid, e in s.char.radar.entries.items():
+            if oid not in ids:
+                dz = abs(e.get("z", s.position[2]) - s.position[2])
+                if dz > MAX_TARGET_DZ:
+                    self.verdicts.refuse(oid, "floor", "model", now, dz=round(dz), most=MAX_TARGET_DZ)
+                else:
+                    self.verdicts.refuse(oid, "unseen", "model", now)
 
     def _observe(self, now: float):
         """What the model sees now and may do."""
@@ -470,6 +496,7 @@ class Fighter:
         fought = bool(self.attackers(now))
         step = self.approach.step(target, now, interrupt=lambda: not fought and bool(self.attackers()))
         if step is Step.NO_WAY:
+            self.verdicts.refuse(target, "no_way", "rules", now)
             world.ignore_target(target, s.executor.cfg.ignore_target_s, now)
             s.encoder.reset_session()
         return step is not Step.HIT
@@ -522,10 +549,12 @@ class Fighter:
             return
         for oid, entry in list(world.char.radar.entries.items()):
             if oid != world.target_id and entry.get("attacking_me_until", 0.0) <= now and not self.session.noticed(oid, now):
+                self.verdicts.refuse(oid, "unnoticed", "rules", now)
                 world.ignore_target(oid, 0.3, now)
         for entry in list(world.char.radar.entries.values()):
             if entry.get("by_other_until", 0.0) > now and entry["object_id"] != world.target_id \
                     and entry.get("attacking_me_until", 0.0) <= now:
+                self.verdicts.refuse(entry["object_id"], "others", "rules", now)
                 world.ignore_target(entry["object_id"], self.cfg.others_mob_s, now)
                 entry["by_other_until"] = 0.0
         for oid, entry in list(world._ignored_entries.items()):

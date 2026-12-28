@@ -116,6 +116,8 @@ class Navigator:
         self.wary = WARY
         self._teleports = session.world.teleports if session.world is not None else 0
         self._leg_at = 0.0
+        #: the walk under way: its turns and its end, empty: none (:mod:`.sight`)
+        self.going: list[Point] = []
         #: the last walk was stopped on purpose (by its ``interrupt`` or a respawn far away), not by the ground
         self.interrupted = False
 
@@ -127,6 +129,13 @@ class Navigator:
         death, timeout or when stuck. What to do about it is the caller's matter (:meth:`travel.Traveller.walk`).
         ``route``: the turns of a way the caller knows already, for the first try.
         """
+        before, self.going = self.going, [*(route or ()), target]
+        try:
+            return self._move_to(target, arrive, timeout, interrupt, route)
+        finally:
+            self.going = before
+
+    def _move_to(self, target: Point, arrive: float, timeout: float, interrupt, route: list[Point] | None) -> bool:
         s = self.session
         self.interrupted = False
         deadline = time.time() + timeout
@@ -148,6 +157,7 @@ class Navigator:
                 blind = self.geomap is not None and before > ROUTE_MIN
                 return self._walk(target, arrive, deadline - time.time(), interrupt,
                                   self.cfg.blind_detours if blind else self.cfg.detours)
+            self.going = [*route, target]
             # a stall first means another plan; detours off the route are the last try
             if self._follow(route, target, arrive, deadline, interrupt, 0 if replans < REPLANS - 1 else 2):
                 return True
