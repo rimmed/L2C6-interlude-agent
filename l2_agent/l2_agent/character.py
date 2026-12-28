@@ -46,6 +46,7 @@ from .rooms.table import dungeon_at
 from .second_career import SECOND_PROFESSIONS, SecondCareer
 from .second_quests import MARK_QUESTS
 from .session import Session, SessionConfig
+from .sight.writer import SightWriter
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
 from .trade import Trader
@@ -243,6 +244,7 @@ class Character:
             self.equipment.saved = lambda: self.clan_desk.saving()[0]
             self.trainer.kept_sp = lambda: self.clan_desk.saving()[1]
         s.listeners.append(self._refresh_status)
+        s.tickers.append(SightWriter(self).tick)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
         self.errands.settle(3.0)

@@ -49,6 +49,7 @@ from ..navigation import Navigator
 from ..roles import heals, role_of, roots_caster, tanks, taunts
 from ..rooms.keeper import MATE_HP, MIND_MP, RESTED_HP, WORDS, Order
 from ..session import Session
+from ..sight.verdict import Verdicts
 from ..tactics import choice as _choice
 from ..tactics import fight as _fight
 from ..tactics import plan as _plan
@@ -200,6 +201,11 @@ class PartyPlay:
     @property
     def radius(self) -> float:
         return self._radius or self.tuning["pull_radius"]
+
+    @property
+    def reach(self) -> float:
+        """How far from the party a monster may stand to be pulled."""
+        return self.radius if self._radius else max(self.radius, self.tuning["room_radius"])
 
     # ------------------------------------------------------------------
     # Who is who
@@ -1036,6 +1042,7 @@ class PartyPlay:
         if self.pull or s.world.target_alive() or self.fighter.attackers(now) or self.on_party:
             self.refused = []
             return
+        verdicts = Verdicts.of(s)
         if self.waiting.why(now) is not None:
             self.refused = []
             return
@@ -1044,41 +1051,52 @@ class PartyPlay:
         self._field_to_the_word(now, home)
         # the nearest first; with none within pull_radius the rest of the room (room_radius) too, as a tank goes to the
         # far end for the next one instead of sitting down - but never past the radius of the directive
-        reach = self.radius if self._radius else max(self.radius, self.tuning["room_radius"])
+        reach = self.reach
         candidates, beyond, refused, raid = [], [], [], raid_spots(s)
         self._too_far = {m: t for m, t in self._too_far.items() if t > now}
+
+        def refuse(why: str, **numbers) -> None:
+            refused.append((far, why))
+            verdicts.refuse(oid, why, "pull", now, **numbers)
+
         for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
             npc = s.npcs.get(oid)
-            if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now or by_raid(e, raid):
+            if npc is None or npc.dead or not npc.attackable:
+                continue
+            if e.get("by_other_until", 0.0) > now or by_raid(e, raid):
+                verdicts.refuse(oid, "others" if e.get("by_other_until", 0.0) > now else "raid", "pull", now)
                 continue
             off, far = self._off_field(e), math.hypot(e["x"] - home.x, e["y"] - home.y)
             if self._no_match(e):
-                refused.append((far, "strong"))
+                refuse("strong", level=e.get("level") or 0)
                 continue
             if off and self._off_field(e, FIELD_STEP):
-                refused.append((far, "field"))
+                refuse("field", n=round(self.field.distance(e["x"], e["y"])), most=round(self.radius))
                 continue
             if self._skip.get(oid, 0.0) > now:
-                refused.append((far, "no_way"))  # given up a moment ago
+                refuse("no_way", again_s=round(self._skip[oid] - now))  # given up a moment ago
                 continue
             if not s.noticed(oid, now):
+                verdicts.refuse(oid, "unnoticed", "pull", now)
                 continue  # just come into sight
-            if abs(e.get("z", z) - z) > max(FLOOR, SLOPE * s.distance(e["x"], e["y"])):
-                refused.append((far, "floor"))  # another floor: above ground, or a level down
+            if abs(e.get("z", z) - z) > (most := max(FLOOR, SLOPE * s.distance(e["x"], e["y"]))):
+                refuse("floor", dz=round(e.get("z", z) - z), most=round(most))  # another floor: above ground, or a level down
                 continue
             if far > reach:
-                refused.append((far, "far"))
+                refuse("far", n=round(far), most=round(reach))
                 continue
             if now < self._too_far.get(oid, 0.0) or s.distance(e["x"], e["y"]) > LONGEST:
                 refused.append((far, "far"))
+                verdicts.refuse(oid, "long_way", "pull", now, most=round(LONGEST))
                 continue
             way = self._way(oid, now)
             if way is None:
-                refused.append((far, "no_way"))
+                refuse("no_way")
                 self._give_up(oid, now, "no way to it")
                 continue
             if way > LONGEST:  # there is a way: looked at again soon, for the party comes nearer
                 refused.append((far, "far"))
+                verdicts.refuse(oid, "long_way", "pull", now, most=round(LONGEST))
                 self._too_far[oid] = now + TOO_FAR_S
                 continue
             (beyond if off else candidates).append((far > self.radius, way, oid, e))
@@ -1090,14 +1108,19 @@ class PartyPlay:
         candidates, beyond = good
         if not candidates and beyond:
             candidates = self._field_to(beyond)
+            for _, _, oid, e in beyond:  # those the field reaches now are candidates below
+                verdicts.refuse(oid, "field", "pull", now, n=round(self.field.distance(e["x"], e["y"])), most=round(self.radius))
             refused += [(math.hypot(c[3]["x"] - home.x, c[3]["y"] - home.y), "field") for c in beyond if c not in candidates]
         self._refuse(refused, now)
+        ranked = [(oid, way) for _, way, oid, _ in sorted(candidates, key=lambda c: c[:3])]
+        verdicts.choose("pull", 0, "preparing" if candidates else "nobody", now, ranked, "way")
         if candidates and not self.preparation.ready(now):
             self.refused = [(0.0, "preparing")]
             return
         for _, way, oid, e in sorted(candidates, key=lambda c: c[:3]):
             if not self.fighter.approach.comes_back(Point(int(e["x"]), int(e["y"]), int(e.get("z", z)))):
                 self._give_up(oid, now, "no way back from it")
+                verdicts.refuse(oid, "no_way_back", "pull", now)
                 continue
             if s.world.sitting:
                 s.send(packets.build_request_action_use(0))  # monsters came back: up
@@ -1105,6 +1128,7 @@ class PartyPlay:
             self.anchor = home
             self.refused = []
             log.info("Pulls %s (%.0f on foot)", e.get("name"), way)
+            verdicts.choose("pull", oid, "nearest", now, ranked, "way")
             self.note = f"pulls {e.get('name')}"
             self._engage(self.pull)
             return
@@ -1175,6 +1199,15 @@ class PartyPlay:
         pack = max(PACK, packs[0])
         tough = density.tough(spots)
         hardest = max(most_tough(density.members), tough[0])
+        if (verdicts := Verdicts.of(self.session)).on:
+            now = time.time()
+            for c, fierce, brings, hp in zip(candidates, around[1:], packs[1:], tough[1:]):
+                if fierce > most:
+                    verdicts.refuse(c[2], "fierce", "pull", now, n=fierce, most=most)
+                elif brings > pack:
+                    verdicts.refuse(c[2], "pack", "pull", now, n=brings, most=pack)
+                elif hp > hardest:
+                    verdicts.refuse(c[2], "tough", "pull", now, n=round(hp, 1), most=round(hardest, 1))
         return [c for c, fierce, brings, hp in zip(candidates, around[1:], packs[1:], tough[1:])
                 if fierce <= most and brings <= pack and hp <= hardest]
 
