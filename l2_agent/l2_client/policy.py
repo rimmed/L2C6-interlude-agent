@@ -599,6 +599,8 @@ class CombatPolicy:
             slot for slot, (pet_skill, info) in self._pet_slots.items()
             if pet is not None and self._pet_cooldown_until.get(pet_skill.skill_id, 0.0) <= now
             and pet.get("cur_mp", 0) >= info.mp_cost and (pet_skill.on_owner or target_alive or has_mobs)
+            # the character's own ones are not on the panel at all (skill_data.get_skill_info)
+            and not skill_data.needs_corpse(pet_skill.skill_id)
         )
         valid = {
             "moved": True,
