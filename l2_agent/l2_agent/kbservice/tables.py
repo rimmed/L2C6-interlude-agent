@@ -297,6 +297,42 @@ class KbTables:
         """The most of :meth:`packs_at` on the straight way from ``start`` to ``end`` (see :meth:`fierce_along`)."""
         return max(self._pack(*p, level, WAY_FLOOR) for p in _steps(start, end))
 
+    @cached_property
+    def _hp_times(self) -> dict[int, float]:
+        """
+        Npc id -> how many times the HP of an ordinary monster of its level it has: the HP of the table times what its
+        passive skill makes of it ("HP Increase (3x)"), which the offline reference has counted in.
+        """
+        from l2_client.tools.data import npc_data  # noqa: PLC0415
+
+        npc_data.load_monster_templates()
+        out = {}
+        for i in self.spawns["npc_id"].unique():
+            stats = self.npcs.at[i, "stats"] if i in self.npcs.index and "stats" in self.npcs else None
+            plain = float((stats.get("hp") if isinstance(stats, dict) else 0.0) or 0.0)
+            template = npc_data.get_monster_template(int(i)) if plain > 0 else None
+            out[int(i)] = template.max_hp / plain if template is not None else 1.0
+        return out
+
+    @cached_property
+    def _tough_arrays(self) -> tuple[np.ndarray, ...]:
+        m = self.spawns.merge(self.npcs[["type", "level"]], left_on="npc_id", right_index=True)
+        m = m[(m["type"] == "Monster") & m["cx"].notna()]
+        return (*(m[c].to_numpy(float) for c in ("cx", "cy", "cz")), m["level"].to_numpy(), m["count"].fillna(1).to_numpy(float),
+                np.array([self._hp_times[int(i)] for i in m["npc_id"]], float))
+
+    def tough_at(self, points: list, level: int) -> list[float]:
+        """
+        How many times the HP of an ordinary monster those around each (x, y, z) have on the average, without those far
+        under ``level``; 0: no monsters there. The Slaves of the Wall of Argos have three and four times as much.
+        """
+        cx, cy, cz, lv, count, times = self._tough_arrays
+        strong, out = lv >= level - PACK_BELOW, []
+        for x, y, z in points:
+            near = strong & ((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < PACK_FLOOR)
+            out.append(round(float(np.average(times[near], weights=count[near])), 1) if near.any() else 0.0)
+        return out
+
     # ------------------------------------------------------------------
     # Trade and quests
     # ------------------------------------------------------------------

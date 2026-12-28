@@ -49,6 +49,7 @@ class KbStore:
     def __init__(self, tables: KbTables | None = None):
         self.t = tables or KbTables()
         self._loot = None
+        self._hunting_places: dict[tuple[int, int], list[dict]] = {}
 
     # -- what the agent keeps locally -------------------------------------------------------------------------------
 
@@ -132,6 +133,10 @@ class KbStore:
         """How many monsters come at once for one that is hit, around each (x, y, z) of ``points``."""
         return self.t.packs_at(points, int(level))
 
+    def tough_at(self, points: list, level: int) -> list[float]:
+        """How many times the HP of an ordinary monster those around each (x, y, z) of ``points`` have."""
+        return self.t.tough_at(points, int(level))
+
     def npcs_in(self, area: Area, types: list[str] | tuple[str, ...] | None = None) -> list[dict]:
         df = self.t.npcs_in(area, tuple(types) if types is not None else None)
         return _records(df, (*SPAWN_COLUMNS, *NPC_COLUMNS))
@@ -145,7 +150,10 @@ class KbStore:
         """The named places for a party of ``level`` (:func:`l2_agent.kbservice.places.hunting_places`)."""
         from .places import hunting_places  # noqa: PLC0415
 
-        return hunting_places(self.t, int(level), int(limit))
+        key = int(level), int(limit)
+        if key not in self._hunting_places:  # the same for everybody, and a second's work
+            self._hunting_places[key] = hunting_places(self.t, *key)
+        return self._hunting_places[key]
 
     def spawns_of(self, npc_ids: list[int]) -> list[dict]:
         """The spawn rows (centres and counts) of these NPCs."""
@@ -262,7 +270,7 @@ class KbStore:
 #: the methods a client may call (``hello`` and ``stats`` are the server's own)
 METHODS = frozenset({
     "localref", "npc_name", "item_name", "item_price", "spawn_points", "nearest_spawn", "threats", "dangerous", "dangerous_at",
-    "fierce_at", "packs_at",
+    "fierce_at", "packs_at", "tough_at",
     "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "givers", "buylists_of", "buylist_rows", "sellers_of",
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
     "signs_dungeons", "tool", "recipes",

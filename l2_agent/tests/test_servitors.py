@@ -180,7 +180,7 @@ class UpkeepTest(unittest.TestCase):
         s, play = summoner(way="lead")
         s.mob(11, 300, 0)
         now = time.time()
-        keeper = ServitorKeeper.of(s)
+        keeper = s.servitor_keeper  # of the play's module: a reload in another test makes a new class
         keeper._began = now - 60
         s.world.cast_until = now + 0.5  # the end of the cast that killed the last one
         play.tick(now)

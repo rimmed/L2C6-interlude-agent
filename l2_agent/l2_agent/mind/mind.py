@@ -24,6 +24,7 @@ from l2_client.packets import GameServerPacket as G
 
 from ..clan.leader import RANK_PRIVILEGES
 from ..clan.state import Privilege
+from ..density import entries_of, place_for
 from ..equipment import shots_in_bag, shots_left
 from ..huntcheck import HUNT_MIN
 from ..knowledge import NO_WAY, Point, find_place
@@ -107,6 +108,11 @@ TRADE_WALKS = 4
 _PLAY_MODULES = {"party_play": _party_play, "healer": _healer}
 
 
+def _entry(place: dict) -> tuple:
+    """What tells the entries of one place apart (:func:`..density.entries_of`)."""
+    return place["place"], place["level"], place["x"], place["y"]
+
+
 def _reload_party_play() -> bool:
     """
     Load ``party_play.py`` and ``healer.py`` again when a file changed since it was loaded (between two steps of a
@@ -168,7 +174,7 @@ class Mind:
         self._market_at, self._market_cache = 0.0, None
         self._supplies_at, self._supplies_cache = 0.0, {}
         self._places_of: tuple[int, list[dict]] = (0, [])  # the level the places were looked up for
-        self._ways: dict[tuple[str, int], dict | None] = {}  # (place, level) -> it at the spot feet reach, None: at none
+        self._ways: dict[tuple, dict | None] = {}  # _entry(place) -> it at the spot feet reach, None: at none
         if character.market is not None and character.market.offline.returned:
             self.feed.emit("offline_back", **character.market.offline.returned)  # what the offline store did
         self.options: list = []
@@ -884,6 +890,8 @@ class Mind:
             return self._travel(a["place"], a.get("level"), str(a.get("leader") or ""), bool(a.get("alone", True)))
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
+            if not c.has_shopping(party=bool(s.party)):  # 48 potions in the bag, and it went to the grocer all the same
+                return False, "nothing to sell and nothing to buy"
             c.hunt_check.shots_of_players(time.time(), party=bool(s.party))
             done = c.equipment.supply(1.0, gear=False, **c.supply_market())
             return done, f"adena {before} -> {s.adena}, shots {self._stock_shots()}"
@@ -948,10 +956,17 @@ class Mind:
         (:class:`Rally`), behind ``leader`` when that one is there.
         """
         level = level or self.session.char.level
-        place = find_place(name, self.session.knowledge.hunting_places(level))
+        known = entries_of(self.session.knowledge.hunting_places, level)
+        place = find_place(name, known)
         if place is None:
             return False, f"no place {name!r} for this level"
-        named, place = place["place"], self._with_way(place, level)
+        named = place["place"]
+        party, place = self.session.party, None
+        members, entries = 1 + (len(party.members) if party is not None else 0), [p for p in known if p["place"] == named]
+        while entries and place is None:  # the spot for so many, if feet reach it
+            best = place_for(entries, members, level)
+            place = self._with_way(best)
+            entries.remove(best)
         if place is None:
             return False, f"{NO_WAY} to {named}"
         spot = Point(place["x"], place["y"], place["z"])
@@ -967,7 +982,7 @@ class Mind:
         ok = self.character.traveller.reach(spot, arrive=600)
         return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
 
-    def _with_way(self, place: dict, level: int) -> dict | None:
+    def _with_way(self, place: dict) -> dict | None:
         """
         ``place`` at its first spot that feet reach from the gatekeeper's exit, ``None``: at none. 2026-12-27: two of
         level 40 jumped to the Enchanted Valley five times in nine minutes, its spot lay behind rocks.
@@ -975,7 +990,7 @@ class Mind:
         geomap = getattr(getattr(self.character.traveller, "nav", None), "geomap", None)
         if geomap is None or not place.get("exit"):
             return place
-        key = (place["place"], level)
+        key = _entry(place)
         if key not in self._ways:
             spots = [place, *({**place, **other} for other in place.get("others") or ())]
             self._ways[key] = next((p for p in spots if geomap.find_path(
@@ -984,18 +999,18 @@ class Mind:
 
     def _places(self) -> list[dict]:
         """
-        The hunting places of the character's level, for the status (looked up once a level). The ways to them are
+        The hunting places of the character's level and easier ones, for the status (looked up once a level). The ways to them are
         looked for one at a call: that takes up to a second each.
         """
         level = self.session.char.level
         if self._places_of[0] != level or not self._places_of[1]:
-            self._places_of = (level, self.session.knowledge.hunting_places(level))
+            self._places_of = (level, entries_of(self.session.knowledge.hunting_places, level))
             self._ways = {}
         found = self._places_of[1]
-        unknown = next((p for p in found if (p["place"], level) not in self._ways), None)
+        unknown = next((p for p in found if _entry(p) not in self._ways), None)
         if unknown is not None:
-            self._with_way(unknown, level)
-        found = [way for p in found if (way := self._ways.get((p["place"], level), p)) is not None]
+            self._with_way(unknown)
+        found = [way for p in found if (way := self._ways.get(_entry(p), p)) is not None]
         x, y, _ = self.session.position
         deadly, now = self.character.fighter.deadly, time.time()
         gather = getattr(self.character, "hunter", None) and self.character.hunter.gather
@@ -1005,7 +1020,7 @@ class Mind:
             return {"ordered": round(liking, 2)} if liking > 1.0 else {}
 
         return [{"place": p["place"], "count": p["count"], "crowd": p.get("crowd", 0), "fierce": p.get("fierce", 0),
-                 "way": p.get("way", 0), "pack": p.get("pack", 0),
+                 "way": p.get("way", 0), "pack": p.get("pack", 0), "tough": p.get("tough", 0), "under": p["under"],
                  "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
                  **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}), **ordered(p)} for p in found]
 

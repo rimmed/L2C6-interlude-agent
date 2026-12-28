@@ -26,6 +26,7 @@ from .combat import Fighter
 from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
 from .craft.planner import GRADES
+from .density import HIGH
 from .dialog import Talker
 from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
 from .errands import Errands
@@ -107,6 +108,8 @@ HANDOVER_LIKED = 0.8
 SHOP_NEEDED = 0.15
 #: a ground is left for another one from this boredom on
 BORED = 0.7
+#: from level HIGH on a support without a party waits this part of ``support_alone_after_min``
+HIGH_LONE = 0.4
 #: a support that needs others to fight waits in a town for a party when nothing there is liked better, so long at a time
 COMPANY_LIKED, COMPANY_S = 0.35, (90.0, 240.0)
 
@@ -212,6 +215,7 @@ class Character:
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
             self.equipment.wish = self.market.dress(self.equipment.gear, self.equipment.wear_best)
+            self.equipment.kept_back = self._kept_back
             self.hunter.gather = self.market.gather
             self.hunt_check.players = self._shots_of_players
             self.recipes = RecipeBook(s.knowledge, s)
@@ -738,9 +742,11 @@ class Character:
         """
         For a support that needs a party: so many levels weaker its monsters have to be at least when it hunts alone all
         the same, 0: it waits. 2026-12-27: five clerics of level 31-33 stood in Dion for up to 50 minutes of an hour, there
-        was nobody to go with. After two deaths alone within an hour it waits again.
+        was nobody to go with. After two deaths alone within an hour it waits again. From level HIGH on, where fewer
+        play, it waits a part of that time.
         """
         now, after = time.time(), self.mind.tuning["support_alone_after_min"] * 60.0
+        after *= HIGH_LONE if self.session.char.level >= HIGH else 1.0
         if not after or now - self._lone_since < after or self.fighter.deadly.often_alone(now):
             return 0
         return max(round(self.mind.tuning["support_alone_below"]), 1)
@@ -843,6 +849,11 @@ class Character:
         # times; a bag half full of what is not for the merchant sent ptyllm18 to the same grocer 69 times in an hour)
         return done and (self._belongings() != before or self.in_town and need <= SHOP_NEEDED)
 
+    def has_shopping(self, **place) -> bool:
+        """Whether a visit to the shops would change anything: something to sell, to stow or to buy."""
+        return (self.equipment.need_of_shop(self.persona.conscientiousness) > SHOP_NEEDED or self.equipment.parts_with()
+                or any(lack.stops for lack in self.hunt_check.lacks(**place)))
+
     def _belongings(self) -> tuple[int, dict[int, int]]:
         """The adena and what is in the bag."""
         bag: dict[int, int] = {}
@@ -855,7 +866,12 @@ class Character:
         if self.market is None:
             return {}
         self.market.plan(write=True)
-        return {"hold": self.market.held(), "stash": {d.batch.item_id for d in self.market.chosen("keep")}}
+        return self._kept_back()
+
+    def _kept_back(self) -> dict:
+        """``supply_market`` by the market's last plan."""
+        return {} if self.market is None else {"hold": self.market.held(),
+                                               "stash": {d.batch.item_id for d in self.market.chosen("keep")}}
 
     def _do_signs(self, what: str) -> bool:
         s, level, deaths = self.session, self.session.char.level, self.fighter.deaths

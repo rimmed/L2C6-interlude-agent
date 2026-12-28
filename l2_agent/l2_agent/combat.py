@@ -23,7 +23,7 @@ from l2_client.tools.data import npc_data, skill_data
 
 from .approach import Approach, Step
 from .deadly import DeadlyPlaces
-from .density import Density
+from .density import HIGH, Density
 from .journal import FAILED, INTERRUPTED, OK, recorded
 from .knowledge import Point
 from .navigation import Navigator
@@ -48,6 +48,10 @@ CURED = {21: frozenset({"POISON"}), 34: frozenset({"BLEEDING"}), 44: frozenset({
          453: frozenset({"ROOT_PHYSICALLY"}), 461: _ROOTS | {"SPEED_DOWN"}, 1012: frozenset({"POISON"}),
          1018: frozenset({"POISON", "BLEEDING", "PARALYZE", "TURN_STONE"}), 1020: frozenset({"POISON", "BLEEDING"}),
          1300: frozenset({"POISON", "BLEEDING"}), 1301: _ROOTS | {"PARALYZE", "ATTACK_TIME_UP", "SPEED_DOWN"}}
+
+
+#: from level HIGH on the dead wait so many times as long for the raise
+HIGH_WAITS = 2.0
 
 
 @dataclass
@@ -749,7 +753,8 @@ class Fighter:
     def _raise_wait(self) -> float:
         """
         How long the dead character waits before it asks for the town: a party member alive within 3000 may have a
-        scroll; longer when someone there knows Resurrection (a dead one, or the character itself, is raised first).
+        scroll; longer when someone there knows Resurrection (a dead one, or the character itself, is raised first). From
+        level :data:`~.density.HIGH` on so much longer as a death costs more there.
         """
         s = self.session
         party = getattr(s, "party", None)
@@ -758,7 +763,7 @@ class Fighter:
         if not any(m.get("cur_hp", 1) > 0 for m in near):
             return self.cfg.respawn_after
         raiser = any(sk.get("id") == RESURRECTION for sk in s.char.skills) or any(heals(m) for m in near)
-        return self.cfg.wait_for_raise if raiser else self.cfg.wait_for_scroll
+        return (self.cfg.wait_for_raise if raiser else self.cfg.wait_for_scroll) * (HIGH_WAITS if s.char.level >= HIGH else 1.0)
 
     def _on_dead(self, now: float) -> None:
         world = self.session.world

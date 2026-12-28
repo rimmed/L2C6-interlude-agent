@@ -329,6 +329,46 @@ class FinderTest(unittest.TestCase):
         self.assertGreater(chosen.count("Hill"), chosen.count("Camp"))
         self.assertIn("Camp", chosen)
 
+    def test_a_small_party_takes_the_edge_and_easier_monsters(self):
+        """2026-12-28: at levels 76-78 no place was for a party of up to five: they stood in a town for hours."""
+        hard = {"place": "Springs", "count": 90, "crowd": 18, "fierce": 13, "pack": 1, "tough": 2.0, "under": 0}
+        self.status.update(level=77, places=[hard])
+        self.turn()
+        self.assertEqual(self.finder._choose_place(self.now, 3), "")
+        self.status["places"] = [hard, {**hard, "crowd": 5, "fierce": 2, "under": 4}]
+        self.assertEqual(self.finder._choose_place(self.now, 3), "Springs")
+        self.assertEqual(self.finder._choose_place(self.now, 1), "", "too tough for one")
+
+    def test_the_deadly_place_is_rare_where_a_death_costs_hours(self):
+        self.status.update(level=77, places=[{"place": n, "count": 60, "distance": 0, "fierce": f, "pack": 1, "tough": 1.0}
+                                             for n, f in (("Calm", 0), ("Camp", 2))])
+        self.turn()
+        chosen = [self.finder._choose_place(self.now, 2) for _ in range(200)]
+        self.assertEqual(chosen.count("Camp"), 0, "more than two stand")
+        chosen = [self.finder._choose_place(self.now, 3) for _ in range(200)]
+        self.assertGreater(chosen.count("Calm"), chosen.count("Camp"))
+
+    def test_no_place_for_them_in_a_town_and_each_goes_by_itself(self):
+        party = [{"name": "Heal", "class_id": 15, "level": 77, "leader": False, "distance": 100}]
+        self.status.update(level=77, places=[{"place": "Springs", "count": 90, "crowd": 30}])
+        self.turn(party=party, party_leader="me", supplies={"in_town": True})
+        f = self.finder
+        f.since, f._asked_ready, f._ready = self.now - 500.0, self.now, {"Heal"}
+        said = self.says(self.turn())
+        self.assertEqual([c["kind"] for c in said[-1].then], ["leave_party"])
+        self.assertEqual(f.state, ALONE)
+
+    def test_a_party_does_not_stand_in_a_town_for_ever(self):
+        from l2_agent.society.party_finder import STANDS_S
+        party = [{"name": "Lead", "class_id": 4, "level": 26, "leader": True, "distance": 100}]
+        for town, stays in ((True, False), (False, True)):
+            self.setUp()
+            self.turn(party=party, party_leader="Lead", supplies={"in_town": town})
+            self.finder.state = PLAYING
+            for _ in range(int(STANDS_S / 10) + 3):
+                self.turn(10.0)
+            self.assertEqual(self.finder.state == PLAYING, stays)
+
     def test_two_deaths_on_the_way_and_the_leader_looks_elsewhere(self):
         from l2_agent.society.party_finder import Trip
         for what, hard in (("travel", True), ("prepare", False)):

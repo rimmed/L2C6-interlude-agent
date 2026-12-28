@@ -18,7 +18,7 @@ import random
 import time
 from dataclasses import dataclass, field
 
-from ..density import PACK, most_fierce
+from ..density import CROWD_BASE, CROWD_EACH, HIGH, PACK, fits, most_fierce, most_tough, place_for, stands, worth
 from ..knowledge import NO_WAY
 from ..mind.directives import BIASES, MODES
 from ..mind.rally import NOBODY, WITH
@@ -50,12 +50,15 @@ TYPES_S, ANSWERS_S = 8.0, 20.0
 #: the same player is not asked again for so long
 AGAIN_S = 1200.0
 #: a party short of its size leaves after so long with three, after this with two
-GATHER_S, GATHER_LONG_S = 420.0, 600.0
+GATHER_S, GATHER_LONG_S = 300.0, 420.0
 #: who waits for the others out among the monsters goes to a town after so long. 2026-12-27 a healer of level 59 stood a
 #: quarter of an hour between them for the party it had joined, at half of its HP
 SHELTER_S = 30.0
 #: a party that has not set out after so long is given up by whoever waits in it
-CANCEL_S = 1800.0
+CANCEL_S = 1200.0
+#: ... and one that stands in a town again for so long, shopping and journeys apart. 2026-12-28: of 115 characters of
+#: levels 40-78 parties stood there for 35 hours of 460, at 76 and higher for up to two hours at a time
+STANDS_S = 480.0
 #: the members' "готовий" is waited for so long; who is late comes after them, and is met before the monsters
 #: (:class:`~l2_agent.mind.rally.Rally`)
 READY_S = 150.0
@@ -81,16 +84,11 @@ BAD_PLACE_S = 7200.0
 #: the leader calls its party back to the same place at most this often, and so often without having been there in
 #: between; then it looks for another one
 CALLS_S, CALLS = 180.0, 3
-#: a place with more monsters around its spot than CROWD_BASE + CROWD_EACH for each member is too much for the party.
-#: Set by one run (100 agents, 10 h): parties of 3-5 died 6 times an hour at the one place they went to with 11-15 of
-#: them together (a raid boss near by had a third of it), 0-1 times an hour at the others, most of them with 1-9
-CROWD_BASE, CROWD_EACH = 3.0, 1.5
 #: each aggressive monster on the way over what one alone can take makes a place so much less likely. 2026-12-26: 10 of
 #: the 30 deaths of 48 minutes were four healers and mages who went back alone past the same camp, up to three times each
 WAY_EACH = 0.6
-#: where every monster comes by itself (no pack), three and more stand so many aggressive ones more: 0.2-0.3 deaths an hour
-#: and head with 3-5 of them, 0.3-0.8 where they come by twos; a place of twos is chosen so much less
-LONERS_MORE, TWOS = 2, 0.3
+#: a place where the monsters come by twos is chosen so much less (0.3-0.8 deaths an hour and head against 0.2-0.3)
+TWOS = 0.3
 #: a status older than this tells nothing
 FRESH_S = 60.0
 
@@ -165,6 +163,8 @@ class PartyFinder:
         self._role = "dps"
         self._attitude = lambda name: 0.0
         self._weigh_at = self._waits_until = self._mode_at = self._resupply_at = self._behind_since = 0.0
+        #: standing in a town with its party, with nothing to do there, since then
+        self._stands_since = 0.0
         self._out: list = []
         self._ready: set[str] = set()
         self._asked_ready = 0.0
@@ -522,27 +522,37 @@ class PartyFinder:
             self.state, self.since = SEEKING, now
 
     def _open_places(self, members: int) -> list[dict]:
-        """The places for so many: none where it went badly, no crowd too big, no more aggressive ones than they stand."""
-        packed = self._packed()
-        places = [p for p in self._status.get("places") or [] if p["place"] not in self._bad and not p.get("deadly")
-                  and p["place"] not in packed]
-        places = [p for p in places if p.get("crowd", 0) <= CROWD_BASE + CROWD_EACH * members]
+        """
+        The places for so many, each once with the monsters they can take (:func:`..density.place_for`): none where it
+        went badly. With none for them the least bad ones, no crowd though; from level HIGH on none, a death costs too much.
+        """
+        packed, entries = self._packed(), {}
+        for p in self._status.get("places") or []:
+            if p["place"] not in self._bad and p["place"] not in packed:
+                entries.setdefault(p["place"], []).append(p)
+        places = [place_for(found, members, self._level) for found in entries.values()]
+        places = [p for p in places if not p.get("deadly") and p.get("crowd", 0) <= CROWD_BASE + CROWD_EACH * members]
+        fit = [p for p in places if fits(p, members, self._level)]
         # not where the aggressive ones stand too close for so many; with nothing better the least of them
-        most = max(most_fierce(members), min((p.get("fierce", 0) for p in places), default=0))
-        return [p for p in places if p.get("fierce", 0) <= most + (LONERS_MORE if members >= 3 and p.get("pack") == 1 else 0)]
+        if fit or not places or self._level >= HIGH:
+            return fit
+        over = [(p.get("fierce", 0) - stands(p, members, self._level), p.get("tough", 0) - most_tough(members)) for p in places]
+        return [p for p, much in zip(places, over) if much == min(over)]
 
     def _packed(self) -> set[str]:
         """The places where a monster brings a big pack along, at the spot or on the way; none when all are like that."""
         places = [p for p in self._status.get("places") or [] if p["place"] not in self._bad and not p.get("deadly")]
-        packed = {p["place"] for p in places if p.get("pack", 0) > PACK}
-        return packed if len(packed) < len(places) else set()
+        names = {p["place"] for p in places}
+        packed = names - {p["place"] for p in places if p.get("pack", 0) <= PACK}
+        return packed if len(packed) < len(names) else set()
 
     def _choose_place(self, now: float, going: int = 0) -> str:
         """
         A place for its level: rich and near, not where others gather already, not where it went badly. ``going``: how
         many go there now; without it, how many it means to gather.
         """
-        places = self._open_places(going or max(len(self._status.get("party") or []) + 1, self.size))
+        members = going or max(len(self._status.get("party") or []) + 1, self.size)
+        places = self._open_places(members)
         if not places:
             return ""
         taken = {ad.place for ad in self.ads.recent(GATHERS, now)}
@@ -550,6 +560,7 @@ class PartyFinder:
         weights = [p["count"] / (1.0 + p.get("distance", 0) / 30000.0) * (0.3 if p["place"] in taken else 1.0)
                    * (TWOS if p.get("pack", 0) > 1 else 1.0)
                    * p.get("ordered", 1.0)  # players buy what falls there
+                   * worth(members, self._level, p.get("fierce", 0), p.get("tough", 0), p.get("under", 0))
                    * WAY_EACH ** max(p.get("way", 0) - most_fierce(1), 0) for p in places]
         return self.rng.choices(places, weights)[0]["place"]
 
@@ -666,18 +677,31 @@ class PartyFinder:
                 self._told_shopping = True
                 self._out.append(Say("party", self.talk_words.say("shopping")))
             return
-        if self.state == GATHERING:
+        if self._stands(now):
+            self._goodbye("farewell_wait", "stood in a town for long", now)
+        elif self.state == GATHERING:
             self._gather(now, leads)
         else:
             self._play(now, leads)
 
+    def _goodbye(self, words: str, why: str, now: float) -> None:
+        self._out.append(Say("party", self.talk_words.say(words), then=(self._command("leave_party", why),)))
+        self._leave(now)
+        self._gone_until = now + GONE_S
+
+    def _stands(self, now: float) -> bool:
+        """The party plays, but it has been in a town for :data:`STANDS_S` with nothing to do there."""
+        busy = any(d.get("kind") not in (*MODES, *BIASES) for d in self._status.get("directives") or [])
+        if self.state != PLAYING or busy or not (self._status.get("supplies") or {}).get("in_town"):
+            self._stands_since = 0.0
+            return False
+        self._stands_since = self._stands_since or now
+        return now - self._stands_since > STANDS_S
+
     def _gather(self, now: float, leads: bool) -> None:
         members = {m["name"] for m in self._status["party"] if m.get("name")}
         if now - self.since > CANCEL_S:
-            self._out.append(Say("party", self.talk_words.say("farewell_wait"),
-                                 then=(self._command("leave_party", "the party did not set out"),)))
-            self._leave(now)
-            self._gone_until = now + GONE_S
+            self._goodbye("farewell_wait", "the party did not set out", now)
             return
         if self._shelter(now):
             return
@@ -712,6 +736,9 @@ class PartyFinder:
             if self.place:
                 self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
                 self._travel(now)
+            elif (self._status.get("supplies") or {}).get("in_town"):  # each by itself rather than all in the town
+                self._goodbye("farewell_wait", "no place for so many", now)
+                return
             else:
                 self.state = PLAYING  # no place known: where they stand
             self._seen = members
@@ -908,15 +935,9 @@ class PartyFinder:
             if ok and note.startswith(WITH):  # they set out from the gatekeeper together: no call to the place meanwhile
                 self._calls, self._called_at = max(self._calls, 1), now
             elif note.startswith(NO_WAY) and self._status.get("party_leader") == "me" and not self._move(now):
-                self._out.append(Say("party", self.talk_words.say("farewell_wait"),
-                                     then=(self._command("leave_party", "no place to go to"),)))
-                self._leave(now)
-                self._gone_until = now + GONE_S
+                self._goodbye("farewell_wait", "no place to go to", now)
             elif note == NOBODY and not (self._status.get("party_leader") == "me" and self._move(now)):
-                self._out.append(Say("party", self.talk_words.say("farewell_lost"),
-                                     then=(self._command("leave_party", "died on the way there, nobody to go with"),)))
-                self._leave(now)
-                self._gone_until = now + GONE_S
+                self._goodbye("farewell_lost", "died on the way there, nobody to go with", now)
 
     def _mode_now(self) -> dict:
         """The mode of play the status shows."""

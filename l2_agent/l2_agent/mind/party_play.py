@@ -43,7 +43,7 @@ from .. import cubics as cubic_skills
 from .. import servitors as _servitors
 from ..approach import SPELL_CLASSES
 from ..combat import TOO_STRONG, CombatConfig, Fighter, by_raid, raid_spots
-from ..density import PACK, most_fierce
+from ..density import PACK, most_tough
 from ..knowledge import Point
 from ..navigation import Navigator
 from ..roles import heals, role_of, roots_caster, tanks, taunts
@@ -1071,9 +1071,12 @@ class PartyPlay:
             return candidates
         spots = [(home.x, home.y, home.z), *((c[3]["x"], c[3]["y"], c[3].get("z", home.z)) for c in candidates)]
         around, packs = density.fierce(spots), density.packs(spots)
-        most = max(most_fierce(density.members), around[0])
+        most = max(density.most, around[0])
         pack = max(PACK, packs[0])
-        return [c for c, fierce, brings in zip(candidates, around[1:], packs[1:]) if fierce <= most and brings <= pack]
+        tough = density.tough(spots)
+        hardest = max(most_tough(density.members), tough[0])
+        return [c for c, fierce, brings, hp in zip(candidates, around[1:], packs[1:], tough[1:])
+                if fierce <= most and brings <= pack and hp <= hardest]
 
     def recovering(self) -> bool:
         """Sitting (or about to) because HP or MP is not back yet."""
