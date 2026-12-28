@@ -430,15 +430,15 @@ class Character:
             self.fighter.defend(timeout=DEFEND_S)
             self.session.idle(1.0)  # one out of reach is not fought: no spin then either
 
-    def pause(self, seconds: float) -> None:
-        """The player is away from the keyboard: the character sits until the time is over or a monster attacks."""
+    def pause(self, seconds: float, until=lambda: False) -> None:
+        """The player is away from the keyboard: the character sits until the time is over, ``until`` or a monster attacks."""
         s = self.session
         self._step = ("pause",)
         self._status(self._step)
         with s.journal.action("step", step=["pause"], seconds=round(seconds)):
             if not s.world.sitting:
                 s.send(packets.build_request_action_use(0))
-            s.wait_until(lambda: self.in_fight, seconds)
+            s.wait_until(lambda: self.in_fight or until(), seconds)
             if s.world.sitting:
                 s.send(packets.build_request_action_use(0))
                 s.wait_until(lambda: not s.world.sitting, 3.0)

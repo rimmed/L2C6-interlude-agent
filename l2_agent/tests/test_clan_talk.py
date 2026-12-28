@@ -385,7 +385,7 @@ class TalkTest(unittest.TestCase):
         going = next(s for s in says if s.to == "Mira")
         self.assertEqual([c["kind"] for c in commands], ["to_market", "take_break"])
         self.assertTrue(member.event(self.chat("Aldric", going.text, "whisper"), NOW + 4))
-        self.assertEqual(member.step(NOW + 5), [])  # no town named yet
+        self.assertEqual([c["kind"] for c in self.split(member.step(NOW + 5))[1]], ["take_break"])  # no town named yet: it waits
         self.tell(boss, status("Aldric", 30, young, leader_self(call=call, recruits=False, members=people)))
         says, commands = self.split(boss.step(NOW + 6))
         here = next(s for s in says if s.to == "Mira")
@@ -393,7 +393,12 @@ class TalkTest(unittest.TestCase):
         self.assertEqual([s for s in boss.step(NOW + 7) if isinstance(s, Say) and s.to], [])
         self.assertTrue(member.event(self.chat("Aldric", here.text, "whisper"), NOW + 8))
         _, commands = self.split(member.step(NOW + 9))
-        self.assertEqual([(c["kind"], c["args"]) for c in commands], [("to_market", {"town": "Giran"})])
+        self.assertEqual([(c["kind"], c["args"]) for c in commands],
+                         [("to_market", {"town": "Giran"}), ("take_break", {"min": 1.0})])
+        # a leader in a party puts it off: nobody waits for it
+        for text in Recruiter.HAND_LATER:
+            self.assertTrue(member.event(self.chat("Aldric", text, "whisper"), NOW + 10))
+            self.assertEqual(member.step(NOW + 11), [])
 
     def test_the_words_about_handing_over_are_read(self):
         from l2_agent.clan.recruit import read_hand

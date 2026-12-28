@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import random
+import re
 from dataclasses import dataclass
 
 from l2_client import packets
@@ -88,6 +89,8 @@ HAND_ADENA_AGAIN_S = 45.0
 #: a member in a town asks a leader it does not see where to hand it over, this often; the leader waits on the market so
 #: long (minutes), and a member's question is good for so long
 HAND_ASK_EVERY_S, HAND_WAITS_MIN, HAND_ASKED_S = 1500.0, 5.0, 1200.0
+#: ... and the member that came stands on the market so long (minutes; the trade ends the wait of both)
+MEETS_MIN = 1.0
 #: the things a clan's level takes, as the leader names them
 ITEM_NAMES = {1419: "Blood Mark"}
 
@@ -684,7 +687,10 @@ class ClanTalk:
         town = town_in(skeleton(text))
         if town and self._free():
             self._say("whisper", self.words.line("coming"), speaker, then=(
-                self._command("to_market", f"{speaker} waits there for the clan's adena", town=town),))
+                self._command("to_market", f"{speaker} waits there for the clan's adena", town=town),
+                self._command("take_break", "looks for the leader on the market", min=MEETS_MIN)))
+        elif self._free() and self._town() and not re.search(r"\bpati\b", skeleton(text)):  # it is on its way
+            self._out.append(self._command("take_break", f"waits for {speaker} in town", min=HAND_WAITS_MIN))
         return True
 
     def _wait_for_givers(self, now: float) -> None:

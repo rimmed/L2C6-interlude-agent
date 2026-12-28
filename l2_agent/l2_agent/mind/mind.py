@@ -847,7 +847,8 @@ class Mind:
             social.gesture(GESTURES[a["name"]])
             return True, ""
         if k == "take_break":
-            c.pause(float(a["min"]) * 60.0)
+            behind = {d.id for d in self.book.actions}  # what was to come after the break; a new word ends it
+            c.pause(float(a["min"]) * 60.0, until=lambda: any(d.id not in behind for d in self.book.actions))
             return True, ""
         if k == "use_item":
             return self._use(a["item_id"])
