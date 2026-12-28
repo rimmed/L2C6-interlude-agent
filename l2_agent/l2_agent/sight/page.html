@@ -297,11 +297,11 @@ function draw() {
     if (image) ctx.drawImage(image, a, b, Math.round(X((x + 1) * TILE)) - a, Math.round(Y((y + 1) * TILE)) - b);
   }
 
-  const circle = (c, color, dash, text) => {
+  const circle = (c, color, dash, text, low) => {
     ctx.beginPath(); ctx.setLineDash(dash); ctx.arc(X(c.x), Y(c.y), c.r * zoom, 0, 7); ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = color; ctx.font = "12px system-ui"; ctx.textAlign = "center"; ctx.fillText(text, X(c.x), Math.max(Y(c.y) - c.r * zoom - 5, 14));
+    ctx.fillStyle = color; ctx.font = "12px system-ui"; ctx.textAlign = "center"; ctx.fillText(text, X(c.x), low ? Math.min(Y(c.y) + c.r * zoom + 15, h - 8) : Math.max(Y(c.y) - c.r * zoom - 5, 14));
   };
-  if (p.play && p.play.field) circle(p.play.field, "#e4e8ea90", [], "межа поля");
+  if (p.play && p.play.field) circle(p.play.field, "#e4e8ea90", [], "межа поля", true);
   if (p.play && p.play.reach) circle(p.play.reach, "#b79bff90", [6, 6], "докуди шукає");
   if (p.rooms) for (const r of p.rooms.rooms) { ctx.fillStyle = r.room === p.rooms.room ? "#e4e8ea" : "#97a3ab"; ctx.font = "600 13px system-ui"; ctx.textAlign = "center"; ctx.fillText(`кімната ${r.room}`, X(r.x), Y(r.y)); }
   if (p.going.length) {
