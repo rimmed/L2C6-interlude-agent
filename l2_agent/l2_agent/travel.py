@@ -839,7 +839,7 @@ class Traveller:
         """
         s = self.session
         deaths = self.fighter.deaths
-        on_foot, walked, jumped, arrival = True, False, False, None
+        on_foot, walked, jumped, arrival, cut_off = True, False, False, None, False
         self.held_back = False
         if self.observer is not None:
             self.observer.before_journey()
@@ -902,6 +902,12 @@ class Traveller:
             log.info("Journey to %s: %s", goal, " > ".join(f"{h.destination} ({h.fee})" for h in hops))
             if not self.teleport(hops[0].npc_id, hops[0].destination, by_foot=True, listing=hops[0].listing) \
                     and not s.world.dead:
+                # no way down to the gatekeeper (2026-12-28 a member stood on a ledge with the clan's herb for ten
+                # minutes, scrolls in the bag): to a town by a scroll, once
+                if not cut_off and may_jump and self._stand(hops[0].npc_id).distance(*s.position[:2]) > IN_TOWN \
+                        and (self.escape() if s.item_count(SCROLL_OF_ESCAPE) else self._unstuck()):
+                    cut_off = True
+                    continue
                 return False
             on_foot, jumped = True, not s.world.dead  # from the new place
             arrival = hops[0].arrival

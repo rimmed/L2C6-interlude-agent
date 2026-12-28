@@ -701,8 +701,9 @@ class ClanTalk:
         """
         levels = {m["name"]: int(m.get("level") or 0) for m in self.me.get("members") or [] if m.get("online")}
         missing = [m for m in set(self._herbs.values()) if m not in self._have.values()]
-        for name in self.memory.helpers:
-            if name in self._herbs or name in self._have or self._spares.get(name) in missing or name == self.name:
+        # who gave one before the leader took notes says so itself, or that it gave none
+        for name in dict.fromkeys((*self.memory.helpers, *levels)):
+            if name in self._no_symbol or name in self._herbs or name in self._have or self._spares.get(name) in missing or name == self.name:
                 continue
             fit = [m for m in missing if (name, m) not in self._refused and SHAMAN_LEVELS[m] <= levels.get(name, 0) + HERB_LEVELS]
             if fit and levels.get(name, 0) >= HELPER_LEVEL:

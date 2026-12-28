@@ -152,6 +152,23 @@ class JourneyTest(unittest.TestCase):
         t.jumps = t.plan(self.GOAL, on_foot=False)
         self.assertTrue(t.jumps)
 
+    def test_off_a_ledge_nothing_leads_down_from_to_the_gatekeeper(self):
+        """2026-12-28: with the clan's herb ten minutes on a ledge, the gatekeeper near as the crow flies."""
+        ledge = Point(self.GATE.x + 9000, self.GATE.y, 0)
+        t = self.start(ledge)
+        teleport, read, back = t.teleport, [], t.escape
+        t.teleport = lambda *a, **kw: t.session.position[0] == self.GATE.x and teleport(*a, **kw)
+        t.escape = lambda: read.append(t.session.position) or back()
+        self.assertTrue(t.reach(self.GOAL))
+        self.assertEqual(read[0], (ledge.x, ledge.y, ledge.z))
+        t = self.start(ledge)
+        t.teleport = lambda *a, **kw: False  # nor from the town: given up, no second scroll
+        read.clear()
+        back = t.escape
+        t.escape = lambda: read.append(t.session.position) or back()
+        self.assertFalse(t.reach(self.GOAL))
+        self.assertEqual(len(read), 1)
+
     def test_unstuck_where_no_gatekeeper_is_near_and_no_scroll_is_left(self):
         t = self.start(Point(-100000, 0, 0))
         t.session.item_count = lambda i: 0
