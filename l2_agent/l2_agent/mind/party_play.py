@@ -154,8 +154,6 @@ class PartyPlay:
         self._radius = radius
         #: the ground the directive names, a place and a radius: the party does not hunt its way out of it
         self.field = anchor if way == "lead" and radius else None
-        #: ... as it was ordered: there the party goes among as many aggressive monsters as live there
-        self.ordered_field = self.field
         self.pull: int = 0
         self._pull_at = 0.0
         self._pulled_back = False
@@ -1080,17 +1078,7 @@ class PartyPlay:
         tough = density.tough(spots)
         hardest = max(most_tough(density.members), tough[0])
         return [c for c, fierce, brings, hp in zip(candidates, around[1:], packs[1:], tough[1:])
-                if (fierce <= most or self._ordered(c[3])) and brings <= pack and hp <= hardest]
-
-    def _ordered(self, spot: dict) -> bool:
-        """
-        Whether ``spot`` is on the ground the directive named, and the healer has MP for a crowd: 2026-12-28 13:32 two groups
-        of four killed such a tank while its Bishop had none left. Without it the usual number holds.
-        """
-        if self.ordered_field is None or self.ordered_field.distance(spot["x"], spot["y"]) > self.radius:
-            return False
-        healer = self.members().get(self.healer_id(), {})
-        return not healer.get("max_mp") or healer.get("cur_mp", 0) / healer["max_mp"] >= self.tuning["healer_mp"]
+                if (fierce <= most or self.field is not None) and brings <= pack and hp <= hardest]
 
     def recovering(self) -> bool:
         """Sitting (or about to) because HP or MP is not back yet."""
