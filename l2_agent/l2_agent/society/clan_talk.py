@@ -149,6 +149,8 @@ class ClanTalk:
         self._spares: dict[str, int] = {}
         self._have: dict[str, int] = {}
         self._refused: set[tuple[str, int]] = set()
+        #: the stage of the clan's quest at the last look: with a new poison the herbs are looked for anew
+        self._stage = ""
         #: a member: the herb it spoke of last, and when the part was closed that it could not do
         self._herb_told, self._closed_at = 0, 0.0
         #: a member: the thing it hands to the leader in the trade it has opened (0: none), and when it tried last
@@ -707,6 +709,11 @@ class ClanTalk:
         if stage in GROUNDS and int(self.clan.get("online") or 0) >= 2:
             self._muster(stage, quest.get("muster") or {}, now)
             return
+        if stage == POISONED and self._stage not in ("", POISONED):
+            # a new symbol takes the old herb from its giver. 2026-12-28 the leader counted on one of the try before
+            self._herbs, self._spares, self._have, self._refused = {}, {}, {}, set()
+            self._quest_said.pop(POISONED, None)
+        self._stage = stage or ""
         anew = float(quest.get("anew_at") or 0.0)
         if anew > self._anew_at and now - anew < Q_ANEW_S and stage in (START, KALIS_FIRST) and int(self.clan.get("online") or 0) >= 2:
             self._anew_at = anew

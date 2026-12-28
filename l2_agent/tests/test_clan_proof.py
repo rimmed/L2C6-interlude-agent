@@ -371,6 +371,23 @@ class TalkTest(unittest.TestCase):
         self.assertEqual([read_quest(line.text) for line in said], [None])
         self.assertEqual(turn(2000), {})
 
+    def test_a_new_poison_wants_new_herbs(self):
+        """2026-12-28: the leader counted on a herb of the try before, and nobody was sent for it."""
+        boss = self.talk("Aldric")
+        members = [{"name": n, "level": 55, "online": True, "grade": 5, "unit": 0, "seen": 0} for n in ("Bran", "Kael", "Mira")]
+        have = Recruiter(random.Random(1)).line("q_have", shaman="Harit Lizardman Shaman")
+
+        def turn(quest: dict, after: float) -> dict[str, int]:
+            boss.told(self.status("Aldric", {**quest, "members": members}, at=NOW + after))
+            return self.sent(boss.step(NOW + after))
+
+        waits = {**POISONED, "quest": {**POISONED["quest"], "stage": "symbols"}}
+        turn(waits, 0)
+        boss.event(self.chat("Bran", have), NOW + 1)
+        self.assertEqual(len(turn(POISONED, 400)), 3)
+        boss.event(self.chat("Bran", have), NOW + 401)
+        self.assertNotIn("bran", turn(POISONED, 1200))
+
     def test_who_gave_a_symbol_and_is_free_goes_for_a_missing_herb_too(self):
         boss = self.talk("Aldric")
         lead = {**POISONED, "members": [{"name": n, "level": level, "online": True, "grade": 5, "unit": 0, "seen": 0}
