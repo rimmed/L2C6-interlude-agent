@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from l2_agent.density import FROM_LEVEL, Density, entries_of, most_fierce, place_for, worth
+from l2_agent.density import DEEPER, FROM_LEVEL, Density, entries_of, most_fierce, of_the_level, place_for, worth
 from l2_agent.hunting import Hunter
 from l2_agent.kbservice import mob_clans
 from l2_agent.kbservice.client import KbError
@@ -70,6 +70,20 @@ class DensityTest(unittest.TestCase):
         self.assertTrue(density(members=5).closed_to_one((0, 0, 0)), "whoever else is in the party")
         self.assertFalse(density().closed_to_one((50000, 0, 0)))
         self.assertTrue(density(packs=lambda x: 3).closed_to_one((50000, 0, 0)))
+
+    def test_alone_from_61_on_the_much_weaker_ones_count_too(self):
+        """2026-12-28: eight Lost Yetis and golems of level 57-60 killed a 67 where the count of its own level was 0."""
+        def alone(level, members=1, weak=4):
+            d = density(level=level, members=members)
+            d.session.knowledge.fierce_at = lambda points, lv: [weak if lv <= level - DEEPER else 0 for _ in points]
+            return d
+
+        spot = [(0, 0, 0)]
+        self.assertEqual([alone(lv).too_much(spot) for lv in (60, 61, 69, 70)], [[False], [True], [True], [False]])
+        self.assertEqual(alone(65, weak=3).too_much(spot), [False])
+        self.assertEqual(alone(65, members=3).too_much(spot), [False], "a party stands them")
+        self.assertTrue(alone(65).closed_to_one(spot[0]))
+        self.assertGreater(alone(65, weak=1).worth(spot, [60]), alone(65, weak=3).worth(spot, [60]))
 
     def test_the_tables_count_the_aggressive_ones_on_the_floor(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -160,7 +174,7 @@ class AloneTest(unittest.TestCase):
         self.assertIsNone(self.hunter(loose=False)._choose_ground(30.0, False))
 
     def test_alone_from_level_61_on_it_takes_weaker_ones(self):
-        for level, asks in ((60, (4, 2)), (70, (8, -3))):
+        for level, asks in ((60, (4, 2)), (61, (7, -2)), (69, (7, -2)), (70, (8, -3))):
             hunter = self.hunter()
             hunter.session.char.level = level
             asked = []
@@ -177,6 +191,21 @@ class AloneTest(unittest.TestCase):
         self.assertEqual([(p["x"], p["under"]) for p in known], [(70, 0), (-70, 0), (66, 4), (-66, 4), (63, 7), (-63, 7)])
         self.assertGreater(worth(3, 70, 1, 1.0, 4), worth(1, 70, 1, 1.0, 4))
         self.assertGreater(worth(1, 40, 1, 1.0, 4), worth(1, 70, 1, 1.0, 4), "a death costs more there")
+
+    def test_easier_places_are_for_want_of_others(self):
+        """2026-12-28: parties of level 59 went to the Outlaw Forest with its many monsters of level 52."""
+        places = [{"place": str(i), "under": under} for i, under in enumerate((0, 0, 4, 7))]
+
+        def under(level, found=places, taken=frozenset()):
+            return [p["under"] for p in of_the_level(found, level, taken)]
+
+        self.assertEqual(under(59), [0, 0])
+        self.assertEqual(under(59, places[1:]), [0, 4], "one alone is no choice")
+        self.assertEqual(under(59, taken={"0"}), [0, 0, 4], "others are there")
+        self.assertEqual(under(59, places[2:]), [4, 7])
+        self.assertEqual(under(65), [0, 0, 4])
+        self.assertEqual(under(76), [0, 0, 4, 7])
+        self.assertEqual(under(59, []), [])
 
     def test_a_support_alone_hunts_weak_monsters_that_leave_it_alone(self):
         hunter = self.hunter()

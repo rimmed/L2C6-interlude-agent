@@ -18,7 +18,7 @@ import random
 import time
 from dataclasses import dataclass, field
 
-from ..density import CROWD_BASE, CROWD_EACH, HIGH, PACK, fits, most_fierce, most_tough, place_for, stands, worth
+from ..density import CROWD_BASE, CROWD_EACH, HIGH, PACK, fits, most_fierce, most_tough, of_the_level, place_for, stands, worth
 from ..knowledge import NO_WAY
 from ..mind.directives import BIASES, MODES
 from ..mind.rally import NOBODY, WITH
@@ -560,10 +560,10 @@ class PartyFinder:
         many go there now; without it, how many it means to gather.
         """
         members = going or max(len(self._status.get("party") or []) + 1, self.size)
-        places = self._open_places(members)
+        taken = {ad.place for ad in self.ads.recent(GATHERS, now)}
+        places = of_the_level(self._open_places(members), self._level, taken)
         if not places:
             return ""
-        taken = {ad.place for ad in self.ads.recent(GATHERS, now)}
         # a party does not walk in step, and who died comes back alone: the way is weighed as for one
         weights = [p["count"] / (1.0 + p.get("distance", 0) / 30000.0) * (0.3 if p["place"] in taken else 1.0)
                    * (TWOS if p.get("pack", 0) > 1 else 1.0)
