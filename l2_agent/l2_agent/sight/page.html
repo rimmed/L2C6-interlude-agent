@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Що бачить агент</title>
+<style>
+:root { --bg:#14181c; --panel:#1b2126; --line:#2d363d; --text:#e4e8ea; --dim:#97a3ab; --target:#ff6b5e; --fight:#ffb454;
+  --candidate:#7fd67f; --refused:#9aa7b0; --me:#6cc4ff; --party:#b79bff; }
+* { box-sizing:border-box; }
+body { margin:0; height:100vh; height:100dvh; display:grid; grid-template:auto 1fr auto / 1fr 350px; background:var(--bg); color:var(--text);
+  font:14px/1.45 system-ui, sans-serif; }
+header { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:8px 14px; border-bottom:1px solid var(--line); }
+h1 { font-size:15px; font-weight:600; margin:0; }
+select, button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:4px 10px; min-height:32px; }
+button { cursor:pointer; } button:hover { border-color:var(--dim); } button[aria-pressed=true] { border-color:var(--me); color:var(--me); }
+:focus-visible { outline:2px solid var(--me); outline-offset:1px; }
+#state { color:var(--dim); } #state.bad { color:var(--fight); }
+#stage { position:relative; min-height:0; min-width:0; overflow:hidden; }
+canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:grab; }
+#legend { position:absolute; left:10px; bottom:10px; display:flex; flex-wrap:wrap; gap:4px 12px; padding:5px 10px; border-radius:6px;
+  background:#14181ccc; font-size:12px; color:var(--dim); pointer-events:none; }
+#legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
+aside { border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; padding:4px 14px 14px; }
+section { padding:10px 0; border-bottom:1px solid var(--line); } section:last-child { border:0; }
+h2 { font-size:12px; font-weight:600; color:var(--dim); margin:0 0 4px; }
+p { margin:0 0 4px; } .big { font-size:15px; font-weight:600; } .dim { color:var(--dim); }
+.bars { display:grid; grid-template-columns:auto 1fr auto; gap:3px 8px; align-items:center; font-variant-numeric:tabular-nums; }
+.bar { height:6px; border-radius:3px; background:var(--line); overflow:hidden; } .bar b { display:block; height:100%; }
+.row { display:flex; gap:8px; justify-content:space-between; width:100%; text-align:left; background:none; border:0; border-radius:4px; padding:3px 6px; margin:0 -6px;
+  width:calc(100% + 12px); min-height:0; } .row:hover, .row.on { background:#ffffff10; }
+.row span:last-child { color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; } .row.taken span:first-child { color:var(--target); font-weight:600; }
+footer { grid-column:1/-1; border-top:1px solid var(--line); padding:6px 14px 8px; display:grid; grid-template-columns:auto 1fr auto; gap:4px 12px; align-items:center; }
+#when { font-variant-numeric:tabular-nums; min-width:9ch; }
+#track { width:100%; accent-color:var(--me); }
+#events { grid-column:1/-1; display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; }
+#events button { white-space:nowrap; font-size:12px; min-height:26px; padding:2px 8px; } #events .target { border-color:#ff6b5e80; }
+@media (max-width:760px) { body { grid-template:auto 52vh 1fr auto / 1fr; } aside { border-left:0; border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Що бачить агент</h1>
+  <select id="agent" aria-label="Агент"></select>
+  <button id="follow" aria-pressed="true">Стежити за ним</button>
+  <button id="labels" aria-pressed="true">Причини на карті</button>
+  <span id="state" role="status">Шукаю агентів…</span>
+</header>
+<div id="stage"><canvas id="map" aria-label="Карта навколо агента"></canvas>
+  <div id="legend"><span><i style="background:var(--target)"></i>ціль</span><span><i style="background:var(--fight)"></i>у бою</span><span><i style="background:var(--candidate)"></i>міг узяти</span><span><i style="background:none;border:2px solid var(--refused)"></i>відкинув</span><span><i style="background:var(--refused);transform:scale(.6)"></i>ще не розглядав</span><span>▲▼ вище чи нижче</span></div>
+</div>
+<aside id="side"></aside>
+<footer>
+  <span id="when">наживо</span><input id="track" type="range" min="0" max="1000" value="1000" step="1" aria-label="Час, останні 10 хвилин"><button id="live" aria-pressed="true">Наживо</button>
+  <div id="events"></div>
+</footer>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim();
+const COLOR = Object.fromEntries(["target", "fight", "candidate", "refused", "me", "party"].map(k => [k, css(k)]));
+const num = n => Math.round(n).toLocaleString("uk-UA");
+
+// ---- words ----
+const WHY = {
+  floor: n => n.dz !== undefined ? `інша висота: ${Math.abs(n.dz)}, межа ${n.most}` : "інша висота",
+  field: n => `за межею поля: ${num(n.n)} від середини, радіус ${num(n.most)}`,
+  far: n => n.most ? `далеко від паті: ${num(n.n)}, межа ${num(n.most)}` : "далеко",
+  long_way: n => `задовгий шлях: понад ${num(n.most)} пішки`,
+  fierce: n => `забагато агресивних поруч: ${n.n}, беремо до ${n.most}`,
+  pack: n => `прибіжить завелика група: ${n.n}, беремо до ${n.most}`,
+  tough: n => `там надто міцні моби: у ${n.n} раза, беремо до ${n.most}`,
+  no_way: n => n.again_s ? `не дійти, спробує за ${n.again_s} с` : "не дійти", no_way_back: () => "звідти не повернутися",
+  strong: n => `зависокий рівень: ${n.level}`, unnoticed: () => "ще не помітив", others: () => "його б'є інший гравець",
+  raid: () => "рейд-бос або поруч із ним", unwanted: () => "не той, кого шукає", stuck: () => "довго не міг ударити",
+  unseen: () => "не серед 10 найближчих, яких бачить модель", attackers_first: () => "спершу ті, хто б'є агента", skipped: () => "щойно відмовився від нього", other_room: () => "в іншій кімнаті",
+  farther: () => "далі за обраного", barred: () => "не дістатися", asleep: () => "спить", not_begun: () => "його ще ніхто не бив",
+  rescued: () => "ним займається інший", waits: () => "чекає першого удару",
+};
+const TOOK = { nearest: "Найближчий пішки з тих, що підходять", model: "Так оцінила бойова модель", "told to": "Йому сказали бити цього",
+  "own life": "Рятує себе", "it hits me": "Цей моб б'є його", rescue: "Знімає моба з товариша", "with the one in front": "Б'є разом із тим, хто попереду",
+  leads: "Веде бій, з цим мобом паті втратить найменше HP", "least loss": "З цим мобом паті втратить найменше HP",
+  "the one in front is slow": "Той, хто попереду, зволікає", "for the first blow": "Чекає першого удару того, хто попереду",
+  preparing: "Готується: бафи, соски", nobody: "Підхожих мобів немає" };
+const BY = { model: "бойова модель", pull: "правило лідера паті", fight: "розрахунок бою паті", rooms: "правило кімнат", rules: "загальне правило" };
+const NOTES = [[/^fight$/, "б'ється"], [/^rest/, "відпочиває"], [/^loot$/, "збирає здобич"], [/^follows (.+) \((\d+)\)/, "іде за $1, до нього $2"],
+  [/^by (.+) \(sits\)/, "сидить біля $1"], [/^by (.+)/, "стоїть біля $1"], [/^leader not in sight/, "не бачить лідера"], [/^(.+) is away.*/, "$1 далеко, чекає"],
+  [/^holds its spot/, "тримає місце"], [/^back to its spot/, "повертається на місце"], [/^pulls it to the party/, "веде моба до паті"], [/^pulls (.+)/, "тягне $1"],
+  [/^goes back to the field/, "повертається на поле"], [/^spoil$/, "спойлить"], [/^puts to sleep/, "присипляє"], [/^aggression on (.+)/, "переагрює $1"],
+  [/^hate on (\d+).*/, "переагрює мобів навколо: $1"], [/^withdraws.*/, "відступає"], [/^runs from a raid boss/, "тікає від рейд-боса"],
+  [/^told to stop/, "стоїть, бо сказали «стій»"], [/^hands over shots/, "передає соски"], [/^little HP/, "мало HP, чекає"], [/^the healer is dead/, "хіл загинув, чекає"],
+  [/^waits for the healer's MP/, "чекає ману хіла"], [/^waits for the healer to join/, "чекає хіла в паті"], [/^waits for the healer/, "хіл далеко, чекає"],
+  [/^looks for a monster/, "мобів не бачить"], [/^too many aggressive.*/, "стоїть: забагато агресивних"], [/^the monsters are off the field/, "стоїть: моби за межею поля"],
+  [/^the monsters are far off/, "стоїть: моби далеко"], [/^the monsters are higher.*/, "стоїть: моби на іншій висоті"], [/^no way to the monsters/, "стоїть: до мобів не дійти"],
+  [/^the monsters are too strong/, "стоїть: моби зависокі"], [/^(gets ready|prepares)/, "готується"], [/^waits for (.+) \(fallen\)/, "чекає, поки піднімуть $1"],
+  [/^waits for the party in the corridor/, "чекає паті в коридорі"], [/^waits until .*/, "чекає, поки моби розійдуться"], [/^waits for (.+)/, "чекає $1"], [/^goes to raise/, "іде піднімати"],
+  [/^reads a scroll of res.*/, "читає сувій воскресіння"], [/^hit:?.*/, "береться за моба"], [/^wait: .*/, "чекає, поки моби з'являться знову"], [/^go: .*/, "переходить до іншої кімнати"],
+  [/^stand: .*/, "стоїть, чекає паті"], [/^leave: .*/, "іде геть: тут заважко"], [/^does not begin here \((.*)\)/, "не починає: $1"]];
+const note = text => { for (const [re, to] of NOTES) if (re.test(text)) return text.replace(re, to); return text; };
+const why = m => m.why && WHY[m.why] ? WHY[m.why](m.numbers || {}) : "";
+const took = key => TOOK[key] || key || "";
+const value = (v, unit) => unit === "way" ? `${num(v)} пішки` : unit === "loss" ? `${v.toFixed(2)} HP паті` : unit === "share" ? `${(v * 100).toFixed(v < .1 ? 1 : 0)} %` : "";
+const mobName = m => (m.name || "Моб " + m.npc) + (m.level ? ` ${m.level}` : "");
+
+// ---- state ----
+let agents = [], who = null, picture = null, previous = null, cameAt = 0, brief = null, at = null, failed = 0;
+let zoom = 0.12, middle = null, following = true, labels = true, chosen = 0;
+const canvas = $("map"), ctx = canvas.getContext("2d");
+
+const get = async url => { const r = await fetch(url); if (r.status === 204) return null; if (!r.ok) throw new Error(r.status); return r.json(); };
+const query = () => `dir=${who.dir}&account=${encodeURIComponent(who.account)}`;
+function setState(text, bad) { $("state").textContent = text; $("state").classList.toggle("bad", !!bad); }
+
+async function loadAgents() {
+  try { agents = await get("/api/agents"); } catch { setState("Сервер перегляду не відповідає", true); return; }
+  const wanted = who || agents.find(a => a.account === location.hash.slice(1)) || agents[0], box = $("agent");
+  if (who && !agents.some(a => a.account === who.account && a.dir === who.dir)) agents.push(who);
+  box.replaceChildren(...agents.map((a, i) => { const o = new Option(`${a.name || a.account}${a.level ? ", " + a.level : ""}`, i); o.selected = wanted && a.account === wanted.account && a.dir === wanted.dir; return o; }));
+  if (!agents.length) { who = null; setState("Жоден агент зараз не грає", true); }
+  else if (!who) pick(wanted);
+}
+function pick(a) { who = a; picture = previous = brief = at = null; middle = null; chosen = 0; following = true; $("follow").setAttribute("aria-pressed", true); location.hash = a.account; goLive(); setState("Чекаю на агента…"); side(); }
+$("agent").onchange = e => pick(agents[e.target.value]);
+
+function show(p) {
+  if (picture && p.time === picture.time) return;
+  previous = picture && Math.abs(p.time - picture.time) < 3 ? picture : null;
+  picture = p; cameAt = performance.now(); side();
+}
+async function poll() {
+  const asked = who, moment = at;
+  if (asked) try {
+    const p = await get(`/api/sight?${query()}` + (moment !== null ? `&at=${moment}` : ""));
+    if (asked === who && moment === at) {
+      if (p) show(p);
+      failed = 0;
+      const late = p && moment === null ? (brief ? brief.now : Date.now() / 1000) - p.time : 0;
+      if (!p) { if (performance.now() - pickedAt > 6000) setState("Агент не відповідає: він працює зі старим кодом або вийшов із гри", true); }
+      else if (moment !== null) setState("Минуле");
+      else if (late > 6) setState(`Немає нових даних уже ${Math.round(late)} с`, true);
+      else setState("Наживо");
+    }
+  } catch { if (++failed > 3) setState("Немає зв'язку з сервером перегляду", true); }
+  setTimeout(poll, at === null ? 350 : 600);
+}
+async function pollBrief() {
+  if (who) try { const asked = who, b = await get(`/api/brief?${query()}`); if (asked === who) { brief = b; strip(); } } catch { /* poll() tells of it */ }
+  setTimeout(pollBrief, 1500);
+}
+
+// ---- time ----
+let pickedAt = 0;
+function goLive() { at = null; pickedAt = performance.now(); $("track").value = 1000; $("when").textContent = "наживо"; $("live").setAttribute("aria-pressed", true); }
+function goTo(t) { at = t; $("live").setAttribute("aria-pressed", false); $("when").textContent = clock(t); if (brief && brief.first) $("track").value = 1000 * (t - brief.first) / Math.max(brief.last - brief.first, 1); }
+const clock = t => new Date(t * 1000).toLocaleTimeString("uk-UA");
+$("live").onclick = goLive;
+$("track").oninput = e => { if (!brief || !brief.first) return; e.target.value >= 998 ? goLive() : goTo(brief.first + (brief.last - brief.first) * e.target.value / 1000); };
+let shown = "";
+function strip() {
+  if (at !== null && document.activeElement !== $("track")) goTo(at);
+  const events = brief.events.slice(-60), key = events.length + "/" + (events.length ? events[events.length - 1].at : 0);
+  if (key === shown) return;
+  shown = key;
+  const box = $("events"), end = box.scrollLeft + box.clientWidth >= box.scrollWidth - 30;
+  box.replaceChildren(...events.map(e => {
+    const b = document.createElement("button");
+    b.className = e.kind;
+    b.textContent = clock(e.at) + "  " + (e.kind === "target" ? `ціль ${e.name || "моб"}` : e.kind === "no_target" ? "без цілі" : note(e.note));
+    if (e.why) b.title = took(e.why);
+    b.onclick = () => goTo(e.at + 0.01);
+    return b;
+  }));
+  if (end) box.scrollLeft = box.scrollWidth;
+}
+
+// ---- the panel ----
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function part(title) { const s = el("section"); s.append(el("h2", "", title)); return s; }
+function row(m, name, right, taken) {
+  const b = el("button", "row" + (taken ? " taken" : "") + (m && m.id === chosen ? " on" : ""));
+  b.append(el("span", "", name), el("span", "", right));
+  if (m) b.onclick = () => { chosen = chosen === m.id ? 0 : m.id; side(); };
+  return b;
+}
+function bars(who) {
+  const g = el("div", "bars");
+  for (const [k, c] of [["hp", "#e0605a"], ["mp", "#5a93e0"]]) {
+    const b = el("div", "bar"), i = el("b"); i.style.width = (who[k] || 0) * 100 + "%"; i.style.background = c; b.append(i);
+    g.append(el("span", "dim", k.toUpperCase()), b, el("span", "", who[k] === null ? "" : Math.round(who[k] * 100) + " %"));
+  }
+  return g;
+}
+function side() {
+  const box = $("side"), p = picture, top = box.scrollTop;
+  if (!p) { box.replaceChildren(el("p", "dim", "Тут з'являться стан агента, його ціль і причини.")); return; }
+  const out = [], far = m => Math.hypot(m.x - p.me.x, m.y - p.me.y), byId = new Map(p.mobs.map(m => [m.id, m]));
+
+  let s = part(`${p.me.name}, рівень ${p.me.level}`);
+  s.append(el("p", "big", p.me.dead ? "загинув" : p.play && p.play.note ? note(p.play.note) : p.me.sitting ? "сидить" : p.me.target ? "б'ється" : "без цілі"));
+  if (p.play) s.append(el("p", "dim", p.play.way === "lead" ? "веде паті" : p.play.way === "follow" ? `іде за ${p.play.leader || "лідером"}` : "тримає місце"));
+  s.append(bars(p.me)); out.push(s);
+
+  const m = byId.get(chosen);
+  if (m) {
+    s = part("Вибраний моб");
+    s.append(el("p", "big", mobName(m)), el("p", "", why(m) || (m.id === p.me.target ? "це його ціль" : m.state === "candidate" ? "підходить, але обрано іншого" : "агент його ще не розглядав")));
+    const dz = m.z - p.me.z;
+    s.append(el("p", "dim", `${num(far(m))} від агента, ${Math.abs(dz) < 16 ? "на тій самій висоті" : `на ${num(Math.abs(dz))} ${dz > 0 ? "вище" : "нижче"}`}`));
+    if (m.by) s.append(el("p", "dim", `вирішує ${BY[m.by] || m.by}${m.age > 3 ? `, ${Math.round(m.age)} с тому` : ""}`));
+    out.push(s);
+  }
+
+  const target = byId.get(p.me.target);
+  const told = (c, title) => {
+    s = part(title);
+    if (title === "Чому ця ціль") s.append(el("p", "big", target ? mobName(target) : "Цілі немає"));
+    out.push(s);
+    if (!c) return;
+    if (target && c.target !== p.me.target) s.append(el("p", "dim", "Останній вибір був іншим, агент іще б'є цього"));
+    else if (c.why) s.append(el("p", "", took(c.why)));
+    s.append(el("p", "dim", `вирішує ${BY[c.by] || c.by}${c.age > 3 ? `, ${Math.round(c.age)} с тому` : ""}`));
+    for (const [id, v] of c.ranked) s.append(row(byId.get(id), byId.has(id) ? mobName(byId.get(id)) : "уже немає", value(v, c.unit), id === c.target));
+    if (c.unit === "loss" && c.ranked.length) s.append(el("p", "dim", "Менше число краще. 1 дорівнює повній смужці HP."));
+  };
+  told(p.choice, "Чому ця ціль");
+  if (p.pull) told(p.pull, "Чому пішов саме до нього");
+
+  const groups = new Map();
+  for (const x of p.mobs) if (x.state === "refused" && x.id !== p.me.target) { if (!groups.has(x.why)) groups.set(x.why, []); groups.get(x.why).push(x); }
+  if (groups.size) {
+    s = part("Чому не інші");
+    for (const list of [...groups.values()].sort((a, b) => b.length - a.length)) {
+      list.sort((a, b) => far(a) - far(b));
+      s.append(row(list[0], why(list[0]).split(/[:,]/)[0] || list[0].why, `${list.length}, найближчий ${num(far(list[0]))}`));
+    }
+    out.push(s);
+  }
+  if (p.rooms) {
+    s = part(`Кімнати, ${p.rooms.dungeon}`);
+    s.append(el("p", "", p.rooms.room ? `Тримає кімнату ${p.rooms.room}` : "Своєї кімнати немає"));
+    for (const r of p.rooms.rooms) s.append(row(null, `Кімната ${r.room}, рівень ${r.level}`, `${num(r.way)} пішки`));
+    if (p.play && p.play.tactic) for (const line of p.play.tactic) s.append(el("p", "dim", line));
+    out.push(s);
+  }
+  if (p.chat.length) { s = part("Чат паті"); for (const l of p.chat) s.append(el("p", "", `${l.name}: ${l.text}`)); out.push(s); }
+  box.replaceChildren(...out); box.scrollTop = top;
+}
+
+// ---- the ground ----
+const TILE = 2048, SIDE = 128, tiles = new Map();
+let waiting = 0;
+function tile(tx, ty, tz) {
+  const key = `${tx}/${ty}/${tz}`;
+  let t = tiles.get(key);
+  if (t) return t.image;
+  if (waiting >= 6) return null;
+  t = { image: null }; tiles.set(key, t); waiting++;
+  fetch(`/api/ground?x=${tx}&y=${ty}&z=${tz}`).then(async r => { if (r.status === 200) t.image = paint(await r.arrayBuffer()); }).catch(() => tiles.delete(key)).finally(() => waiting--);
+  if (tiles.size > 500) for (const k of [...tiles.keys()].slice(0, 100)) tiles.delete(k);
+  return null;
+}
+function paint(buffer) {
+  const h = new Int16Array(buffer, 0, SIDE * SIDE), shut = new Uint8Array(buffer, SIDE * SIDE * 2), c = document.createElement("canvas");
+  c.width = c.height = SIDE;
+  const g = c.getContext("2d"), image = g.createImageData(SIDE, SIDE), d = image.data;
+  for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) {
+    const i = y * SIDE + x, v = h[i], o = i * 4;
+    if (v === -32768) continue;
+    const l = x ? h[i - 1] : v, u = y ? h[i - SIDE] : v, slope = Math.max(-60, Math.min(60, (l === -32768 ? 0 : v - l) + (u === -32768 ? 0 : v - u)));
+    let light = 62 - slope * 0.55;
+    if (l !== -32768 && Math.floor(v / 128) !== Math.floor(l / 128) || u !== -32768 && Math.floor(v / 128) !== Math.floor(u / 128)) light += 16;
+    if (shut[i]) light *= 0.6;
+    d[o] = light * 0.86; d[o + 1] = light; d[o + 2] = light * 0.98; d[o + 3] = 255;
+  }
+  g.putImageData(image, 0, 0);
+  return c;
+}
+
+// ---- the map ----
+const moved = (now, was, k) => was && Math.hypot(now.x - was.x, now.y - was.y) < 600 ? { x: was.x + (now.x - was.x) * k, y: was.y + (now.y - was.y) * k } : { x: now.x, y: now.y };
+const plus = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+let spots = [];
+function draw() {
+  requestAnimationFrame(draw);
+  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  const p = picture;
+  if (!p) return;
+  const k = Math.min((performance.now() - cameAt) / 500, 1), me = moved(p.me, previous && previous.me, k);
+  if (following || !middle) middle = { x: me.x, y: me.y };
+  const X = x => w / 2 + (x - middle.x) * zoom, Y = y => h / 2 + (y - middle.y) * zoom;
+
+  ctx.imageSmoothingEnabled = zoom < 0.5;
+  const tz = Math.round(p.me.z / 256), t0 = Math.floor((middle.x - w / 2 / zoom) / TILE), t1 = Math.floor((middle.x + w / 2 / zoom) / TILE), u0 = Math.floor((middle.y - h / 2 / zoom) / TILE), u1 = Math.floor((middle.y + h / 2 / zoom) / TILE);
+  if ((t1 - t0) * (u1 - u0) < 200) for (let x = t0; x <= t1; x++) for (let y = u0; y <= u1; y++) {
+    const image = tile(x, y, tz), a = Math.round(X(x * TILE)), b = Math.round(Y(y * TILE));
+    if (image) ctx.drawImage(image, a, b, Math.round(X((x + 1) * TILE)) - a, Math.round(Y((y + 1) * TILE)) - b);
+  }
+
+  const circle = (c, color, dash, text, low) => {
+    ctx.beginPath(); ctx.setLineDash(dash); ctx.arc(X(c.x), Y(c.y), c.r * zoom, 0, 7); ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = color; ctx.font = "12px system-ui"; ctx.textAlign = "center"; ctx.fillText(text, X(c.x), low ? Math.min(Y(c.y) + c.r * zoom + 15, h - 8) : Math.max(Y(c.y) - c.r * zoom - 5, 14));
+  };
+  if (p.play && p.play.field) circle(p.play.field, "#e4e8ea90", [], "межа поля", true);
+  if (p.play && p.play.reach) circle(p.play.reach, "#b79bff90", [6, 6], "докуди шукає");
+  if (p.rooms) for (const r of p.rooms.rooms) { ctx.fillStyle = r.room === p.rooms.room ? "#e4e8ea" : "#97a3ab"; ctx.font = "600 13px system-ui"; ctx.textAlign = "center"; ctx.fillText(`кімната ${r.room}`, X(r.x), Y(r.y)); }
+  if (p.going.length) {
+    ctx.beginPath(); ctx.moveTo(X(me.x), Y(me.y)); for (const [x, y] of p.going) ctx.lineTo(X(x), Y(y));
+    ctx.setLineDash([3, 5]); ctx.strokeStyle = COLOR.me; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  const old = new Map(previous ? previous.mobs.map(m => [m.id, m]) : []), text = [];
+  spots = [];
+  for (const m of [...p.mobs].sort((a, b) => rank(p, a) - rank(p, b))) {
+    const q = moved(m, old.get(m.id), k), x = X(q.x), y = Y(q.y);
+    if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue;
+    const kind = m.id === p.me.target ? "target" : m.on || m.fought ? "fight" : m.state === "candidate" || m.state === "taken" ? "candidate" : m.state === "refused" ? "refused" : "none", r = kind === "target" ? 8 : kind === "none" ? 3 : 5.5;
+    spots.push({ x, y, m });
+    ctx.globalAlpha = kind === "refused" && m.why === "unnoticed" ? 0.45 : 1;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
+    if (kind === "refused") { ctx.fillStyle = "#14181c"; ctx.fill(); ctx.strokeStyle = COLOR.refused; ctx.lineWidth = 2; ctx.stroke(); } else { ctx.fillStyle = COLOR[kind] || COLOR.refused; ctx.fill(); }
+    if (m.id === chosen) { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke(); }
+    const dz = m.z - p.me.z;
+    if (Math.abs(dz) > 150) { ctx.fillStyle = "#e4e8ea"; ctx.font = "9px system-ui"; ctx.textAlign = "center"; ctx.fillText(dz > 0 ? "▲" : "▼", x, y - r - 3); }
+    if (m.hp !== null && m.hp < 1 && kind !== "refused" && kind !== "none") { ctx.fillStyle = "#000a"; ctx.fillRect(x - 12, y + r + 3, 24, 3); ctx.fillStyle = "#e0605a"; ctx.fillRect(x - 12, y + r + 3, 24 * m.hp, 3); }
+    ctx.globalAlpha = 1;
+    text.push({ off: r + 5, x: x + r + 5, y: y + 4, text: kind === "target" || m.id === chosen ? mobName(m) : labels ? why(m) : "", color: kind === "target" ? COLOR.target : "#c4cdd2", first: kind === "target" || m.id === chosen });
+  }
+  const mates = new Map(previous ? previous.party.map(m => [m.id, m]) : []);
+  for (const m of p.party) if (m.x !== null) { const q = moved(m, mates.get(m.id), k); dot(X(q.x), Y(q.y), COLOR.party); text.push({ off: 11, x: X(q.x) + 11, y: Y(q.y) + 4, text: m.name || "", color: COLOR.party, first: true }); aim(m, q, p, X, Y, "#b79bff70"); }
+  aim(p.me, me, p, X, Y, "#ff6b5e90");
+  dot(X(me.x), Y(me.y), COLOR.me); text.push({ off: 11, x: X(me.x) + 11, y: Y(me.y) + 4, text: p.me.name || "", color: COLOR.me, first: true });
+
+  ctx.font = "12px system-ui"; ctx.textAlign = "left"; ctx.lineWidth = 3; ctx.strokeStyle = "#14181cd0"; ctx.lineJoin = "round";
+  const taken = spots.map(s => ({ left: s.x - 6, right: s.x + 6, top: s.y - 6, bottom: s.y + 6 }));
+  for (const t of text.sort((a, b) => b.first - a.first)) if (t.text) {
+    // right of the dot, else left of it, else below or above
+    const wide = ctx.measureText(t.text).width, dot = t.x - t.off;
+    const at = [[t.x, t.y], [dot - t.off - wide, t.y], [dot - wide / 2, t.y + 18], [dot - wide / 2, t.y - 20]].find(([x, y]) => x > 2 && x + wide < w - 2
+      && !taken.some(b => plus(b, { left: x, right: x + wide, top: y - 11, bottom: y + 3 })));
+    if (!at) continue;
+    const [x, y] = at;
+    taken.push({ left: x, right: x + wide, top: y - 11, bottom: y + 3 }); ctx.strokeText(t.text, x, y); ctx.fillStyle = t.color; ctx.fillText(t.text, x, y);
+  }
+}
+const rank = (p, m) => m.id === p.me.target ? 3 : m.on || m.fought ? 2 : m.state === "candidate" ? 1 : 0;
+function dot(x, y, color) { ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = "#14181c"; ctx.lineWidth = 2; ctx.stroke(); }
+function aim(from, spot, p, X, Y, color) { const m = p.mobs.find(m => m.id === from.target); if (!m) return; ctx.beginPath(); ctx.moveTo(X(spot.x), Y(spot.y)); ctx.lineTo(X(m.x), Y(m.y)); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke(); }
+
+// ---- the hands ----
+const fingers = new Map();
+let far = 0, gap = 0;
+function free() { following = false; $("follow").setAttribute("aria-pressed", false); }
+function scale(by, x, y) {
+  const next = Math.min(Math.max(zoom * by, 0.02), 1.5), dx = x - canvas.clientWidth / 2, dy = y - canvas.clientHeight / 2;
+  if (!following && middle) { middle.x += dx / zoom - dx / next; middle.y += dy / zoom - dy / next; }
+  zoom = next;
+}
+canvas.addEventListener("wheel", e => { e.preventDefault(); scale(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
+canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.offsetX, y: e.offsetY }); if (fingers.size === 1) far = 0; gap = 0; });
+canvas.addEventListener("pointermove", e => {
+  const f = fingers.get(e.pointerId); if (!f) return;
+  const dx = e.offsetX - f.x, dy = e.offsetY - f.y; f.x = e.offsetX; f.y = e.offsetY; far += Math.abs(dx) + Math.abs(dy);
+  if (fingers.size === 2) { const [a, b] = [...fingers.values()], g = Math.hypot(a.x - b.x, a.y - b.y); if (gap) scale(g / gap, (a.x + b.x) / 2, (a.y + b.y) / 2); gap = g; return; }
+  if (far > 6 && middle) { if (following) free(); middle.x -= dx / zoom; middle.y -= dy / zoom; }
+});
+for (const kind of ["pointerup", "pointercancel"]) canvas.addEventListener(kind, e => {
+  fingers.delete(e.pointerId); gap = 0;
+  if (kind === "pointercancel" || far > 6 || fingers.size) return;
+  const near = spots.map(s => [Math.hypot(s.x - e.offsetX, s.y - e.offsetY), s.m]).filter(s => s[0] < 18).sort((a, b) => a[0] - b[0])[0];
+  chosen = near ? near[1].id : 0; side();
+});
+$("follow").onclick = () => { following = !following; $("follow").setAttribute("aria-pressed", following); };
+$("labels").onclick = () => { labels = !labels; $("labels").setAttribute("aria-pressed", labels); };
+
+side(); loadAgents(); setInterval(loadAgents, 10000); poll(); pollBrief(); draw();
+</script>
+</body>
+</html>

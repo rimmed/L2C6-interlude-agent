@@ -22,15 +22,21 @@ package org.l2jmobius.gameserver.model.actor.instance;
 
 import java.util.List;
 
+import org.l2jmobius.gameserver.config.GeneralConfig;
 import org.l2jmobius.gameserver.config.NpcConfig;
 import org.l2jmobius.gameserver.config.custom.FakePlayersConfig;
+import org.l2jmobius.gameserver.model.World;
 import org.l2jmobius.gameserver.model.WorldObject;
 import org.l2jmobius.gameserver.model.actor.Attackable;
 import org.l2jmobius.gameserver.model.actor.Creature;
+import org.l2jmobius.gameserver.model.actor.Player;
 import org.l2jmobius.gameserver.model.actor.enums.creature.InstanceType;
 import org.l2jmobius.gameserver.model.actor.holders.npc.MinionList;
 import org.l2jmobius.gameserver.model.actor.templates.NpcTemplate;
 import org.l2jmobius.gameserver.model.effects.EffectFlag;
+import org.l2jmobius.gameserver.model.sight.Ceiling;
+import org.l2jmobius.gameserver.model.sight.Displacement;
+import org.l2jmobius.gameserver.model.sight.MonsterSight;
 import org.l2jmobius.gameserver.model.skill.Skill;
 
 /**
@@ -47,6 +53,9 @@ public class Monster extends Attackable
 	
 	private Monster _master = null;
 	private MinionList _minionList = null;
+	
+	private final Ceiling _ceiling = new Ceiling(this);
+	private final Displacement _displacement = new Displacement();
 	
 	/**
 	 * Creates a monster.
@@ -97,6 +106,58 @@ public class Monster extends Attackable
 	public boolean isAggressive()
 	{
 		return getTemplate().isAggressive() && !isAffected(EffectFlag.PASSIVE);
+	}
+	
+	/**
+	 * @return the geodata level above this Monster
+	 */
+	public Ceiling getCeiling()
+	{
+		return _ceiling;
+	}
+	
+	/**
+	 * A Monster behind a floor or under the ground is not shown, see {@link MonsterSight}.
+	 */
+	@Override
+	public boolean isVisibleFor(Player player)
+	{
+		return super.isVisibleFor(player) && player.getMonsterSight().canSee(this);
+	}
+	
+	@Override
+	public void sendInfo(Player player)
+	{
+		if (isVisibleFor(player))
+		{
+			super.sendInfo(player);
+			player.getMonsterSight().onShown(this);
+		}
+	}
+	
+	@Override
+	protected void onPositionChanged()
+	{
+		if (GeneralConfig.MONSTER_SIGHT_BY_FLOORS && _displacement.check(this))
+		{
+			World.getInstance().forEachVisibleObject(this, Player.class, player -> player.getMonsterSight().refresh(this));
+		}
+	}
+	
+	@Override
+	public void setTarget(WorldObject object)
+	{
+		super.setTarget(object);
+		
+		// Whoever is attacked has to see the attacker.
+		if ((object != null) && object.isPlayable())
+		{
+			final Player player = object.asPlayer();
+			if (player != null)
+			{
+				player.getMonsterSight().refresh(this);
+			}
+		}
 	}
 	
 	@Override

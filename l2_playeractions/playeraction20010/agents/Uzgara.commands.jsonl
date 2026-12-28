@@ -1,0 +1,7 @@
+{"kind": "hold", "args": {"x": 46620, "y": 173230, "z": -4976}, "why": "until the friend is here", "id": "c1798473115-2615fd"}
+{"kind": "hold", "args": {"x": 46620, "y": 173230, "z": -4976}, "why": "until the friend is here", "id": "c1798473120-1ecc64"}
+{"kind": "invite", "args": {"player": "Garnakh"}, "why": "the owner's party", "id": "c1798473241-e7be7c"}
+{"kind": "invite", "args": {"player": "Dorgrim"}, "why": "the owner's party", "id": "c1798473256-a84a42"}
+{"kind": "lead", "args": {}, "why": "the owner's party", "id": "c1798473288-2e9202"}
+{"kind": "log_out", "why": "game over", "id": "c1798475732-8c3fa8"}
+{"kind": "hold", "args": {}, "why": "the owner's party", "id": "c1798475769-e6c29e"}

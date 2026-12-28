@@ -19,6 +19,7 @@ import numpy as np
 
 from l2_actor.executor import find_healing_potion
 from l2_client import packets
+from l2_client.policy import MAX_TARGET_DZ
 from l2_client.tools.data import npc_data, skill_data
 
 from .approach import Approach, Step
@@ -30,8 +31,10 @@ from .navigation import Navigator
 from .roles import RESURRECTION, heals
 from .rooms.keeper import RoomKeeper
 from .session import FIT_HP, Session
+from .sight.verdict import Verdicts
 from .spells import Resists, reach
 from .support import SupportAlone
+from .talk.phrases import says_no_raise
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +55,8 @@ CURED = {21: frozenset({"POISON"}), 34: frozenset({"BLEEDING"}), 44: frozenset({
 
 #: from level HIGH on the dead wait so many times as long for the raise
 HIGH_WAITS = 2.0
+#: a living healer of the party this far off has only run from the monsters; one farther away is in a town
+RUN_OFF = 9000.0
 
 
 @dataclass
@@ -67,6 +72,8 @@ class CombatConfig:
     wait_for_raise: float = 150.0
     #: ... or this long when a living party member is near: it may have a scroll of resurrection
     wait_for_scroll: float = 120.0
+    #: ... or this long when nobody is near, but a living healer of the party only ran off: it comes back when it is safe
+    wait_for_return: float = 90.0
     buff_potions: bool = True
     #: no healing potion above this share of HP: the model drank three of four in full health
     potion_hp: float = 0.7
@@ -81,6 +88,8 @@ class CombatConfig:
 
 
 
+#: the actions that make the monster the model points at the target
+AIMED = ("selected_target", "attacked", "used_skill", "pet_attack")
 #: seconds without a hit on the target after which the character just strikes it
 HANDS_ON_S = 5.0
 
@@ -205,6 +214,8 @@ class Fighter:
         self.loot_left = 0
         self.loot_refused = 0
         self.deaths = 0
+        #: why it leaves monsters alone, for who watches it (:mod:`.sight`)
+        self.verdicts = Verdicts.of(session)
         #: where it died lately: the hunts, the quests and the party's places keep away from there
         self.deadly = DeadlyPlaces()
         #: how many aggressive monsters live where it could go
@@ -259,12 +270,14 @@ class Fighter:
         if spots := raid_spots(s):
             for entry in list(world.char.radar.entries.values()):
                 if entry["object_id"] != world.target_id and entry.get("attacking_me_until", 0.0) <= now and by_raid(entry, spots):
+                    self.verdicts.refuse(entry["object_id"], "raid", "rules", now)
                     world.ignore_target(entry["object_id"], 5.0, now)
         if monsters is not None:
             for entry in list(world.char.radar.entries.values()):
                 # a monster that attacks the agent is fought back whatever it is
                 if entry.get("npc_id") not in monsters and entry["object_id"] != world.target_id \
                         and entry.get("attacking_me_until", 0.0) <= now:
+                    self.verdicts.refuse(entry["object_id"], "unwanted", "rules", now)
                     world.ignore_target(entry["object_id"], 30.0, now)
         executor.sync_cooldowns(now)
         if self.cfg.buff_potions:
@@ -273,6 +286,7 @@ class Fighter:
         self._note_approach(now)
         engaged = world.target_id
         if executor.drop_stuck_target(now):
+            self.verdicts.refuse(engaged, "stuck", "rules", now)
             s.journal.write({"kind": "stuck_target", "status": "note", "target": engaged, "did": list(self.did),
                              "mp": getattr(world.char, "cur_mp", None),
                              "packets": [[round(t - now, 1), w, hex(op), head[:60]] for t, w, op, _, head in list(s.journal.ring)[-25:]]})
@@ -306,6 +320,8 @@ class Fighter:
             self._moved_at = now
         if self.keeps in world.char.radar.entries and decision.mob_object_id is not None:
             decision = replace(decision, mob_object_id=self.keeps)
+        elif self.verdicts.on:
+            self._tell_choice(obs, decision, now)
         if decision.action == "used_skill" and decision.skill_id == SPOIL and not self._may_spoil(now):
             decision = replace(decision, action="attacked", skill_id=None)
         here = s.position
@@ -320,6 +336,23 @@ class Fighter:
                               len(self.attackers(now)), len(world.char.radar.entries)))
         self._last_decision = now
         self._hands_on(now)
+
+    def _tell_choice(self, obs, decision, now: float) -> None:
+        """For who watches: how the model weighed the monsters, which of those in sight it was not shown or not let choose."""
+        s = self.session
+        ids, logp = decision.pointers or ((), ())
+        ranked = sorted(zip(ids, np.exp(logp)), key=lambda r: -r[1])
+        taken = decision.mob_object_id if decision.action in AIMED else s.world.target_id
+        self.verdicts.choose("model", taken or 0, "model", now, ranked, "share")
+        for oid, e in s.char.radar.entries.items():
+            if oid in obs.mob_ids and oid not in ids:
+                self.verdicts.refuse(oid, "attackers_first", "model", now)
+            elif oid not in ids:
+                dz = abs(e.get("z", s.position[2]) - s.position[2])
+                if dz > MAX_TARGET_DZ:
+                    self.verdicts.refuse(oid, "floor", "model", now, dz=round(dz), most=MAX_TARGET_DZ)
+                else:
+                    self.verdicts.refuse(oid, "unseen", "model", now)
 
     def _observe(self, now: float):
         """What the model sees now and may do."""
@@ -470,6 +503,7 @@ class Fighter:
         fought = bool(self.attackers(now))
         step = self.approach.step(target, now, interrupt=lambda: not fought and bool(self.attackers()))
         if step is Step.NO_WAY:
+            self.verdicts.refuse(target, "no_way", "rules", now)
             world.ignore_target(target, s.executor.cfg.ignore_target_s, now)
             s.encoder.reset_session()
         return step is not Step.HIT
@@ -508,7 +542,7 @@ class Fighter:
         char, cfg = s.char, s.executor.cfg
         if s.world.sitting:
             return True
-        mp_min = cfg.rest_mp_caster if char.class_id in cfg.caster_classes else cfg.rest_mp
+        mp_min = cfg.rest_mp_caster if char.class_id in cfg.caster_classes else 0.0 if getattr(s.executor, "hurry", False) else cfg.rest_mp
         hp_min = cfg.rest_hp_dagger if char.class_id in cfg.dagger_classes else cfg.rest_hp
         return (char.max_hp and char.cur_hp / char.max_hp < hp_min) or (char.max_mp and char.cur_mp / char.max_mp < mp_min)
 
@@ -522,10 +556,12 @@ class Fighter:
             return
         for oid, entry in list(world.char.radar.entries.items()):
             if oid != world.target_id and entry.get("attacking_me_until", 0.0) <= now and not self.session.noticed(oid, now):
+                self.verdicts.refuse(oid, "unnoticed", "rules", now)
                 world.ignore_target(oid, 0.3, now)
         for entry in list(world.char.radar.entries.values()):
             if entry.get("by_other_until", 0.0) > now and entry["object_id"] != world.target_id \
                     and entry.get("attacking_me_until", 0.0) <= now:
+                self.verdicts.refuse(entry["object_id"], "others", "rules", now)
                 world.ignore_target(entry["object_id"], self.cfg.others_mob_s, now)
                 entry["by_other_until"] = 0.0
         for oid, entry in list(world._ignored_entries.items()):
@@ -754,17 +790,37 @@ class Fighter:
     def _raise_wait(self) -> float:
         """
         How long the dead character waits before it asks for the town: a party member alive within 3000 may have a
-        scroll; longer when someone there knows Resurrection (a dead one, or the character itself, is raised first). From
-        level :data:`~.density.HIGH` on so much longer as a death costs more there.
+        scroll; longer when someone there knows Resurrection (a dead one, or the character itself, is raised first). With
+        nobody there it waits for a healer that ran off (:meth:`_comes_back`). From level :data:`~.density.HIGH` on so much
+        longer as a death costs more there.
+        """
+        s, cfg = self.session, self.cfg
+        party = getattr(s, "party", None)
+        members = list(party.members.values()) if party is not None else []
+        near = [m for m in members if self._within(m, 3000)]
+        if any(m.get("cur_hp", 1) > 0 for m in near):
+            raiser = any(sk.get("id") == RESURRECTION for sk in s.char.skills) or any(heals(m) for m in near)
+            wait = cfg.wait_for_raise if raiser else cfg.wait_for_scroll
+        elif any(self._comes_back(m) for m in members):
+            wait = cfg.wait_for_return
+        else:
+            return cfg.respawn_after
+        return wait * (HIGH_WAITS if s.char.level >= HIGH else 1.0)
+
+    def _within(self, member: dict, reach: float) -> bool:
+        """Whether a party member is so near; one whose place is not known counts as near."""
+        pos = member.get("pos")
+        return pos is None or self.session.distance(pos[0], pos[1]) <= reach
+
+    def _comes_back(self, member: dict) -> bool:
+        """
+        Whether a member may still come to raise the dead character: a healer, alive, no farther than one runs from
+        monsters (2026-12-28: 5900 off, and the dead one was in Dion after 26 s), that did not say since that it will not.
         """
         s = self.session
-        party = getattr(s, "party", None)
-        near = [m for m in (party.members.values() if party is not None else ())
-                if (pos := m.get("pos")) is None or s.distance(pos[0], pos[1]) <= 3000]
-        if not any(m.get("cur_hp", 1) > 0 for m in near):
-            return self.cfg.respawn_after
-        raiser = any(sk.get("id") == RESURRECTION for sk in s.char.skills) or any(heals(m) for m in near)
-        return (self.cfg.wait_for_raise if raiser else self.cfg.wait_for_scroll) * (HIGH_WAITS if s.char.level >= HIGH else 1.0)
+        return heals(member) and member.get("cur_hp", 1) > 0 and self._within(member, RUN_OFF) \
+            and not any(line["name"] == member.get("name") and line["time"] >= s.world.dead_since and says_no_raise(line["text"])
+                        for line in getattr(s, "chat", ()))
 
     def _on_dead(self, now: float) -> None:
         world = self.session.world

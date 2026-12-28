@@ -22,8 +22,10 @@ from ..session import Session
 from ..trade import Trader
 from ..travel import Traveller
 from .ambition import CLAN_LEVEL as AMBITION_LEVEL
+from .ambition import PART_MONSTERS
 from .ambition import QUEST as AMBITION_QUEST
 from .ambition import ClanAmbition
+from .muster import LATER, MUSTER
 from .bank import ClanBank
 from .calendar import ClanCalendar
 from .charter import ClanCharter, clan_name
@@ -82,6 +84,11 @@ MEMBERS_SHOWN = 60
 ERRAND_S = 4 * 3600.0
 #: a part that cannot be done as things are is tried so often, then it is closed for so long and the leader hears of it
 ERRAND_TRIES, ERRAND_CLOSED_S = 3, 2 * 3600.0
+#: ... and so is one it died so often at. 2026-12-28 five members died 33 times in an hour on their way to the giants, one by
+#: one, and one five times at the shamans of the third herb
+ERRAND_DEATHS = 3
+#: where the leader said it hunts is good for so long
+PLACE_S = 900.0
 STEPS = ("create", "ranks", "level_up", "give", "handed", "bring", "quest", "errand", "bank", "skills", "academy", "guard", "knights",
          "halls", "bid", "ally", "own", "leave")
 
@@ -116,6 +123,8 @@ class ClanDesk:
         self.office = ClanOffice(session, traveller, talker)
         self.bank = ClanBank(session, traveller, trader)
         self.hall = HallDesk(session, traveller, talker)
+        #: it counts the character's deaths
+        self.fighter = getattr(traveller, "fighter", None)
         #: the clan's quest for its fourth level (the character gives it its quest runner and hunter)
         self.proof: AllianceProof | None = None
         #: ... and the one for its fifth
@@ -273,10 +282,22 @@ class ClanDesk:
                 or not errand.get("part"):
             return False
         now = time.time() if now is None else now
+        if errand["part"] == LATER:  # the muster is over
+            if (self.memory.current.get("errand") or {}).get("part") == MUSTER:
+                self.memory.current.pop("errand")
+                self.memory.save()
+            return True
         told = {"quest": int(errand.get("quest") or 0), "part": str(errand["part"]), "monster": int(errand.get("monster") or 0)}
         closed = self.closed(now)
-        if closed is not None and all(closed.get(key) == value for key, value in told.items()):
+        if closed is not None and closed.get("quest") == told["quest"] and closed.get("part") == told["part"] \
+                and (closed.get("monster") == told["monster"] or told["part"] in PART_MONSTERS):
             return False  # tried again and again a while ago
+        errand_now = self.memory.current.get("errand")
+        if errand.get("x") is not None and errand.get("y") is not None:
+            told["place"] = [int(errand["x"]), int(errand["y"]), now]
+            if errand_now and all(errand_now.get(key) == told[key] for key in ("quest", "part", "monster")):
+                errand_now["place"] = told["place"]  # the same part, only where the leader is by now: no new order
+                return True
         self.memory.current["errand"] = {**told, "at": now}
         self.memory.save()
         return True
@@ -326,7 +347,7 @@ class ClanDesk:
         quest = self.quest_of(self.state.level)
         if quest is not None and quest.stage() == DONE and not self.missing() and self._open("level_up", now):
             return "level_up"  # the clan got the thing together: it is not carried round the market first
-        if quest is None or not self._under_way(quest, now):
+        if quest is None or not self._under_way(quest, now) or quest.rests(now):
             return ""
         mark = str(quest.brief(True))
         kept = self.memory.current.get("quest_mark") or ["", 0.0]
@@ -375,15 +396,23 @@ class ClanDesk:
             out["leader_online"] = bool(leader is not None and leader.online)
         if leads and (quest := self.quest_of(state.level)) is not None:
             out["quest"] = quest.brief(True)
+            if quest is self.ambition and (ground := quest.ground()) is not None:
+                out["quest"]["ground"] = list(ground)
+            if quest is self.ambition and (muster := quest.gathers(now)) is not None:
+                out["quest"]["muster"] = muster
         else:
             if (errand := self.errand(now)) is not None:
                 out["errand"] = {**errand, **self.quest(int(errand["quest"])).brief(False)}
+                if errand["part"] == MUSTER:  # whose invitation it takes
+                    out["errand"]["mates"] = [member.name for member in state.online() if member.name != s.char.name]
             if (closed := self.closed(now)) is not None:
                 out["errand_closed"] = closed
         if waits := self.pressing(now):
             out["pressing"] = waits
         if not leads and self.proof is not None and self.proof.gave():
             out["gave_symbol"] = True
+            if herb := self.proof.herb():
+                out["herb"] = herb
         if leads or out["may_invite"]:
             out["recruits"] = self.leader.recruits
             members = sorted(state.members.values(), key=lambda member: (not member.online, member.name))
@@ -442,7 +471,7 @@ class ClanDesk:
                 offer("errand", UNDER_WAY)
             return out
         quest = self.quest_of(state.level)
-        if quest is not None and (stage := quest.stage()) != DONE:
+        if quest is not None and not quest.rests(now) and (stage := quest.stage()) != DONE:
             if self._under_way(quest, now):
                 offer("quest", UNDER_WAY)  # the members wait for it, and the poison does not
             elif quest.may_start():
@@ -583,30 +612,55 @@ class ClanDesk:
             return False
         quest = self.quest(int(errand["quest"]))
         sent = self.memory.current.get("errand")
+        fighter = self.fighter
+        died, before = int(errand.get("deaths") or 0), getattr(fighter, "deaths", 0)
+
+        def deaths() -> int:
+            """How often it died at this part; its party's deaths are none of it."""
+            return 0 if errand["part"] == MUSTER else died + max(getattr(fighter, "deaths", 0) - before, 0)
 
         def called_off() -> bool:
-            """The leader sent it on something else meanwhile, or the clan has the level already."""
+            """The leader sent it on something else meanwhile, the clan has the level already, or it died too often."""
+            if deaths() >= ERRAND_DEATHS:
+                return True
             if self.state.settling(time.time()):
                 return False  # the server sends the list of members anew. 2026-12-28 that broke off three hunts for a herb
             return self.memory.current.get("errand") is not sent or sent is not None and self.errand() is None
 
-        quest.called_off = called_off
+        def place() -> tuple[int, int] | None:
+            """Where the leader said it hunts, a while ago at most."""
+            x, y, at = (self.memory.current.get("errand") or {}).get("place") or (0, 0, 0.0)
+            return (x, y) if time.time() - at <= PLACE_S else None
+
+        quest.called_off, quest.place = called_off, place
         following = quest.errand(errand["part"], errand.get("monster", 0))
         self.refusal = quest.refusal
+        if following and deaths() >= ERRAND_DEATHS and self.memory.current.get("errand") is sent:
+            self.refusal = f"died {deaths()} times at it"
+            self._close(errand, deaths())
+            return False
         if called_off():
             return not self.refusal
         tries = int(errand.get("tries") or 0) + 1 if getattr(quest, "stuck", False) else 0
         if following and tries >= ERRAND_TRIES:
             log.info("The clan's quest: %s is left alone for now after %d tries: %s", errand["part"], tries, self.refusal)
-            self.memory.current.pop("errand", None)
-            self.memory.current["errand_closed"] = {"quest": int(errand["quest"]), "part": errand["part"],
-                                                    "monster": int(errand.get("monster") or 0), "at": time.time()}
+            self._close(errand)
         elif following:
             self.memory.current["errand"] = {**errand, "part": following, "tries": tries,
+                                             "deaths": deaths() if following == errand["part"] else 0,
                                              "at": errand["at"] if following == errand["part"] else time.time()}
         else:
             self.memory.current.pop("errand", None)
         return not self.refusal
+
+    def _close(self, errand: dict, deaths: int = 0) -> None:
+        """The member leaves the part alone for long; its clan hears of it."""
+        log.info("The clan's quest: %s is left alone for now (%d deaths)", errand["part"], deaths)
+        self.memory.current.pop("errand", None)
+        self.memory.current["errand_closed"] = {
+            "quest": int(errand["quest"]), "part": errand["part"], "monster": int(errand.get("monster") or 0),
+            "at": time.time(), **({"deaths": deaths} if deaths else {})}
+        self.memory.save()
 
     def _bring(self) -> bool:
         """Put the thing the leader called for into the clan's warehouse."""

@@ -1,0 +1,11 @@
+{"kind": "hold", "args": {"x": 81750, "y": 149213, "z": -3464}, "why": "until the friend is here", "id": "c1798457389-b7af49"}
+{"kind": "hold", "args": {"x": 81750, "y": 149213, "z": -3464}, "why": "until the friend is here", "id": "c1798457394-651614"}
+{"kind": "invite", "args": {"player": "Aldwena"}, "why": "the owner's party", "id": "c1798461599-8745cb"}
+{"kind": "say", "args": {"channel": "party", "text": "Dion, then Tanor Canyon. See you at the exit there"}, "why": "the owner's party", "id": "c1798461857-a6246a"}
+{"kind": "hold", "args": {}, "why": "the owner's party", "id": "c1798461858-2c724c"}
+{"kind": "go_to", "args": {"x": 60374, "y": 164301, "z": -2856}, "why": "the owner's party", "id": "c1798461858-ae84f2"}
+{"kind": "hold", "args": {}, "why": "the owner's party", "id": "c1798461882-e2a978"}
+{"kind": "lead", "args": {"healer": "Aldwena", "x": 59200, "y": 162600, "z": -2872, "radius": 2500}, "why": "the owner's party", "id": "c1798461924-0cf9b0"}
+{"kind": "lead", "args": {"healer": "Aldwena", "x": 61500, "y": 162300, "z": -3000, "radius": 3500}, "why": "the field was cut too narrow: the monsters stand east of it", "id": "c1798464045-663d02"}
+{"kind": "hold", "args": {}, "why": "the owner's party", "id": "c1798464754-6ffa1d"}
+{"kind": "log_out", "why": "the game is over", "id": "c1798464905-f7d690"}

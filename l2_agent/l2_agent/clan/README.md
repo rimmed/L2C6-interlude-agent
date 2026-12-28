@@ -22,6 +22,7 @@ Run against the live server on 2026-12-27 with two clans of some twenty agents: 
 | `bank.ClanBank` | character | the clan's warehouse: members give, the leader looks and takes |
 | `proof.AllianceProof` | character | quest 501, for the clan's fourth level: the leader's and a member's part |
 | `ambition.ClanAmbition` | character | quest 503, for its fifth |
+| `muster.Muster` | character | who has come to the leader's muster, the parties, when they set out |
 | `hall.HallDesk` | character | the auctioneer: halls for sale, a bid from the clan's warehouse |
 | `calendar.ClanCalendar` | character | gatherings and who comes (kept for raids and sieges) |
 | `desk.ClanDesk` | character | the facade: `options()` for the utility AI, `run(step)`, `brief()` for the status |
@@ -117,6 +118,12 @@ leader, Kalis and Sir Kristof do the rest.
 - The things change hands in a plain trade: the member's clan talk opens it beside the leader and puts the thing in;
   the leader's mind takes a trade of a clanmate as it takes one of a party member.
 
+- Athrea starts her game only when all three herbs are found, and only for the finder of the first. Who has a herb says so,
+  waits beside her for four minutes and lives its own life then; the leader, who has heard of all three, names the first
+  finder and calls everybody that gave a symbol (`boxes`), every five minutes until the blood is there.
+- A member that died three times at a part (of either quest, the way to a muster apart) leaves it alone for two hours and
+  says so (`desk.ERRAND_DEATHS`).
+
 - The poison takes 20 HP a second, 84 000 in all. The leader takes potions for it along (`POISON_HP`), bought in Giran
   before the quest, and drinks one whenever its HP are below three quarters. When it dies all the same, the poison and
   the quest are over: it gives the quest up, says so in the clan's chat, and each member gives up its own (`anew`), for
@@ -129,6 +136,18 @@ leader, Kalis and Sir Kristof do the rest.
 Wyrms beside Lutz and Fritz, the drakes' eggs, the Lesser Giants, the grave keeper. The things of the quest drop to the
 leader only, so the members (55+) hunt beside it: it calls them in the clan's chat (`HUNTS`).
 Who has come for one hunt goes along to the next, and the errand ends when the clan has its fifth level.
+
+To the giants and to the cemetery the clan goes as an ordinary party (`GROUNDS`), not one by one: `support.py` heals the
+party only, and on 2026-12-28 eleven of levels 61-76 died seventeen times on the way without getting there.
+
+1. The leader calls in the clan's chat ("збір в Адені біля гейткіпера ..."), goes there and waits (`Muster`). A member that
+   agrees gets the errand `muster` and waits beside it.
+2. They set out with a tank and a healer and enough people; without them the muster is put off for half an hour.
+3. The leader's `PartyFinder` invites them without a talk (`_gather_clan`). From there it is the usual party: ready, shops,
+   the way, the fight. Its place stays the quest's; more than nine make a second party when it has a tank and a healer too.
+4. The way (`travel` with `part`): all meet at the gatekeeper's exit, the tank goes first and waits for who falls behind
+   or fell (`Rally.march`). Nobody passes the monsters alone: a leader that came to life in the town calls all back.
+5. The party ends when the leader has what the part needs ("збір закінчено").
 
 Played live on 2026-12-27 (DuskOrder, level 5). What it taught:
 

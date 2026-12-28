@@ -58,6 +58,14 @@ PHRASES = (
     Phrase("healer_mana", ("чекаю на твою ману", "мана є? чекаю", "набирай ману, чекаю", "сиди на ману, я чекаю"), 300.0),
     Phrase("room_rest", ("кімната чиста, відновлююсь", "поки чисто, посиджу", "чисто, відновлюсь"), 1200.0),
     Phrase("nobody", ("поруч нікого", "мобів нема", "пусто тут", "чекаю респ", "нема кого бити"), 300.0),
+    # monsters are there, and why they are left alone (mind.waiting): the others take each like the line before
+    Phrase("left_camp", ("там забагато агресивних", "туди не лізу, там їх забагато", "там купа агресивних, не тягнемо"), 300.0),
+    Phrase("left_field", ("моби є, але далеко від нашого місця", "решта мобів далеко від нашого місця"), 300.0),
+    Phrase("left_far", ("моби є, але далеко", "до найближчих мобів далеко"), 300.0),
+    Phrase("left_floor", ("моби є, але на іншій висоті", "моби то вище, то нижче нас"), 300.0),
+    Phrase("left_way", ("до тих мобів звідси не дійти", "не бачу, як до тих мобів дійти"), 300.0),
+    Phrase("left_strong", ("ті моби нам зависокі", "ті моби зависокі, не беру"), 300.0),
+    Phrase("gets_ready", ("секунду, готуюсь", "мить, готуюсь"), 300.0),
     # nobody goes on and nothing shows why: the next one in the party asks who leads, who answers (rooms.keeper)
     Phrase("ask_on", ("йдемо?", "рушаємо?", "ну що, йдемо?", "продовжуємо?", "довго ще стоїмо?", "чого стоїмо?", "починаємо?",
                       "може, рушимо?"), 0.0, True),
@@ -75,9 +83,17 @@ ASKS_ON = re.compile(r"\b(йдемо?|ідемо?|підемо|рушаємо|р
 WAITS = re.compile(r"\b((по|за)?чека\w+|стоїмо|постоїмо|стою|стій\w*|афк|afk|хв|хвилин\w*|сек|секунд\w*|мить|зараз|респ\w*|реген\w*"
                    r"|сіда\w+|посид\w+|відпочи\w+)\b")
 BEGIN = re.compile(r"^(так|ага|ок|го|давай(те)?|\+)[\s.!)]*$|\b(починай(те)?|веди|ведіть)\b")
+#: a healer that will not come to raise who lies dead: it says so, sends the dead one to the town, goes there or leaves
+NO_RAISE = re.compile(r"\bне (повернус[ья]|повертаюс[ья]|вернус[ья]|прийду|підніму|піднімати?му|дійду|буду (піднімати|підіймати|повертатись))\b"
+                      r"|\b(в|у) місто\b|\b(бб|я все|виходжу|на сьогодні все)\b")
 _BY_TEXT = {re.sub(r"\W+$", "", t.lower()): p for p in reversed(PHRASES) for t in p.texts}
 
 
 def phrase_of(text: str) -> Phrase | None:
     """What a line tells, if it is one of these."""
     return _BY_TEXT.get(re.sub(r"\W+$", "", text.lower().strip()))
+
+
+def says_no_raise(text: str) -> bool:
+    """Whether a line tells the dead not to wait for its raise (a question does not)."""
+    return "?" not in text and NO_RAISE.search(text.lower()) is not None

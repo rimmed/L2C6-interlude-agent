@@ -178,11 +178,11 @@ class Approach:
         self._nowhere = (0, 0)
         return True
 
-    def route(self, here: Point, spot: Point) -> list[Point] | None:
-        """The way around to a place (:class:`LocalMap`, past its edge the path search), ``None``: none worth it."""
+    def route(self, here: Point, spot: Point, longest: float = LONGEST) -> list[Point] | None:
+        """The way around to a place (:class:`LocalMap`, past its edge the path search), ``None``: none, or a longer one."""
         self.map.refresh(time.time())
         route = self.map.route(spot) if self.map.within(spot) else self.nav.geomap.find_path(here, spot)
-        if not route or route[-1].distance(spot.x, spot.y) > CLOSE or LocalMap.way_of(here, route) > LONGEST:
+        if not route or route[-1].distance(spot.x, spot.y) > CLOSE or LocalMap.way_of(here, route) > longest:
             return None
         return route
 
@@ -191,8 +191,8 @@ class Approach:
         geomap = self.nav.geomap
         return geomap is None or geomap.comes_back(spot, Point(*map(int, self.session.position)))
 
-    def way_length(self, target: int, now: float) -> float | None:
-        """How far the target is on foot, ``None``: no way to it."""
+    def way_length(self, target: int, now: float, longest: float = LONGEST) -> float | None:
+        """How far the target is on foot, ``None``: no way to it, or one past the local map that is longer than ``longest``."""
         spot = self.spot(target)
         if self.map is None or spot is None:
             return None if spot is None else self.session.distance(spot.x, spot.y)
@@ -200,5 +200,5 @@ class Approach:
         if self.map.within(spot):
             return self.map.length_to(spot)
         here = Point(*map(int, self.session.position))
-        route = self.route(here, spot)
+        route = self.route(here, spot, longest)
         return LocalMap.way_of(here, route) if route is not None else None

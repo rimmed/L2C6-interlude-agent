@@ -465,7 +465,7 @@ public class World
 					
 					if (object.isPlayer())
 					{
-						object.sendPacket(new DeleteObject(wo));
+						sendDelete(object.asPlayer(), wo);
 					}
 				}
 				
@@ -485,11 +485,17 @@ public class World
 					
 					if (wo.isPlayer())
 					{
-						wo.sendPacket(new DeleteObject(object));
+						sendDelete(wo.asPlayer(), object);
 					}
 				}
 			}
 		}
+	}
+	
+	private static void sendDelete(Player player, WorldObject object)
+	{
+		player.sendPacket(new DeleteObject(object));
+		player.getMonsterSight().forget(object);
 	}
 	
 	public void switchRegion(WorldObject object, WorldRegion newRegion)
@@ -538,7 +544,7 @@ public class World
 					
 					if (object.isPlayer())
 					{
-						object.sendPacket(new DeleteObject(wo));
+						sendDelete(object.asPlayer(), wo);
 					}
 				}
 				
@@ -558,7 +564,7 @@ public class World
 					
 					if (wo.isPlayer())
 					{
-						wo.sendPacket(new DeleteObject(object));
+						sendDelete(wo.asPlayer(), object);
 					}
 				}
 			}

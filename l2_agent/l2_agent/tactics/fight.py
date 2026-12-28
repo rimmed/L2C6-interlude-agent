@@ -18,6 +18,7 @@ from l2_client.tools.data import npc_data
 
 from ..approach import SPELL_CLASSES
 from ..roles import heals, mp_cost
+from ..sight.verdict import Verdicts
 from . import plan as _plan
 from .choice import DRINKS_AT, Target, TargetChoice, rescuer
 from .plan import FightPlan, heard
@@ -144,6 +145,7 @@ class PartyFight:
         self._listen_words(now)
         self.view = view = self.look(now)
         target = self.choice.choose(view, self.plan(view)) if view.me in view.allies else Target()
+        self._tell_choice(view, target, now)
         if (target.object_id, target.why) != self._told and target.object_id:
             if target.object_id != self._told[0]:
                 foe = view.foes[target.object_id]
@@ -156,6 +158,20 @@ class PartyFight:
                          len(view.foes), target.cost)
             self._told = (target.object_id, target.why)
         return target
+
+    def _tell_choice(self, view: View, target: Target, now: float) -> None:
+        """For who watches: what each monster of the fight would cost, and why the others were not weighed."""
+        verdicts = Verdicts.of(self.session)
+        if not verdicts.on or not view.foes:
+            return  # out of a fight the last word is the one on the pull
+        weighed = [(o.target, o.cost) for o in self.choice.weighed]
+        verdicts.choose("fight", target.object_id, target.why, now, weighed, "loss")
+        for oid, foe in view.foes.items():
+            if oid == target.object_id or any(oid == m for m, _ in weighed):
+                continue
+            why = "barred" if foe.barred else "asleep" if foe.asleep else "not_begun" if not foe.fought \
+                else "rescued" if weighed or target.object_id else "waits"
+            verdicts.refuse(oid, why, "fight", now)
 
     # -- the hands --------------------------------------------------------------------------------------------------
 

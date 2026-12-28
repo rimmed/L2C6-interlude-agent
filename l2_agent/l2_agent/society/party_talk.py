@@ -10,6 +10,7 @@ import random
 import re
 from dataclasses import dataclass
 
+from ..talk.phrases import phrase_of
 from .ads import level_in, place_in, roles_in
 from .party_contract import ROLE_WORDS
 from .router import skeleton
@@ -56,6 +57,9 @@ WORDS: dict[str, tuple[str, ...]] = {
     "farewell": ("все, мені пора. дяк за паті, бб", "я все на сьогодні, дякую за паті", "дяк всім, піду, бб", "мені пора, гарно побили, бб"),
     "farewell_deaths": ("сорі, забагато смертей, я пас. бб", "не йде сьогодні, я пішов, сорі", "все, досить лежати, бб"),
     "farewell_lost": ("сорі, не можу до вас дійти, бб", "не добираюсь до вас, вийду, сорі"),
+    "farewell_clan": ("сорі, клан кличе на квест, піду. бб", "мушу йти, кланові треба поміч з квестом. дякую за паті"),
+    "clan_done": ("все, тут зробили. дякую всім, паті розпускаю", "на сьогодні тут усе, дяк всім за поміч! бб"),
+    "regroup": ("вертайтесь всі в місто, зберемось і підемо разом", "я в місті. вертайтесь теж, сам до вас не дійду"),
     "farewell_wait": ("довго збираємось, я піду. бб", "щось не збираємось сьогодні, пас, сорі", "не дочекаюсь, піду. бб всім"),
     "empty": ("тут пусто, го в {place}", "нема кого бити, йдемо в {place}", "мобів нема, міняємо місце, йдемо в {place}"),
     "move": ("тут важкувато, го в {place}", "може змінимо місце? йдемо в {place}", "тут складно, йдемо в {place}"),
@@ -131,9 +135,15 @@ class PartyTalk:
         return "?" not in text and bool(re.search(r"\bsosk\w*|\bsosok\b", s) and re.search(r"\bzbihau\b|\bv misto\b", s))
 
     @staticmethod
+    def regroups(text: str) -> bool:
+        """"вертайтесь в місто": the leader wants the party back in the town, to set out anew."""
+        return "?" not in text and bool(re.search(r"\bвертайтесь\b", unslip(text, KNOWN).lower()))
+
+    @staticmethod
     def is_empty(text: str) -> bool:
-        """"поруч нікого": the one who leads the fight finds nothing."""
-        return "?" not in text and NOBODY.search(unslip(text.lower(), NOBODY_WORDS)) is not None
+        """"поруч нікого": the one who leads the fight finds nothing, or nothing for the party."""
+        phrase = phrase_of(text)
+        return phrase is not None and phrase.key.startswith("left_") or "?" not in text and NOBODY.search(unslip(text.lower(), NOBODY_WORDS)) is not None
 
     def say(self, key: str, **words) -> str:
         """A line for the move, not the one said last."""

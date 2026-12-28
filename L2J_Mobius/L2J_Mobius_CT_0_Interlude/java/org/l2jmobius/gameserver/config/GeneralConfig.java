@@ -99,6 +99,8 @@ public class GeneralConfig
 	public static boolean GRIDS_ALWAYS_ON;
 	public static int GRID_NEIGHBOR_TURNON_TIME;
 	public static int GRID_NEIGHBOR_TURNOFF_TIME;
+	public static boolean MONSTER_SIGHT_BY_FLOORS;
+	public static int MONSTER_SIGHT_MIN_HEIGHT;
 	public static int PEACE_ZONE_MODE;
 	public static ChatBroadcastType DEFAULT_GLOBAL_CHAT;
 	public static ChatBroadcastType DEFAULT_TRADE_CHAT;
@@ -253,6 +255,8 @@ public class GeneralConfig
 		GRIDS_ALWAYS_ON = config.getBoolean("GridsAlwaysOn", false);
 		GRID_NEIGHBOR_TURNON_TIME = config.getInt("GridNeighborTurnOnTime", 1);
 		GRID_NEIGHBOR_TURNOFF_TIME = config.getInt("GridNeighborTurnOffTime", 90);
+		MONSTER_SIGHT_BY_FLOORS = config.getBoolean("MonsterSightByFloors", false);
+		MONSTER_SIGHT_MIN_HEIGHT = config.getInt("MonsterSightMinHeight", 500);
 		PEACE_ZONE_MODE = config.getInt("PeaceZoneMode", 0);
 		DEFAULT_GLOBAL_CHAT = Enum.valueOf(ChatBroadcastType.class, config.getString("GlobalChat", "ON"));
 		DEFAULT_TRADE_CHAT = Enum.valueOf(ChatBroadcastType.class, config.getString("TradeChat", "ON"));

@@ -278,7 +278,7 @@ class PartyTest(unittest.TestCase):
         play.session.world._ignored_entries.pop(11, None)
         play.session.char.radar.entries.pop(11, None)
         play.tick(time.time())
-        self.assertEqual((play.pull, play.note), (0, "looks for a monster"))
+        self.assertEqual((play.pull, play.note), (0, "too many aggressive monsters there"))
 
     def test_the_place_of_a_small_party(self):
         def chosen(*fierce):

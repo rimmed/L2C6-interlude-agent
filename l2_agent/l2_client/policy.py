@@ -45,7 +45,7 @@ import json
 import math
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -116,6 +116,8 @@ class Decision:
     pet_action_id: int | None = None
     #: the summon skill is cast on the owner (heal, buff) instead of the target
     pet_on_owner: bool = False
+    #: the monsters the pointer head weighed and the log-probability of each (for the eyes only)
+    pointers: tuple[tuple[int, ...], np.ndarray] | None = field(default=None, compare=False, repr=False)
 
     def describe(self) -> str:
         parts = [f"{self.action} ({self.confidence:.0%})"]
@@ -664,12 +666,13 @@ class CombatPolicy:
         action, action_id = candidates[k]
         logp = float(logp_action[k])
 
-        mob_id = pointer_slot = None
+        mob_id = pointer_slot = pointers = None
         if obs.mob_ids:
             choices = obs.pointer_choices()
             logp_pointer = _log_softmax(np.array([logits_pointer[i] for i in choices]))
             j = choose(logp_pointer)
             pointer_slot = choices[j]
+            pointers = tuple(obs.mob_ids[i] for i in choices), logp_pointer
             mob_id = obs.mob_ids[pointer_slot]
             if action in POINTER_ACTIONS:
                 logp += float(logp_pointer[j])
@@ -693,7 +696,7 @@ class CombatPolicy:
                         confidence=float(np.exp(logp_action[k])), action_id=action_id,
                         pointer_slot=pointer_slot, skill_slot=skill_slot, logp=logp,
                         pet_action_id=pet_skill.action_id if pet_skill else None,
-                        pet_on_owner=bool(pet_skill and pet_skill.on_owner))
+                        pet_on_owner=bool(pet_skill and pet_skill.on_owner), pointers=pointers)
 
     def reload(self, onnx_bytes: bytes, meta: dict[str, Any]) -> None:
         """

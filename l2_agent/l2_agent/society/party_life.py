@@ -9,7 +9,7 @@ import math
 import random
 from collections import deque
 
-from ..mind.waiting import GO, REASONS, stops
+from ..mind.waiting import GO, NOTHING_LEFT, REASONS, stops
 from ..talk.phrases import WAITS
 
 #: a persona stays about this long in one party (seconds, median), a team player longer
@@ -86,7 +86,11 @@ class PartyLife:
 
     def too_hard(self, now: float) -> bool:
         """Whether the place is nothing for the party: the leader looks for another one."""
-        return self._recent(self.deaths, now) + self._recent(self.falls, now) >= PARTY_DEATHS
+        return self.fallen(now) >= PARTY_DEATHS
+
+    def fallen(self, now: float) -> int:
+        """The party's deaths of late, its own too."""
+        return self._recent(self.deaths, now) + self._recent(self.falls, now)
 
     def moved(self) -> None:
         self.deaths.clear()
@@ -103,7 +107,7 @@ class PartyLife:
 
     def empty(self, status: dict, now: float) -> bool:
         """The leader has had nothing to fight where it stands for a while."""
-        if status.get("play") != REASONS["nobody"][0]:
+        if status.get("play") not in {REASONS[why][0] for why in NOTHING_LEFT}:
             self.empty_since = 0.0
             return False
         self.empty_since = self.empty_since or now

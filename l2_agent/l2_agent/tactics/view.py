@@ -13,12 +13,13 @@ from dataclasses import dataclass, field, replace
 
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
-from l2_client.tools.data import skill_data
+from l2_client.tools.data import npc_data, skill_data
 
 from ..roles import heals, role_of, taunts as turns
 from ..rooms.comfort import Member
 from ..rooms.table import Mob, mob
 from ..servitors import owners
+from .menders import mender
 
 #: a blow counts for so long: the monster is in the fight, and on the one it hit
 FIGHT_S, ON_S = 8.0, 6.0
@@ -30,6 +31,10 @@ SLEEP_S = 30.0
 RUN, REACH = 120.0, 80.0
 #: what the potions of another player give it a second: whether it has any is not known (a Greater one gives 50)
 OTHERS_DRINK = 25.0
+#: a monster that heals the others is worth going for within this distance: no run through the next pack
+MENDER_FAR = 600.0
+#: what the CON of the monsters (43, but for few) makes of their HP in the templates
+HP_BY_CON = 1.58
 
 
 @dataclass(frozen=True)
@@ -103,6 +108,14 @@ class View:
     def blow(self, foe: Foe, ally: int) -> float:
         """What a monster does to one of us a second."""
         return self.allies[ally].member.takes(foe.kind) * self.hurts
+
+    def mends(self, by: Foe, foe: Foe) -> float:
+        """HP a second one monster gives another by its heals: its leader most of all; 0 when we would not get at it."""
+        kind = mender(by.kind.npc_id)
+        if kind is None or by is foe or by.asleep or by.barred or by.far.get(self.me, 0.0) > MENDER_FAR:
+            return 0.0
+        apart = max((abs(d - foe.far[a]) for a, d in by.far.items() if a in foe.far), default=0.0)  # at the least
+        return kind.gives(foe.kind.npc_id) if apart <= kind.reach else 0.0
 
     def time_to_kill(self, foe: Foe, who) -> float:
         power = sum(self.power(a, foe) for a in who if a in self.allies)
@@ -320,7 +333,11 @@ def _left(entry: dict) -> float:
 
 def _kind(entry: dict, npc) -> Mob:
     known = mob(entry.get("npc_id") or getattr(npc, "npc_id", 0))
-    return known if known is not None else guess(entry.get("level") or 1, entry.get("npc_id") or 0)
+    if known is not None:
+        return known
+    npc_id = entry.get("npc_id") or getattr(npc, "npc_id", 0) or 0
+    kind = npc_data.get_monster_template(npc_id)
+    return guess(entry.get("level") or 1, npc_id, kind.max_hp * HP_BY_CON if kind is not None else 0)
 
 
 def guess(level: int, npc_id: int = 0, hp: float = 0) -> Mob:

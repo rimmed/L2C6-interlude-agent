@@ -184,7 +184,8 @@ class RaiseTest(unittest.TestCase):
         s, _ = make()
         cfg = combat.CombatConfig()
         wait = combat.Fighter._raise_wait
-        me = SimpleNamespace(session=s, cfg=cfg)
+        me = combat.Fighter.__new__(combat.Fighter)
+        me.session, me.cfg = s, cfg
         self.assertEqual(wait(me), cfg.wait_for_raise)
         s.party.members[PROPHET]["cur_hp"] = 0
         self.assertEqual(wait(me), cfg.wait_for_raise, "the tank may raise it first")
