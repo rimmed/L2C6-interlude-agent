@@ -858,6 +858,13 @@ class DeskTest(unittest.TestCase):
         in_clan(member_s, leader="Aldric")
         self.assertEqual(self.desk(member_s).saving(), (0, 0))  # a member saves nothing for the clan
 
+    def test_who_is_about_to_found_a_clan_saves_for_its_level(self):
+        """2026-12-28: a founder bought gear for 121 000 of its 247 000 adena, and founded the clan three minutes later."""
+        leads = persona(status=0.95, extraversion=0.9, conscientiousness=0.8, teamplay=0.8, social=0.8)
+        self.assertEqual(self.desk(FakeSession(level=32, adena=247000), leads).saving(), (650000, 20000))
+        self.assertEqual(self.desk(FakeSession(level=12, adena=247000), leads).saving(), (0, 0))
+        self.assertEqual(self.desk(FakeSession(level=32, adena=247000), persona(status=0.2, extraversion=0.2)).saving(), (0, 0))
+
     def test_saved_adena_and_sp_are_not_spent_on_gear_and_skills(self):
         from l2_agent.skills import SkillTrainer
         s = FakeSession(level=30, sp=30000)

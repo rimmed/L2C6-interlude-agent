@@ -349,6 +349,50 @@ class TalkTest(unittest.TestCase):
                               play="fight"))
         self.assertEqual(self.split(far.step(NOW + 6))[1], [])
 
+    def test_a_member_asks_where_the_leader_is_and_they_meet_on_the_market(self):
+        """2026-12-28: the leader called and went hunting, and no member saw it again."""
+        boss, member = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)
+        young = {**WOLVES, "level": 0, "online": 3}
+        call = {"kind": "adena", "amount": 350000, "level": 1, "item": 0}
+        gives = {"leader": False, "hand": 40000, "leader_online": True}
+        people = [{"name": "Aldric"}, {"name": "Mira"}]
+        self.tell(member, status("Mira", 30, young, gives, position=[0, 0, 0]))
+        self.assertEqual(member.step(NOW), [])  # from the wilds it does not ask
+        self.tell(member, status("Mira", 30, young, gives))
+        ask, = self.split(member.step(NOW + 1))[0]
+        self.assertEqual((ask.channel, ask.to), ("whisper", "Aldric"))
+        self.assertEqual(member.step(NOW + 60), [])  # once
+        # the leader is out hunting: it goes to town, and writes when it is there
+        self.tell(boss, status("Aldric", 30, young, leader_self(call=call, recruits=False, members=people), position=[0, 0, 0]))
+        self.assertFalse(boss.event(self.chat("Stranger", ask.text, "whisper"), NOW + 2))
+        self.assertTrue(boss.event(self.chat("Mira", ask.text, "whisper"), NOW + 2))
+        says, commands = self.split(boss.step(NOW + 3))
+        going = next(s for s in says if s.to == "Mira")
+        self.assertEqual([c["kind"] for c in commands], ["to_market"])
+        self.assertTrue(member.event(self.chat("Aldric", going.text, "whisper"), NOW + 4))
+        self.assertEqual(member.step(NOW + 5), [])  # no town named yet
+        self.tell(boss, status("Aldric", 30, young, leader_self(call=call, recruits=False, members=people)))
+        says, commands = self.split(boss.step(NOW + 6))
+        here = next(s for s in says if s.to == "Mira")
+        self.assertEqual([c["kind"] for c in commands], ["to_market", "take_break"])
+        self.assertEqual([s for s in boss.step(NOW + 7) if isinstance(s, Say) and s.to], [])
+        self.assertTrue(member.event(self.chat("Aldric", here.text, "whisper"), NOW + 8))
+        _, commands = self.split(member.step(NOW + 9))
+        self.assertEqual([(c["kind"], c["args"]) for c in commands], [("to_market", {"town": "Giran"})])
+
+    def test_the_words_about_handing_over_are_read(self):
+        from l2_agent.clan.recruit import read_hand
+        from l2_agent.market.places import town_in
+        from l2_agent.society.router import skeleton
+        for text in Recruiter.HAND_WHERE:
+            self.assertTrue(read_hand(text), text)
+        for text in Recruiter.HAND_HERE:
+            self.assertEqual(town_in(skeleton(text.format(town="Giran"))), "Giran", text)
+        for text in (*Recruiter.HAND_GOING, *Recruiter.HAND_LATER, *Recruiter.HAND_HERE, *Recruiter.NEEDS_ADENA_HAND):
+            self.assertFalse(read_hand(text), text)
+        for text in (*Recruiter.HAND_GOING, *Recruiter.HAND_LATER):
+            self.assertFalse(town_in(skeleton(text)), text)
+
     def test_member_tells_of_its_gift_and_the_leader_goes_to_look(self):
         boss, member = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)
         wolves = {**WOLVES, "online": 3}

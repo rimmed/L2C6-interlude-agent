@@ -89,6 +89,12 @@ _GOING = r"\b(idu|bizu|vze idu|zaraz budu)\b"
 _SENT = re.compile(r"([A-Za-z0-9]{2,16}) (?:з|на|from) (" + "|".join(SHAMANS) + ")", re.I)
 
 
+def read_hand(text: str) -> bool:
+    """Whether a member asks its leader where to hand it adena for the clan (a whisper)."""
+    low = skeleton(text)
+    return bool("?" in text and re.search(r"\b(ti de|de tebe|de ti|ti v)\b", low) and re.search(r"\baden\w*", low))
+
+
 def read_quest(text: str) -> dict | None:
     """
     A line of the clan's quest: ``{"part": "symbol"}`` (the leader calls three members to the statue),
@@ -209,6 +215,13 @@ class Recruiter:
     NEEDS_ADENA_HAND = ("збираємо на {level} рівень клану, бракує {amount}. хто може, киньте мені в трейд як побачимось",
                         "народ, до {level} рівня клану не вистачає {amount} адени. скидаємось, давайте мені трейдом",
                         "на {level} лвл клану треба ще {amount}, складу в нас поки нема, кидайте мені в трейд")
+    #: a member that wants to hand its adena over and does not see the leader, and the leader's answers to it: a word that
+    #: it goes to town, the word that it stands there, and the one of a leader that is in a party
+    HAND_WHERE = ("ти де? хочу закинути адени на клан, можу трейдом", "де тебе знайти? закину адени на клан",
+                  "ти в місті? є трохи адени на клан, кину в трейд")
+    HAND_GOING = ("дякую! йду в місто, напишу як буду", "о, супер. зараз дійду до міста і напишу", "дяка! іду в місто, скажу де я")
+    HAND_HERE = ("я в {town} на ринку, кидай трейд", "стою в {town} біля ринку, підходь", "я на ринку, {town}. чекаю кілька хвилин")
+    HAND_LATER = ("дякую! зараз у паті, трохи пізніше", "супер, але я ще в паті. напиши за пів години")
     NEEDS_ITEM = ("на {level} рівень клану потрібен {item}. у кого є або хто виб'є, покладіть на склад клану",
                   "шукаємо {item} на {level} лвл клану, падає з Blood Queen в Долині Драконів. кладіть на склад клану",
                   "народ, для {level} рівня клану треба {item}. якщо в когось є, киньте на склад")

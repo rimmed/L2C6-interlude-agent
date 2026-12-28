@@ -224,9 +224,17 @@ class ClanDesk:
             return None  # old, or the clan has that level by now
         return ClanNeed.load(heard)
 
+    def _founds(self, now: float) -> bool:
+        """The player is about to found a clan of its own."""
+        lean, state = self.leaning, self.state
+        return not state.in_clan and lean.founder and not state.invite and self.memory.can_create(now) \
+            and self.memory.can_join(now) and self.session.char.level >= FOUNDER_LEVEL + int(30 * (1.0 - lean.leadership))
+
     def saving(self) -> tuple[int, int]:
-        """Adena and SP the leader keeps for its clan's next level: its shops and trainers leave them alone."""
+        """Adena and SP a leader (or who is about to found a clan) keeps for its next level: not for shops and trainers."""
         state = self.state
+        if self._founds(time.time()):  # 2026-12-28: one spent half its adena on gear three minutes before it founded
+            return LEVELS[1].adena, LEVELS[1].sp
         if not state.in_clan or not self.is_leader or state.level >= MAX_LEVEL:
             return 0, 0
         cost = LEVELS[state.level + 1]
@@ -353,6 +361,8 @@ class ClanDesk:
             out["gift"] = m.current["gift"]
         if not leads and (hand := self.hands(now)):
             out["hand"] = hand
+            leader = state.member(state.leader)
+            out["leader_online"] = bool(leader is not None and leader.online)
         if leads and (quest := self.quest_of(state.level)) is not None:
             out["quest"] = quest.brief(True)
         elif (errand := self.errand(now)) is not None:
@@ -392,9 +402,7 @@ class ClanDesk:
                 out.append((("clan", step), _clamp(score)))
 
         if not state.in_clan:
-            founds_from = FOUNDER_LEVEL + int(30 * (1.0 - lean.leadership))
-            if lean.founder and self.memory.can_create(now) and self.memory.can_join(now) \
-                    and s.char.level >= founds_from and not state.invite:
+            if self._founds(now):
                 offer("create", 0.3 + 0.5 * lean.leadership)
             return out
         if not state.listed_at:
