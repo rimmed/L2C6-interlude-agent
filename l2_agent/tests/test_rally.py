@@ -61,6 +61,27 @@ class RallyTest(unittest.TestCase):
         self.assertLess(self.now, 1030.0)
         self.assertEqual(self.rally.meet(PLACE, "Tank", alone=False), NOBODY)
 
+    def test_nobody_passes_packs_alone(self):
+        packs = {**PLACE, "way": 0, "way_pack": 4}
+        self.assertTrue(self.rally.needed(packs))
+        self.assertFalse(self.rally.needed({**packs, "way_pack": 2}))
+        self.spots.update({1: CAMP, 2: CAMP})
+        self.assertEqual(self.rally.meet(packs, "Tank"), NOBODY)
+
+    def test_a_moment_late_it_runs_after_them(self):
+        """2026-12-27: two seconds after the others; it waited until they were out of reach and died on the way."""
+        ahead = (3000, 0, 0)
+        self.spots.update({1: EXIT, 2: TOWN})
+        self.moves = [(3, 1, ahead)]
+        self.assertEqual(self.rally.meet({**PLACE, "way_pack": 4}, "Tank"), WITH)
+        self.assertLess(self.now, 1006.0)
+
+    def test_the_leader_back_in_town_is_waited_for(self):
+        self.spots.update({1: EXIT, 2: TOWN})
+        self.moves = [(3, 1, TOWN), (40, 1, EXIT), (40, 2, EXIT)]
+        self.assertEqual(self.rally.meet(PLACE, "Tank"), WITH)
+        self.assertGreaterEqual(self.now, 1040.0)
+
     def test_fights_back_while_it_waits(self):
         self.attackers.append(1)
         self.moves = [(5, 1, EXIT), (5, 2, EXIT)]

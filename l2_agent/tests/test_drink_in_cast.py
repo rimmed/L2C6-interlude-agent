@@ -1,5 +1,5 @@
 """
-The combat model is asked for a healing potion in the middle of a cast too, and for nothing else.
+The combat model is asked in the middle of a cast too, for a healing potion and the servitor's attack, and for nothing else.
 
 Run from ``l2_agent/``: ``python -m unittest tests.test_drink_in_cast``.
 """
@@ -23,34 +23,40 @@ class Encoder:
 
     history, restore = CombatPolicy.history, CombatPolicy.restore
 
-    def __init__(self, says):
+    def __init__(self, says, mob=None):
+        self.mob = mob
         self.says, self.rows, self.valid, self._session_engaged = says, 0, {}, True
         self._frames = []
 
     def observe(self, char, target, pos, *, has_loot, has_potion, now):
         self._frames.append(now)
         self.valid = {"moved": True, "used_skill": True, "attacked": False, "selected_target": False, "picked_up": has_loot,
-                      "used_item": has_potion}
+                      "used_item": has_potion, "pet_attack": bool(getattr(char, "pet", None))}
         return SimpleNamespace(valid=self.valid, usable_slots=(), panel=())
+
+    def note_combat(self, now):
+        pass
 
     def act(self, obs, sample, rng):
         self.rows += 1
-        return Decision(self.says if obs.valid[self.says] else "used_skill", None, 1220, 1.0)
+        return Decision(self.says if obs.valid[self.says] else "used_skill", self.mob, 1220, 1.0)
 
 
-def fighter(says="used_item", hp=400, potions=95, cast_until=105.0):
+def fighter(says="used_item", hp=400, potions=95, cast_until=105.0, pet=None, mob=None):
     f, sent = Fighter.__new__(Fighter), []
+    f.each_round = None
     entries = {7: {"object_id": 7, "x": 50, "y": 0, "attacking_me_until": 1e12}}
-    char = SimpleNamespace(cur_hp=hp, max_hp=1398, cur_mp=300, radar=SimpleNamespace(entries=entries, prune=Mock()),
+    char = SimpleNamespace(cur_hp=hp, max_hp=1398, cur_mp=300, radar=SimpleNamespace(entries=entries, prune=Mock()), pet=pet,
                            items=[{"item_id": GREATER, "object_id": 5, "count": potions}])
     world = SimpleNamespace(char=char, target_id=7, xy=(0, 0), pos=(0, 0, 0), cast_until=cast_until, pending_loot=[], dead=False,
                             target_alive=lambda: True, home=None)
-    ex = ActionExecutor(sent.append, world, Encoder(says))
+    ex = ActionExecutor(sent.append, world, Encoder(says, mob))
     for quiet in ("sync_cooldowns", "drink_buff_potions", "self_heal", "drop_stuck_target", "rest"):
         setattr(ex, quiet, Mock(return_value=None))
     f.session = SimpleNamespace(world=world, char=char, executor=ex, encoder=ex.encoder, position=(0, 0, 0))
     f.cfg, f.rng, f.did = CombatConfig(), np.random.default_rng(0), []
     f._last_decision = f._moved_at = f._cast_asked = f._restart_sent = 0.0
+    f.keeps, f._pet_sent = 0, (0, 0.0)
     f.resists = SimpleNamespace(kind=lambda _oid: 0, vain=lambda _skill, _npc: False)
     f.support = SimpleNamespace(update=Mock())
     for quiet in ("leave_raid", "_leave_others_mobs", "_note_approach", "_pick_up", "needs_rest", "_come_closer"):
@@ -96,6 +102,49 @@ class DrinkInCastTest(unittest.TestCase):
         ex = f.session.executor
         ex._pickup_until, ex._loot_id, f.session.world.pending_loot = 200.0, 3, [{"object_id": 3}]
         self.assertFalse(f.ready(100.0))
+        self.assertEqual((sent, f.session.encoder.rows), ([], 0))
+
+    def servitor(self, **state):
+        return {"object_id": 3, "summon_type": 1, "target_id": 0, "attacking_until": 0.0, "cur_hp": 9, "max_hp": 9, **state}
+
+    def test_the_servitor_is_sent_at_the_target_in_a_cast(self):
+        f, sent = fighter("pet_attack", hp=1398, potions=0, pet=self.servitor())
+        self.assertFalse(f.ready(100.0))
+        self.assertEqual(sent, [packets.build_request_action_use(22)], "the target stays: nothing is selected anew")
+        self.assertEqual(f.session.encoder._frames, [100.0])
+        f.ready(101.0)
+        self.assertEqual((len(sent), f.session.encoder.rows), (1, 1), "on its way: not asked again")
+        f.session.world.cast_until = 120.0
+        f.ready(107.0)
+        self.assertEqual(len(sent), 2, "it did not get there")
+
+    def test_the_word_is_the_models(self):
+        f, sent = fighter("used_skill", hp=1398, pet=self.servitor())
+        f.ready(100.0)
+        self.assertEqual((sent, f.session.encoder.rows, f.session.encoder._frames), ([], 1, []))
+
+    def test_a_servitor_at_the_target_is_let_alone(self):
+        f, sent = fighter("pet_attack", hp=1398, pet=self.servitor(target_id=7, attacking_until=99.0))
+        f.ready(100.0)
+        self.assertEqual((sent, f.session.encoder.rows), ([], 0))
+        f.session.world.char.pet["target_id"] = 8  # at another one
+        f.ready(100.0)
+        self.assertEqual(len(sent), 1)
+
+    def test_only_at_the_characters_own_target(self):
+        f, sent = fighter("pet_attack", hp=1398, pet=self.servitor(), mob=8)
+        f.ready(100.0)
+        self.assertEqual((sent, f.session.encoder._frames), ([], []))
+        f.keeps, f._cast_asked = 7, 0.0  # the party's choice stands, as between casts
+        f.ready(100.0)
+        self.assertEqual(sent, [packets.build_request_action_use(22)])
+
+    def test_a_dead_servitor_or_target(self):
+        f, sent = fighter("pet_attack", hp=1398, pet=self.servitor(dead=True))
+        f.ready(100.0)
+        f.session.world.char.pet = self.servitor()
+        f.session.world.target_alive = lambda: False
+        f.ready(100.0)
         self.assertEqual((sent, f.session.encoder.rows), ([], 0))
 
     def test_between_casts_the_decision_is_as_before(self):

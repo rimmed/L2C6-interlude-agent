@@ -725,6 +725,10 @@ class Mind:
         """For the utility AI's long steps in ``free`` mode: stop for a new command."""
         return bool(self.book.actions) or self.book.mode.kind != "free"
 
+    def deal_waits(self) -> bool:
+        """A deal agreed on in the chat is to be done: the partner is on its way or waits."""
+        return any(d.kind == "deal" for d in self.book.actions)
+
     def run_actions(self) -> None:
         """Do the actions that wait, in their order."""
         self.hot_reload()
@@ -861,6 +865,7 @@ class Mind:
             done = c.equipment.supply(1.0, gear=False, **c.supply_market())
             return done, f"adena {before} -> {s.adena}, shots {self._stock_shots()}"
         if k == "log_out":
+            c.leave_for_the_night()
             self.logout = True
             return True, ""
         if k == "to_market":
@@ -977,7 +982,7 @@ class Mind:
             return {"ordered": round(liking, 2)} if liking > 1.0 else {}
 
         return [{"place": p["place"], "count": p["count"], "crowd": p.get("crowd", 0), "fierce": p.get("fierce", 0),
-                 "way": p.get("way", 0),
+                 "way": p.get("way", 0), "pack": p.get("pack", 0),
                  "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
                  **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}), **ordered(p)} for p in found]
 
@@ -1256,7 +1261,7 @@ class Mind:
         if m.chosen("keep"):
             notes.append(f"stored {m.deposit()}")
         if m.chosen("npc_sell"):
-            notes.append(f"merchant paid {m.npc_sell(KEEP | self.character.equipment._skill_items())}")
+            notes.append(f"merchant paid {m.npc_sell(KEEP | self.character.equipment.not_for_sale())}")
         if a.get("store") and m.chosen("market_sell"):
             stop = self._new_command
             notes.append(f"store {'sat' if m.market_sell(float(a.get('minutes', 20)), stop) else m.shop.refusal}")

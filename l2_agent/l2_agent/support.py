@@ -1,7 +1,8 @@
 """
 A support class fighting alone (:class:`SupportAlone`). The combat model was not trained on healers, buffers and orc
 shamans: they hit with the staff and died with four fifths of their MP left. Alone they get the rule of the casters
-(``CombatPolicy.caster_classes``: no staff while an attack spell can be cast), and a second attacker is put to sleep.
+(``CombatPolicy.caster_classes``: no staff while an attack spell can be cast), a second attacker is put to sleep, and
+they heal themselves.
 In a party all of it is off: there they heal and buff.
 """
 
@@ -17,6 +18,11 @@ from .tactics.view import puts_to_sleep
 SLEEP_CAST_MS = 5000.0
 #: a sleep reaches so far; the same monster is put to sleep again after so long at the earliest (it holds for 30 s)
 SLEEP_RANGE, SLEEP_AGAIN_S = 600.0, 25.0
+#: below this share of HP it heals itself in a fight: Battle Heal (2 s) before Heal (5 s)
+HEAL_BELOW, HEALS = 0.55, (1015, 1011)
+#: what puts the only enemy out of the fight is not the model's to cast: a Shillien Oracle rooted its monster, sent it to
+#: sleep twice and walked off while it got its HP back (2026-12-27: four fights of three minutes, no kill)
+HOLDS = frozenset({"Sleep", "Root", "Fear", "Confuse"})
 
 
 class SupportAlone:
@@ -30,6 +36,8 @@ class SupportAlone:
         self._slept: dict[int, float] = {}
         self._back = 0
         self._casters: tuple[frozenset, frozenset] | None = None
+        #: the skills the model may not cast in any case
+        self._excluded: frozenset[int] = frozenset()
 
     def update(self) -> bool:
         """Turn the casters' rule on or off as the character stands now; whether it is on."""
@@ -42,8 +50,11 @@ class SupportAlone:
                 self._casters = s.encoder.caster_classes, cfg.caster_classes
                 s.encoder.caster_classes = self._casters[0] | {class_id}
                 cfg.caster_classes = self._casters[1] | {class_id}
+                self._excluded = s.encoder.excluded_skills
+                s.encoder.excluded_skills = self._excluded | self._holds()
             else:
                 s.encoder.caster_classes, cfg.caster_classes = self._casters
+                s.encoder.excluded_skills = self._excluded
                 self._slept.clear()
                 self._back = 0
             self.approach.casts = self.on = on
@@ -77,6 +88,29 @@ class SupportAlone:
         self._back = target
         s.journal.write({"kind": "sleep", "status": "note", "skill": skill, "target": mob, "foes": len(attackers)})
         return True
+
+    def heals(self, now: float) -> bool:
+        """Heal itself when it runs low; ``True`` when it was cast. The next :meth:`sleeps` takes the monster again."""
+        s, char = self.session, self.session.char
+        if not self.on or char.cur_hp >= HEAL_BELOW * max(char.max_hp, 1):
+            return False
+        levels = {int(sk.get("id", sk.get("skill_id"))): int(sk.get("level", 1)) for sk in char.skills}
+        skill = next((h for h in HEALS if h in levels and s.encoder._cooldown_until.get(h, 0.0) <= now
+                      and char.cur_mp >= mp_cost(h, levels[h])), 0)
+        if not skill:
+            return False
+        target = s.world.target_id
+        self._select(char.object_id)
+        s.send(packets.build_use_skill(skill))
+        s.encoder.note_skill_used(skill, now)
+        self._back = target if target != char.object_id else 0
+        s.journal.write({"kind": "heal", "status": "note", "skill": skill, "hp": int(char.cur_hp), "mp": int(char.cur_mp)})
+        return True
+
+    def _holds(self) -> frozenset[int]:
+        skill_data.load_skill_data()
+        known = (int(sk.get("id", sk.get("skill_id"))) for sk in self.session.char.skills)
+        return frozenset(k for k in known if (attrs := skill_data.skill_attrs(k)) is not None and HOLDS & attrs.effects)
 
     def _select(self, mob: int) -> None:
         self.session.send(packets.build_action(mob, *self.session.position))

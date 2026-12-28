@@ -46,6 +46,8 @@ FIX_S = 3.0
 MEET_S, MEET_MOST_S = 600.0, 1200.0
 #: a buyer waits so long for the seller to name the place before it goes to the town's
 UNNAMED_S = 25.0
+#: a seller who waits so long opens its store meanwhile, with what the partner has not asked for
+STORE_AFTER_S = 10.0
 #: nobody there so long after it came: it writes where it stands and asks, again after a while, a few times
 ALONE_S, ALONE_AGAIN_S, ALONE_ASKS = 20.0, 90.0, 3
 #: a way that failed (a fight, a death) is begun anew so often
@@ -99,7 +101,8 @@ class DirectDeal:
     def __init__(self, session, social, honesty: float = 0.5, rng: random.Random | None = None,
                  say: Callable[[str, str], None] | None = None, walk: Callable[[float, float], bool] | None = None,
                  item_name: Callable[[int], str] | None = None, log_=None,
-                 go: Callable[[object, Callable[[], bool]], bool] | None = None):
+                 go: Callable[[object, Callable[[], bool]], bool] | None = None,
+                 store: Callable[[bool], object] | None = None):
         self.session = session
         self.social = social
         self.honesty = honesty
@@ -108,10 +111,14 @@ class DirectDeal:
         self.walk = walk
         #: to a place in this town or another, until the second argument says stop
         self.go = go
+        #: opens (True) the own store while it waits, closes it (False)
+        self.store = store
         self.item_name = item_name or str
         self.log = log_
         #: player -> how often they pressed OK on a short side (a second time is a cheat)
         self._shorted: dict[str, int] = {}
+        #: the store was opened while it waits
+        self._kept = False
         #: why the trade window did not open
         self._why = ""
 
@@ -149,6 +156,20 @@ class DirectDeal:
 
     def _meet(self, name: str, wait_s: float, off: Callable[[], bool], place: Landmark | None = None, town: str = "",
               heard: Callable[[], Landmark | None] | None = None, sells: bool = False, worth: int = 0) -> int | None:
+        """:meth:`_wait_for`, and the store kept meanwhile is closed: the server lets nobody trade who sits in one."""
+        self._kept = False
+        try:
+            return self._wait_for(name, wait_s, off, place, town, heard, sells, worth)
+        finally:
+            self._keep_store(False)
+
+    def _keep_store(self, open_: bool) -> None:
+        if self.store is not None and open_ != self._kept:
+            self._kept = open_
+            self.store(open_)
+
+    def _wait_for(self, name: str, wait_s: float, off: Callable[[], bool], place: Landmark | None = None, town: str = "",
+              heard: Callable[[], Landmark | None] | None = None, sells: bool = False, worth: int = 0) -> int | None:
         """
         Go to the place, wait for the player to be in sight, go next to them; their object id. ``off()``: nobody comes
         any more. 2026-12-26: two agreed to meet "in Dion" and waited 4,000 apart for a quarter of an hour.
@@ -160,6 +181,7 @@ class DirectDeal:
         while time.time() < min(deadline, last) and not off():
             oid = self._partner(name)
             if oid is not None:
+                self._keep_store(False)
                 if self._distance(oid) > TRADE_RANGE and self.walk is not None:
                     x, y = s.players[oid][:2]
                     self.walk(x, y)
@@ -174,6 +196,7 @@ class DirectDeal:
                     self.say(name, self.rng.choice(TOO_FAR))
                     self._why = "too far"
                     return None
+                self._keep_store(False)
                 arrived = self.go(to.spot, lambda: off() or self._partner(name) is not None
                                   or not sells and heard() not in (None, to))
                 tries += 1
@@ -188,6 +211,8 @@ class DirectDeal:
                 asks, asked_at = asks + 1, now
                 mark = beside(*s.position[:2])
                 self.say(name, self.rng.choice(ALONE).format(place=mark.beside) if mark else self.rng.choice(ALONE_NOWHERE))
+            if sells and town and now - since > STORE_AFTER_S:  # 2026-12-27: two kept their stores shut for 7 and 8
+                self._keep_store(True)  # minutes for one who did not come, and sent others away
             s.pump(0.5)
         return None
 

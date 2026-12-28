@@ -209,6 +209,8 @@ class Session:
         #: the last MultiSellList, its pages joined
         self.multisell: dict | None = None
         self.party: Party | None = None
+        #: the effects on the own servitor or pet, by its object id: [{skill_id, level, seconds}]
+        self.servitor_effects: dict[int, list[dict]] = {}
         #: an open invitation to a party ({name, distribution, received}) and the server's answer to one sent
         self.party_invite: dict | None = None
         #: the clan window: the character's clan, an invitation into one, the names of clans asked about
@@ -486,7 +488,7 @@ class Session:
             if said and said["chat_type"] in CHANNELS:
                 self.chat.append({"time": now, "channel": CHANNELS.get(said["chat_type"], str(said["chat_type"])),
                                   "object_id": said["object_id"], "name": said["name"], "text": said["text"],
-                                  "own": said["object_id"] == char.object_id})
+                                  "own": said["object_id"] == char.object_id, "at": self._place_of(said["object_id"])})
         elif pid == G.TARGET_SELECTED:
             chosen = packets.parse_target_selected(body)
             if chosen:
@@ -639,6 +641,9 @@ class Session:
                 self.party = Party(added["leader_id"], added["distribution"])
             self.party.leader_id = added["leader_id"]
             self.party.members[added["member"]["object_id"]] = added["member"]
+        elif pid == G.PARTY_SPELLED and (spelled := packets.parse_party_spelled(body))["kind"]:
+            # the own servitor or pet, in a party or not: nobody else's is told
+            self.servitor_effects = {spelled["object_id"]: spelled["effects"]}
         elif self.party is None:
             return
         elif pid == G.PARTY_SMALL_WINDOW_DELETE:
@@ -687,6 +692,14 @@ class Session:
     def motion(self) -> Track | None:
         """The character's last move, ``None`` when it was seen to stop."""
         return self.tracker.tracks.get(self.char.object_id)
+
+    def _place_of(self, object_id: int) -> tuple[int, int] | None:
+        """Where a player is at this moment: in sight, or on the map of the party."""
+        if object_id == self.char.object_id:
+            return self.position[:2]
+        members = self.party.members if self.party is not None else {}
+        pos = self.players.get(object_id) or (members.get(object_id, {}).get("pos") or ())[:2]
+        return tuple(pos) if len(pos) == 2 else None
 
     @property
     def position(self) -> tuple[int, int, int]:

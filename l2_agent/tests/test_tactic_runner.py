@@ -12,10 +12,11 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from l2_agent.knowledge import Point
+from l2_agent.mind.healer import HEAL, HealerPlay
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
 from l2_agent.rooms.comfort import BETWEEN_S, Comfort, Member, Verdict
-from l2_agent.rooms.keeper import MOVE_ON, WITHDRAW, WORDS, Order, RoomKeeper
+from l2_agent.rooms.keeper import MOVE_ON, NOTICE_S, WITHDRAW, WORDS, Order, RoomKeeper
 from l2_agent.rooms.map import Room, SafeSpot
 from l2_agent.rooms.table import Spawn
 from l2_agent.tactics.accord import heard, told
@@ -26,6 +27,7 @@ from l2_agent.tactics.facts.situation import Situation
 from l2_agent.tactics.forecast import Rating, TacticForecast
 from l2_agent.tactics.maneuvers.lure import Lure
 from l2_agent.tactics.tactic import Amount, Pull, Tactic
+from l2_agent.session import Session as GameSession
 from l2_agent.testing.tactic_table import places
 from l2_client import packets
 from tests.test_party_play import FakeFighter, FakeSession, attack
@@ -216,6 +218,29 @@ class LeaderTest(RunnerCase):
             self.assertLess(s.distance(SPOT.x, SPOT.y), 200, t)
         self.assertEqual((len(play.said), play.pull), (1, 0))
         self.go(play, 6, start=now + 8)
+        self.assertEqual(play.pull, 100)
+
+    def test_it_does_not_go_before_the_plan_shows_in_the_chat(self):
+        """
+        Trial of 2026-12-27: another line went first, the plan showed 13 s after it was thought of. The tank had left after
+        12 s, the two who knew no plan went after it into the room, seven came, one of us died.
+        """
+        self.types_s = 13.5
+        s, play, _ = self.make()
+        now = time.time()
+        for t in range(0, 16):
+            play.tick(now + t)
+            self.assertLess(s.distance(SPOT.x, SPOT.y), 200, t)
+            self.assertEqual((play.pull, play.note), (0, "waits for the party in the corridor"), t)
+        self.go(play, 6, start=now + 17)
+        self.assertEqual(play.pull, 100)
+
+    def test_a_line_that_never_shows_does_not_hold_it_for_ever(self):
+        self.types_s = 1e6
+        s, play, _ = self.make()
+        now = time.time()
+        play.tick(now)
+        self.go(play, 6, start=now + 61)
         self.assertEqual(play.pull, 100)
 
     def test_in_the_room_too_the_one_that_stands_apart_comes_first(self):
@@ -589,6 +614,59 @@ class OthersTest(RunnerCase):
         play.tick(now + 45)
         self.assertTrue(play.walked, "the tank does not come back: after it")
 
+    def test_the_place_is_the_one_where_the_plan_was_said(self):
+        """Trial of 2026-12-27: read with the tank on its way into the room, that spot was held among the monsters."""
+        s, play, _ = self.make(me=DANCER)
+        self.told(s)
+        s.chat[-1]["at"] = (-600, 0)
+        s.players[TANK] = (300, 0)
+        now = time.time()
+        play.tick(now)
+        self.assertEqual(play.tactics.accord.plan.spot, SPOT)
+        play.tick(now + 1)
+        self.assertEqual((s.position[:2], play.note), ((-600, 0), "holds the corridor"))
+
+    def test_nobody_waits_in_the_room_for_a_plan_told_there(self):
+        """A player types on the way in: the corridor is where the corridor is."""
+        s, play, _ = self.make(me=DANCER)
+        self.told(s)
+        s.chat[-1]["at"] = s.players[TANK] = (300, 0)
+        play.tick(time.time())
+        self.assertEqual(play.tactics.accord.plan.spot, SPOT)
+
+    def test_the_healer_waits_with_the_others(self):
+        """Trial of 2026-12-27: it ran after the tank into the room at every lure; hurt members it still goes to."""
+        for hp, waits in ((1.0, True), (0.4, False)):
+            s, other, _ = self.make(me=CRYER)
+            s.char.skills = [{"id": HEAL}]
+            play = HealerPlay(s, other.fighter, other.nav, way="hold", auto=True, tuning={**DEFAULTS, "tactics": 1.0})
+            play.say = lambda *a, **k: None
+            self.told(s)
+            now = time.time()
+            play.tick(now)
+            s.players[TANK] = (900, 0)
+            s.party.members[TANK]["cur_hp"] = int(hp * HP[TANK])
+            for t in range(1, 6):
+                play.tick(now + t)
+            self.assertEqual(s.distance(SPOT.x, SPOT.y) <= 200, waits, play.note)
+            if waits:
+                self.assertEqual(play.note, "holds the corridor")
+                for t in range(6, 60):
+                    play.tick(now + t)
+                self.assertGreater(s.distance(SPOT.x, SPOT.y), 200, "the tank does not come back: after it")
+
+    def test_with_the_plan_known_late_it_goes_back_out(self):
+        """The same trial: two were in the door of the room already when they read it."""
+        s, play, _ = self.make(me=DANCER, at=(200, 0))
+        self.told(s)
+        s.chat[-1]["at"] = (-600, 0)
+        s.players[TANK] = (400, 0)
+        now = time.time()
+        for t in range(3):
+            play.tick(now + t)
+        self.assertLessEqual(s.distance(SPOT.x, SPOT.y), 200)
+        self.assertEqual(play.note, "holds the corridor")
+
     def test_without_a_word_it_goes_after_the_tank(self):
         s, play, _ = self.make(me=DANCER)
         now = time.time()
@@ -770,6 +848,102 @@ class ReviewTest(unittest.TestCase):
         for low in (-0.3, 0.0, -0.3):
             self.director.learn(first.rating.low + low, False)
         self.assertIs(self.director.review(self.make()), first)
+
+
+class KeepRoomTest(RunnerCase):
+    """«Займаємо цю кімнату»: everybody takes the room of the one who says it."""
+
+    def two(self, at):
+        """The room of the test and one behind it, from 3000 on; the character stands at ``at``."""
+        s, play, keeper = self.make(at=at)
+        floor = keeper.map
+        behind = replace(floor.room, id=2, middle=Point(3750, 0, -5000))
+        floor.rooms[2] = behind
+        floor.room_of = lambda x, y: behind if x >= 3000 else floor.room if 0 <= x < 1500 else None
+        return s, play, keeper
+
+    def line(self, s, text, who, own=False):
+        s.chat.append({"time": time.time(), "own": own, "channel": "party", "name": NAMES[who], "object_id": who, "text": text})
+
+    def test_who_says_it_keeps_the_room_too(self):
+        s, play, keeper = self.two((3300, 0))
+        self.line(s, "займаємо цю кімнату", TANK, own=True)
+        keeper._listen(time.time(), keeper.mates())
+        self.assertEqual((keeper.kept, keeper.room.id, keeper.said), (2, 2, []), "and does not answer itself")
+
+    def test_the_room_is_the_one_where_it_was_said(self):
+        """Trial of 2026-12-27: read 15 s later, beside another room."""
+        for own, who in ((True, TANK), (False, CRYER)):
+            s, play, keeper = self.two((600, 0))
+            s.players[CRYER] = (600, 0)
+            self.line(s, "займаємо цю кімнату", who, own=own)
+            s.chat[-1]["at"] = (3300, 0)
+            keeper._listen(time.time(), keeper.mates())
+            self.assertEqual(keeper.kept, 2)
+
+    def test_a_line_keeps_the_place_of_its_speaker(self):
+        s = SimpleNamespace(char=SimpleNamespace(object_id=1), position=(5, 6, 7), players={2: (8, 9)},
+                            party=SimpleNamespace(members={3: {"pos": (10, 11, 12)}, 4: {}}))
+        places = [GameSession._place_of(s, oid) for oid in (1, 2, 3, 4, 5)]
+        self.assertEqual(places, [(5, 6), (8, 9), (10, 11), None, None])
+        s.party = None
+        self.assertIsNone(GameSession._place_of(s, 3))
+
+    def test_an_answer_does_not_name_another_room(self):
+        s, play, keeper = self.two((600, 0))
+        s.players[CRYER] = (3300, 0)
+        self.line(s, "займаємо цю кімнату", CRYER)
+        for own, text in ((True, WORDS["keep"]), (True, "ага, стоїмо тут")):
+            self.line(s, text, TANK, own=own)
+        keeper._listen(time.time(), keeper.mates())
+        self.assertEqual(keeper.kept, 2)
+
+    def test_one_out_of_sight_is_taken_to_be_beside_us(self):
+        s, play, keeper = self.two((3300, 0))
+        s.players.pop(CRYER, None)
+        s.party.members[CRYER]["pos"] = ()
+        self.line(s, "займаємо цю кімнату", CRYER)
+        keeper._listen(time.time(), keeper.mates())
+        self.assertEqual(keeper.kept, 2)
+
+    def test_a_chosen_room_is_gone_to_though_monsters_live_in_ours(self):
+        s, play, keeper = self.two((600, 0))
+        s.players = {o: (500, 0) for o in s.players}
+        now = time.time()
+        self.assertIn("hit", [keeper.decide(now + i).kind for i in range(4)])
+        now += 4
+        keeper.choice = {2: (100.0, None)}
+        keeper.survey = lambda now: keeper.choice
+        self.assertTrue(keeper.wish(2))
+        self.assertEqual(keeper.decide(now).why, "goes on", "says so and gives the others a moment")
+        self.assertIn(WORDS["go"], keeper.said)
+        order = keeper.decide(now + NOTICE_S + 0.1)
+        self.assertEqual((order.kind, order.room), ("go", 2))
+
+    def test_on_the_way_back_to_the_kept_room_nobody_is_told_to_go_on(self):
+        s, play, keeper = self.two((600, 0))
+        s.players = {o: (500, 0) for o in s.players}
+        keeper.kept = 2
+        keeper.survey = lambda now: {2: (100.0, None)}
+        now = time.time()
+        orders = [keeper._elsewhere(now + later, keeper.mates(), False) for later in (0, NOTICE_S + 0.1)]
+        self.assertEqual((orders[-1].kind, orders[-1].room), ("go", 2))
+        self.assertNotIn(WORDS["go"], keeper.said)
+
+    def test_a_word_to_go_on_frees_the_room_for_all(self):
+        for own, who in ((True, TANK), (False, CRYER)):
+            s, play, keeper = self.two((600, 0))
+            keeper.kept = 1
+            self.line(s, "йдемо далі", who, own=own)
+            keeper._listen(time.time(), keeper.mates())
+            self.assertEqual(keeper.kept, 0)
+
+    def test_a_room_asked_for_comes_before_a_chosen_one(self):
+        s, play, keeper = self.two((600, 0))
+        keeper.choice = {2: (100.0, None)}
+        self.line(s, "займаємо цю кімнату", TANK, own=True)
+        keeper._listen(time.time(), keeper.mates())
+        self.assertFalse(keeper.wish(2))
 
 
 class WeaponTest(unittest.TestCase):

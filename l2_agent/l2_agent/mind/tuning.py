@@ -47,6 +47,10 @@ DEFAULTS: dict[str, float] = {
     "heal_below": 0.6,
     "battle_heal_below": 0.4,
     "group_heal_below": 0.7,
+    # ... between the fights Heal on those below calm_heal_below too, as long as calm_heal_mp of its MP is left for the
+    # next one: nobody sits for the HP then
+    "calm_heal_below": 0.85,
+    "calm_heal_mp": 0.5,
     "healer_sit_mp": 0.3,
     # who knows dances or songs, in the fight: 1 keeps them on the party (buffsets.BATTLE), 0 leaves them; a Mana
     # Potion below this share of MP while it dances
@@ -58,6 +62,8 @@ DEFAULTS: dict[str, float] = {
     "potion_hp_healer": 0.4,
     # guard: a monster on another party member is taken by Aggression (at most this often per monster) or attacked
     "aggression_every_s": 4,
+    # ... one on another tank only below this share of that tank's HP, by a tank that has more left
+    "relieve_tank_hp": 0.35,
     # ... when it hit the member within this many seconds and is within guard_range of the character
     "guard_s": 3.0,
     "guard_range": 900.0,

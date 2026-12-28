@@ -18,7 +18,7 @@ import random
 import time
 from dataclasses import dataclass, field
 
-from ..density import most_fierce
+from ..density import PACK, most_fierce
 from ..knowledge import NO_WAY
 from ..mind.directives import BIASES, MODES
 from ..mind.rally import NOBODY, WITH
@@ -88,6 +88,9 @@ CROWD_BASE, CROWD_EACH = 3.0, 1.5
 #: each aggressive monster on the way over what one alone can take makes a place so much less likely. 2026-12-26: 10 of
 #: the 30 deaths of 48 minutes were four healers and mages who went back alone past the same camp, up to three times each
 WAY_EACH = 0.6
+#: where every monster comes by itself (no pack), three and more stand so many aggressive ones more: 0.2-0.3 deaths an hour
+#: and head with 3-5 of them, 0.3-0.8 where they come by twos; a place of twos is chosen so much less
+LONERS_MORE, TWOS = 2, 0.3
 #: a status older than this tells nothing
 FRESH_S = 60.0
 
@@ -413,6 +416,9 @@ class PartyFinder:
             if place != self.place or self.state == GATHERING and not self._went \
                     or self.state == PLAYING and self.trip is None \
                     and self._off_place() > (IN_PLACE if self.life.quiet(now) else AT_PLACE):
+                if self.state == PLAYING and place != self.place:
+                    self._remember(now)
+                    self.life.moved()
                 self.place, self.place_level = place, int(leader.get("level") or 0)
                 self._travel(now)
             return True
@@ -517,11 +523,19 @@ class PartyFinder:
 
     def _open_places(self, members: int) -> list[dict]:
         """The places for so many: none where it went badly, no crowd too big, no more aggressive ones than they stand."""
-        places = [p for p in self._status.get("places") or [] if p["place"] not in self._bad and not p.get("deadly")]
+        packed = self._packed()
+        places = [p for p in self._status.get("places") or [] if p["place"] not in self._bad and not p.get("deadly")
+                  and p["place"] not in packed]
         places = [p for p in places if p.get("crowd", 0) <= CROWD_BASE + CROWD_EACH * members]
         # not where the aggressive ones stand too close for so many; with nothing better the least of them
         most = max(most_fierce(members), min((p.get("fierce", 0) for p in places), default=0))
-        return [p for p in places if p.get("fierce", 0) <= most]
+        return [p for p in places if p.get("fierce", 0) <= most + (LONERS_MORE if members >= 3 and p.get("pack") == 1 else 0)]
+
+    def _packed(self) -> set[str]:
+        """The places where a monster brings a big pack along, at the spot or on the way; none when all are like that."""
+        places = [p for p in self._status.get("places") or [] if p["place"] not in self._bad and not p.get("deadly")]
+        packed = {p["place"] for p in places if p.get("pack", 0) > PACK}
+        return packed if len(packed) < len(places) else set()
 
     def _choose_place(self, now: float, going: int = 0) -> str:
         """
@@ -534,6 +548,7 @@ class PartyFinder:
         taken = {ad.place for ad in self.ads.recent(GATHERS, now)}
         # a party does not walk in step, and who died comes back alone: the way is weighed as for one
         weights = [p["count"] / (1.0 + p.get("distance", 0) / 30000.0) * (0.3 if p["place"] in taken else 1.0)
+                   * (TWOS if p.get("pack", 0) > 1 else 1.0)
                    * p.get("ordered", 1.0)  # players buy what falls there
                    * WAY_EACH ** max(p.get("way", 0) - most_fierce(1), 0) for p in places]
         return self.rng.choices(places, weights)[0]["place"]
@@ -588,7 +603,7 @@ class PartyFinder:
 
     def _fitting(self, now: float) -> list[Ad]:
         """The ads of others who gather a party and want one like it."""
-        avoided = {*self._bad, *(p["place"] for p in self._status.get("places") or [] if p.get("deadly"))}
+        avoided = {*self._bad, *self._packed(), *(p["place"] for p in self._status.get("places") or [] if p.get("deadly"))}
         return [ad for ad in self.ads.recent(GATHERS, now) if ad.author not in self._asked and ad.place not in avoided
                 and self._attitude(ad.author) > -0.2 and ad.fits(self._level, self._role, SPREAD)]
 
@@ -835,7 +850,13 @@ class PartyFinder:
             return
         self._leave(now)
 
+    def _remember(self, now: float) -> None:
+        """The place it goes away from, when the party died there again and again: with the next party neither."""
+        if self.place and self.life.too_hard(now):
+            self._bad[self.place] = now
+
     def _leave(self, now: float) -> None:
+        self._remember(now)
         self.state, self.since, self.organizes, self.place = ALONE, now, False, ""
         self.trip, self.talk, self._went, self._calls = None, None, False, 0
         self.promised.clear()

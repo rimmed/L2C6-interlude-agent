@@ -112,8 +112,8 @@ class KbStore:
     def nearest_spawn(self, npc_id: int, x: float, y: float, area: Area | None = None) -> Point | None:
         return self.t.nearest_spawn(int(npc_id), x, y, area)
 
-    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0) -> list[tuple]:
-        return [tuple(float(v) for v in row) for row in self.t.threats(a, b, level, margin)]
+    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0, company: bool = False) -> list[tuple]:
+        return [tuple(float(v) for v in row) for row in self.t.threats(a, b, level, margin, company)]
 
     def dangerous(self, x: float, y: float, level: int, radius: float | None = None) -> bool:
         return self.t.dangerous(x, y, level) if radius is None else self.t.dangerous(x, y, level, radius)
@@ -127,6 +127,10 @@ class KbStore:
     def fierce_at(self, points: list, level: int) -> list[int]:
         """How many aggressive monsters live around each (x, y, z) of ``points``."""
         return self.t.fierce_at(points, int(level))
+
+    def packs_at(self, points: list, level: int) -> list[int]:
+        """How many monsters come at once for one that is hit, around each (x, y, z) of ``points``."""
+        return self.t.packs_at(points, int(level))
 
     def npcs_in(self, area: Area, types: list[str] | tuple[str, ...] | None = None) -> list[dict]:
         df = self.t.npcs_in(area, tuple(types) if types is not None else None)
@@ -250,13 +254,15 @@ class KbStore:
         self.t.preload()
         self.localref()
         self.t._threats  # noqa: B018
+        self.t._company  # noqa: B018
         self.t._aggressive  # noqa: B018
+        self.t._packs  # noqa: B018
 
 
 #: the methods a client may call (``hello`` and ``stats`` are the server's own)
 METHODS = frozenset({
     "localref", "npc_name", "item_name", "item_price", "spawn_points", "nearest_spawn", "threats", "dangerous", "dangerous_at",
-    "fierce_at",
+    "fierce_at", "packs_at",
     "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "givers", "buylists_of", "buylist_rows", "sellers_of",
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
     "signs_dungeons", "tool", "recipes",

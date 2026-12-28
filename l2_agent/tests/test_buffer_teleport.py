@@ -246,6 +246,7 @@ class ObserverTest(unittest.TestCase):
         t.session, t.nav = s, SimpleNamespace(stand_up=lambda: None)
         t.observer = SimpleNamespace(leaving=lambda kind, **k: told.append(("leaving", kind)),
                                      after_jump=lambda: told.append(("after", None)))
+        t.fighter = SimpleNamespace(attackers=lambda: [])
         self.assertTrue(t.escape())
         self.assertEqual(told, [("leaving", "escape"), ("after", None)])
 

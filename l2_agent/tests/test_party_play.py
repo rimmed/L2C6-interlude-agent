@@ -95,6 +95,7 @@ class FakeApproach:
 
     def __init__(self, session=None, blocked=()):
         self.session, self.blocked, self.failed, self.interrupt = session, set(blocked), {}, None
+        self.traps = set()  # places one gets to and not back from
 
     def way_length(self, mob, now):
         world = self.session.world
@@ -103,6 +104,9 @@ class FakeApproach:
 
     def clear(self, mob):
         return True
+
+    def comes_back(self, spot):
+        return (spot.x, spot.y) not in self.traps
 
 
 class FakeFighter:
@@ -274,6 +278,49 @@ class LeadTest(unittest.TestCase):
         s.mob(11, 1500, 0)
         play.tick(time.time())
         self.assertEqual(play.pull, 0)
+
+    def test_the_field_does_not_wander_with_the_party(self):
+        """2026-12-27: a field of 2500 was measured from the party; it hunted its way to the rim of a crater."""
+        s, play = make(way="lead")
+        s.position = (900, 0, -5000)
+        s.players[HEALER] = (900, 0)
+        play._radius, play.field = 1000.0, Point(0, 0, -5000)
+        s.mob(11, 1200, 0)  # near the party, off the field
+        play.tick(time.time())
+        self.assertEqual(play.pull, 0)
+        s.mob(12, 700, 0)
+        now = time.time()
+        play.tick(now)
+        self.assertEqual(play.pull, 12)
+        s.char.radar.entries[12]["x"] = 1300  # a little past the edge: goes on
+        play.tick(now + 1)
+        self.assertEqual(play.pull, 12)
+        s.char.radar.entries[12]["x"] = 1500
+        play.listen(attack(12, HEALER), now + 2)
+        play._keep_pull(now + 2)
+        self.assertEqual(play.pull, 12, "it hits one of the party: fought wherever it is")
+        play.fight.seen.on_us.clear()
+        play._keep_pull(now + 3)
+        self.assertEqual(play.pull, 0)
+
+    def test_off_the_field_with_nothing_to_fight_it_goes_back(self):
+        s, play = make(way="lead")
+        went = []
+        play.nav.move_to = lambda to, **k: went.append(to)
+        play._radius, play.field = 1000.0, Point(3000, 0, -5000)
+        play.tick(time.time())
+        self.assertEqual(went, [play.field])
+        play.field = Point(500, 0, -5000)
+        play.tick(time.time())
+        self.assertEqual(len(went), 1, "on it already")
+
+    def test_a_monster_in_a_hole_is_not_pulled(self):
+        s, play = make(way="lead")
+        s.mob(10, 300, 0)
+        s.mob(11, 500, 0)
+        play.fighter.approach.traps = {(300, 0)}
+        play.tick(time.time())
+        self.assertEqual(play.pull, 11)
 
     def test_a_pull_never_reached_is_given_up(self):
         s, play = make(way="lead")

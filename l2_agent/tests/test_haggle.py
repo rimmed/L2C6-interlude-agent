@@ -473,6 +473,20 @@ class MeetTest(unittest.TestCase):
         self.assertEqual(w.went, [gate.spot], "no walking to and fro")
         self.assertLess(w.now, 800.0)
 
+    def test_the_store_is_open_while_the_seller_waits(self):
+        """2026-12-27: two kept their stores shut for 7 and 8 minutes for one who did not come."""
+        gate, kept = landmark_in("біля гк", "Dion"), []
+        w = TownWorld(self.GATE, self.SQUARE)
+        dd = DirectDeal(w, None, 0.8, random.Random(1), None, lambda x, y: w.go(Point(int(x), int(y), 0), lambda: False),
+                        go=w.go, store=lambda open_: kept.append((open_, w.now)))
+        with mock.patch("l2_agent.market.deal.time", SimpleNamespace(time=lambda: w.now)):
+            self.assertIsNone(dd._meet("Kodane", 600.0, lambda: False, gate, "Dion", None, True, 300))
+            self.assertEqual([open_ for open_, _ in kept], [True, False])
+            self.assertGreater(kept[1][1] - kept[0][1], 500.0)
+            kept.clear()
+            dd._meet("Kodane", 600.0, lambda: False, gate, "Dion", None, False, 300)
+            self.assertEqual(kept, [], "a buyer keeps none")
+
     def test_nothing_named_the_town_has_a_place(self):
         w = TownWorld(self.SQUARE, (15631, 142885))
         with mock.patch("l2_agent.market.deal.landmark_for", lambda *_: landmark_in("гк", "Dion")):

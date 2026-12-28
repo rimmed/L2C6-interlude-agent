@@ -16,16 +16,24 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ..knowledge import DANGER_LEVELS, DANGER_RADIUS, DATA_DIR, FIERCE_BELOW, FIERCE_FLOOR, FIERCE_REACH, Area, Point
+from ..knowledge import (DANGER_LEVELS, DANGER_RADIUS, DATA_DIR, FIERCE_BELOW, FIERCE_FLOOR, FIERCE_REACH, PACK_BELOW,
+                         PACK_FLOOR, PACK_REACH, Area, Point)
+from . import mob_clans
 
 #: the way to a place is looked at this often, and so far above and below the straight line
 WAY_STEP, WAY_FLOOR = 500.0, 1200.0
+#: a monster's help range is counted from its edge
+COLLISION = 20.0
+#: the pack of a spot: so many of a hundred monsters around it bring no bigger one
+PACK_SHARE = 75
 
 log = logging.getLogger(__name__)
 
 #: the columns of the recipes: a data folder made before there was crafting has no such file
 RECIPES = ("id", "item_id", "name", "level", "dwarven", "success_rate", "product_id", "product_count", "mp", "hp",
            "ingredients")
+#: a peaceful monster so near to an aggressive one is of its company; the way keeps so far from it
+COMPANY_NEAR, COMPANY_RANGE = 2000.0, 600.0
 
 
 class KbTables:
@@ -140,9 +148,29 @@ class KbTables:
         level = kind["level"].where(kind["type"] == "Monster", 999)  # a raid boss is a match for everybody
         return np.column_stack([rows["cx"], rows["cy"], rows["cz"], kind["aggro_range"], level]).astype(float)
 
-    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0) -> list[tuple]:
-        """(x, y, z, range) of the aggressive monsters of ``level`` or higher round the way from ``a`` to ``b``."""
-        t = self._threats
+    @cached_property
+    def _company(self) -> np.ndarray:
+        """
+        The spawns of the others that live among aggressive ones, like :attr:`_threats`: they come to the help of their
+        clan (the reference has no clans), as the ants of the Ant Nest do. The range is ``COMPANY_RANGE``.
+        """
+        npcs = self.npcs[~self.npcs["is_aggressive"].astype(bool) & (self.npcs["type"] == "Monster")]
+        rows = self.spawns[self.spawns["npc_id"].isin(npcs.index) & self.spawns["cx"].notna()]
+        spots = rows[["cx", "cy", "cz"]].to_numpy(float)
+        fierce = self._threats[:, :3]
+        among = np.zeros(len(spots), bool)
+        for i in range(0, len(spots), 500):
+            d = spots[i:i + 500, None, :] - fierce[None, :, :]
+            among[i:i + 500] = ((np.hypot(d[..., 0], d[..., 1]) < COMPANY_NEAR) & (np.abs(d[..., 2]) < 300)).any(axis=1)
+        level = npcs.loc[rows["npc_id"], "level"].to_numpy(float)
+        return np.column_stack([spots, np.full(len(spots), COMPANY_RANGE), level])[among]
+
+    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0, company: bool = False) -> list[tuple]:
+        """
+        (x, y, z, range) of the aggressive monsters of ``level`` or higher round the way from ``a`` to ``b``;
+        ``company``: and of those that live among them.
+        """
+        t = np.vstack([self._threats, self._company]) if company else self._threats
         near = t[(t[:, 0] >= min(a.x, b.x) - margin) & (t[:, 0] <= max(a.x, b.x) + margin)
                  & (t[:, 1] >= min(a.y, b.y) - margin) & (t[:, 1] <= max(a.y, b.y) + margin) & (t[:, 4] >= level)]
         return [tuple(row[:4]) for row in near]
@@ -220,12 +248,54 @@ class KbTables:
         cx, cy, lv = self._aggressive_arrays
         cz, count = self._fierce_arrays
         strong, most = lv >= level - FIERCE_BELOW, 0
-        steps = max(int(np.hypot(end[0] - start[0], end[1] - start[1]) // WAY_STEP), 1)
-        for i in range(steps + 1):
-            x, y, z = (a + (b - a) * i / steps for a, b in zip(start, end))
+        for x, y, z in _steps(start, end):
             near = strong & ((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < WAY_FLOOR)
             most = max(most, int(count[near].sum()))
         return most
+
+    @cached_property
+    def _packs(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """
+        x, y, z and level of every monster spawn, and how many come when one of it is hit: itself and those of its clan
+        within its help range, aggressive or not. Of a territory's monsters as many as live on so much of its ground.
+        """
+        m = self.spawns.merge(self.npcs[["type", "level"]], left_on="npc_id", right_index=True)
+        m = m[(m["type"] == "Monster") & m["cx"].notna()].sort_values("cx")
+        x, y, z = (m[c].to_numpy(float) for c in ("cx", "cy", "cz"))
+        level, count = m["level"].to_numpy(), m["count"].fillna(1).to_numpy(float)
+        ground = np.array([_ground(t) if fixed != fixed else 0.0 for t, fixed in zip(m["territories"], m["x"])], float)
+        known = mob_clans.load()
+        clans = [known.get(int(i), (0, frozenset())) for i in m["npc_id"]]
+        size = np.ones(len(m))
+        for i, (reach, mine) in enumerate(clans):
+            if not mine:
+                continue
+            reach += COLLISION
+            lo, hi = np.searchsorted(x, (x[i] - reach, x[i] + reach))
+            near = (y[lo:hi] - y[i]) ** 2 + (x[lo:hi] - x[i]) ** 2 + (z[lo:hi] - z[i]) ** 2 <= reach ** 2
+            for j in np.flatnonzero(near & (level[lo:hi] >= level[i] - PACK_BELOW)) + lo:
+                if mob_clans.helps(mine, clans[j][1]):
+                    share = min(math.pi * reach ** 2 / ground[j], 1.0) if ground[j] else 1.0
+                    size[i] += (count[j] - (i == j)) * share
+        return x, y, z, level, size
+
+    def _pack(self, x: float, y: float, z: float, level: int, floor: float) -> int:
+        px, py, pz, lv, size = self._packs
+        lo, hi = np.searchsorted(px, (x - PACK_REACH, x + PACK_REACH))
+        near = ((px[lo:hi] - x) ** 2 + (py[lo:hi] - y) ** 2 <= PACK_REACH ** 2) & (np.abs(pz[lo:hi] - z) < floor) \
+            & (lv[lo:hi] >= level - PACK_BELOW)
+        return int(np.percentile(size[lo:hi][near], PACK_SHARE) + 0.5) if near.any() else 0
+
+    def packs_at(self, points: list, level: int) -> list[int]:
+        """
+        How many monsters come at once for one that is hit, around each (x, y, z): the pack most of them bring at most,
+        without those far under ``level``. 0: no monsters there.
+        """
+        return [self._pack(x, y, z, level, PACK_FLOOR) for x, y, z in points]
+
+    def pack_along(self, start: tuple[float, float, float], end: tuple[float, float, float], level: int) -> int:
+        """The most of :meth:`packs_at` on the straight way from ``start`` to ``end`` (see :meth:`fierce_along`)."""
+        return max(self._pack(*p, level, WAY_FLOOR) for p in _steps(start, end))
 
     # ------------------------------------------------------------------
     # Trade and quests
@@ -254,6 +324,21 @@ class KbTables:
             if entry["file"] == file:
                 return entry["html"]
         return None
+
+
+def _steps(start: tuple[float, float, float], end: tuple[float, float, float]) -> list[tuple[float, ...]]:
+    """Points on the straight way, ``WAY_STEP`` apart, both ends too."""
+    n = max(int(np.hypot(end[0] - start[0], end[1] - start[1]) // WAY_STEP), 1)
+    return [tuple(a + (b - a) * i / n for a, b in zip(start, end)) for i in range(n + 1)]
+
+
+def _ground(territories) -> float:
+    """The area of a spawn's polygons."""
+    total = 0.0
+    for t in territories if territories is not None else ():
+        n = [(float(p[0]), float(p[1])) for p in t["nodes"]]
+        total += abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(n, n[1:] + n[:1]))) / 2.0
+    return total
 
 
 def _spawn_centre(row) -> tuple[float, float, float]:

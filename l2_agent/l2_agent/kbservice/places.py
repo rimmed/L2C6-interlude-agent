@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from ..density import PACK
 from .tables import KbTables
 
 #: monsters of a place from this far below the level to this far above it
@@ -24,6 +25,8 @@ SURFACE = r"^[0-9]+_[0-9]+$"
 FEW, STEEP = 3, 1500.0
 #: spots of a place: when no way leads to the richest one, the next is taken
 SPOTS = 3
+#: the richest spots of a place that are looked at: those without big packs go first
+LOOKED_AT = 12
 #: a place's crowd: the monsters no more than CROWD_BELOW under the level this near to its spot, on its floor. They
 #: help each other and come along: the more there are, the bigger a party has to be
 CROWD_REACH, CROWD_FLOOR, CROWD_BELOW = 1500.0, 300.0, 4
@@ -35,7 +38,8 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
     """
     ``place``, ``x``, ``y``, ``z``, ``count`` (fitting monsters), ``crowd`` (monsters around the spot),
     ``fierce`` (the aggressive ones of them, or those on the way from the gatekeeper's exit, if they are more) of the
-    places for ``level``, the richest first; ``way``: those on the way alone, from ``exit`` (x, y, z) of the gatekeeper; ``npcs``: npc id (a string) -> how many. 2026-12-26: a
+    places for ``level``, the richest first; ``way``: those on the way alone, from ``exit`` (x, y, z) of the gatekeeper; ``pack``: how many
+    monsters come at once for one that is hit, at the spot or on the way (``way_pack``: there alone); ``npcs``: npc id (a string) -> how many. 2026-12-26: a
     party of two went to a spot with one aggressive monster around it and died five times among the eight on the way
     there, 9,000 long.
     """
@@ -73,13 +77,15 @@ def _places(tables: KbTables, s: pd.DataFrame, named: pd.DataFrame, level: int, 
         if total < LEAST:
             continue
         spots = []
-        for row in group.sort_values("n", ascending=False).head(5).itertuples():
-            if len(spots) < SPOTS and not tables.dangerous(float(row.cx), float(row.cy), level):
+        for row in group.sort_values("n", ascending=False).head(LOOKED_AT).itertuples():
+            if not tables.dangerous(float(row.cx), float(row.cy), level):
                 spot = (float(row.cx), float(row.cy), float(row.cz))
-                way = tables.fierce_along(exits[name], spot, level)
+                way, way_pack = (f(exits[name], spot, level) for f in (tables.fierce_along, tables.pack_along))
                 spots.append({"x": int(row.cx), "y": int(row.cy), "z": int(row.cz),
                               "crowd": _crowd(tables, row.cx, row.cy, row.cz, level),
-                              "fierce": max(tables.fierce_at([spot], level)[0], way), "way": way})
+                              "fierce": max(tables.fierce_at([spot], level)[0], way), "way": way,
+                              "pack": max(tables.packs_at([spot], level)[0], way_pack), "way_pack": way_pack})
+        spots = sorted(spots, key=lambda p: max(p["pack"], PACK))[:SPOTS]
         if spots:
             out.append({"place": str(name), "count": total, **spots[0], "exit": [int(v) for v in exits[name]],
                         "npcs": {str(i): int(n) for i, n in group.groupby("npc_id")["n"].sum().items()},

@@ -35,10 +35,19 @@ from .support import SupportAlone
 
 log = logging.getLogger(__name__)
 
+#: a servitor that hit its target strikes again within this long after its last blow is forgotten; one sent at a monster
+#: gets there within this long
+PET_BETWEEN_S, PET_COMES_S = 2.0, 6.0
 #: skills that do nothing but give HP, or MP, back; cures
 HP_EFFECTS = frozenset({"Heal", "HealOverTime", "HealPercent"})
 MP_EFFECTS = frozenset({"ManaHeal", "ManaHealByLevel", "ManaHealOverTime", "ManaHealPercent"})
 CURES = frozenset({"DispelBySlot"})
+#: which abnormal types each cure a character learns takes away (``tests/test_cures.py`` checks them against the datapack)
+_ROOTS = frozenset({"ROOT_PHYSICALLY", "ROOT_MAGICALLY"})
+CURED = {21: frozenset({"POISON"}), 34: frozenset({"BLEEDING"}), 44: frozenset({"BLEEDING"}), 61: frozenset({"BLEEDING"}),
+         453: frozenset({"ROOT_PHYSICALLY"}), 461: _ROOTS | {"SPEED_DOWN"}, 1012: frozenset({"POISON"}),
+         1018: frozenset({"POISON", "BLEEDING", "PARALYZE", "TURN_STONE"}), 1020: frozenset({"POISON", "BLEEDING"}),
+         1300: frozenset({"POISON", "BLEEDING"}), 1301: _ROOTS | {"PARALYZE", "ATTACK_TIME_UP", "SPEED_DOWN"}}
 
 
 @dataclass
@@ -182,6 +191,8 @@ class Fighter:
         self._moved_at = 0.0
         #: when the model was last asked for a potion in the middle of a cast
         self._cast_asked = 0.0
+        #: the monster the servitor was last sent at, and when
+        self._pet_sent: tuple[int, float] = (0, 0.0)
         self._looked_at = 0.0
         #: what :meth:`threat_ahead` found: (npc id, name)
         self._threat: tuple[int, str] | None = None
@@ -196,6 +207,8 @@ class Fighter:
         self.density = Density(session)
         #: the target the party play chose, 0: the model's choice. It decides how to hit it, not whom
         self.keeps = 0
+        #: called each round of every fight, those on the way as well (a quest's weapon for the last blow)
+        self.each_round: Callable[[], object] | None = None
 
     @recorded("hunt", lambda self, *a, monsters=None, **k: {"home": list(self.session.position),
                                                           "monsters": sorted(monsters or [])}, judge_hunt)
@@ -233,6 +246,8 @@ class Fighter:
             self._on_dead(now)
             return False
         self._restart_sent = 0.0
+        if self.each_round is not None:
+            self.each_round()
         if self.leave_raid(now):
             return False
         self.support.update()
@@ -265,7 +280,7 @@ class Fighter:
         if now - self._last_decision < self.cfg.decision_interval:
             return False
         if executor.busy(now):
-            self.drink_in_cast(now)
+            self.act_in_cast(now)
             return False
         return not self._come_closer(now)
 
@@ -275,6 +290,10 @@ class Fighter:
         if self.support.sleeps(self.attackers(now), now):
             self._last_decision = now
             self.did.append((round(now % 1000, 1), "sleep"))
+            return
+        if self.support.heals(now):
+            self._last_decision = now
+            self.did.append((round(now % 1000, 1), "heal"))
             return
         obs = self._observe(now)
         fighting = world.target_alive() or bool(self.attackers(now))
@@ -287,6 +306,8 @@ class Fighter:
             decision = replace(decision, action="attacked", skill_id=None)
         here = s.position
         did = executor.execute(decision, now)
+        if decision.action == "pet_attack":
+            self._pet_sent = (world.target_id, now)
         world.pos = here  # the executor takes a move for done; where it really goes the server tells
         if not self.did or self.did[-1][1] != did:
             mob = world.char.radar.entries.get(world.target_id) or {}
@@ -330,7 +351,8 @@ class Fighter:
 
     def _vain_heal(self, skill_id: int) -> bool:
         """
-        A heal or recharge nobody it reaches needs. One for a single target goes to the selected one: with a monster selected
+        A heal, a recharge or a cure nobody it reaches needs (2026-12-27: a summoner cured its servitor of nothing 84 times
+        in 35 minutes). One for a single target goes to the selected one: with a monster selected
         the server refuses it, and a cure too.
         """
         attrs = skill_data.skill_attrs(skill_id)
@@ -339,7 +361,10 @@ class Fighter:
         s, world = self.session, self.session.world
         party = getattr(getattr(s, "party", None), "members", None) or {}
         pet = getattr(s.char, "pet", None) or {}
+        if pet:
+            pet = {**pet, "effects": getattr(s, "servitor_effects", {}).get(pet.get("object_id"), ())}
         me = {k: getattr(s.char, k, 0) for k in ("cur_hp", "max_hp", "cur_mp", "max_mp")}
+        me["effects"] = getattr(s.char, "buffs", None) or ()
         if skill_data.needs_summon(skill_id):
             whom = [pet]
         elif attrs.target_type == "SELF":
@@ -354,32 +379,56 @@ class Fighter:
             whom = [pet]
         else:
             return True
-        if attrs.effects <= CURES:
-            return False
+        if attrs.effects & CURES:
+            # a cure this table does not know stands for a need; the server tells of every effect that comes or goes
+            cured = CURED.get(skill_id)
+            if cured is None or any(skill_data.get_abnormal_type(e["skill_id"]) in cured
+                                    for m in whom for e in m.get("effects") or ()):
+                return False
         kinds = [k for k, effects in (("hp", HP_EFFECTS), ("mp", MP_EFFECTS)) if attrs.effects & effects]
         # numbers that did not come yet stand for a need
         return all(m.get(f"max_{k}") and m.get(f"cur_{k}", 0) > self.cfg.heal_hp * m[f"max_{k}"] for m in whom for k in kinds)
 
-    def drink_in_cast(self, now: float) -> bool:
+    def _pet_idle(self, now: float) -> bool:
+        """The character has a servitor or pet that neither fights its target nor is on the way there."""
+        world = self.session.world
+        pet, mob = getattr(world.char, "pet", None), world.target_id
+        if not pet or pet.get("dead") or not world.target_alive():
+            return False
+        if pet.get("target_id") == mob and now < pet.get("attacking_until", 0.0) + PET_BETWEEN_S:
+            return False
+        sent, at = self._pet_sent
+        return sent != mob or now - at > PET_COMES_S
+
+    def act_in_cast(self, now: float) -> bool:
         """
-        A cast runs: the model is asked as ever, and of all it may answer only a healing potion is done. The server takes
-        a potion in the middle of a cast and the cast goes on; any other command would break it. (2026-12-26: a warlock
-        of level 48 was asked twice in its last 14 seconds, between casts of 2-6 s, and died with 95 potions in the bag; the
-        model wanted one at 25 % of its HP.) ``True`` when it drank.
+        A cast runs: the model is asked as ever, and of all it may answer only a healing potion and the servitor's attack
+        on the character's own target are done. The server takes both in the middle of a cast and the cast goes on; any
+        other command would break it. (2026-12-26: a warlock of level 48 was asked twice in its last 14 seconds, between
+        casts of 2-6 s, and died with 95 potions in the bag; the model wanted one at 25 % of its HP. 2026-12-27: a phantom
+        summoner's servitor stood by at 98 of 140 kills: at each decision a spell came before its order.) ``True`` when
+        it did one of them.
         """
         s, world, executor = self.session, self.session.world, self.session.executor
         if now >= world.cast_until or now - self._cast_asked < self.cfg.decision_interval:
             return False
-        if s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1) or find_healing_potion(world.char) is None:
+        idle = self._pet_idle(now)
+        if not idle and (s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1) or find_healing_potion(world.char) is None):
             return False
         self._cast_asked = now
         history = s.encoder.history()
         obs = self._observe(now)
-        decision = s.encoder.act(obs, sample=not self.cfg.greedy, rng=self.rng) if obs.valid["used_item"] else None
-        if decision is None or decision.action != "used_item":
+        may = {a for a, on in (("used_item", True), ("pet_attack", idle)) if on and obs.valid.get(a)}
+        decision = s.encoder.act(obs, sample=not self.cfg.greedy, rng=self.rng) if may else None
+        if decision is not None and decision.action == "pet_attack" and self.keeps == world.target_id:
+            decision = replace(decision, mob_object_id=self.keeps)  # as in decide: whom to fight is settled
+        if decision is None or decision.action not in may \
+                or decision.action == "pet_attack" and decision.mob_object_id not in (None, world.target_id):
             s.encoder.restore(history)  # nothing was done: the next decision sees no step here
             return False
         did = executor.execute(decision, now)
+        if decision.action == "pet_attack":
+            self._pet_sent = (world.target_id, now)
         self.did.append((round(now % 1000, 1), did, int(world.char.cur_hp), int(world.char.cur_mp), "in a cast", None,
                          len(self.attackers(now)), len(world.char.radar.entries)))
         return True
@@ -530,6 +579,12 @@ class Fighter:
             if not near:
                 return False
             item = min(near, key=lambda i: world.distance_to(i["x"], i["y"]))
+            if not self.approach.comes_back(Point(int(item["x"]), int(item["y"]), int(item["z"]))):
+                self.loot_left += 1
+                log.info("Left %s: no way back from %s", s.knowledge.item_name(item.get("item_id", 0)),
+                         (item["x"], item["y"], item["z"]))
+                self._drop_loot(item["object_id"])
+                return False
             self._pickup_tries = 0
         far = world.distance_to(item["x"], item["y"])
         if far > PICKUP_WALK:

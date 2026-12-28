@@ -15,7 +15,7 @@ from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 from l2_client.tools.data import skill_data
 
-from ..roles import heals, role_of
+from ..roles import heals, role_of, taunts as turns
 from ..rooms.comfort import Member
 from ..rooms.table import Mob, mob
 from ..servitors import owners
@@ -145,6 +145,12 @@ def puts_to_sleep(skill: int) -> bool:
     return attrs is not None and "Sleep" in attrs.effects
 
 
+def roots(skill: int) -> bool:
+    skill_data.load_skill_data()
+    attrs = skill_data.skill_attrs(skill)
+    return attrs is not None and "Root" in attrs.effects
+
+
 class FightView:
     """What a session tells of the fight."""
 
@@ -155,6 +161,8 @@ class FightView:
         #: monster -> who of us hit it -> when
         self.hit: dict[int, dict[int, float]] = {}
         self._sleeps: dict[int, float] = {}
+        #: monster -> (who of us cast hate on it last, when)
+        self.turned: dict[int, tuple[int, float]] = {}
         #: who fights with soulshots (:class:`..rooms.shots.ShotWatch`), ``None``: not known, taken for granted
         self.shots = None
         #: monster -> what the others took off it since its HP was last told (the server tells that of our target only)
@@ -176,6 +184,8 @@ class FightView:
             cast = packets.parse_magic_skill_use(body)
             if cast and cast["caster_id"] != cast["target_id"]:
                 self.blow(cast["caster_id"], [cast["target_id"]], now)
+                if cast["caster_id"] in self.us() and turns(cast["skill_id"]):
+                    self.turned[cast["target_id"]] = (cast["caster_id"], now)
                 if self._known(cast["target_id"]) and puts_to_sleep(cast["skill_id"]):
                     self._sleeps[cast["target_id"]] = now + SLEEP_S
 
@@ -207,7 +217,7 @@ class FightView:
         self.hit = {m: kept for m, by in self.hit.items() if not gone(m)
                     and (kept := {a: at for a, at in by.items() if now - at <= FIGHT_S})}
         self._sleeps = {m: t for m, t in self._sleeps.items() if t > now and not gone(m)}
-        for kept in (self.since, self._taken, self._told):
+        for kept in (self.since, self._taken, self._told, self.turned):
             for m in [m for m in kept if gone(m)]:
                 del kept[m]
 

@@ -85,6 +85,9 @@ class QuestBook:
 class QuestRunner:
     """Starts and advances quests through dialogs and hunts their items."""
 
+    #: how many levels above the character a quest's monster may be (the career's quests have no weaker ones)
+    levels = QUEST_LEVELS
+
     def __init__(self, session: Session, traveller: Traveller, talker: Talker, hunter: Hunter):
         self.session = session
         self.traveller = traveller
@@ -226,6 +229,8 @@ class QuestRunner:
         facts = replace(facts, kill_npcs=[m for m in facts.kill_npcs if m in hunted]) if wanted is not None else facts
         # taken already (a class quest): with its monsters in camps only, to a camp
         spots = self._spawns(facts) or self._spawns(facts, camps=True)
+        if not spots and self.levels > QUEST_LEVELS:  # one that must be done: where stronger ones live too
+            spots = self._spawns(facts, camps=True, dangerous=True)
         total = HuntResult(reason="no spawn")
         if not spots:
             return total
@@ -295,15 +300,17 @@ class QuestRunner:
             total.reason = "done"
         return total
 
-    def _spawns(self, facts: QuestFacts, camps: bool = False) -> list[tuple[Point, int]]:
+    def _spawns(self, facts: QuestFacts, camps: bool = False, dangerous: bool = False) -> list[tuple[Point, int]]:
         """
         (spawn point, monsters there) of the quest's monsters in the area, alike points merged; ``camps``: also those
-        where more aggressive monsters live than the character can take.
+        where more aggressive monsters live than the character can take; ``dangerous``: and much stronger ones, or
+        where the character died.
         """
         k, level = self.session.knowledge, self.session.char.level
-        # only monsters the character can take (up to QUEST_LEVELS above it), in no aggressive stronger company
-        most, ceiling = level + QUEST_LEVELS, getattr(self.hunter, "ceiling", None)
-        if ceiling is not None:  # it died alone again and again: this quest waits, or its weaker monsters
+        # only monsters the character can take (up to ``levels`` above it), in no aggressive stronger company
+        most, ceiling = level + self.levels, getattr(self.hunter, "ceiling", None)
+        if ceiling is not None and not self.hunter.must:  # it died alone again and again: this quest waits, or its weaker
+            # monsters
             most = min(most, ceiling)
         fit = [m for m in facts.kill_npcs if (npc := k.npc(m)) is not None and int(npc["level"]) <= most]
         found: list[tuple[Point, int]] = []
@@ -312,16 +319,21 @@ class QuestRunner:
                 continue
             p = Point(int(r["cx"]), int(r["cy"]), int(r["cz"]) if r["cz"] == r["cz"] else 0)
             if p not in self._unreachable and (self.area is None or self.area.contains(p.x, p.y)) \
-                    and not self.hunter.avoids(p.x, p.y):
+                    and (dangerous or not self.hunter.avoids(p.x, p.y)):
                 found.append((p, int(r["count"] or 1)))
         out: dict[Point, int] = {}
         for (p, count), danger in zip(found, k.dangerous_at([p for p, _ in found], level)):
-            if not danger:
+            if dangerous or not danger:
                 out[p] = out.get(p, 0) + count
-        if camps:
-            return list(out.items())
-        packed = self.hunter.too_much([(p.x, p.y, p.z) for p in out])
-        return [spot for spot, much in zip(out.items(), packed) if not much]
+        clear = set(self.hunter.clear_of_raids(list(out)))
+        out = {p: n for p, n in out.items() if p in clear}
+        if not camps:
+            packed = self.hunter.too_much([(p.x, p.y, p.z) for p in out])
+            out = {p: n for (p, n), much in zip(out.items(), packed) if not much}
+        if camps or self.hunter.must:
+            rim = set(self.hunter.least_packed(list(out)))
+            out = {p: n for p, n in out.items() if p in rim}
+        return list(out.items())
 
     def too_hard(self, quest_id: int) -> bool:
         """The quest has monsters to hunt but none the character can take yet, or alone, where they live: later."""

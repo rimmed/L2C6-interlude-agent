@@ -13,6 +13,7 @@ import json
 import logging
 import random
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from l2_client import packets
@@ -26,7 +27,7 @@ from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
 from .craft.planner import GRADES
 from .dialog import Talker
-from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shots_left
+from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
 from .errands import Errands
 from .geomap import GeoMap
 from .huntcheck import SHOTS, HuntCheck
@@ -36,27 +37,34 @@ from .navigation import Navigator
 from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
 from .questneeds import SLOW_LEVELS
+from .quest_advisor import QuestAdvisor
 from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .roles import hunts_alone
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
+from .second_career import SECOND_PROFESSIONS, SecondCareer
+from .second_quests import MARK_QUESTS
 from .session import Session, SessionConfig
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
 from .trade import Trader
-from .travel import Traveller
+from .travel import Frozen, Traveller
+from .windowtrip import SCROLL_OF_ESCAPE
+from .trial_report import TrialReport
 
 log = logging.getLogger(__name__)
 
 GOAL_LEVEL = 20
+#: failures of the second class's quests weigh no more than this many: else one lost way sent it off for an hour
+SECOND_CAREER_FAILURES = 0.3
 #: from this level on the starting region is left over its gatekeeper
 TRAVEL_LEVEL = 15
 #: quests left alone: the tutorial (the errands), those needing what the character cannot do yet (426 Quest for
 #: Fishing Shot: fishing) and those of the Seven Signs, which the signs desk plays (385 Yoke of the Past, 505 Blood
 #: Offering: the festival)
 SKIPPED_QUESTS = {255, 999, 426, 385, 505}
-#: the test quests of the first classes: the career's
-CLASS_QUESTS = range(401, 419)
+#: the test quests of the first and second classes: the career's
+CLASS_QUESTS = {*range(401, 419), *MARK_QUESTS}
 QUESTS_WEIGHED = 8
 #: what a quest's NPC asks for from outside may cost this part of the purse
 QUEST_SHARE = 0.05
@@ -112,6 +120,9 @@ class Option:
 class Character:
     """A character on its account, played by the persona and the mood of its agent."""
 
+    #: it has come into the game a moment ago
+    _just_in = False
+
     def __init__(self, login: SessionConfig, persona: Persona, mood: Mood, geomap: GeoMap | None,
                  cfg: CharacterConfig | None = None, agent: str = "", plan=None):
         self.login_cfg = login
@@ -164,6 +175,7 @@ class Character:
 
     def log_in(self) -> None:
         """Enter the game (a new account gets its character first) and get ready to play."""
+        self._just_in = True
         s = self.session = Session(self.login_cfg)
         s.connect()
         if self.cfg.gm_speed:
@@ -178,7 +190,9 @@ class Character:
         s.answers_in = lambda: self.persona.answers_in(rng, busy=busy())
         s.notices_in = lambda behind, fights: self.persona.notices_in(rng, not fights and (behind or busy()), fights)
         self.fighter.rooms.comfort = Comfort(self.persona.risk)
+        known = getattr(self, "traveller", None)  # of the last login
         self.traveller = Traveller(s, nav, self.talker, self.fighter)
+        self.traveller._dead_ends.update(known._dead_ends if known is not None else {})
         self.hunter = Hunter(s, self.traveller, self.fighter, self.cfg)
         self.trader = Trader(s, self.traveller, self.talker)
         self.trader.no_warehouse = set(self.state.no_warehouse)
@@ -281,8 +295,14 @@ class Character:
             self.session = None
 
     def _choose_career(self) -> Career | None:
-        """The first class the character goes for, chosen once."""
+        """The first class the character goes for, chosen once, or the second one it was told to."""
         s = self.session
+        second = SECOND_PROFESSIONS.get(self.cfg.second_class)
+        if second is not None and s.char.class_id in (second.base, second.class_id):
+            report = TrialReport(self.cfg.state_dir / "second_class" / f"{self.account}.json",
+                                 account=self.account, profession=second.name, class_id=second.class_id)
+            return SecondCareer(s, second, self.quests, self.hunter, self.traveller, self.talker, self.equipment, report,
+                                QuestAdvisor(s) if self.cfg.quest_llm else None)
         if not self.state.profession:
             open_to = [p.class_id for p in choices(s.char.class_id)]
             if not open_to:
@@ -334,6 +354,10 @@ class Character:
         s = self.session
         if s.world.dead:
             self.fighter.revive()
+        if self.traveller.observer is None and self.traveller.drowns_ashore():
+            raise Frozen("it drowns in a town")
+        if not s.world.dead and not self.fighter.attackers():
+            self.equipment.follow_level()
         if self.mind is not None:
             self.mind.run_actions()
             if self.mind.logout:
@@ -351,7 +375,8 @@ class Character:
             s.journal.write({"kind": "finished", "status": "ok"})
             self._status(("finished",))
             return False
-        step = self._choose()
+        step = ("leave_camp",) if self._just_in and self._woke_in_a_camp() else self._choose()
+        self._just_in = False
         log.info("=== %s (level %d, %d adena, %d potions, %s, at %s)", step, s.char.level, s.adena,
                  healing_potions(s), self.traveller.here.name, s.position)
         self._step = step
@@ -451,6 +476,8 @@ class Character:
         for option in self.options():
             count, at = self.failures.get(_key(option.step), (0.0, now))
             count *= 0.5 ** ((now - at) / FORGIVE_S)
+            if option.step == ("career",) and self.cfg.second_class:
+                count = min(count, SECOND_CAREER_FAILURES)  # it has a patience of its own and changes the quest then
             score = option.score * FAILURE_FACTOR ** count
             if option.step == self._step:
                 score += likes.INERTIA
@@ -491,7 +518,7 @@ class Character:
             if self.career.has_proof():
                 out.append(Option(("change",), 0.97))
             elif not saving:
-                out.append(Option(("career",), 0.74 - CAREER_FEAR * self._fear()))
+                out.append(Option(("career",), (0.88 if self.cfg.second_class else 0.74) - CAREER_FEAR * self._fear()))
         due = self.trainer.due()
         trainer = self.trainer.trainer() if due else None
         if trainer is not None:
@@ -543,6 +570,8 @@ class Character:
     def _quest_options(self) -> list[Option]:
         s, p, here = self.session, self.persona, self.traveller.here
         out, saving, needs_party = [], self._saving(), self._needs_party()
+        if self.cfg.second_class and self.career is not None and self.career.due():
+            return out  # the three quests first
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
             if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
@@ -654,20 +683,32 @@ class Character:
             ready = self.hunt_check.prepare(time.time(), dungeon=self._to_dungeon(), **self.supply_market())
             if not ready:
                 return False  # nobody leaves town without the least for the hunt
-        level, deaths = s.char.level, self.fighter.deaths
+        level, deaths, called = s.char.level, self.fighter.deaths, self._called_away()
         # short of adena it takes easy monsters: they cost fewer potions than they bring
         easy = SAVING_BELOW if self._saving() else 0.0
         if self.hunt_check.unshot:  # its blows do half: a softer monster, rather than waiting in town for shots
             easy = max(easy, UNSHOT_BELOW)
         result = self.hunter.hunt_ground(
             wanted=level - 1.0 - easy + 3.0 * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
-            until=lambda: s.char.level > level or self._must_shop() or (self.mind is not None and self.mind.interrupt())
+            until=lambda: s.char.level > level or self._must_shop() or called()
+            or (self.mind is not None and self.mind.interrupt())
             or bool(self._clan_waits()),
             timeout=self.rng.uniform(0.5, 1.5) * self.cfg.hunt_round_s)
         for _ in range(self.fighter.deaths - deaths):
             mood.died()
         # "done" without a kill: the way there took the potions, or brought the next level
         return result is not None and result.deaths < 2 and (result.kills > 0 or result.reason == "done")
+
+    def _career_calls(self) -> bool:
+        """A quest of the second class that was set aside may be tried again."""
+        return bool(self.cfg.second_class) and self.career is not None and self.career.due()
+
+    def _called_away(self) -> Callable[[], bool]:
+        """
+        Whether the career calls the character from the work it begins now. One that was due already does not: the
+        character chose the work over it (deaths there, short of the fare).
+        """
+        return (lambda: False) if self._career_calls() else self._career_calls
 
     def _needs_party(self) -> bool:
         """
@@ -684,6 +725,28 @@ class Character:
             return False
         s.wait_until(lambda: self.in_fight or self._market_stop(), self.rng.uniform(*COMPANY_S))
         return True
+
+    def _woke_in_a_camp(self) -> bool:
+        """
+        It left the game with its party among monsters too many for one, and is there again by itself. 2026-12-27: a
+        warlock went on with the hunt where the run before had ended and died at once.
+        """
+        return self.hunter.alone and self._in_a_camp()
+
+    def _in_a_camp(self) -> bool:
+        s = self.session
+        return not s.world.dead and not self.in_town and self.fighter.density.closed_to_one(s.position)
+
+    def leave_for_the_night(self) -> None:
+        """
+        Before it leaves the game: with a scroll out of a place where one alone does not last. 2026-12-27 two died
+        eight and nineteen seconds after they had come back into the game, before they could do anything.
+        """
+        if self._in_a_camp() and self.session.items_of(SCROLL_OF_ESCAPE):
+            self.traveller.escape()
+
+    def _do_leave_camp(self) -> bool:
+        return self.traveller.go_home(unstuck=False)
 
     def _must_shop(self) -> bool:
         """The hunt cannot go on without a shop, and the last visit to one was no failure."""
@@ -781,7 +844,11 @@ class Character:
     def _shots_of_players(self, shot: int, count: int) -> int:
         # half a minute at the stores: only a monster ends it. The mind orders it too, and it is at the head of a party
         # or behind its leader then, which :meth:`_market_stop` takes for another command
-        got = self.market.buy_shots(shot, count, stop=lambda: self.in_fight)
+        # by itself; and a partner who waits with the shots agreed on
+        got = 0
+        for kind in shot_kinds(shot):  # a mage found no blessed ones in three towns, and somebody had the plain
+            if got < count:
+                got += self.market.buy_shots(kind, count - got, stop=lambda: self.in_fight or self._deal_waits())
         if got:
             self.equipment.auto_shots()
         return got
@@ -796,9 +863,13 @@ class Character:
             return False  # no way there from here: from the next place perhaps
         self._shots_trip_at = time.time()
         count = self.hunt_check.norms()[SHOTS].full - shots_left(self.session, shot)
-        if count > 0 and not self._shots_of_players(shot, count) and not self.in_fight:
-            self.market.where.in_vain(shot, town, time.time())
+        if count > 0 and not self._shots_of_players(shot, count) and not self.in_fight and not self._deal_waits():
+            for kind in shot_kinds(shot):
+                self.market.where.in_vain(kind, town, time.time())
         return True
+
+    def _deal_waits(self) -> bool:
+        return self.mind is not None and self.mind.deal_waits()
 
     def _may_look_for_shots(self) -> bool:
         return self.market is not None and self.hunt_check.only_players_have_shots() \
@@ -810,12 +881,15 @@ class Character:
         if not self._may_look_for_shots():
             return ""
         town = self._shots_town()
-        return town if town in self.market.where.known(self.equipment._shot_item(), time.time()) else ""
+        now = time.time()
+        return town if any(town in self.market.where.known(i, now) for i in shot_kinds(self.equipment._shot_item())) else ""
 
     def _shots_town(self) -> str:
         """Where to look for the shots it needs, ``""``: nowhere for now."""
         self.market.hear()
-        return self.market.where.pick(self.equipment._shot_item() or 0, *self.session.position[:2], time.time())
+        where, now, at = self.market.where, time.time(), self.session.position[:2]
+        kinds = shot_kinds(self.equipment._shot_item() or 0)
+        return where.pick(next((i for i in kinds if where.known(i, now)), kinds[0]), *at, now)
 
     def _own_shots(self) -> dict[int, int]:
         shot = self.equipment._shot_item()
@@ -902,7 +976,7 @@ class Character:
 
     def _do_npc_sell(self) -> bool:
         self.market.plan(write=True)
-        return self.market.npc_sell(KEEP | self.equipment._skill_items()) > 0
+        return self.market.npc_sell(KEEP | self.equipment.not_for_sale()) > 0
 
     def _do_gear(self, _level: int) -> bool:
         return self.equipment.buy_upgrades()
@@ -940,8 +1014,9 @@ class Character:
         # what the shop did not mend must not break the hunt off at once: one agent came back to its quest 339 times,
         # for 6 seconds each, with a bag too heavy (2026-12-26)
         pause = (lambda: False) if self._must_shop() else self._must_shop
+        called = self._called_away()
         result = run_generic(self.quests, quest_id, pause=pause,
-                             stop=lambda: self.mind is not None and self.mind.interrupt())
+                             stop=lambda: self.mind is not None and self.mind.interrupt() or called())
         key = str(quest_id)
         if result == "lacks":
             self.state.quest_lacks[key] = {str(i): n for i, n in self.quests.lacks[quest_id].items()}

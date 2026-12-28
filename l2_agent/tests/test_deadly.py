@@ -121,7 +121,7 @@ class DeadlyTest(unittest.TestCase):
             hunting_grounds=lambda *a, **k: grounds, spawn_points=lambda m: [Point(0, 0, 0), Point(50000, 0, 0)],
             dangerous_at=lambda points, level: [False] * len(points)))
         s.distance = lambda x, y: Point(0, 0, 0).distance(x, y)
-        t = SimpleNamespace(here=SimpleNamespace(contains=lambda x, y: True), plan=lambda *a, **k: [])
+        t = SimpleNamespace(here=SimpleNamespace(contains=lambda x, y: True), plan=lambda *a, **k: [], plan_from_town=lambda *a, **k: [])
         return Hunter(s, t, SimpleNamespace(deadly=places), None)
 
     def test_hunting_alone_goes_elsewhere(self):
@@ -130,6 +130,13 @@ class DeadlyTest(unittest.TestCase):
         for keep in (True, False):
             self.assertEqual({hunter._choose_ground(25.0, keep)["name"] for _ in range(10)}, {"Good"})
         self.assertEqual({hunter._monster_spot([1]).x for _ in range(10)}, {50000})
+
+    def test_back_to_the_only_place_when_a_quest_must_have_them(self):
+        hunter = self.hunter(None)
+        hunter.avoids = lambda x, y: True
+        self.assertIsNone(hunter._monster_spot([1]))
+        hunter.must = True
+        self.assertIsNotNone(hunter._monster_spot([1]))
 
     def test_a_quest_moves_on_to_another_spawn(self):
         """RedRider and linvo went back to the same quest monsters all night."""
@@ -181,10 +188,12 @@ class PlaceTest(unittest.TestCase):
         spawns = pd.DataFrame([{"npc_id": n, "cx": x, "cy": 0, "cz": z if n != 3 else 0, "count": 4, "spawn_name": "18_23"}
                                for n, x, z in near])
         tables = SimpleNamespace(npcs=npcs, spawns=spawns, dangerous=lambda *a: False, fierce_at=lambda p, lv: [0] * len(p),
-                                 fierce_along=lambda a, b, lv: 7, teleports=pd.DataFrame(
+                                 fierce_along=lambda a, b, lv: 7,
+                                 packs_at=lambda p, lv: [1] * len(p), pack_along=lambda a, b, lv: 4, teleports=pd.DataFrame(
             [{"name": "Temple", "type": "NORMAL", "x": 0, "y": 0, "z": 0}]))
         place, = hunting_places(tables, 28)
         self.assertEqual(place["fierce"], 7, "the way there counts")
+        self.assertEqual((place["pack"], place["way_pack"]), (4, 4))
         self.assertEqual((place["count"], place["crowd"]), (16, 12), "not the weak, those a floor lower or far away")
 
     def test_spawns_without_a_name_count_where_few_have_one(self):
@@ -200,7 +209,8 @@ class PlaceTest(unittest.TestCase):
             spawns = pd.DataFrame([{"npc_id": 1, "cx": at[n], "cy": 0, "cz": z, "count": 20, "spawn_name": name}
                                    for n, z, name in rows])
             tables = SimpleNamespace(npcs=npcs, spawns=spawns, teleports=teleports, dangerous=lambda *a: False,
-                                     fierce_at=lambda p, lv: [0] * len(p), fierce_along=lambda a, b, lv: 0)
+                                     fierce_at=lambda p, lv: [0] * len(p), fierce_along=lambda a, b, lv: 0,
+                                     packs_at=lambda p, lv: [1] * len(p), pack_along=lambda a, b, lv: 1)
             return {p["place"] for p in hunting_places(tables, 77)}
 
         self.assertEqual(places(rows), {"Springs", "Woods"}, "not what lives high over the exit")
@@ -290,7 +300,7 @@ class CallTest(unittest.TestCase):
         self.assertTrue(m._travel("Fortress", 25)[0])
         self.assertEqual(m._went_to(), {"place": "Fortress", "distance": 0})
         m._ways = {}
-        self.assertEqual(m._places(), [{"place": "Fortress", "count": 50, "crowd": 4, "fierce": 0, "way": 0, "distance": 14000, "deadly": True}])
+        self.assertEqual(m._places(), [{"place": "Fortress", "count": 50, "crowd": 4, "fierce": 0, "way": 0, "pack": 0, "distance": 14000, "deadly": True}])
 
 
 class WayToThePlaceTest(unittest.TestCase):

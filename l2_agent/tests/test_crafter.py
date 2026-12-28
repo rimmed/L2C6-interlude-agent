@@ -140,6 +140,14 @@ class OrderTest(CrafterCase):
         self.assertLess(order.price, 12)
 
 
+    def test_a_poor_memory_of_the_price_stops_no_work(self):
+        """2026-12-27: two who took the merchants' 10 for 9 found no shots worth making for an hour."""
+        for seed in range(12):
+            desk = self.crafter({}, world=World(shots=False))
+            desk.prices.memory, desk.prices.seed = 0.0, f"P{seed}"
+            self.assertIsNotNone(desk.craft.order(), desk.prices.reference(SHOT))
+
+
 class CrystalsTest(CrafterCase):
     def test_a_big_sword_is_sold_whole(self):
         desk = self.crafter({SWORD: 1, BOOTS: 1})
@@ -285,6 +293,26 @@ class MarketTest(CrafterCase):
         desk.where.seen(SHOT, "Gludin", time.time(), "P20")
         self.assertEqual(desk.buy_shots(SHOT, 1000), 1000)
         self.assertEqual(looked, [20])
+
+    def test_heard_on_the_way_it_goes_there_next(self):
+        desk, looked = self.crafter({}, known=False), []
+        x, y, _ = desk.session.position
+        desk.session.shops = {n: {"name": f"P{n}", "store": 1, "x": x + 10 * n, "y": y} for n in range(1, 31)}
+        desk.browser.look = lambda oid: looked.append(oid) or (
+            desk.where.seen(SHOT, "Gludin", time.time(), "P20") if len(looked) == 3 else None)
+        desk.session.idle = lambda _s: None
+        desk.browse("sell", 5, first=lambda: desk.where.sellers(SHOT, time.time()))
+        self.assertEqual(looked, [1, 2, 3, 20, 4])
+
+    def test_the_store_while_it_waits_keeps_what_was_promised(self):
+        desk, offered = self.crafter({SHOT: 2000}), []
+        desk._walk_to = lambda *_a, **_k: True
+        desk.shop.open_sell = lambda order, _title: offered.append(order) or True
+        self.assertTrue(desk._sell_beside({SHOT: 700}))
+        self.assertEqual(offered[0][0][1], 1300)
+        offered.clear()
+        self.assertFalse(desk._sell_beside({SHOT: 2000}))
+        self.assertEqual(offered, [])
 
     def test_no_room_no_store(self):
         desk = self.crafter({SHOT: 100})
