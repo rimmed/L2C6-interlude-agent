@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 
 from ..llm.schema import SAY_MAX
+from ..llm.words import mend, odd_word
 from .style import ukrainian
 
 #: an answer that means "say nothing"
@@ -84,22 +85,20 @@ class ChatFilter:
             return Checked(None, "a player does not assure that it is a human; laugh it off or tease back")
         if len(text) > self.max_len:
             return Checked(None, f"longer than {self.max_len} characters")
-        letters = re.findall(r"[^\W\d_]", text)
-        latin = [c for c in letters if c.isascii()]
-        if letters and len(latin) > len(letters) / 2 and not _game_words(text):
+        text = mend(text)
+        # names of players, places and items stay as the game spells them: other words do not
+        words = re.findall(r"[^\W\d_]+", text)
+        latin = [w for w in words if w.isascii() and w.lower() not in GAME_WORDS]
+        cyrillic = [w for w in words if not w.isascii()]
+        if latin and (not cyrillic or sum(w.islower() for w in latin) > len(cyrillic)):
             return Checked(None, "Latin letters; write Ukrainian in Cyrillic")
         if not ukrainian(text) or set(re.findall(r"[а-яіїєґ'-]+", text.lower())) & RUSSIAN_IN_UKRAINIAN:
             return Checked(None, "Russian words or letters; write Ukrainian")
-        return Checked(text)
+        problem = odd_word(text)
+        return Checked(None, problem) if problem else Checked(text)
 
 
 #: Latin words a Ukrainian player types as they are
 GAME_WORDS = {"lfp", "lfm", "wts", "wtb", "wtt", "ss", "bss", "sps", "buff", "bb", "gg", "ok", "lol", "xd", "afk", "brb",
               "pm", "pt", "cp", "lvl", "hp", "mp", "pk", "pvp", "np", "thx", "ty", "re", "go", "omg", "kk", "dd",
               "tank", "heal", "healer", "bd", "sws", "pp", "ee", "se", "wc", "bp", "mob", "mobs", "drop", "spoil", "rb", "ty"}
-
-
-def _game_words(text: str) -> bool:
-    """Whether all the Latin words of a line are the game's own (``"gg"``, ``"lfp 28 dd"``)."""
-    words = re.findall(r"[a-z]+", text.lower())
-    return all(w in GAME_WORDS for w in words)

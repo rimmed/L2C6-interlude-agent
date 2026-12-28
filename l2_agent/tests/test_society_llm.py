@@ -39,15 +39,16 @@ class ChatFilterTest(unittest.TestCase):
         self.assertEqual(f.check('"привіт)"').text, "привіт)")
         self.assertEqual(f.check("-").text, "")
         self.assertEqual(f.check("сам ти бот)))").text, "сам ти бот)))")
-        self.assertEqual(f.check("lfp 28 dd").text, "lfp 28 dd")
-        self.assertEqual(f.check("gg 👍").text, "gg")
+        self.assertEqual(f.check("lfp 28 dd").text, "lfp 28 дд")
+        self.assertEqual(f.check("gg 👍").text, "гг")
+        self.assertEqual(f.check("mp є, йдемо в Hot Springs з Kavron").text, "мп є, йдемо в Hot Springs з Kavron")
         self.assertEqual(f.check("аде́на є").text, "адена є")
 
     def test_lines_turned_away(self):
         f = ChatFilter(name="Bramwell")
         for raw in ("", "привіт\nяк ти?", "привіт 😀😀", "привіт, [name]", "я ж бот, не знаю", "як мовна модель я не можу",
                     "я лише штучний інтелект", "а" * 101, "privet kak dela", "привет, как дела", "це всё", "нєт, я людина", "та я ж жива людина)",
-                    "24 дд, пм. Йдемо в Ruins of Agony? why: відповів на оголошення"):
+                    "йдемо quickly before they respawn", "треба потели", "24 дд, пм. Йдемо в Ruins of Agony? why: відповів на оголошення"):
             checked = f.check(raw)
             self.assertFalse(checked.ok, raw)
             self.assertTrue(checked.problem, raw)
@@ -280,6 +281,24 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual([c["kind"] for c in self.commands()], ["say", "sit"])
         self.assertIn("Russian", self.fake.calls[1]["messages"][-1]["content"])
         self.assertEqual([x["check"]["ok"] for x in self.logged()], [False, True])
+
+    def test_a_line_about_mp_once_in_a_while(self):
+        """2026-12-28: 825 of 2949 lines told the party what it sees on the bars."""
+        self.fake.answer = lambda payload: (_plan({"kind": "say", "args": {"channel": "party", "text": "мп мало"}, "why": "x"}, SIT), 0.0)
+        self.event("agent_started")
+        self.run_for(self.start + 1, until=lambda: len(self.commands()) >= 2)
+        self.event("trade_request", player="Kavron")
+        self.run_for(self.start + 2, until=lambda: len(self.commands()) >= 3)
+        self.assertEqual([c["kind"] for c in self.commands()], ["say", "sit", "sit"])
+        self.assertEqual([x["check"]["ok"] for x in self.logged()], [True, True], "left out without a second try")
+
+    def test_who_has_no_party_cannot_speak_in_it(self):
+        def channels(party):
+            branches = self.planner.schema(False, party)["properties"]["commands"]["items"]["oneOf"]
+            say = next(b for b in branches if b["properties"]["kind"]["const"] == "say")
+            return say["properties"]["args"]["properties"]["channel"]["enum"]
+        self.assertIn("party", channels(True))
+        self.assertNotIn("party", channels(False))
 
     def test_a_party_line_without_a_party_is_a_whisper(self):
         self.society.links[0].status["party"] = []

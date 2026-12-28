@@ -73,17 +73,21 @@ def args_schema(kind: str) -> dict:
     raise ValueError(f"unknown kind {kind!r}")
 
 
-def command_schema(kind: str) -> dict:
+def command_schema(kind: str, channels: tuple[str, ...] | None = None) -> dict:
+    args = args_schema(kind)
+    if kind == "say" and channels is not None:
+        args["properties"]["channel"] = {**args["properties"]["channel"], "enum": list(channels)}
     return {"type": "object",
-            "properties": {"kind": {"const": kind}, "args": args_schema(kind), "why": {"type": "string", "minLength": 1}},
+            "properties": {"kind": {"const": kind}, "args": args, "why": {"type": "string", "minLength": 1}},
             "required": ["kind", "args", "why"], "additionalProperties": False}
 
 
-def commands_schema(kinds: tuple[str, ...] | list[str] = PLAY_KINDS, max_items: int = 3, min_items: int = 1) -> dict:
-    """``{"commands": [min_items..max_items commands]}``, each one of ``kinds``."""
+def commands_schema(kinds: tuple[str, ...] | list[str] = PLAY_KINDS, max_items: int = 3, min_items: int = 1,
+                    channels: tuple[str, ...] | None = None) -> dict:
+    """``{"commands": [min_items..max_items commands]}``, each one of ``kinds``; ``channels``: those a line may go to."""
     return {"type": "object", "required": ["commands"], "additionalProperties": False,
             "properties": {"commands": {"type": "array", "minItems": min_items, "maxItems": max_items,
-                                        "items": {"oneOf": [command_schema(k) for k in kinds]}}}}
+                                        "items": {"oneOf": [command_schema(k, channels) for k in kinds]}}}}
 
 
 def describe(kinds: tuple[str, ...] | list[str] = PLAY_KINDS) -> str:

@@ -30,16 +30,20 @@ from dataclasses import dataclass, field
 from ..llm import prompts, schema
 from ..llm.log import LLMLog
 from ..llm.scheduler import LLMScheduler, Ticket
+from ..llm.words import on_supplies
 from ..mind.backend import parse_answer
 from ..mind.cli import render_event
+from ..mind.directives import CHANNELS
 from ..mind.recorder import MindRecorder
 from .chat_filter import ChatFilter
 
 log = logging.getLogger(__name__)
 
 #: events that ask the model, and how long the same kind waits before it asks again (seconds)
-TRIGGERS = {"member_died": 60.0, "died": 60.0, "low_supplies": 300.0, "directive_failed": 60.0,
-            "trade_request": 10.0, "agent_started": 0.0, "self_supply": 300.0, "member_low_hp": 120.0}
+TRIGGERS = {"member_died": 60.0, "died": 60.0, "low_supplies": 1800.0, "directive_failed": 60.0,
+            "trade_request": 10.0, "agent_started": 0.0, "self_supply": 1800.0, "member_low_hp": 120.0}
+#: a line about MP, potions or shots at most this often: 825 of 2949 lines of 2026-12-28 were about them
+SUPPLIES_SAID_S = 1800.0
 #: moments a player looks at its plans anew: the review comes now instead of at its time (a new level, the party
 #: gone, back in town after a shopping step)
 REVIEW_ON = {"level_up", "party_left"}
@@ -68,6 +72,7 @@ class _Mind:
     wanted: tuple[str, dict] | None = None  # the trigger waiting for its question
     asked_at: dict[str, float] = field(default_factory=dict)  # trigger kind -> when it last asked
     review: str = ""  # why the next review comes now (a new level, ...)
+    supplies_said: float = -1e9  # when it last told of its MP or shots
     ticket: Ticket | None = None
     tries: int = 0
     retry_of: str | None = None
@@ -93,12 +98,19 @@ class LLMPlanner:
         self.minds: dict[str, _Mind] = {}
         #: the commands it may use (the society keeps some to itself)
         self.kinds = kinds
-        self.schema = schema.commands_schema(kinds, min_items=0)
         #: the leader of a clan plans with the clan's commands as well
         self.leader_kinds = (*kinds, *(k for k in schema.LEADER_KINDS if k not in kinds))
-        self.leader_schema = schema.commands_schema(self.leader_kinds, min_items=0)
+        #: (leads a clan, in a party) -> the schema of its answers: who has no party cannot speak in it
+        self.schemas: dict[tuple[bool, bool], dict] = {}
         #: the reference's tools (:class:`~l2_agent.llm.tools.Tools`), on the plan tick only (events must be quick)
         self.tools = tools
+
+    def schema(self, leads: bool, party: bool) -> dict:
+        if (leads, party) not in self.schemas:
+            channels = tuple(c for c in CHANNELS if party or c != "party")
+            self.schemas[leads, party] = schema.commands_schema(self.leader_kinds if leads else self.kinds, min_items=0,
+                                                                channels=channels)
+        return self.schemas[leads, party]
 
     def _mind(self, agent, now: float) -> _Mind:
         mind = self.minds.get(agent.account)
@@ -163,7 +175,7 @@ class LLMPlanner:
 
             ctx = Context.of(agent.status)
             extra = {"tools": self.tools.schemas(), "runner": lambda name, args: self.tools.call(name, args, ctx)}
-        mind.ticket = self.scheduler.submit(role, messages, agent=agent.name, fmt=self.leader_schema if leads else self.schema, meta=meta, **extra)
+        mind.ticket = self.scheduler.submit(role, messages, agent=agent.name, fmt=self.schema(leads, bool(agent.status.get("party"))), meta=meta, **extra)
 
     def _answer(self, agent, mind: _Mind) -> list[dict]:
         ticket, mind.ticket = mind.ticket, None
@@ -183,6 +195,10 @@ class LLMPlanner:
                 if not checked.ok or not checked.text:
                     errors.append(f"say: {checked.problem or 'empty text'}")
                     continue
+                if on_supplies(checked.text):
+                    if time.time() - mind.supplies_said < SUPPLIES_SAID_S:
+                        continue  # said lately: nothing is lost
+                    mind.supplies_said = time.time()
                 if args.get("channel") == "party" and not agent.status.get("party"):
                     if not args.get("to"):
                         errors.append("say: you have no party; whisper to a player or say it in all")
