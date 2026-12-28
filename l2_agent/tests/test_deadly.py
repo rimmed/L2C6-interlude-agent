@@ -16,6 +16,7 @@ from l2_agent.combat import HuntResult
 from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, HUMBLE_S, LAST_S, DeadlyPlaces
 from l2_agent.hunting import Hunter
 from l2_agent.kbservice.places import hunting_places
+from l2_agent.kbservice.tables import KbTables
 from l2_agent.knowledge import NO_WAY
 from l2_agent.knowledge import Point
 from l2_agent.market.deal import DealResult
@@ -197,6 +198,10 @@ class PlaceTest(unittest.TestCase):
                                  fierce_along=lambda a, b, lv: 7,
                                  packs_at=lambda p, lv: [1] * len(p), pack_along=lambda a, b, lv: 4, teleports=pd.DataFrame(
             [{"name": "Temple", "type": "NORMAL", "x": 0, "y": 0, "z": 0}]))
+        levels = spawns["npc_id"].map(npcs.set_index("id")["level"])
+        arrays = SimpleNamespace(_tough_arrays=(*(spawns[c].to_numpy(float) for c in ("cx", "cy", "cz")), levels.to_numpy(),
+                                                spawns["count"].to_numpy(float), None))
+        tables.monsters_near = lambda *a: KbTables.monsters_near(arrays, *a)
         place, = hunting_places(tables, 28)
         self.assertEqual(place["fierce"], 7, "the way there counts")
         self.assertEqual((place["pack"], place["way_pack"]), (4, 4))
@@ -216,7 +221,8 @@ class PlaceTest(unittest.TestCase):
                                    for n, z, name in rows])
             tables = SimpleNamespace(npcs=npcs, spawns=spawns, teleports=teleports, dangerous=lambda *a: False,
                                      fierce_at=lambda p, lv: [0] * len(p), tough_at=lambda p, lv: [1.0] * len(p), fierce_along=lambda a, b, lv: 0,
-                                     packs_at=lambda p, lv: [1] * len(p), pack_along=lambda a, b, lv: 1)
+                                     packs_at=lambda p, lv: [1] * len(p), pack_along=lambda a, b, lv: 1,
+                                     monsters_near=lambda *a: 5)
             return {p["place"] for p in hunting_places(tables, 77)}
 
         self.assertEqual(places(rows), {"Springs", "Woods"}, "not what lives high over the exit")
