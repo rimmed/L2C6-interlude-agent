@@ -96,6 +96,8 @@ Step = Talk | Wyrms | Gather | Keeper
 DRAGONS = Gather(((DRAKE_EGG, (20137, 20285)), (THUNDER_EGG, (20243, 20282))), EGGS, EGGS_PART)
 GIANTS = Gather(((CRYSTAL, (20654, 20656)), (POWER_STONE, (20654, 20656))), EGGS, GIANTS_PART)
 GUARDS = Gather(((KEY, (GRAVE_GUARD,)),), KEYS, GRAVES_PART, called=(KEYMASTER,))
+#: the leader's place is told when a camp of the monsters is so near
+NEAR_CAMP = 3500.0
 #: a member waits so long, hunting, where the leader said it is
 WAITS_S = 120.0
 #: a member looks for the leader for so long
@@ -206,8 +208,13 @@ class ClanAmbition:
 
     def ground(self) -> tuple[int, int] | None:
         """The leader: where it hunts now, to tell its company."""
-        home = getattr(self.session.world, "home", None)
-        return (int(home[0]), int(home[1])) if self._hunts and home is not None else None
+        s, home = self.session, getattr(self.session.world, "home", None)
+        if not self._hunts or home is None:
+            return None
+        # a fight on the way is no hunting ground: 2026-12-28 the clan was called from the Giants' Cave to a street of Aden
+        monsters = PART_MONSTERS.get(self.stage(), ())
+        near = any(p.distance(*home[:2]) <= NEAR_CAMP for m in monsters for p in s.knowledge.spawn_points(m))
+        return (int(home[0]), int(home[1])) if near else None
 
     def may_start(self) -> bool:
         """The leader is a match for the monsters of the quest (with its clan around it)."""

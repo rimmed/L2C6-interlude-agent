@@ -338,6 +338,18 @@ class CompanyTest(unittest.TestCase):
         self.assertEqual([c["args"] for c in mira.step(NOW + 2) if isinstance(c, dict) and c["kind"] == "clan_errand"],
                          [{"quest": 503, "part": A.EGGS_PART, "x": 114554, "y": 109986, "monster": 0}])
 
+    def test_a_fight_on_the_way_is_no_hunting_ground(self):
+        server = Server()
+        quest = ClanAmbition(server, server, server, server)
+        quest.stage = lambda: A.GIANTS_PART
+        server.knowledge = SimpleNamespace(spawn_points=lambda m: [Point(191930, 61646, -4892)])
+        server.world = SimpleNamespace(home=(191000, 61000, -4900), dead=False)
+        self.assertIsNone(quest.ground())  # not at the hunt yet
+        quest._hunts = True
+        self.assertEqual(quest.ground(), (191000, 61000))
+        server.world.home = (148916, 21092, -2131)  # in Aden, after a death
+        self.assertIsNone(quest.ground())
+
     def test_only_the_eggs_still_missing_are_hunted_for(self):
         """2026-12-28: with the drakes' eggs all there the members went on killing drakes."""
         boss, mira = self.talk("Aldric"), self.talk("Mira")
