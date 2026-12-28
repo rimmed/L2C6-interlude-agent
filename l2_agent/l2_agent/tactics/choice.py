@@ -4,7 +4,8 @@ others on theirs - and the one that costs the party the least HP is taken; a dea
 
 That we help the one in front, take a monster off a healer or save our own skin first is not written down anywhere: it
 comes out of the sum. Rules are only what the sum cannot know: who of several rescues (one, and everybody comes to the
-same one), that the target is not changed for a trifle, that a fight is begun by the one in front.
+same one), that the target is not changed for a trifle, that a fight is begun by the one in front. That the monsters which
+heal the others fall first comes out of the sum too: what they heal (:meth:`view.View.mends`) is hit twice.
 """
 
 from __future__ import annotations
@@ -73,9 +74,11 @@ def rescuer(view: View, foe_id: int) -> int:
     return min(fit, key=lambda a: (foe.far.get(a.object_id, math.inf) // 100, a.object_id)).object_id if fit else 0
 
 
-def _next(foes: dict[int, float], view: View, plan: FightPlan, common: int, asleep: set[int]) -> int:
-    """Where everybody goes when its target falls."""
+def _next(foes: dict[int, float], view: View, plan: FightPlan, common: int, asleep: set[int],
+          menders: dict[int, dict[int, float]]) -> int:
+    """Where everybody goes when its target falls: the healers of the monsters first."""
     left = [m for m in foes if m not in asleep] or list(foes)
+    left = [m for m in left if any(o in foes for o in menders.get(m, ()))] or left
     if common in left:
         return common
     if not left:
@@ -110,6 +113,8 @@ def play_through(view: View, plan: FightPlan, targets: dict[int, int]) -> tuple[
     starts = {a: max(view.foes[t].far.get(a, 0.0) - REACH, 0.0) / RUN if t else 0.0 for a, t in goal.items()}
     power = {(a, m): view.power(a, view.foes[m]) for a in allies for m in foes}
     blow = {(a, m): view.blow(view.foes[m], a) for a in allies for m in foes}
+    # who of them heals whom, HP a second
+    menders = {h: gives for h in foes if (gives := {m: r for m in foes if (r := view.mends(view.foes[h], view.foes[m])) > 0})}
     # the monsters turn: the tank's Aggression one after the other, else to who hurts them long enough
     tank = next((a for a in allies.values() if a.taunts is not None), None)
     turns: dict[int, tuple[float, int]] = {}
@@ -129,12 +134,16 @@ def play_through(view: View, plan: FightPlan, targets: dict[int, int]) -> tuple[
     while foes and now < HORIZON_S:
         for a, m in goal.items():
             if m not in foes:
-                goal[a] = _next(foes, view, plan, common, asleep)
+                goal[a] = _next(foes, view, plan, common, asleep, menders)
         rate = dict.fromkeys(foes, 0.0)
         for a, m in goal.items():
             if m in rate and starts.get(a, 0.0) <= now + 1e-6:
                 rate[m] += power[a, m]
         asleep -= {m for m, r in rate.items() if r > 0}
+        for h, gives in menders.items():
+            for m, r in gives.items():
+                if h in foes and rate.get(m, 0.0) > 0:
+                    rate[m] = max(rate[m] - r, 0.0)
         taken = dict.fromkeys(hp, 0.0)
         for m in foes:
             if on[m] in taken and m not in asleep:
