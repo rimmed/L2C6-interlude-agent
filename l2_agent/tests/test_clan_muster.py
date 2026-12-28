@@ -371,6 +371,17 @@ class PartyTest(unittest.TestCase):
         finder.step(NOW + 1)
         self.assertEqual((finder.trip.what, finder.trip.args), ("clan", {"step": "quest"}))
 
+    def test_at_the_end_to_the_town_first_and_then_they_part(self):
+        finder = self.playing()
+        finder._status["clan_self"] = {"leader": True, "quest": {"stage": "talk"}}
+        finder._status["supplies"] = {"in_town": False}
+        self.assertEqual([c["kind"] for c in finder.step(NOW + 1) if isinstance(c, dict)], ["town"])
+        self.assertEqual(finder.step(NOW + 5), [])
+        finder.event({"kind": "directive_done", "id": finder.trip.id}, NOW + 25)
+        finder._status["supplies"] = {"in_town": True}
+        out = finder.step(NOW + 26)
+        self.assertEqual([c["kind"] for o in out if isinstance(o, Say) for c in o.then], ["leave_party"])
+
     def test_too_many_deaths(self):
         finder = self.playing()
         for _ in range(4):

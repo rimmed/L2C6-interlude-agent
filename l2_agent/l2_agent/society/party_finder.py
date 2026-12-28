@@ -200,6 +200,8 @@ class PartyFinder:
         self.for_clan, self._clan_at, self._second, self._regroups = False, 0.0, [], 0
         #: at the clan's muster: who did not take the invitation and has got a second one
         self._asked_twice: set[str] = set()
+        #: ... and whether it has gone to the town at the end of the hunt
+        self._homeward = False
         #: when the next ad of its own party is due, and how many went out
         self._ad_at, self._ads = 0.0, 0
 
@@ -785,6 +787,8 @@ class PartyFinder:
             self._leave(now)
             self._gone_until = now + GONE_S
             return
+        if self.for_clan and not self._is_clans() and self._goes_home(now):
+            return
         if self.for_clan and not self._is_clans():
             self._goodbye("clan_done", "the clan's hunt is done", now)
             return
@@ -802,6 +806,19 @@ class PartyFinder:
             self._gather(now, leads)
         else:
             self._play(now, leads)
+
+    def _goes_home(self, now: float) -> bool:
+        """
+        The clan's hunt is done, and they stand among the monsters: a scroll to the town first, then the party parts.
+        2026-12-28: it parted in the giants' camp, and half a minute later the leader and the tank were dead there.
+        """
+        if self.trip is not None and self.trip.what == "home":
+            return True
+        if self._homeward or (self._status.get("supplies") or {}).get("in_town") is not False:
+            return False
+        self._homeward = True
+        self._start("town", now, "the clan's hunt is done: to the town, then the party parts", "home")
+        return True
 
     def _goodbye(self, words: str, why: str, now: float) -> None:
         self._out.append(Say("party", self.talk_words.say(words), then=(self._command("leave_party", why),)))
@@ -1035,7 +1052,7 @@ class PartyFinder:
     def _leave(self, now: float) -> None:
         self._remember(now)
         self.state, self.since, self.organizes, self.place = ALONE, now, False, ""
-        self.trip, self.talk, self._went, self._calls, self.for_clan = None, None, False, 0, False
+        self.trip, self.talk, self._went, self._calls, self.for_clan, self._homeward = None, None, False, 0, False, False
         self.promised.clear()
         self.contract = PartyContract()
         self.wish.parted(now)
