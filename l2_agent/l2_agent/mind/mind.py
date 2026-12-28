@@ -89,6 +89,8 @@ BESIDE = 70
 #: a member behind the clan's party goes after its leader until it is so near, for so long at most, looking again where
 #: the leader is every CATCH_STEP_S
 CAUGHT_UP, CATCH_UP_S, CATCH_STEP_S = 2000.0, 1500.0, 30.0
+#: ... and by itself when the leader is no farther than this: the monsters on the way have just been killed
+ALONE_UP_TO = 7000.0
 #: an invitation without an answer this long is over (the server's own wait is 15 s)
 INVITE_ANSWER_S = 20.0
 #: a friend in sight without a party is invited again at most this often
@@ -1020,7 +1022,7 @@ class Mind:
     def _catch_up(self, rally, leader: str, spot: Point, out: Point) -> bool | None:
         """
         After ``leader``, who is on the way from the exit ``out`` to ``spot`` already, farther off than a party is waited
-        for; not alone. ``None``: it is not on the way, or near enough to be followed.
+        for; alone only when it is not far. ``None``: it is not on the way, or near enough to be followed.
         2026-12-28: four of eight still stood at the exit when the others were ten thousand ahead.
         """
         s, t, until = self.session, self.character.traveller, time.time() + CATCH_UP_S
@@ -1033,7 +1035,7 @@ class Mind:
                 return True if followed else None
             if s.distance(spot.x, spot.y) > out.distance(spot.x, spot.y) + CAUGHT_UP:
                 return None  # still in a town: by the gatekeeper first
-            if not any(p and s.distance(p[0], p[1]) <= CAUGHT_UP for p in spots.values()):
+            if far > ALONE_UP_TO and not any(p and s.distance(p[0], p[1]) <= CAUGHT_UP for p in spots.values()):
                 return False if followed else None
             followed = True
             if not t.walk(Point(*map(int, at)), arrive=CAUGHT_UP / 2, timeout=CATCH_STEP_S) and not s.world.dead:

@@ -458,6 +458,9 @@ class CatchUpTest(unittest.TestCase):
     def test_not_alone(self):
         self.assertEqual(self.go(0, {"CrazyHawk": 10000, "Pal": 9000}), (None, []))
 
+    def test_alone_when_it_is_not_far(self):
+        self.assertEqual(self.go(0, {"CrazyHawk": 5000, "Pal": 5000}), (True, [5000]))
+
     def test_from_the_town_the_gatekeeper_comes_first(self):
         self.assertEqual(self.go(-20000, {"CrazyHawk": 10000, "Pal": -20000}), (None, []))
 
