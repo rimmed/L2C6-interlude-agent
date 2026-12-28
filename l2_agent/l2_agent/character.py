@@ -32,7 +32,7 @@ from .errands import Errands
 from .geomap import GeoMap
 from .huntcheck import SHOTS, HuntCheck
 from .hunting import Hunter
-from .market.desk import MarketDesk
+from .market.desk import ROUND, MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
@@ -103,6 +103,8 @@ SHOTS_KNOWN = 0.97
 STOCKROOM_LIKED = 0.75
 #: what it made for the player's other dwarf is brought there before the next order
 HANDOVER_LIKED = 0.8
+#: under this need of a shop nobody goes to one for its own sake
+SHOP_NEEDED = 0.15
 #: a ground is left for another one from this boredom on
 BORED = 0.7
 #: a support that needs others to fight waits in a town for a party when nothing there is liked better, so long at a time
@@ -122,6 +124,8 @@ class Character:
 
     #: it has come into the game a moment ago
     _just_in = False
+    #: a support that needs a party has had none since then, 0: it has one or needs none
+    _lone_since = 0.0
 
     def __init__(self, login: SessionConfig, persona: Persona, mood: Mood, geomap: GeoMap | None,
                  cfg: CharacterConfig | None = None, agent: str = "", plan=None):
@@ -506,7 +510,12 @@ class Character:
             return [Option(("shop", s.char.level), 1.0) if self.in_town and shop > MUST_SHOP and "shop" not in self.failures
                     else Option(("clan", waits), 1.0)]
         level = s.char.level
-        out = [Option(("company",), COMPANY_LIKED) if self._needs_party() else Option(("hunt",), likes.hunt(p, self.mood.boredom))]
+        needs, out = self._needs_party(), []
+        self.hunter.lightly = self._lightly() if needs else 0
+        if not needs or self.hunter.lightly:
+            out.append(Option(("hunt",), likes.hunt(p, self.mood.boredom)))
+        if needs and (self.in_town or not self.hunter.lightly):
+            out.append(Option(("company",), COMPANY_LIKED))
         errand = self.errands.pending()
         if errand:
             out.append(Option(("errand", errand), 0.95))
@@ -541,7 +550,7 @@ class Character:
             shot = self.equipment._shot_item()
             sold = town in self.market.where.known(shot, time.time())
             out.append(Option(("shots",), SHOTS_KNOWN if sold else 0.5 + 0.2 * p.conscientiousness))
-        if shop > 0.15:
+        if shop > SHOP_NEEDED:
             low = career and healing_potions(s) < self.cfg.potions_min and s.adena >= 3000
             out.append(Option(("shop", level), max(shop, 0.86) if low else shop))
         # no new gear while the fare to the next one of the test quest is missing
@@ -602,8 +611,9 @@ class Character:
         out, order = [], None
         wishes = bool(m.wanting) and not self._must_shop()
         if m.unseen():
-            out.append(Option(("browse_shops",), WISHED_STORES if wishes and m.unseen("sell")
-                              else likes.browse(p)))
+            seen = m.looked_for_nothing()
+            out.append(Option(("browse_shops",), WISHED_STORES if wishes and seen < ROUND and m.unseen("sell")
+                              else likes.browse(p) * 0.5 ** (seen / ROUND)))
         if m.bargains():
             out.append(Option(("shop_buy",), WISHED_STORES if wishes else likes.bargain(p)))
         minute = m.view().minute_value
@@ -716,7 +726,20 @@ class Character:
         trades and sees to its things in town meanwhile. Without a mind nobody could take it along.
         """
         char = self.session.char
-        return self.mind is not None and self.hunter.alone and not hunts_alone(char.class_id, char.level)
+        needs = self.mind is not None and self.hunter.alone and not hunts_alone(char.class_id, char.level)
+        self._lone_since = (self._lone_since or time.time()) if needs else 0.0
+        return needs
+
+    def _lightly(self) -> int:
+        """
+        For a support that needs a party: so many levels weaker its monsters have to be at least when it hunts alone all
+        the same, 0: it waits. 2026-12-27: five clerics of level 31-33 stood in Dion for up to 50 minutes of an hour, there
+        was nobody to go with. After two deaths alone within an hour it waits again.
+        """
+        now, after = time.time(), self.mind.tuning["support_alone_after_min"] * 60.0
+        if not after or now - self._lone_since < after or self.fighter.deadly.often_alone(now):
+            return 0
+        return max(round(self.mind.tuning["support_alone_below"]), 1)
 
     def _do_company(self) -> bool:
         """In a town, where the others are and nothing bites: a while there until a party calls."""
@@ -765,7 +788,11 @@ class Character:
         return g is not None and g["cz"] == g["cz"] and dungeon_at(g["cx"], g["cy"], g["cz"]) is not None
 
     def _do_mind(self, mode: str) -> bool:
-        return self.mind.run_mode(mode)
+        together = not self.hunter.alone
+        done = self.mind.run_mode(mode)
+        if together or not self.hunter.alone:  # it had company: the wait for the next party begins anew
+            self._lone_since = 0.0
+        return done
 
     def _do_errand(self, who: str) -> bool:
         return self.errands.run(who)
@@ -805,11 +832,19 @@ class Character:
     def _do_shop(self, _level: int) -> bool:
         if self.in_town:
             self.hunt_check.shots_of_players(time.time())
-        adena = self.session.adena
+        before, need = self._belongings(), self.equipment.need_of_shop(self.persona.conscientiousness)
         done = self.equipment.supply(self.persona.conscientiousness, gear=not self._saving(), **self.supply_market())
         self.equipment.stock(self.hunt_check.order(dungeon=self._to_dungeon()))
-        # no merchant was reached: something else then, not the same shop again (ptlr401 on 2026-12-27: 18 times)
-        return done and (self.in_town or self.session.adena != adena)
+        # nothing changed hands: something else then, not the same shop again (2026-12-27: ptlr401 reached no merchant 18
+        # times; a bag half full of what is not for the merchant sent ptyllm18 to the same grocer 69 times in an hour)
+        return done and (self._belongings() != before or self.in_town and need <= SHOP_NEEDED)
+
+    def _belongings(self) -> tuple[int, dict[int, int]]:
+        """The adena and what is in the bag."""
+        bag: dict[int, int] = {}
+        for i in self.session.char.items:
+            bag[i["item_id"]] = bag.get(i["item_id"], 0) + int(i.get("count") or 1)
+        return self.session.adena, bag
 
     def supply_market(self) -> dict:
         """The market's say in a shop visit: what the merchant must not get and what goes to the warehouse."""
@@ -968,7 +1003,7 @@ class Character:
         return self.market.sell_to_buyshops(travel=True) > 0
 
     def _do_browse_shops(self) -> bool:
-        return self.market.browse(stop=self._market_stop) > 0
+        return self.market.go_round(stop=self._market_stop) > 0
 
     def _do_warehouse_deposit(self) -> bool:
         self.market.plan(write=True)
