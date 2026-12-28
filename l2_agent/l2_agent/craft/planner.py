@@ -19,8 +19,9 @@ if TYPE_CHECKING:
 
 #: a thing is made to be sold when it brings at least this much more than it costs
 MARGIN = 1.1
-#: ... a piece of gear, which brings thousands at once, at least this much
-GEAR_MARGIN = 1.03
+#: ... a piece of gear, which brings thousands at once, no less than it costs: the goods for it count what they would sell
+#: for. 2026-12-28 two to five hundredths kept RedFox99 from the B-grade Pata, whose recipe works six times of ten
+GEAR_MARGIN = 1.0
 #: what players pay for gear nobody was seen to sell yet, of what it is worth. 240 agents of level 15-32 (2026-12-26)
 #: would give 72 % of the reference price for a D-grade piece (the median), and an unseen thing counts 85 %
 GEAR_SELLS = 0.85
@@ -32,6 +33,8 @@ STOCK_RUNS = 20
 GEAR_STOCK = 2
 #: ... and of a material or a part made for sale, which only crafters buy; the chance that one sells (estimates)
 PART_STOCK, PART_SELLS = 5, 0.3
+#: with less than this share of its own supply that comes before work for sale
+OWN_SHORT = 0.5
 #: the chance that a thing it knows nothing about sells (as in :mod:`l2_agent.market.disposition`)
 SELLS = 0.7
 #: gear with more crystals in it than this is not asked for: its owner sells it whole for more
@@ -212,6 +215,10 @@ class CraftPlanner:
     def have(self, item_id: int) -> int:
         return self.session.item_count(item_id) + self.stowed(item_id)
 
+    def at_hand(self, item_id: int) -> int:
+        """The pieces in the bag without the worn one, which is not for sale."""
+        return sum(int(i["count"]) for i in self.session.items_of(item_id) if not i.get("equipped"))
+
     def to_fetch(self, order: Order) -> set[int]:
         """What ``order`` takes out of the warehouse."""
         taken = self.bill(order.recipe, order.runs).taken
@@ -224,7 +231,7 @@ class CraftPlanner:
     def wares(self) -> float:
         """How full the shelf of its best stocked work is, over its own use: 0 to 1."""
         own = self.supply()
-        return max((min(max(self.session.item_count(r.product_id) - own.get(r.product_id, 0), 0)
+        return max((min(max(self.at_hand(r.product_id) - own.get(r.product_id, 0), 0)
                         / (self.shelf(r) * r.product_count), 1.0) for r in self.finals()), default=0.0)
 
     def shelf(self, recipe: Recipe) -> int:
@@ -286,11 +293,14 @@ class CraftPlanner:
             product = recipe.product_id
             if recipe.mp > (s.char.max_mp or 0) or self.book.refusal(recipe):
                 continue
-            have, need = s.item_count(product), own.get(product, 0)
+            have, need = self.at_hand(product), own.get(product, 0)
             sells = self.demand.chance(product, self.sells_unseen(product))
             most = self.shelf(recipe)
             shelf = round(most * sells)
-            for mine in (True, False) if recipe in finals else (True,):
+            # with most of its own there, a batch for sale brings the rest as well: 2026-12-28 two dwarves with 997 and 994
+            # of their 1000 shots saw only the work for the last few, which nothing made them do, and made none for sale
+            first = have < need * OWN_SHORT
+            for mine in (first, not first) if recipe in finals else (True,):
                 wanted = need - have if mine else need + shelf * recipe.product_count - have
                 runs = min(-(-wanted // recipe.product_count) if mine else wanted // recipe.product_count, most)
                 found = self._afford(recipe, runs, mine) if runs > 0 else None
@@ -440,7 +450,7 @@ class CraftPlanner:
                     or not self._can_supply(recipe):
                 continue
             chance = self.demand.chance(product, SELLS)
-            if self.session.item_count(product) >= max(round(GEAR_STOCK * chance), 1):
+            if self.at_hand(product) >= max(round(GEAR_STOCK * chance), 1):
                 continue
             here = other = floor = 0.0
             for item_id, count in Bill.of(recipe, 1, self._maker).lacks.items():

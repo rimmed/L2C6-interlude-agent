@@ -110,8 +110,20 @@ class OrderTest(CrafterCase):
         order = self.crafter({SHOT: 100}, own=1000).craft.order()
         self.assertEqual((order.own, order.runs), (True, 6))
 
+    def test_a_few_of_its_own_do_not_hold_up_the_work_for_sale(self):
+        order = self.crafter({SHOT: 997}, own=1000).craft.order()
+        self.assertEqual((order.own, order.runs), (False, 14))
+        self.assertGreaterEqual(997 + order.runs * 156, 1000)
+        self.assertTrue(self.crafter({SHOT: 400}, own=1000).craft.order().own)
+
     def test_enough_on_the_shelf(self):
         self.assertIsNone(self.crafter({SHOT: 20 * 156}).craft.order())
+
+    def test_a_worn_piece_is_not_on_the_shelf(self):
+        desk = self.crafter({BOOTS: 1})
+        self.assertEqual(desk.craft.at_hand(BOOTS), 1)
+        desk.session.char.items[0]["equipped"] = 1
+        self.assertEqual((desk.craft.at_hand(BOOTS), desk.craft.have(BOOTS)), (0, 1))
 
     def test_how_full_the_shelf_is(self):
         self.assertEqual(self.crafter({}).craft.wares(), 0.0)

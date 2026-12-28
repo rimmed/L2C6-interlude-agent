@@ -208,6 +208,9 @@ class PlacesTest(unittest.TestCase):
             self.assertEqual(town_in(skeleton(f"WTS шкури, нитки, пм, {town}")), town)
             self.assertEqual([o.item_id for o in parse_offer(f"WTS шкури, нитки, пм, {town}")], [SKIN, 1868])
         self.assertEqual(town_in(skeleton("WTS шкури, пм")), "")
+        self.assertEqual(town_in(skeleton("куплю шкури, дам 500 адени")), "")
+        self.assertEqual(town_in(skeleton("продам руну")), "")
+        self.assertEqual(town_in(skeleton("WTS шкури, Аден")), "Aden")
 
 
 class BargainTest(unittest.TestCase):

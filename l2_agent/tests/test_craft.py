@@ -187,6 +187,14 @@ class WorkshopTest(unittest.TestCase):
         self.assertEqual((made.runs, made.stopped, s.world.sitting), (1, "in combat", False))
         self.assertLessEqual(s.rests, 4)
 
+    def test_what_killed_it_far_away_does_not_hold_up_the_work_in_town(self):
+        s = Server({ORE: 30, CRYSTAL: 10}, known={20})
+        s.distance = lambda x, y: float(x)
+        _, shop, recipe = hands(s)
+        for away, runs in ((40_000, 2), (300, 0)):
+            s.radar[1] = {"attacking_me_until": time.time() + 5, "x": away, "y": 0}
+            self.assertEqual(shop.craft(recipe, 2).runs, runs)
+
     def test_the_server_refuses_in_combat(self):
         s = Server({ORE: 30, CRYSTAL: 10}, known={20})
         s.fighting = True  # hit a moment ago: nothing attacks any more, but the server still counts it as combat

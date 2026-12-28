@@ -115,6 +115,13 @@ class LocalRef:
     def item_ids(self) -> list[int]:
         return list(self._items)
 
+    def gear_names(self) -> dict[int, str]:
+        """The weapons and the armor of a grade that players trade: item id -> name."""
+        c = self._i
+        return {i: str(c["name"][n]) for i, n in self._items.items()
+                if c["type"][n] in ("Weapon", "Armor") and c["name"][n] and str(c["crystal_type"][n] or "")[:1] in tuple("DCBAS")
+                and c["is_questitem"][n] is not True and c["is_tradable"][n] is not False}
+
     def npc_ids(self) -> list[int]:
         return list(self._npcs)
 

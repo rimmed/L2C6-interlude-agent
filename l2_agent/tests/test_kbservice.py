@@ -129,6 +129,13 @@ class ServiceTest(unittest.TestCase):
         tried = {m for m, _ in CALLS} | {"localref", "trainers", "signs_dungeons", "tool", "quest_html"}  # no such tables in the tiny world
         self.assertEqual(tried, set(METHODS))
 
+    def test_a_merchant_who_stands_nowhere_sells_nothing(self):
+        t = self.store.t
+        sellers = t.sellers_of(1463)
+        self.assertTrue(sellers)
+        with mock.patch.object(KbTables, "spawn_points", lambda _t, npc_id, _area=None: [] if npc_id == sellers[0] else [1]):
+            self.assertEqual(t.sellers_of(1463), sellers[1:])
+
     def test_facade_has_every_method(self):
         self.assertEqual({m for m in METHODS if not hasattr(Knowledge, m)}, {"localref"})  # that one is .ref
 
