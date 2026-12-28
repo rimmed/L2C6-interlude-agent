@@ -170,6 +170,8 @@ class Equipment:
         self.saved = lambda: 0
         #: Scrolls of Escape its windows lack (``Escort.scrolls_wanted``), bought with its own
         self.scrolls_for_windows = None
+        #: what the market keeps back from the merchant, and what of it goes to the warehouse (``supply``'s ``hold`` and ``stash``)
+        self.kept_back = None
         self._upgrade_key: tuple | None = None
         self._upgrade: dict | None = None
 
@@ -283,7 +285,9 @@ class Equipment:
             stopgap = self.gear.stopgap(item, s.adena)
             if stopgap is not None:  # it has better for the level it lost
                 purse = min(purse, stopgap)
-            worth = better(item, gain, worn) / math.sqrt(max(price, TRIFLE * s.adena, 1)) if gain > 0 else 0.0
+            # what fills in for the gear of its level: the strongest at once, not one cheap piece after the other
+            cost = purse if stopgap is not None else max(price, TRIFLE * s.adena, 1)
+            worth = better(item, gain, worn) / math.sqrt(max(cost, 1)) if gain > 0 else 0.0
             if 0 < price <= purse and worth > 0 and (best is None or worth > best["worth"]):
                 best = {"worth": worth, "item": int(row["item_id"]), "price": price, "gain": gain, "worn": strength,
                         "list": int(row["list_id"]), "npcs": sellers}
@@ -382,10 +386,36 @@ class Equipment:
     # The shops
     # ------------------------------------------------------------------
 
+    def parts_with(self) -> bool:
+        """
+        Whether a visit to the shops would empty the bag of anything. 2026-12-28: 49 of 111 visits changed nothing, most
+        of them for a bag full of its own gear, scrolls and goods for a store.
+        """
+        k, plan = self.session.knowledge, self.kept_back() if self.kept_back is not None else {}
+        stash = set(plan.get("stash") or ()) - self.wanted
+        keep = KEEP | self.not_for_sale() | set(plan.get("hold") or ()) - stash
+        for i in self.session.char.items:
+            row = k.item(i["item_id"]) if not i.get("equipped") and i["item_id"] not in keep else None
+            if row is not None and (i["item_id"] in stash or row.get("is_sellable") is not False and k.item_price(i["item_id"]) > 0):
+                return True
+        return False
+
+    def unarmed(self) -> bool:
+        """
+        The weapon of its level lies in the bag since a death took the level, and what it has in hand is a beginner's.
+        2026-12-28: an adventurer of level 75 with 119 million hunted half an hour with a Dagger.
+        """
+        s = self.session
+        if "weapon" not in self.gear.waiting():
+            return False
+        weapon = weapon_of(s)
+        return (weapon is None or not grade_of(weapon)) and self.upgrade() is not None
+
     def need_of_shop(self, care: float) -> float:
         """
-        How much the character needs a shop, 0-1: a filling bag, no potions left, the death penalty (a tenth of the
-        attack and more per level). ``care``: how much the player minds the missing potions (its conscientiousness).
+        How much the character needs a shop, 0-1: a filling bag (when there is something in it to part with), no potions
+        left, no weapon of its age, the death penalty (a tenth of the attack and more per level). ``care``: how much the
+        player minds the missing potions (its conscientiousness).
         """
         s = self.session
         char = s.char
@@ -393,6 +423,8 @@ class Equipment:
         load = float(getattr(char, "cur_load", 0) or 0) / max(float(getattr(char, "max_load", 0) or 0), 1.0)
         bag = clamp((slots - 0.25) / 0.45) ** 1.5
         weight = clamp((load - 0.35) / 0.25)  # from half of the limit on a character regenerates and moves worse
+        if max(bag, weight) > 0.0 and not self.parts_with():
+            bag = weight = 0.0
         potions = 0.0
         if s.adena >= 500 and healing_potions(s) < self.cfg.potions_min:
             potions = 0.4 + 0.5 * care + (0.1 if char.level >= POTIONS_LEVEL else 0.0)
@@ -401,6 +433,8 @@ class Equipment:
         if shot and s.adena >= 5000 and shots_left(s, shot) < 100 and self.has_merchant(shot):  # without shots it hits much softer
             shots = 0.4 + 0.4 * care
         if s.adena >= 5000 and self.out_of_arrows() and self.has_merchant(self._arrow_item()):
+            shots = NEED_ARROWS
+        if self.unarmed():
             shots = NEED_ARROWS
         penalty = s.char.death_penalty_buff_level
         if penalty and s.adena - self.cfg.reserve >= self._recovery_price():

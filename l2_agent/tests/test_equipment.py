@@ -85,6 +85,16 @@ class WearTest(unittest.TestCase):
         e.session.char.level = 55
         self.assertEqual(e.gear.waiting(), {}, "loot of a far grade is for sale")
 
+    def test_armor_of_one_piece_against_two(self):
+        """2026-12-28: a Maestro wore the leather it had made for sale in the place of its breastplate and its gaiters."""
+        coat, plate, gaiters, robe = 870, 871, 872, 873
+        for i, part, p_def in ((coat, "onepiece", 249.0), (plate, "chest", 205.0), (gaiters, "legs", 128.0), (robe, "onepiece", 340.0)):
+            ITEMS[i] = {**_item("Armor", part, pDef=p_def), "item_id": i}
+        for bag, puts in ((coat, []), (robe, [(robe, "chest")])):
+            e = equipment(WARRIOR, [bag], worn=[plate, gaiters])
+            e.wear_best()
+            self.assertEqual(e.put_on, puts)
+
     def test_a_shield_beside_a_one_handed_weapon(self):
         self.assertGreater(_strength(ITEMS[SHIELD], False), 0.0)
         for class_id, worn, skills, puts in ((KNIGHT, [SWORD], [SHIELD_MASTERY], True), (WARRIOR, [SWORD], [], True),

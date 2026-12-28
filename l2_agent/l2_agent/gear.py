@@ -132,7 +132,9 @@ class GearRater:
             if row is None or not self.suits(row):
                 continue
             slot, strength = _slot(row), self.strength(row)
-            if strength > worn.get(slot, 0.0) and strength > best.get(slot, (0.0, None))[0]:
+            # armor of one piece takes the gaiters off as well (2026-12-28: a Maestro put the leather it had made for sale
+            # on in the place of its breastplate and its gaiters)
+            if self.gain(row, worn) > 0 and strength > best.get(slot, (0.0, None))[0]:
                 best[slot] = (strength, item)
         return {slot: item for slot, (_, item) in best.items()}
 

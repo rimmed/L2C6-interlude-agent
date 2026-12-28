@@ -191,7 +191,7 @@ class PlayersShotsTest(unittest.TestCase):
         for kind in ("resupply", "shop"):
             done = []
             me = SimpleNamespace(
-                shots_sold_in=lambda: "", supply_market=dict, traveller=SimpleNamespace(reach=lambda *_a, **_k: True),
+                shots_sold_in=lambda: "", supply_market=dict, has_shopping=lambda party: True, traveller=SimpleNamespace(reach=lambda *_a, **_k: True),
                 hunt_check=SimpleNamespace(shots_of_players=lambda _now, party: done.append(("players", party)),
                                            order=lambda **_: {SHOT: 10}),
                 equipment=SimpleNamespace(supply=lambda *_a, **_k: done.append("merchant") or True, stock=lambda _order: None))
