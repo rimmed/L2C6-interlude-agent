@@ -568,6 +568,16 @@ class FinderTest(unittest.TestCase):
         self.assertNotIn("resupply", self.kinds(self.turn(supplies={**nowhere, "sold_in": ""})))
         begin()
         self.assertEqual(self.kinds(self.turn(supplies={**nowhere, "sold_in": "Dion"})), ["resupply"])
+        begin()  # nor any news of a seller: it looks for one, unless another one has gone
+        self.assertEqual(self.kinds(self.turn(supplies={**nowhere, "look_in": "Dion"})), ["resupply"])
+        begin()
+        self.hear("Heal", "party", "соски закінчились, збігаю в місто")
+        self.assertNotIn("resupply", self.kinds(self.turn(supplies={**nowhere, "look_in": "Dion"})))
+        self.finder.trip = None
+        self.assertIn("resupply", self.kinds(self.turn(1000.0, supplies={**nowhere, "look_in": "Dion"})))
+        begin()
+        self.hear("Heal", "party", "банки закінчились, збігаю в місто")
+        self.assertEqual(self.kinds(self.turn(supplies={**nowhere, "look_in": "Dion"})), ["resupply"])
         begin()
         fight = [{"attacks_me": True}]
         self.assertNotIn("resupply", self.kinds(self.turn(supplies=self.lacking(False, "shots"), monsters=fight)))

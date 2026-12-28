@@ -72,6 +72,8 @@ SILENT_S = 120.0
 GONE_S = 30.0
 #: "банки закінчились" at most this often
 RESUPPLY_S = 1500.0
+#: another one of the party went for shots: it brings some for all within so long
+OTHER_SHOPS_S = 900.0
 #: ... after a trip that brought nothing so soon again; so many looks into the shop before a party leaves without shots
 RESUPPLY_AGAIN_S, SHOPS_BEFORE = 240.0, 2
 #: this far from the middle of the party's place its people are not there (they came to life in a town); nearer than
@@ -163,6 +165,8 @@ class PartyFinder:
         self._role = "dps"
         self._attitude = lambda name: 0.0
         self._weigh_at = self._waits_until = self._mode_at = self._resupply_at = self._behind_since = 0.0
+        #: when another one of the party went for shots
+        self._other_shops_at = -1e9
         #: standing in a town with its party, with nothing to do there, since then
         self._stands_since = 0.0
         self._out: list = []
@@ -411,6 +415,8 @@ class PartyFinder:
 
     def _party_line(self, name: str, text: str, now: float) -> bool:
         words = self.talk_words
+        if words.goes_for_shots(text):
+            self._other_shops_at = now
         self.life.heard(text, words.is_empty(text), now)
         if words.is_ready(text):
             self._ready.add(name)
@@ -800,7 +806,7 @@ class PartyFinder:
         """What it has the adena for and too little of, the most needed first."""
         supplies = self._status.get("supplies") or {}
         short = [lack["what"] for lack in supplies.get("lacks") or [] if lack.get("stops")]
-        if supplies.get("sold_in") and "shots" not in short:  # no merchant has them, but it heard where players do
+        if (supplies.get("sold_in") or supplies.get("look_in")) and "shots" not in short:  # no merchant has them: players do
             short.append("shots")
         return short
 
@@ -810,11 +816,14 @@ class PartyFinder:
         the hunt goes on. The leader too: 2026-12-27 two led their parties for an hour and more without a shot.
         """
         short = self._short()
+        if short == ["shots"] and now - self._other_shops_at <= OTHER_SHOPS_S:
+            return False  # one goes for all (:class:`l2_agent.mind.errand.PartyErrand`)
         if not short or now - self._resupply_at <= RESUPPLY_S \
                 or any(m.get("attacks_me") for m in self._status.get("monsters") or []):
             return False
         self._resupply_at = now
-        if self._status["supplies"].get("in_town") and not self._status["supplies"].get("sold_in"):
+        supplies = self._status["supplies"]
+        if supplies.get("in_town") and not supplies.get("sold_in") and not supplies.get("look_in"):
             self._out.append(Say("party", self.talk_words.say("shopping")))
             self._prepare(now, "return" if self.place else "shopping")
         else:

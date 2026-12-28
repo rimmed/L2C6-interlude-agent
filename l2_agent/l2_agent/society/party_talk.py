@@ -125,6 +125,12 @@ class PartyTalk:
         return place_in(text)
 
     @staticmethod
+    def goes_for_shots(text: str) -> bool:
+        """"соски закінчились, збігаю в місто": one of the party goes for shots."""
+        s = skeleton(unslip(text, KNOWN))
+        return "?" not in text and bool(re.search(r"\bsosk\w*|\bsosok\b", s) and re.search(r"\bzbihau\b|\bv misto\b", s))
+
+    @staticmethod
     def is_empty(text: str) -> bool:
         """"поруч нікого": the one who leads the fight finds nothing."""
         return "?" not in text and NOBODY.search(unslip(text.lower(), NOBODY_WORDS)) is not None

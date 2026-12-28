@@ -17,7 +17,7 @@ from l2_agent.character import Character, Option
 from l2_agent.equipment import Equipment
 from l2_agent.gear import GearRater
 from l2_agent.market.demand import DemandMemory
-from l2_agent.market.desk import ROUND, MarketDesk
+from l2_agent.market.desk import NO_SALE_S, ROUND, MarketDesk
 from l2_agent.market.gear_wish import HEARD_S
 from l2_agent.market.disposition import LootDisposition, MarketView
 from l2_agent.market.places import FAR_MARKETS, MARKETS
@@ -447,6 +447,34 @@ class BrowseTest(MarketCase):
         self.assertEqual(looked, [6, 7, 8, 9])  # the farther ones too, after the near ones were seen
         desk.browse()
         self.assertEqual(looked, [6, 7, 8, 9])
+
+
+class OtherMarketTest(MarketCase):
+    def test_after_a_stay_in_vain_the_next_town(self):
+        session = character(town="Gludio", level=45)
+        desk = self.desk(session)
+        self.assertEqual(desk.other_market(), "")
+        desk._no_sale["Gludio"] = time.time()
+        first = desk.other_market()
+        self.assertNotIn(first, ("", "Gludio"))
+        desk._no_sale[first] = time.time()
+        self.assertNotIn(desk.other_market(), ("", "Gludio", first))
+        desk._no_sale = {town: time.time() for town in MARKETS}
+        self.assertEqual(desk.other_market(), "")
+        desk._no_sale = {"Gludio": time.time() - NO_SALE_S - 1}
+        self.assertEqual(desk.other_market(), "")
+
+    def test_what_a_stay_must_sell(self):
+        for sold, moves in ((0, True), (5, True), (20, False)):
+            desk = self.desk(character(town="Gludio", level=45))
+            listed = [{"item_id": PLATE, "count": 100, "price": 10}]
+            deals = [{"item_id": PLATE, "count": sold, "time": 0.0, "side": "sold"}] if sold else []
+            desk.session.settle_bag = lambda: None
+            desk.open_sell = lambda *_: True
+            desk.shop = SimpleNamespace(listed=listed, price=lambda _i: 10, sit=lambda *_: deals)
+            with mock.patch("l2_agent.market.desk.VAIN_FROM_S", 0.0):
+                desk.market_sell()
+            self.assertEqual("Gludio" in desk._no_sale, moves, sold)
 
 
 class SellingLikedTest(unittest.TestCase):

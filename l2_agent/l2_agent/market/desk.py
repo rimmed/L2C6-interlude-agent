@@ -24,6 +24,7 @@ from ..craft.recipes import CREATE_ITEM
 from ..equipment import shots_left
 from ..gear import GearRater, _slot, grade_of
 from ..knowledge import GRADED_SHOTS, Point
+from ..regions import FAR_LEVEL
 from ..roles import SPOIL
 from .browse import ShopBrowser
 from .clientele import Clientele
@@ -34,14 +35,14 @@ from .gather_wish import GatherWish
 from .gear_wish import GearWish, market_fare
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
-from .places import MARKETS, REACH, TOWN_REACH, nearest_market, town_in
+from .places import FAR_MARKETS, MARKETS, REACH, TOWN_REACH, nearest_market, town_in
 from .prices import DEAR_FROM, WANTED, PriceBook
 from .relevance import Context, Relevance
 from .shop import NO_STORE_HERE, PrivateShop
 from .sources import ItemSources
 from .stock import StockPolicy
 from .town_shops import TownShops
-from .where_sold import WhereSold
+from .where_sold import LOOKED_IN, WhereSold
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +78,8 @@ SPENDS = 0.4
 SHOTS_BID = 0.85
 #: a stay in the store this long without a sale was in vain; after this long half of it is forgotten
 VAIN_FROM_S, VAIN_HALF_S = 600.0, 3600.0
+#: a stay that sold less than this share of the goods: the next one is in another town, and this one left alone so long
+SLOW_SALE, NO_SALE_S = 0.1, 3600.0
 #: so far it walks to look for shots in the players' stores when a merchant has them too
 SHOTS_WALK = 4000.0
 #: who came for shots looks into so many stores for them
@@ -163,6 +166,8 @@ class MarketDesk:
         self.shop = PrivateShop(session, self.log)
         #: the stays in the store without a sale, and when the last one ended (:meth:`vain`)
         self._vain = (0.0, 0.0)
+        #: market town -> when a stay there sold next to nothing
+        self._no_sale: dict[str, float] = {}
         #: where the server let it open no store
         self._no_store: deque[tuple[float, float]] = deque(maxlen=20)
         self.browser = ShopBrowser(session, self._walk_to, self.prices, self.log)
@@ -306,12 +311,29 @@ class MarketDesk:
         return self.session.distance(spot.x, spot.y) <= MARKET_RADIUS or bool(self.traveller.reach(spot, arrive=400.0))
 
     def trip_gain(self) -> float:
-        """What a trip to the nearest market brings over the merchant here, its fare off; 0: a market is in reach."""
-        if self.market_spot() is not None or self.traveller is None:
+        """
+        What a trip to the nearest market brings over the merchant here, its fare off; 0: a market is in reach where the
+        goods were not in vain yet.
+        """
+        town = self.other_market()
+        if self.market_spot() is not None and not town or self.traveller is None:
             return 0.0
         gain = self.gain("market_sell")
-        fare = self.traveller.fare(nearest_market(*self.session.position[:2])[1]) if gain > 0 else None
+        spot = MARKETS[town] if town else nearest_market(*self.session.position[:2])[1]
+        fare = self.traveller.fare(spot) if gain > 0 else None
         return 0.0 if fare is None else max(gain - 2.0 * fare, 0.0)  # there and back
+
+    def other_market(self) -> str:
+        """
+        The nearest market it has not sat on in vain of late, when it has on the one here; ``""``: that one will do, or
+        all were in vain. 2026-12-28 a crafter in Gludio kept 8763 soulshots the fighters at Aden and Rune lacked.
+        """
+        now, (x, y) = time.time(), self.session.position[:2]
+        if now - self._no_sale.get(self.town, -1e9) >= NO_SALE_S:
+            return ""
+        near = sorted((t for t in MARKETS if self.session.char.level >= FAR_LEVEL or t not in FAR_MARKETS),
+                      key=lambda t: MARKETS[t].distance(x, y))[:LOOKED_IN]
+        return next((t for t in near if now - self._no_sale.get(t, -1e9) >= NO_SALE_S), "")
 
     def bargains(self) -> list[tuple[str, int, int, int]]:
         """(seller, item id, count, price) of what it wants in the stores it has looked into, at a price it pays."""
@@ -688,6 +710,13 @@ class MarketDesk:
             self._vain = (0.0, 0.0)
         elif time.time() - since >= VAIN_FROM_S:
             self._vain = (self.vain() + 1.0, time.time())
+        if time.time() - since >= VAIN_FROM_S and self.town:
+            worth = sum(i["count"] * i["price"] for i in listed)
+            sold = sum(d["count"] * self.shop.price(d["item_id"]) for d in deals)
+            if sold < SLOW_SALE * worth:
+                self._no_sale[self.town] = time.time()
+            else:
+                self._no_sale.pop(self.town, None)
         return True
 
     def _sell_beside(self, give: dict[int, int]) -> bool:

@@ -944,7 +944,14 @@ class Character:
         if count > 0 and not self._shots_of_players(shot, count) and not self.in_fight and not self._deal_waits():
             for kind in shot_kinds(shot):
                 self.market.where.in_vain(kind, town, time.time())
+        self._shots_for_the_party()
         return True
+
+    def _shots_for_the_party(self) -> None:
+        """What the others of the party asked for, now that it stands on the market."""
+        errand = getattr(self.mind, "errand", None)
+        for item, count in errand.wanted(time.time()).items() if errand is not None else ():
+            errand.got(item, self.market.buy_shots(item, count, stop=lambda: self.in_fight or self._deal_waits()))
 
     def _deal_waits(self) -> bool:
         return self.mind is not None and self.mind.deal_waits()
@@ -961,6 +968,14 @@ class Character:
         town = self._shots_town()
         now = time.time()
         return town if any(town in self.market.where.known(i, now) for i in shot_kinds(self.equipment._shot_item())) else ""
+
+    def shots_looked_for_in(self) -> str:
+        """The town to look for them in without any news of a seller, ``""``: not out of them, or it looked everywhere."""
+        return "" if not self._may_look_for_shots() or self.shots_sold_in() else self._shots_town()
+
+    def shot_of_players(self) -> int:
+        """The shot it is out of and no merchant has, 0: none."""
+        return (self.equipment._shot_item() or 0) if self.market is not None and self.hunt_check.only_players_have_shots() else 0
 
     def _shots_town(self) -> str:
         """Where to look for the shots it needs, ``""``: nowhere for now."""
@@ -1032,7 +1047,7 @@ class Character:
         return made.runs > 0
 
     def _do_market_trip(self) -> bool:
-        return self.market.go_to()
+        return self.market.go_to(self.market.other_market())
 
     def _do_shop_buy(self) -> bool:
         return self.market.buy_bargains() > 0

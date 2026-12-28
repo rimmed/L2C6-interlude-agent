@@ -29,6 +29,8 @@ ASK_WORDS = ("{what}, поділиться хтось?", "{what}, є в кого
              "{what}, підкиньте хтось", "в мене {what}, у вас як?")
 #: a giver keeps enough for this many minutes and gives at least so many
 KEEP_MIN, GIVE_MIN = 15.0, 100
+#: with fewer than this it is out of them; who went for shots after its request brings some within so long
+OUT, ERRAND_S = 50, 1800.0
 #: several could give: each next one (by object id) speaks this much later; an offer or a request lasts so long
 TURN_S, LASTS_S = 8.0, 90.0
 #: item -> what players call it: "соски C", "спс C", "бспс C"
@@ -59,6 +61,9 @@ class Supplies:
         self._had = 0
         #: opens the deal of the mind: (player, give, take); set by the mind
         self.deal: Callable[[str, dict[int, int], dict[int, int]], None] | None = None
+        #: shots brought for the others (:class:`~.errand.PartyErrand`) and the shots of the weapon in hand; set by the mind
+        self.errand = None
+        self.shot: Callable[[], int | None] = lambda: None
 
     def sample(self, now: float) -> None:
         if now - self._sampled_at < SAMPLE_S:
@@ -93,8 +98,9 @@ class Supplies:
         return max(rates, key=rates.get) if rates else None
 
     def spare(self, item: int) -> int:
-        """How many it can give away: half of what it does not need itself for a while."""
-        left = self.play.session.item_count(item) - KEEP_MIN * (self.rate(item) or 0.0)
+        """How many it can give away: half of what it does not need itself for a while. What it bought for them is not."""
+        brought = self.errand.bought.get(item, 0) if self.errand is not None else 0
+        left = self.play.session.item_count(item) - brought - KEEP_MIN * (self.rate(item) or 0.0)
         return max(0, int(left / 2) // 50 * 50)
 
     def _listen(self, now: float) -> None:
@@ -114,10 +120,27 @@ class Supplies:
                 self._wanted = (who, ITEMS[ask[1]], now + TURN_S * before)
             elif offer and self._wanted is not None and offer[1].lower() == self._wanted[0].lower():
                 self._wanted = None  # another one gives
-            elif offer and offer[1].lower() == me and self._asked_item and now - self._asked_at < LASTS_S \
-                    and self._deal is None:
-                self._deal = (who, {}, {self._asked_item: int(offer[2])}, now + LASTS_S)
-                self._had = s.item_count(self._asked_item)
+            elif offer and offer[1].lower() == me and self._deal is None and (item := self._awaited(now)):
+                self._deal = (who, {}, {item: int(offer[2])}, now + LASTS_S)
+                self._had = s.item_count(item)
+
+    def _awaited(self, now: float) -> int:
+        """What it asked the party for a moment ago, or before one of them went for shots; 0: nothing."""
+        if self._asked_item and now - self._asked_at < LASTS_S:
+            return self._asked_item
+        item, at = self.errand.own if self.errand is not None else (0, 0.0)
+        return item if now - at < ERRAND_S else 0
+
+    def _brings(self, now: float) -> bool:
+        """Hand over what it bought for one of the others who is near."""
+        near = {m.get("name") or "" for oid, m in self.play.members().items() if oid in self.play.session.players}
+        gift = self.errand.gift(near, now) if self.errand is not None else None
+        if gift is None:
+            return False
+        who, item, count = gift
+        self.play.say(f"{who}, тримай {count}")
+        self._deal = (who, {item: count}, {}, now + LASTS_S)
+        return True
 
     def share(self, now: float, quiet: bool) -> None:
         """Ask for shots, offer some, and with ``quiet`` (no fight) open the deal that was agreed on."""
@@ -148,12 +171,18 @@ class Supplies:
                 play.say(f"{who}, тримай {count}")
                 self._deal = (who, {item: count}, {}, now + LASTS_S)
             return
-        item = self.used()
+        if quiet and self._brings(now):
+            return
+        item, held = self.used(), self.shot()
         left = self.minutes_left(item) if item else None
+        if held and play.session.item_count(held) < OUT:  # nothing is used any more: the rate says nothing
+            item, left = held, 0.0
         if left is not None and left >= 2 * ASK_MIN:
             self._asks = 0
         if left is not None and left < ASK_MIN and now - self._asked_at > ASK_AGAIN_S * ASK_LONGER ** max(self._asks - 1, 0):
             self._asked_at, self._asked_item = now, item
+            if self.errand is not None:
+                self.errand.own = item, now
             what = f"{NAMES[item]} на {max(int(left), 1)} хв"
             play.say(ASK_WORDS[self._asks % len(ASK_WORDS)].format(what=what))
             self._asks += 1

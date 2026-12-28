@@ -7,6 +7,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_waiting``.
 import time
 import unittest
 
+from l2_agent.mind.errand import FOR_EACH, PartyErrand
 from l2_agent.mind.supplies import NAMES
 from l2_agent.mind.waiting import stops
 from tests.test_party_play import HEALER, attack, make
@@ -189,6 +190,40 @@ class SuppliesTest(unittest.TestCase):
         says(s, "соски C на 8 хв, поділиться хтось?", now)
         play.supplies.share(now, quiet=True)
         self.assertEqual((play.said, play.supplies.deals), ([], []))
+
+    def test_one_brings_shots_for_all(self):
+        """2026-12-28: 70 % of the time without shots was in parties, and nobody went for the others."""
+        s, play, now = self._party(1300, 60)
+        s.players = {HEALER: (0, 0, 0)}
+        errand = play.supplies.errand = PartyErrand(s)
+        errand._heard_at = now - 1
+        says(s, "спс C на 1 хв, поділиться хтось?", now)
+        says(s, "бспс C на 1 хв, поділиться хтось?", now, "Stranger")
+        self.assertEqual(errand.wanted(now + 5), {2511: FOR_EACH})
+        errand.got(2511, 700)
+        self.assertEqual(errand.wanted(now + 6), {2511: FOR_EACH - 700})
+        s.item_count = lambda item: {SHOT: 1300, 2511: 700}.get(item, 0)
+        play.said.clear()
+        s.players = {}
+        play.supplies.share(now + 10, quiet=True)
+        self.assertEqual(play.said, [], "it is not in sight")
+        s.players = {HEALER: (0, 0, 0)}
+        play.supplies.share(now + 20, quiet=True)
+        self.assertEqual(play.said, ["Healer, тримай 700"])
+        play.supplies.share(now + 21, quiet=True)
+        self.assertEqual(play.supplies.deals, [("Healer", {2511: 700}, {})])
+        play.supplies.share(now + 40, quiet=True)
+        self.assertEqual(len(play.said), 1, "once")
+
+    def test_who_is_out_of_them_asks_and_takes_what_comes_later(self):
+        s, play, now = self._party(0, 0)
+        play.supplies.errand, play.supplies.shot = PartyErrand(s), lambda: SHOT
+        play.supplies.share(now, quiet=True)
+        self.assertIn(NAMES[SHOT], play.said[-1])
+        play.supplies._asked_item = 0  # another mode of play since
+        says(s, "Me, тримай 700", now + 900)
+        play.supplies.share(now + 901, quiet=False)
+        self.assertEqual(play.waiting.why(now + 901), "trade")
 
 
 if __name__ == "__main__":
