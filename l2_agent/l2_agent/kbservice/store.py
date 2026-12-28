@@ -20,6 +20,9 @@ from ..knowledge import Area, Point
 from .fields import ITEM_COUNT, ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT, NPC_COLUMNS, SPAWN_COLUMNS  # noqa: F401
 from .tables import KbTables
 
+#: of a character
+HIGHEST_LEVEL = 80
+
 
 def _records(df: pd.DataFrame, columns: tuple[str, ...] | list[str] | None = None) -> list[dict]:
     """Rows as dicts of plain Python values (numpy scalars and arrays as numbers and lists)."""
@@ -151,9 +154,17 @@ class KbStore:
         from .places import hunting_places  # noqa: PLC0415
 
         key = int(level), int(limit)
-        if key not in self._hunting_places:  # the same for everybody, and a second's work
+        if key not in self._hunting_places:  # the same for everybody, and a quarter of a second's work
             self._hunting_places[key] = hunting_places(self.t, *key)
         return self._hunting_places[key]
+
+    def find_all_places(self) -> None:
+        """
+        The hunting places of every level, before the first agent asks: 2026-12-28 the first question of each level held the
+        others up, and clients gave up after their two seconds 14 times in an hour.
+        """
+        for level in range(1, HIGHEST_LEVEL + 1):
+            self.hunting_places(level)
 
     def spawns_of(self, npc_ids: list[int]) -> list[dict]:
         """The spawn rows (centres and counts) of these NPCs."""

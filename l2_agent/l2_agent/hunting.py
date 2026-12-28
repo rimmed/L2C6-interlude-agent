@@ -16,7 +16,7 @@ from l2_client import packets
 from .combat import RAID_CLEAR, Fighter, HuntResult, Tally, judge_hunt
 from .config import CharacterConfig
 from .deadly import DEATHS_S
-from .density import HIGH
+from .density import HIGH, TOP
 from .journal import recorded
 from .knowledge import Area, Point
 from .market.gather_wish import GatherWish
@@ -67,6 +67,9 @@ SUPPORT_BELOW = (5, 3)
 #: anybody alone from level HIGH on. 2026-12-28, deaths an hour of 115 characters: 21-37 among monsters of its level, 2-4
 #: among weak ones; a death costs the experience of half an hour there, of two hours from 70 on
 HIGH_BELOW = (8, 3)
+#: ... under level TOP: alone at 61-69 it was 0.9 M of experience an hour among monsters 8-12 levels lower and 1.4 M among those
+#: 5-8 lower, with as many deaths (2026-12-28); what killed were the crowds (:data:`.density.DEEPER`), not the levels
+MIDDLE_BELOW = (7, 2)
 #: one too high for that (``Hunter.lightly``) has this many levels to choose from: monsters 11 levels lower give nothing
 LIGHTLY_SPAN = 4
 #: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level
@@ -190,8 +193,8 @@ class Hunter:
         lightly = self.lightly if self.alone else 0
         if lightly:
             below, above, wanted = lightly + LIGHTLY_SPAN, -lightly, min(wanted, level - lightly - 1.0)
-        elif self.alone and level >= HIGH and above > -HIGH_BELOW[1]:
-            below, above, wanted = max(below, HIGH_BELOW[0]), -HIGH_BELOW[1], min(wanted, level - sum(HIGH_BELOW) / 2)
+        elif self.alone and level >= HIGH and above > -(lower := HIGH_BELOW if level >= TOP else MIDDLE_BELOW)[1]:
+            below, above, wanted = max(below, lower[0]), -lower[1], min(wanted, level - sum(lower) / 2)
         below, wanted = below + self._eased, wanted - self._eased
         most = None if ServitorKeeper.of(s).pet() is not None else reach(s.char)
         if self.alone and most is not None and most < level + above:

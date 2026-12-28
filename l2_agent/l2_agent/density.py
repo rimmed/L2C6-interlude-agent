@@ -39,7 +39,14 @@ CROWD_BASE, CROWD_EACH = 3.0, 1.5
 LONERS_MORE = 2
 #: from this level on so many instead
 HIGH = 61
+#: ... up to this one: what was measured for levels 61-69 only
+TOP = 70
 HIGH_MOST = ((5, 6), (4, 3), (3, 2), (1, 1))
+#: one alone of these levels hunts monsters well under its own (``Hunter``), which :data:`..knowledge.FIERCE_BELOW` leaves
+#: out of the count: so many levels deeper it looks for itself, and takes so many of them. 2026-12-28, 8.5 hours of such
+#: hunting: 1.0 deaths an hour with up to one there, 1.6 with two and three, 3.2 with four and more, where 9 of the 13 who
+#: died in the last hour had none by the old count
+DEEPER, DEEP_MOST = 8, 3
 #: how many times the usual HP the monsters around a spot may have on the average for so many characters: with one's
 #: hits it takes as many times as long, and the next one comes meanwhile
 TOUGH = ((5, 9.0), (4, 3.5), (3, 2.5), (1, 1.5))
@@ -54,6 +61,10 @@ FULL_EXP, LESS_EXP = 5, 0.83
 #: a party looks at places with monsters for so many levels under its own too: where those of its level are too many or too
 #: tough for its size, there is an easier spot (2026-12-28: at 76-78 none of the places was for a party of up to five)
 STEPS = (0, 4, 7)
+#: ... but only from a level on so many under it, while :data:`ENOUGH` places are left without the easier ones. 2026-12-28,
+#: experience an hour in parties at 52-60: 1.6-2.0 M among monsters up to five levels lower, 1.0-1.1 M among those lower yet,
+#: and a quarter of all the time went there, for the easy places hold the most monsters. At 61-69 those 3-5 lower gave the most
+EASIER_FROM, ENOUGH = ((TOP, 7), (HIGH, 4), (1, 0)), 2
 #: under this level the rule does not hold: it was not measured there, and beginners' monsters are weak
 FROM_LEVEL = 20
 #: spots this near to each other have one answer
@@ -112,6 +123,18 @@ def place_for(entries: list[dict], members: int, level: int = 0) -> dict:
     return next((p for p in entries if fits(p, members, level)), entries[-1])
 
 
+def of_the_level(places: list[dict], level: int, taken: set[str] = frozenset()) -> list[dict]:
+    """
+    ``places`` without the needlessly easy ones for a party of ``level``: those are for want of
+    others (:data:`ENOUGH`), without the ones ``taken`` by other parties.
+    """
+    for under in (step for step in STEPS if step >= _by(EASIER_FROM, level)):
+        found = [p for p in places if p.get("under", 0) <= under]
+        if sum(p["place"] not in taken for p in found) >= ENOUGH:
+            return found
+    return places
+
+
 def worth(members: int, level: int, fierce: int = 0, tough: float = 1.0, under: float = 0.0) -> float:
     """
     What a spot is worth to one of ``members`` characters of ``level``, 0-1: the share of the experience its monsters give,
@@ -143,6 +166,18 @@ class Density:
         """How many aggressive monsters live around each of ``points``; 0 while the knowledge service is away."""
         return self._ask("fierce_at", points)
 
+    @property
+    def deep(self) -> bool:
+        """Whether the character is alone at a level where monsters far under its own are still too many (:data:`DEEPER`)."""
+        return self.members == 1 and HIGH <= self.session.char.level < TOP
+
+    def swarmed(self, points: list[tuple[float, float, float]]) -> list[bool]:
+        """Whether each of ``points`` is too much for one alone by the monsters far under its level as well."""
+        if not self.deep:
+            return [False] * len(points)
+        found = (self._ask(q, points, DEEPER) for q in ("fierce_at", "packs_at", "tough_at"))
+        return [n > DEEP_MOST or pack > PACK or hp > most_tough(1) for n, pack, hp in zip(*found)]
+
     def packs(self, points: list[tuple[float, float, float]]) -> list[int]:
         """How many come at once for one that is hit around each of ``points``; 0 as with :meth:`fierce`."""
         return self._ask("packs_at", points)
@@ -155,12 +190,14 @@ class Density:
         """:func:`worth` of each of ``points`` with monsters of ``levels`` to the character with its party."""
         level = self.session.char.level
         return [worth(self.members, level, fierce, tough, level - lv)
-                for lv, fierce, tough in zip(levels, self.fierce(points), self.tough(points))]
+                for lv, fierce, tough in zip(levels, self._ask("fierce_at", points, DEEPER if self.deep else 0),
+                                             self.tough(points))]
 
-    def _ask(self, question: str, points: list[tuple[float, float, float]]) -> list[int]:
+    def _ask(self, question: str, points: list[tuple[float, float, float]], deeper: int = 0) -> list[int]:
         level = self.session.char.level
         if level < FROM_LEVEL:
             return [0] * len(points)
+        level -= deeper
         cells = [(round(x / CELL), round(y / CELL), round(z / CELL), level) for x, y, z in points]
         known = self._known[question]
         new = [c for c in dict.fromkeys(cells) if c not in known]
@@ -180,14 +217,15 @@ class Density:
         tougher ones.
         """
         most, tough = max(self.most - fewer, 0), most_tough(self.members)
-        return [n > most or hp > tough for n, hp in zip(self.fierce(points), self.tough(points))]
+        return [n > most or hp > tough or swarm
+                for n, hp, swarm in zip(self.fierce(points), self.tough(points), self.swarmed(points))]
 
     def quiet(self, points: list[tuple[float, float, float]]) -> list[bool]:
         """Whether each of ``points`` is a place for the weakest: hardly an aggressive monster, none helps another or is tough."""
-        return [n < most_fierce(1) and pack <= 1 and hp <= most_tough(1)
-                for n, pack, hp in zip(self.fierce(points), self.packs(points), self.tough(points))]
+        return [n < most_fierce(1) and pack <= 1 and hp <= most_tough(1) and not swarm
+                for n, pack, hp, swarm in zip(self.fierce(points), self.packs(points), self.tough(points), self.swarmed(points))]
 
     def closed_to_one(self, spot: tuple[float, float, float]) -> bool:
         """Whether one alone has too many aggressive monsters or too big packs around ``spot``."""
         return self.fierce([spot])[0] > most_fierce(1, self.session.char.level) or self.packs([spot])[0] > PACK \
-            or self.tough([spot])[0] > most_tough(1)
+            or self.tough([spot])[0] > most_tough(1) or self.swarmed([spot])[0]
