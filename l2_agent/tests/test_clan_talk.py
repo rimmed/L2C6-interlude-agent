@@ -336,11 +336,26 @@ class TalkTest(unittest.TestCase):
         _, commands = self.split(member.step(NOW + 5))
         self.assertEqual([(c["kind"], c["args"]) for c in commands], [("trade_open", {"player": "Aldric"})])
         self.assertEqual(self.split(member.step(NOW + 30))[1], [])  # one offer at a time
-        member.event({"kind": "trade_changed", "own": False}, NOW + 8)
+        member.event({"kind": "trade_changed", "own": [], "player": "Stranger"}, NOW + 7)  # a deal on the market
+        self.assertEqual(self.split(member.step(NOW + 30))[1], [])
+        member.event({"kind": "trade_changed", "own": [], "player": "Aldric"}, NOW + 8)
         _, commands = self.split(member.step(NOW + 31))
         self.assertEqual([(c["kind"], c["args"]) for c in commands],
-                         [("trade_add", {"item_id": 57, "count": 40000}), ("trade_confirm", {}),
-                          ("clan", {"step": "handed", "adena": 40000})])
+                         [("trade_add", {"item_id": 57, "count": 40000}), ("trade_confirm", {})])
+        member.event({"kind": "trade_done", "done": True}, NOW + 32)  # both pressed OK: only now it is given
+        self.assertEqual([c["args"] for c in self.split(member.step(NOW + 33))[1]], [{"step": "handed", "adena": 40000}])
+        # a trade that did not open is offered again soon, one that was broken off is no gift
+        again = self.talk("Mira", JOINER)
+        self.tell(again, status("Mira", 30, young, {"leader": False, "hand": 40000}, players=[("Aldric", "Wolves")]))
+        self.assertEqual(len(self.split(again.step(NOW))[1]), 1)
+        again.event({"kind": "directive_failed", "what": "trade_open"}, NOW + 10)
+        again.event({"kind": "trade_changed", "own": [], "player": "Aldric"}, NOW + 11)
+        self.assertEqual(self.split(again.step(NOW + 12))[1], [])
+        self.assertEqual([c["kind"] for c in self.split(again.step(NOW + 56))[1]], ["trade_open"])
+        again.event({"kind": "trade_changed", "own": [], "player": "Aldric"}, NOW + 57)
+        again.step(NOW + 57)
+        again.event({"kind": "trade_done", "done": False}, NOW + 58)
+        self.assertEqual(self.split(again.step(NOW + 59))[1], [])
         # no leader in sight, or a fight: no trade
         far = self.talk("Kael", JOINER)
         self.tell(far, status("Kael", 30, young, {"leader": False, "hand": 40000}))

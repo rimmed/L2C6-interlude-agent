@@ -83,6 +83,8 @@ Q_HUNT_EVERY_S = 1500.0
 HAND_RANGE, HAND_EVERY_S = 140.0, 40.0
 #: adena for the first level goes to a leader in sight (the character walks up to it), and is offered this often
 ADENA_ITEM, HAND_ADENA_RANGE, HAND_ADENA_EVERY_S = 57, 1200.0, 300.0
+#: ... and after a trade that did not open so soon again
+HAND_ADENA_AGAIN_S = 45.0
 #: a member in a town asks a leader it does not see where to hand it over, this often; the leader waits on the market so
 #: long (minutes), and a member's question is good for so long
 HAND_ASK_EVERY_S, HAND_WAITS_MIN, HAND_ASKED_S = 1500.0, 5.0, 1200.0
@@ -124,6 +126,8 @@ class ClanTalk:
         self._handing, self._handed_at = 0, 0.0
         #: adena of the trade that is being opened with the leader (the clan's first level), and when it was offered
         self._handing_adena, self._adena_at = 0, 0.0
+        #: ... and what lies in the window until both have pressed OK
+        self._handed_adena = 0
         #: a member: when it asked the leader where it is; the leader: who asked, until when, and since when it waits
         self._where_at = 0.0
         self._givers: dict[str, float] = {}
@@ -261,12 +265,19 @@ class ClanTalk:
         elif kind == "clan_member_online":
             if self._attitude(str(e.get("name"))) >= FRIEND_FROM and self.rng.random() < 0.6:
                 self._say("clan", self.words.line("back", name=e.get("name")))
-        elif kind == "trade_changed" and self._handing_adena and not e.get("own"):
+        elif kind == "directive_failed" and e.get("what") == "trade_open" and self._handing_adena:
+            self._handing_adena = 0  # it was not reached, or did not answer: soon again
+            self._adena_at = now - HAND_ADENA_EVERY_S + HAND_ADENA_AGAIN_S
+        elif kind == "trade_changed" and self._handing_adena and not e.get("own") and self._with_leader(e):
             adena, self._handing_adena = self._handing_adena, 0  # the leader took the trade: the adena goes in, and OK
+            self._handed_adena = adena
             self._out += [self._command("trade_add", "adena for the clan's first level", item_id=ADENA_ITEM, count=adena),
-                          self._command("trade_confirm", "handed to the leader"),
-                          {"kind": "clan", "args": {"step": "handed", "adena": adena}, "why": "gave it to the leader"}]
-        elif kind == "trade_changed" and self._handing and not e.get("own"):
+                          self._command("trade_confirm", "handed to the leader")]
+        elif kind == "trade_done" and self._handed_adena:
+            adena, self._handed_adena = self._handed_adena, 0
+            if e.get("done"):  # both pressed OK: a gift only now
+                self._out.append({"kind": "clan", "args": {"step": "handed", "adena": adena}, "why": "gave it to the leader"})
+        elif kind == "trade_changed" and self._handing and not e.get("own") and self._with_leader(e):
             item, self._handing = self._handing, 0  # the leader took the trade: the thing goes in, and OK
             self._out += [self._command("trade_add", "the thing of the clan's quest", item_id=item, count=1),
                           self._command("trade_confirm", "handed to the leader")]
@@ -275,6 +286,10 @@ class ClanTalk:
         elif kind == "agent_started" and self.clan and self.rng.random() < 0.3 + 0.5 * self._trait("extraversion"):
             self._say("clan", self.words.line("online"))
         return False
+
+    def _with_leader(self, trade: dict) -> bool:
+        """A trade window with the clan's leader: what is meant for the clan goes into no other one."""
+        return str(trade.get("player") or "").lower() == str(self.clan.get("leader") or "").lower()
 
     def _trait(self, name: str) -> float:
         return float(getattr(self.persona, "traits", {}).get(name, 0.5))

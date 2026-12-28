@@ -99,6 +99,8 @@ POTIONS_SHOWN = (1375, 735, 1374, 734, 1539, 1061, 1060, 728, 726)
 SCROLL_OF_ESCAPE = 736
 #: the mode is kept in mode.json; after a new login within this long the character goes on with it
 MODE_KEEP_S = 1800.0
+#: walks to a player it wants to trade with, who may walk on meanwhile
+TRADE_WALKS = 4
 
 
 #: the modules of the party play loaded again when their file changes, in this order (healer builds on party_play)
@@ -797,9 +799,15 @@ class Mind:
             oid = self._player(a["player"])
             if oid is None:
                 return False, "player not in sight"
-            x, y = s.players.get(oid, s.position[:2])
-            if math.hypot(x - s.position[0], y - s.position[1]) > 150:
+            for _ in range(TRADE_WALKS):  # it walks on meanwhile
+                x, y = s.players.get(oid, s.position[:2])
+                if math.hypot(x - s.position[0], y - s.position[1]) <= 150:
+                    break
                 c.traveller.walk(Point(int(x), int(y), s.position[2]), arrive=100)
+            else:
+                x, y = s.players.get(oid, s.position[:2])
+                if math.hypot(x - s.position[0], y - s.position[1]) > 150:
+                    return False, "did not get to the player"
             return social.open_trade(oid), ""
         if k == "trade_answer":
             return social.answer_trade(a["accept"]), ""

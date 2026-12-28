@@ -86,7 +86,9 @@ gear, another spent its SP on skills. So the leader keeps the price back (`ClanD
 gear, bought at merchants or from players, gets only what is above it, its trainer only the SP above it; shots, potions
 and fares are bought as before. The leader calls in the clan's chat with other words ("кидайте мені в трейд"), and a
 member that took the call opens a trade with the leader when it sees it (`ClanDesk.hands`, `ClanTalk._hand_adena`; out of
-a party it walks up to it), puts the adena in and notes the gift (step `handed`). From level 1 on the leader's purse
+a party it walks up to it), puts the adena in and notes the gift (step `handed`). A member in a town that does not see
+the leader asks it by whisper where it is (`ClanTalk._hand_line`): the leader goes to the market town near it, writes
+that it stands there and waits five minutes, and the member comes. Who is about to found a clan saves the price already. From level 1 on the leader's purse
 is its own again; its SP are kept for a later level only when nothing else is missing.
 
 What the clan waits for comes before everything else (`ClanDesk.pressing`): a member's errand, a leader's quest that is
