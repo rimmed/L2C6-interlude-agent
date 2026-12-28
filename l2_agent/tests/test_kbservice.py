@@ -95,6 +95,19 @@ class CodecTest(unittest.TestCase):
         self.assertEqual(codec.loads(line)["name"], "Ґрунт")
 
 
+class PlacesTest(unittest.TestCase):
+    """The hunting places are found before the first agent asks."""
+
+    def test_every_level_once(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("l2_agent.kbservice.places.hunting_places") as find:
+            store = KbStore(KbTables(folder, prefix="t_"))
+            store.find_all_places()
+            asked = find.call_count
+            for level in (1, 57, 80):
+                store.hunting_places(level)
+            self.assertEqual((asked, find.call_count), (80, 80))
+
+
 class ServiceTest(unittest.TestCase):
     """Every method through the socket gives what the store gives in the process."""
 

@@ -31,6 +31,7 @@ def _serve(args) -> None:
         store.preload()
         store.gatekeepers()
         store.signs_dungeons()
+        store.find_all_places()
     tcp = None
     if args.tcp:
         host, port = args.tcp.rsplit(":", 1)

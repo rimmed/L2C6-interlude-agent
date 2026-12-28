@@ -247,9 +247,12 @@ class KbTables:
         """
         cx, cy, lv = self._aggressive_arrays
         cz, count = self._fierce_arrays
-        strong, most = lv >= level - FIERCE_BELOW, 0
+        (ax, bx), (ay, by) = (sorted((start[i], end[i])) for i in (0, 1))
+        by_way = np.flatnonzero((lv >= level - FIERCE_BELOW) & (cx >= ax - FIERCE_REACH) & (cx <= bx + FIERCE_REACH)
+                                & (cy >= ay - FIERCE_REACH) & (cy <= by + FIERCE_REACH))
+        cx, cy, cz, count, most = cx[by_way], cy[by_way], cz[by_way], count[by_way], 0
         for x, y, z in _steps(start, end):
-            near = strong & ((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < WAY_FLOOR)
+            near = ((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < WAY_FLOOR)
             most = max(most, int(count[near].sum()))
         return most
 
@@ -284,7 +287,12 @@ class KbTables:
         lo, hi = np.searchsorted(px, (x - PACK_REACH, x + PACK_REACH))
         near = ((px[lo:hi] - x) ** 2 + (py[lo:hi] - y) ** 2 <= PACK_REACH ** 2) & (np.abs(pz[lo:hi] - z) < floor) \
             & (lv[lo:hi] >= level - PACK_BELOW)
-        return int(np.percentile(size[lo:hi][near], PACK_SHARE) + 0.5) if near.any() else 0
+        found = np.sort(size[lo:hi][near])
+        if not len(found):
+            return 0
+        at, part = divmod((len(found) - 1) * PACK_SHARE / 100.0, 1.0)  # np.percentile, without its checks
+        i = int(at)
+        return int(found[i] + part * (found[min(i + 1, len(found) - 1)] - found[i]) + 0.5)
 
     def packs_at(self, points: list, level: int) -> list[int]:
         """
@@ -332,6 +340,12 @@ class KbTables:
             near = strong & ((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < PACK_FLOOR)
             out.append(round(float(np.average(times[near], weights=count[near])), 1) if near.any() else 0.0)
         return out
+
+    def monsters_near(self, x: float, y: float, z: float, least_level: int, reach: float, floor: float) -> int:
+        """How many monsters from ``least_level`` on live within ``reach`` of (x, y) and ``floor`` of its height."""
+        cx, cy, cz, lv, count, _ = self._tough_arrays
+        near = (lv >= least_level) & ((cx - x) ** 2 + (cy - y) ** 2 <= reach ** 2) & (np.abs(cz - z) < floor)
+        return int(count[near].sum())
 
     # ------------------------------------------------------------------
     # Trade and quests

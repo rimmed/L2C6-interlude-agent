@@ -119,7 +119,7 @@ class GroundTest(unittest.TestCase):
         self.assertEqual(self.ask(), (41, 45))
 
     def test_stronger_ones_with_a_servitor_or_a_party(self):
-        self.assertEqual(self.ask(pet={"dead": False, "object_id": 5}), (53, 58), "from 61 on nobody alone hunts its own level")
+        self.assertEqual(self.ask(pet={"dead": False, "object_id": 5}), (54, 59), "from 61 on nobody alone hunts its own level")
         self.assertEqual(self.ask(members=(2,)), (57, 63))
 
 

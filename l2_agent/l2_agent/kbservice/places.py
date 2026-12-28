@@ -110,7 +110,4 @@ def _least(spot: dict, level: int) -> int:
 
 def _crowd(tables: KbTables, x: float, y: float, z: float, level: int) -> int:
     """How many monsters of the level (or little under it, or above it) live around (x, y, z)."""
-    s, npcs = tables.spawns, tables.npcs
-    strong = npcs[(npcs["type"] == "Monster") & (npcs["level"] >= level - CROWD_BELOW)]
-    near = s[(np.hypot(s["cx"] - x, s["cy"] - y) <= CROWD_REACH) & ((s["cz"] - z).abs() < CROWD_FLOOR)]
-    return int(near[near["npc_id"].isin(set(strong["id"]))]["count"].fillna(1).sum())
+    return tables.monsters_near(x, y, z, level - CROWD_BELOW, CROWD_REACH, CROWD_FLOOR)

@@ -66,6 +66,8 @@ Six stages run in this order:
      ``selected_target``, ``pickup``, ``used_item``) are preserved unless they are
      true sub-millisecond duplicate spam (identical ``action_type`` *and*
      ``action_raw`` within ``debounce_ms``);
+   * an order for a skill of the summon (``pet_command`` ``skill<id>``) after which the summon cast nothing is
+     dropped: the server logs every press, and one it refused would teach the policy to press in vain;
    * sessions that contain no combat interaction at all — no damage dealt or
      taken, no skill used, no kill and no pickup — are dropped entirely, so a bare
      target selection never reaches the dataset;
@@ -94,6 +96,7 @@ Created with deepseek-v4-flash
 from __future__ import annotations
 
 import argparse
+import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final
@@ -406,6 +409,7 @@ class CleaningReport:
     targets_refresh: int = 0
     interrupts_total: int = 0
     sessions_with_summoning: int = 0
+    dropped_empty_pet_skills: int = 0
     dropped_pet_command_spam: int = 0
     sessions_extracted: int = 0
     sessions_with_kill: int = 0
@@ -1094,6 +1098,55 @@ def debounce_micro_events(
 PET_COMMAND_REGEX: Final = r"^PETCMD (\S+) -> (?:.+?#(\d+|\?)\()?"
 #: A repeated summon command on the same target within this many seconds is click spam.
 PET_COMMAND_REPEAT_S: Final[float] = 3.0
+#: ``PETSKILL <name>[<skill id>] -> ...``: the server writes it when the summon really begins the cast.
+PET_CAST_REGEX: Final = r"^PETSKILL .*?\[(\d+)\] -> "
+#: ``| pet <name>#<objectId>(summon <npc id> L<level>)`` of every line: which summon is out.
+PET_NPC_REGEX: Final = r"\| pet [^|]*?\(\w+ (\d+) L\d+\)"
+#: The summon may have to walk to the target first: up to 3.7 s from the order to the cast in the logs so far.
+PET_CAST_DELAY_S: Final[float] = 5.0
+
+
+def drop_empty_pet_skills(light: pd.DataFrame, keep: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """
+    Drop the orders ``skill<action id>`` after which the summon cast nothing.
+
+    The server logs every press, also those it refuses (the skill's reuse, a living target for a skill that needs a
+    corpse, no MP). Each cast confirms one order: the last one before it, within ``PET_CAST_DELAY_S``, unless the
+    summon's template says that this order is for another skill. A template whose orders are not known
+    (``summon_data.pet_skills`` is empty for it) is judged by the time alone.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from l2_client.tools.data import summon_data
+
+    kind = light["action_type"].to_numpy()
+    rows = np.flatnonzero((kind == "pet_command") | (kind == "pet_used_skill")).astype(np.int64)
+    if not (keep[rows] & (kind[rows] == "pet_command")).any():
+        return keep
+    raw = light["action_raw"].iloc[rows].fillna("")
+    order = raw.str.extract(r"^PETCMD skill(\d+) ")[0].to_numpy()
+    cast = raw.str.extract(PET_CAST_REGEX)[0].to_numpy()
+    npc = raw.str.extract(PET_NPC_REGEX)[0].to_numpy()
+    character, timestamp = light["character_id"].to_numpy()[rows], light["ts"].to_numpy()[rows]
+    window = np.timedelta64(int(PET_CAST_DELAY_S * 1000), "ms")
+
+    result = keep.copy()
+    waiting: dict[int, list[int]] = {}  # character -> its orders without a cast yet
+    for i in np.lexsort((rows, timestamp, character)):
+        orders = waiting.setdefault(character[i], [])
+        if isinstance(order[i], str):
+            result[rows[i]] = False
+            orders.append(i)
+        elif isinstance(cast[i], str):
+            for k in range(len(orders) - 1, -1, -1):
+                j = orders[k]
+                if timestamp[i] - timestamp[j] > window:
+                    break
+                known = {s.action_id: s.skill_id for s in summon_data.pet_skills(int(npc[j]))} if isinstance(npc[j], str) else {}
+                if not known or known.get(int(order[j])) == int(cast[i]):
+                    result[rows[j]] = keep[rows[j]]
+                    del orders[k]
+                    break
+    return result
 
 
 def dedup_pet_commands(
@@ -1246,6 +1299,11 @@ def decide_rows(
     surviving = int(keep.sum())
     keep = debounce_micro_events(light, keep, raw_session, cfg)
     report.dropped_debounced = surviving - int(keep.sum())
+
+    # before the spam: of several presses the one that worked stays, not the first
+    surviving = int(keep.sum())
+    keep = drop_empty_pet_skills(light, keep)
+    report.dropped_empty_pet_skills = surviving - int(keep.sum())
 
     surviving = int(keep.sum())
     keep = dedup_pet_commands(light, keep, raw_session)
@@ -1484,6 +1542,10 @@ def print_summary(
     print(
         f"  stage 4a sub-ms duplicate spam       : {report.dropped_debounced} "
         f"(< {cfg.debounce_ms:g} ms, identical type + raw)"
+    )
+    print(
+        f"  stage 4a summon skill orders in vain : {report.dropped_empty_pet_skills} "
+        f"(the summon cast nothing within {PET_CAST_DELAY_S:g}s)"
     )
     print(
         f"  stage 4a summon command spam         : {report.dropped_pet_command_spam} "
