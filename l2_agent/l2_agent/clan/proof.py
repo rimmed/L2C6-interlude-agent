@@ -27,6 +27,7 @@ from dataclasses import replace
 
 from ..knowledge import Point
 from l2_client import packets
+from l2_client.constants import NUKERS
 
 log = logging.getLogger(__name__)
 
@@ -304,9 +305,12 @@ class AllianceProof:
                 self.refusal = "no shaman named"
                 return ""
             herb = HERBS[monster]
-            result = q.hunt_spread(replace(facts, kill_npcs=[monster]), until=lambda: self._has(herb) or self.called_off(),
-                                   timeout=HERB_S, max_deaths=HERB_DEATHS, spot_s=HERB_SPOT_S,
-                                   levels=HERB_LEVELS)
+            s.executor.hurry = s.char.class_id not in NUKERS  # the poison runs: 2026-12-28 two fighters sat five minutes each for their mana
+            try:
+                result = q.hunt_spread(replace(facts, kill_npcs=[monster]), until=lambda: self._has(herb) or self.called_off(),
+                                       timeout=HERB_S, max_deaths=HERB_DEATHS, spot_s=HERB_SPOT_S, levels=HERB_LEVELS)
+            finally:
+                s.executor.hurry = False
             if not self._has(herb):
                 self.refusal, self.stuck = f"no herb yet ({result.reason})", result.reason in STUCK
                 return HERB_PART

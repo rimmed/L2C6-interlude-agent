@@ -141,6 +141,8 @@ class ActionExecutor:
         self._toggle_at = 0.0
         #: real time spent resting in the current fight (episode statistics)
         self.rest_s = 0.0
+        #: a hunt against the clock: who fights without mana does not sit down for it
+        self.hurry = False
         #: times the character asked for .heal in the current fight (episode statistics)
         self.heals = 0
         #: own heals the executor cast in the current fight (``self_heal``)
@@ -170,6 +172,8 @@ class ActionExecutor:
         attacked = any(mob.get("attacking_me_until", 0.0) > now for mob in char.radar.entries.values())
         mp = char.cur_mp / char.max_mp if char.max_mp else 1.0
         hp = char.cur_hp / char.max_hp if char.max_hp else 1.0
+        if self.hurry and char.class_id not in cfg.caster_classes:
+            mp = 1.0  # it hits without mana
         rest_mp = cfg.rest_mp_caster if char.class_id in cfg.caster_classes else cfg.rest_mp
         rest_hp = cfg.rest_hp_dagger if char.class_id in cfg.dagger_classes else cfg.rest_hp
         if world.sitting:

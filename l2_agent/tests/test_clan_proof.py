@@ -37,8 +37,9 @@ class Bag:
     """A session as the quest sees it: the bag, the quest list, the NPCs in sight."""
 
     def __init__(self, level=45, adena=50000, **items):
-        self.char = SimpleNamespace(level=level, name="Mira", cur_hp=1000, max_hp=2000, buffs=[])
+        self.char = SimpleNamespace(level=level, name="Mira", class_id=36, cur_hp=1000, max_hp=2000, buffs=[])
         self.world = SimpleNamespace(dead=False)
+        self.executor = SimpleNamespace(hurry=False)
         self.sent = []
         self.items = {int(k): v for k, v in items.items()}
         self.adena = adena
@@ -89,6 +90,7 @@ class Runner:
     def hunt_spread(self, facts, until, timeout, max_deaths=5, spot_s=180.0, levels=0):
         self.spot_s = spot_s
         self.hunts.append(facts)
+        self.hurried = self.session.executor.hurry
         self.server("hunt", ())
         return SimpleNamespace(reason="done" if until() else self.ends)
 
@@ -249,6 +251,8 @@ class MemberTest(unittest.TestCase):
         proof = AllianceProof(s, runner, hunter, road)
         self.assertEqual(proof.errand(P.HERB_PART, 20644), P.DELIVER)
         self.assertEqual(runner.hunts[0].kill_npcs, [20644])
+        self.assertTrue(runner.hurried)
+        self.assertFalse(runner.session.executor.hurry)
         self.assertTrue(60.0 < runner.spot_s < 120.0)  # an empty place is left soon
         self.assertEqual((proof.holds(), road.went), (P.BLOOD, [P.ATHREA, P.KALIS]))
 
