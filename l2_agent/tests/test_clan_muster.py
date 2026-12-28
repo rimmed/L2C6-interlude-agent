@@ -393,6 +393,44 @@ class PartyTest(unittest.TestCase):
         self.assertEqual(invites(finder.step(NOW + CLAN_AGAIN_S + 1)), ["Cardinal"])
 
 
+class JourneyTest(unittest.TestCase):
+    """The mind's ``travel`` with a part of the quest."""
+
+    def go(self, leader, met, position=(146737, 25807, -2013), part="giants"):
+        from l2_agent.mind import mind as mind_module
+
+        calls = []
+
+        class Way:
+            def __init__(self, *a):
+                pass
+
+            def meet(self, place, leader, alone, half):
+                calls.append(("meet", place["exit"], place["x"], alone, half))
+                return met
+
+            def march(self, spot):
+                calls.append(("march", spot.x))
+                return True
+
+        spot = Point(191930, 61646, -4892)
+        session = SimpleNamespace(position=position, distance=lambda x, y: Point(*position).distance(x, y))
+        character = SimpleNamespace(clan_desk=SimpleNamespace(ambition=SimpleNamespace(camp=lambda part: spot)), traveller=None)
+        me = SimpleNamespace(character=character, session=session)
+        with mock.patch.object(mind_module, "Rally", Way):
+            out = mind_module.Mind._to_clan_hunt(me, "Giants' Cave", part, leader)
+        return out, calls
+
+    def test_the_way(self):
+        meet = ("meet", [168217, 37990, -4072], 191930, False, True)
+        self.assertEqual(self.go("", rally.GOES), ((True, "at Giants' Cave"), [meet, ("march", 191930)]))
+        self.assertEqual(self.go("Hawk", rally.WITH), ((True, "goes along with Hawk"), [meet]))
+        self.assertEqual(self.go("", rally.NOBODY), ((False, rally.NOBODY), [meet]))
+        self.assertEqual(self.go("Hawk", rally.GOES), ((False, rally.NOBODY), [meet]))  # who goes first is not here
+        self.assertEqual(self.go("", rally.GOES, position=(187605, 62570, -4916))[1], [("march", 191930)])  # to the next camp
+        self.assertFalse(self.go("", rally.GOES, part="eggs")[0][0])
+
+
 class MarchTest(unittest.TestCase):
     def setUp(self):
         self.now, self.log = 1000.0, []
