@@ -294,6 +294,11 @@ class WorldState:
             if status and char.pet and status["object_id"] == char.pet["object_id"]:
                 char.pet.update({key: status[key] for key in ("x", "y", "z", "cur_hp", "max_hp", "cur_mp", "max_mp")})
 
+        elif pid == GameServerPacket.SET_SUMMON_REMAIN_TIME:
+            life = packets.parse_set_summon_remain_time(body)
+            if life and char.pet:
+                char.pet["ends_at"] = self._ends_at(life["left"], now)
+
         elif pid == GameServerPacket.PET_DELETE:
             gone = packets.parse_pet_delete(body)
             if gone and char.pet and gone["object_id"] == char.pet["object_id"]:
@@ -302,10 +307,16 @@ class WorldState:
 
         return []
 
+    def _ends_at(self, left: int, now: float) -> float:
+        """When a servitor with ``left`` game milliseconds to live is gone (real time)."""
+        return now + left / 1000.0 / self.server_speed
+
     def _on_pet_info(self, info: dict, now: float) -> list[str]:
         """A summon appeared (or its state changed): keep what the packets do not repeat."""
         if not info:
             return []
+        if info.get("summon_type") == 1 and info.get("lasts"):
+            info = {**info, "ends_at": self._ends_at(info["left"], now)}
         pet = self.char.pet
         if pet and pet["object_id"] == info["object_id"]:
             pet.update(info)
