@@ -344,6 +344,9 @@ class TalkTest(unittest.TestCase):
                          [("trade_add", {"item_id": 57, "count": 40000}), ("trade_confirm", {})])
         member.event({"kind": "trade_done", "done": True}, NOW + 32)  # both pressed OK: only now it is given
         self.assertEqual([c["args"] for c in self.split(member.step(NOW + 33))[1]], [{"step": "handed", "adena": 40000}])
+        self.tell(member, status("Mira", 30, young, {"leader": False, "hand": 40000}, players=[("Aldric", "Wolves")],
+                                 at=NOW + 126))
+        self.assertEqual(self.split(member.step(NOW + 126))[1], [])  # the status does not know of the gift yet
         # a trade that did not open is offered again soon, one that was broken off is no gift
         again = self.talk("Mira", JOINER)
         self.tell(again, status("Mira", 30, young, {"leader": False, "hand": 40000}, players=[("Aldric", "Wolves")]))

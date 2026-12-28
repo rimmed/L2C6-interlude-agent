@@ -279,6 +279,7 @@ class ClanTalk:
                           self._command("trade_confirm", "handed to the leader")]
         elif kind == "trade_done" and self._handed_adena:
             adena, self._handed_adena = self._handed_adena, 0
+            self._adena_at = now  # the status tells of the gift a little later: not the same once more meanwhile
             if e.get("done"):  # both pressed OK: a gift only now
                 self._out.append({"kind": "clan", "args": {"step": "handed", "adena": adena}, "why": "gave it to the leader"})
         elif kind == "trade_changed" and self._handing and not e.get("own") and self._with_leader(e):
