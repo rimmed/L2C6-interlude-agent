@@ -82,6 +82,8 @@ MEMBERS_SHOWN = 60
 ERRAND_S = 4 * 3600.0
 #: a part that cannot be done as things are is tried so often, then it is closed for so long and the leader hears of it
 ERRAND_TRIES, ERRAND_CLOSED_S = 3, 2 * 3600.0
+#: where the leader said it hunts is good for so long
+PLACE_S = 900.0
 STEPS = ("create", "ranks", "level_up", "give", "handed", "bring", "quest", "errand", "bank", "skills", "academy", "guard", "knights",
          "halls", "bid", "ally", "own", "leave")
 
@@ -277,6 +279,12 @@ class ClanDesk:
         closed = self.closed(now)
         if closed is not None and all(closed.get(key) == value for key, value in told.items()):
             return False  # tried again and again a while ago
+        errand_now = self.memory.current.get("errand")
+        if errand.get("x") is not None and errand.get("y") is not None:
+            told["place"] = [int(errand["x"]), int(errand["y"]), now]
+            if errand_now and all(errand_now.get(key) == told[key] for key in ("quest", "part", "monster")):
+                errand_now["place"] = told["place"]  # the same part, only where the leader is by now: no new order
+                return True
         self.memory.current["errand"] = {**told, "at": now}
         self.memory.save()
         return True
@@ -375,6 +383,8 @@ class ClanDesk:
             out["leader_online"] = bool(leader is not None and leader.online)
         if leads and (quest := self.quest_of(state.level)) is not None:
             out["quest"] = quest.brief(True)
+            if quest is self.ambition and (ground := quest.ground()) is not None:
+                out["quest"]["ground"] = list(ground)
         else:
             if (errand := self.errand(now)) is not None:
                 out["errand"] = {**errand, **self.quest(int(errand["quest"])).brief(False)}
@@ -590,7 +600,12 @@ class ClanDesk:
                 return False  # the server sends the list of members anew. 2026-12-28 that broke off three hunts for a herb
             return self.memory.current.get("errand") is not sent or sent is not None and self.errand() is None
 
-        quest.called_off = called_off
+        def place() -> tuple[int, int] | None:
+            """Where the leader said it hunts, a while ago at most."""
+            x, y, at = (self.memory.current.get("errand") or {}).get("place") or (0, 0, 0.0)
+            return (x, y) if time.time() - at <= PLACE_S else None
+
+        quest.called_off, quest.place = called_off, place
         following = quest.errand(errand["part"], errand.get("monster", 0))
         self.refusal = quest.refusal
         if called_off():

@@ -101,13 +101,15 @@ def read_quest(text: str) -> dict | None:
     ``{"part": "herb", "who": {name: shaman id}}`` (it sends them for the herbs), ``{"part": "anew"}`` (the poison
     killed it, all begin again), ``{"part": "going"}`` (a member answers that it comes), ``{"part": "have" | "stuck",
     "monster": shaman id}`` (it has the shaman's herb, or cannot get at it; 0: at the statue), ``{"part": "no symbol"}`` (it was named for a herb, but the statue never had
-    a symbol of it), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
+    a symbol of it), ``{"part": "here", "x": x, "y": y}`` (the leader tells its company where it hunts), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
     of the quest for the fifth level), or ``None``.
     """
     sent = {name.lower(): next(i for shaman, i in SHAMANS.items() if shaman.lower() == which.lower())
             for name, which in _SENT.findall(text)}
     if sent:
         return {"part": "herb", "who": sent}
+    if here := re.search(r"\bя (?:на|тут|біля) (-?\d{4,6}),? (-?\d{4,6})\b", text.lower()):
+        return {"part": "here", "x": int(here.group(1)), "y": int(here.group(2))}
     if re.search(r"символ\w* не (давав|давала|було)|не давав\w* символ", text.lower()):
         return {"part": "no symbol"}
     cannot = re.search(r"не виходить|не можу|не вийде", text.lower())
@@ -264,6 +266,8 @@ class Recruiter:
                    "Печера Гігантів, Lesser Giant для квесту клану, потрібна поміч 55+"),
         "graves": ("іду на Grave Guard на цвинтар Адена, квест на 5 рівень клану. хто 55+ зі мною?",
                    "цвинтар біля Адена: ключі з Grave Keymaster для квесту клану, хто 55+ ходімо")}
+    #: where the leader hunts, as the client's /loc shows it
+    Q_HERE = ("я на {x} {y}, підходьте", "хто йде до мене: я біля {x} {y}", "я тут {x} {y}, тут і б'ю")
     Q_COMING = ("+ йду до тебе", "йду допомогти, зараз буду", "+ біжу допоможу")
     Q_DONE = ("квест зроблено, дякую всім! беру 4 рівень", "є Proof of Alliance. дякую, без вас ніяк")
     LEVEL_UP = ("клан тепер {level} рівня, вітаю всіх!", "є {level} рівень клану! дякую всім, хто скидався",

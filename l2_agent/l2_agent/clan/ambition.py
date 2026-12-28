@@ -96,6 +96,8 @@ Step = Talk | Wyrms | Gather | Keeper
 DRAGONS = Gather(((DRAKE_EGG, (20137, 20285)), (THUNDER_EGG, (20243, 20282))), EGGS, EGGS_PART)
 GIANTS = Gather(((CRYSTAL, (20654, 20656)), (POWER_STONE, (20654, 20656))), EGGS, GIANTS_PART)
 GUARDS = Gather(((KEY, (GRAVE_GUARD,)),), KEYS, GRAVES_PART, called=(KEYMASTER,))
+#: a member waits so long, hunting, where the leader said it is
+WAITS_S = 120.0
 #: a member looks for the leader for so long
 LOOK_S = 1500.0
 #: the part a member comes to -> the monsters it hunts there
@@ -164,6 +166,10 @@ class ClanAmbition:
         self.refusal = ""
         #: a member: the leader has called it to the next hunt meanwhile
         self.called_off = lambda: False
+        #: ... and where it last said it hunts (x, y), ``None``: it did not
+        self.place = lambda: None
+        #: the leader is at a hunt now, not on its way to an NPC
+        self._hunts = False
         #: a member: the part whose leader it did not find, since when
         self._missed = ("", 0.0)
 
@@ -185,6 +191,11 @@ class ClanAmbition:
         if isinstance(step, Talk) and step.npc_id in (LUTZ, FRITZ):
             return WYRMS_PART  # the way to them leads through the drakes: the company is called before it, not at its end
         return getattr(step, "part", TALK)
+
+    def ground(self) -> tuple[int, int] | None:
+        """The leader: where it hunts now, to tell its company."""
+        home = getattr(self.session.world, "home", None)
+        return (int(home[0]), int(home[1])) if self._hunts and home is not None else None
 
     def may_start(self) -> bool:
         """The leader is a match for the monsters of the quest (with its clan around it)."""
@@ -302,8 +313,12 @@ class ClanAmbition:
             self.refusal = "no way into the Dragon Valley"
             return
         monsters = sorted(step.wanted(lambda item: 0))
-        result = self.quests.hunt_spread(replace(facts, kill_npcs=monsters), until=lambda: step.full(s.item_count),
-                                         timeout=HUNT_S, wanted=lambda: step.wanted(s.item_count))
+        self._hunts = True
+        try:
+            result = self.quests.hunt_spread(replace(facts, kill_npcs=monsters), until=lambda: step.full(s.item_count),
+                                             timeout=HUNT_S, wanted=lambda: step.wanted(s.item_count))
+        finally:
+            self._hunts = False
         log.info("Pursuit of Clan Ambition: %s: %s", {item: s.item_count(item) for item, _ in step.givers}, result)
 
     def _keeper(self, facts) -> None:
@@ -385,19 +400,33 @@ class ClanAmbition:
         return at is not None and at.distance(here.x, here.y) > 1200
 
     def _to_leader(self, part: str) -> bool:
-        """Look for the leader where the part is played: beside the wyrms' callers, or at the monsters' camps."""
+        """
+        Look for the leader: where it said it hunts, else beside the wyrms' callers or at the monsters' camps. 2026-12-28
+        ten members walked round the valley for a quarter of an hour, through its monsters, and the leader hunted alone.
+        """
         s, found = self.session, lambda: self._leader_at() is not None
         k = s.knowledge
         if part == WYRMS_PART:
             places = [k.nearest_spawn(npc, *s.position[:2]) for npc in (LUTZ, FRITZ)]
         else:
             places = tour(camps([p for m in sorted(PART_MONSTERS[part]) for p in k.spawn_points(m)]), *s.position[:2])
-        for place in places:
-            if place is None:
-                continue
-            if found() or self.called_off():
+        left, been = [place for place in places if place is not None], None
+
+        def over() -> bool:
+            return found() or self.called_off() or self.place() not in (None, been)
+
+        while not found() and not self.called_off():
+            told = self.place()
+            if told not in (None, been):
+                been = told
+                spots = [p for m in sorted(PART_MONSTERS[part]) for p in k.spawn_points(m)]
+                goal = min(spots, key=lambda p: p.distance(*told), default=None)
+                if goal is not None and self._reach(goal, 600, over) and not over():
+                    self.hunter.hunt(goal, monsters=PART_MONSTERS[part], timeout=WAITS_S, max_deaths=1, until=over)
+            elif left:
+                self._reach(left.pop(0), 600, over)
+            else:
                 break
-            self._reach(place, 600, lambda: found() or self.called_off())
         return found()
 
 

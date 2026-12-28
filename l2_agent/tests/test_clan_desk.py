@@ -793,6 +793,27 @@ class DeskTest(unittest.TestCase):
         self.assertTrue(member.sent({**herb, "monster": 20644}))
         self.assertTrue(member.sent(herb, time.time() + ERRAND_CLOSED_S + 1))
 
+    def test_where_the_leader_hunts_is_no_new_order(self):
+        s = FakeSession(name="Mira", level=60)
+        s.quests = {}
+        in_clan(s, leader="Aldric")
+        s.clan.level = 4
+        member = self.desk(s)
+        member.memory.joined("Wolves")
+        eggs, seen = {"quest": 503, "part": "eggs"}, []
+
+        def errand(part, monster=0):
+            quest = member.ambition
+            seen.append((quest.place(), quest.called_off()))
+            member.sent({**eggs, "x": 114554, "y": 109986})
+            seen.append((quest.place(), quest.called_off()))
+            return ""
+
+        member.ambition = SimpleNamespace(errand=errand, refusal="", holds=lambda: 0)
+        member.sent(eggs)
+        member.run("errand")
+        self.assertEqual(seen, [(None, False), ((114554, 109986), False)])
+
     def test_the_list_sent_anew_does_not_call_a_hunt_off(self):
         """2026-12-28: a rank given to somebody broke off the hunt for a herb, three times in 25 minutes."""
         s = FakeSession(name="Mira", level=50)

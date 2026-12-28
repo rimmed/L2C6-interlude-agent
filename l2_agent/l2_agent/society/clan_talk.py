@@ -13,6 +13,7 @@ the society sends them.
 from __future__ import annotations
 
 import itertools
+import math
 import os
 import random
 import re
@@ -83,6 +84,9 @@ Q_ANEW_S = 900.0
 Q_HUNT_EVERY_S = 1500.0
 #: that a member cannot do its part is news for so long
 STUCK_NEWS_S = 600.0
+#: the leader tells its company where it hunts: when it is so far from where it said last, so often at most; and again
+#: after so long
+HERE_MOVED, HERE_EVERY_S, HERE_AGAIN_S = 2000.0, 120.0, 780.0
 #: so many members are thought of for the three herbs
 ABLE_MOST = 7
 #: a thing of the quest is handed to the leader from this near, and tried again after so long
@@ -129,6 +133,8 @@ class ClanTalk:
         self._needed: dict[tuple, float] = {}
         #: the leader: who has told it that the statue had no symbol of it; when it spoke of the quest last
         self._no_symbol: set[str] = set()
+        #: ... and where it said last that it hunts: x, y, when
+        self._here = (0.0, 0.0, 0.0)
         self._quest_said: dict[str, float] = {}
         #: ... whom it sent to which shaman, who has the herb already, and who could not get it
         self._herbs: dict[str, int] = {}
@@ -581,6 +587,12 @@ class ClanTalk:
             self._out.append(self._command("clan_errand", f"{speaker} goes on in the clan's quest",
                                            quest=AMBITION_QUEST, part=quest["part"]))
             return True
+        if from_leader and quest["part"] == "here":
+            if errand.get("part") not in PART_MONSTERS:
+                return False
+            self._out.append(self._command("clan_errand", f"{speaker} said where it hunts", quest=AMBITION_QUEST,
+                                           part=errand["part"], x=quest["x"], y=quest["y"]))
+            return True
         if not from_leader or errand and not past:
             return False
         if quest["part"] == SYMBOL_PART:
@@ -631,6 +643,13 @@ class ClanTalk:
             if now - self._quest_said.get(stage, 0.0) >= Q_HUNT_EVERY_S:
                 self._quest_said[stage] = now
                 self._say("clan", self.rng.choice(self.words.Q_HUNT[stage]))
+                self._here = (*self._here[:2], now - HERE_EVERY_S / 2)  # the call first, the place a little later
+            elif ground := quest.get("ground"):
+                x, y, at = self._here
+                moved = math.hypot(ground[0] - x, ground[1] - y) > HERE_MOVED
+                if now - at > (HERE_EVERY_S if moved else HERE_AGAIN_S):
+                    self._here = (*ground, now)
+                    self._say("clan", self.words.line("q_here", x=ground[0], y=ground[1]))
             return
         if stage not in (WAIT_SYMBOLS, POISONED) or int(self.clan.get("online") or 0) < 2:
             return
