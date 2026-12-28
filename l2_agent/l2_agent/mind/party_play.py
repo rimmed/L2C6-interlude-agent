@@ -154,6 +154,8 @@ class PartyPlay:
         self._radius = radius
         #: the ground the directive names, a place and a radius: the party does not hunt its way out of it
         self.field = anchor if way == "lead" and radius else None
+        #: ... as it was ordered: there the party goes among as many aggressive monsters as live there
+        self.ordered_field = self.field
         self.pull: int = 0
         self._pull_at = 0.0
         self._pulled_back = False
@@ -1064,7 +1066,9 @@ class PartyPlay:
         """
         Without the monsters that stand among more aggressive ones than the party can take (:mod:`..density`): the
         nearest one after the other led a party of three from the edge of the Ol Mahum camp into its middle. Nor those
-        that bring too big a pack. Where the party stands among as many already it goes on, only never to more.
+        that bring too big a pack. Where the party stands among as many already it goes on, only never to more. On the ground
+        an order names (2026-12-28: a player's Bishop beside a tank that saw "no monsters" among eight) the number of
+        aggressive ones was the choice of who gave it; packs and tough ones are left alone there too.
         """
         density = getattr(self.fighter, "density", None)
         if density is None or not candidates:
@@ -1076,7 +1080,11 @@ class PartyPlay:
         tough = density.tough(spots)
         hardest = max(most_tough(density.members), tough[0])
         return [c for c, fierce, brings, hp in zip(candidates, around[1:], packs[1:], tough[1:])
-                if fierce <= most and brings <= pack and hp <= hardest]
+                if (fierce <= most or self._ordered(c[3])) and brings <= pack and hp <= hardest]
+
+    def _ordered(self, spot: dict) -> bool:
+        """Whether ``spot`` is on the ground the directive named."""
+        return self.ordered_field is not None and self.ordered_field.distance(spot["x"], spot["y"]) <= self.radius
 
     def recovering(self) -> bool:
         """Sitting (or about to) because HP or MP is not back yet."""
