@@ -280,7 +280,7 @@ class CompanyTest(unittest.TestCase):
         # out of sight it is looked for again, not given up
         server.players, found = {5: (100, 100)}, []
 
-        def to_leader(part):
+        def to_leader(part, monsters=None):
             found.append(part)
             server.players = {5: (4000, 100)} if len(found) < 3 else {}
             return len(found) < 3
@@ -336,7 +336,27 @@ class CompanyTest(unittest.TestCase):
         mira.told(self.status("Mira", {"leader": False, "errand": {"quest": 503, "part": A.EGGS_PART}}))
         self.assertTrue(mira.event(event, NOW + 1))
         self.assertEqual([c["args"] for c in mira.step(NOW + 2) if isinstance(c, dict) and c["kind"] == "clan_errand"],
-                         [{"quest": 503, "part": A.EGGS_PART, "x": 114554, "y": 109986}])
+                         [{"quest": 503, "part": A.EGGS_PART, "x": 114554, "y": 109986, "monster": 0}])
+
+    def test_only_the_eggs_still_missing_are_hunted_for(self):
+        """2026-12-28: with the drakes' eggs all there the members went on killing drakes."""
+        boss, mira = self.talk("Aldric"), self.talk("Mira")
+        quest = {"id": 503, "stage": A.EGGS_PART, "have": {str(A.DRAKE_EGG): 10, str(A.THUNDER_EGG): 6}, "ground": [114554, 109986]}
+        boss.told({**self.status("Aldric", {"leader": True, "quest": quest, "members": []}), "time": NOW})
+        boss.step(NOW)
+        boss.told({**self.status("Aldric", {"leader": True, "quest": quest, "members": []}), "time": NOW + 70})
+        line, = [o for o in boss.step(NOW + 70) if isinstance(o, Say)]
+        self.assertEqual(read_quest(line.text), {"part": "here", "x": 114554, "y": 109986, "monster": 20243})
+        for text in Recruiter.Q_HERE_ONLY:
+            self.assertEqual(read_quest(text.format(x=1500, y=-20000, monster="Drake"))["monster"], 20137)
+        mira.told(self.status("Mira", {"leader": False, "errand": {"quest": 503, "part": A.EGGS_PART}}))
+        mira.event({"kind": "chat", "name": "Aldric", "channel": "clan", "text": line.text}, NOW + 71)
+        args, = [c["args"] for c in mira.step(NOW + 72) if isinstance(c, dict) and c["kind"] == "clan_errand"]
+        self.assertEqual(args["monster"], 20243)
+        self.assertEqual(A.monsters_of(A.EGGS_PART, 20243), {20243, 20282})
+        self.assertEqual(A.monsters_of(A.EGGS_PART), A.PART_MONSTERS[A.EGGS_PART])
+        self.assertEqual(A.monsters_of(A.GIANTS_PART, 20243), A.PART_MONSTERS[A.GIANTS_PART])
+        self.assertEqual(A.still_needed(A.EGGS_PART, {}), 0)
 
     def test_the_gravekeeper_in_sight_is_walked_up_to(self):
         """2026-12-27: seen 2200 away in its hall, and the leader hunted round the place where it had seen it."""

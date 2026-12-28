@@ -105,6 +105,18 @@ PART_MONSTERS = {WYRMS_PART: {BLITZ_WYRM}, EGGS_PART: DRAGONS.wanted(lambda item
                  GIANTS_PART: GIANTS.wanted(lambda item: 0), GRAVES_PART: {GRAVE_GUARD, KEYMASTER, SLAVE, GRAVEKEEPER}}
 
 
+def monsters_of(part: str, monster: int = 0) -> set[int]:
+    """What a member hunts there; ``monster``: one of those the leader still needs, the ones that give nothing more left out."""
+    still = {m for _, group in DRAGONS.givers if monster in group for m in group}
+    return still if part == EGGS_PART and still else PART_MONSTERS[part]
+
+
+def still_needed(part: str, have: dict) -> int:
+    """The leader has the other eggs: the only monster it still needs, else 0."""
+    left = [group[0] for item, group in DRAGONS.givers if int(have.get(str(item), 0)) < DRAGONS.count]
+    return left[0] if part == EGGS_PART and len(left) == 1 else 0
+
+
 def plan(cond: int | None, has: Callable[[int], int]) -> Step:
     """What the quest wants from the leader now."""
     if cond is None:
@@ -356,11 +368,11 @@ class ClanAmbition:
         """To where the leader hunts, and its monsters beside it for a while; then the leader calls again (``""``)."""
         s = self.session
         self.refusal = ""
-        monsters = PART_MONSTERS.get(part)
-        if monsters is None:
+        if part not in PART_MONSTERS:
             self.refusal = f"no part {part} in the quest"
             return ""
-        if not self._to_leader(part):
+        monsters = monsters_of(part, monster)
+        if not self._to_leader(part, monsters):
             if self.called_off():
                 return part
             # it may still be on its way: it is looked for again, but not for ever
@@ -380,7 +392,7 @@ class ClanAmbition:
                              until=lambda: self.called_off() or self._leader_moved(here))
             leader = self._leader_at()
             if leader is None:  # it went on to other monsters. 2026-12-28 two members gave up two minutes after they came
-                if s.world.dead or self.called_off() or not self._to_leader(part):
+                if s.world.dead or self.called_off() or not self._to_leader(part, monsters):
                     break
                 continue
             if s.distance(leader.x, leader.y) > 600:
@@ -399,17 +411,17 @@ class ClanAmbition:
         at = self._leader_at()
         return at is not None and at.distance(here.x, here.y) > 1200
 
-    def _to_leader(self, part: str) -> bool:
+    def _to_leader(self, part: str, monsters: set[int] | None = None) -> bool:
         """
         Look for the leader: where it said it hunts, else beside the wyrms' callers or at the monsters' camps. 2026-12-28
         ten members walked round the valley for a quarter of an hour, through its monsters, and the leader hunted alone.
         """
         s, found = self.session, lambda: self._leader_at() is not None
-        k = s.knowledge
+        k, monsters = s.knowledge, monsters or PART_MONSTERS[part]
         if part == WYRMS_PART:
             places = [k.nearest_spawn(npc, *s.position[:2]) for npc in (LUTZ, FRITZ)]
         else:
-            places = tour(camps([p for m in sorted(PART_MONSTERS[part]) for p in k.spawn_points(m)]), *s.position[:2])
+            places = tour(camps([p for m in sorted(monsters) for p in k.spawn_points(m)]), *s.position[:2])
         left, been = [place for place in places if place is not None], None
 
         def over() -> bool:
@@ -419,10 +431,10 @@ class ClanAmbition:
             told = self.place()
             if told not in (None, been):
                 been = told
-                spots = [p for m in sorted(PART_MONSTERS[part]) for p in k.spawn_points(m)]
+                spots = [p for m in sorted(monsters) for p in k.spawn_points(m)]
                 goal = min(spots, key=lambda p: p.distance(*told), default=None)
                 if goal is not None and self._reach(goal, 600, over) and not over():
-                    self.hunter.hunt(goal, monsters=PART_MONSTERS[part], timeout=WAITS_S, max_deaths=1, until=over)
+                    self.hunter.hunt(goal, monsters=monsters, timeout=WAITS_S, max_deaths=1, until=over)
             elif left:
                 self._reach(left.pop(0), 600, over)
             else:

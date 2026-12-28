@@ -28,12 +28,12 @@ from ..clan.growth import CALL_EVERY_S as NEED_EVERY_S
 from ..clan.leader import ACADEMY, MEMBER, REFUSES_BELOW, ClanLeader
 from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
-from ..clan.ambition import HUNTER_LEVEL, PART_MONSTERS
+from ..clan.ambition import HUNTER_LEVEL, PART_MONSTERS, still_needed
 from ..clan.ambition import QUEST as AMBITION_QUEST
 from ..clan.proof import (ANEW, BLOOD, DELIVER, HELPER_LEVEL, HERB_LEVELS, HERBS, KALIS_FIRST, POISONED, SHAMAN_LEVELS, SHAMAN_NAMES,
                           START, SYMBOL, SYMBOL_PART, WAIT_SYMBOLS)
 from ..clan.proof import QUEST as PROOF_QUEST
-from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_hand, read_level, read_need, read_put, read_quest
+from ..clan.recruit import AD, ASK, EGGS_OF, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_hand, read_level, read_need, read_put, read_quest
 from ..clan.state import ClanMember, ClanState
 from ..market.places import nearest_market, town_in
 from ..roles import party_role
@@ -593,7 +593,8 @@ class ClanTalk:
             if errand.get("part") not in PART_MONSTERS:
                 return False
             self._out.append(self._command("clan_errand", f"{speaker} said where it hunts", quest=AMBITION_QUEST,
-                                           part=errand["part"], x=quest["x"], y=quest["y"]))
+                                           part=errand["part"], x=quest["x"], y=quest["y"],
+                                           monster=quest.get("monster", 0)))
             return True
         if from_leader and quest["part"] == "herb" and errand.get("herb") \
                 and any(HERBS.get(m) == errand["herb"] and name != self.name.lower() for name, m in (quest.get("who") or {}).items()):
@@ -660,7 +661,10 @@ class ClanTalk:
                 moved = math.hypot(ground[0] - x, ground[1] - y) > HERE_MOVED
                 if now - at > (HERE_EVERY_S if moved else HERE_AGAIN_S):
                     self._here = (*ground, now)
-                    self._say("clan", self.words.line("q_here", x=ground[0], y=ground[1]))
+                    only = still_needed(stage, quest.get("have") or {})
+                    name = next((name for name, i in EGGS_OF.items() if i == only), "")
+                    self._say("clan", self.words.line("q_here_only", x=ground[0], y=ground[1], monster=name) if name
+                              else self.words.line("q_here", x=ground[0], y=ground[1]))
             return
         if stage not in (WAIT_SYMBOLS, POISONED) or int(self.clan.get("online") or 0) < 2:
             return
