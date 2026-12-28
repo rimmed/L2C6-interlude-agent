@@ -375,6 +375,30 @@ class TalkTest(unittest.TestCase):
             self.assertEqual([c["args"] for c in self.commands(odo.step(NOW + 81)) if c["kind"] == "clan_errand"],
                              [{"quest": 501, "part": "herb", "monster": 0}] * ends)
 
+    def test_a_leader_that_forgot_hears_again_who_has_a_herb(self):
+        kael = self.talk("Kael")
+        kael.told(self.status("Kael", {"leader": False, "errand": {"quest": 501, "part": "herb", "monster": 20644, "herb": 3832}}))
+        self.assertEqual(len(self.said(kael.step(NOW))), 1)
+        self.assertEqual(self.said(kael.step(NOW + 10)), [])
+        kael.event(self.chat("Aldric", "Mira з Vanor Silenos Shaman"), NOW + 11)
+        self.assertEqual(self.said(kael.step(NOW + 12)), [])
+        kael.event(self.chat("Aldric", "Mira з Harit Lizardman Shaman"), NOW + 13)
+        line, = self.said(kael.step(NOW + 14))
+        self.assertEqual(read_quest(line.text), {"part": "have", "monster": 20644})
+        # ... and Mira, sent for it in vain, gets one that is missing
+        boss = self.talk("Aldric", 3)
+        lead = {**POISONED, "members": [{"name": n, "level": 60, "online": True, "grade": 5, "unit": 0, "seen": 0}
+                                        for n in ("Bran", "Mira", "Odo")]}
+        boss.told(self.status("Aldric", lead))
+        first = self.sent(boss.step(NOW))
+        mira = first.pop(next(n for n, m in first.items() if m == 20644))
+        self.assertEqual(mira, 20644)
+        self.assertTrue(boss.event(self.chat("Kael", line.text), NOW + 20))
+        boss.told(self.status("Aldric", lead, at=NOW + 21))
+        again = self.sent(boss.step(NOW + 21))
+        self.assertEqual(len(again), 1)
+        self.assertNotIn(20644, again.values())
+
     def test_only_who_gave_a_symbol_goes_for_a_herb(self):
         """The server gives herbs to no others. After a restart the leader knew nobody and named the first three."""
         boss = self.talk("Aldric")

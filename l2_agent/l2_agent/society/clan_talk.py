@@ -595,6 +595,10 @@ class ClanTalk:
             self._out.append(self._command("clan_errand", f"{speaker} said where it hunts", quest=AMBITION_QUEST,
                                            part=errand["part"], x=quest["x"], y=quest["y"]))
             return True
+        if from_leader and quest["part"] == "herb" and errand.get("herb") \
+                and any(HERBS.get(m) == errand["herb"] and name != self.name.lower() for name, m in (quest.get("who") or {}).items()):
+            self._herb_told = 0  # the leader sends another for the herb this one has: it says so again
+            return True
         if quest["part"] == "have" and errand.get("part") == "herb" and not errand.get("herb") \
                 and errand.get("monster") and errand["monster"] == quest.get("monster"):
             self._out.append(self._command("clan_errand", f"{speaker} has the herb it hunts", quest=PROOF_QUEST, part="herb",
@@ -700,7 +704,7 @@ class ClanTalk:
         enough. 2026-12-28 a healer hunted the last one alone while the poison ran, and two others played in parties.
         """
         levels = {m["name"]: int(m.get("level") or 0) for m in self.me.get("members") or [] if m.get("online")}
-        missing = [m for m in set(self._herbs.values()) if m not in self._have.values()]
+        missing = [m for m in SHAMAN_NAMES if m not in self._have.values()]
         # who gave one before the leader took notes says so itself, or that it gave none
         for name in dict.fromkeys((*self.memory.helpers, *levels)):
             if name in self._no_symbol or name in self._herbs or name in self._have or self._spares.get(name) in missing or name == self.name:
@@ -744,6 +748,8 @@ class ClanTalk:
         name = next((n for n in (*helpers, *self._herbs) if n.lower() == speaker.lower()), speaker)
         if what == "have":
             self._have[name] = monster
+            for other in [n for n, m in self._herbs.items() if m == monster and n != name]:
+                del self._herbs[other]  # free for another herb
             self._send_spares()
         elif monster:
             self._refused.add((name, monster))
