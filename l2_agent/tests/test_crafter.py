@@ -176,6 +176,14 @@ class CrystalsTest(CrafterCase):
         self.assertEqual([i["item_id"] for i in desk.craft.scraps(CRYSTAL, 20)], [BOOTS])
         self.assertEqual(desk.craft.scraps(CRYSTAL, 0), [])
 
+    def test_out_of_the_town_while_it_counts(self):
+        """2026-12-28: a crafter that ran past the border of two towns crashed on a piece without a price."""
+        sources = self.crafter({}).sources
+        here, asked = sources.scrap("D", 1), iter([sources.town()])
+        sources.town = lambda: next(asked, "")
+        self.assertIsNotNone(here)
+        self.assertEqual(sources.scrap("D", 1), here)
+
     def test_a_piece_bought_for_it_is_broken(self):
         desk = self.crafter({SWORD: 1})
         self.assertEqual(len(desk.craft.scraps(CRYSTAL, 1, frozenset({SWORD}))), 1)

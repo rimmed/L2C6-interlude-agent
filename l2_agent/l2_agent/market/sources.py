@@ -72,9 +72,10 @@ class ItemSources:
     def scrap(self, grade: str, crystals: int) -> tuple[int, float] | None:
         """The piece of ``grade`` the town's merchants sell cheapest with ``crystals`` in it, and its price."""
         found = []
-        for item_id in self.shops.gear(self.town()):
+        # the town is asked for once: who runs may leave its reach between two pieces
+        for item_id, price in self.shops.gear(self.town()).items():
             row = self.knowledge.item(item_id)
             if row is not None and row["crystal_type"] == grade and self.crystals_in(item_id) >= crystals:
-                found.append((self.merchant(item_id), item_id))
+                found.append((price * NPC_TAX, item_id))
         price, item_id = min(found, default=(0.0, 0))
         return (item_id, price) if item_id else None
