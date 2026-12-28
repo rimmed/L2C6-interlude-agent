@@ -45,6 +45,10 @@ class ItemSources:
             here = piece[1] / self.crystals_in(piece[0]) if piece is not None else None
         return value if here is None else min(here, value) if self.prices.market(item_id) is not None else here
 
+    def scarce(self, item_id: int) -> bool:
+        """Whether it is a shot of a grade that no merchant sells."""
+        return item_id in GRADED_SHOTS and not self.knowledge.sellers_of(item_id)
+
     def worth(self, item_id: int) -> float:
         """
         The most a player pays who needs the thing: a little under the merchant, whether one stands here or it would
@@ -52,7 +56,7 @@ class ItemSources:
         knows that price: 2026-12-27 two of seven crafters took it for 9 instead of 10, would not ask over 10 for what
         costs 11 with the margin, and made none.
         """
-        if item_id in GRADED_SHOTS and not self.knowledge.sellers_of(item_id):
+        if self.scarce(item_id):
             return self.knowledge.item_price(item_id) * NPC_TAX * SHOTS_SCARCE
         return (self.merchant(item_id) or self.prices.npc_sells(item_id)) * UNDER_MERCHANT
 

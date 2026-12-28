@@ -146,6 +146,14 @@ class OrderTest(CrafterCase):
         self.assertIsNone(desk.craft.order())
         self.assertGreaterEqual(desk.craft.price(SHOT), desk.craft.least(SHOT))  # what it has is not given away
 
+    def test_a_price_from_the_days_of_the_merchants_does_not_end_the_work(self):
+        cost = self.crafter({}).craft.order().cost
+        for shots, price, made in ((False, 0.9, True), (True, 0.9, False), (False, 0.7, False)):
+            desk = self.crafter({}, world=World(shots=shots))
+            for who in "abc":
+                desk.prices.see(SHOT, round(cost * price), "deal", who)
+            self.assertEqual(desk.craft.order() is not None, made, (shots, price))
+
     def test_without_shots_at_the_merchants(self):
         order = self.crafter({}, world=World(shots=False)).craft.order()
         self.assertIsNotNone(order)

@@ -27,6 +27,8 @@ GEAR_MARGIN = 1.0
 GEAR_SELLS = 0.85
 #: it hopes for at most this much over the prices the players were seen to pay
 SEEN_PRICE = 1.15
+#: ... and this much for shots no merchant sells (any more)
+SEEN_SCARCE = 1.25
 #: runs of one recipe kept on the shelf when everybody buys it (soulshots: 156 a run), fewer when few do
 STOCK_RUNS = 20
 #: ... and pieces of one kind of gear
@@ -266,12 +268,20 @@ class CraftPlanner:
         """What the players are likely to pay."""
         seen = self.sources.prices.market(item_id)
         most = min(self._ask(item_id), self.sources.worth(item_id))
-        return most if seen is None else min(most, seen * SEEN_PRICE)
+        return most if seen is None else min(most, seen * self._over_seen(item_id))
+
+    def _over_seen(self, item_id: int) -> float:
+        """
+        How far over the prices seen it may go. Those of shots are from the days when the merchants had them too:
+        2026-12-28 three of six crafters of level 45-64 made none, the price they remembered was 3 % under their cost with
+        the margin.
+        """
+        return SEEN_SCARCE if self.sources.scarce(item_id) else SEEN_PRICE
 
     def _seen(self, item_id: int, price: float) -> float:
         """``price``, or what the players were seen to pay when that is less."""
         seen = self.sources.prices.market(item_id)
-        return price if seen is None else min(price, seen * SEEN_PRICE)
+        return price if seen is None else min(price, seen * self._over_seen(item_id))
 
     def sale(self, item_id: int, cost: float) -> float:
         """What one piece made for ``cost`` is sold for; 0: not worth making."""
