@@ -203,7 +203,7 @@ class PartyFinder:
         return max(0.0, min(1.0, 0.1 + 0.4 * self.trait("teamplay") + 0.3 * self.trait("extraversion") + attitude))
 
     def should_accept(self, attitude: float, friend: bool) -> bool:
-        return self.rng.random() < self.accept_chance(attitude, friend)
+        return not self.clan_waits and self.rng.random() < self.accept_chance(attitude, friend)
 
     def lfp_line(self, status: dict, role: str, now: float | None = None) -> str | None:
         """A line looking for a party, at most every :data:`LFP_EVERY_S`; ``None`` when in a party or too soon."""
@@ -240,6 +240,14 @@ class PartyFinder:
     def busy(self) -> bool:
         """In a party or agreeing on one: how it plays is its own business now, not the planner's."""
         return self.state in (GATHERING, PLAYING) or self.talk is not None or bool(self.expected[0] or self.promised)
+
+    @property
+    def clan_waits(self) -> bool:
+        """
+        A part of the clan's quest waits for it: no new party until then. 2026-12-28 a leader took an invitation in the
+        middle of its quest and played 77 minutes elsewhere, while its clan looked for it in the Dragon Valley.
+        """
+        return bool((self._status.get("clan_self") or {}).get("pressing"))
 
     def expects(self, inviter: str, now: float) -> bool:
         """Whether an invitation of ``inviter`` was agreed on."""
@@ -344,7 +352,7 @@ class PartyFinder:
             return
         if party and self._status.get("party_leader") != "me":
             self._whisper_to(name, "in_party", now)
-        elif self.leaving or self._attitude(name) <= -0.2:
+        elif self.leaving or self.clan_waits or self._attitude(name) <= -0.2:
             self._whisper_to(name, "no", now)
         elif name in self.promised:
             return
@@ -366,7 +374,7 @@ class PartyFinder:
         """A player calls us into its party."""
         if self._status.get("party"):
             self._whisper_to(name, "in_party", now)
-        elif self.leaving:
+        elif self.leaving or self.clan_waits:
             self._whisper_to(name, "no", now)
         elif self.state == SEEKING and self._attitude(name) > -0.2 or self._wish(now) >= SAYS_YES_FROM \
                 and self.should_accept(self._attitude(name) + 0.3, False):
@@ -436,7 +444,7 @@ class PartyFinder:
                 self._gone_until = 0.0
             if now < self._gone_until:
                 pass  # on its way out of the party
-            elif self.leaving and not status.get("party"):
+            elif (self.leaving or self.clan_waits and self.state not in (GATHERING, PLAYING)) and not status.get("party"):
                 self.talk, self.expected, self.organizes, self.state = None, ("", 0.0), False, ALONE
                 self.promised.clear()
             elif status.get("party"):

@@ -36,6 +36,13 @@ SYMBOL, BLOOD, VOUCHER, RECIPE, PROOF, ANTIDOTE = 3837, 3835, 3873, 3872, 3874, 
 #: the shamans and the herb of each
 HERBS = {20685: 3833, 20644: 3832, 20576: 3834}
 SHAMAN_NAMES = {20685: "Vanor Silenos Shaman", 20644: "Harit Lizardman Shaman", 20576: "Oel Mahum Witch Doctor"}
+#: the level of each shaman; a member hunts one up to so many levels above its own, whatever its deaths of late say
+SHAMAN_LEVELS = {20685: 49, 20644: 54, 20576: 55}
+HERB_LEVELS = 6
+#: who comes for the quest: the three with the symbols are the only ones that find herbs, so each is a match for any shaman
+HELPER_LEVEL = max(SHAMAN_LEVELS.values()) - HERB_LEVELS
+#: ends of a hunt that another try does not change, and the deaths that end one
+STUCK, HERB_DEATHS = ("no spawn", "no way", "deaths", "too strong"), 3
 BOXES = (27173, 27174, 27175, 27176, 27177)
 #: the middle of the boxes' ground beside Athrea
 BOX_GROUND = Point(102230, 103230, -3520)
@@ -71,6 +78,8 @@ class AllianceProof:
         self.traveller = traveller
         self.trader = trader
         self.refusal = ""
+        #: a member: its part cannot be done as things are (no monster within reach, no way), not only not yet
+        self.stuck = False
         self._drank_at = 0.0
         #: whether the member's part has been called off meanwhile (the desk sets it): a long hunt stops then
         self.called_off = lambda: False
@@ -101,10 +110,10 @@ class AllianceProof:
         return KALIS_FIRST
 
     def may_start(self) -> bool:
-        """The clan has the members the statue takes."""
+        """The clan has three members that are a match for the shamans (the statue takes weaker ones)."""
         s = self.session
         return sum(1 for m in s.clan.members.values()
-                   if m.level >= MEMBER_LEVEL and not s.clan.is_leader(m.name)) >= SYMBOLS
+                   if m.level >= HELPER_LEVEL and not s.clan.is_leader(m.name)) >= SYMBOLS
 
     def gave(self) -> bool:
         """A member the statue has had already: it takes nobody twice."""
@@ -240,7 +249,7 @@ class AllianceProof:
         A member's part, done as far as it goes now. Returns the part to go on with (``""``: nothing left for it):
         after the symbol it is to be delivered, after the herb come the boxes and the blood is to be delivered.
         """
-        self.refusal = ""
+        self.refusal, self.stuck = "", False
         # the shamans live far from the character's own ground
         self.traveller.scope = self.quests.area = None
         if part == ANEW:
@@ -265,7 +274,7 @@ class AllianceProof:
             self.refusal = f"the statue takes level {MEMBER_LEVEL}+"
             return ""
         if not self.traveller.go_to_npc(STATUE):
-            self.refusal = "no way to the statue yet"
+            self.refusal, self.stuck = "no way to the statue yet", True
             return SYMBOL_PART
         dialog = q.open(STATUE, q.book.facts(QUEST))
         link = next((lk for lk in (dialog.links if dialog else []) if lk.command.endswith("30757-03.htm")), None)
@@ -292,9 +301,9 @@ class AllianceProof:
                 return ""
             herb = HERBS[monster]
             result = q.hunt_spread(replace(facts, kill_npcs=[monster]), until=lambda: self._has(herb) or self.called_off(),
-                                   timeout=HERB_S)
+                                   timeout=HERB_S, max_deaths=HERB_DEATHS, levels=HERB_LEVELS)
             if not self._has(herb):
-                self.refusal = f"no herb yet ({result.reason})"
+                self.refusal, self.stuck = f"no herb yet ({result.reason})", result.reason in STUCK
                 return HERB_PART
             log.info("Proof of Clan Alliance: got the herb of %s", SHAMAN_NAMES[monster])
         return self._boxes(facts)

@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from l2_agent.clan.bank import DEPOSIT_FEE, ClanBank
-from l2_agent.clan.desk import AGAIN_S, NO_MASTER_AGAIN_S, UNDER_WAY, ClanDesk
+from l2_agent.clan.desk import ERRAND_CLOSED_S, ERRAND_TRIES, AGAIN_S, NO_MASTER_AGAIN_S, UNDER_WAY, ClanDesk
 from l2_agent.clan.growth import BLOOD_MARK, ClanGrowth
 from l2_agent.clan.hall import Auction, HallDesk, parse_auctions
 from l2_agent.clan.memory import ClanMemory
@@ -766,17 +766,71 @@ class DeskTest(unittest.TestCase):
         s.clan.level = 4  # the quest is over: nobody waits for the leader at its places
         self.assertIsNone(member.errand())
 
+    def test_a_part_that_cannot_be_done_is_closed_for_long(self):
+        """2026-12-28: a member tried 171 times in an hour, every 20 seconds, and did nothing else."""
+        s = FakeSession(name="Mira", level=50)
+        s.quests = {}
+        in_clan(s, leader="Aldric")
+        s.clan.level = 3
+        member = self.desk(s)
+        member.memory.joined("Wolves")
+        herb = {"quest": 501, "part": "herb", "monster": 20685}
+        member.proof = SimpleNamespace(errand=lambda part, monster=0: part, refusal="no herb yet", stuck=False,
+                                       holds=lambda: 0, brief=lambda leader: {}, gave=lambda: True)
+        self.assertTrue(member.sent(herb))
+        for _ in range(5):  # not yet is not never
+            member.run("errand")
+        self.assertIsNotNone(member.errand())
+        self.assertEqual(member.brief()["pressing"], "errand")
+        member.proof.stuck = True
+        for _ in range(ERRAND_TRIES):
+            self.assertIsNotNone(member.errand())
+            member.run("errand")
+        self.assertIsNone(member.errand())
+        self.assertEqual(member.brief()["errand_closed"]["monster"], 20685)
+        self.assertNotIn("pressing", member.brief())
+        self.assertFalse(member.sent(herb))
+        self.assertTrue(member.sent({**herb, "monster": 20644}))
+        self.assertTrue(member.sent(herb, time.time() + ERRAND_CLOSED_S + 1))
+
+    def test_the_list_sent_anew_does_not_call_a_hunt_off(self):
+        """2026-12-28: a rank given to somebody broke off the hunt for a herb, three times in 25 minutes."""
+        s = FakeSession(name="Mira", level=50)
+        s.quests = {}
+        in_clan(s, leader="Aldric")
+        s.clan.level = 3
+        member = self.desk(s)
+        member.memory.joined("Wolves")
+        seen = []
+
+        def errand(part, monster=0):
+            seen.append(member.proof.called_off())
+            s.clan._leave(time.time())  # "delete all", the list follows
+            seen.append(member.proof.called_off())
+            s.clan.left_at -= 60.0  # it did not: out of the clan
+            seen.append(member.proof.called_off())
+            return part
+
+        member.proof = SimpleNamespace(errand=errand, refusal="", holds=lambda: 0)
+        member.sent({"quest": 501, "part": "herb", "monster": 20685})
+        member.run("errand")
+        self.assertEqual(seen, [False, False, True])
+
     def test_the_clans_quest_is_a_step_of_the_leader_and_an_errand_of_a_member(self):
         s = FakeSession(level=52, adena=50000, sp=1500000)
         s.quests = {}
         in_clan(s, members=(("Mira", 5, True), ("Kael", 5, True)))
         s.clan.level = 3
+        for member in s.clan.members.values():
+            member.level = 50
         boss = self.desk(s)
         boss.memory.joined("Wolves")
         boss.memory.current["ranks_set"] = True
         boss.proof = AllianceProof(s, None, None, None)
-        self.assertNotIn("quest", self.steps(boss))  # two members of 40+: the statue wants three
+        self.assertNotIn("quest", self.steps(boss))  # two members: the statue wants three
         s.clan.members["bran"] = ClanMember("Bran", 44, 0, packets.PLEDGE_MAIN, True, grade=5)
+        self.assertNotIn("quest", self.steps(boss))  # no match for the shamans of 49 to 55
+        s.clan.members["bran"].level = 49
         self.assertAlmostEqual(self.steps(boss)["quest"], 0.55)
         self.assertEqual(boss.brief()["quest"], {"id": 501, "stage": "start", "symbols": 0, "anew_at": 0.0})
         boss.proof.anew_at = time.time() - 60  # given up after a death, to be begun anew: the clan waits

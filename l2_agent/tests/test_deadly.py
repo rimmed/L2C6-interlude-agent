@@ -169,6 +169,12 @@ class DeadlyTest(unittest.TestCase):
         self.assertEqual((homes, result.reason), ([0, 50000], "done"))
         self.assertEqual(back, [1], "from the town, not from the ground it lies on")
         self.assertEqual([p.x for p, _ in runner._spawns(facts)], [50000])
+        # a hunt the clan waits for: stronger monsters too, and the deaths of late say nothing. 2026-12-28 a member of level
+        # 55 stood in town for a herb of level 54 shamans
+        runner.levels, hunter.must, seen = 2, False, []
+        runner._hunt_spread = lambda *a: seen.append((runner.levels, hunter.must))
+        runner.hunt_spread(facts, until=lambda: False, timeout=1.0, levels=6)
+        self.assertEqual((seen, runner.levels, hunter.must), ([(6, True)], 2, False))
 
 
 def finder(**status):
