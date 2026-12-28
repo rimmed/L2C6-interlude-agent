@@ -895,8 +895,8 @@ class Mind:
                 step, more = a["step"], {}
                 if step in ("create", "ally") and a.get("name"):
                     more["name"] = a["name"]
-                if step in ("give", "bid") and a.get("adena"):
-                    more["adena" if step == "give" else "amount"] = int(a["adena"])
+                if step in ("give", "bid", "handed") and a.get("adena"):
+                    more["amount" if step == "bid" else "adena"] = int(a["adena"])
                 ok = desk.run(step, **more)
             return ok, "" if ok else desk.refusal
         return False, f"unknown action {k}"

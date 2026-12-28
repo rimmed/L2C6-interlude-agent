@@ -2,7 +2,9 @@
 How a clan grows: what its next level still lacks, which of it the members can bring, and what a member does about
 the leader's call.
 
-    level 1, 2    the leader's SP and adena (650 000; 2 500 000): the clan saves in its warehouse, the leader calls
+    level 1       the leader's SP and adena (20 000; 650 000). The clan has no warehouse yet: the leader keeps the
+                  price out of its shops and trainers (:meth:`ClanGrowth.saved`), the members hand it adena in a trade
+    level 2       SP and adena (2 500 000): the clan saves in its warehouse, the leader calls
     level 3       SP and a Blood Mark: it drops from the Blood Queens of the Dragon Valley (level 60) and can be
                   traded, so whoever of the clan gets one puts it into the clan's warehouse
     level 4, 5    SP and the reward of a quest of the leader (501, 503): not a thing the members can bring
@@ -68,16 +70,31 @@ class ClanGrowth:
     def need(self, level: int, missing: dict) -> ClanNeed | None:
         """
         The need to call the clan for, of what the next level misses (:meth:`office.ClanOffice.missing`): the adena
-        first (a clan of level 0 has no warehouse to put it in: its leader saves alone), then a thing that can be
-        handed over. A quest's reward, SP, reputation and members are no call.
+        first (a clan of level 0 has no warehouse to put it in: its members hand it to the leader), then a thing that
+        can be handed over. A quest's reward, SP, reputation and members are no call.
         """
         if not missing or "level" in missing:
             return None
-        if int(missing.get("adena") or 0) >= CALL_FROM and level >= WAREHOUSE_LEVEL:
+        if int(missing.get("adena") or 0) >= CALL_FROM:
             return ClanNeed(ADENA, int(missing["adena"]), level + 1)
         if missing.get("item") and not missing.get("quest") and level >= WAREHOUSE_LEVEL:
             return ClanNeed(ITEM, 1, level + 1, int(missing["item"]))
         return None
+
+    def saved(self, level: int, missing: dict, adena: int, sp: int) -> tuple[int, int]:
+        """
+        The adena and the SP of the next level's price (``adena``, ``sp``) the leader does not spend on itself.
+
+        Without a warehouse the price lies in the leader's own purse, so the shops get only what is above it: on
+        2026-12-27 eleven clans stayed at level 0 for eight hours, one leader had 642 000 of the 650 000 and went
+        for gear. From level 1 on the clan's adena lies in its warehouse and the leader's purse is its own. The SP
+        are the leader's alone at every level: the 20 000 of the first one always, a later level's when nothing but
+        SP stands between the clan and it (a level 3 leader is not kept from its skills for 350 000 SP it has not).
+        """
+        if "level" in missing:
+            return 0, 0
+        only_sp = not set(missing) - {"sp"}
+        return (adena if level < WAREHOUSE_LEVEL else 0), (sp if level < WAREHOUSE_LEVEL or only_sp else 0)
 
     def step(self, level: int, missing: dict) -> str:
         """What stands between the clan and its next level, in one word, for a planner and the report."""

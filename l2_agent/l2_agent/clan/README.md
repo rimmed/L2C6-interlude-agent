@@ -71,8 +71,7 @@ when its SP, the adena (its own and the warehouse's) and the item are there.
 ## Growing through the levels
 
 `growth.py`. The leader's desk knows what the next level lacks (`ClanDesk.missing`, the clan's warehouse counted in) and
-turns the part the members can bring into one `ClanNeed`: adena (levels 1 and 2, from level 1 on: a clan of level 0 has
-no warehouse and its leader saves alone) or a thing that can be handed over (the Blood Mark of level 3; it drops from
+turns the part the members can bring into one `ClanNeed`: adena (levels 1 and 2) or a thing that can be handed over (the Blood Mark of level 3; it drops from
 the Blood Queens of the Dragon Valley, level 60). The leader says it in the clan's chat every few hours
 (`ClanTalk._call_clan`); a member's talk reads the line (`recruit.read_need`) and passes it to its character as the
 command `clan_call`. Who put something into the warehouse says so there ("541к на складі клану"); the leader thanks and goes
@@ -80,6 +79,15 @@ to look (`clan_put`). A called member gives more adena and sooner than by itself
 grounds where the thing drops (`ClanDesk.wanted` feeds the market's `GatherWish`), and puts the thing into the clan's
 warehouse (step `bring`). The leader looks into the warehouse more often while it waits, takes the thing out and raises
 the level. Levels 4 and 5 take a quest each (501, 503, below).
+
+**The first level.** A clan of level 0 has no warehouse, so its 650 000 adena and 20 000 SP lie with the leader. In the
+8-hour run of 2026-12-27 eleven clans were founded and none got its first level: one leader had 642 000 and went for
+gear, another spent its SP on skills. So the leader keeps the price back (`ClanDesk.saving`, `ClanGrowth.saved`): its
+gear, bought at merchants or from players, gets only what is above it, its trainer only the SP above it; shots, potions
+and fares are bought as before. The leader calls in the clan's chat with other words ("кидайте мені в трейд"), and a
+member that took the call opens a trade with the leader when it sees it (`ClanDesk.hands`, `ClanTalk._hand_adena`; out of
+a party it walks up to it), puts the adena in and notes the gift (step `handed`). From level 1 on the leader's purse
+is its own again; its SP are kept for a later level only when nothing else is missing.
 
 What the clan waits for comes before everything else (`ClanDesk.pressing`): a member's errand, a leader's quest that is
 under way and moved within the last hour and a half. A market shop or a hunt ends for it.

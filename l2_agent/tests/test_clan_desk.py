@@ -822,9 +822,57 @@ class DeskTest(unittest.TestCase):
         m.quests = {501: 1}
         self.assertTrue(member.brief()["gave_symbol"])
 
-    def test_no_call_at_level_0_and_for_a_quests_reward(self):
+    def test_a_leader_saves_for_the_first_level_and_its_members_hand_it_adena(self):
+        """A clan of level 0 has no warehouse: the price stays out of the leader's shops, the members give by trade."""
+        s = FakeSession(level=30, adena=642000, sp=30000)
+        in_clan(s)
+        boss = self.desk(s)
+        boss.memory.joined("Wolves")
+        self.assertEqual(boss.saving(), (650000, 20000))  # gear and skills get what is above the price
+        self.assertIsNone(boss.brief().get("call"))  # 8 000 is not worth a call
+        s.char.items[0]["count"] = 300000
+        self.assertEqual(boss.brief()["call"], {"kind": "adena", "amount": 350000, "level": 1, "item": 0})
+        m = FakeSession(name="Mira", level=30, adena=900000)
+        in_clan(m, leader="Aldric")
+        member = self.desk(m, persona(agreeableness=0.8, conscientiousness=0.8, social=0.8, teamplay=0.8))
+        member.memory.joined("Wolves")
+        self.assertNotIn("hand", member.brief())  # nobody asked
+        self.assertTrue(member.called(boss.brief()["call"]))
+        hand = member.brief()["hand"]
+        self.assertTrue(5000 <= hand <= 175000, hand)
+        self.assertNotIn("give", self.steps(member))  # no warehouse to go to
+        self.assertTrue(member.run("handed", adena=hand))
+        self.assertEqual(member.memory.current["given"], hand)
+        self.assertNotIn("hand", member.brief())  # not again at once
+        self.assertFalse(member.run("handed"))
+        # with the price in its purse the leader raises the clan, and from then on its purse is its own
+        s.char.items[0]["count"] = 650000
+        self.assertEqual(boss.saving(), (650000, 20000))
+        self.assertIn("level_up", self.steps(boss))
+        s.clan.level = 1
+        self.assertEqual(boss.saving(), (0, 0))
+        s.char.sp = 90000  # ... but for the SP when nothing else is missing
+        boss.bank.adena = 2500000
+        self.assertEqual(boss.saving(), (0, 100000))
+        member_s = FakeSession(name="Mira", level=30, adena=900000)
+        in_clan(member_s, leader="Aldric")
+        self.assertEqual(self.desk(member_s).saving(), (0, 0))  # a member saves nothing for the clan
+
+    def test_saved_adena_and_sp_are_not_spent_on_gear_and_skills(self):
+        from l2_agent.skills import SkillTrainer
+        s = FakeSession(level=30, sp=30000)
+        trainer = SkillTrainer(s, None, None)
+        self.assertEqual(trainer.spare_sp(), 30000)
+        trainer.kept_sp = lambda: 20000
+        self.assertEqual(trainer.spare_sp(), 10000)
+        trainer.kept_sp = lambda: 50000
+        self.assertEqual(trainer.spare_sp(), 0)
+        self.assertEqual(ClanGrowth().saved(8, {"level": 8}, 0, 0), (0, 0))
+        self.assertEqual(ClanGrowth().saved(2, {"item": BLOOD_MARK, "sp": 9}, 0, 350000), (0, 0))
+
+    def test_no_call_for_little_and_for_a_quests_reward(self):
         growth = ClanGrowth()
-        self.assertIsNone(growth.need(0, {"adena": 600000}))  # no warehouse yet: the leader saves alone
+        self.assertEqual(growth.need(0, {"adena": 600000}).level, 1)  # no warehouse yet: by hand
         self.assertIsNone(growth.need(1, {"adena": 5000}))  # not worth a call
         self.assertIsNone(growth.need(3, {"item": 3874, "quest": 501}))
         self.assertIsNone(growth.need(5, {"reputation": 100, "members": 3}))

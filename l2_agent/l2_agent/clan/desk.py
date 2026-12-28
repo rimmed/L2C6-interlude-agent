@@ -80,7 +80,7 @@ ALLY_ASK_S = 60.0
 MEMBERS_SHOWN = 60
 #: a member does the part of the clan's quest it was sent on for so long
 ERRAND_S = 4 * 3600.0
-STEPS = ("create", "ranks", "level_up", "give", "bring", "quest", "errand", "bank", "skills", "academy", "guard", "knights",
+STEPS = ("create", "ranks", "level_up", "give", "handed", "bring", "quest", "errand", "bank", "skills", "academy", "guard", "knights",
          "halls", "bid", "ally", "own", "leave")
 
 
@@ -224,6 +224,28 @@ class ClanDesk:
             return None  # old, or the clan has that level by now
         return ClanNeed.load(heard)
 
+    def saving(self) -> tuple[int, int]:
+        """Adena and SP the leader keeps for its clan's next level: its shops and trainers leave them alone."""
+        state = self.state
+        if not state.in_clan or not self.is_leader or state.level >= MAX_LEVEL:
+            return 0, 0
+        cost = LEVELS[state.level + 1]
+        return self.growth.saved(state.level, self.missing(), cost.adena, cost.sp)
+
+    def hands(self, now: float | None = None) -> int:
+        """
+        Adena a member hands to its leader in a trade when they meet: the clan has no warehouse yet, the leader called
+        for the first level's price, and the member is as willing as it would be at a warehouse.
+        """
+        now = time.time() if now is None else now
+        state = self.state
+        if not state.in_clan or self.is_leader or state.level >= WAREHOUSE_LEVEL:
+            return 0
+        need = self.call(now)
+        if need is None or need.kind != ADENA or now - float(self.memory.current.get("gave_at", 0.0)) < CALL_GIFT_EVERY_S:
+            return 0
+        return self.duty.gift(need, self.session.adena, self.reserve)
+
     def told_of_gift(self, now: float | None = None) -> bool:
         """A member said that something for the clan lies in the warehouse now: the leader goes to look."""
         if not self.is_leader:
@@ -329,6 +351,8 @@ class ClanDesk:
             out["call"] = need.dump()
         if m.current.get("gift"):
             out["gift"] = m.current["gift"]
+        if not leads and (hand := self.hands(now)):
+            out["hand"] = hand
         if leads and (quest := self.quest_of(state.level)) is not None:
             out["quest"] = quest.brief(True)
         elif (errand := self.errand(now)) is not None:
@@ -575,6 +599,14 @@ class ClanDesk:
             self.memory.gave(given)
             self._gave(given)
         return given > 0
+
+    def _handed(self, adena: int = 0) -> bool:
+        """The member gave the leader adena in a trade (the clan has no warehouse yet): noted as its gift."""
+        if int(adena) <= 0 or not self.state.in_clan:
+            self.refusal = "nothing handed over"
+            return False
+        self.memory.gave(int(adena))
+        return True
 
     def _bank(self) -> bool:
         return not self._no_warehouse() and self.bank.look() is not None

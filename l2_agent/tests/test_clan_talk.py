@@ -318,6 +318,37 @@ class TalkTest(unittest.TestCase):
         self.tell(alone, status("Bran", 40, {**WOLVES, "leader": "Bran", "online": 1}, leader_self(call=call, recruits=False)))
         self.assertEqual([s for s in self.split(alone.step(NOW))[0] if s.channel == "clan"], [])
 
+    def test_a_clan_without_a_warehouse_collects_by_trade(self):
+        boss, member = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)
+        young = {**WOLVES, "level": 0, "online": 3}
+        call = {"kind": "adena", "amount": 350000, "level": 1, "item": 0}
+        self.tell(boss, status("Aldric", 30, young, leader_self(call=call, recruits=False)))
+        line = next(s for s in self.split(boss.step(NOW))[0] if s.channel == "clan")
+        self.assertIn("трейд", line.text)
+        self.assertNotIn("склад клану", line.text)
+        self.assertEqual(read_need(line.text), call)
+        for text in Recruiter.NEEDS_ADENA_HAND:
+            said = text.format(level=1, amount="350к")
+            self.assertEqual(read_need(said), call, said)
+            self.assertFalse(read_put(said), said)
+        # the member sees the leader: it opens a trade, puts the adena in when the leader took it, and notes its gift
+        self.tell(member, status("Mira", 30, young, {"leader": False, "hand": 40000}, players=[("Aldric", "Wolves")]))
+        _, commands = self.split(member.step(NOW + 5))
+        self.assertEqual([(c["kind"], c["args"]) for c in commands], [("trade_open", {"player": "Aldric"})])
+        self.assertEqual(self.split(member.step(NOW + 30))[1], [])  # one offer at a time
+        member.event({"kind": "trade_changed", "own": False}, NOW + 8)
+        _, commands = self.split(member.step(NOW + 31))
+        self.assertEqual([(c["kind"], c["args"]) for c in commands],
+                         [("trade_add", {"item_id": 57, "count": 40000}), ("trade_confirm", {}),
+                          ("clan", {"step": "handed", "adena": 40000})])
+        # no leader in sight, or a fight: no trade
+        far = self.talk("Kael", JOINER)
+        self.tell(far, status("Kael", 30, young, {"leader": False, "hand": 40000}))
+        self.assertEqual(self.split(far.step(NOW + 5))[1], [])
+        self.tell(far, status("Kael", 30, young, {"leader": False, "hand": 40000}, players=[("Aldric", "Wolves")],
+                              play="fight"))
+        self.assertEqual(self.split(far.step(NOW + 6))[1], [])
+
     def test_member_tells_of_its_gift_and_the_leader_goes_to_look(self):
         boss, member = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)
         wolves = {**WOLVES, "online": 3}

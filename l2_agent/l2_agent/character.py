@@ -225,6 +225,10 @@ class Character:
             self.clan_desk.ambition = ClanAmbition(s, self.quests, self.hunter, self.traveller)
             if self.market is not None:
                 self.market.clan_wants = self.clan_desk.wanted  # e.g. a Blood Mark for the clan's third level
+                self.market.gear.saved = lambda: self.clan_desk.saving()[0]
+            # a leader keeps the price of its clan's next level out of its own shops and trainers
+            self.equipment.saved = lambda: self.clan_desk.saving()[0]
+            self.trainer.kept_sp = lambda: self.clan_desk.saving()[1]
         s.listeners.append(self._refresh_status)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
