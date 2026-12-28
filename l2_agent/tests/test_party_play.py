@@ -96,11 +96,13 @@ class FakeApproach:
     def __init__(self, session=None, blocked=()):
         self.session, self.blocked, self.failed, self.interrupt = session, set(blocked), {}, None
         self.traps = set()  # places one gets to and not back from
+        self.around, self.asked = {}, []  # monster -> how much longer than the straight line its way is
 
-    def way_length(self, mob, now):
+    def way_length(self, mob, now, longest=4000.0):
         world = self.session.world
+        self.asked.append(mob)
         e = world.char.radar.entries.get(mob) or world._ignored_entries.get(mob)
-        return None if (e["x"], e["y"]) in self.blocked else self.session.distance(e["x"], e["y"])
+        return None if (e["x"], e["y"]) in self.blocked else self.session.distance(e["x"], e["y"]) + self.around.get(mob, 0)
 
     def clear(self, mob):
         return True
@@ -325,6 +327,37 @@ class LeadTest(unittest.TestCase):
             play.tick(time.time())
             self.assertIn(play.pull, (10, 11), at)
             self.assertTrue(any(n["kind"] == "field_moved" for n in s.notes))
+
+    def test_too_long_a_way_is_far_and_not_no_way(self):
+        """2026-12-28: monsters with a way just over 4000 were left out for two minutes as "no way" while the party came nearer."""
+        s, play = self.field((0, 0, -5000), 5000.0, (0, 0, -5000), (0, 0))
+        way = play.fighter.approach
+        s.mob(11, 3000, 0)
+        way.around[11] = 1100  # 4100 on foot
+        now = time.time()
+        play.tick(now)
+        self.assertEqual((play.pull, play.refused[0][1], play._skip), (0, "far", {}))
+        self.assertFalse(any(n["kind"] == "pull_given_up" for n in s.notes))
+        play.tick(now + 1)
+        self.assertEqual((way.asked.count(11), play.refused[0][1]), (1, "far"), "the way is not searched every tick")
+        s.position, s.players[HEALER] = (300, 0, -5000), (300, 0)  # 3800 on foot
+        play.tick(now + 6)
+        self.assertEqual(play.pull, 11)
+
+    def test_a_monster_past_the_longest_way_is_far_without_a_search(self):
+        s, play = self.field((0, 0, -5000), 5000.0, (0, 0, -5000), (0, 0))
+        s.mob(11, 4200, 0)
+        play.tick(time.time())
+        self.assertEqual((play.pull, play.refused[0][1], play.fighter.approach.asked), (0, "far", []))
+
+    def test_a_detour_is_still_no_way(self):
+        s, play = self.field((0, 0, -5000), 5000.0, (0, 0, -5000), (0, 0))
+        s.mob(11, 1000, 0)
+        play.fighter.approach.around[11] = 3500
+        now = time.time()
+        play.tick(now)
+        self.assertEqual((play.pull, play.refused[0][1]), (0, "no_way"))
+        self.assertGreater(play._skip[11], now + 100)
 
     def test_the_field_stays_while_there_is_something_on_it(self):
         s, play = self.field((0, 0, -5000), 1000.0, (900, 0, -5000), (900, 0))

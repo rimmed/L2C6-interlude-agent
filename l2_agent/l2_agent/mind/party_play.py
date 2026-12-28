@@ -41,7 +41,7 @@ from l2_client.tools.data import npc_data
 from .. import buffsets
 from .. import cubics as cubic_skills
 from .. import servitors as _servitors
-from ..approach import SPELL_CLASSES
+from ..approach import LONGEST, SPELL_CLASSES
 from ..combat import TOO_STRONG, CombatConfig, Fighter, by_raid, raid_spots
 from ..density import PACK, most_tough
 from ..knowledge import Point
@@ -90,6 +90,8 @@ FIELD_EDGE = 400.0
 #: ... and the ground goes along with the party to monsters so little past its edge, one such step at a time, until its middle
 #: is this share of its radius from where the directive put it (2026-12-27: without an end the party hunted its way out)
 FIELD_STEP, FIELD_DRIFT = 1500.0, 1.0
+#: the way to a monster was too long (:data:`..approach.LONGEST`): measured again after this long
+TOO_FAR_S = 5.0
 #: a monster so much higher or lower is on another floor, but a hillside of this slope is one with its foot (the way tells)
 FLOOR, SLOPE = 250.0, 0.45
 #: why nothing is pulled goes to the journal when it changes, at most so often
@@ -168,6 +170,8 @@ class PartyPlay:
         self._engaged_at = 0.0
         #: monsters the pull gave up on (the executor could not hit them): id -> until when
         self._skip: dict[int, float] = {}
+        #: monsters with too long a way to them -> when it is measured again
+        self._too_far: dict[int, float] = {}
         #: a monster the mind named to fight: (id, until when)
         self._focus: tuple[int, float] = (0, 0.0)
         #: where the directive put it, and since when no word to go on has moved it
@@ -971,7 +975,7 @@ class PartyPlay:
 
     def _way(self, mob: int, now: float) -> float | None:
         """How far the monster is on foot; ``None``: no way, or one longer than ``detour_max`` times the straight line."""
-        length, entry = self.fighter.approach.way_length(mob, now), self._entry(mob)
+        length, entry = self.fighter.approach.way_length(mob, now, math.inf), self._entry(mob)
         if length is None or entry is None:
             return None
         straight = self.session.distance(entry["x"], entry["y"])
@@ -1049,6 +1053,7 @@ class PartyPlay:
         # far end for the next one instead of sitting down - but never past the radius of the directive
         reach = self.reach
         candidates, beyond, refused, raid = [], [], [], raid_spots(s)
+        self._too_far = {m: t for m, t in self._too_far.items() if t > now}
 
         def refuse(why: str, **numbers) -> None:
             refused.append((far, why))
@@ -1080,10 +1085,19 @@ class PartyPlay:
             if far > reach:
                 refuse("far", n=round(far), most=round(reach))
                 continue
+            if now < self._too_far.get(oid, 0.0) or s.distance(e["x"], e["y"]) > LONGEST:
+                refused.append((far, "far"))
+                verdicts.refuse(oid, "long_way", "pull", now, most=round(LONGEST))
+                continue
             way = self._way(oid, now)
             if way is None:
                 refuse("no_way")
                 self._give_up(oid, now, "no way to it")
+                continue
+            if way > LONGEST:  # there is a way: looked at again soon, for the party comes nearer
+                refused.append((far, "far"))
+                verdicts.refuse(oid, "long_way", "pull", now, most=round(LONGEST))
+                self._too_far[oid] = now + TOO_FAR_S
                 continue
             (beyond if off else candidates).append((far > self.radius, way, oid, e))
         good = []
