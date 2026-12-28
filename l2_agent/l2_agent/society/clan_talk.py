@@ -13,6 +13,7 @@ the society sends them.
 from __future__ import annotations
 
 import itertools
+import math
 import os
 import random
 import re
@@ -27,12 +28,13 @@ from ..clan.growth import CALL_EVERY_S as NEED_EVERY_S
 from ..clan.leader import ACADEMY, MEMBER, REFUSES_BELOW, ClanLeader
 from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
-from ..clan.ambition import HUNTER_LEVEL, PART_MONSTERS
+from ..clan.muster import LATER, MUSTER
+from ..clan.ambition import GIANTS_PART, GROUNDS, HUNTER_LEVEL, PART_MONSTERS, still_needed
 from ..clan.ambition import QUEST as AMBITION_QUEST
-from ..clan.proof import (ANEW, BLOOD, DELIVER, HELPER_LEVEL, HERBS, KALIS_FIRST, POISONED, SHAMAN_LEVELS, SHAMAN_NAMES,
+from ..clan.proof import (ANEW, BLOOD, BOXES_PART, DELIVER, HELPER_LEVEL, HERB_LEVELS, HERBS, KALIS_FIRST, POISONED, SHAMAN_LEVELS, SHAMAN_NAMES,
                           START, SYMBOL, SYMBOL_PART, WAIT_SYMBOLS)
 from ..clan.proof import QUEST as PROOF_QUEST
-from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_hand, read_level, read_need, read_put, read_quest
+from ..clan.recruit import AD, ASK, EGGS_OF, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_hand, read_level, read_need, read_put, read_quest
 from ..clan.state import ClanMember, ClanState
 from ..market.places import nearest_market, town_in
 from ..roles import party_role
@@ -80,9 +82,16 @@ TELLS_NEW_S = (240.0, 900.0)
 Q_SYMBOLS_EVERY_S, Q_HERBS_EVERY_S = 600.0, 900.0
 #: that the quest begins anew is news for so long
 Q_ANEW_S = 900.0
+#: with all three herbs found the leader calls to Athrea so often
+Q_BOXES_EVERY_S = 300.0
 Q_HUNT_EVERY_S = 1500.0
+#: ... and calls its clan to the muster, until they set out
+Q_MUSTER_EVERY_S = 420.0
 #: that a member cannot do its part is news for so long
 STUCK_NEWS_S = 600.0
+#: the leader tells its company where it hunts: when it is so far from where it said last, so often at most; and again
+#: after so long
+HERE_MOVED, HERE_EVERY_S, HERE_AGAIN_S = 2000.0, 120.0, 780.0
 #: so many members are thought of for the three herbs
 ABLE_MOST = 7
 #: a thing of the quest is handed to the leader from this near, and tried again after so long
@@ -129,11 +138,21 @@ class ClanTalk:
         self._needed: dict[tuple, float] = {}
         #: the leader: who has told it that the statue had no symbol of it; when it spoke of the quest last
         self._no_symbol: set[str] = set()
+        #: ... and where it said last that it hunts: x, y, when
+        self._here = (0.0, 0.0, 0.0)
         self._quest_said: dict[str, float] = {}
+        #: ... the part of the quest it called the clan together for
+        self._mustered = ""
         #: ... whom it sent to which shaman, who has the herb already, and who could not get it
         self._herbs: dict[str, int] = {}
+        #: ... and who else that gave a symbol goes for a herb still missing
+        self._spares: dict[str, int] = {}
         self._have: dict[str, int] = {}
         self._refused: set[tuple[str, int]] = set()
+        #: a healer has heard the call to the statue once
+        self._statue_heard = False
+        #: the stage of the clan's quest at the last look: with a new poison the herbs are looked for anew
+        self._stage = ""
         #: a member: the herb it spoke of last, and when the part was closed that it could not do
         self._herb_told, self._closed_at = 0, 0.0
         #: a member: the thing it hands to the leader in the trade it has opened (0: none), and when it tried last
@@ -565,27 +584,60 @@ class ClanTalk:
                 self._herb_news(speaker, quest["part"], int(quest.get("monster") or 0))
             return quest["part"] in ("going", "have", "stuck", "no symbol")
         errand = self.me.get("errand") or {}
+        if quest["part"] in GROUNDS:  # nobody goes to these alone
+            quest = {"part": MUSTER, "monster": 20654 if quest["part"] == GIANTS_PART else 20668}
+        if quest["part"] == BOXES_PART:
+            if from_leader and self.me.get("gave_symbol") and errand.get("part") != BOXES_PART and not errand.get("holds"):
+                self._out.append(self._command("clan_errand", f"{speaker}: all three herbs are found", quest=PROOF_QUEST, part=BOXES_PART))
+            return from_leader
+        if from_leader and quest["part"] == "herb" and self._herb and errand.get("part") in (None, BOXES_PART) \
+                and self.name.lower() in (quest.get("who") or {}):
+            self._herb_told = 0  # it has one and says so again
+            return True
         # the poisoned leader has its symbols: who is named for a herb leaves the way to the statue
         past = quest["part"] == "herb" and errand.get("part") in (SYMBOL_PART, DELIVER) and not errand.get("herb") \
             and errand.get("holds") != BLOOD
         # ... and the leader may send it to another shaman than before
         other = (quest.get("who") or {}).get(self.name.lower())
-        past = past or errand.get("part") == "herb" and not errand.get("herb") and bool(errand.get("monster")) \
-            and other is not None and other != errand["monster"]
+        past = past or errand.get("part") == "herb" and not errand.get("herb") \
+            and "monster" in errand and other is not None and other != errand["monster"]
         if from_leader and quest["part"] == ANEW:  # whatever it was sent on; the statue wants its old symbol forgotten
             self._out.append(self._command("clan_errand", f"{speaker} begins the clan's quest anew", quest=PROOF_QUEST, part=ANEW))
             return True
+        if from_leader and quest["part"] in (MUSTER, LATER):
+            return self._to_muster(speaker, quest, errand)
         # ... and who came for one hunt of the quest for the fifth level goes along to the next
         along = errand.get("part") in PART_MONSTERS and quest["part"] in PART_MONSTERS and errand["part"] != quest["part"]
         if from_leader and along:
             self._out.append(self._command("clan_errand", f"{speaker} goes on in the clan's quest",
                                            quest=AMBITION_QUEST, part=quest["part"]))
             return True
+        if from_leader and quest["part"] == "here":
+            if errand.get("part") not in PART_MONSTERS:
+                return False
+            self._out.append(self._command("clan_errand", f"{speaker} said where it hunts", quest=AMBITION_QUEST,
+                                           part=errand["part"], x=quest["x"], y=quest["y"],
+                                           monster=quest.get("monster", 0)))
+            return True
+        if from_leader and quest["part"] == "herb" and errand.get("herb") \
+                and any(HERBS.get(m) == errand["herb"] and name != self.name.lower() for name, m in (quest.get("who") or {}).items()):
+            self._herb_told = 0  # the leader sends another for the herb this one has: it says so again
+            return True
+        if quest["part"] == "have" and errand.get("part") == "herb" and not errand.get("herb") \
+                and errand.get("monster") and errand["monster"] == quest.get("monster"):
+            self._out.append(self._command("clan_errand", f"{speaker} has the herb it hunts", quest=PROOF_QUEST, part="herb",
+                                           monster=0))  # one is enough, another does not fall
+            return True
         if not from_leader or errand and not past:
             return False
         if quest["part"] == SYMBOL_PART:
             if self.me.get("gave_symbol"):
                 return False  # the call is for the others
+            if party_role(int(self._status.get("class_id") or 0)) == "healer" and not self._statue_heard:
+                # who gives a symbol hunts a shaman alone: a healer comes only when the call is repeated. 2026-12-28 one of
+                # level 59 did not kill a single shaman of level 49 in half an hour, and the poison ran
+                self._statue_heard = True
+                return False
             if int(self._status.get("level") or 0) < HELPER_LEVEL or self.rng.random() > 0.5 + 0.5 * self.leaning.loyalty:
                 return False
             self._say("clan", self.words.line("q_going"), then=(
@@ -613,10 +665,62 @@ class ClanTalk:
             return True
         return False
 
+    @property
+    def _herb(self) -> int:
+        """The herb a member carries, on an errand or not."""
+        return int(self.me.get("herb") or (self.me.get("errand") or {}).get("herb") or 0)
+
+    def _to_muster(self, speaker: str, quest: dict, errand: dict) -> bool:
+        """The leader calls the clan together for a hunt as a party, or says that this is over."""
+        if quest["part"] == LATER:
+            if errand.get("part") == MUSTER:
+                self._out.append(self._command("clan_errand", f"{speaker} ends the muster", quest=AMBITION_QUEST, part=LATER))
+            return True
+        order = {"quest": AMBITION_QUEST, "part": MUSTER, "monster": quest["monster"]}
+        if errand.get("part") == MUSTER and errand.get("monster") == quest["monster"]:
+            return True
+        if errand.get("part") in (*PART_MONSTERS, MUSTER):  # it has agreed to an earlier hunt
+            self._out.append(self._command("clan_errand", f"{speaker} calls the clan together", **order))
+            return True
+        if errand or int(self._status.get("level") or 0) < HUNTER_LEVEL or self.rng.random() > 0.4 + 0.6 * self.leaning.loyalty:
+            return False
+        self._say("clan", self.words.line("q_muster_coming", **self._own_words()), then=(
+            {"kind": "clan_errand", "args": order, "why": f"{speaker} calls the clan together"},))
+        return True
+
+    def _muster(self, stage: str, muster: dict, now: float) -> None:
+        """The leader's calls to a hunt the clan goes to as a party (:class:`~l2_agent.clan.muster.Muster`)."""
+        if muster.get("put_off"):
+            if self._mustered:
+                self._mustered = ""
+                self._quest_said.pop(stage, None)
+                self._say("clan", self.words.line("q_later"))
+        elif muster.get("go"):
+            self._mustered = stage
+            parties = muster.get("parties") or []
+            if len(parties) > 1 and now - self._quest_said.get("second", 0.0) >= Q_HUNT_EVERY_S:
+                self._quest_said["second"] = now
+                self._say("clan", self.words.line("q_second", name=parties[1][0], names=", ".join(parties[1][1:])))
+        elif now - self._quest_said.get(stage, 0.0) >= Q_MUSTER_EVERY_S:
+            self._quest_said[stage], self._mustered = now, stage
+            self._say("clan", self.rng.choice(self.words.Q_MUSTER[stage]))
+
     def _quest_lead(self, now: float) -> None:
         """The leader in the clan's quest: calls three members to the statue, then sends them for the herbs."""
         quest = self.me.get("quest") or {}
         stage = quest.get("stage")
+        if self._mustered and stage and stage != self._mustered:
+            self._quest_said.pop(self._mustered, None)
+            self._mustered = ""
+            self._say("clan", self.words.line("q_enough"))
+        if stage in GROUNDS and int(self.clan.get("online") or 0) >= 2:
+            self._muster(stage, quest.get("muster") or {}, now)
+            return
+        if stage == POISONED and self._stage not in ("", POISONED):
+            # a new symbol takes the old herb from its giver. 2026-12-28 the leader counted on one of the try before
+            self._herbs, self._spares, self._have, self._refused = {}, {}, {}, set()
+            self._quest_said.pop(POISONED, None)
+        self._stage = stage or ""
         anew = float(quest.get("anew_at") or 0.0)
         if anew > self._anew_at and now - anew < Q_ANEW_S and stage in (START, KALIS_FIRST) and int(self.clan.get("online") or 0) >= 2:
             self._anew_at = anew
@@ -624,15 +728,30 @@ class ClanTalk:
             self.memory.helpers.clear()
             self._no_symbol.clear()
             self.memory.save()
-            self._herbs, self._have, self._refused = {}, {}, set()
+            self._herbs, self._spares, self._have, self._refused = {}, {}, {}, set()
             self._say("clan", self.words.line("q_anew"))
             return
         if stage in PART_MONSTERS and int(self.clan.get("online") or 0) >= 2:
             if now - self._quest_said.get(stage, 0.0) >= Q_HUNT_EVERY_S:
                 self._quest_said[stage] = now
                 self._say("clan", self.rng.choice(self.words.Q_HUNT[stage]))
+                self._here = (*self._here[:2], now - HERE_EVERY_S / 2)  # the call first, the place a little later
+            elif ground := quest.get("ground"):
+                x, y, at = self._here
+                moved = math.hypot(ground[0] - x, ground[1] - y) > HERE_MOVED
+                if now - at > (HERE_EVERY_S if moved else HERE_AGAIN_S):
+                    self._here = (*ground, now)
+                    only = still_needed(stage, quest.get("have") or {})
+                    name = next((name for name, i in EGGS_OF.items() if i == only), "")
+                    self._say("clan", self.words.line("q_here_only", x=ground[0], y=ground[1], monster=name) if name
+                              else self.words.line("q_here", x=ground[0], y=ground[1]))
             return
         if stage not in (WAIT_SYMBOLS, POISONED) or int(self.clan.get("online") or 0) < 2:
+            return
+        if stage == POISONED and set(self._have.values()) >= set(SHAMAN_NAMES):
+            if now - self._quest_said.get(BOXES_PART, 0.0) >= Q_BOXES_EVERY_S:
+                self._quest_said[BOXES_PART] = now
+                self._say("clan", self.words.line("q_boxes", name=next(iter(self._have))))  # the first one found
             return
         every = Q_SYMBOLS_EVERY_S if stage == WAIT_SYMBOLS else Q_HERBS_EVERY_S
         if now - self._quest_said.get(stage, 0.0) < every:
@@ -645,6 +764,7 @@ class ClanTalk:
                 if m.get("online") and int(m.get("level") or 0) >= HELPER_LEVEL and m["name"] not in {self.name, *self._no_symbol}]
         helpers = self.memory.helpers
         able = [name for name in helpers if name in able] + [n for n in able if n not in helpers]
+        able = [*self._have, *(n for n in able if n not in self._have)]  # who has a herb is one of the three, here or not
         if len(able) < 3:
             return  # the three that gave the symbols are not all here
         again = self._quest_said.get(stage) is not None
@@ -665,6 +785,25 @@ class ClanTalk:
         for name, shaman in news.items():
             if name not in self._have:
                 self._say("clan", self.words.line("q_herb", name=name, shaman=SHAMAN_NAMES[shaman]))
+        if again:
+            self._send_spares()
+
+    def _send_spares(self) -> None:
+        """
+        Who gave a symbol and is not one of the three goes for a herb still missing too: any of them may get it, one is
+        enough. 2026-12-28 a healer hunted the last one alone while the poison ran, and two others played in parties.
+        """
+        levels = {m["name"]: int(m.get("level") or 0) for m in self.me.get("members") or [] if m.get("online")}
+        missing = [m for m in SHAMAN_NAMES if m not in self._have.values()]
+        # who gave one before the leader took notes says so itself, or that it gave none
+        for name in dict.fromkeys((*self.memory.helpers, *levels)):
+            if name in self._no_symbol or name in self._herbs or name in self._have or self._spares.get(name) in missing or name == self.name:
+                continue
+            fit = [m for m in missing if (name, m) not in self._refused and SHAMAN_LEVELS[m] <= levels.get(name, 0) + HERB_LEVELS]
+            if fit and levels.get(name, 0) >= HELPER_LEVEL:
+                shaman = min(fit, key=lambda m: (list(self._spares.values()).count(m), SHAMAN_LEVELS[m]))
+                self._spares[name] = shaman
+                self._say("clan", self.words.line("q_herb", name=name, shaman=SHAMAN_NAMES[shaman]))
 
     def _share_herbs(self, three: list[str], levels: dict[str, int]) -> dict[str, int] | None:
         """
@@ -675,7 +814,8 @@ class ClanTalk:
         best = None
         for shamans in itertools.permutations(SHAMAN_NAMES):
             shared = dict(zip(three, shamans))
-            if any((name, m) in self._refused or self._have.get(name, m) != m for name, m in shared.items()):
+            if any((name, m) in self._refused or self._have.get(name, m) != m
+                   or name not in self._have and m in self._have.values() for name, m in shared.items()):
                 continue
             cost = (sum(max(0, SHAMAN_LEVELS[m] - levels.get(name, 0)) ** 2 for name, m in shared.items()),
                     sum(1 for name, m in shared.items() if self._herbs.get(name, m) != m))
@@ -698,9 +838,14 @@ class ClanTalk:
         helpers = self.memory.helpers
         name = next((n for n in (*helpers, *self._herbs) if n.lower() == speaker.lower()), speaker)
         if what == "have":
-            self._have[name] = monster
+            self._have.setdefault(name, monster)
+            self._no_symbol.discard(name)  # 2026-12-28 one said that it gave none, and found the first herb
+            for other in [n for n, m in self._herbs.items() if m == monster and n != name]:
+                del self._herbs[other]  # free for another herb
+            self._send_spares()
         elif monster:
             self._refused.add((name, monster))
+            self._spares.pop(name, None)
             if POISONED in self._quest_said:
                 self._quest_said[POISONED] = float("-inf")
         else:
@@ -709,12 +854,13 @@ class ClanTalk:
                 self.memory.save()
             if what == "no symbol":
                 self._no_symbol.add(name)
-                if POISONED in self._quest_said:
+                self._spares.pop(name, None)
+                if POISONED in self._quest_said and name in self._herbs:  # one of the three: somebody else at once
                     self._quest_said[POISONED] = float("-inf")
 
     def _tell_quest(self, now: float) -> None:
         """A member says in the clan's chat that it has its herb, or that it cannot do its part of the quest."""
-        herb = int((self.me.get("errand") or {}).get("herb") or 0)
+        herb = self._herb
         if herb and herb != self._herb_told:
             shaman = next(m for m, item in HERBS.items() if item == herb)
             self._say("clan", self.words.line("q_have", shaman=SHAMAN_NAMES[shaman]))
@@ -726,6 +872,8 @@ class ClanTalk:
         self._closed_at = at
         if closed.get("monster") in SHAMAN_NAMES:
             self._say("clan", self.words.line("q_stuck", shaman=SHAMAN_NAMES[closed["monster"]]))
+        elif closed.get("part") in PART_MONSTERS and closed.get("deaths"):
+            self._say("clan", self.words.line("q_fell", deaths=closed["deaths"]))
         elif closed.get("part") == SYMBOL_PART:
             self._say("clan", self.words.line("q_stuck_statue"))
 

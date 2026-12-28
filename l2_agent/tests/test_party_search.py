@@ -337,6 +337,16 @@ class FinderTest(unittest.TestCase):
         self.assertEqual(leads(healer="Bea"), [{}], "none any more")
         self.assertEqual(leads(), [])
 
+    def test_the_clans_quest_comes_before_the_party(self):
+        party = [{"name": "Bran", "level": 25, "leader": True, "distance": 100}]
+        self.assertEqual([s for s in self.says(self.turn(party=party, party_leader="Bran")) if s.then], [])
+        said = self.says(self.turn(party=party, party_leader="Bran", clan_self={"pressing": "errand"}))
+        self.assertEqual([c["kind"] for c in said[-1].then], ["leave_party"])
+        self.assertIn("клан", said[-1].text)
+        self.assertEqual(self.says(self.turn(party=party, party_leader="Bran")), [])  # one goodbye
+        self.turn(party=[], party_leader="")
+        self.assertEqual(self.finder.state, "alone")
+
     def test_one_goodbye_while_the_status_still_shows_the_party(self):
         # oldblade said it six times in ten seconds: the status is up to three seconds old, the logout takes longer
         party = [{"name": "Lead", "class_id": 15, "level": 26, "leader": True, "distance": 100}]

@@ -119,7 +119,7 @@ class Server:
             self.quests.pop(A.QUEST)
             self.give(A.SEAL, 1)
 
-    def hunt_spread(self, facts, until, timeout, wanted=None):
+    def hunt_spread(self, facts, until, timeout, wanted=None, fullest=False):
         for _ in range(200):
             if until():
                 break
@@ -153,6 +153,15 @@ class LeaderTest(unittest.TestCase):
 
     def play(self, server: Server, steps: int = 40) -> ClanAmbition:
         quest = ClanAmbition(server, server, server, server)
+
+        def with_party(part) -> bool:
+            """The clan's party (tests.test_clan_muster) has killed what gives the things; the gravekeeper is the leader's."""
+            step = quest.step()
+            for item, _ in getattr(step, "givers", ()):
+                server.items[item] = step.count
+            return isinstance(step, A.Keeper)
+
+        quest._with_party = with_party
         for _ in range(steps):
             if quest.stage() == A.DONE:
                 break
@@ -280,7 +289,7 @@ class CompanyTest(unittest.TestCase):
         # out of sight it is looked for again, not given up
         server.players, found = {5: (100, 100)}, []
 
-        def to_leader(part):
+        def to_leader(part, monsters=None):
             found.append(part)
             server.players = {5: (4000, 100)} if len(found) < 3 else {}
             return len(found) < 3
@@ -290,6 +299,85 @@ class CompanyTest(unittest.TestCase):
         del quest._to_leader
         quest.called_off = lambda: True  # the leader has called it to the giants meanwhile
         self.assertEqual((quest.errand("eggs"), len(homes)), ("eggs", 3))
+
+    def test_a_member_goes_where_the_leader_said_it_hunts(self):
+        server = Server()
+        server.char.name = "Mira"
+        quest = ClanAmbition(server, server, server, server)
+        spawns = [Point(120000, 110000, -3000), Point(110000, 120000, -3500)]
+        server.knowledge = SimpleNamespace(spawn_points=lambda m: spawns, nearest_spawn=lambda *a: None)
+        went, hunted, places = [], [], [(110050, 120000)]
+
+        def reach(place, arrive, interrupt=None):
+            went.append(place)
+            return True
+
+        def hunt(home, monsters, timeout, max_deaths, until):
+            hunted.append(home)
+            self.assertFalse(until())
+            if len(hunted) == 1:
+                places[0] = (119900, 110000)  # it has gone on, and said so
+                self.assertTrue(until())
+
+        quest._reach, server.hunt, quest.place = reach, hunt, lambda: places[0]
+        server.hunt = hunt
+        quest._to_leader(A.EGGS_PART)
+        self.assertEqual(went[:2], [spawns[1], spawns[0]])
+        self.assertEqual(hunted, [spawns[1], spawns[0]])
+
+    def test_the_leader_says_where_it_hunts(self):
+        boss, mira = self.talk("Aldric"), self.talk("Mira")
+
+        def says(ground, at) -> list:
+            quest = {"id": 503, "stage": A.EGGS_PART, **({"ground": ground} if ground else {})}
+            boss.told({**self.status("Aldric", {"leader": True, "quest": quest, "members": []}), "time": at})
+            return [read_quest(o.text) for o in boss.step(at) if isinstance(o, Say)]
+
+        self.assertEqual([q["part"] for q in says(None, NOW)], [A.EGGS_PART])
+        self.assertEqual(says([114554, 109986], NOW + 10), [])  # not in one breath
+        told = {"part": "here", "x": 114554, "y": 109986}
+        self.assertEqual(says([114554, 109986], NOW + 70), [told])
+        self.assertEqual(says([115000, 109986], NOW + 300), [])
+        self.assertEqual(says([107669, 121140], NOW + 310), [{**told, "x": 107669, "y": 121140}])
+        for text in Recruiter.Q_HERE:
+            self.assertEqual(read_quest(text.format(x=114554, y=109986)), told)
+        event = {"kind": "chat", "name": "Aldric", "channel": "clan", "text": Recruiter.Q_HERE[0].format(x=114554, y=109986)}
+        mira.told(self.status("Mira", {"leader": False, "errand": {"quest": 503, "part": A.EGGS_PART}}))
+        self.assertTrue(mira.event(event, NOW + 1))
+        self.assertEqual([c["args"] for c in mira.step(NOW + 2) if isinstance(c, dict) and c["kind"] == "clan_errand"],
+                         [{"quest": 503, "part": A.EGGS_PART, "x": 114554, "y": 109986, "monster": 0}])
+
+    def test_a_fight_on_the_way_is_no_hunting_ground(self):
+        server = Server()
+        quest = ClanAmbition(server, server, server, server)
+        quest.stage = lambda: A.GIANTS_PART
+        server.knowledge = SimpleNamespace(spawn_points=lambda m: [Point(191930, 61646, -4892)])
+        server.world = SimpleNamespace(home=(191000, 61000, -4900), dead=False)
+        self.assertIsNone(quest.ground())  # not at the hunt yet
+        quest._hunts = True
+        self.assertEqual(quest.ground(), (191000, 61000))
+        server.world.home = (148916, 21092, -2131)  # in Aden, after a death
+        self.assertIsNone(quest.ground())
+
+    def test_only_the_eggs_still_missing_are_hunted_for(self):
+        """2026-12-28: with the drakes' eggs all there the members went on killing drakes."""
+        boss, mira = self.talk("Aldric"), self.talk("Mira")
+        quest = {"id": 503, "stage": A.EGGS_PART, "have": {str(A.DRAKE_EGG): 10, str(A.THUNDER_EGG): 6}, "ground": [114554, 109986]}
+        boss.told({**self.status("Aldric", {"leader": True, "quest": quest, "members": []}), "time": NOW})
+        boss.step(NOW)
+        boss.told({**self.status("Aldric", {"leader": True, "quest": quest, "members": []}), "time": NOW + 70})
+        line, = [o for o in boss.step(NOW + 70) if isinstance(o, Say)]
+        self.assertEqual(read_quest(line.text), {"part": "here", "x": 114554, "y": 109986, "monster": 20243})
+        for text in Recruiter.Q_HERE_ONLY:
+            self.assertEqual(read_quest(text.format(x=1500, y=-20000, monster="Drake"))["monster"], 20137)
+        mira.told(self.status("Mira", {"leader": False, "errand": {"quest": 503, "part": A.EGGS_PART}}))
+        mira.event({"kind": "chat", "name": "Aldric", "channel": "clan", "text": line.text}, NOW + 71)
+        args, = [c["args"] for c in mira.step(NOW + 72) if isinstance(c, dict) and c["kind"] == "clan_errand"]
+        self.assertEqual(args["monster"], 20243)
+        self.assertEqual(A.monsters_of(A.EGGS_PART, 20243), {20243, 20282})
+        self.assertEqual(A.monsters_of(A.EGGS_PART), A.PART_MONSTERS[A.EGGS_PART])
+        self.assertEqual(A.monsters_of(A.GIANTS_PART, 20243), A.PART_MONSTERS[A.GIANTS_PART])
+        self.assertEqual(A.still_needed(A.EGGS_PART, {}), 0)
 
     def test_the_gravekeeper_in_sight_is_walked_up_to(self):
         """2026-12-27: seen 2200 away in its hall, and the leader hunted round the place where it had seen it."""

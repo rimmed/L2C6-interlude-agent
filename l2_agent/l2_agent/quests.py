@@ -87,6 +87,8 @@ class QuestRunner:
 
     #: how many levels above the character a quest's monster may be (the career's quests have no weaker ones)
     levels = QUEST_LEVELS
+    #: a hunt with company: at the place with the most of the monsters
+    fullest = False
 
     def __init__(self, session: Session, traveller: Traveller, talker: Talker, hunter: Hunter):
         self.session = session
@@ -215,11 +217,13 @@ class QuestRunner:
         return s.item_count(item_id) >= count
 
     def hunt_spread(self, facts: QuestFacts, until, timeout: float, max_deaths: int = 5,
-                    spot_s: float = SPOT_S, spoil: tuple[int, ...] = (), wanted=None, levels: int = 0) -> HuntResult:
+                    spot_s: float = SPOT_S, spoil: tuple[int, ...] = (), wanted=None, levels: int = 0,
+                    fullest: bool = False) -> HuntResult:
         """
-        :meth:`_hunt_spread`; ``levels``: others wait for this hunt, so monsters up to so many levels above the character
-        will do, and its deaths of late do not send it to weaker ones.
+        :meth:`_hunt_spread`; ``fullest``: with company, so at the place with the most of the monsters; ``levels``:
+        others wait for this hunt, so monsters up to so many levels above the character will do, and its deaths of late do not send it to weaker ones.
         """
+        self.fullest = fullest
         if not levels:
             return self._hunt_spread(facts, until, timeout, max_deaths, spot_s, spoil, wanted)
         before = self.levels, self.hunter.must
@@ -251,7 +255,7 @@ class QuestRunner:
             return total
         deadline = time.time() + timeout
         tried: set[Point] = set()
-        home, missed = None, 0
+        home, missed, patient = None, 0, True
 
         def turn() -> bool:
             return until() or wanted is not None and wanted() != hunted
@@ -308,9 +312,13 @@ class QuestRunner:
                 break
             if r.reason == "done":
                 continue  # enough from these monsters: the others now
-            if r.kills == 0:  # nothing here for a while: another spawn
+            if r.kills:
+                patient = True
+            elif patient and s.world.target_alive():
+                patient = False  # a slow fight (a healer with a mace) goes on, for one more turn
+            else:  # nothing here for a while: another spawn
                 tried.add(home)
-                home = None
+                home, patient = None, True
         if until():
             total.reason = "done"
         return total
@@ -356,10 +364,12 @@ class QuestRunner:
         return bool(facts.kill_npcs) and not self._spawns(facts)
 
     def _draw_spot(self, spots: list[tuple[Point, int]]) -> Point:
-        """A spawn by the monsters around it per player already there, the nearer ones likelier."""
+        """A spawn by the monsters around it per player already there, the nearer ones likelier; with company the fullest."""
         s = self.session
         x, y = s.position[:2]
         around = [sum(m for q, m in spots if abs(q.z - p.z) < 500 and q.distance(p.x, p.y) <= SPOT_RANGE) for p, _ in spots]
+        if self.fullest:
+            return max(zip(around, spots), key=lambda e: (e[0], -e[1][0].distance(x, y)))[1][0]
         weights = [n / (1.0 + s.players_near(p.x, p.y, CROWD_RADIUS)) / (1.0 + p.distance(x, y) / 4000.0)
                    for (p, _), n in zip(spots, around)]
         return random.choices([p for p, _ in spots], weights=weights)[0]

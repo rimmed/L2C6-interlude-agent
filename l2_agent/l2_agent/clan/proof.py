@@ -27,6 +27,7 @@ from dataclasses import replace
 
 from ..knowledge import Point
 from l2_client import packets
+from l2_client.constants import NUKERS
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +50,10 @@ BOX_GROUND = Point(102230, 103230, -3520)
 SYMBOLS, MEMBER_LEVEL, BOX_ADENA = 3, 40, 10000
 #: the clan level the quest is for
 CLAN_LEVEL = 3
+#: the shamans stand one or two together and many places lie side by side: an empty one is left after so long
+#: (2026-12-28 a hunter of level 77 waited six minutes at one place, and the poison ran); over a minute, for
+#: under it the hunter does not walk about its ground
+HERB_SPOT_S = 75.0
 #: a herb is hunted for so long in one go, the boxes for so long (the server's game lasts 5 minutes)
 HERB_S, BOXES_S = 2400.0, 420.0
 #: the leader's stages
@@ -56,6 +61,10 @@ START, KALIS_FIRST, WAIT_SYMBOLS, POISON, POISONED, ANTIDOTE_NOW, REPORT, DONE =
     "start", "kalis", "symbols", "poison", "poisoned", "antidote", "report", "done")
 #: a member's parts; ``ANEW``: the leader died of the poison, the quest is given up
 SYMBOL_PART, HERB_PART, DELIVER, ANEW = "symbol", "herb", "deliver", "anew"
+#: ... and Athrea's game, once all three herbs are found
+BOXES_PART = "boxes"
+#: who has its herb waits beside Athrea so long, then lives its own life until the leader calls (:data:`BOXES_PART`)
+BOXES_WAIT_S = 240.0
 #: the skill of Kalis' poison
 POISON_SKILL = 4082
 #: healing potions: item -> HP one gives (skills 2037, 2032, 2031: 50, 24, 8 HP a second for 15 s), the best first
@@ -85,6 +94,8 @@ class AllianceProof:
         self.called_off = lambda: False
         #: when the leader lost the poison and gave the quest up, for the clan's chat
         self.anew_at = 0.0
+        #: a member: since when it waits beside Athrea for the boxes
+        self._waits_since = 0.0
 
     # ------------------------------------------------------------------
     # What is
@@ -119,6 +130,14 @@ class AllianceProof:
         """A member the statue has had already: it takes nobody twice."""
         return QUEST in self.session.quests
 
+    def herb(self) -> int:
+        """The herb a member carries (0: none): it says so, and comes when all three are found."""
+        return next((item for item in HERBS.values() if self._has(item)), 0)
+
+    def rests(self, now: float) -> bool:
+        """Nobody is called together for this quest (the interface of :class:`~.ambition.ClanAmbition`)."""
+        return False
+
     def holds(self) -> int:
         """The thing of the quest a member carries for its leader (0: none)."""
         return next((item for item in HANDED if self._has(item)), 0)
@@ -127,8 +146,7 @@ class AllianceProof:
         s = self.session
         if leader:
             return {"id": QUEST, "stage": self.stage(), "symbols": s.item_count(SYMBOL), "anew_at": self.anew_at}
-        herb = next((item for item in HERBS.values() if self._has(item)), 0)
-        return {"id": QUEST, "holds": self.holds(), "herb": herb}
+        return {"id": QUEST, "holds": self.holds(), "herb": self.herb()}
 
     # ------------------------------------------------------------------
     # The leader
@@ -263,6 +281,8 @@ class AllianceProof:
             return self._herb(int(monster))
         if part == DELIVER:
             return self._deliver()
+        if part == BOXES_PART:
+            return self._deliver() if self._has(BLOOD) else self._boxes(self.quests.book.facts(QUEST))
         self.refusal = f"no part {part} in the quest"
         return ""
 
@@ -294,14 +314,17 @@ class AllianceProof:
         if self._has(BLOOD):
             return self._deliver()
         facts = q.book.facts(QUEST)
-        mine = next((item for item in HERBS.values() if self._has(item)), 0)
-        if not mine:
+        if not self.herb():
             if monster not in HERBS:
                 self.refusal = "no shaman named"
                 return ""
             herb = HERBS[monster]
-            result = q.hunt_spread(replace(facts, kill_npcs=[monster]), until=lambda: self._has(herb) or self.called_off(),
-                                   timeout=HERB_S, max_deaths=HERB_DEATHS, levels=HERB_LEVELS)
+            s.executor.hurry = s.char.class_id not in NUKERS  # the poison runs: 2026-12-28 two fighters sat five minutes each for their mana
+            try:
+                result = q.hunt_spread(replace(facts, kill_npcs=[monster]), until=lambda: self._has(herb) or self.called_off(),
+                                       timeout=HERB_S, max_deaths=HERB_DEATHS, spot_s=HERB_SPOT_S, levels=HERB_LEVELS)
+            finally:
+                s.executor.hurry = False
             if not self._has(herb):
                 self.refusal, self.stuck = f"no herb yet ({result.reason})", result.reason in STUCK
                 return HERB_PART
@@ -309,22 +332,32 @@ class AllianceProof:
         return self._boxes(facts)
 
     def _boxes(self, facts) -> str:
-        """With a herb: Athrea's game. She speaks only when all three herbs are found, and to the first one's holder."""
+        """
+        With a herb: Athrea's game. She speaks only when all three herbs are found, and to the first one's holder.
+        2026-12-28 the second one stood beside her for 23 minutes: the third was not found, and the first had gone home.
+        """
         s, q = self.session, self.quests
         if s.adena >= BOX_ADENA:
             self._talk(ATHREA, facts, prefer=("30758-02.htm", "30758-03.htm"))
         elif not self.traveller.go_to_npc(ATHREA):
             self.refusal = "no way to Athrea"
-            return HERB_PART
+            return BOXES_PART
 
         def boxes() -> bool:
             return any(npc.npc_id in BOXES for npc in s.npcs.values())
 
         s.wait_until(boxes, 6.0)
         if not boxes():
-            self.refusal = "no boxes yet (not all herbs are found, or another member holds the first)"
-            s.idle(30.0)
-            return HERB_PART
+            now = time.time()
+            if now - self._waits_since > 2 * BOXES_WAIT_S:  # it has just come
+                self._waits_since = now
+            if now - self._waits_since >= BOXES_WAIT_S:
+                log.info("Proof of Clan Alliance: no boxes at Athrea's yet: not waited for any longer, the leader will call")
+                self._waits_since = 0.0
+                return ""
+            s.idle(20.0)
+            return BOXES_PART
+        self._waits_since = 0.0
         deadline = time.time() + BOXES_S
         self.hunter.hunt(BOX_GROUND, until=lambda: not boxes() or self.called_off() or time.time() > deadline, timeout=BOXES_S,
                          monsters=set(BOXES))
@@ -332,7 +365,7 @@ class AllianceProof:
         if self._has(BLOOD):
             log.info("Proof of Clan Alliance: got the Blood of Eva")
             return self._deliver()
-        return "" if not boxes() else HERB_PART  # another member has the blood: nothing left for this one
+        return "" if not boxes() else BOXES_PART  # another member has the blood: nothing left for this one
 
     def _deliver(self) -> str:
         """To the leader beside Kalis with the symbol or the blood; the hand-over itself is a trade."""

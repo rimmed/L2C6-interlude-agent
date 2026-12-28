@@ -11,6 +11,7 @@ import unittest
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from l2_client import packets
 from l2_agent.clan import proof as P
@@ -37,8 +38,9 @@ class Bag:
     """A session as the quest sees it: the bag, the quest list, the NPCs in sight."""
 
     def __init__(self, level=45, adena=50000, **items):
-        self.char = SimpleNamespace(level=level, name="Mira", cur_hp=1000, max_hp=2000, buffs=[])
+        self.char = SimpleNamespace(level=level, name="Mira", class_id=36, cur_hp=1000, max_hp=2000, buffs=[])
         self.world = SimpleNamespace(dead=False)
+        self.executor = SimpleNamespace(hurry=False)
         self.sent = []
         self.items = {int(k): v for k, v in items.items()}
         self.adena = adena
@@ -86,8 +88,10 @@ class Runner:
         self.talks.append(npc)
         return SimpleNamespace(links=[SimpleNamespace(command="Script Q00501_ProofOfClanAlliance 30757-03.htm")])
 
-    def hunt_spread(self, facts, until, timeout, max_deaths=5, levels=0):
+    def hunt_spread(self, facts, until, timeout, max_deaths=5, spot_s=180.0, levels=0):
+        self.spot_s = spot_s
         self.hunts.append(facts)
+        self.hurried = self.session.executor.hurry
         self.server("hunt", ())
         return SimpleNamespace(reason="done" if until() else self.ends)
 
@@ -248,6 +252,9 @@ class MemberTest(unittest.TestCase):
         proof = AllianceProof(s, runner, hunter, road)
         self.assertEqual(proof.errand(P.HERB_PART, 20644), P.DELIVER)
         self.assertEqual(runner.hunts[0].kill_npcs, [20644])
+        self.assertTrue(runner.hurried)
+        self.assertFalse(runner.session.executor.hurry)
+        self.assertTrue(60.0 < runner.spot_s < 120.0)  # an empty place is left soon
         self.assertEqual((proof.holds(), road.went), (P.BLOOD, [P.ATHREA, P.KALIS]))
 
     def test_a_hunt_that_cannot_be_is_told_from_one_that_takes_long(self):
@@ -264,9 +271,24 @@ class MemberTest(unittest.TestCase):
         self.assertEqual(proof.errand(P.HERB_PART, 20685), P.HERB_PART)
         self.assertIn("no herb", proof.refusal)
         s.items[P.HERBS[20685]] = 1
-        self.assertEqual(proof.errand(P.HERB_PART, 20685), P.HERB_PART)  # the others are still hunting
-        self.assertIn("no boxes", proof.refusal)
-        self.assertEqual(proof.errand(P.HERB_PART, 1), P.HERB_PART)  # it has a herb: the shaman's name does not matter
+        self.assertEqual(proof.errand(P.HERB_PART, 20685), P.BOXES_PART)  # the others are still hunting
+        self.assertEqual(proof.refusal, "")  # it waits, that is no failure
+        self.assertEqual(proof.errand(P.HERB_PART, 1), P.BOXES_PART)  # it has a herb: the shaman's name does not matter
+
+    def test_nobody_waits_beside_athrea_for_ever(self):
+        """2026-12-28: 23 minutes, a try a minute; one herb was not found, and the first one's holder was elsewhere."""
+        s, now = Bag(level=50), [NOW]
+        s.items[P.HERBS[20644]] = 1
+        s.idle = lambda seconds: now.__setitem__(0, now[0] + seconds)
+        proof = AllianceProof(s, Runner(s, lambda npc, prefer: None), None, Road())
+        with mock.patch.object(P.time, "time", lambda: now[0]):
+            part = P.HERB_PART
+            while part:
+                part = proof.errand(part, 20644)
+                self.assertLess(now[0], NOW + P.BOXES_WAIT_S + 60)
+            self.assertEqual(proof.herb(), P.HERBS[20644])  # it keeps it
+            now[0] += 3000.0
+            self.assertEqual(proof.errand(P.BOXES_PART), P.BOXES_PART)  # called: it waits again
 
 
 def persona(**values) -> Persona:
@@ -349,6 +371,137 @@ class TalkTest(unittest.TestCase):
         self.assertEqual([read_quest(line.text) for line in said], [None])
         self.assertEqual(turn(2000), {})
 
+    def test_a_new_poison_wants_new_herbs(self):
+        """2026-12-28: the leader counted on a herb of the try before, and nobody was sent for it."""
+        boss = self.talk("Aldric")
+        members = [{"name": n, "level": 55, "online": True, "grade": 5, "unit": 0, "seen": 0} for n in ("Bran", "Kael", "Mira")]
+        have = Recruiter(random.Random(1)).line("q_have", shaman="Harit Lizardman Shaman")
+
+        def turn(quest: dict, after: float) -> dict[str, int]:
+            boss.told(self.status("Aldric", {**quest, "members": members}, at=NOW + after))
+            return self.sent(boss.step(NOW + after))
+
+        waits = {**POISONED, "quest": {**POISONED["quest"], "stage": "symbols"}}
+        turn(waits, 0)
+        boss.event(self.chat("Bran", have), NOW + 1)
+        self.assertEqual(len(turn(POISONED, 400)), 3)
+        boss.event(self.chat("Bran", have), NOW + 401)
+        self.assertNotIn("bran", turn(POISONED, 1200))
+
+    def test_who_gave_a_symbol_and_is_free_goes_for_a_missing_herb_too(self):
+        boss = self.talk("Aldric")
+        lead = {**POISONED, "members": [{"name": n, "level": level, "online": True, "grade": 5, "unit": 0, "seen": 0}
+                                        for n, level in (("Bran", 77), ("Kael", 50), ("Mira", 52), ("Odo", 53), ("Pip", 45))]}
+        boss.told(self.status("Aldric", lead))
+        for name in ("Pip", "Odo", "Kael", "Mira", "Bran"):  # their symbols are in, the last one first in the row
+            boss.event({"kind": "trade_changed", "player": name, "own": [], "other": [{"item_id": P.SYMBOL}]}, NOW)
+        self.assertEqual(self.sent(boss.step(NOW)), {"bran": 20576, "kael": 20685, "mira": 20644})
+        have = Recruiter(random.Random(1)).line("q_have", shaman="Oel Mahum Witch Doctor")
+        self.assertTrue(boss.event(self.chat("Bran", have), NOW + 60))
+        boss.told(self.status("Aldric", lead, at=NOW + 61))
+        self.assertEqual(self.sent(boss.step(NOW + 61)), {"odo": 20685})  # Pip is too low for a shaman
+        boss.told(self.status("Aldric", lead, at=NOW + 70))
+        self.assertEqual(self.sent(boss.step(NOW + 70)), {})
+        # Odo gave none: the three are not told all over again
+        self.assertTrue(boss.event(self.chat("Odo", Recruiter(random.Random(1)).line("q_no_symbol")), NOW + 71))
+        boss.told(self.status("Aldric", lead, at=NOW + 72))
+        self.assertEqual(self.said(boss.step(NOW + 72)), [])
+        # later on, too, nobody goes for the found one, whoever came first
+        boss.memory.helpers.reverse()
+        boss.memory.helpers.remove("Bran")
+        for after in (2000, 4000):
+            boss.told(self.status("Aldric", lead, at=NOW + after))
+            self.assertNotIn(20576, self.sent(boss.step(NOW + after)).values())
+        # one is enough: when Kael has the herb, Odo hunts no longer
+        have = Recruiter(random.Random(1)).line("q_have", shaman="Vanor Silenos Shaman")
+        for monster, ends in ((20685, 1), (20644, 0)):
+            odo = self.talk("Odo", 2)
+            odo.told(self.status("Odo", {"leader": False, "gave_symbol": True,
+                                         "errand": {"quest": 501, "part": "herb", "monster": monster, "herb": 0}}))
+            odo.event(self.chat("Kael", have), NOW + 80)
+            self.assertEqual([c["args"] for c in self.commands(odo.step(NOW + 81)) if c["kind"] == "clan_errand"],
+                             [{"quest": 501, "part": "herb", "monster": 0}] * ends)
+
+    def test_with_three_herbs_the_leader_calls_to_athrea(self):
+        """Morlen, HolyArrow and Bovosai of 2026-12-28: the finder of the first herb had said that it gave no symbol."""
+        boss = self.talk("Aldric")
+        lead = {**POISONED, "members": [{"name": n, "level": 56, "online": True, "grade": 5, "unit": 0, "seen": 0}
+                                        for n in ("Arrow", "Morlen", "Bovosai", "Ralen")]}
+        words = Recruiter(random.Random(1))
+
+        def turn(after: float) -> list[Say]:
+            boss.told(self.status("Aldric", lead, at=NOW + after))
+            return self.said(boss.step(NOW + after))
+
+        turn(0)
+        boss.event(self.chat("Arrow", words.line("q_no_symbol")), NOW + 10)
+        turn(20)
+        boss.event(self.chat("Arrow", words.line("q_have", shaman="Oel Mahum Witch Doctor")), NOW + 400)
+        for after in (401, 1000, 1900):  # nobody is sent for the herb that is found
+            self.assertNotIn(20576, self.sent(turn(after)).values())
+        boss.event(self.chat("Morlen", words.line("q_have", shaman="Harit Lizardman Shaman")), NOW + 2000)
+        self.assertLessEqual(set(self.sent(turn(2001)).values()), {20685})
+        boss.event(self.chat("Bovosai", words.line("q_have", shaman="Vanor Silenos Shaman")), NOW + 2100)
+        line, = turn(2101)
+        self.assertEqual(read_quest(line.text), {"part": "boxes", "first": "Arrow"})
+        self.assertEqual(turn(2200), [])
+        self.assertEqual(len(turn(2402)), 1)
+        for text in Recruiter.Q_BOXES:
+            self.assertEqual(read_quest(text.format(name="Arrow")), {"part": "boxes", "first": "Arrow"})
+        for me, goes in (({"gave_symbol": True, "herb": 3832}, 1), ({"gave_symbol": True}, 1), ({}, 0),
+                         ({"gave_symbol": True, "errand": {"quest": 501, "part": "herb", "monster": 20685}}, 1),
+                         ({"gave_symbol": True, "errand": {"quest": 501, "part": "boxes"}}, 0),
+                         ({"gave_symbol": True, "errand": {"quest": 501, "part": "deliver", "holds": P.BLOOD}}, 0)):
+            morlen = self.talk("Morlen", 2)
+            morlen.told(self.status("Morlen", {"leader": False, **me}))
+            self.assertTrue(morlen.event(self.chat("Aldric", line.text), NOW + 2102))
+            out = [c["args"] for c in self.commands(morlen.step(NOW + 2103)) if c["kind"] == "clan_errand"]
+            self.assertEqual(out, [{"quest": 501, "part": "boxes"}] * goes, me)
+
+    def test_who_has_a_herb_and_no_errand_says_so(self):
+        arrow = self.talk("Arrow")
+        arrow.told(self.status("Arrow", {"leader": False, "gave_symbol": True, "herb": 3834}))
+        line, = self.said(arrow.step(NOW))
+        self.assertEqual(read_quest(line.text), {"part": "have", "monster": 20576})
+        self.assertEqual(self.said(arrow.step(NOW + 5)), [])
+        self.assertTrue(arrow.event(self.chat("Aldric", "Arrow з Vanor Silenos Shaman"), NOW + 6))  # the leader forgot
+        out = arrow.step(NOW + 7)
+        self.assertEqual((len(self.said(out)), self.commands(out)), (1, []))
+
+    def test_who_died_too_often_says_so_once(self):
+        mira = self.talk("Mira")
+        closed = {"quest": 503, "part": "eggs", "monster": 0, "at": NOW - 5, "deaths": 3}
+        mira.told(self.status("Mira", {"leader": False, "errand_closed": closed}))
+        line, = self.said(mira.step(NOW))
+        self.assertIn("3", line.text)
+        self.assertEqual(self.said(mira.step(NOW + 5)), [])
+        for text in Recruiter.Q_FELL:
+            self.assertIsNone(read_quest(text.format(deaths=3)), text)
+
+    def test_a_leader_that_forgot_hears_again_who_has_a_herb(self):
+        kael = self.talk("Kael")
+        kael.told(self.status("Kael", {"leader": False, "errand": {"quest": 501, "part": "herb", "monster": 20644, "herb": 3832}}))
+        self.assertEqual(len(self.said(kael.step(NOW))), 1)
+        self.assertEqual(self.said(kael.step(NOW + 10)), [])
+        kael.event(self.chat("Aldric", "Mira з Vanor Silenos Shaman"), NOW + 11)
+        self.assertEqual(self.said(kael.step(NOW + 12)), [])
+        kael.event(self.chat("Aldric", "Mira з Harit Lizardman Shaman"), NOW + 13)
+        line, = self.said(kael.step(NOW + 14))
+        self.assertEqual(read_quest(line.text), {"part": "have", "monster": 20644})
+        # ... and Mira, sent for it in vain, gets one that is missing
+        boss = self.talk("Aldric", 3)
+        lead = {**POISONED, "members": [{"name": n, "level": 60, "online": True, "grade": 5, "unit": 0, "seen": 0}
+                                        for n in ("Bran", "Mira", "Odo")]}
+        boss.told(self.status("Aldric", lead))
+        first = self.sent(boss.step(NOW))
+        mira = first.pop(next(n for n, m in first.items() if m == 20644))
+        self.assertEqual(mira, 20644)
+        self.assertTrue(boss.event(self.chat("Kael", line.text), NOW + 20))
+        boss.told(self.status("Aldric", lead, at=NOW + 21))
+        again = self.sent(boss.step(NOW + 21))
+        self.assertEqual(len(again), 1)
+        self.assertNotIn(20644, again.values())
+
     def test_only_who_gave_a_symbol_goes_for_a_herb(self):
         """The server gives herbs to no others. After a restart the leader knew nobody and named the first three."""
         boss = self.talk("Aldric")
@@ -373,6 +526,7 @@ class TalkTest(unittest.TestCase):
     def test_a_member_takes_another_shaman_but_not_the_closed_one(self):
         order = "Mira з Oel Mahum Witch Doctor"
         for me, goes in (({"errand": {"quest": 501, "part": "herb", "monster": 20644, "herb": 0}}, 1),
+                         ({"errand": {"quest": 501, "part": "herb", "monster": 0, "herb": 0}}, 1),  # its herb was found
                          ({"errand": {"quest": 501, "part": "herb", "monster": 20576, "herb": 0}}, 0),
                          ({"errand": {"quest": 501, "part": "herb", "monster": 20644, "herb": 3832}}, 0),
                          ({"errand_closed": {"quest": 501, "part": "herb", "monster": 20576, "at": NOW - 900}}, 0)):
@@ -414,6 +568,11 @@ class TalkTest(unittest.TestCase):
         gave.told(self.status("Odo", {"leader": False, "gave_symbol": True}))
         gave.rng.random = lambda: 0.0
         self.assertFalse(gave.event(self.chat("Aldric", call.text), NOW + 1))  # the leader still waits for the others
+        healer = self.talk("Heal", 8)
+        healer.told({**self.status("Heal", {"leader": False}), "class_id": 16})
+        healer.rng.random = lambda: 0.0
+        self.assertFalse(healer.event(self.chat("Aldric", call.text), NOW + 1))  # it would hunt the shaman alone
+        self.assertTrue(healer.event(self.chat("Aldric", call.text), NOW + 700))  # nobody else has come
         low = self.talk("Pip", 3)
         low.told(self.status("Pip", {"leader": False}, level=35))
         self.assertFalse(low.event(self.chat("Aldric", call.text), NOW + 1))  # the statue takes 40+

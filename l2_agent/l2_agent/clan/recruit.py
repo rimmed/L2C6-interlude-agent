@@ -84,6 +84,9 @@ def read_put(text: str) -> bool:
 SHAMANS = {"Vanor Silenos Shaman": 20685, "Harit Lizardman Shaman": 20644, "Oel Mahum Witch Doctor": 20576}
 #: ... and the hunts of the one for its fifth (503): a name in the line -> the part
 HUNTS = {"blitz wyrm": "wyrms", "яйця": "eggs", "lesser giant": "giants", "grave ": "graves"}
+#: ... the hunts it goes to as a party: a word of the call -> a monster of the hunt
+MUSTERS = {"велетн": 20654, "цвинтар": 20668}
+_SECOND = re.compile(r"друге паті збирає ([A-Za-z0-9]{2,16}): ([A-Za-z0-9, ]+)", re.I)
 _STATUE = r"\bstatu\w*"
 _GOING = r"\b(idu|bizu|vze idu|zaraz budu)\b"
 _SENT = re.compile(r"([A-Za-z0-9]{2,16}) (?:з|на|from) (" + "|".join(SHAMANS) + ")", re.I)
@@ -95,19 +98,42 @@ def read_hand(text: str) -> bool:
     return bool("?" in text and re.search(r"\b(ti de|de tebe|de ti|ti v)\b", low) and re.search(r"\baden\w*", low))
 
 
+#: whose eggs the quest for the fifth level wants, as the leader names them
+EGGS_OF = {"Thunder Wyrm": 20243, "Drake": 20137}
+
+
+def read_second(text: str) -> tuple[str, list[str]] | None:
+    """The leader names a second party at the muster: who gathers it, and whom."""
+    m = _SECOND.search(text)
+    return (m[1], [name for name in re.split(r"[, ]+", m[2]) if name]) if m else None
+
+
 def read_quest(text: str) -> dict | None:
     """
     A line of the clan's quest: ``{"part": "symbol"}`` (the leader calls three members to the statue),
     ``{"part": "herb", "who": {name: shaman id}}`` (it sends them for the herbs), ``{"part": "anew"}`` (the poison
     killed it, all begin again), ``{"part": "going"}`` (a member answers that it comes), ``{"part": "have" | "stuck",
     "monster": shaman id}`` (it has the shaman's herb, or cannot get at it; 0: at the statue), ``{"part": "no symbol"}`` (it was named for a herb, but the statue never had
-    a symbol of it), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
-    of the quest for the fifth level), or ``None``.
+    a symbol of it), ``{"part": "here", "x": x, "y": y}`` (the leader tells its company where it hunts; ``"monster"``: only that one is needed any more), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
+    of the quest for the fifth level), ``{"part": "muster", "monster": id}`` (it calls the clan together, to go to that
+    monster as a party), ``{"part": "later"}`` (the muster is over), ``{"part": "boxes", "first": name}`` (all three herbs are
+    found: to Athrea, the one named speaks with her), or ``None``.
     """
+    if boxes := re.search(r"три трави є.*?([A-Za-z0-9]{2,16}).*атре", text, re.I):
+        return {"part": "boxes", "first": boxes[1]}
+    if re.search(r"збір (скасовую|закінчено)", text.lower()):
+        return {"part": "later"}
+    if re.search(r"\bзбір\b.*(гейткіпер|\bгк\b)", text.lower()):
+        monster = next((i for word, i in MUSTERS.items() if word in text.lower()), 0)
+        return {"part": "muster", "monster": monster} if monster else None
     sent = {name.lower(): next(i for shaman, i in SHAMANS.items() if shaman.lower() == which.lower())
             for name, which in _SENT.findall(text)}
     if sent:
         return {"part": "herb", "who": sent}
+    if here := re.search(r"\bя (?:на|тут|біля) (-?\d{4,6}),? (-?\d{4,6})\b", text.lower()):
+        out = {"part": "here", "x": int(here.group(1)), "y": int(here.group(2))}
+        monster = next((i for name, i in EGGS_OF.items() if name.lower() in text.lower()), 0)
+        return {**out, "monster": monster} if monster else out
     if re.search(r"символ\w* не (давав|давала|було)|не давав\w* символ", text.lower()):
         return {"part": "no symbol"}
     cannot = re.search(r"не виходить|не можу|не вийде", text.lower())
@@ -252,6 +278,10 @@ class Recruiter:
     Q_STUCK = ("з {shaman} не виходить, дай комусь іншому", "не можу взяти траву з {shaman}, хай хтось інший")
     Q_STUCK_STATUE = ("не можу дістатись до статуї, шукай когось замість мене", "до статуї ніяк не виходить, без мене")
     Q_NO_SYMBOL = ("я символу не давав, мені трава не випаде. пошли іншого", "не я: не давав символ статуї, хай іде хто давав")
+    #: all three herbs are found: the finder of the first starts Athrea's game, whoever gave a symbol breaks the boxes
+    Q_BOXES = ("усі три трави є! {name}, починай у Атреї, решта теж туди, б'ємо скрині", "три трави є. {name}, говори з Атреєю, всі до неї на скрині")
+    #: a member died too often on a part of the quest for the fifth level
+    Q_FELL = ("я вже {deaths} рази ліг, сам туди більше не йду. підемо разом, тоді кличте", "ліг {deaths} рази, далі сам не полізу. зберемо паті, буду")
     Q_NO_HERB = ("з травами цього разу не склалось. наберемо сильніших і ще раз", "без усіх трав антидоту не буде, спробуємо пізніше")
     Q_ANEW = ("отрута мене добила, починаємо квест на альянс спочатку", "не вижив під отрутою. квест на альянс заново")
     Q_OK = ("ок, пішов", "+ зрозумів", "ок, зроблю")
@@ -264,6 +294,18 @@ class Recruiter:
                    "Печера Гігантів, Lesser Giant для квесту клану, потрібна поміч 55+"),
         "graves": ("іду на Grave Guard на цвинтар Адена, квест на 5 рівень клану. хто 55+ зі мною?",
                    "цвинтар біля Адена: ключі з Grave Keymaster для квесту клану, хто 55+ ходімо")}
+    Q_MUSTER = {
+        "giants": ("збір в Адені біля гк, паті на велетнів. хто 55+? треба танк і хіл",
+                   "народ, збір в Адені біля гк: паті на велетнів, квест клану. 55+"),
+        "graves": ("збір в Адені біля гк, паті на цвинтар. хто 55+? треба танк і хіл",
+                   "народ, збір в Адені біля гк: паті на цвинтар, квест клану. 55+")}
+    Q_MUSTER_COMING = ("+ йду на збір, {role} {level}", "іду в Аден, {role} {level}", "+ зараз буду в Адені, {role} {level}")
+    Q_SECOND = ("друге паті збирає {name}: {names}",)
+    Q_LATER = ("збір скасовую, не вистачає людей. спробуємо пізніше", "збір скасовую, без танка і хіла там робити нічого. ще покличу")
+    Q_ENOUGH = ("збір закінчено, тут усе зробили. дякую всім!", "все, збір закінчено, дякую! далі покличу")
+    #: where the leader hunts, as the client's /loc shows it
+    Q_HERE = ("я на {x} {y}, підходьте", "хто йде до мене: я біля {x} {y}", "я тут {x} {y}, тут і б'ю")
+    Q_HERE_ONLY = ("я на {x} {y}, лишились тільки {monster}", "я тут {x} {y}, б'ємо тільки {monster}, решта вже є")
     Q_COMING = ("+ йду до тебе", "йду допомогти, зараз буду", "+ біжу допоможу")
     Q_DONE = ("квест зроблено, дякую всім! беру 4 рівень", "є Proof of Alliance. дякую, без вас ніяк")
     LEVEL_UP = ("клан тепер {level} рівня, вітаю всіх!", "є {level} рівень клану! дякую всім, хто скидався",

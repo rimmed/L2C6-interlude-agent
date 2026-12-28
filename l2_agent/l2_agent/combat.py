@@ -542,7 +542,7 @@ class Fighter:
         char, cfg = s.char, s.executor.cfg
         if s.world.sitting:
             return True
-        mp_min = cfg.rest_mp_caster if char.class_id in cfg.caster_classes else cfg.rest_mp
+        mp_min = cfg.rest_mp_caster if char.class_id in cfg.caster_classes else 0.0 if getattr(s.executor, "hurry", False) else cfg.rest_mp
         hp_min = cfg.rest_hp_dagger if char.class_id in cfg.dagger_classes else cfg.rest_hp
         return (char.max_hp and char.cur_hp / char.max_hp < hp_min) or (char.max_mp and char.cur_mp / char.max_mp < mp_min)
 

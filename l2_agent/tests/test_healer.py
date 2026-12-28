@@ -53,6 +53,16 @@ class HealerTest(unittest.TestCase):
         play.tick(time.time())
         self.assertIn(cast(h.BATTLE_HEAL), s.sent)
 
+    def test_nobody_far_away_is_walked_to_for_a_buff(self):
+        s, play, walks = make()
+        s.party.members[LEADER].update(effects=[])
+        play.where = lambda oid: (s.position[0] + 17000, s.position[1], s.position[2])
+        play.tick(time.time())
+        self.assertEqual(walks, [])
+        play.where = lambda oid: (s.position[0] + 1500, s.position[1], s.position[2])
+        play.tick(time.time() + 5)
+        self.assertEqual(len(walks), 1)
+
     def test_group_heal_when_two_are_hurt(self):
         s, play, _ = make()
         s.party.members[LEADER]["cur_hp"] = 300  # 60 %

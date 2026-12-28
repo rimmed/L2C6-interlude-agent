@@ -34,6 +34,9 @@ MIGHT, SHIELD, WIND_WALK = 1068, 1040, 1204
 BUFFS = {b: buffsets.TARGET_LASTS_S for b in buffsets.BUFFS_FIGHTER}
 #: a heal reaches this far; farther the healer walks closer first
 CAST_RANGE = 600.0
+#: the group heal reaches so far; and nobody farther off is walked to for a buff. 2026-12-28 the healer of a clan's party on
+#: its way turned back for one who had asked for buffs 17,000 behind; the leader and the tank died meanwhile
+GROUP_RANGE, BUFF_WALK = 1000.0, 2000.0
 #: a skill is not sent again within this long of its last cast (the server's reuse comes on top)
 RECAST_S = 1.5
 #: "сідаю на ману" at most this often
@@ -114,7 +117,7 @@ class HealerPlay(PartyPlay):
                 return
         if not self._knows(RESURRECTION) and self._raise_fallen(now, stop):
             return
-        if len([p for p in alive if p["hp"] < t["group_heal_below"]]) >= 2 and self._cast(GROUP_HEAL, None, now):
+        if len([p for p in alive if p["hp"] < t["group_heal_below"] and self._within(p, GROUP_RANGE)]) >= 2 and self._cast(GROUP_HEAL, None, now):
             return
         for p in hurt:
             skill = BATTLE_HEAL if p["hp"] < t["battle_heal_below"] and self._knows(BATTLE_HEAL) else HEAL
@@ -146,13 +149,17 @@ class HealerPlay(PartyPlay):
                 self.note = "sits for MP"
                 return
         if not needed and mp >= t["healer_sit_mp"] and not s.world.sitting:
-            for p in alive:
+            for p in [p for p in alive if self._within(p, BUFF_WALK)]:
                 for buff, lasts in BUFFS.items():
                     if buff in p["effects"] or now - self._cast_at.get((buff, p["id"]), 0.0) < lasts - 60.0:
                         continue
                     if self._cast(buff, p, now):
                         return
         self._follow_leader(now, stop)
+
+    def _within(self, person: dict, reach: float) -> bool:
+        at = person["at"]
+        return person["me"] or at is not None and self.session.distance(at[0], at[1]) <= reach
 
     def _calm(self, alive: list[dict], now: float) -> set[int]:
         """Between the fights: whom it heals so that they need not sit, with the MP the next fight does not need."""

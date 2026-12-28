@@ -28,6 +28,7 @@ from ..mind.port import append_line, mind_dir
 from ..mind.waiting import stops
 from ..persona import Persona
 from ..roles import party_role
+from ..social import REQUEST_S
 from ..talk.memory import PhraseMemory
 from ..talk.phrases import ASKS_ON
 from ..talk.situation import ChatSituation
@@ -310,8 +311,11 @@ class Society:
             self._market_shout(link, now)
             self._buff_reminder(link, now)
             for inviter, due in [i for i in link.invites if i[1] <= now]:
-                link.invites.remove((inviter, due))
-                if link.status.get("invited_by") == inviter and not link.status.get("party"):
+                # the status may be older than the invitation (2026-12-28: a member at the muster never answered one)
+                shown = link.status.get("invited_by") == inviter and not link.status.get("party")
+                if shown or now - due > REQUEST_S:
+                    link.invites.remove((inviter, due))
+                if shown:
                     self._invited(link, inviter, now)
             link.waiting = [w for w in link.waiting if w[1] > now]
             self._when_quiet(link, now)

@@ -55,7 +55,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "prepare": {"dungeon": (bool, False), "minutes": ((int, float), False), "trip": (bool, False)},
     # to a hunting place by its name ("Ruins of Agony"), as the party's leader wrote it; level: whose monsters
     # leader: who is followed past the monsters on the way; alone: whether it may pass them by itself
-    "travel": {"place": (str, True), "level": (int, False), "leader": (str, False), "alone": (bool, False)},
+    # part: the hunt of the clan's quest the party goes to (l2_agent.clan.ambition.GROUNDS), all the way together
+    "travel": {"place": (str, True), "level": (int, False), "leader": (str, False), "alone": (bool, False), "part": (str, False)},
     "log_out": {},
     "say": {"channel": (str, True), "text": (str, True), "to": (str, False),
             "missing": (dict, False)},  # effect -> seconds: dropped if every one has more left by the time it is typed
@@ -92,7 +93,7 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "clan": {"step": (str, True), "name": (str, False), "adena": (int, False)},
     "clan_call": {"kind": (str, True), "amount": (int, True), "level": (int, True), "item": (int, False)},
     "clan_put": {"what": (str, False)},
-    "clan_errand": {"quest": (int, True), "part": (str, True), "monster": (int, False)},
+    "clan_errand": {"quest": (int, True), "part": (str, True), "monster": (int, False), "x": (int, False), "y": (int, False)},
     "clan_steer": {"recruit": (bool, False), "min_level": (int, False), "goal": (str, False)},
     "cancel": {"id": (str, True)},
 }
