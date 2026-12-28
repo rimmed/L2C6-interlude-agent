@@ -684,6 +684,9 @@ class PartyFinder:
             self._leave(now)
             self._gone_until = now + GONE_S
             return
+        if self.clan_waits:  # 2026-12-28: with the poisoned leader waiting for its herb it went hunting with a party
+            self._goodbye("farewell_clan", "the clan's quest waits for it", now)
+            return
         if self.trip is not None:
             if self.trip.what == "prepare" and now - self.trip.since > 12.0 and not self._told_shopping:
                 self._told_shopping = True
