@@ -50,8 +50,9 @@ SYMBOLS, MEMBER_LEVEL, BOX_ADENA = 3, 40, 10000
 #: the clan level the quest is for
 CLAN_LEVEL = 3
 #: the shamans stand one or two together and many places lie side by side: an empty one is left after so long
-#: (2026-12-28 a hunter of level 77 waited six minutes at a place it had cleared, and the poison ran)
-HERB_SPOT_S = 45.0
+#: (2026-12-28 a hunter of level 77 waited six minutes at one place, and the poison ran); over a minute, for
+#: under it the hunter does not walk about its ground
+HERB_SPOT_S = 75.0
 #: a herb is hunted for so long in one go, the boxes for so long (the server's game lasts 5 minutes)
 HERB_S, BOXES_S = 2400.0, 420.0
 #: the leader's stages

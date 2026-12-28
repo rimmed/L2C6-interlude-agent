@@ -249,7 +249,7 @@ class MemberTest(unittest.TestCase):
         proof = AllianceProof(s, runner, hunter, road)
         self.assertEqual(proof.errand(P.HERB_PART, 20644), P.DELIVER)
         self.assertEqual(runner.hunts[0].kill_npcs, [20644])
-        self.assertLess(runner.spot_s, 60.0)  # an empty place is left soon
+        self.assertTrue(60.0 < runner.spot_s < 120.0)  # an empty place is left soon
         self.assertEqual((proof.holds(), road.went), (P.BLOOD, [P.ATHREA, P.KALIS]))
 
     def test_a_hunt_that_cannot_be_is_told_from_one_that_takes_long(self):

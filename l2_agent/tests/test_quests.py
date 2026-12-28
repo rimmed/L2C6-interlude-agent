@@ -250,6 +250,23 @@ class HarvestTest(unittest.TestCase):
         self.assertEqual([m for _, m in homes], [{MAILLE, SCOUT}, {SCOUT}])
         self.assertEqual(homes[1][0], SCOUT)
 
+    def test_a_slow_fight_is_not_left_for_another_ground(self):
+        s, homes, alive = self.s, [], [True]
+        s.world = SimpleNamespace(target_alive=lambda: alive[0], dead=False)
+        traveller = SimpleNamespace(reach=lambda home, **k: True, interrupted=False)
+        kills = iter([0, 1, 0, 0, 0])  # killed in the second turn; then a target it never gets at; then an empty place
+
+        def hunt(home, until, monsters, **k):
+            homes.append(home.x)
+            alive[0] = len(homes) < 5
+            return HuntResult(kills=next(kills), reason="timeout")
+        runner = QuestRunner(s, traveller, None, SimpleNamespace(avoids=lambda x, y: False, hunt=hunt))
+        runner._spawns = lambda f, camps=False: [(Point(0, 0, 0), 1), (Point(9000, 0, 0), 1), (Point(18000, 0, 0), 1)]
+        runner._draw_spot = lambda spots: spots[0][0]
+        facts = QuestFacts(379, "Fantasy Wine", "", [], [], [MAILLE], [1, 2], 20, True, [])
+        runner.hunt_spread(facts, until=lambda: len(homes) == 5 and not alive[0], timeout=600, spot_s=75.0)
+        self.assertEqual(homes, [0, 0, 0, 0, 9000])
+
 
 class BringTest(unittest.TestCase):
     """What the character does about an item its quest waits for."""

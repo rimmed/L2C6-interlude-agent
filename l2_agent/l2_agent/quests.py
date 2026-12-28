@@ -251,7 +251,7 @@ class QuestRunner:
             return total
         deadline = time.time() + timeout
         tried: set[Point] = set()
-        home, missed = None, 0
+        home, missed, patient = None, 0, True
 
         def turn() -> bool:
             return until() or wanted is not None and wanted() != hunted
@@ -308,9 +308,13 @@ class QuestRunner:
                 break
             if r.reason == "done":
                 continue  # enough from these monsters: the others now
-            if r.kills == 0:  # nothing here for a while: another spawn
+            if r.kills:
+                patient = True
+            elif patient and s.world.target_alive():
+                patient = False  # a slow fight (a healer with a mace) goes on, for one more turn
+            else:  # nothing here for a while: another spawn
                 tried.add(home)
-                home = None
+                home, patient = None, True
         if until():
             total.reason = "done"
         return total
