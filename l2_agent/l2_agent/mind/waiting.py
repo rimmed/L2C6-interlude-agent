@@ -1,7 +1,8 @@
 """
 Why the leader of a party does not pull now: one reason at a time, said in the party chat when it lasts.
 
-In a catacomb or necropolis the keeper of the rooms decides (:mod:`..rooms.keeper`); there only the words count.
+In a catacomb or necropolis the keeper of the rooms decides (:mod:`..rooms.keeper`); there only the words count: «веди»
+ends its wait for the HP of a member too.
 
 The conditions lived all over the party play and the player saw a tank that stands. Here :meth:`Waiting.why` names the
 one that holds; «веди» of a member lifts every wait but two: «стій» and the character's own HP below half.
@@ -121,6 +122,10 @@ class Waiting:
         """«веди»: every wait is over, but not «стій» and not with the character's own HP below half."""
         self._listen()
         return not self.stopped and now < self._go_until and self._hp() >= OVERRIDE_HP
+
+    def lifts(self, now: float) -> tuple[float, float]:
+        """«веди» that lifts the waits now: when it was said and until when it holds; (0, 0): none."""
+        return (self._told_go, self._go_until) if self.override(now) else (0.0, 0.0)
 
     def told_to_stop(self) -> bool:
         """«стій», until «веди»."""
