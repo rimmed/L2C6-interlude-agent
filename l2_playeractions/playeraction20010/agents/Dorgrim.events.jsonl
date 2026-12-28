@@ -1,0 +1,88 @@
+{"id": 1, "time": 1798473125.58, "kind": "agent_started", "account": "ptybh01", "name": "Dorgrim"}
+{"id": 2, "time": 1798473125.58, "kind": "player_near", "name": "Uzgara", "object_id": 268486994, "base_class": 48, "distance": 68}
+{"id": 3, "time": 1798473129.65, "kind": "ack", "command_id": "c1798473129-cfa788", "ok": true, "what": "hold"}
+{"id": 4, "time": 1798473215.71, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [46552, 173240, -4976], "level": 48, "exp": 33679907, "adena": 412700, "shots": 6497, "potions": 200, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 5, "time": 1798473230.41, "kind": "player_near", "name": "Garnakh", "object_id": 268486838, "base_class": 51, "distance": 86}
+{"id": 6, "time": 1798473257.31, "kind": "party_invite", "name": "Uzgara", "distribution": 1}
+{"id": 7, "time": 1798473258.72, "kind": "ack", "command_id": "c1798473258-cdfe1e", "ok": true, "what": "accept_invite"}
+{"id": "c1798473258-cdfe1e", "time": 1798473258.72, "kind": "directive_done", "what": "accept_invite", "note": ""}
+{"id": 9, "time": 1798473258.87, "kind": "party_joined", "members": ["Uzgara", "Garnakh"], "leader": "Uzgara"}
+{"id": 10, "time": 1798473261.02, "kind": "ack", "command_id": "c1798473260-4d5fe2", "ok": true, "what": "accept_invite"}
+{"id": "c1798473260-4d5fe2", "time": 1798473261.02, "kind": "directive_failed", "what": "accept_invite", "note": "no invitation"}
+{"id": "c1798473129-cfa788", "time": 1798473288.36, "kind": "directive_replaced", "what": "hold"}
+{"id": 13, "time": 1798473288.36, "kind": "ack", "command_id": "c1798473288-7c09e6", "ok": true, "what": "party_play"}
+{"id": 14, "time": 1798473306.02, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [46984, 172648, -4976], "level": 48, "exp": 33679907, "adena": 412700, "shots": 6497, "potions": 200, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 15, "time": 1798473307.26, "kind": "chat", "channel": "party", "name": "Uzgara", "text": "агресивних приводжу по одному, б'ємо в коридорі", "own": false}
+{"id": 16, "time": 1798473365.74, "kind": "chat", "channel": "party", "name": "Uzgara", "text": "агресивних уже нема, заходимо", "own": false}
+{"id": 17, "time": 1798473392.6, "kind": "chat", "channel": "party", "name": "Uzgara", "text": "треба віддихатись", "own": false}
+{"id": 18, "time": 1798473396.14, "kind": "heartbeat", "hp": 100, "mp": 66, "at": [47000, 172632, -4976], "level": 48, "exp": 33724123, "adena": 420307, "shots": 6419, "potions": 200, "kills": 2, "hits": 25, "casts": 10, "dealt": 8008, "taken": 264}
+{"id": 19, "time": 1798473486.63, "kind": "heartbeat", "hp": 87, "mp": 75, "at": [47807, 171887, -4976], "level": 48, "exp": 33758011, "adena": 420307, "shots": 6347, "potions": 200, "kills": 3, "hits": 49, "casts": 15, "dealt": 15035, "taken": 804}
+{"id": 20, "time": 1798473576.77, "kind": "heartbeat", "hp": 100, "mp": 61, "at": [47000, 172632, -4976], "level": 48, "exp": 33849723, "adena": 430399, "shots": 6242, "potions": 200, "kills": 9, "hits": 91, "casts": 26, "dealt": 26477, "taken": 837}
+{"id": 21, "time": 1798473666.94, "kind": "heartbeat", "hp": 98, "mp": 71, "at": [46658, 171661, -4976], "level": 48, "exp": 33898915, "adena": 432919, "shots": 6179, "potions": 200, "kills": 12, "hits": 113, "casts": 32, "dealt": 33670, "taken": 974}
+{"id": 22, "time": 1798473757.3, "kind": "heartbeat", "hp": 100, "mp": 68, "at": [48012, 171365, -4976], "level": 48, "exp": 33961715, "adena": 434617, "shots": 6113, "potions": 200, "kills": 16, "hits": 138, "casts": 38, "dealt": 41532, "taken": 974}
+{"id": 23, "time": 1798473775.6, "kind": "member_low_hp", "name": "Garnakh", "hp": 38}
+{"id": 24, "time": 1798473847.48, "kind": "heartbeat", "hp": 100, "mp": 43, "at": [47038, 171413, -4976], "level": 48, "exp": 34070371, "adena": 441671, "shots": 5978, "potions": 200, "kills": 23, "hits": 187, "casts": 52, "dealt": 57470, "taken": 1289}
+{"id": 25, "time": 1798473937.51, "kind": "heartbeat", "hp": 91, "mp": 39, "at": [47416, 170845, -4976], "level": 48, "exp": 34150115, "adena": 446375, "shots": 5873, "potions": 200, "kills": 27, "hits": 226, "casts": 61, "dealt": 69372, "taken": 2150}
+{"id": 26, "time": 1798474000.4, "kind": "chat", "channel": "party", "name": "Uzgara", "text": "тут все, далі", "own": false}
+{"id": 27, "time": 1798474027.98, "kind": "heartbeat", "hp": 100, "mp": 37, "at": [47796, 171571, -4976], "level": 48, "exp": 34212915, "adena": 449182, "shots": 5783, "potions": 200, "kills": 31, "hits": 259, "casts": 68, "dealt": 78442, "taken": 2231}
+{"id": 28, "time": 1798474094.7, "kind": "member_low_hp", "name": "Garnakh", "hp": 40}
+{"id": 29, "time": 1798474118.37, "kind": "heartbeat", "hp": 100, "mp": 19, "at": [47142, 171279, -4976], "level": 48, "exp": 34324907, "adena": 453983, "shots": 5636, "potions": 200, "kills": 38, "hits": 310, "casts": 79, "dealt": 93516, "taken": 2280}
+{"id": 30, "time": 1798474175.59, "kind": "chat", "channel": "party", "name": "Garnakh", "text": "веди", "own": false}
+{"id": 31, "time": 1798474208.83, "kind": "heartbeat", "hp": 100, "mp": 36, "at": [47448, 170824, -4976], "level": 48, "exp": 34338515, "adena": 456160, "shots": 5618, "potions": 200, "kills": 39, "hits": 316, "casts": 79, "dealt": 95321, "taken": 2280}
+{"id": 32, "time": 1798474235.78, "kind": "said", "channel": "party", "text": "ну що, йдемо?", "to": "", "directive": "c1798473288-7c09e6"}
+{"id": 33, "time": 1798474235.78, "kind": "chat", "channel": "party", "name": "Dorgrim", "text": "ну що, йдемо?", "own": true}
+{"id": 34, "time": 1798474240.44, "kind": "chat", "channel": "party", "name": "Uzgara", "text": "ще не час, чекаємо", "own": false}
+{"id": 35, "time": 1798474289.28, "kind": "chat", "channel": "party", "name": "Uzgara", "text": "агресивних приводжу по двоє, б'ємо в коридорі", "own": false}
+{"id": 36, "time": 1798474299.27, "kind": "heartbeat", "hp": 100, "mp": 54, "at": [47848, 170664, -4976], "level": 48, "exp": 34338515, "adena": 456160, "shots": 5618, "potions": 200, "kills": 39, "hits": 316, "casts": 79, "dealt": 95321, "taken": 2280}
+{"id": 37, "time": 1798474347.46, "kind": "chat", "channel": "party", "name": "Uzgara", "text": "агресивних уже нема, заходимо", "own": false}
+{"id": 38, "time": 1798474374.89, "kind": "chat", "channel": "trade", "name": "Shaya88", "text": "Soulshot: C-grade, Blessed Spiritshot: C-Grade - продам, пм, Giran", "own": false}
+{"id": 39, "time": 1798474378.6, "kind": "chat", "channel": "shout", "name": "RedFox99", "text": "LFP 56 дд", "own": false}
+{"id": 40, "time": 1798474389.69, "kind": "heartbeat", "hp": 100, "mp": 46, "at": [47046, 171557, -4976], "level": 48, "exp": 34416619, "adena": 463796, "shots": 5540, "potions": 200, "kills": 44, "hits": 345, "casts": 90, "dealt": 104377, "taken": 2280}
+{"id": 41, "time": 1798474390.78, "kind": "chat", "channel": "trade", "name": "rika", "text": "продам Soulshot: A-grade, Blessed Spiritshot: A-Grade, пишіть, Giran", "own": false}
+{"id": 42, "time": 1798474434.5, "kind": "chat", "channel": "shout", "name": "timoros", "text": "LFP 44 саппорт", "own": false}
+{"id": 43, "time": 1798474449.65, "kind": "chat", "channel": "shout", "name": "oskaya", "text": "набираю в паті 42-52, треба танк і дд, йдемо в Dragon Valley", "own": false}
+{"id": 44, "time": 1798474467.7, "kind": "chat", "channel": "shout", "name": "LuckyFox", "text": "LFP 54 дд, Giran", "own": false}
+{"id": 45, "time": 1798474479.84, "kind": "heartbeat", "hp": 100, "mp": 53, "at": [47192, 172312, -4976], "level": 48, "exp": 34464115, "adena": 465729, "shots": 5480, "potions": 200, "kills": 47, "hits": 366, "casts": 96, "dealt": 110922, "taken": 2280}
+{"id": 46, "time": 1798474569.97, "kind": "heartbeat", "hp": 97, "mp": 53, "at": [46738, 171626, -4976], "level": 48, "exp": 34545555, "adena": 467469, "shots": 5348, "potions": 200, "kills": 52, "hits": 415, "casts": 103, "dealt": 124097, "taken": 2700}
+{"id": 47, "time": 1798474628.19, "kind": "chat", "channel": "trade", "name": "RedFox99", "text": "WTS Soulshot: B-grade недорого, Giran", "own": false}
+{"id": 48, "time": 1798474660.3, "kind": "heartbeat", "hp": 100, "mp": 70, "at": [46974, 172072, -4976], "level": 48, "exp": 34589715, "adena": 472429, "shots": 5291, "potions": 200, "kills": 55, "hits": 434, "casts": 108, "dealt": 129945, "taken": 2963}
+{"id": 49, "time": 1798474686.63, "kind": "chat", "channel": "shout", "name": "RedFox99", "text": "дд 56 шукає паті в Giran", "own": false}
+{"id": 50, "time": 1798474750.7, "kind": "heartbeat", "hp": 100, "mp": 56, "at": [47360, 171367, -4976], "level": 48, "exp": 34669459, "adena": 477183, "shots": 5186, "potions": 200, "kills": 60, "hits": 475, "casts": 120, "dealt": 142327, "taken": 2963}
+{"id": 51, "time": 1798474767.79, "kind": "chat", "channel": "shout", "name": "LuckyFox", "text": "LFP 54 дд, Giran", "own": false}
+{"id": 52, "time": 1798474841.18, "kind": "heartbeat", "hp": 100, "mp": 58, "at": [47647, 171811, -4976], "level": 48, "exp": 34715315, "adena": 477183, "shots": 5120, "potions": 200, "kills": 63, "hits": 498, "casts": 126, "dealt": 149910, "taken": 3243}
+{"id": 53, "time": 1798474854.19, "kind": "chat", "channel": "shout", "name": "Saineri", "text": "набираю в паті 38-48, треба хіл і танк, йдемо в Bee Hive", "own": false}
+{"id": 54, "time": 1798474894.32, "kind": "chat", "channel": "shout", "name": "Bogalmi99", "text": "набираю в паті 37-47, треба танк і дд, йдемо в Field of Silence", "own": false}
+{"id": 55, "time": 1798474912.71, "kind": "chat", "channel": "shout", "name": "steelwolf", "text": "LFP 39 хіл, Giran", "own": false}
+{"id": 56, "time": 1798474931.43, "kind": "heartbeat", "hp": 100, "mp": 38, "at": [47398, 170937, -4976], "level": 48, "exp": 34812003, "adena": 478886, "shots": 4982, "potions": 200, "kills": 68, "hits": 545, "casts": 138, "dealt": 165595, "taken": 3373}
+{"id": 57, "time": 1798474951.5, "kind": "chat", "channel": "shout", "name": "RedFox99", "text": "LFM хіл і танк 51-61, Outlaw Forest", "own": false}
+{"id": 58, "time": 1798474963.78, "kind": "chat", "channel": "trade", "name": "rika", "text": "WTS Soulshot: A-grade, Blessed Spiritshot: A-Grade, Sealed Leather Armor of Nightmare недорого,", "own": false}
+{"id": 59, "time": 1798474965.38, "kind": "chat", "channel": "trade", "name": "rika", "text": "Giran", "own": false}
+{"id": 60, "time": 1798474988.72, "kind": "chat", "channel": "trade", "name": "Kadorzu", "text": "WTS срібло, Mithril Tunic, Mithril Boots Design, пм, Giran", "own": false}
+{"id": 61, "time": 1798475021.49, "kind": "heartbeat", "hp": 100, "mp": 40, "at": [47499, 171397, -4976], "level": 48, "exp": 34857859, "adena": 481798, "shots": 4904, "potions": 200, "kills": 71, "hits": 575, "casts": 144, "dealt": 175198, "taken": 3533}
+{"id": 62, "time": 1798475111.61, "kind": "heartbeat", "hp": 100, "mp": 27, "at": [47262, 171419, -4976], "level": 48, "exp": 34935963, "adena": 486952, "shots": 4787, "potions": 200, "kills": 76, "hits": 623, "casts": 154, "dealt": 190333, "taken": 3847}
+{"id": 63, "time": 1798475135.73, "kind": "chat", "channel": "shout", "name": "Saineri", "text": "LFM танк і дд 38-48, Bee Hive", "own": false}
+{"id": 64, "time": 1798475150.78, "kind": "chat", "channel": "trade", "name": "Thararsha", "text": "WTS Kite Shield Fragment, level 49, мотузки недорого, Giran", "own": false}
+{"id": 65, "time": 1798475201.69, "kind": "heartbeat", "hp": 100, "mp": 29, "at": [47448, 170744, -4976], "level": 48, "exp": 34989813, "adena": 489522, "shots": 4700, "potions": 200, "kills": 79, "hits": 653, "casts": 160, "dealt": 198876, "taken": 3932}
+{"id": 66, "time": 1798475287.6, "kind": "chat", "channel": "trade", "name": "rika", "text": "WTS Soulshot: A-grade, Blessed Spiritshot: A-Grade недорого, Giran", "own": false}
+{"id": 67, "time": 1798475291.72, "kind": "heartbeat", "hp": 89, "mp": 22, "at": [47250, 171495, -4976], "level": 48, "exp": 35052613, "adena": 494419, "shots": 4604, "potions": 200, "kills": 83, "hits": 687, "casts": 168, "dealt": 210732, "taken": 4599}
+{"id": 68, "time": 1798475324.04, "kind": "chat", "channel": "shout", "name": "RedFox99", "text": "паті в Outlaw Forest, потрібен хіл і танк, 51-61, пм", "own": false}
+{"id": 69, "time": 1798475381.93, "kind": "heartbeat", "hp": 91, "mp": 25, "at": [46667, 171349, -4976], "level": 48, "exp": 35127381, "adena": 501628, "shots": 4487, "potions": 200, "kills": 88, "hits": 732, "casts": 173, "dealt": 224114, "taken": 5004}
+{"id": 70, "time": 1798475472.25, "kind": "heartbeat", "hp": 97, "mp": 32, "at": [46901, 171133, -4976], "level": 48, "exp": 35161269, "adena": 501628, "shots": 4424, "potions": 200, "kills": 90, "hits": 754, "casts": 177, "dealt": 230579, "taken": 5325}
+{"id": 71, "time": 1798475500.16, "kind": "chat", "channel": "trade", "name": "morri", "text": "продам Asofe, лак, руда, пишіть, Giran)))", "own": false}
+{"id": 72, "time": 1798475562.65, "kind": "heartbeat", "hp": 100, "mp": 24, "at": [47160, 172104, -4976], "level": 48, "exp": 35237677, "adena": 506686, "shots": 4307, "potions": 200, "kills": 95, "hits": 798, "casts": 187, "dealt": 242840, "taken": 5353}
+{"id": 73, "time": 1798475652.83, "kind": "heartbeat", "hp": 100, "mp": 11, "at": [46913, 171420, -4976], "level": 48, "exp": 35303813, "adena": 508812, "shots": 4193, "potions": 200, "kills": 99, "hits": 840, "casts": 196, "dealt": 256386, "taken": 5588}
+{"id": 74, "time": 1798475706.37, "kind": "party_changed", "joined": [], "left": ["Garnakh"]}
+{"id": 75, "time": 1798475732.55, "kind": "ack", "command_id": "c1798475732-a1bb7b", "ok": true, "what": "log_out"}
+{"id": 76, "time": 1798475743.09, "kind": "heartbeat", "hp": 100, "mp": 8, "at": [46586, 171555, -4976], "level": 48, "exp": 35370712, "adena": 516909, "shots": 4115, "potions": 200, "kills": 103, "hits": 869, "casts": 203, "dealt": 265741, "taken": 5824}
+{"id": 77, "time": 1798475753.32, "kind": "player_near", "name": "Thararsha", "object_id": 268572704, "base_class": 6, "distance": 1058}
+{"id": 78, "time": 1798475753.32, "kind": "player_near", "name": "Arbothar88", "object_id": 268498161, "base_class": 22, "distance": 1169}
+{"id": 79, "time": 1798475753.32, "kind": "player_near", "name": "Rinebo13", "object_id": 268576484, "base_class": 3, "distance": 1307}
+{"id": 80, "time": 1798475753.32, "kind": "player_near", "name": "RedViking7", "object_id": 268486462, "base_class": 56, "distance": 1304}
+{"id": 81, "time": 1798475753.32, "kind": "player_near", "name": "grimbear", "object_id": 268480255, "base_class": 5, "distance": 1420}
+{"id": 82, "time": 1798475753.32, "kind": "player_near", "name": "stormtiger", "object_id": 268486352, "base_class": 22, "distance": 1310}
+{"id": 83, "time": 1798475753.32, "kind": "player_near", "name": "rika", "object_id": 268580320, "base_class": 57, "distance": 1306}
+{"id": 84, "time": 1798475753.32, "kind": "player_near", "name": "morri", "object_id": 268576364, "base_class": 40, "distance": 1397}
+{"id": 85, "time": 1798475753.32, "kind": "player_near", "name": "LuckyArrow7", "object_id": 268530494, "base_class": 11, "distance": 1380}
+{"id": 86, "time": 1798475753.32, "kind": "player_near", "name": "kalengal21", "object_id": 268579237, "base_class": 93, "distance": 1295}
+{"id": "c1798475732-a1bb7b", "time": 1798475755.27, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 88, "time": 1798475755.28, "kind": "agent_stopped"}
