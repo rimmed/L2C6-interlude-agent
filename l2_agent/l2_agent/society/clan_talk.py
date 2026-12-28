@@ -675,7 +675,9 @@ class ClanTalk:
             if not self._town():
                 town, _, _ = nearest_market(*(self._status.get("position") or (0, 0))[:2])
                 self._say("whisper", self.words.line("hand_going"), speaker,
-                          then=(self._command("to_market", f"{speaker} hands it adena for the clan", town=town),))
+                          then=(self._command("to_market", f"{speaker} hands it adena for the clan", town=town),
+                                # ... and does not run off to the next hunt before it has written that it is there
+                                self._command("take_break", "writes where it stands", min=0.5)))
             return True
         if now - self._where_at > HAND_ASKED_S or speaker.lower() != str(self.clan.get("leader") or "").lower():
             return False

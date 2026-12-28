@@ -383,7 +383,7 @@ class TalkTest(unittest.TestCase):
         self.assertTrue(boss.event(self.chat("Mira", ask.text, "whisper"), NOW + 2))
         says, commands = self.split(boss.step(NOW + 3))
         going = next(s for s in says if s.to == "Mira")
-        self.assertEqual([c["kind"] for c in commands], ["to_market"])
+        self.assertEqual([c["kind"] for c in commands], ["to_market", "take_break"])
         self.assertTrue(member.event(self.chat("Aldric", going.text, "whisper"), NOW + 4))
         self.assertEqual(member.step(NOW + 5), [])  # no town named yet
         self.tell(boss, status("Aldric", 30, young, leader_self(call=call, recruits=False, members=people)))
