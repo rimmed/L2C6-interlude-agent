@@ -99,13 +99,20 @@ def read_quest(text: str) -> dict | None:
     """
     A line of the clan's quest: ``{"part": "symbol"}`` (the leader calls three members to the statue),
     ``{"part": "herb", "who": {name: shaman id}}`` (it sends them for the herbs), ``{"part": "anew"}`` (the poison
-    killed it, all begin again), ``{"part": "going"}`` (a member answers that it comes), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
+    killed it, all begin again), ``{"part": "going"}`` (a member answers that it comes), ``{"part": "have" | "stuck",
+    "monster": shaman id}`` (it has the shaman's herb, or cannot get at it; 0: at the statue), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
     of the quest for the fifth level), or ``None``.
     """
     sent = {name.lower(): next(i for shaman, i in SHAMANS.items() if shaman.lower() == which.lower())
             for name, which in _SENT.findall(text)}
     if sent:
         return {"part": "herb", "who": sent}
+    cannot = re.search(r"не виходить|не можу|не вийде", text.lower())
+    shaman = next((i for name, i in SHAMANS.items() if name.lower() in text.lower()), 0)
+    if cannot and (shaman or "статуї" in text.lower()):
+        return {"part": "stuck", "monster": shaman}
+    if shaman and "?" not in text and re.search(r"\b(є|маю|вибив|вибила)\b", text.lower()):
+        return {"part": "have", "monster": shaman}
     if re.search(r"отрут.*(спочатку|заново)", text.lower()):
         return {"part": "anew"}
     low = skeleton(text)
@@ -115,7 +122,7 @@ def read_quest(text: str) -> dict | None:
         return None
     if re.search(_GOING, low):
         return {"part": "going"}
-    return {"part": "symbol"} if re.search(r"\b40\b", low) else None
+    return {"part": "symbol"} if re.search(r"\b(40|49)\b", low) else None
 
 
 @dataclass(frozen=True)
@@ -228,15 +235,20 @@ class Recruiter:
     WILL_GIVE = ("ок, закину", "зараз скину трохи", "+ скинусь", "добре, кину що можу", "закину як буду в місті")
     WILL_HUNT = ("гляну, може виб'ю", "спробую вибити", "ок, пошукаю", "як буде, покладу на склад")
     PUT = ("{what} на складі клану", "+ {what} на склад клану", "{what} вже на складі, забирай")
-    Q_SYMBOLS = ("роблю квест на 4 рівень клану. треба троє 40+ до статуї біля Kalis (на північ від Орена), "
+    Q_SYMBOLS = ("роблю квест на 4 рівень клану. треба троє 49+ до статуї біля Kalis (на північ від Орена), "
                  "символ потім мені в трейд",
-                 "народ, квест на альянс: потрібні троє 40+ до статуї жертвоприношення. я стою поруч, біля Kalis",
-                 "хто 40+ і вільний? треба троє до статуї біля Kalis для квесту на 4 лвл клану, символи мені")
+                 "народ, квест на альянс: потрібні троє 49+ до статуї жертвоприношення. я стою поруч, біля Kalis",
+                 "хто 49+ і вільний? треба троє до статуї біля Kalis для квесту на 4 лвл клану, символи мені")
     Q_GOING = ("+ йду до статуї", "йду до статуї, буду за кілька хвилин", "+ біжу до статуї")
     Q_HERBS = ("отруту випив, часу година. несіть трави, далі всі до Атреї на скрині, кров мені",
                "я під отрутою. треба три трави, потім Атрея і скрині, кров несіть мені")
     #: a line for each member: a long one the game cuts in two, in the middle of a name
     Q_HERB = ("{name} з {shaman}", "{name} з {shaman}, одна трава")
+    #: a member: it has the herb, it cannot get at the shaman or to the statue; the leader: none of the three can
+    Q_HAVE = ("є трава з {shaman}", "маю траву з {shaman}, чекаю на інших")
+    Q_STUCK = ("з {shaman} не виходить, дай комусь іншому", "не можу взяти траву з {shaman}, хай хтось інший")
+    Q_STUCK_STATUE = ("не можу дістатись до статуї, шукай когось замість мене", "до статуї ніяк не виходить, без мене")
+    Q_NO_HERB = ("з травами цього разу не склалось. наберемо сильніших і ще раз", "без усіх трав антидоту не буде, спробуємо пізніше")
     Q_ANEW = ("отрута мене добила, починаємо квест на альянс спочатку", "не вижив під отрутою. квест на альянс заново")
     Q_OK = ("ок, пішов", "+ зрозумів", "ок, зроблю")
     Q_HUNT = {

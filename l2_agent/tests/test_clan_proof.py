@@ -71,6 +71,7 @@ class Runner:
 
     def __init__(self, s: Bag, server):
         self.session, self.server, self.talks, self.hunts = s, server, [], []
+        self.ends = "timeout"  # how a hunt without a herb ends
         self.book = SimpleNamespace(facts=lambda quest: Facts(quest, []))
         self.talker = SimpleNamespace(follow=lambda link: self.server(P.STATUE, (link.command,)))
 
@@ -85,10 +86,10 @@ class Runner:
         self.talks.append(npc)
         return SimpleNamespace(links=[SimpleNamespace(command="Script Q00501_ProofOfClanAlliance 30757-03.htm")])
 
-    def hunt_spread(self, facts, until, timeout):
+    def hunt_spread(self, facts, until, timeout, max_deaths=5, levels=0):
         self.hunts.append(facts)
         self.server("hunt", ())
-        return SimpleNamespace(reason="done" if until() else "timeout")
+        return SimpleNamespace(reason="done" if until() else self.ends)
 
 
 class Road:
@@ -249,6 +250,13 @@ class MemberTest(unittest.TestCase):
         self.assertEqual(runner.hunts[0].kill_npcs, [20644])
         self.assertEqual((proof.holds(), road.went), (P.BLOOD, [P.ATHREA, P.KALIS]))
 
+    def test_a_hunt_that_cannot_be_is_told_from_one_that_takes_long(self):
+        runner = Runner(Bag(level=50), lambda npc, prefer: None)
+        proof = AllianceProof(runner.session, runner, None, Road())
+        for ends, stuck in (("timeout", False), ("no spawn", True), ("done", False), ("deaths", True)):
+            runner.ends = ends
+            self.assertEqual((proof.errand(P.HERB_PART, 20685), proof.stuck), (P.HERB_PART, stuck), ends)
+
     def test_no_boxes_yet_and_no_herb_yet(self):
         s = Bag(level=50)
         runner = Runner(s, lambda npc, prefer: None)
@@ -265,6 +273,8 @@ def persona(**values) -> Persona:
     return Persona({t: values.get(t, 0.5) for t in TRAITS}, {m: values.get(m, 0.5) for m in MOTIVES})
 
 
+POISONED = {"leader": True, "may_invite": False, "room": 0, "recruits": False,
+            "quest": {"id": 501, "stage": P.POISONED, "symbols": 0}}
 LOYAL = dict(social=0.9, teamplay=0.9, extraversion=0.8, agreeableness=0.9, conscientiousness=0.9)
 WOLVES = {"id": 7, "name": "Wolves", "leader": "Aldric", "level": 3, "reputation": 0, "members": 5, "online": 5,
           "ally": ""}
@@ -284,7 +294,7 @@ class TalkTest(unittest.TestCase):
         return talk
 
     @staticmethod
-    def status(name, clan_self, level=45, players=(), at=NOW, **more) -> dict:
+    def status(name, clan_self, level=50, players=(), at=NOW, **more) -> dict:
         return {"name": name, "level": level, "class_id": 0, "time": at, "clan": WOLVES, "position": [0, 0, 0],
                 "clan_self": {"can_join": True, **clan_self},
                 "players": [{"name": p, "clan": True, "distance": d} for p, d in players], **more}
@@ -300,8 +310,66 @@ class TalkTest(unittest.TestCase):
     def chat(self, speaker: str, text: str) -> dict:
         return {"kind": "chat", "name": speaker, "channel": "clan", "text": text}
 
+    def sent(self, out: list) -> dict[str, int]:
+        """Whom the leader's lines send to which shaman."""
+        lines = [read_quest(line.text) for line in self.said(out)]
+        return {name: shaman for line in lines if line and line["part"] == "herb" for name, shaman in line["who"].items()}
+
+    def test_the_herbs_go_by_level_and_to_another_when_one_cannot(self):
+        """2026-12-28: level 45 was sent to shamans of 49 and tried 171 times, and the leader never heard of it."""
+        boss = self.talk("Aldric")
+        lead = {**POISONED, "members": [{"name": n, "level": level, "online": True, "grade": 5, "unit": 0, "seen": 0}
+                                        for n, level in (("Bran", 77), ("Kael", 49), ("Mira", 54))]}
+
+        def turn(after: float) -> dict[str, int]:
+            boss.told(self.status("Aldric", lead, at=NOW + after))
+            return self.sent(boss.step(NOW + after))
+
+        self.assertEqual(turn(0), {"bran": 20576, "kael": 20685, "mira": 20644})
+        self.assertEqual(turn(60), {})
+        # Mira cannot, and says so once; the leader sends others at once, only those whose shaman is another now
+        mira = self.talk("Mira", 2)
+        closed = {"quest": 501, "part": "herb", "monster": 20644, "at": NOW + 90}
+        mira.told(self.status("Mira", {"leader": False, "errand_closed": closed}, at=NOW + 100))
+        line, = self.said(mira.step(NOW + 100))
+        self.assertEqual(read_quest(line.text), {"part": "stuck", "monster": 20644})
+        self.assertEqual(self.said(mira.step(NOW + 110)), [])
+        self.assertTrue(boss.event(self.chat("Mira", line.text), NOW + 101))
+        self.assertEqual(turn(102), {"bran": 20644, "mira": 20576})
+        # one with a herb keeps to it; when nothing is left for Mira, that is said once
+        have = Recruiter(random.Random(1)).line("q_have", shaman="Harit Lizardman Shaman")
+        self.assertEqual(read_quest(have), {"part": "have", "monster": 20644})
+        self.assertTrue(boss.event(self.chat("Bran", have), NOW + 110))
+        stuck = Recruiter(random.Random(1))
+        boss.event(self.chat("Mira", stuck.line("q_stuck", shaman="Oel Mahum Witch Doctor")), NOW + 111)
+        self.assertEqual(turn(112), {"kael": 20576, "mira": 20685})
+        boss.event(self.chat("Mira", stuck.line("q_stuck", shaman="Vanor Silenos Shaman")), NOW + 121)
+        boss.told(self.status("Aldric", lead, at=NOW + 122))
+        said = self.said(boss.step(NOW + 122))
+        self.assertEqual([read_quest(line.text) for line in said], [None])
+        self.assertEqual(turn(2000), {})
+
+    def test_a_member_takes_another_shaman_but_not_the_closed_one(self):
+        order = "Mira з Oel Mahum Witch Doctor"
+        for me, goes in (({"errand": {"quest": 501, "part": "herb", "monster": 20644, "herb": 0}}, 1),
+                         ({"errand": {"quest": 501, "part": "herb", "monster": 20576, "herb": 0}}, 0),
+                         ({"errand": {"quest": 501, "part": "herb", "monster": 20644, "herb": 3832}}, 0),
+                         ({"errand_closed": {"quest": 501, "part": "herb", "monster": 20576, "at": NOW - 900}}, 0)):
+            mira = self.talk("Mira", 2)
+            mira.told(self.status("Mira", {"leader": False, **me}))
+            mira.event(self.chat("Aldric", order), NOW + 1)
+            self.assertEqual(len([c for c in self.commands(mira.step(NOW + 2)) if c["kind"] == "clan_errand"]), goes, me)
+
+    def test_the_words_of_the_quest_are_read_as_meant(self):
+        words = Recruiter()
+        for kind, reads in (("Q_HAVE", {"part": "have", "monster": 20685}), ("Q_STUCK", {"part": "stuck", "monster": 20685}),
+                            ("Q_STUCK_STATUE", {"part": "stuck", "monster": 0}), ("Q_NO_HERB", None),
+                            ("Q_SYMBOLS", {"part": "symbol"}), ("Q_GOING", {"part": "going"}), ("Q_HERBS", None)):
+            for text in getattr(words, kind):
+                self.assertEqual(read_quest(text.format(shaman="Vanor Silenos Shaman")), reads, text)
+
     def test_symbols_herbs_and_the_hand_over(self):
-        members = [{"name": n, "level": 45, "online": True, "grade": 5, "unit": 0, "seen": 0}
+        members = [{"name": n, "level": 50, "online": True, "grade": 5, "unit": 0, "seen": 0}
                    for n in ("Mira", "Kael", "Bran", "Dana")]
         boss = self.talk("Aldric")
         lead = {"leader": True, "may_invite": False, "room": 0, "members": members, "recruits": False,
@@ -328,6 +396,9 @@ class TalkTest(unittest.TestCase):
         low = self.talk("Pip", 3)
         low.told(self.status("Pip", {"leader": False}, level=35))
         self.assertFalse(low.event(self.chat("Aldric", call.text), NOW + 1))  # the statue takes 40+
+        low.told(self.status("Pip", {"leader": False}, level=45))
+        low.rng.random = lambda: 0.0
+        self.assertFalse(low.event(self.chat("Aldric", call.text), NOW + 1))  # and the shamans are of level 49 to 55
         # with the symbol beside the leader: a trade, the symbol in, OK
         mira.told(self.status("Mira", {"leader": False, "errand": {"quest": 501, "part": "deliver", "holds": P.SYMBOL}},
                               players=[("Aldric", 900)], at=NOW + 300))

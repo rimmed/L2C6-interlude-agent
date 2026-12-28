@@ -12,6 +12,7 @@ the society sends them.
 
 from __future__ import annotations
 
+import itertools
 import os
 import random
 import re
@@ -28,8 +29,8 @@ from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
 from ..clan.ambition import HUNTER_LEVEL, PART_MONSTERS
 from ..clan.ambition import QUEST as AMBITION_QUEST
-from ..clan.proof import (ANEW, BLOOD, DELIVER, KALIS_FIRST, MEMBER_LEVEL, POISONED, SHAMAN_NAMES, START, SYMBOL_PART,
-                          WAIT_SYMBOLS)
+from ..clan.proof import (ANEW, BLOOD, DELIVER, HELPER_LEVEL, HERBS, KALIS_FIRST, MEMBER_LEVEL, POISONED, SHAMAN_LEVELS,
+                          SHAMAN_NAMES, START, SYMBOL_PART, WAIT_SYMBOLS)
 from ..clan.proof import QUEST as PROOF_QUEST
 from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_hand, read_level, read_need, read_put, read_quest
 from ..clan.state import ClanMember, ClanState
@@ -80,6 +81,8 @@ Q_SYMBOLS_EVERY_S, Q_HERBS_EVERY_S = 600.0, 900.0
 #: that the quest begins anew is news for so long
 Q_ANEW_S = 900.0
 Q_HUNT_EVERY_S = 1500.0
+#: that a member cannot do its part is news for so long
+STUCK_NEWS_S = 600.0
 #: a thing of the quest is handed to the leader from this near, and tried again after so long
 HAND_RANGE, HAND_EVERY_S = 140.0, 40.0
 #: adena for the first level goes to a leader in sight (the character walks up to it), and is offered this often
@@ -125,6 +128,12 @@ class ClanTalk:
         #: the leader: the members that said they come to the statue, in that order; when it spoke of the quest last
         self._helpers: list[str] = []
         self._quest_said: dict[str, float] = {}
+        #: ... whom it sent to which shaman, who has the herb already, and who could not get it
+        self._herbs: dict[str, int] = {}
+        self._have: dict[str, int] = {}
+        self._refused: set[tuple[str, int]] = set()
+        #: a member: the herb it spoke of last, and when the part was closed that it could not do
+        self._herb_told, self._closed_at = 0, 0.0
         #: a member: the thing it hands to the leader in the trade it has opened (0: none), and when it tried last
         self._handing, self._handed_at = 0, 0.0
         #: adena of the trade that is being opened with the leader (the clan's first level), and when it was offered
@@ -547,11 +556,17 @@ class ClanTalk:
         if self.me.get("leader"):
             if quest["part"] == "going" and speaker not in self._helpers:
                 self._helpers.append(speaker)
-            return quest["part"] == "going"
+            if quest["part"] in ("have", "stuck"):
+                self._herb_news(speaker, quest["part"], int(quest["monster"]))
+            return quest["part"] in ("going", "have", "stuck")
         errand = self.me.get("errand") or {}
         # the poisoned leader has its symbols: who is named for a herb leaves the way to the statue
         past = quest["part"] == "herb" and errand.get("part") in (SYMBOL_PART, DELIVER) and not errand.get("herb") \
             and errand.get("holds") != BLOOD
+        # ... and the leader may send it to another shaman than before
+        other = (quest.get("who") or {}).get(self.name.lower())
+        past = past or errand.get("part") == "herb" and not errand.get("herb") and bool(errand.get("monster")) \
+            and other is not None and other != errand["monster"]
         if from_leader and quest["part"] == ANEW:  # whatever it was sent on; the statue wants its old symbol forgotten
             self._out.append(self._command("clan_errand", f"{speaker} begins the clan's quest anew", quest=PROOF_QUEST, part=ANEW))
             return True
@@ -566,7 +581,7 @@ class ClanTalk:
         if quest["part"] == SYMBOL_PART:
             if self.me.get("gave_symbol"):
                 return False  # the call is for the others
-            if int(self._status.get("level") or 0) < MEMBER_LEVEL or self.rng.random() > 0.5 + 0.5 * self.leaning.loyalty:
+            if int(self._status.get("level") or 0) < HELPER_LEVEL or self.rng.random() > 0.5 + 0.5 * self.leaning.loyalty:
                 return False
             self._say("clan", self.words.line("q_going"), then=(
                 {"kind": "clan_errand", "args": {"quest": PROOF_QUEST, "part": SYMBOL_PART},
@@ -581,6 +596,9 @@ class ClanTalk:
             return True
         monster = (quest.get("who") or {}).get(self.name.lower())
         if quest["part"] == "herb" and monster:
+            closed = self.me.get("errand_closed") or {}
+            if closed.get("part") == "herb" and closed.get("monster") == monster:
+                return True  # it has said already that it cannot
             self._say("clan", self.words.line("q_ok"), then=(
                 {"kind": "clan_errand", "args": {"quest": PROOF_QUEST, "part": "herb", "monster": monster},
                  "why": f"{speaker} sends it for a herb"},))
@@ -596,6 +614,7 @@ class ClanTalk:
             self._anew_at = anew
             self._quest_said.clear()
             self._helpers.clear()
+            self._herbs, self._have, self._refused = {}, {}, set()
             self._say("clan", self.words.line("q_anew"))
             return
         if stage in PART_MONSTERS and int(self.clan.get("online") or 0) >= 2:
@@ -617,10 +636,69 @@ class ClanTalk:
         three = ([name for name in self._helpers if name in able] + [n for n in able if n not in self._helpers])[:3]
         if len(three) < 3:
             return  # the three that gave the symbols are not all here
+        again = self._quest_said.get(stage) is not None
         self._quest_said[stage] = now
-        self._say("clan", self.words.line("q_herbs"))
-        for name, shaman in zip(sorted(three), SHAMAN_NAMES.values()):  # the same one each when it is said again
-            self._say("clan", self.words.line("q_herb", name=name, shaman=shaman))
+        levels = {m["name"]: int(m.get("level") or 0) for m in self.me.get("members") or []}
+        shared = self._share_herbs(sorted(three), levels)
+        if shared is None:
+            if self._herbs:
+                self._herbs = {}
+                self._say("clan", self.words.line("q_no_herb"))
+            return
+        news = {name: shaman for name, shaman in shared.items() if self._herbs.get(name) != shaman}
+        self._herbs = shared
+        if not again or not news:
+            self._say("clan", self.words.line("q_herbs"))
+            news = shared
+        for name, shaman in news.items():
+            if name not in self._have:
+                self._say("clan", self.words.line("q_herb", name=name, shaman=SHAMAN_NAMES[shaman]))
+
+    def _share_herbs(self, three: list[str], levels: dict[str, int]) -> dict[str, int] | None:
+        """
+        A shaman for each of the three, ``None``: it cannot be done. The stronger ones to the stronger members, who has a
+        herb keeps to it, nobody gets what it could not do, and as few as can be are sent elsewhere than before.
+        2026-12-28 one of level 45 was sent to shamans of level 49, and one of 77 to those of 55.
+        """
+        best = None
+        for shamans in itertools.permutations(SHAMAN_NAMES):
+            shared = dict(zip(three, shamans))
+            if any((name, m) in self._refused or self._have.get(name, m) != m for name, m in shared.items()):
+                continue
+            cost = (sum(max(0, SHAMAN_LEVELS[m] - levels.get(name, 0)) ** 2 for name, m in shared.items()),
+                    sum(1 for name, m in shared.items() if self._herbs.get(name, m) != m))
+            if best is None or cost < best[0]:
+                best = cost, shared
+        return None if best is None else best[1]
+
+    def _herb_news(self, speaker: str, what: str, monster: int) -> None:
+        """The leader hears that a member has its herb, or cannot get at it (at once somebody else is sent)."""
+        name = next((n for n in (*self._helpers, *self._herbs) if n.lower() == speaker.lower()), speaker)
+        if what == "have":
+            self._have[name] = monster
+        elif monster:
+            self._refused.add((name, monster))
+            if POISONED in self._quest_said:
+                self._quest_said[POISONED] = float("-inf")
+        elif name in self._helpers:
+            self._helpers.remove(name)
+
+    def _tell_quest(self, now: float) -> None:
+        """A member says in the clan's chat that it has its herb, or that it cannot do its part of the quest."""
+        herb = int((self.me.get("errand") or {}).get("herb") or 0)
+        if herb and herb != self._herb_told:
+            shaman = next(m for m, item in HERBS.items() if item == herb)
+            self._say("clan", self.words.line("q_have", shaman=SHAMAN_NAMES[shaman]))
+        self._herb_told = herb
+        closed = self.me.get("errand_closed") or {}
+        at = float(closed.get("at") or 0.0)
+        if at <= self._closed_at or now - at > STUCK_NEWS_S:
+            return
+        self._closed_at = at
+        if closed.get("monster") in SHAMAN_NAMES:
+            self._say("clan", self.words.line("q_stuck", shaman=SHAMAN_NAMES[closed["monster"]]))
+        elif closed.get("part") == SYMBOL_PART:
+            self._say("clan", self.words.line("q_stuck_statue"))
 
     def _tell_gift(self, now: float) -> None:
         """A member says in the clan's chat what it has just put into the warehouse, so that the leader goes to look."""
@@ -747,6 +825,7 @@ class ClanTalk:
             self._hand_over(now)
             self._hand_adena(now)
             self._tell_gift(now)
+            self._tell_quest(now)
         if self._left or self.me.get("leader") or now - self._weighed_at < LEAVE_WEIGH_S:
             return
         self._weighed_at = now

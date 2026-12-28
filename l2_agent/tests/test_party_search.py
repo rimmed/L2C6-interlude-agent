@@ -69,6 +69,18 @@ class AdTest(unittest.TestCase):
                                       "text": "паті в Forsaken Plains, потрібен танк і дд, 54-64, пм"}, 10.0))
         self.assertEqual([ad.author for ad in finder._fitting(20.0)], ["Kora"])
 
+    def test_no_party_while_the_clan_waits(self):
+        """2026-12-28: the leader of a clan played 77 minutes with a stranger in the middle of the clan's quest."""
+        for waits in ("", "quest"):
+            finder = PartyFinder(persona(teamplay=1.0, extraversion=1.0), random.Random(1))
+            finder.told({"name": "Me", "level": 58, "time": 10.0, "party": [], "clan_self": {"pressing": waits}}, "dps")
+            finder.state = "seeking"
+            finder._offered("Kora", 10.0)
+            finder.step(10.0)
+            self.assertEqual(finder.expects("Kora", 11.0), not waits)
+            self.assertEqual(finder.should_accept(1.0, friend=True), not waits)
+            self.assertEqual(finder.state, "alone" if waits else "seeking")
+
     def test_its_own_ads_are_understood(self):
         finder = PartyFinder(persona(), random.Random(1))
         for i in range(40):
