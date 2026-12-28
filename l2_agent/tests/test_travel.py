@@ -12,10 +12,12 @@ from l2_agent.agent import GEODATA
 from l2_agent.geomap import GeoMap
 from l2_agent.hunting import Hunter
 from l2_agent.journal import Journal
-from l2_agent.knowledge import Point
+from l2_agent.kbservice.store import KbStore
+from l2_agent.kbservice.tables import KbTables
+from l2_agent.knowledge import Knowledge, Point
 from l2_agent.market.places import FAR_MARKETS, MARKETS
 from l2_agent.navigation import Navigator
-from l2_agent.travel import PASSAGES, Frozen, Hop, Traveller, realm
+from l2_agent.travel import PASSAGES, REFUSED_S, Frozen, Hop, Traveller, realm
 from l2_client import packets
 
 HERE = Point(12504, 16367, -4584)  # the Dark Elf Village
@@ -179,6 +181,43 @@ class JourneyTest(unittest.TestCase):
         self.assertEqual([h.npc_id for h in t.plan(porta)], [30483])
         self.assertEqual([h.npc_id for h in t.plan(third)], [30483, 30487, 30486])
         self.assertEqual([h.npc_id for h in t.plan(marsh, start=third)], [31843, 30485, 30484])
+
+    def test_cruma_tower_is_shut_above_its_level(self):
+        """2026-12-28: a healer of level 57 paid twice for the way to Mozella, who lets nobody above 55 in."""
+        marsh, porta, third = Point(20000, 110000, -3400), Point(11598, 120256, -12085), Point(17000, 112000, -6600)
+        t = self.start(marsh)
+        t._network = lambda: PASSAGES
+        for level, way in ((55, [30483]), (56, None)):
+            t.session.char.level = level
+            hops = t.plan(porta)
+            self.assertEqual(hops and [h.npc_id for h in hops], way)
+        self.assertEqual([h.npc_id for h in t.plan(marsh, start=third)], [31843, 30485, 30484], "out it comes")
+
+    def test_a_gatekeeper_that_refused_is_not_asked_again_soon(self):
+        t = self.start(self.GATE)
+        del t.teleport
+        t.fee, t.visit = lambda *a: 100, lambda *a, **kw: SimpleNamespace(links=[])
+        t.talker = SimpleNamespace(choose=lambda dialog, *patterns: "link", follow=lambda link, **kw: None)
+        t.fighter.attackers = lambda: [1]
+        self.assertFalse(Traveller.teleport.__wrapped__(t, 1, "Shore"))
+        self.assertEqual([h.destination for h in t.plan(self.GOAL)], ["Shore"], "a monster was at it")
+        t.fighter.attackers = lambda: []
+        self.assertFalse(Traveller.teleport.__wrapped__(t, 1, "Shore"))
+        self.assertEqual([h.destination for h in t.plan(self.GOAL)], ["Mines"])
+        self.assertFalse(Traveller._refused, "each character has its own")
+        with mock.patch("l2_agent.travel.time.time", lambda now=time.time(): now + REFUSED_S + 1.0):
+            self.assertEqual([h.destination for h in t.plan(self.GOAL)], ["Shore"])
+
+    def test_the_marsh_over_the_tower_is_no_town(self):
+        t = self.start(Point(16504, 113544, -3576))  # Lorain
+        store = KbStore(KbTables.shared())
+        t.session.knowledge, t.session.char.class_id = Knowledge(store=store), 16
+        t._towns = store.gatekeepers
+        for level in (30, 57):
+            t.session.char.level = level
+            self.assertEqual(t.here.name, "Dion")
+            self.assertFalse(t.town.contains(*t.session.position[:2]))
+            self.assertTrue(t.town.contains(17032, 146072), "the square of Dion")
 
     def test_a_destination_the_map_knows_a_way_from_is_kept_after_a_lost_walk(self):
         t = self.start(self.GATE)
@@ -444,11 +483,10 @@ class GoHomeTest(unittest.TestCase):
 
     def go(self, scrolls=0, way=True, escapes=True):
         done = []
-        s = SimpleNamespace(position=(0, 0, 0), items_of=lambda _i: [{}] * scrolls, world=SimpleNamespace(dead=False),
-                            knowledge=SimpleNamespace(nearest_spawn=lambda *_a: TOWN))
+        s = SimpleNamespace(position=(0, 0, 0), items_of=lambda _i: [{}] * scrolls, world=SimpleNamespace(dead=False))
         t = Traveller.__new__(Traveller)
         t.session = s
-        t.nearest_type = lambda _kind: 30080
+        t._town_gate = lambda: TOWN
         t.escape = lambda: done.append("scroll") or escapes
         t.plan = lambda _goal: [] if way else None
         t.reach = lambda goal, arrive: done.append("walk") or goal == TOWN

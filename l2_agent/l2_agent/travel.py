@@ -16,8 +16,9 @@ import random
 import re
 import time
 from collections import deque
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Callable
+from types import MappingProxyType
 
 from l2_client import packets
 
@@ -62,6 +63,8 @@ LOST_TIMES = 2
 DEADLY_ROUND = 12000.0
 #: ... and nobody walks that way from so near the place where the walk began: it comes to life in that very town
 DEADLY_START = 5000.0
+#: a gatekeeper that did not send the character where it asked to go is not asked for that again for so long
+REFUSED_S = 1200.0
 #: a destination among monsters far above the character's level counts so many units more: Antharas' Lair at level 40
 HARSH_EFFORT = 40000.0
 #: ... so near: the dragons do not stand at the arrival, but on the way on from it
@@ -121,11 +124,16 @@ class Hop:
     arrival: Point
     #: the gatekeeper's list of this name, ``None``: its ordinary one
     listing: str | None = None
+    #: who is above this level is not let through, ``None``: everybody is
+    max_level: int | None = None
 
 
+#: the highest level Mozella lets into Cruma Tower
+CRUMA_LEVEL = 55
 #: gatekeepers that lead for nothing into places no way on foot leads to, and between their floors: the ruins under
 #: Talking Island and Cruma Tower (``ai/areas/CrumaTower``: up to level 55)
-PASSAGES = [(npc_id, stands, [Hop(npc_id, words, 0, arrival)]) for npc_id, stands, words, arrival in (
+PASSAGES = [(npc_id, stands, [Hop(npc_id, words, 0, arrival, max_level=CRUMA_LEVEL if npc_id == 30483 else None)])
+            for npc_id, stands, words, arrival in (
     (30427, Point(-113490, 235526, -3640), "Teleport into the ruins", Point(48586, 248459, -6160)),
     (30429, Point(49328, 248416, -5952), "Teleport out of the ruins", Point(-112899, 234942, -3688)),
     (30483, Point(17296, 114176, -3440), "Teleport into the Tower", Point(17728, 113968, -11671)),
@@ -181,6 +189,8 @@ class Traveller:
     _ignored, _no_scroll_until = False, 0.0
     #: where the character stood when the server ignored its scrolls
     _ignored_at: Point | None = None
+    #: (gatekeeper, destination) it was not sent to though it asked: until when it does not ask again
+    _refused: Mapping[tuple[int, str], float] = MappingProxyType({})
 
     def __init__(self, session: Session, nav: Navigator, talker: Talker, fighter: Fighter):
         self.session = session
@@ -234,12 +244,19 @@ class Traveller:
     @property
     def town(self) -> Area:
         """The town or village of the area nearest to the character: the surroundings of its gatekeeper."""
-        s = self.session
-        keeper = self.nearest_type("Teleporter")
-        spawn = s.knowledge.nearest_spawn(keeper, *s.position[:2], self.here) if keeper is not None else None
+        spawn = self._town_gate()
         if spawn is None:
             return self.here
         return Area("town", spawn.x - TOWN, spawn.x + TOWN, spawn.y - TOWN, spawn.y + TOWN)
+
+    def _town_gate(self) -> Point | None:
+        """
+        Where the nearest gatekeeper of a town in the area stands. Not those inside Cruma Tower and the like: 2026-12-28 a
+        healer took the marsh above them for a town and waited there for a party, where nobody comes by.
+        """
+        here, (x, y, _) = self.here, self.session.position
+        gates = [p for _, p, _ in sorted(self._towns(), key=lambda gate: gate[0]) if here.contains(p.x, p.y)]
+        return min(gates, key=lambda p: p.distance(x, y), default=None)
 
     def nearest(self, npc_ids) -> int | None:
         """The NPC of ``npc_ids`` whose spawn in the area is nearest, ``None`` when none spawns there."""
@@ -388,8 +405,7 @@ class Traveller:
             return True
         if s.world.dead:
             return False
-        keeper = self.nearest_type("Teleporter")
-        spawn = s.knowledge.nearest_spawn(keeper, *s.position[:2], self.here) if keeper is not None else None
+        spawn = self._town_gate()
         if spawn is not None and self.plan(spawn) is not None and self.reach(spawn, arrive=1000):
             return True
         return not s.world.dead and (self.town.contains(*s.position[:2]) or unstuck and self._unstuck())
@@ -670,6 +686,8 @@ class Traveller:
                 self.observer.after_jump()
             return True
         log.warning("The teleport to %s did not happen", destination)
+        if not s.world.dead and not self.fighter.attackers():
+            self._refused = {**self._refused, (npc_id, destination): time.time() + REFUSED_S}
         return False
 
     # ------------------------------------------------------------------
@@ -728,6 +746,9 @@ class Traveller:
                 if walk == float("inf") or walk > (GATEKEEPER_RANGE if hops else walkable):
                     continue
                 for hop in offers:
+                    if hop.max_level is not None and s.char.level > hop.max_level \
+                            or self._refused.get((hop.npc_id, hop.destination), 0.0) > now:
+                        continue
                     if any(arrival == hop.arrival and until > now and not (daring and around) and goal.distance(p.x, p.y) <= around
                            for (arrival, p), (until, around) in self._dead_ends.items()):
                         continue
