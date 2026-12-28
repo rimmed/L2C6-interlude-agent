@@ -765,7 +765,16 @@ public abstract class WorldObject extends ListenersContainer implements IPositio
 				World.getInstance().switchRegion(this, newRegion);
 				setWorldRegion(newRegion);
 			}
+			
+			onPositionChanged();
 		}
+	}
+	
+	/**
+	 * Called whenever the position of a spawned object has been set.
+	 */
+	protected void onPositionChanged()
+	{
 	}
 	
 	/**

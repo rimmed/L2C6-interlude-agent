@@ -239,6 +239,7 @@ import org.l2jmobius.gameserver.model.script.Quest;
 import org.l2jmobius.gameserver.model.script.QuestState;
 import org.l2jmobius.gameserver.model.script.QuestTimer;
 import org.l2jmobius.gameserver.model.script.timers.TimerHolder;
+import org.l2jmobius.gameserver.model.sight.MonsterSight;
 import org.l2jmobius.gameserver.model.sevensigns.SevenSigns;
 import org.l2jmobius.gameserver.model.sevensigns.SevenSignsFestival;
 import org.l2jmobius.gameserver.model.siege.Castle;
@@ -541,6 +542,8 @@ public class Player extends Playable
 	private final Location _lastServerPosition = new Location(0, 0, 0);
 	
 	private final AtomicBoolean _blinkActive = new AtomicBoolean();
+	
+	private final MonsterSight _monsterSight = new MonsterSight(this);
 	
 	private final Map<Element, AtomicInteger> _elementSeeds = new HashMap<>(4);
 	{
@@ -4698,6 +4701,20 @@ public class Player extends Playable
 	 * </ul>
 	 * @param worldObject The WorldObject to target
 	 */
+	/**
+	 * @return which monsters the client of this Player is told about
+	 */
+	public MonsterSight getMonsterSight()
+	{
+		return _monsterSight;
+	}
+	
+	@Override
+	protected void onPositionChanged()
+	{
+		_monsterSight.onMoved();
+	}
+	
 	@Override
 	public void setTarget(WorldObject worldObject)
 	{
