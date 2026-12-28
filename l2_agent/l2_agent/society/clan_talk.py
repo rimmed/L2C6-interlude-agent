@@ -82,7 +82,7 @@ Q_HUNT_EVERY_S = 1500.0
 #: a thing of the quest is handed to the leader from this near, and tried again after so long
 HAND_RANGE, HAND_EVERY_S = 140.0, 40.0
 #: adena for the first level goes to a leader in sight (the character walks up to it), and is offered this often
-ADENA_ITEM, HAND_ADENA_RANGE, HAND_ADENA_EVERY_S = 57, 1200.0, 300.0
+ADENA_ITEM, HAND_ADENA_RANGE, HAND_ADENA_EVERY_S = 57, 1200.0, 120.0
 #: ... and after a trade that did not open so soon again
 HAND_ADENA_AGAIN_S = 45.0
 #: a member in a town asks a leader it does not see where to hand it over, this often; the leader waits on the market so
@@ -645,7 +645,7 @@ class ClanTalk:
         (the character walks up), as players do.
         """
         adena = int(self.me.get("hand") or 0)
-        if not adena or self._status.get("trade") or now - self._adena_at < HAND_ADENA_EVERY_S or self._handing \
+        if not adena or self._status.get("trade") or self._handing \
                 or (self._status.get("play") or "") == "fight":
             return
         leader = str(self.clan.get("leader") or "")
@@ -655,6 +655,8 @@ class ClanTalk:
             if self.me.get("leader_online") and self._town() and self._free() and now - self._where_at >= HAND_ASK_EVERY_S:
                 self._where_at = now
                 self._say("whisper", self.words.line("hand_where"), leader)
+            return
+        if now - self._adena_at < HAND_ADENA_EVERY_S:
             return
         self._handing_adena, self._adena_at = adena, now
         self._out.append(self._command("trade_open", "adena for the clan's first level, to the leader", player=leader))
