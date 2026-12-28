@@ -153,6 +153,15 @@ class LeaderTest(unittest.TestCase):
 
     def play(self, server: Server, steps: int = 40) -> ClanAmbition:
         quest = ClanAmbition(server, server, server, server)
+
+        def with_party(part) -> bool:
+            """The clan's party (tests.test_clan_muster) has killed what gives the things; the gravekeeper is the leader's."""
+            step = quest.step()
+            for item, _ in getattr(step, "givers", ()):
+                server.items[item] = step.count
+            return isinstance(step, A.Keeper)
+
+        quest._with_party = with_party
         for _ in range(steps):
             if quest.stage() == A.DONE:
                 break

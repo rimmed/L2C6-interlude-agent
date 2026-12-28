@@ -42,7 +42,7 @@ from .events import EventFeed
 from .hot import HotReload
 from .party_play import PartyPlay
 from .port import MindPort, write_json
-from .rally import NOBODY, WITH, Rally
+from .rally import AT_EXIT, NOBODY, WITH, Rally
 from .tuning import Tuning
 
 if TYPE_CHECKING:
@@ -887,6 +887,8 @@ class Mind:
             return self._prepare(bool(a.get("dungeon", False)), float(a.get("minutes", HUNT_MIN)),
                                  bool(a.get("trip", False)))
         if k == "travel":
+            if a.get("part"):
+                return self._to_clan_hunt(a["place"], str(a["part"]), str(a.get("leader") or ""))
             return self._travel(a["place"], a.get("level"), str(a.get("leader") or ""), bool(a.get("alone", True)))
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
@@ -981,6 +983,34 @@ class Mind:
                 return True, f"{WITH} {leader}"
         ok = self.character.traveller.reach(spot, arrive=600)
         return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
+
+    def _to_clan_hunt(self, name: str, part: str, leader: str = "") -> tuple[bool, str]:
+        """
+        With the clan's party to its hunt: all meet at the gatekeeper's exit, one goes first and waits for who falls behind
+        (:meth:`Rally.march`), the others follow it.
+        """
+        from ..clan.ambition import GROUNDS  # noqa: PLC0415
+
+        c, s = self.character, self.session
+        ambition = c.clan_desk.ambition if c.clan_desk is not None else None
+        spot = ambition.camp(part) if ambition is not None and part in GROUNDS else None
+        if spot is None:
+            return False, f"no hunt {part!r} of the clan known"
+        self._went = (name, spot.x, spot.y)
+        out = GROUNDS[part].exit
+        rally = Rally(s, c.traveller, lambda oid: PartyPlay(s, c.fighter, c.fighter.nav).where(oid))
+        ahead = s.distance(spot.x, spot.y) + AT_EXIT < out.distance(spot.x, spot.y)
+        if not ahead:
+            place = {"place": name, "x": spot.x, "y": spot.y, "z": spot.z, "exit": [out.x, out.y, out.z], "way_pack": math.inf}
+            met = rally.meet(place, leader, alone=False, half=True)
+            if met in ("", NOBODY):
+                return False, met or f"did not get to {name}"
+            if leader and met != WITH:
+                return False, NOBODY  # who goes first is not here
+        if leader:
+            return True, f"{WITH} {leader}"
+        ok = rally.march(spot)
+        return ok, f"{'at' if ok else 'did not get to'} {name}"
 
     def _with_way(self, place: dict) -> dict | None:
         """

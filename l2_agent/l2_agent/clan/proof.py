@@ -124,6 +124,10 @@ class AllianceProof:
         """A member the statue has had already: it takes nobody twice."""
         return QUEST in self.session.quests
 
+    def rests(self, now: float) -> bool:
+        """Nobody is called together for this quest (the interface of :class:`~.ambition.ClanAmbition`)."""
+        return False
+
     def holds(self) -> int:
         """The thing of the quest a member carries for its leader (0: none)."""
         return next((item for item in HANDED if self._has(item)), 0)

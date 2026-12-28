@@ -57,6 +57,8 @@ WORDS: dict[str, tuple[str, ...]] = {
     "farewell_deaths": ("сорі, забагато смертей, я пас. бб", "не йде сьогодні, я пішов, сорі", "все, досить лежати, бб"),
     "farewell_lost": ("сорі, не можу до вас дійти, бб", "не добираюсь до вас, вийду, сорі"),
     "farewell_clan": ("сорі, клан кличе на квест, піду. бб", "мушу йти, кланові треба поміч з квестом. дякую за паті"),
+    "clan_done": ("все, тут зробили. дякую всім, паті розпускаю", "на сьогодні тут усе, дяк всім за поміч! бб"),
+    "regroup": ("вертайтесь всі в місто, зберемось і підемо разом", "я в місті. вертайтесь теж, сам до вас не дійду"),
     "farewell_wait": ("довго збираємось, я піду. бб", "щось не збираємось сьогодні, пас, сорі", "не дочекаюсь, піду. бб всім"),
     "empty": ("тут пусто, го в {place}", "нема кого бити, йдемо в {place}", "мобів нема, міняємо місце, йдемо в {place}"),
     "move": ("тут важкувато, го в {place}", "може змінимо місце? йдемо в {place}", "тут складно, йдемо в {place}"),
@@ -124,6 +126,11 @@ class PartyTalk:
         if not re.search(r"\b(idemo?|hodimo?|pohnali|rushaemo|zbir|mi (v|na|u)|bizimo?|ho|go|tut i?e misc\w*)\b", s):
             return ""
         return place_in(text)
+
+    @staticmethod
+    def regroups(text: str) -> bool:
+        """"вертайтесь в місто": the leader wants the party back in the town, to set out anew."""
+        return "?" not in text and bool(re.search(r"\bвертайтесь\b", unslip(text, KNOWN).lower()))
 
     @staticmethod
     def is_empty(text: str) -> bool:

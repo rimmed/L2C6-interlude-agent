@@ -84,6 +84,9 @@ def read_put(text: str) -> bool:
 SHAMANS = {"Vanor Silenos Shaman": 20685, "Harit Lizardman Shaman": 20644, "Oel Mahum Witch Doctor": 20576}
 #: ... and the hunts of the one for its fifth (503): a name in the line -> the part
 HUNTS = {"blitz wyrm": "wyrms", "яйця": "eggs", "lesser giant": "giants", "grave ": "graves"}
+#: ... the hunts it goes to as a party: a word of the call -> a monster of the hunt
+MUSTERS = {"велетн": 20654, "цвинтар": 20668}
+_SECOND = re.compile(r"друге паті збирає ([A-Za-z0-9]{2,16}): ([A-Za-z0-9, ]+)", re.I)
 _STATUE = r"\bstatu\w*"
 _GOING = r"\b(idu|bizu|vze idu|zaraz budu)\b"
 _SENT = re.compile(r"([A-Za-z0-9]{2,16}) (?:з|на|from) (" + "|".join(SHAMANS) + ")", re.I)
@@ -99,6 +102,12 @@ def read_hand(text: str) -> bool:
 EGGS_OF = {"Thunder Wyrm": 20243, "Drake": 20137}
 
 
+def read_second(text: str) -> tuple[str, list[str]] | None:
+    """The leader names a second party at the muster: who gathers it, and whom."""
+    m = _SECOND.search(text)
+    return (m[1], [name for name in re.split(r"[, ]+", m[2]) if name]) if m else None
+
+
 def read_quest(text: str) -> dict | None:
     """
     A line of the clan's quest: ``{"part": "symbol"}`` (the leader calls three members to the statue),
@@ -106,8 +115,14 @@ def read_quest(text: str) -> dict | None:
     killed it, all begin again), ``{"part": "going"}`` (a member answers that it comes), ``{"part": "have" | "stuck",
     "monster": shaman id}`` (it has the shaman's herb, or cannot get at it; 0: at the statue), ``{"part": "no symbol"}`` (it was named for a herb, but the statue never had
     a symbol of it), ``{"part": "here", "x": x, "y": y}`` (the leader tells its company where it hunts; ``"monster"``: only that one is needed any more), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
-    of the quest for the fifth level), or ``None``.
+    of the quest for the fifth level), ``{"part": "muster", "monster": id}`` (it calls the clan together, to go to that
+    monster as a party), ``{"part": "later"}`` (the muster is over), or ``None``.
     """
+    if re.search(r"збір (скасовую|закінчено)", text.lower()):
+        return {"part": "later"}
+    if re.search(r"\bзбір\b.*гейткіпер", text.lower()):
+        monster = next((i for word, i in MUSTERS.items() if word in text.lower()), 0)
+        return {"part": "muster", "monster": monster} if monster else None
     sent = {name.lower(): next(i for shaman, i in SHAMANS.items() if shaman.lower() == which.lower())
             for name, which in _SENT.findall(text)}
     if sent:
@@ -272,6 +287,15 @@ class Recruiter:
                    "Печера Гігантів, Lesser Giant для квесту клану, потрібна поміч 55+"),
         "graves": ("іду на Grave Guard на цвинтар Адена, квест на 5 рівень клану. хто 55+ зі мною?",
                    "цвинтар біля Адена: ключі з Grave Keymaster для квесту клану, хто 55+ ходімо")}
+    Q_MUSTER = {
+        "giants": ("збір в Адені біля гейткіпера, йдемо паті на велетнів у Печеру Гігантів. хто 55+? треба танк і хіл",
+                   "народ, збір біля гейткіпера в Адені: квест на 5 лвл клану, паті на велетнів. 55+, без танка і хіла не підемо"),
+        "graves": ("збір в Адені біля гейткіпера, йдемо паті на цвинтар за ключами. хто 55+? треба танк і хіл",
+                   "народ, збір біля гейткіпера в Адені: квест на 5 лвл клану, паті на цвинтар. 55+, без танка і хіла не підемо")}
+    Q_MUSTER_COMING = ("+ йду на збір, {role} {level}", "іду в Аден, {role} {level}", "+ зараз буду в Адені, {role} {level}")
+    Q_SECOND = ("друге паті збирає {name}: {names}",)
+    Q_LATER = ("збір скасовую, не вистачає людей. спробуємо пізніше", "збір скасовую, без танка і хіла там робити нічого. ще покличу")
+    Q_ENOUGH = ("збір закінчено, тут усе зробили. дякую всім!", "все, збір закінчено, дякую! далі покличу")
     #: where the leader hunts, as the client's /loc shows it
     Q_HERE = ("я на {x} {y}, підходьте", "хто йде до мене: я біля {x} {y}", "я тут {x} {y}, тут і б'ю")
     Q_HERE_ONLY = ("я на {x} {y}, лишились тільки {monster}", "я тут {x} {y}, б'ємо тільки {monster}, решта вже є")

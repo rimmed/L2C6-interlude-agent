@@ -86,7 +86,11 @@ class PartyLife:
 
     def too_hard(self, now: float) -> bool:
         """Whether the place is nothing for the party: the leader looks for another one."""
-        return self._recent(self.deaths, now) + self._recent(self.falls, now) >= PARTY_DEATHS
+        return self.fallen(now) >= PARTY_DEATHS
+
+    def fallen(self, now: float) -> int:
+        """The party's deaths of late, its own too."""
+        return self._recent(self.deaths, now) + self._recent(self.falls, now)
 
     def moved(self) -> None:
         self.deaths.clear()

@@ -28,7 +28,8 @@ from ..clan.growth import CALL_EVERY_S as NEED_EVERY_S
 from ..clan.leader import ACADEMY, MEMBER, REFUSES_BELOW, ClanLeader
 from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
-from ..clan.ambition import HUNTER_LEVEL, PART_MONSTERS, still_needed
+from ..clan.muster import LATER, MUSTER
+from ..clan.ambition import GROUNDS, HUNTER_LEVEL, PART_MONSTERS, still_needed
 from ..clan.ambition import QUEST as AMBITION_QUEST
 from ..clan.proof import (ANEW, BLOOD, DELIVER, HELPER_LEVEL, HERB_LEVELS, HERBS, KALIS_FIRST, POISONED, SHAMAN_LEVELS, SHAMAN_NAMES,
                           START, SYMBOL, SYMBOL_PART, WAIT_SYMBOLS)
@@ -82,6 +83,8 @@ Q_SYMBOLS_EVERY_S, Q_HERBS_EVERY_S = 600.0, 900.0
 #: that the quest begins anew is news for so long
 Q_ANEW_S = 900.0
 Q_HUNT_EVERY_S = 1500.0
+#: ... and calls its clan to the muster, until they set out
+Q_MUSTER_EVERY_S = 420.0
 #: that a member cannot do its part is news for so long
 STUCK_NEWS_S = 600.0
 #: the leader tells its company where it hunts: when it is so far from where it said last, so often at most; and again
@@ -136,6 +139,8 @@ class ClanTalk:
         #: ... and where it said last that it hunts: x, y, when
         self._here = (0.0, 0.0, 0.0)
         self._quest_said: dict[str, float] = {}
+        #: ... the part of the quest it called the clan together for
+        self._mustered = ""
         #: ... whom it sent to which shaman, who has the herb already, and who could not get it
         self._herbs: dict[str, int] = {}
         #: ... and who else that gave a symbol goes for a herb still missing
@@ -583,6 +588,8 @@ class ClanTalk:
         if from_leader and quest["part"] == ANEW:  # whatever it was sent on; the statue wants its old symbol forgotten
             self._out.append(self._command("clan_errand", f"{speaker} begins the clan's quest anew", quest=PROOF_QUEST, part=ANEW))
             return True
+        if from_leader and quest["part"] in (MUSTER, LATER):
+            return self._to_muster(speaker, quest, errand)
         # ... and who came for one hunt of the quest for the fifth level goes along to the next
         along = errand.get("part") in PART_MONSTERS and quest["part"] in PART_MONSTERS and errand["part"] != quest["part"]
         if from_leader and along:
@@ -637,10 +644,52 @@ class ClanTalk:
             return True
         return False
 
+    def _to_muster(self, speaker: str, quest: dict, errand: dict) -> bool:
+        """The leader calls the clan together for a hunt as a party, or says that this is over."""
+        if quest["part"] == LATER:
+            if errand.get("part") == MUSTER:
+                self._out.append(self._command("clan_errand", f"{speaker} ends the muster", quest=AMBITION_QUEST, part=LATER))
+            return True
+        order = {"quest": AMBITION_QUEST, "part": MUSTER, "monster": quest["monster"]}
+        if errand.get("part") == MUSTER and errand.get("monster") == quest["monster"]:
+            return True
+        if errand.get("part") in (*PART_MONSTERS, MUSTER):  # it has agreed to an earlier hunt
+            self._out.append(self._command("clan_errand", f"{speaker} calls the clan together", **order))
+            return True
+        if errand or int(self._status.get("level") or 0) < HUNTER_LEVEL or self.rng.random() > 0.4 + 0.6 * self.leaning.loyalty:
+            return False
+        self._say("clan", self.words.line("q_muster_coming", **self._own_words()), then=(
+            {"kind": "clan_errand", "args": order, "why": f"{speaker} calls the clan together"},))
+        return True
+
+    def _muster(self, stage: str, muster: dict, now: float) -> None:
+        """The leader's calls to a hunt the clan goes to as a party (:class:`~l2_agent.clan.muster.Muster`)."""
+        if muster.get("put_off"):
+            if self._mustered:
+                self._mustered = ""
+                self._quest_said.pop(stage, None)
+                self._say("clan", self.words.line("q_later"))
+        elif muster.get("go"):
+            self._mustered = stage
+            parties = muster.get("parties") or []
+            if len(parties) > 1 and now - self._quest_said.get("second", 0.0) >= Q_HUNT_EVERY_S:
+                self._quest_said["second"] = now
+                self._say("clan", self.words.line("q_second", name=parties[1][0], names=", ".join(parties[1][1:])))
+        elif now - self._quest_said.get(stage, 0.0) >= Q_MUSTER_EVERY_S:
+            self._quest_said[stage], self._mustered = now, stage
+            self._say("clan", self.rng.choice(self.words.Q_MUSTER[stage]))
+
     def _quest_lead(self, now: float) -> None:
         """The leader in the clan's quest: calls three members to the statue, then sends them for the herbs."""
         quest = self.me.get("quest") or {}
         stage = quest.get("stage")
+        if self._mustered and stage and stage != self._mustered:
+            self._quest_said.pop(self._mustered, None)
+            self._mustered = ""
+            self._say("clan", self.words.line("q_enough"))
+        if stage in GROUNDS and int(self.clan.get("online") or 0) >= 2:
+            self._muster(stage, quest.get("muster") or {}, now)
+            return
         anew = float(quest.get("anew_at") or 0.0)
         if anew > self._anew_at and now - anew < Q_ANEW_S and stage in (START, KALIS_FIRST) and int(self.clan.get("online") or 0) >= 2:
             self._anew_at = anew

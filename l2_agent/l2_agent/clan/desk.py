@@ -24,6 +24,7 @@ from ..travel import Traveller
 from .ambition import CLAN_LEVEL as AMBITION_LEVEL
 from .ambition import QUEST as AMBITION_QUEST
 from .ambition import ClanAmbition
+from .muster import LATER, MUSTER
 from .bank import ClanBank
 from .calendar import ClanCalendar
 from .charter import ClanCharter, clan_name
@@ -275,6 +276,11 @@ class ClanDesk:
                 or not errand.get("part"):
             return False
         now = time.time() if now is None else now
+        if errand["part"] == LATER:  # the muster is over
+            if (self.memory.current.get("errand") or {}).get("part") == MUSTER:
+                self.memory.current.pop("errand")
+                self.memory.save()
+            return True
         told = {"quest": int(errand.get("quest") or 0), "part": str(errand["part"]), "monster": int(errand.get("monster") or 0)}
         closed = self.closed(now)
         if closed is not None and all(closed.get(key) == value for key, value in told.items()):
@@ -334,7 +340,7 @@ class ClanDesk:
         quest = self.quest_of(self.state.level)
         if quest is not None and quest.stage() == DONE and not self.missing() and self._open("level_up", now):
             return "level_up"  # the clan got the thing together: it is not carried round the market first
-        if quest is None or not self._under_way(quest, now):
+        if quest is None or not self._under_way(quest, now) or quest.rests(now):
             return ""
         mark = str(quest.brief(True))
         kept = self.memory.current.get("quest_mark") or ["", 0.0]
@@ -385,9 +391,13 @@ class ClanDesk:
             out["quest"] = quest.brief(True)
             if quest is self.ambition and (ground := quest.ground()) is not None:
                 out["quest"]["ground"] = list(ground)
+            if quest is self.ambition and (muster := quest.gathers(now)) is not None:
+                out["quest"]["muster"] = muster
         else:
             if (errand := self.errand(now)) is not None:
                 out["errand"] = {**errand, **self.quest(int(errand["quest"])).brief(False)}
+                if errand["part"] == MUSTER:  # whose invitation it takes
+                    out["errand"]["mates"] = [member.name for member in state.online() if member.name != s.char.name]
             if (closed := self.closed(now)) is not None:
                 out["errand_closed"] = closed
         if waits := self.pressing(now):
@@ -452,7 +462,7 @@ class ClanDesk:
                 offer("errand", UNDER_WAY)
             return out
         quest = self.quest_of(state.level)
-        if quest is not None and (stage := quest.stage()) != DONE:
+        if quest is not None and not quest.rests(now) and (stage := quest.stage()) != DONE:
             if self._under_way(quest, now):
                 offer("quest", UNDER_WAY)  # the members wait for it, and the poison does not
             elif quest.may_start():

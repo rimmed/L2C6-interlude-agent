@@ -13,6 +13,9 @@ whoever of the clan made it, as long as the leader stands near. So the clan come
 
 :func:`plan` names the step for the quest's condition and the bag, without a game; :class:`ClanAmbition` does it: the
 leader's :meth:`~ClanAmbition.lead` and a member's :meth:`~ClanAmbition.errand` (to hunt beside the leader).
+
+To the giants and the graves (:data:`GROUNDS`) the clan goes as an ordinary party with a tank and a healer: the leader holds
+a :class:`~.muster.Muster` in the town, its search for parties (``society.party_finder``) invites who has come.
 """
 
 from __future__ import annotations
@@ -26,6 +29,8 @@ from l2_client import packets
 
 from ..knowledge import Point
 from ..profession import Talk
+from ..roles import party_role
+from .muster import HUNTER_LEVEL, MUSTER, Comer, Ground, Muster
 
 log = logging.getLogger(__name__)
 
@@ -45,10 +50,19 @@ PLACES = {CLEO: Point(160611, 21236, -3714)}
 VALLEY_GATE = Point(131557, 114509, -3712)
 #: so near to the gravekeeper the fight with it begins
 BESIDE = 700
-#: who takes part in the hunts: the monsters are level 54 to 65
-HUNTER_LEVEL = 55
 #: the parts a member can come to, as the leader calls them in the clan's chat
 WYRMS_PART, EGGS_PART, GIANTS_PART, GRAVES_PART = "wyrms", "eggs", "giants", "graves"
+#: the parts the clan goes to as a party. Aden's gatekeeper sends to Silent Valley too, but from there the way to the
+#: giants is a quarter longer and leads past packs of three and four
+ADEN_GATE = Point(146737, 25807, -2013)
+GROUNDS = {GIANTS_PART: Ground("Giants' Cave", "Aden", ADEN_GATE, Point(168217, 37990, -4072)),
+           GRAVES_PART: Ground("Cemetery", "Aden", ADEN_GATE, Point(184742, 19745, -3168))}
+#: so near to the gatekeeper one is at the muster; the leader sees who stands so near
+AT_MUSTER, IN_SIGHT = 350.0, 2500.0
+#: one look round at the muster; the party has to be together so long after they were to set out
+MUSTER_LOOK_S, FORMS_S = 10.0, 300.0
+#: the party goes from camp to camp among so many of the fullest
+CAMPS = 4
 #: one step of the leader hunts so long, a member stays with it so long, the two wyrms beside their caller take
 HUNT_S, COMPANY_S, WYRMS_S = 1800.0, 1800.0, 600.0
 #: a called monster is in sight after so long, or it is not there (any more)
@@ -111,6 +125,11 @@ def monsters_of(part: str, monster: int = 0) -> set[int]:
     """What a member hunts there; ``monster``: one of those the leader still needs, the ones that give nothing more left out."""
     still = {m for _, group in DRAGONS.givers if monster in group for m in group}
     return still if part == EGGS_PART and still else PART_MONSTERS[part]
+
+
+def part_of(monster: int) -> str:
+    """The part played as a party that ``monster`` belongs to."""
+    return GRAVES_PART if monster in PART_MONSTERS[GRAVES_PART] else GIANTS_PART
 
 
 def still_needed(part: str, have: dict) -> int:
@@ -186,6 +205,9 @@ class ClanAmbition:
         self._hunts = False
         #: a member: the part whose leader it did not find, since when
         self._missed = ("", 0.0)
+        #: the leader: who of the clan comes along to the next hunt; what it had when they set out
+        self.muster = Muster()
+        self._had: tuple = ()
 
     # ------------------------------------------------------------------
     # What is
@@ -215,6 +237,29 @@ class ClanAmbition:
         monsters = PART_MONSTERS.get(self.stage(), ())
         near = any(p.distance(*home[:2]) <= NEAR_CAMP for m in monsters for p in s.knowledge.spawn_points(m))
         return (int(home[0]), int(home[1])) if near else None
+
+    def rests(self, now: float) -> bool:
+        """The leader waits for a better hour to call the clan together."""
+        return self.muster.rests(now) and self.stage() in GROUNDS
+
+    def gathers(self, now: float) -> dict | None:
+        """The leader's muster for the status: who has come, the parties once they set out; ``None``: it holds none."""
+        part, m = self.stage(), self.muster
+        if part not in GROUNDS:
+            return None
+        if m.rests(now):
+            return {"part": part, "put_off": True}
+        if m.part != part:
+            return {"part": part}
+        return {"part": part, "came": [c.name for c in m.came], "go": bool(m.gone_at), "parties": m.parties,
+                **({"keeper": True} if isinstance(self.step(), Keeper) else {})}
+
+    def camp(self, part: str) -> Point | None:
+        """Where the party hunts for ``part``: the camp with the most of its monsters; at one of them, the next."""
+        s = self.session
+        known = camps([p for m in sorted(PART_MONSTERS[part] - {GRAVEKEEPER}) for p in s.knowledge.spawn_points(m)])[:CAMPS]
+        at = next((i for i, p in enumerate(known) if s.distance(p.x, p.y) <= 1500), -1)
+        return known[(at + 1) % len(known)] if known else None
 
     def may_start(self) -> bool:
         """The leader is a match for the monsters of the quest (with its clan around it)."""
@@ -248,6 +293,8 @@ class ClanAmbition:
         facts, step = q.book.facts(QUEST), self.step()
         before = self._mark(facts)
         log.info("Pursuit of Clan Ambition: cond %s, %s", s.quests.get(QUEST), step)
+        if getattr(step, "part", "") in GROUNDS and not self._with_party(step.part):
+            return not self.refusal
         if isinstance(step, Talk):
             self._talk(step, facts)
         elif isinstance(step, Wyrms):
@@ -261,6 +308,52 @@ class ClanAmbition:
         if not moved and not self.refusal:
             self.refusal = getattr(q, "refusal", "") or f"no progress at condition {s.quests.get(QUEST)}"
         return moved
+
+    def _with_party(self, part: str) -> bool:
+        """
+        The leader before a hunt of the whole clan: to the town and wait there until enough have come, then for its party.
+        True when it stands in it: the party plays by itself (:mod:`l2_agent.mind.party_play`), only the gravekeeper and its
+        coffer are the leader's.
+        """
+        s, m, now = self.session, self.muster, time.time()
+        if m.rests(now):
+            self.refusal = "the clan comes together later"
+            return False
+        if m.gone_at and m.part == part:
+            if s.party is not None and s.party.members:
+                if isinstance(self.step(), Keeper):
+                    return True
+            elif now - m.gone_at > FORMS_S:  # it fell apart, or never was one
+                bag = self._bag()
+                if bag == self._had:
+                    log.info("Pursuit of Clan Ambition: the party for the %s brought nothing: again later", part)
+                    m.put_off(now)
+                else:
+                    m.end()
+                return False
+            s.idle(MUSTER_LOOK_S)
+            return False
+        ground = GROUNDS[part]
+        if s.distance(ground.meets.x, ground.meets.y) > 2 * AT_MUSTER \
+                and not self.traveller.reach(ground.meets, arrive=AT_MUSTER):
+            self.refusal = f"no way to {ground.town}"
+            return False
+        m.hold(part, time.time())
+        s.idle(MUSTER_LOOK_S)
+        me = Comer(s.char.name, int(s.char.level), party_role(int(s.char.class_id)))
+        called = [c for c in s.clan.online() if c.level >= HUNTER_LEVEL and c.name != s.char.name]
+        near = {str((s.player_info.get(oid) or {}).get("name") or "") for oid, at in list(s.players.items())
+                if s.distance(at[0], at[1]) <= IN_SIGHT}
+        here = [Comer(c.name, int(c.level), party_role(int(c.class_id))) for c in called if c.name in near]
+        if m.ready(me, here, len(called), time.time()):
+            self._had = self._bag()
+            log.info("Pursuit of Clan Ambition: to the %s with %s", part, m.parties)
+        elif m.rests(time.time()):
+            log.info("Pursuit of Clan Ambition: %d came for the %s, no party with a tank and a healer: again later", len(here), part)
+        return False
+
+    def _bag(self) -> tuple:
+        return tuple(self.session.item_count(i) for i in (CRYSTAL, POWER_STONE, KEY, SCEPTER))
 
     def _mark(self, facts) -> tuple:
         s = self.session
@@ -375,6 +468,8 @@ class ClanAmbition:
         """To where the leader hunts, and its monsters beside it for a while; then the leader calls again (``""``)."""
         s = self.session
         self.refusal = ""
+        if part == MUSTER:
+            return self._to_muster(GROUNDS[part_of(monster)])
         if part not in PART_MONSTERS:
             self.refusal = f"no part {part} in the quest"
             return ""
@@ -405,6 +500,16 @@ class ClanAmbition:
             if s.distance(leader.x, leader.y) > 600:
                 self.traveller.reach(leader, arrive=300)
         return ""
+
+    def _to_muster(self, ground: Ground) -> str:
+        """A member: to where the clan meets, and wait there; the party comes as an invitation."""
+        s = self.session
+        if s.distance(ground.meets.x, ground.meets.y) > 2 * AT_MUSTER \
+                and not self.traveller.reach(ground.meets, arrive=AT_MUSTER, interrupt=self.called_off):
+            self.refusal = "" if self.called_off() else f"no way to {ground.town}"
+        else:
+            s.idle(MUSTER_LOOK_S)
+        return MUSTER
 
     def _leader_at(self) -> Point | None:
         """Where the clan's leader stands, when it is in sight."""
