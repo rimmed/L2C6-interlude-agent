@@ -365,6 +365,12 @@ class TalkTest(unittest.TestCase):
         self.assertEqual(self.sent(boss.step(NOW + 61)), {"odo": 20685})  # Pip is too low for a shaman
         boss.told(self.status("Aldric", lead, at=NOW + 70))
         self.assertEqual(self.sent(boss.step(NOW + 70)), {})
+        # later on, too, nobody goes for the found one, whoever came first
+        boss.memory.helpers.reverse()
+        boss.memory.helpers.remove("Bran")
+        for after in (2000, 4000):
+            boss.told(self.status("Aldric", lead, at=NOW + after))
+            self.assertNotIn(20576, self.sent(boss.step(NOW + after)).values())
         # one is enough: when Kael has the herb, Odo hunts no longer
         have = Recruiter(random.Random(1)).line("q_have", shaman="Vanor Silenos Shaman")
         for monster, ends in ((20685, 1), (20644, 0)):
@@ -423,6 +429,7 @@ class TalkTest(unittest.TestCase):
     def test_a_member_takes_another_shaman_but_not_the_closed_one(self):
         order = "Mira з Oel Mahum Witch Doctor"
         for me, goes in (({"errand": {"quest": 501, "part": "herb", "monster": 20644, "herb": 0}}, 1),
+                         ({"errand": {"quest": 501, "part": "herb", "monster": 0, "herb": 0}}, 1),  # its herb was found
                          ({"errand": {"quest": 501, "part": "herb", "monster": 20576, "herb": 0}}, 0),
                          ({"errand": {"quest": 501, "part": "herb", "monster": 20644, "herb": 3832}}, 0),
                          ({"errand_closed": {"quest": 501, "part": "herb", "monster": 20576, "at": NOW - 900}}, 0)):

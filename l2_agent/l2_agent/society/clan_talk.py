@@ -578,8 +578,8 @@ class ClanTalk:
             and errand.get("holds") != BLOOD
         # ... and the leader may send it to another shaman than before
         other = (quest.get("who") or {}).get(self.name.lower())
-        past = past or errand.get("part") == "herb" and not errand.get("herb") and bool(errand.get("monster")) \
-            and other is not None and other != errand["monster"]
+        past = past or errand.get("part") == "herb" and not errand.get("herb") \
+            and "monster" in errand and other is not None and other != errand["monster"]
         if from_leader and quest["part"] == ANEW:  # whatever it was sent on; the statue wants its old symbol forgotten
             self._out.append(self._command("clan_errand", f"{speaker} begins the clan's quest anew", quest=PROOF_QUEST, part=ANEW))
             return True
@@ -675,6 +675,7 @@ class ClanTalk:
                 if m.get("online") and int(m.get("level") or 0) >= HELPER_LEVEL and m["name"] not in {self.name, *self._no_symbol}]
         helpers = self.memory.helpers
         able = [name for name in helpers if name in able] + [n for n in able if n not in helpers]
+        able = [*self._have, *(n for n in able if n not in self._have)]  # who has a herb is one of the three, here or not
         if len(able) < 3:
             return  # the three that gave the symbols are not all here
         again = self._quest_said.get(stage) is not None
@@ -724,7 +725,8 @@ class ClanTalk:
         best = None
         for shamans in itertools.permutations(SHAMAN_NAMES):
             shared = dict(zip(three, shamans))
-            if any((name, m) in self._refused or self._have.get(name, m) != m for name, m in shared.items()):
+            if any((name, m) in self._refused or self._have.get(name, m) != m
+                   or name not in self._have and m in self._have.values() for name, m in shared.items()):
                 continue
             cost = (sum(max(0, SHAMAN_LEVELS[m] - levels.get(name, 0)) ** 2 for name, m in shared.items()),
                     sum(1 for name, m in shared.items() if self._herbs.get(name, m) != m))
