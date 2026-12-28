@@ -25,8 +25,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from ..fleet import RACE_CLASSES
-from ..market.places import MARKETS
+from ..market.places import FAR_MARKETS, MARKETS
 from ..nicks import nick
+from ..regions import FAR_LEVEL
 from . import server
 from .gm import MASTER, command
 
@@ -145,6 +146,7 @@ def plan(count: int, prefix: str = "ptlr", seed: int = 25, taken: set[str] | Non
         used.add(name.lower())
         level, path = rng.randint(*levels), 0
         towns = [t for t in MARKETS if level >= OUTER_FIELDS or t not in ("Dion", "Giran")]
+        towns = [t for t in towns if level >= FAR_LEVEL or t not in FAR_MARKETS]
         town = towns[i % len(towns)]
         spot = MARKETS[town]
         if level < FIRST_CLASS:

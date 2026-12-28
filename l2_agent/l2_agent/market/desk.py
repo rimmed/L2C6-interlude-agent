@@ -142,9 +142,12 @@ class MarketDesk:
         #: the players it has seen, by what they wear: who could buy a piece at all
         self.clientele = Clientele(k.item, k.item_price, root / "clientele" / f"{agent}.json")
         self._heard_at = time.time()
+        #: gear -> (the skeleton of its name, the name); the titles of stores read already
+        self._gear_names: dict[int, tuple[str, str]] = {}
+        self._titles: deque[tuple[int, str]] = deque(maxlen=200)
         #: what the merchants of the market towns sell, and what a thing costs altogether
         self.town_shops = TownShops(k)
-        #: the towns players sell shots in
+        #: the towns players sell shots in, and who sells them and the gear it heard of
         self.where = WhereSold()
         self.sources = ItemSources(k, self.prices, self.town_shops, lambda: self.town)
         self.disposition = LootDisposition(self.prices, traits, motives, self.rng, self.demand, self._common,
@@ -435,13 +438,14 @@ class MarketDesk:
     def hear(self) -> None:
         """
         What the players asked for in the chat since the last time, of the things it has in its bag or could make with
-        the recipe, in which town they sell shots, and who is about.
+        the recipe, in which town they sell shots, the gear they offer, and who is about.
         """
         # the society knows the market, not the other way
         from ..society.haggle import parse_offer, side_of  # noqa: PLC0415
         from ..society.router import skeleton  # noqa: PLC0415
 
         self.clientele.look(getattr(self.session, "player_info", {}))
+        self._read_titles()
         lines = [c for c in list(getattr(self.session, "chat", ())) if c["time"] > self._heard_at and not c["own"]]
         if not lines:
             return
@@ -451,6 +455,8 @@ class MarketDesk:
         known = {**{i: k.item_name(i) for i in GRADED_SHOTS if k.item(i) is not None}, **names}
         for line in lines:
             called = known
+            if side_of(line["text"]) == "wts" and (offered := self._gear_in(line["text"])):
+                called = {**offered, **known}
             if side_of(line["text"]) == "wtb":
                 words = skeleton(line["text"])
                 called = {**{i: n for i, n in (self._ingredients() | self._makeable()).items() if skeleton(n) in words},
@@ -460,10 +466,44 @@ class MarketDesk:
                     self.gather.seen(offer.item_id, offer.price, town_in(skeleton(line["text"])), line["time"])
                 if offer.side == "wts" and offer.item_id in GRADED_SHOTS:
                     self.where.seen(offer.item_id, town_in(skeleton(line["text"])), line["time"], line["name"])
+                elif offer.side == "wts" and self.gear is not None and self._is_gear(offer.item_id):
+                    self._offered_gear(offer.item_id, line["time"], line["name"], town_in(skeleton(line["text"])))
+                    if offer.price:
+                        self.prices.see(offer.item_id, offer.price, "chat", line["name"], now=line["time"])
                 if offer.side == "wtb" and (offer.item_id in names or offer.item_id in self._makeable()):
                     self.demand.note(offer.item_id, "asked", line["name"])
                     if offer.price:
                         self.prices.see(offer.item_id, offer.price, WANTED, line["name"], now=line["time"])
+
+    def _gear_in(self, text: str) -> dict[int, str]:
+        """The pieces of gear a line may name, by name; none for who buys no gear."""
+        from ..society.router import skeleton  # noqa: PLC0415
+
+        if self.gear is None:
+            return {}
+        if not self._gear_names:  # no answer is asked for again
+            self._gear_names = {i: (skeleton(name), name) for i, name in self.session.knowledge.gear_names().items()}
+        words = skeleton(text)
+        return {i: name for i, (short, name) in self._gear_names.items() if short and short in words}
+
+    def _offered_gear(self, item_id: int, at: float, seller: str, town: str) -> None:
+        self.gear.heard[item_id] = max(at, self.gear.heard.get(item_id, 0.0))
+        self.where.seen(item_id, town, at, seller)
+
+    def _read_titles(self) -> None:
+        """The gear the titles of the stores in sight name."""
+        from ..society.haggle import item_of  # noqa: PLC0415
+
+        now = time.time()
+        for shop in self.browser.shops_near("sell") if self.gear is not None else ():
+            read = shop["object_id"], shop.get("title") or ""
+            if read in self._titles:
+                continue
+            self._titles.append(read)
+            for part in read[1].split(","):
+                item_id = item_of(part, named) if (named := self._gear_in(part)) else None
+                if item_id in named:
+                    self._offered_gear(item_id, now, shop.get("name", ""), self.town)
 
     def chosen(self, path: str) -> list[Decision]:
         return [d for d in self.decisions if d.path == path]
@@ -765,10 +805,12 @@ class MarketDesk:
         return looked
 
     def _promising(self) -> set[str]:
-        """The owners of the stores in sight whose title names something it wants."""
+        """The owners of the stores in sight whose title names something it wants, and those heard to sell it."""
+        now = time.time()
+        heard = {name for item_id in self.wanting for name in self.where.sellers(item_id, now)}
         names = [w["name"].lower() for w in self.wanting.values() if w.get("name")]
         return {shop.get("name") for shop in self.browser.shops_near("sell")
-                if any(name in (shop.get("title") or "").lower() for name in names)}
+                if shop.get("name") in heard or any(name in (shop.get("title") or "").lower() for name in names)}
 
     def browse(self, kind: str | None = None, limit: int = 6, stop: Callable[[], bool] | None = None,
                first: Callable[[], set[str]] = set) -> int:
