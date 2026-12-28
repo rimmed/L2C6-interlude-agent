@@ -100,6 +100,50 @@ class LoneSupportTest(unittest.TestCase):
             self.assertEqual(c._lightly(), 6 if times == 1 else 0)
         self.assertFalse(c.fighter.deadly.often_alone(now + HUMBLE_S + 1.0))
 
+    def test_after_deaths_alone_it_waits_once_more_and_not_for_the_hour(self):
+        now = time.time()
+        for level, ago, lightly in ((45, 10, 0), (45, 21, 6), (62, 9, 6), (77, 21, 0)):
+            c = character(level=level)
+            c._lone_since = now - 3000.0
+            for _ in range(2):
+                c.fighter.deadly.died(0, 0, level, now - ago * 60.0, alone=True, by=(level,))
+            self.assertEqual(c._lightly(), lightly, (level, ago))
+
+    def test_waits_nobody_comes_in_end(self):
+        """2026-12-28: a healer waited seventeen times on end, 47 minutes of an hour, though it might have hunted."""
+        def company(c):
+            return next((o.score for o in c.options() if o.step == ("company",)), 0.0)
+
+        c, comes = character(), []
+        c.mood = SimpleNamespace(boredom=0.0)
+        c.traveller.town = SimpleNamespace(contains=lambda x, y: True)
+        c.traveller.region = SimpleNamespace(area=None, travel_to="")
+        c.fighter.attackers, c.clan_desk, c.signs, c.market = lambda: [], None, None, None
+        c.career = None
+        c.trainer = SimpleNamespace(due=lambda: [], books_wanted=lambda: [])
+        c.errands = SimpleNamespace(pending=lambda: "", wants_gemstone=lambda: False, books=lambda w: {}, buff_guide=lambda: None)
+        c.equipment = SimpleNamespace(need_of_shop=lambda x: 0.0, upgrade=lambda: None)
+        c.hunt_check = SimpleNamespace(ready=lambda in_town: True)
+        c._may_look_for_shots = lambda: False
+        c.mind.interrupt = lambda: bool(comes)
+        c.session.world = SimpleNamespace(dead=False)
+        c.session.wait_until = lambda what, seconds: what()
+        liked = [company(c)]
+        for _ in range(3):
+            self.assertTrue(c._do_company())
+            liked.append(company(c))
+        for before, after in zip(liked, liked[1:]):
+            self.assertAlmostEqual(after, before / 2, places=3)
+        self.assertGreater(liked[-1], 0.0, "it may not hunt yet")
+        c._lone_since = time.time() - 21 * 60
+        self.assertEqual((company(c), any(o.step == ("hunt",) for o in c.options())), (0.0, True))
+        comes.append(1)
+        c._do_company()
+        self.assertAlmostEqual(c._waits_in_vain(), 3.0, places=2, msg="somebody came: not in vain")
+        c.hunter.alone = False
+        c._needs_party()
+        self.assertEqual((c._waits_in_vain(), c._lone_since), (0.0, 0.0))
+
     def test_the_numbers_are_in_the_tuning(self):
         c = character()
         c._lone_since = time.time() - 600.0
