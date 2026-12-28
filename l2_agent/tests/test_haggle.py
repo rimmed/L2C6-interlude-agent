@@ -259,6 +259,24 @@ class DealTest(unittest.TestCase):
         self.assertEqual(result.status, "cancelled")
         self.assertFalse([t for t in said if "не вистачає" in t])
 
+    def test_a_partner_who_closes_the_window_may_open_it_again(self):
+        """2026-12-28: a buyer cancelled to put in all it owed, the seller took it for the end of 30 000 adena."""
+        s = FakeSession([{"object_id": 99, "item_id": 57, "count": 2000}], partner_ok=False)
+        dd, _ = self.deal(s)
+        once, tries = dd._once, []
+
+        def first_closed(*args):
+            tries.append(args)
+            if len(tries) == 1:
+                return deal_module.DealResult("cancelled", note=deal_module.PARTNER_CANCELLED)
+            s.partner_ok = True
+            return once(*args)
+
+        import l2_agent.market.deal as deal_module
+        dd._once = first_closed
+        self.assertEqual(dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=5).status, "done")
+        self.assertEqual(len(tries), 2)
+
     def test_partner_short_is_not_ok(self):
         s = FakeSession([{"object_id": 99, "item_id": 57, "count": 1500}])
         dd, said = self.deal(s)

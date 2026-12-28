@@ -32,6 +32,8 @@ STOCK_RUNS = 20
 GEAR_STOCK = 2
 #: ... and of a material or a part made for sale, which only crafters buy; the chance that one sells (estimates)
 PART_STOCK, PART_SELLS = 5, 0.3
+#: with less than this share of its own supply that comes before work for sale
+OWN_SHORT = 0.5
 #: the chance that a thing it knows nothing about sells (as in :mod:`l2_agent.market.disposition`)
 SELLS = 0.7
 #: gear with more crystals in it than this is not asked for: its owner sells it whole for more
@@ -290,7 +292,10 @@ class CraftPlanner:
             sells = self.demand.chance(product, self.sells_unseen(product))
             most = self.shelf(recipe)
             shelf = round(most * sells)
-            for mine in (True, False) if recipe in finals else (True,):
+            # with most of its own there, a batch for sale brings the rest as well: 2026-12-28 two dwarves with 997 and 994
+            # of their 1000 shots saw only the work for the last few, which nothing made them do, and made none for sale
+            first = have < need * OWN_SHORT
+            for mine in (first, not first) if recipe in finals else (True,):
                 wanted = need - have if mine else need + shelf * recipe.product_count - have
                 runs = min(-(-wanted // recipe.product_count) if mine else wanted // recipe.product_count, most)
                 found = self._afford(recipe, runs, mine) if runs > 0 else None
