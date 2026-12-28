@@ -26,7 +26,7 @@ from .combat import Fighter
 from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
 from .craft.planner import GRADES
-from .density import HIGH
+from .density import HIGH, TOP
 from .dialog import Talker
 from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
 from .errands import Errands
@@ -112,6 +112,9 @@ BORED = 0.7
 HIGH_LONE = 0.4
 #: a support that needs others to fight waits in a town for a party when nothing there is liked better, so long at a time
 COMPANY_LIKED, COMPANY_S = 0.35, (90.0, 240.0)
+#: ... each such wait nobody came in makes the next one so much less wanted (forgotten as failures are); after so many it
+#: waits no more once it may hunt alone
+IN_VAIN, VAIN_WAITS = 0.5, 3
 
 
 @dataclass
@@ -129,6 +132,8 @@ class Character:
     _just_in = False
     #: a support that needs a party has had none since then, 0: it has one or needs none
     _lone_since = 0.0
+    #: how often it waited for a party and nobody came, and when the last such wait ended
+    _in_vain = (0.0, 0.0)
 
     def __init__(self, login: SessionConfig, persona: Persona, mood: Mood, geomap: GeoMap | None,
                  cfg: CharacterConfig | None = None, agent: str = "", plan=None):
@@ -523,7 +528,9 @@ class Character:
         if not needs or self.hunter.lightly:
             out.append(Option(("hunt",), likes.hunt(p, self.mood.boredom)))
         if needs and (self.in_town or not self.hunter.lightly):
-            out.append(Option(("company",), COMPANY_LIKED))
+            vain = self._waits_in_vain()
+            if not self.hunter.lightly or vain < VAIN_WAITS - 0.5:
+                out.append(Option(("company",), COMPANY_LIKED * IN_VAIN ** vain))
         errand = self.errands.pending()
         if errand:
             out.append(Option(("errand", errand), 0.95))
@@ -735,19 +742,33 @@ class Character:
         """
         char = self.session.char
         needs = self.mind is not None and self.hunter.alone and not hunts_alone(char.class_id, char.level)
-        self._lone_since = (self._lone_since or time.time()) if needs else 0.0
+        if needs:
+            self._lone_since = self._lone_since or time.time()
+        else:
+            self._company_came()
         return needs
+
+    def _company_came(self) -> None:
+        """It has a party: the wait for the next one begins anew."""
+        self._lone_since, self._in_vain = 0.0, (0.0, 0.0)
+
+    def _waits_in_vain(self) -> float:
+        count, at = self._in_vain
+        return count * 0.5 ** ((time.time() - at) / FORGIVE_S)
 
     def _lightly(self) -> int:
         """
         For a support that needs a party: so many levels weaker its monsters have to be at least when it hunts alone all
         the same, 0: it waits. 2026-12-27: five clerics of level 31-33 stood in Dion for up to 50 minutes of an hour, there
-        was nobody to go with. After two deaths alone within an hour it waits again. From level HIGH on, where fewer
-        play, it waits a part of that time.
+        was nobody to go with. After two deaths alone within an hour it waits again, as long as the first time (from
+        level TOP on for the rest of the hour). From level HIGH on, where fewer play, it waits a part of that time.
         """
         now, after = time.time(), self.mind.tuning["support_alone_after_min"] * 60.0
-        after *= HIGH_LONE if self.session.char.level >= HIGH else 1.0
-        if not after or now - self._lone_since < after or self.fighter.deadly.often_alone(now):
+        level, deadly = self.session.char.level, self.fighter.deadly
+        after *= HIGH_LONE if level >= HIGH else 1.0
+        if not after or now - self._lone_since < after:
+            return 0
+        if deadly.often_alone(now) and (level >= TOP or now - deadly.last_alone < after):
             return 0
         return max(round(self.mind.tuning["support_alone_below"]), 1)
 
@@ -757,6 +778,8 @@ class Character:
         if not self.in_town and not self.traveller.go_home():
             return False
         s.wait_until(lambda: self.in_fight or self._market_stop(), self.rng.uniform(*COMPANY_S))
+        if not self._market_stop():
+            self._in_vain = (self._waits_in_vain() + 1.0, time.time())
         return True
 
     def _woke_in_a_camp(self) -> bool:
@@ -800,8 +823,8 @@ class Character:
     def _do_mind(self, mode: str) -> bool:
         together = not self.hunter.alone
         done = self.mind.run_mode(mode)
-        if together or not self.hunter.alone:  # it had company: the wait for the next party begins anew
-            self._lone_since = 0.0
+        if together or not self.hunter.alone:
+            self._company_came()
         return done
 
     def _do_errand(self, who: str) -> bool:

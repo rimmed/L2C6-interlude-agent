@@ -75,9 +75,17 @@ ASKS_ON = re.compile(r"\b(йдемо?|ідемо?|підемо|рушаємо|р
 WAITS = re.compile(r"\b((по|за)?чека\w+|стоїмо|постоїмо|стою|стій\w*|афк|afk|хв|хвилин\w*|сек|секунд\w*|мить|зараз|респ\w*|реген\w*"
                    r"|сіда\w+|посид\w+|відпочи\w+)\b")
 BEGIN = re.compile(r"^(так|ага|ок|го|давай(те)?|\+)[\s.!)]*$|\b(починай(те)?|веди|ведіть)\b")
+#: a healer that will not come to raise who lies dead: it says so, sends the dead one to the town, goes there or leaves
+NO_RAISE = re.compile(r"\bне (повернус[ья]|повертаюс[ья]|вернус[ья]|прийду|підніму|піднімати?му|дійду|буду (піднімати|підіймати|повертатись))\b"
+                      r"|\b(в|у) місто\b|\b(бб|я все|виходжу|на сьогодні все)\b")
 _BY_TEXT = {re.sub(r"\W+$", "", t.lower()): p for p in reversed(PHRASES) for t in p.texts}
 
 
 def phrase_of(text: str) -> Phrase | None:
     """What a line tells, if it is one of these."""
     return _BY_TEXT.get(re.sub(r"\W+$", "", text.lower().strip()))
+
+
+def says_no_raise(text: str) -> bool:
+    """Whether a line tells the dead not to wait for its raise (a question does not)."""
+    return "?" not in text and NO_RAISE.search(text.lower()) is not None

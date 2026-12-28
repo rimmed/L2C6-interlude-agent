@@ -1,0 +1,5 @@
+{"kind": "hold", "args": {"x": 92490, "y": 22500, "z": -3376}, "why": "until the friend is here", "id": "c1798465880-802935"}
+{"kind": "hold", "args": {"x": 92490, "y": 22500, "z": -3376}, "why": "until the friend is here", "id": "c1798465886-220c79"}
+{"kind": "invite", "args": {"player": "Nerissha"}, "why": "the owner's party", "id": "c1798466924-c5562d"}
+{"kind": "lead", "args": {"healer": "Nerissha", "x": 92000, "y": 25000, "z": -3560, "radius": 4500}, "why": "the owner's party", "id": "c1798466948-233758"}
+{"kind": "log_out", "args": {}, "why": "the game is over", "id": "c1798469471-e9f401"}

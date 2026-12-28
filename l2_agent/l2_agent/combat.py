@@ -32,6 +32,7 @@ from .rooms.keeper import RoomKeeper
 from .session import FIT_HP, Session
 from .spells import Resists, reach
 from .support import SupportAlone
+from .talk.phrases import says_no_raise
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +53,8 @@ CURED = {21: frozenset({"POISON"}), 34: frozenset({"BLEEDING"}), 44: frozenset({
 
 #: from level HIGH on the dead wait so many times as long for the raise
 HIGH_WAITS = 2.0
+#: a living healer of the party this far off has only run from the monsters; one farther away is in a town
+RUN_OFF = 9000.0
 
 
 @dataclass
@@ -67,6 +70,8 @@ class CombatConfig:
     wait_for_raise: float = 150.0
     #: ... or this long when a living party member is near: it may have a scroll of resurrection
     wait_for_scroll: float = 120.0
+    #: ... or this long when nobody is near, but a living healer of the party only ran off: it comes back when it is safe
+    wait_for_return: float = 90.0
     buff_potions: bool = True
     #: no healing potion above this share of HP: the model drank three of four in full health
     potion_hp: float = 0.7
@@ -754,17 +759,37 @@ class Fighter:
     def _raise_wait(self) -> float:
         """
         How long the dead character waits before it asks for the town: a party member alive within 3000 may have a
-        scroll; longer when someone there knows Resurrection (a dead one, or the character itself, is raised first). From
-        level :data:`~.density.HIGH` on so much longer as a death costs more there.
+        scroll; longer when someone there knows Resurrection (a dead one, or the character itself, is raised first). With
+        nobody there it waits for a healer that ran off (:meth:`_comes_back`). From level :data:`~.density.HIGH` on so much
+        longer as a death costs more there.
+        """
+        s, cfg = self.session, self.cfg
+        party = getattr(s, "party", None)
+        members = list(party.members.values()) if party is not None else []
+        near = [m for m in members if self._within(m, 3000)]
+        if any(m.get("cur_hp", 1) > 0 for m in near):
+            raiser = any(sk.get("id") == RESURRECTION for sk in s.char.skills) or any(heals(m) for m in near)
+            wait = cfg.wait_for_raise if raiser else cfg.wait_for_scroll
+        elif any(self._comes_back(m) for m in members):
+            wait = cfg.wait_for_return
+        else:
+            return cfg.respawn_after
+        return wait * (HIGH_WAITS if s.char.level >= HIGH else 1.0)
+
+    def _within(self, member: dict, reach: float) -> bool:
+        """Whether a party member is so near; one whose place is not known counts as near."""
+        pos = member.get("pos")
+        return pos is None or self.session.distance(pos[0], pos[1]) <= reach
+
+    def _comes_back(self, member: dict) -> bool:
+        """
+        Whether a member may still come to raise the dead character: a healer, alive, no farther than one runs from
+        monsters (2026-12-28: 5900 off, and the dead one was in Dion after 26 s), that did not say since that it will not.
         """
         s = self.session
-        party = getattr(s, "party", None)
-        near = [m for m in (party.members.values() if party is not None else ())
-                if (pos := m.get("pos")) is None or s.distance(pos[0], pos[1]) <= 3000]
-        if not any(m.get("cur_hp", 1) > 0 for m in near):
-            return self.cfg.respawn_after
-        raiser = any(sk.get("id") == RESURRECTION for sk in s.char.skills) or any(heals(m) for m in near)
-        return (self.cfg.wait_for_raise if raiser else self.cfg.wait_for_scroll) * (HIGH_WAITS if s.char.level >= HIGH else 1.0)
+        return heals(member) and member.get("cur_hp", 1) > 0 and self._within(member, RUN_OFF) \
+            and not any(line["name"] == member.get("name") and line["time"] >= s.world.dead_since and says_no_raise(line["text"])
+                        for line in getattr(s, "chat", ()))
 
     def _on_dead(self, now: float) -> None:
         world = self.session.world

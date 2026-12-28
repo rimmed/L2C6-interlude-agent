@@ -1,0 +1,331 @@
+{"id": 1, "time": 1798457391.0, "kind": "agent_started", "account": "ptytk01", "name": "Gardric"}
+{"id": 2, "time": 1798457391.0, "kind": "player_near", "name": "lenda", "object_id": 268573614, "base_class": 28, "distance": 1412}
+{"id": 3, "time": 1798457391.0, "kind": "player_near", "name": "yazu88", "object_id": 268571334, "base_class": 33, "distance": 955}
+{"id": 4, "time": 1798457391.0, "kind": "player_near", "name": "Arbothar88", "object_id": 268498161, "base_class": 22, "distance": 965}
+{"id": 5, "time": 1798457391.0, "kind": "player_near", "name": "Saishami88", "object_id": 268573219, "base_class": 5, "distance": 838}
+{"id": 6, "time": 1798457391.0, "kind": "player_near", "name": "oldsmith", "object_id": 268480203, "base_class": 15, "distance": 943}
+{"id": 7, "time": 1798457391.0, "kind": "player_near", "name": "RedViking7", "object_id": 268486462, "base_class": 56, "distance": 620}
+{"id": 8, "time": 1798457391.0, "kind": "player_near", "name": "grimbear", "object_id": 268480255, "base_class": 5, "distance": 554}
+{"id": 9, "time": 1798457391.0, "kind": "player_near", "name": "LuckyArrow7", "object_id": 268530494, "base_class": 11, "distance": 543}
+{"id": 10, "time": 1798457391.0, "kind": "player_near", "name": "kalengal21", "object_id": 268579237, "base_class": 93, "distance": 638}
+{"id": 11, "time": 1798457391.0, "kind": "player_near", "name": "grimviper", "object_id": 268581624, "base_class": 57, "distance": 741}
+{"id": 12, "time": 1798457391.0, "kind": "player_near", "name": "wildfox", "object_id": 268570767, "base_class": 46, "distance": 862}
+{"id": 13, "time": 1798457391.0, "kind": "player_near", "name": "Shaya88", "object_id": 268580481, "base_class": 57, "distance": 858}
+{"id": 14, "time": 1798457391.0, "kind": "player_near", "name": "WildHunter", "object_id": 268580395, "base_class": 57, "distance": 474}
+{"id": 15, "time": 1798457391.0, "kind": "player_near", "name": "rika", "object_id": 268580320, "base_class": 57, "distance": 353}
+{"id": 16, "time": 1798457391.0, "kind": "player_near", "name": "stormtiger", "object_id": 268486352, "base_class": 22, "distance": 909}
+{"id": 17, "time": 1798457391.0, "kind": "player_near", "name": "StormHawk", "object_id": 268498138, "base_class": 54, "distance": 660}
+{"id": 18, "time": 1798457391.0, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 19, "time": 1798457394.89, "kind": "ack", "command_id": "c1798457394-651614", "ok": true, "what": "hold"}
+{"id": 20, "time": 1798457403.03, "kind": "chat", "channel": "trade", "name": "Rakada", "text": "продам руда, Braided Hemp, Metal Hardener, пишіть, Hunters Village", "own": false}
+{"id": 21, "time": 1798457450.93, "kind": "player_near", "name": "RedFox99", "object_id": 268568582, "base_class": 57, "distance": 1033}
+{"id": 22, "time": 1798457474.7, "kind": "chat", "channel": "trade", "name": "Kadorzu", "text": "продам Sage's Worn Gloves Lining, Metal Hardener (100%), вугілля, пишіть, Giran", "own": false}
+{"id": 23, "time": 1798457480.98, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 24, "time": 1798457514.09, "kind": "player_near", "name": "oskaya", "object_id": 268571352, "base_class": 43, "distance": 738}
+{"id": 25, "time": 1798457571.33, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 26, "time": 1798457655.38, "kind": "chat", "channel": "trade", "name": "oskaya", "text": "срібло, Mithril Ore, кістки - продам, пм, Giran", "own": false}
+{"id": 27, "time": 1798457661.54, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 28, "time": 1798457691.08, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 29, "time": 1798457697.18, "kind": "chat", "channel": "shout", "name": "nightmonk", "text": "LFP 55 дд, Giran", "own": false}
+{"id": 30, "time": 1798457700.37, "kind": "player_near", "name": "FrostRider1993", "object_id": 268570748, "base_class": 46, "distance": 446}
+{"id": 31, "time": 1798457701.79, "kind": "chat", "channel": "shout", "name": "oskaya", "text": "LFM танк і дд 41-51, Forest of Mirrors", "own": false}
+{"id": 32, "time": 1798457744.21, "kind": "chat", "channel": "shout", "name": "LastRaven1995", "text": "шукаю паті, 65 танк", "own": false}
+{"id": 33, "time": 1798457751.85, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 34, "time": 1798457840.28, "kind": "chat", "channel": "trade", "name": "WildHunter", "text": "продам Soulshot: C-grade, пишіть, Giran", "own": false}
+{"id": 35, "time": 1798457842.34, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 36, "time": 1798457875.29, "kind": "chat", "channel": "trade", "name": "Shaya88", "text": "WTS Soulshot: C-grade, пм, Giran))", "own": false}
+{"id": 37, "time": 1798457877.19, "kind": "chat", "channel": "shout", "name": "Kadorzu", "text": "LFP 44 дд", "own": false}
+{"id": 38, "time": 1798457905.89, "kind": "player_near", "name": "ridormi13", "object_id": 268571734, "base_class": 36, "distance": 738}
+{"id": 39, "time": 1798457919.23, "kind": "chat", "channel": "trade", "name": "grimviper", "text": "WTS Soulshot: A-grade, Blessed Spiritshot: A-Grade недорого, Giran :)", "own": false}
+{"id": 40, "time": 1798457932.79, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 41, "time": 1798457935.23, "kind": "chat", "channel": "trade", "name": "mormida", "text": "WTS нитки, Braided Hemp, кістки, пм, Giran xD", "own": false}
+{"id": 42, "time": 1798457938.5, "kind": "player_near", "name": "Voarmor", "object_id": 268571789, "base_class": 3, "distance": 719}
+{"id": 43, "time": 1798457962.76, "kind": "player_near", "name": "Kadorzu", "object_id": 268570293, "base_class": 13, "distance": 768}
+{"id": 44, "time": 1798457983.79, "kind": "chat", "channel": "trade", "name": "WildHunter", "text": "WTB лак, Steel Mold, руда, пм, Giran)))", "own": false}
+{"id": 45, "time": 1798457991.48, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 46, "time": 1798457993.17, "kind": "chat", "channel": "shout", "name": "nightmonk", "text": "LFP 55 дд", "own": false}
+{"id": 47, "time": 1798458023.0, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 48, "time": 1798458039.79, "kind": "chat", "channel": "shout", "name": "LastRaven1995", "text": "LFP 65 танк, Hunters Village", "own": false}
+{"id": 49, "time": 1798458043.41, "kind": "chat", "channel": "trade", "name": "RedFox99", "text": "WTS Soulshot: B-grade, Blessed Spiritshot: B-Grade, пм, Giran :)", "own": false}
+{"id": 50, "time": 1798458064.31, "kind": "chat", "channel": "trade", "name": "nightmonk", "text": "summon Wild Hog Cannon, level 55, Blue Wolf Boots - продам, пм, Giran", "own": false}
+{"id": 51, "time": 1798458076.39, "kind": "chat", "channel": "trade", "name": "yazu88", "text": "chain Boots Part, Dwarven Chain Mail Shirt Material, Metallic Fiber - продам, пм, Giran", "own": false}
+{"id": 52, "time": 1798458101.18, "kind": "player_near", "name": "tharko", "object_id": 268572207, "base_class": 27, "distance": 1015}
+{"id": 53, "time": 1798458102.88, "kind": "chat", "channel": "trade", "name": "rika", "text": "WTS Soulshot: A-grade, Blessed Spiritshot: A-Grade, пм, Giran", "own": false}
+{"id": 54, "time": 1798458113.04, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 55, "time": 1798458116.69, "kind": "player_near", "name": "Titharven", "object_id": 268575063, "base_class": 27, "distance": 1286}
+{"id": 56, "time": 1798458133.36, "kind": "player_near", "name": "LuckyFox", "object_id": 268573191, "base_class": 36, "distance": 814}
+{"id": 57, "time": 1798458178.79, "kind": "chat", "channel": "trade", "name": "Shaya88", "text": "скупаю Necklace of Mermaid Teardrop, пишіть, Giran)))", "own": false}
+{"id": 58, "time": 1798458188.29, "kind": "chat", "channel": "trade", "name": "wildfox", "text": "продам кістки, Deluxe Chest Key - Grade 4, Brignadine Helmet Design, пишіть, Giran", "own": false}
+{"id": 59, "time": 1798458188.88, "kind": "chat", "channel": "trade", "name": "FrostRider1993", "text": "WTS шкури, Dwarven Chian Gloves, Claymore, пм, Giran", "own": false}
+{"id": 60, "time": 1798458203.24, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 61, "time": 1798458204.26, "kind": "chat", "channel": "trade", "name": "RedFox99", "text": "продам Blessed Spiritshot: B-Grade, Soulshot: B-grade, Doom Boots (60%), пишіть, Giran)", "own": false}
+{"id": 62, "time": 1798458258.5, "kind": "chat", "channel": "trade", "name": "CrazyFox", "text": "WTS Metallic Thread, Crafted Leather, сталь недорого, Giran", "own": false}
+{"id": 63, "time": 1798458291.89, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 64, "time": 1798458293.4, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 65, "time": 1798458306.38, "kind": "chat", "channel": "trade", "name": "LuckyFox", "text": "WTS срібло, Mithril Ore, Metallic Fiber недорого, Giran)))", "own": false}
+{"id": 66, "time": 1798458383.42, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 67, "time": 1798458385.8, "kind": "chat", "channel": "shout", "name": "nightmonk", "text": "паті в Forsaken Plains, потрібен хіл і танк, 50-60, пм", "own": false}
+{"id": 68, "time": 1798458391.09, "kind": "chat", "channel": "shout", "name": "WildHunter", "text": "дд 46 шукає паті в Giran", "own": false}
+{"id": 69, "time": 1798458473.89, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 70, "time": 1798458486.28, "kind": "chat", "channel": "trade", "name": "WildHunter", "text": "продам Soulshot: C-grade, пишіть, Giran", "own": false}
+{"id": 71, "time": 1798458493.84, "kind": "chat", "channel": "shout", "name": "LastRaven1995", "text": "набираю в паті 60-70, треба хіл і саппорт, йдемо в Antharas' Lair", "own": false}
+{"id": 72, "time": 1798458551.15, "kind": "chat", "channel": "trade", "name": "tharko", "text": "продам Deluxe Chest Key - Grade 4, Blazing Circle, Adamantite Nugget, пишіть, Giran))", "own": false}
+{"id": 73, "time": 1798458563.99, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 74, "time": 1798458592.05, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 75, "time": 1798458611.6, "kind": "chat", "channel": "trade", "name": "Shaya88", "text": "soulshot: C-grade - продам, пм, Giran", "own": false}
+{"id": 76, "time": 1798458622.62, "kind": "player_near", "name": "kagaldor", "object_id": 268572175, "base_class": 6, "distance": 761}
+{"id": 77, "time": 1798458623.29, "kind": "chat", "channel": "trade", "name": "rika", "text": "soulshot: A-grade, руда, Meteor Shower - продам, пм, Giran", "own": false}
+{"id": 78, "time": 1798458654.24, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 79, "time": 1798458659.95, "kind": "chat", "channel": "trade", "name": "Saishami88", "text": "Mithril Ore, Crafted Leather, срібло - продам, пм, Giran", "own": false}
+{"id": 80, "time": 1798458685.49, "kind": "chat", "channel": "shout", "name": "WildHunter", "text": "дд 46 шукає паті в Giran", "own": false}
+{"id": 81, "time": 1798458705.78, "kind": "player_near", "name": "mormida", "object_id": 268572658, "base_class": 8, "distance": 1404}
+{"id": 82, "time": 1798458744.73, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 83, "time": 1798458746.79, "kind": "chat", "channel": "trade", "name": "Shaya88", "text": "продам Soulshot: C-grade, пишіть, Giran))", "own": false}
+{"id": 84, "time": 1798458826.39, "kind": "chat", "channel": "shout", "name": "nightmonk", "text": "LFM хіл і саппорт 50-60, Forsaken Plains", "own": false}
+{"id": 85, "time": 1798458835.03, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 86, "time": 1798458865.08, "kind": "chat", "channel": "trade", "name": "rika", "text": "WTS Soulshot: A-grade, Blessed Spiritshot: A-Grade недорого, Giran", "own": false}
+{"id": 87, "time": 1798458892.15, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 88, "time": 1798458925.09, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 89, "time": 1798458945.85, "kind": "chat", "channel": "trade", "name": "Rakada", "text": "продам руда, Braided Hemp, Metal Hardener, пишіть, Hunters Village", "own": false}
+{"id": 90, "time": 1798458966.69, "kind": "chat", "channel": "trade", "name": "RedFox99", "text": "WTS Soulshot: B-grade, Blessed Spiritshot: B-Grade недорого, Giran", "own": false}
+{"id": 91, "time": 1798458973.49, "kind": "chat", "channel": "trade", "name": "grimviper", "text": "WTS Soulshot: A-grade, Blessed Spiritshot: A-Grade недорого, Giran", "own": false}
+{"id": 92, "time": 1798458985.27, "kind": "chat", "channel": "shout", "name": "WildHunter", "text": "LFP 46 дд, Giran", "own": false}
+{"id": 93, "time": 1798459015.53, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 94, "time": 1798459042.29, "kind": "chat", "channel": "trade", "name": "mormida", "text": "куплю Necklace of Mermaid, Giran", "own": false}
+{"id": 95, "time": 1798459056.38, "kind": "chat", "channel": "shout", "name": "LastRaven1995", "text": "LFM хіл і саппорт 60-70, Antharas' Lair", "own": false}
+{"id": 96, "time": 1798459071.76, "kind": "player_near", "name": "wildfox", "object_id": 268570767, "base_class": 46, "distance": 1167}
+{"id": 97, "time": 1798459105.55, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 98, "time": 1798459107.13, "kind": "player_near", "name": "nightmonk", "object_id": 268573721, "base_class": 48, "distance": 348}
+{"id": 99, "time": 1798459151.29, "kind": "player_near", "name": "raossai", "object_id": 268568724, "base_class": 56, "distance": 1403}
+{"id": 100, "time": 1798459192.39, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 101, "time": 1798459196.09, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 102, "time": 1798459206.29, "kind": "chat", "channel": "trade", "name": "RedFox99", "text": "Soulshot: B-grade, Blessed Spiritshot: B-Grade - продам, пм, Giran", "own": false}
+{"id": 103, "time": 1798459213.3, "kind": "chat", "channel": "trade", "name": "LuckyFox", "text": "продам срібло, Metallic Fiber, Sotne of Purity, пишіть, Giran", "own": false}
+{"id": 104, "time": 1798459274.79, "kind": "chat", "channel": "shout", "name": "WildHunter", "text": "набираю в паті 41-51, треба хіл і дд, йдемо в Sea of Spores", "own": false}
+{"id": 105, "time": 1798459286.19, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 106, "time": 1798459376.35, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 107, "time": 1798459412.6, "kind": "chat", "channel": "trade", "name": "Shaya88", "text": "soulshot: C-grade - продам, пм, Giran)", "own": false}
+{"id": 108, "time": 1798459462.54, "kind": "chat", "channel": "trade", "name": "wildfox", "text": "кістки, Deluxe Chest Key - Grade 4, Brigandine Helmet Design - продам, пм, Giran", "own": false}
+{"id": 109, "time": 1798459466.7, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 110, "time": 1798459492.6, "kind": "chat", "channel": "trade", "name": "ridormi13", "text": "продам Chain Boots Part, Deluxe Chest Key - Grade 4, стебла, пишіть, Giran", "own": false}
+{"id": 111, "time": 1798459492.7, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 112, "time": 1798459512.1, "kind": "chat", "channel": "trade", "name": "RedFox99", "text": "WTS Blue Wolf Breastplate, Blessed Spiritshot: B-Grade, Soulshot: B-grade недорого, Giran", "own": false}
+{"id": 113, "time": 1798459543.79, "kind": "chat", "channel": "shout", "name": "WildHunter", "text": "паті в Sea of Spores, потрібен хіл, 41-51, пм", "own": false}
+{"id": 114, "time": 1798459551.79, "kind": "chat", "channel": "trade", "name": "Shaya88", "text": "WTB Necklace of Mermaid Teardrop, пм, Giran", "own": false}
+{"id": 115, "time": 1798459557.09, "kind": "player_near", "name": "Titharven", "object_id": 268575063, "base_class": 27, "distance": 356}
+{"id": 116, "time": 1798459557.09, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 117, "time": 1798459561.9, "kind": "chat", "channel": "trade", "name": "raossai", "text": "куплю D-речі на кристали, пм, Giran", "own": false}
+{"id": 118, "time": 1798459618.29, "kind": "chat", "channel": "trade", "name": "grimviper", "text": "Meteor Shower, Soulshot: A-grade, Blessed Spiritshot: A-Grade - продам, пм, Giran", "own": false}
+{"id": 119, "time": 1798459633.7, "kind": "chat", "channel": "shout", "name": "LastRaven1995", "text": "LFM хіл і саппорт 60-70, Antharas' Lair", "own": false}
+{"id": 120, "time": 1798459638.36, "kind": "player_near", "name": "wildfox", "object_id": 268570767, "base_class": 46, "distance": 1220}
+{"id": 121, "time": 1798459646.29, "kind": "chat", "channel": "shout", "name": "Shaya88", "text": "45 дд шукає клан", "own": false}
+{"id": 122, "time": 1798459647.24, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 123, "time": 1798459680.65, "kind": "player_near", "name": "Saineri", "object_id": 268552045, "base_class": 12, "distance": 859}
+{"id": 124, "time": 1798459690.84, "kind": "chat", "channel": "shout", "name": "WildHunter", "text": "шукаю активний клан. 46 дд", "own": false}
+{"id": 125, "time": 1798459737.35, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 126, "time": 1798459737.98, "kind": "chat", "channel": "trade", "name": "yazu88", "text": "chain Boots Part, Dwarven Chain Mail Shirt Material, Metallic Fiber - продам, пм, Giran", "own": false}
+{"id": 127, "time": 1798459792.9, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 128, "time": 1798459800.7, "kind": "player_near", "name": "osgal", "object_id": 268552282, "base_class": 21, "distance": 585}
+{"id": 129, "time": 1798459804.33, "kind": "chat", "channel": "trade", "name": "rika", "text": "продам Soulshot: A-grade, руда, Meteor Shower, пишіть, Giran", "own": false}
+{"id": 130, "time": 1798459827.64, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 131, "time": 1798459829.7, "kind": "player_near", "name": "raossai", "object_id": 268568724, "base_class": 56, "distance": 1452}
+{"id": 132, "time": 1798459897.4, "kind": "chat", "channel": "trade", "name": "RedFox99", "text": "прдоам Soulshot: B-grade, Blessed Spiritshot: B-Grade, пишіть, Giran))", "own": false}
+{"id": 133, "time": 1798459917.65, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 134, "time": 1798459937.65, "kind": "chat", "channel": "trade", "name": "FrostRider1993", "text": "продам шкури, Dwarven Chain Gloves, Claymore, пишіть, Giran))", "own": false}
+{"id": 135, "time": 1798460000.84, "kind": "player_near", "name": "CrazyFox", "object_id": 268571719, "base_class": 46, "distance": 593}
+{"id": 136, "time": 1798460001.35, "kind": "chat", "channel": "trade", "name": "grimviper", "text": "Soulshot: A-grade, Blessed Spiritshot: A-Grade - продам, пм, Giran", "own": false}
+{"id": 137, "time": 1798460008.14, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 138, "time": 1798460092.97, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 139, "time": 1798460098.24, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 140, "time": 1798460142.65, "kind": "chat", "channel": "trade", "name": "mormida", "text": "WTB Necklace of Mermaid, пм, Giran))", "own": false}
+{"id": 141, "time": 1798460182.79, "kind": "chat", "channel": "trade", "name": "osgal", "text": "WTS Avadon Circlet (60%), деревне вугілля, замша, пм, Giran", "own": false}
+{"id": 142, "time": 1798460188.49, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 143, "time": 1798460192.79, "kind": "chat", "channel": "trade", "name": "tharko", "text": "deluxe Chest Key - Grade 4, Blazing Circle, Adamantite Nugget - продам, пм, Giran", "own": false}
+{"id": 144, "time": 1798460256.47, "kind": "player_near", "name": "Dakathar88", "object_id": 268571276, "base_class": 14, "distance": 1469}
+{"id": 145, "time": 1798460278.84, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 146, "time": 1798460368.99, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 147, "time": 1798460393.38, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 148, "time": 1798460427.87, "kind": "chat", "channel": "trade", "name": "Morlen", "text": "crystal Dagger Blade, Theca Leather Gaiters Pattern, Mithril Gauntlets Design - продам, пм, Hunters", "own": false}
+{"id": 149, "time": 1798460431.58, "kind": "chat", "channel": "trade", "name": "Morlen", "text": "Village xD", "own": false}
+{"id": 150, "time": 1798460459.36, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 151, "time": 1798460507.57, "kind": "player_near", "name": "yazu88", "object_id": 268571334, "base_class": 33, "distance": 487}
+{"id": 152, "time": 1798460518.78, "kind": "chat", "channel": "shout", "name": "tharsaiya", "text": "паті в Breka's Stronghold, потрібен хіл і дд, 29-39, пм", "own": false}
+{"id": 153, "time": 1798460549.52, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 154, "time": 1798460581.79, "kind": "chat", "channel": "trade", "name": "RedFox99", "text": "скупаю Stone of Purity, лак, Mold Hardener, пишіть, Giran :)", "own": false}
+{"id": 155, "time": 1798460639.52, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 156, "time": 1798460655.14, "kind": "player_near", "name": "ridormi13", "object_id": 268571734, "base_class": 36, "distance": 759}
+{"id": 157, "time": 1798460693.55, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 158, "time": 1798460729.78, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 159, "time": 1798460773.42, "kind": "chat", "channel": "trade", "name": "grimviper", "text": "WTS Soulshot: A-grade, Blessed Spiritshot: A-Grade недорого, Giran", "own": false}
+{"id": 160, "time": 1798460819.89, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 161, "time": 1798460901.6, "kind": "chat", "channel": "trade", "name": "RedFox99", "text": "Soulshot: B-grade, Blessed Spiritshot: B-Grade - продам, пм, Giran xD", "own": false}
+{"id": 162, "time": 1798460909.94, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 163, "time": 1798460915.77, "kind": "chat", "channel": "trade", "name": "LuckyFox", "text": "WTS срібло, Metallic Fiber, Stone of Purity недорого, Giran", "own": false}
+{"id": 164, "time": 1798460956.6, "kind": "player_near", "name": "OldHawk", "object_id": 268570270, "base_class": 5, "distance": 905}
+{"id": 165, "time": 1798460993.59, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 166, "time": 1798461000.35, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 167, "time": 1798461077.6, "kind": "chat", "channel": "trade", "name": "yazu88", "text": "продам Chain Boots Part, Dwarven Chain Mail Shirt Material, Metallic Fiber, пишіть, Giran", "own": false}
+{"id": 168, "time": 1798461090.62, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 169, "time": 1798461122.03, "kind": "chat", "channel": "trade", "name": "wildfox", "text": "кістки, Oriharukon Ore, Deluxe Chest Key - Grade 4 - продам, пм, Giran)", "own": false}
+{"id": 170, "time": 1798461180.99, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 171, "time": 1798461186.15, "kind": "player_near", "name": "FrostRider1993", "object_id": 268570748, "base_class": 46, "distance": 214}
+{"id": 172, "time": 1798461244.93, "kind": "chat", "channel": "shout", "name": "HolyHawk", "text": "паті в Antharas' Lair, потрібен танк і дд, 57-67, пм", "own": false}
+{"id": 173, "time": 1798461271.14, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 174, "time": 1798461294.14, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 175, "time": 1798461318.59, "kind": "player_near", "name": "yazu88", "object_id": 268571334, "base_class": 33, "distance": 1204}
+{"id": 176, "time": 1798461343.64, "kind": "chat", "channel": "trade", "name": "tharko", "text": "WTS Deluxe Chest Key - Grade 4, Blazing Circle, Adamantite Nugget, пм, Giran :)", "own": false}
+{"id": 177, "time": 1798461361.54, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 178, "time": 1798461424.99, "kind": "chat", "channel": "trade", "name": "osgal", "text": "WTS Avadon Circlet (60%), деревне вугілля, замша, пм, Hunters Village", "own": false}
+{"id": 179, "time": 1798461444.76, "kind": "chat", "channel": "trade", "name": "rika", "text": "WTS Soulshot: A-grade, руда, Meteor Shower, пм, Giran))", "own": false}
+{"id": 180, "time": 1798461451.69, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 181, "time": 1798461540.59, "kind": "chat", "channel": "shout", "name": "Rakada", "text": "LFP 65 дд", "own": false}
+{"id": 182, "time": 1798461541.7, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 183, "time": 1798461552.79, "kind": "chat", "channel": "shout", "name": "LastRaven1995", "text": "LFP 65 танк", "own": false}
+{"id": 184, "time": 1798461576.79, "kind": "chat", "channel": "trade", "name": "grimviper", "text": "blessed Spiritshot: A-Grade, Soulshot: A-grade - продам, пм, Giran :)", "own": false}
+{"id": 185, "time": 1798461579.85, "kind": "chat", "channel": "trade", "name": "Rakada", "text": "продам руда, Braided Hemp, Metal Hardener, пишіть, Giran", "own": false}
+{"id": 186, "time": 1798461592.99, "kind": "player_near", "name": "Aldwena", "object_id": 268486832, "base_class": 16, "distance": 62}
+{"id": 187, "time": 1798461594.55, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 188, "time": 1798461599.24, "kind": "ack", "command_id": "c1798461599-8745cb", "ok": true, "what": "invite"}
+{"id": "c1798461599-8745cb", "time": 1798461599.24, "kind": "directive_done", "what": "invite", "note": "asked"}
+{"id": 190, "time": 1798461600.38, "kind": "chat", "channel": "trade", "name": "Morlen", "text": "пордам Crystal Dagger Blade, Theca Leather Gaiters Pattern, Mithril Gauntlets Design, пишіть,", "own": false}
+{"id": 191, "time": 1798461603.74, "kind": "invite_answer", "name": "Aldwena", "accepted": true, "directive": "c1798461599-8745cb"}
+{"id": 192, "time": 1798461603.89, "kind": "party_joined", "members": ["Aldwena"], "leader": "me"}
+{"id": 193, "time": 1798461605.04, "kind": "chat", "channel": "trade", "name": "Morlen", "text": "Hunters Village))", "own": false}
+{"id": 194, "time": 1798461615.38, "kind": "player_near", "name": "rika", "object_id": 268580320, "base_class": 57, "distance": 284}
+{"id": 195, "time": 1798461615.89, "kind": "player_near", "name": "LastRaven1995", "object_id": 268575937, "base_class": 20, "distance": 290}
+{"id": 196, "time": 1798461632.0, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 197, "time": 1798461656.51, "kind": "player_near", "name": "mormida", "object_id": 268572658, "base_class": 8, "distance": 1164}
+{"id": 198, "time": 1798461680.58, "kind": "chat", "channel": "trade", "name": "FrostRider1993", "text": "WTS шкури, Dwarven Chain Gloves, Claymore, пм, Giran", "own": false}
+{"id": 199, "time": 1798461722.49, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 200, "time": 1798461734.59, "kind": "player_near", "name": "tharko", "object_id": 268572207, "base_class": 27, "distance": 1244}
+{"id": 201, "time": 1798461744.35, "kind": "player_near", "name": "Rakada", "object_id": 268575928, "base_class": 36, "distance": 1385}
+{"id": 202, "time": 1798461812.53, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [81763, 149219, -3464], "level": 49, "exp": 37634767, "adena": 1043691, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 203, "time": 1798461856.53, "kind": "chat", "channel": "party", "name": "Aldwena", "text": "веди", "own": false}
+{"id": 204, "time": 1798461857.85, "kind": "ack", "command_id": "c1798461857-a6246a", "ok": true, "what": "say"}
+{"id": "c1798457394-651614", "time": 1798461858.15, "kind": "directive_replaced", "what": "hold"}
+{"id": 206, "time": 1798461858.15, "kind": "ack", "command_id": "c1798461858-2c724c", "ok": true, "what": "hold"}
+{"id": 207, "time": 1798461858.4, "kind": "ack", "command_id": "c1798461858-ae84f2", "ok": true, "what": "go_to"}
+{"id": 208, "time": 1798461869.54, "kind": "said", "channel": "party", "text": "Dion, then Tanor Canyon. See you at the exit there", "to": "", "directive": "c1798461857-a6246a"}
+{"id": 209, "time": 1798461869.55, "kind": "chat", "channel": "party", "name": "Gardric", "text": "Dion, then Tanor Canyon. See you at the exit there", "own": true}
+{"id": "c1798461858-ae84f2", "time": 1798461881.95, "kind": "directive_done", "what": "go_to", "note": "at (60374, 164301, -2859)"}
+{"id": "c1798461858-2c724c", "time": 1798461882.21, "kind": "directive_replaced", "what": "hold"}
+{"id": 212, "time": 1798461882.21, "kind": "ack", "command_id": "c1798461882-e2a978", "ok": true, "what": "hold"}
+{"id": 213, "time": 1798461894.19, "kind": "chat", "channel": "shout", "name": "LastRaven1995", "text": "збираю паті в Forsaken Plains 60-70, треба хіл і дд", "own": false}
+{"id": 214, "time": 1798461894.7, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 215, "time": 1798461902.6, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [60374, 164301, -2859], "level": 49, "exp": 37634767, "adena": 1032991, "shots": 4997, "potions": 0, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 216, "time": 1798461921.59, "kind": "chat", "channel": "party", "name": "Aldwena", "text": "веди", "own": false}
+{"id": "c1798461882-e2a978", "time": 1798461924.55, "kind": "directive_replaced", "what": "hold"}
+{"id": 218, "time": 1798461924.55, "kind": "ack", "command_id": "c1798461924-0cf9b0", "ok": true, "what": "lead"}
+{"id": 219, "time": 1798461992.84, "kind": "heartbeat", "hp": 89, "mp": 87, "at": [59482, 163342, -2840], "level": 49, "exp": 37651613, "adena": 1035038, "shots": 4964, "potions": 0, "kills": 3, "hits": 30, "casts": 8, "dealt": 2975, "taken": 1896}
+{"id": 220, "time": 1798462036.84, "kind": "said", "channel": "party", "text": "хіл на мене", "to": "", "directive": "c1798461924-0cf9b0"}
+{"id": 221, "time": 1798462036.84, "kind": "chat", "channel": "party", "name": "Gardric", "text": "хіл на мене", "own": true}
+{"id": 222, "time": 1798462083.18, "kind": "heartbeat", "hp": 100, "mp": 76, "at": [59341, 161920, -2936], "level": 49, "exp": 37695600, "adena": 1039288, "shots": 4868, "potions": 0, "kills": 8, "hits": 80, "casts": 15, "dealt": 9908, "taken": 6116}
+{"id": 223, "time": 1798462157.76, "kind": "said", "channel": "party", "text": "нема кого бити", "to": "", "directive": "c1798461924-0cf9b0"}
+{"id": 224, "time": 1798462157.77, "kind": "chat", "channel": "party", "name": "Gardric", "text": "нема кого бити", "own": true}
+{"id": 225, "time": 1798462159.51, "kind": "chat", "channel": "party", "name": "Aldwena", "text": "веди", "own": false}
+{"id": 226, "time": 1798462173.43, "kind": "heartbeat", "hp": 100, "mp": 72, "at": [59098, 161358, -2880], "level": 49, "exp": 37732960, "adena": 1045375, "shots": 4802, "potions": 0, "kills": 12, "hits": 107, "casts": 21, "dealt": 14755, "taken": 8766}
+{"id": 227, "time": 1798462194.84, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 228, "time": 1798462263.56, "kind": "heartbeat", "hp": 88, "mp": 52, "at": [60748, 161735, -2952], "level": 49, "exp": 37792905, "adena": 1054969, "shots": 4688, "potions": 0, "kills": 20, "hits": 163, "casts": 29, "dealt": 24297, "taken": 14847}
+{"id": 229, "time": 1798462354.0, "kind": "heartbeat", "hp": 75, "mp": 47, "at": [61634, 162535, -3040], "level": 49, "exp": 37852510, "adena": 1061546, "shots": 4568, "potions": 0, "kills": 28, "hits": 226, "casts": 33, "dealt": 33682, "taken": 22064}
+{"id": 230, "time": 1798462444.41, "kind": "heartbeat", "hp": 100, "mp": 53, "at": [61486, 162177, -3056], "level": 49, "exp": 37875509, "adena": 1065831, "shots": 4523, "potions": 0, "kills": 32, "hits": 246, "casts": 36, "dealt": 37723, "taken": 22981}
+{"id": 231, "time": 1798462495.27, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 232, "time": 1798462534.68, "kind": "heartbeat", "hp": 97, "mp": 50, "at": [60022, 162789, -2904], "level": 49, "exp": 37921507, "adena": 1073164, "shots": 4433, "potions": 0, "kills": 40, "hits": 302, "casts": 40, "dealt": 46204, "taken": 25675}
+{"id": 233, "time": 1798462600.73, "kind": "said", "channel": "party", "text": "чекаю респ", "to": "", "directive": "c1798461924-0cf9b0"}
+{"id": 234, "time": 1798462600.73, "kind": "chat", "channel": "party", "name": "Gardric", "text": "чекаю респ", "own": true}
+{"id": 235, "time": 1798462624.98, "kind": "heartbeat", "hp": 87, "mp": 43, "at": [60818, 161499, -2929], "level": 49, "exp": 37944506, "adena": 1075917, "shots": 4373, "potions": 0, "kills": 44, "hits": 335, "casts": 45, "dealt": 51442, "taken": 27756}
+{"id": 236, "time": 1798462715.07, "kind": "heartbeat", "hp": 77, "mp": 37, "at": [60639, 160798, -2904], "level": 49, "exp": 38008775, "adena": 1080272, "shots": 4232, "potions": 0, "kills": 50, "hits": 389, "casts": 50, "dealt": 59973, "taken": 33481}
+{"id": 237, "time": 1798462795.75, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 238, "time": 1798462805.5, "kind": "heartbeat", "hp": 88, "mp": 48, "at": [60456, 161281, -2952], "level": 49, "exp": 38054324, "adena": 1093727, "shots": 4151, "potions": 0, "kills": 55, "hits": 421, "casts": 52, "dealt": 66311, "taken": 36276}
+{"id": 239, "time": 1798462858.6, "kind": "chat", "channel": "shout", "name": "holyfox", "text": "набираю в паті 38-48, треба хіл і танк, йдемо в Sea of Spores", "own": false}
+{"id": 240, "time": 1798462884.8, "kind": "chat", "channel": "shout", "name": "nightfox13", "text": "шукаю паті, 57 хіл", "own": false}
+{"id": 241, "time": 1798462895.6, "kind": "heartbeat", "hp": 69, "mp": 39, "at": [60860, 161428, -2944], "level": 49, "exp": 38088846, "adena": 1095535, "shots": 4073, "potions": 0, "kills": 61, "hits": 457, "casts": 57, "dealt": 73010, "taken": 39096}
+{"id": 242, "time": 1798462925.17, "kind": "said", "channel": "party", "text": "пусто тут", "to": "", "directive": "c1798461924-0cf9b0"}
+{"id": 243, "time": 1798462925.17, "kind": "chat", "channel": "party", "name": "Gardric", "text": "пусто тут", "own": true}
+{"id": 244, "time": 1798462985.93, "kind": "heartbeat", "hp": 89, "mp": 38, "at": [60855, 162254, -2992], "level": 49, "exp": 38125598, "adena": 1099250, "shots": 4010, "potions": 0, "kills": 66, "hits": 487, "casts": 61, "dealt": 78950, "taken": 40924}
+{"id": 245, "time": 1798463076.16, "kind": "heartbeat", "hp": 100, "mp": 53, "at": [60416, 161138, -2920], "level": 49, "exp": 38150874, "adena": 1102318, "shots": 3965, "potions": 0, "kills": 70, "hits": 503, "casts": 63, "dealt": 82906, "taken": 41878}
+{"id": 246, "time": 1798463095.99, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 247, "time": 1798463144.99, "kind": "chat", "channel": "trade", "name": "ridormi13", "text": "aura Flare, шкури, Pa'agrio's Vision - продам, пм, Dion))", "own": false}
+{"id": 248, "time": 1798463166.18, "kind": "heartbeat", "hp": 73, "mp": 60, "at": [60827, 161174, -2956], "level": 49, "exp": 38186163, "adena": 1104261, "shots": 3890, "potions": 0, "kills": 76, "hits": 538, "casts": 66, "dealt": 89555, "taken": 44100}
+{"id": 249, "time": 1798463186.98, "kind": "chat", "channel": "shout", "name": "nightfox13", "text": "хіл 57 шукає паті в Dion", "own": false}
+{"id": 250, "time": 1798463212.09, "kind": "chat", "channel": "shout", "name": "holyfox", "text": "паті в Sea of Spores, потрібен хіл і саппорт, 38-48, пм", "own": false}
+{"id": 251, "time": 1798463227.55, "kind": "said", "channel": "party", "text": "нема кого бити", "to": "", "directive": "c1798461924-0cf9b0"}
+{"id": 252, "time": 1798463227.55, "kind": "chat", "channel": "party", "name": "Gardric", "text": "нема кого бити", "own": true}
+{"id": 253, "time": 1798463256.53, "kind": "heartbeat", "hp": 88, "mp": 55, "at": [61753, 161124, -3015], "level": 49, "exp": 38234438, "adena": 1112274, "shots": 3809, "potions": 0, "kills": 84, "hits": 570, "casts": 72, "dealt": 97763, "taken": 46105}
+{"id": 254, "time": 1798463266.45, "kind": "chat", "channel": "shout", "name": "ridormi13", "text": "LFP 50 дд, Dion", "own": false}
+{"id": 255, "time": 1798463346.65, "kind": "heartbeat", "hp": 93, "mp": 38, "at": [61229, 160952, -2976], "level": 49, "exp": 38272700, "adena": 1116042, "shots": 3740, "potions": 0, "kills": 90, "hits": 596, "casts": 78, "dealt": 103516, "taken": 47253}
+{"id": 256, "time": 1798463396.37, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 257, "time": 1798463436.95, "kind": "heartbeat", "hp": 82, "mp": 19, "at": [61499, 161294, -3000], "level": 49, "exp": 38272700, "adena": 1121322, "shots": 3605, "potions": 0, "kills": 90, "hits": 646, "casts": 85, "dealt": 111604, "taken": 52305}
+{"id": 258, "time": 1798463527.17, "kind": "heartbeat", "hp": 44, "mp": 35, "at": [60112, 162490, -2944], "level": 49, "exp": 38329161, "adena": 1126317, "shots": 3482, "potions": 0, "kills": 96, "hits": 696, "casts": 86, "dealt": 120538, "taken": 57508}
+{"id": 259, "time": 1798463549.89, "kind": "said", "channel": "party", "text": "мобів нема", "to": "", "directive": "c1798461924-0cf9b0"}
+{"id": 260, "time": 1798463549.89, "kind": "chat", "channel": "party", "name": "Gardric", "text": "мобів нема", "own": true}
+{"id": 261, "time": 1798463587.58, "kind": "chat", "channel": "shout", "name": "nightfox13", "text": "збираю паті в Ancient Battleground 52-62, треба танк і саппорт", "own": false}
+{"id": 262, "time": 1798463617.68, "kind": "heartbeat", "hp": 100, "mp": 60, "at": [60092, 162450, -2944], "level": 49, "exp": 38343516, "adena": 1128369, "shots": 3461, "potions": 0, "kills": 98, "hits": 702, "casts": 86, "dealt": 122313, "taken": 57661}
+{"id": 263, "time": 1798463696.6, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 264, "time": 1798463708.13, "kind": "heartbeat", "hp": 100, "mp": 85, "at": [60092, 162450, -2944], "level": 49, "exp": 38343516, "adena": 1128369, "shots": 3461, "potions": 0, "kills": 98, "hits": 702, "casts": 86, "dealt": 122313, "taken": 57661}
+{"id": 265, "time": 1798463798.2, "kind": "heartbeat", "hp": 61, "mp": 68, "at": [62098, 162166, -3160], "level": 49, "exp": 38390135, "adena": 1134339, "shots": 3350, "potions": 0, "kills": 104, "hits": 748, "casts": 95, "dealt": 129435, "taken": 61020}
+{"id": 266, "time": 1798463888.35, "kind": "heartbeat", "hp": 71, "mp": 62, "at": [60204, 163023, -2888], "level": 49, "exp": 38412342, "adena": 1138234, "shots": 3281, "potions": 0, "kills": 107, "hits": 775, "casts": 100, "dealt": 134641, "taken": 63970}
+{"id": 267, "time": 1798463919.6, "kind": "said", "channel": "party", "text": "чекаю респ", "to": "", "directive": "c1798461924-0cf9b0"}
+{"id": 268, "time": 1798463919.6, "kind": "chat", "channel": "party", "name": "Gardric", "text": "чекаю респ", "own": true}
+{"id": 269, "time": 1798463926.56, "kind": "chat", "channel": "all", "name": "Aldwena", "text": "веди", "own": false}
+{"id": 270, "time": 1798463931.55, "kind": "chat", "channel": "party", "name": "Aldwena", "text": "веди", "own": false}
+{"id": 271, "time": 1798463978.69, "kind": "heartbeat", "hp": 72, "mp": 55, "at": [60666, 162486, -2965], "level": 49, "exp": 38457226, "adena": 1144163, "shots": 3209, "potions": 0, "kills": 113, "hits": 811, "casts": 106, "dealt": 141055, "taken": 66014}
+{"id": 272, "time": 1798463988.43, "kind": "said", "channel": "party", "text": "чисто, наберу хп", "to": "", "directive": "c1798461924-0cf9b0"}
+{"id": 273, "time": 1798463988.43, "kind": "chat", "channel": "party", "name": "Gardric", "text": "чисто, наберу хп", "own": true}
+{"id": 274, "time": 1798463996.88, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": "c1798461924-0cf9b0", "time": 1798464045.31, "kind": "directive_replaced", "what": "lead"}
+{"id": 276, "time": 1798464045.31, "kind": "ack", "command_id": "c1798464045-663d02", "ok": true, "what": "lead"}
+{"id": 277, "time": 1798464057.18, "kind": "chat", "channel": "shout", "name": "nightfox13", "text": "LFM танк і саппорт 52-62, Ancient Battleground", "own": false}
+{"id": 278, "time": 1798464068.74, "kind": "heartbeat", "hp": 93, "mp": 81, "at": [63367, 162311, -3032], "level": 49, "exp": 38462726, "adena": 1146808, "shots": 3203, "potions": 0, "kills": 114, "hits": 814, "casts": 107, "dealt": 141651, "taken": 66053}
+{"id": 279, "time": 1798464158.93, "kind": "heartbeat", "hp": 62, "mp": 40, "at": [63666, 162515, -2848], "level": 49, "exp": 38508724, "adena": 1150388, "shots": 3104, "potions": 0, "kills": 122, "hits": 857, "casts": 118, "dealt": 151366, "taken": 69967}
+{"id": 280, "time": 1798464169.94, "kind": "said", "channel": "party", "text": "хп мало", "to": "", "directive": "c1798464045-663d02"}
+{"id": 281, "time": 1798464169.94, "kind": "chat", "channel": "party", "name": "Gardric", "text": "хп мало", "own": true}
+{"id": 282, "time": 1798464249.04, "kind": "heartbeat", "hp": 74, "mp": 52, "at": [63669, 162897, -2736], "level": 49, "exp": 38570606, "adena": 1161323, "shots": 3005, "potions": 0, "kills": 129, "hits": 894, "casts": 121, "dealt": 158934, "taken": 72545}
+{"id": 283, "time": 1798464297.19, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 284, "time": 1798464339.43, "kind": "heartbeat", "hp": 97, "mp": 86, "at": [63669, 162897, -2736], "level": 49, "exp": 38570606, "adena": 1161323, "shots": 3005, "potions": 0, "kills": 129, "hits": 894, "casts": 121, "dealt": 158934, "taken": 72545}
+{"id": 285, "time": 1798464344.68, "kind": "said", "channel": "party", "text": "нема кого бити", "to": "", "directive": "c1798464045-663d02"}
+{"id": 286, "time": 1798464344.68, "kind": "chat", "channel": "party", "name": "Gardric", "text": "нема кого бити", "own": true}
+{"id": 287, "time": 1798464429.49, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [63669, 162897, -2736], "level": 49, "exp": 38570606, "adena": 1161323, "shots": 3005, "potions": 0, "kills": 129, "hits": 894, "casts": 121, "dealt": 158934, "taken": 72545}
+{"id": 288, "time": 1798464477.29, "kind": "chat", "channel": "trade", "name": "FrostRider1993", "text": "Elven Ring Piece, срібло, Metallic Thread - продам, пм, Dion", "own": false}
+{"id": 289, "time": 1798464503.59, "kind": "said", "channel": "party", "text": "падаю, хіл", "to": "", "directive": "c1798464045-663d02"}
+{"id": 290, "time": 1798464503.59, "kind": "chat", "channel": "party", "name": "Gardric", "text": "падаю, хіл", "own": true}
+{"id": 291, "time": 1798464520.03, "kind": "heartbeat", "hp": 67, "mp": 70, "at": [64342, 162152, -3100], "level": 49, "exp": 38607490, "adena": 1168753, "shots": 2945, "potions": 0, "kills": 132, "hits": 915, "casts": 128, "dealt": 164021, "taken": 76837}
+{"id": 292, "time": 1798464597.67, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 293, "time": 1798464610.18, "kind": "heartbeat", "hp": 87, "mp": 85, "at": [63993, 161725, -3368], "level": 49, "exp": 38653831, "adena": 1177484, "shots": 2861, "potions": 0, "kills": 138, "hits": 952, "casts": 130, "dealt": 171436, "taken": 80047}
+{"id": 294, "time": 1798464700.54, "kind": "heartbeat", "hp": 62, "mp": 91, "at": [63806, 161061, -3432], "level": 49, "exp": 38703423, "adena": 1182903, "shots": 2714, "potions": 0, "kills": 144, "hits": 1012, "casts": 133, "dealt": 181849, "taken": 84563}
+{"id": 295, "time": 1798464724.03, "kind": "said", "channel": "party", "text": "хілни мене", "to": "", "directive": "c1798464045-663d02"}
+{"id": 296, "time": 1798464724.03, "kind": "chat", "channel": "party", "name": "Gardric", "text": "хілни мене", "own": true}
+{"id": 297, "time": 1798464727.7, "kind": "died", "at": [63817, 161048, -3432]}
+{"id": 298, "time": 1798464741.02, "kind": "member_low_hp", "name": "Aldwena", "hp": 36}
+{"id": 299, "time": 1798464754.25, "kind": "revived", "at": [18989, 145201, -3123]}
+{"id": 300, "time": 1798464754.25, "kind": "player_near", "name": "Nevenar77", "object_id": 268497385, "base_class": 29, "distance": 373}
+{"id": 301, "time": 1798464754.25, "kind": "player_near", "name": "arri", "object_id": 268530173, "base_class": 15, "distance": 121}
+{"id": 302, "time": 1798464754.25, "kind": "player_near", "name": "vosaigal", "object_id": 268496448, "base_class": 11, "distance": 946}
+{"id": 303, "time": 1798464754.25, "kind": "player_near", "name": "Zudorri", "object_id": 268483456, "base_class": 47, "distance": 1043}
+{"id": 304, "time": 1798464754.25, "kind": "player_near", "name": "LastViper13", "object_id": 268525158, "base_class": 54, "distance": 859}
+{"id": 305, "time": 1798464754.25, "kind": "player_near", "name": "elgal21", "object_id": 268526198, "base_class": 11, "distance": 741}
+{"id": 306, "time": 1798464754.25, "kind": "player_near", "name": "dorarri2004", "object_id": 268483956, "base_class": 47, "distance": 953}
+{"id": 307, "time": 1798464754.25, "kind": "player_near", "name": "Shaosmi", "object_id": 268529765, "base_class": 7, "distance": 511}
+{"id": 308, "time": 1798464754.25, "kind": "player_near", "name": "kaosar13", "object_id": 268484705, "base_class": 44, "distance": 904}
+{"id": 309, "time": 1798464754.25, "kind": "player_near", "name": "steelarrow13", "object_id": 268482880, "base_class": 54, "distance": 566}
+{"id": 310, "time": 1798464754.25, "kind": "player_near", "name": "FrostTiger7", "object_id": 268533706, "base_class": 32, "distance": 491}
+{"id": 311, "time": 1798464754.25, "kind": "player_near", "name": "loneviper", "object_id": 268534776, "base_class": 4, "distance": 632}
+{"id": 312, "time": 1798464754.25, "kind": "player_near", "name": "Komorsha7", "object_id": 268488439, "base_class": 4, "distance": 680}
+{"id": 313, "time": 1798464754.25, "kind": "player_near", "name": "Dador", "object_id": 268482864, "base_class": 39, "distance": 443}
+{"id": 314, "time": 1798464754.25, "kind": "player_near", "name": "galdorne88", "object_id": 268498771, "base_class": 32, "distance": 348}
+{"id": 315, "time": 1798464754.25, "kind": "player_near", "name": "aryaos", "object_id": 268503283, "base_class": 7, "distance": 570}
+{"id": 316, "time": 1798464754.25, "kind": "player_near", "name": "Galtika", "object_id": 268486871, "base_class": 31, "distance": 443}
+{"id": 317, "time": 1798464754.25, "kind": "player_near", "name": "holytiger", "object_id": 268479562, "base_class": 1, "distance": 585}
+{"id": 318, "time": 1798464754.25, "kind": "player_near", "name": "LoneArrow", "object_id": 268487954, "base_class": 31, "distance": 857}
+{"id": 319, "time": 1798464754.25, "kind": "player_near", "name": "HolyTiger88", "object_id": 268483550, "base_class": 18, "distance": 759}
+{"id": 320, "time": 1798464754.25, "kind": "player_near", "name": "oldfox88", "object_id": 268476881, "base_class": 4, "distance": 677}
+{"id": "c1798464045-663d02", "time": 1798464754.45, "kind": "directive_replaced", "what": "lead"}
+{"id": 322, "time": 1798464754.45, "kind": "ack", "command_id": "c1798464754-6ffa1d", "ok": true, "what": "hold"}
+{"id": 323, "time": 1798464767.23, "kind": "member_died", "name": "Aldwena"}
+{"id": 324, "time": 1798464790.74, "kind": "heartbeat", "hp": 75, "mp": 88, "at": [18989, 145201, -3123], "level": 49, "exp": 38569509, "adena": 1182903, "shots": 2669, "potions": 0, "kills": 144, "hits": 1032, "casts": 137, "dealt": 184772, "taken": 87170}
+{"id": 325, "time": 1798464792.27, "kind": "player_near", "name": "tharko", "object_id": 268572207, "base_class": 27, "distance": 790}
+{"id": 326, "time": 1798464877.23, "kind": "party_left"}
+{"id": 327, "time": 1798464880.84, "kind": "heartbeat", "hp": 99, "mp": 100, "at": [18989, 145201, -3123], "level": 49, "exp": 38569509, "adena": 1182903, "shots": 2669, "potions": 0, "kills": 144, "hits": 1032, "casts": 137, "dealt": 184772, "taken": 87170}
+{"id": 328, "time": 1798464898.04, "kind": "low_supplies", "what": "potions", "left": 0}
+{"id": 329, "time": 1798464905.84, "kind": "ack", "command_id": "c1798464905-f7d690", "ok": true, "what": "log_out"}
+{"id": "c1798464905-f7d690", "time": 1798464905.84, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 331, "time": 1798464905.84, "kind": "agent_stopped"}
