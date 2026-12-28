@@ -86,7 +86,8 @@ class Runner:
         self.talks.append(npc)
         return SimpleNamespace(links=[SimpleNamespace(command="Script Q00501_ProofOfClanAlliance 30757-03.htm")])
 
-    def hunt_spread(self, facts, until, timeout, max_deaths=5, levels=0):
+    def hunt_spread(self, facts, until, timeout, max_deaths=5, spot_s=180.0, levels=0):
+        self.spot_s = spot_s
         self.hunts.append(facts)
         self.server("hunt", ())
         return SimpleNamespace(reason="done" if until() else self.ends)
@@ -248,6 +249,7 @@ class MemberTest(unittest.TestCase):
         proof = AllianceProof(s, runner, hunter, road)
         self.assertEqual(proof.errand(P.HERB_PART, 20644), P.DELIVER)
         self.assertEqual(runner.hunts[0].kill_npcs, [20644])
+        self.assertLess(runner.spot_s, 60.0)  # an empty place is left soon
         self.assertEqual((proof.holds(), road.went), (P.BLOOD, [P.ATHREA, P.KALIS]))
 
     def test_a_hunt_that_cannot_be_is_told_from_one_that_takes_long(self):
