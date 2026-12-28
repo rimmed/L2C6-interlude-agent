@@ -296,6 +296,8 @@ class PartyFinder:
             if self.for_clan and not e.get("accepted") and self.invited[0] not in self._asked_twice:
                 self._asked_twice.add(self.invited[0])
                 self.promised[self.invited[0]] = now + CLAN_NEXT_S  # it stands at the muster and has missed the window
+            elif self.for_clan and not e.get("accepted") and self.state in (SEEKING, GATHERING):
+                self.size -= 1  # it does not come: its place is free
             self.invited = ("", 0.0)
         elif kind in ("directive_done", "directive_failed") and self.trip is not None and e.get("id") == self.trip.id:
             self._arrived(kind == "directive_done", str(e.get("note") or ""), now)
@@ -568,7 +570,8 @@ class PartyFinder:
         """Who came to the muster after the party was made up: along with it while there is room and it stands in the town."""
         muster = (self._status["clan_self"].get("quest") or {}).get("muster") or {}
         for name in muster.get("late") or ():
-            if name not in members and name not in self.promised and name not in self._asked_twice and self._count() < FULL:
+            if name not in members and name not in self.promised and name not in self._asked_twice and self.size < FULL:
+                self.size += 1  # the places of those who were called first are theirs
                 self._asked_twice.add(name)
                 self.promised[name] = now
 

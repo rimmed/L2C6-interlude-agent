@@ -89,6 +89,12 @@ class RallyTest(unittest.TestCase):
         self.assertEqual(self.rally.meet({**PLACE, "way_pack": 4}, "Tank"), WITH)
         self.assertLess(self.now, 1006.0)
 
+    def test_the_leader_left_a_second_before(self):
+        self.spots.update({1: (8000, 0, 0), 2: TOWN})
+        far = {**PLACE, "x": 30000, "way_pack": 4}
+        self.assertEqual(self.rally.meet(far, "Tank"), WITH)
+        self.assertLess(self.now, 1005.0)
+
     def test_the_leader_back_in_town_is_waited_for(self):
         self.spots.update({1: EXIT, 2: TOWN})
         self.moves = [(3, 1, TOWN), (40, 1, EXIT), (40, 2, EXIT)]

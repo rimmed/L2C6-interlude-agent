@@ -84,7 +84,8 @@ class Rally:
             left = [oid for oid in seen if spots.get(oid) and oid not in near]
             ahead = [oid for oid in left if Point(place["x"], place["y"], 0).distance(*spots[oid][:2])
                      < Point(place["x"], place["y"], 0).distance(exit_.x, exit_.y)]
-            if leader and leader.lower() in self._names(ahead):  # others may stand here still, each waiting for the rest
+            if leader and leader.lower() in self._names([*ahead, *self._on_the_way(spots, place, exit_)]):
+                # others may stand here still, each waiting for the rest; or it left a moment before we came
                 log.info("The others have just set out to %s", place["place"])
                 return WITH
             seen.update(near)
@@ -99,6 +100,13 @@ class Rally:
                 return WITH if leader and leader.lower() in self._names(near) else GOES
             s.idle(1.0)
         return "" if s.world.dead else GOES
+
+    @staticmethod
+    def _on_the_way(spots: dict, place: dict, exit_: Point) -> list[int]:
+        """Who is between the exit and the place, neither here nor there."""
+        goal = Point(place["x"], place["y"], 0)
+        return [oid for oid, p in spots.items() if p and exit_.distance(p[0], p[1]) > NEAR
+                and THERE < goal.distance(p[0], p[1]) < goal.distance(exit_.x, exit_.y)]
 
     def march(self, spot: Point, arrive: float = 600.0) -> bool:
         """

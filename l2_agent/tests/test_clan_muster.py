@@ -412,6 +412,18 @@ class PartyTest(unittest.TestCase):
         out = finder.step(NOW) + finder.step(NOW + 1)
         self.assertEqual([c["args"]["player"] for c in out if isinstance(c, dict) and c["kind"] == "invite"], ["Saisha"])
 
+    def test_who_was_called_first_keeps_its_place(self):
+        names = [f"Pal{i}" for i in range(8)]
+        finder = self.finder(leader=True, pressing="quest", quest={
+            "stage": "giants", "muster": {"part": "giants", "go": True, "parties": [["CrazyHawk", *names]], "late": ["Late"]}})
+        finder.step(NOW)
+        self.assertEqual(finder.size, 9)
+        finder.event({"kind": "invite_answer", "name": "Pal0", "accepted": True}, NOW + 1)
+        party = [{"name": "Pal0", "class_id": 97, "level": 76, "hp": 100, "distance": 100}]
+        finder._status.update(party=party, party_leader="me", time=NOW + 2)
+        finder.step(NOW + 2)
+        self.assertNotIn("Late", finder.promised)
+
     def test_the_call_is_one_line_of_the_chat(self):
         for lines in Recruiter.Q_MUSTER.values():
             for line in lines:
