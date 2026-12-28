@@ -364,8 +364,10 @@ class ClanAmbition:
             self.hunter.hunt(here, monsters=monsters, timeout=60.0, max_deaths=1,
                              until=lambda: self.called_off() or self._leader_moved(here))
             leader = self._leader_at()
-            if leader is None:
-                break  # it went on, or left
+            if leader is None:  # it went on to other monsters. 2026-12-28 two members gave up two minutes after they came
+                if s.world.dead or self.called_off() or not self._to_leader(part):
+                    break
+                continue
             if s.distance(leader.x, leader.y) > 600:
                 self.traveller.reach(leader, arrive=300)
         return ""
@@ -389,7 +391,7 @@ class ClanAmbition:
         if part == WYRMS_PART:
             places = [k.nearest_spawn(npc, *s.position[:2]) for npc in (LUTZ, FRITZ)]
         else:
-            places = camps([p for m in sorted(PART_MONSTERS[part]) for p in k.spawn_points(m)])
+            places = tour(camps([p for m in sorted(PART_MONSTERS[part]) for p in k.spawn_points(m)]), *s.position[:2])
         for place in places:
             if place is None:
                 continue
@@ -404,13 +406,24 @@ def in_valley(x: float, y: float) -> bool:
     return 101000 < x < 135000 and 107000 < y < 124000 and not (x < 108500 and y < 113000)
 
 
-def camps(spots: list[Point], most: int = 4, apart: float = 3500.0) -> list[Point]:
-    """The places with the most monsters round them, ``apart`` from each other: where the leader likely hunts."""
-    crowd = sorted(spots, key=lambda p: -sum(1 for q in spots if q.distance(p.x, p.y) <= 1500))
-    out: list[Point] = []
-    for p in crowd:
-        if all(p.distance(q.x, q.y) > apart for q in out):
-            out.append(p)
-        if len(out) == most:
-            break
+def camps(spots: list[Point], most: int = 10, sight: float = 2000.0) -> list[Point]:
+    """
+    The places to look for the leader from: each shows the most of ``spots`` no other has shown. The drakes stand
+    scattered over their valley: from the four fullest places a member saw 6 of 30 spots, from ten of these 17.
+    """
+    left, out = list(spots), []
+    while left and len(out) < most:
+        best = max(spots, key=lambda p: sum(1 for q in left if q.distance(p.x, p.y) <= sight))
+        out.append(best)
+        left = [q for q in left if q.distance(best.x, best.y) > sight]
+    return out
+
+
+def tour(places: list[Point], x: float, y: float) -> list[Point]:
+    """``places`` in the order of a walk from (x, y): always on to the nearest one."""
+    left, out = list(places), []
+    while left:
+        out.append(min(left, key=lambda p: p.distance(x, y)))
+        left.remove(out[-1])
+        x, y = out[-1].x, out[-1].y
     return out

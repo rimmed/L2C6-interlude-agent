@@ -215,7 +215,22 @@ class QuestRunner:
         return s.item_count(item_id) >= count
 
     def hunt_spread(self, facts: QuestFacts, until, timeout: float, max_deaths: int = 5,
-                    spot_s: float = SPOT_S, spoil: tuple[int, ...] = (), wanted=None) -> HuntResult:
+                    spot_s: float = SPOT_S, spoil: tuple[int, ...] = (), wanted=None, levels: int = 0) -> HuntResult:
+        """
+        :meth:`_hunt_spread`; ``levels``: others wait for this hunt, so monsters up to so many levels above the character
+        will do, and its deaths of late do not send it to weaker ones.
+        """
+        if not levels:
+            return self._hunt_spread(facts, until, timeout, max_deaths, spot_s, spoil, wanted)
+        before = self.levels, self.hunter.must
+        self.levels, self.hunter.must = levels, True
+        try:
+            return self._hunt_spread(facts, until, timeout, max_deaths, spot_s, spoil, wanted)
+        finally:
+            self.levels, self.hunter.must = before
+
+    def _hunt_spread(self, facts: QuestFacts, until, timeout: float, max_deaths: int, spot_s: float,
+                     spoil: tuple[int, ...], wanted) -> HuntResult:
         """
         Hunt the quest's monsters until ``until()``, moving to another of their spawns when one gave no kill for
         ``spot_s``: dozens of agents on the same quest emptied the few nearest spawns (2-3 monsters each) and the

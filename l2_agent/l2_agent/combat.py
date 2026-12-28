@@ -691,7 +691,8 @@ class Fighter:
             if not self.fights_well(entry["level"]):
                 continue  # to cast first is of no use: past it, as a fighter would
             if npc["is_aggressive"] and -5 <= entry["level"] - s.char.level <= TOO_STRONG \
-                    and self.nav.geomap.straight(Point(x, y, z), Point(int(entry["x"]), int(entry["y"]), int(entry["z"])), False):
+                    and self.nav.geomap.straight(Point(x, y, z), self.nav.geomap.grounded(
+                        Point(int(entry["x"]), int(entry["y"]), int(entry["z"]))), False):
                 threats.append((far, npc_id, entry.get("name")))
         self._threat = min(threats, key=lambda t: t[0])[1:] if threats else None
         return self._threat is not None

@@ -80,6 +80,8 @@ ALLY_ASK_S = 60.0
 MEMBERS_SHOWN = 60
 #: a member does the part of the clan's quest it was sent on for so long
 ERRAND_S = 4 * 3600.0
+#: a part that cannot be done as things are is tried so often, then it is closed for so long and the leader hears of it
+ERRAND_TRIES, ERRAND_CLOSED_S = 3, 2 * 3600.0
 STEPS = ("create", "ranks", "level_up", "give", "handed", "bring", "quest", "errand", "bank", "skills", "academy", "guard", "knights",
          "halls", "bid", "ally", "own", "leave")
 
@@ -270,11 +272,19 @@ class ClanDesk:
         if self.quest(int(errand.get("quest") or 0)) is None or not self.state.in_clan or self.is_leader \
                 or not errand.get("part"):
             return False
-        self.memory.current["errand"] = {"quest": int(errand.get("quest") or 0), "part": str(errand["part"]),
-                                         "monster": int(errand.get("monster") or 0),
-                                         "at": time.time() if now is None else now}
+        now = time.time() if now is None else now
+        told = {"quest": int(errand.get("quest") or 0), "part": str(errand["part"]), "monster": int(errand.get("monster") or 0)}
+        closed = self.closed(now)
+        if closed is not None and all(closed.get(key) == value for key, value in told.items()):
+            return False  # tried again and again a while ago
+        self.memory.current["errand"] = {**told, "at": now}
         self.memory.save()
         return True
+
+    def closed(self, now: float) -> dict | None:
+        """The part of the clan's quest the member could not do and leaves alone for now."""
+        closed = self.memory.current.get("errand_closed")
+        return closed if closed and now - float(closed.get("at") or 0.0) <= ERRAND_CLOSED_S else None
 
     def errand(self, now: float | None = None) -> dict | None:
         """The part of the clan's quest the member is on; one that carries a thing of it is on its way to the leader."""
@@ -365,8 +375,13 @@ class ClanDesk:
             out["leader_online"] = bool(leader is not None and leader.online)
         if leads and (quest := self.quest_of(state.level)) is not None:
             out["quest"] = quest.brief(True)
-        elif (errand := self.errand(now)) is not None:
-            out["errand"] = {**errand, **self.quest(int(errand["quest"])).brief(False)}
+        else:
+            if (errand := self.errand(now)) is not None:
+                out["errand"] = {**errand, **self.quest(int(errand["quest"])).brief(False)}
+            if (closed := self.closed(now)) is not None:
+                out["errand_closed"] = closed
+        if waits := self.pressing(now):
+            out["pressing"] = waits
         if not leads and self.proof is not None and self.proof.gave():
             out["gave_symbol"] = True
         if leads or out["may_invite"]:
@@ -571,6 +586,8 @@ class ClanDesk:
 
         def called_off() -> bool:
             """The leader sent it on something else meanwhile, or the clan has the level already."""
+            if self.state.settling(time.time()):
+                return False  # the server sends the list of members anew. 2026-12-28 that broke off three hunts for a herb
             return self.memory.current.get("errand") is not sent or sent is not None and self.errand() is None
 
         quest.called_off = called_off
@@ -578,8 +595,14 @@ class ClanDesk:
         self.refusal = quest.refusal
         if called_off():
             return not self.refusal
-        if following:
-            self.memory.current["errand"] = {**errand, "part": following,
+        tries = int(errand.get("tries") or 0) + 1 if getattr(quest, "stuck", False) else 0
+        if following and tries >= ERRAND_TRIES:
+            log.info("The clan's quest: %s is left alone for now after %d tries: %s", errand["part"], tries, self.refusal)
+            self.memory.current.pop("errand", None)
+            self.memory.current["errand_closed"] = {"quest": int(errand["quest"]), "part": errand["part"],
+                                                    "monster": int(errand.get("monster") or 0), "at": time.time()}
+        elif following:
+            self.memory.current["errand"] = {**errand, "part": following, "tries": tries,
                                              "at": errand["at"] if following == errand["part"] else time.time()}
         else:
             self.memory.current.pop("errand", None)

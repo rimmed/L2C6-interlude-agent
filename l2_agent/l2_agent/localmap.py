@@ -61,6 +61,7 @@ class LocalMap:
         """The cell (of the arrays) with a way to it nearest to a place."""
         if not self.within(spot):
             return None
+        spot = self.geomap.grounded(spot)
         length, height, _ = self._ways
         (cx, cy), (ox, oy) = GeoMap.cell(spot.x, spot.y), GeoMap.cell(self.origin.x, self.origin.y)
         x, y = cx - ox + self.cells, cy - oy + self.cells
@@ -106,7 +107,7 @@ class LocalMap:
         Whether an attack order from ``a`` gets within ``reach`` of ``b``: the server walks it over open cells only
         (``GeoMap.last_free``), and a line ``MARGIN`` to each side is free too, for the places are a little off.
         """
-        far = a.distance(b.x, b.y)
+        far, b = a.distance(b.x, b.y), self.geomap.grounded(b)
         if far <= reach:
             return self.geomap.straight(a, b, strict=False)
         if not self.geomap.last_free(a, b, reach)[1]:
@@ -124,7 +125,7 @@ class LocalMap:
 
     def seen(self, a: Point, b: Point) -> bool:
         """Whether an arrow or a spell gets from ``a`` to ``b`` (nearly: over the ground, not over a low wall)."""
-        return self.geomap.straight(a, b, strict=False)
+        return self.geomap.straight(a, self.geomap.grounded(b), strict=False)
 
     @staticmethod
     def way_of(a: Point, route: list[Point]) -> float:

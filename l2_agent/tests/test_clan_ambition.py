@@ -277,8 +277,19 @@ class CompanyTest(unittest.TestCase):
         server.hunt = hunt
         self.assertEqual((quest.errand("eggs"), quest.refusal), ("", ""))
         self.assertEqual(homes, [(Point(100, 100, 0), {20137, 20285, 20243, 20282})])
+        # out of sight it is looked for again, not given up
+        server.players, found = {5: (100, 100)}, []
+
+        def to_leader(part):
+            found.append(part)
+            server.players = {5: (4000, 100)} if len(found) < 3 else {}
+            return len(found) < 3
+
+        quest._to_leader = to_leader
+        self.assertEqual((quest.errand("eggs"), len(found), len(homes)), ("", 3, 3))
+        del quest._to_leader
         quest.called_off = lambda: True  # the leader has called it to the giants meanwhile
-        self.assertEqual((quest.errand("eggs"), len(homes)), ("eggs", 1))
+        self.assertEqual((quest.errand("eggs"), len(homes)), ("eggs", 3))
 
     def test_the_gravekeeper_in_sight_is_walked_up_to(self):
         """2026-12-27: seen 2200 away in its hall, and the leader hunted round the place where it had seen it."""
@@ -325,6 +336,9 @@ class CompanyTest(unittest.TestCase):
     def test_camps(self):
         spots = [Point(0, 0, 0), Point(500, 0, 0), Point(600, 100, 0), Point(20000, 0, 0)]
         self.assertEqual([p.x > 10000 for p in A.camps(spots)], [False, True])
+        scattered = [Point(x, 0, 0) for x in range(0, 24000, 3000)]
+        self.assertEqual(len(A.camps(scattered)), 8)  # each may be the leader's
+        self.assertEqual([p.x for p in A.tour([Point(9000, 0, 0), Point(0, 0, 0), Point(5000, 0, 0)], 1000, 0)], [0, 5000, 9000])
 
 
 if __name__ == "__main__":
