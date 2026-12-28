@@ -447,6 +447,10 @@ class PartyFinder:
             elif (self.leaving or self.clan_waits and self.state not in (GATHERING, PLAYING)) and not status.get("party"):
                 self.talk, self.expected, self.organizes, self.state = None, ("", 0.0), False, ALONE
                 self.promised.clear()
+                if not self.leaving:
+                    # the clan's quest is its own to play: left to wait for a party it stood in town for an hour, or
+                    # followed a leader it had lost, and the quest stood with it (2026-12-28: five of two clans)
+                    self._mode("free", now)
             elif status.get("party"):
                 self._in_party(now)
             elif self.state in (GATHERING, PLAYING):

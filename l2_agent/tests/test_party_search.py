@@ -81,6 +81,18 @@ class AdTest(unittest.TestCase):
             self.assertEqual(finder.should_accept(1.0, friend=True), not waits)
             self.assertEqual(finder.state, "alone" if waits else "seeking")
 
+    def test_who_the_clan_waits_for_plays_by_itself(self):
+        """2026-12-28: five members with a part of the clan's quest stood in town for an hour, nobody set them free."""
+        for mode in ([], [{"kind": "party_play", "id": "p1", "args": {"leader": "Gone"}}]):
+            finder = PartyFinder(persona(), random.Random(1))
+            finder.told({"name": "Me", "level": 52, "time": 10.0, "party": [], "directives": mode,
+                         "clan_self": {"pressing": "errand"}}, "dps")
+            self.assertIn("free", [c["kind"] for c in finder.step(10.0) if isinstance(c, dict)])
+        free = PartyFinder(persona(), random.Random(1))
+        free.told({"name": "Me", "level": 52, "time": 10.0, "party": [], "directives": [{"kind": "free", "id": "p2"}],
+                   "clan_self": {"pressing": "errand"}}, "dps")
+        self.assertNotIn("free", [c["kind"] for c in free.step(10.0) if isinstance(c, dict)])  # it is free already
+
     def test_its_own_ads_are_understood(self):
         finder = PartyFinder(persona(), random.Random(1))
         for i in range(40):
