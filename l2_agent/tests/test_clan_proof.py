@@ -351,6 +351,30 @@ class TalkTest(unittest.TestCase):
         self.assertEqual([read_quest(line.text) for line in said], [None])
         self.assertEqual(turn(2000), {})
 
+    def test_who_gave_a_symbol_and_is_free_goes_for_a_missing_herb_too(self):
+        boss = self.talk("Aldric")
+        lead = {**POISONED, "members": [{"name": n, "level": level, "online": True, "grade": 5, "unit": 0, "seen": 0}
+                                        for n, level in (("Bran", 77), ("Kael", 50), ("Mira", 52), ("Odo", 53), ("Pip", 45))]}
+        boss.told(self.status("Aldric", lead))
+        for name in ("Pip", "Odo", "Kael", "Mira", "Bran"):  # their symbols are in, the last one first in the row
+            boss.event({"kind": "trade_changed", "player": name, "own": [], "other": [{"item_id": P.SYMBOL}]}, NOW)
+        self.assertEqual(self.sent(boss.step(NOW)), {"bran": 20576, "kael": 20685, "mira": 20644})
+        have = Recruiter(random.Random(1)).line("q_have", shaman="Oel Mahum Witch Doctor")
+        self.assertTrue(boss.event(self.chat("Bran", have), NOW + 60))
+        boss.told(self.status("Aldric", lead, at=NOW + 61))
+        self.assertEqual(self.sent(boss.step(NOW + 61)), {"odo": 20685})  # Pip is too low for a shaman
+        boss.told(self.status("Aldric", lead, at=NOW + 70))
+        self.assertEqual(self.sent(boss.step(NOW + 70)), {})
+        # one is enough: when Kael has the herb, Odo hunts no longer
+        have = Recruiter(random.Random(1)).line("q_have", shaman="Vanor Silenos Shaman")
+        for monster, ends in ((20685, 1), (20644, 0)):
+            odo = self.talk("Odo", 2)
+            odo.told(self.status("Odo", {"leader": False, "gave_symbol": True,
+                                         "errand": {"quest": 501, "part": "herb", "monster": monster, "herb": 0}}))
+            odo.event(self.chat("Kael", have), NOW + 80)
+            self.assertEqual([c["args"] for c in self.commands(odo.step(NOW + 81)) if c["kind"] == "clan_errand"],
+                             [{"quest": 501, "part": "herb", "monster": 0}] * ends)
+
     def test_only_who_gave_a_symbol_goes_for_a_herb(self):
         """The server gives herbs to no others. After a restart the leader knew nobody and named the first three."""
         boss = self.talk("Aldric")

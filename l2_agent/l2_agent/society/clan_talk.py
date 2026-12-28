@@ -30,7 +30,7 @@ from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
 from ..clan.ambition import HUNTER_LEVEL, PART_MONSTERS
 from ..clan.ambition import QUEST as AMBITION_QUEST
-from ..clan.proof import (ANEW, BLOOD, DELIVER, HELPER_LEVEL, HERBS, KALIS_FIRST, POISONED, SHAMAN_LEVELS, SHAMAN_NAMES,
+from ..clan.proof import (ANEW, BLOOD, DELIVER, HELPER_LEVEL, HERB_LEVELS, HERBS, KALIS_FIRST, POISONED, SHAMAN_LEVELS, SHAMAN_NAMES,
                           START, SYMBOL, SYMBOL_PART, WAIT_SYMBOLS)
 from ..clan.proof import QUEST as PROOF_QUEST
 from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_hand, read_level, read_need, read_put, read_quest
@@ -138,6 +138,8 @@ class ClanTalk:
         self._quest_said: dict[str, float] = {}
         #: ... whom it sent to which shaman, who has the herb already, and who could not get it
         self._herbs: dict[str, int] = {}
+        #: ... and who else that gave a symbol goes for a herb still missing
+        self._spares: dict[str, int] = {}
         self._have: dict[str, int] = {}
         self._refused: set[tuple[str, int]] = set()
         #: a member: the herb it spoke of last, and when the part was closed that it could not do
@@ -593,6 +595,11 @@ class ClanTalk:
             self._out.append(self._command("clan_errand", f"{speaker} said where it hunts", quest=AMBITION_QUEST,
                                            part=errand["part"], x=quest["x"], y=quest["y"]))
             return True
+        if quest["part"] == "have" and errand.get("part") == "herb" and not errand.get("herb") \
+                and errand.get("monster") and errand["monster"] == quest.get("monster"):
+            self._out.append(self._command("clan_errand", f"{speaker} has the herb it hunts", quest=PROOF_QUEST, part="herb",
+                                           monster=0))  # one is enough, another does not fall
+            return True
         if not from_leader or errand and not past:
             return False
         if quest["part"] == SYMBOL_PART:
@@ -636,7 +643,7 @@ class ClanTalk:
             self.memory.helpers.clear()
             self._no_symbol.clear()
             self.memory.save()
-            self._herbs, self._have, self._refused = {}, {}, set()
+            self._herbs, self._spares, self._have, self._refused = {}, {}, {}, set()
             self._say("clan", self.words.line("q_anew"))
             return
         if stage in PART_MONSTERS and int(self.clan.get("online") or 0) >= 2:
@@ -684,6 +691,24 @@ class ClanTalk:
         for name, shaman in news.items():
             if name not in self._have:
                 self._say("clan", self.words.line("q_herb", name=name, shaman=SHAMAN_NAMES[shaman]))
+        if again:
+            self._send_spares()
+
+    def _send_spares(self) -> None:
+        """
+        Who gave a symbol and is not one of the three goes for a herb still missing too: any of them may get it, one is
+        enough. 2026-12-28 a healer hunted the last one alone while the poison ran, and two others played in parties.
+        """
+        levels = {m["name"]: int(m.get("level") or 0) for m in self.me.get("members") or [] if m.get("online")}
+        missing = [m for m in set(self._herbs.values()) if m not in self._have.values()]
+        for name in self.memory.helpers:
+            if name in self._herbs or name in self._have or self._spares.get(name) in missing or name == self.name:
+                continue
+            fit = [m for m in missing if (name, m) not in self._refused and SHAMAN_LEVELS[m] <= levels.get(name, 0) + HERB_LEVELS]
+            if fit and levels.get(name, 0) >= HELPER_LEVEL:
+                shaman = min(fit, key=lambda m: (list(self._spares.values()).count(m), SHAMAN_LEVELS[m]))
+                self._spares[name] = shaman
+                self._say("clan", self.words.line("q_herb", name=name, shaman=SHAMAN_NAMES[shaman]))
 
     def _share_herbs(self, three: list[str], levels: dict[str, int]) -> dict[str, int] | None:
         """
@@ -718,8 +743,10 @@ class ClanTalk:
         name = next((n for n in (*helpers, *self._herbs) if n.lower() == speaker.lower()), speaker)
         if what == "have":
             self._have[name] = monster
+            self._send_spares()
         elif monster:
             self._refused.add((name, monster))
+            self._spares.pop(name, None)
             if POISONED in self._quest_said:
                 self._quest_said[POISONED] = float("-inf")
         else:
