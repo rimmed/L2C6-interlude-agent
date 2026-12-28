@@ -166,6 +166,8 @@ class Equipment:
         self.wish = None
         #: adena the shops must leave: the fare of the next journey
         self.kept = 0
+        #: adena the gear must leave, e.g. a leader's for its clan's next level (shots and potions are bought all the same)
+        self.saved = lambda: 0
         #: Scrolls of Escape its windows lack (``Escort.scrolls_wanted``), bought with its own
         self.scrolls_for_windows = None
         self._upgrade_key: tuple | None = None
@@ -257,7 +259,7 @@ class Equipment:
                  and (not grade_of(item) or self.wish is None or self.wish.from_merchant(item)
                       or self.gear.stopgap(item, s.adena) is not None)]  # half dressed it does not wait for a player's
         # from the travelling age on some adena stays for the gatekeepers
-        budget = s.adena - self.kept - (self.cfg.reserve if s.char.level < 14 else max(self.cfg.reserve, 10000))
+        budget = s.adena - self.kept - self.saved() - (self.cfg.reserve if s.char.level < 14 else max(self.cfg.reserve, 10000))
         worn = self._worn(mage)
         best = None
         # a player far behind with the weapon saves for one: only cheap pieces of armor until then
@@ -292,7 +294,7 @@ class Equipment:
     def upgrade(self) -> dict | None:
         """:meth:`best_upgrade`, looked up once for the same purse: its gain, the worn piece's strength, the merchant."""
         s = self.session
-        key = (s.char.level, s.adena // 200, len(s.char.items), self.kept)
+        key = (s.char.level, s.adena // 200, len(s.char.items), self.kept, self.saved() // 200)
         if self._upgrade_key != key:
             self._upgrade_key, self._upgrade = key, self.best_upgrade()
         return self._upgrade

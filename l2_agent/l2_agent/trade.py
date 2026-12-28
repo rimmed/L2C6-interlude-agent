@@ -37,6 +37,10 @@ class Trader:
         self.talker = talker
         #: NPCs of the Warehouse type without a private warehouse (a freightman)
         self.no_warehouse: set[int] = set()
+        #: keepers whose page has no clan warehouse (the freightmen)
+        self.no_clan_warehouse: set[int] = set()
+        #: the last visit came as far as the warehouse: without a list it is empty, else nobody knows
+        self.warehouse_asked = False
         #: a crafter's memory of its warehouse (:class:`~.craft.stockroom.Stockroom`), told what goes in and out
         self.stockroom = None
         #: merchant -> its prices over the reference ones (the castle's tax), as its lists showed
@@ -150,6 +154,7 @@ class Trader:
         of the character's clan instead (every member puts in, the leader takes out).
         """
         s, t = self.session, self.talker
+        self.warehouse_asked = False
         dialog = self.traveller.visit(npc_id)
         which = "C" if clan else "P"
         pattern = rf"_Deposit{which}$" if kind == "deposit" else rf"_Withdraw{which}$"
@@ -160,11 +165,14 @@ class Trader:
             log.warning("%s offers no %s warehouse", s.knowledge.npc_name(npc_id), "clan" if clan else "private")
             if not clan:
                 self.no_warehouse.add(npc_id)
+            elif dialog is not None:
+                self.no_clan_warehouse.add(npc_id)
             s.journal.hint(REFUSED, "no clan warehouse here" if clan else "no private warehouse here")
             return None
         asked = time.time()
         t.follow(link, expect=lambda: (s.warehouse or {}).get("received", 0) >= asked
                  or (s.dialog is not None and s.dialog.received >= asked))
+        self.warehouse_asked = True
         wh = s.warehouse
         return wh if wh and wh["received"] >= asked and wh["kind"] == kind else None
 

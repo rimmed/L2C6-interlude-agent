@@ -19,6 +19,8 @@ log = logging.getLogger(__name__)
 ADENA = 57
 #: the server's fee for a slot put into a warehouse
 DEPOSIT_FEE = 30
+#: so many keepers of a town are asked for the clan's warehouse
+KEEPERS_TRIED = 4
 
 
 class ClanBank:
@@ -36,19 +38,34 @@ class ClanBank:
         self.refusal = ""
 
     def keeper(self) -> int | None:
-        """The warehouse keeper to go to."""
-        return self.traveller.nearest_type("Warehouse")
+        """The warehouse keeper to go to; not a freightman, who keeps nothing for a clan."""
+        return self.traveller.nearest_type("Warehouse", exclude=self.trader.no_clan_warehouse)
+
+    def _open(self, kind: str) -> tuple[dict | None, bool]:
+        """The list of the clan's warehouse for ``kind``, and whether a keeper was asked for it (an empty one opens no list)."""
+        for _ in range(KEEPERS_TRIED):
+            npc_id = self.keeper()
+            if npc_id is None:
+                break
+            wh = self.trader._warehouse(npc_id, kind, clan=True)
+            if wh is not None or self.trader.warehouse_asked:
+                return wh, True
+            if npc_id not in self.trader.no_clan_warehouse:
+                break  # not reached
+        return None, False
 
     def give(self, amount: int) -> int:
         """Put ``amount`` adena into the clan's warehouse; what went in."""
         s = self.session
         self.refusal = ""
         amount = min(int(amount), s.adena - DEPOSIT_FEE)
-        npc_id = self.keeper()
-        if amount <= 0 or npc_id is None:
-            self.refusal = "nothing to give" if amount <= 0 else "no warehouse keeper near"
+        if amount <= 0:
+            self.refusal = "nothing to give"
             return 0
-        wh = self.trader._warehouse(npc_id, "deposit", clan=True)
+        wh, there = self._open("deposit")
+        if not there:
+            self.refusal = "no warehouse keeper near"
+            return 0
         purse = next((i for i in (wh or {}).get("items", []) if i["item_id"] == ADENA), None)
         if purse is None:
             self.refusal = "the clan's warehouse did not open"
@@ -68,8 +85,7 @@ class ClanBank:
         """Put things of the bag (item id -> count, adena too) into the clan's warehouse in one go; what went in."""
         s = self.session
         self.refusal = ""
-        npc_id = self.keeper()
-        wh = self.trader._warehouse(npc_id, "deposit", clan=True) if npc_id is not None else None
+        wh, _ = self._open("deposit")
         order, before = [], {}
         for item in (wh or {}).get("items", []):
             item_id = item["item_id"]
@@ -93,22 +109,21 @@ class ClanBank:
 
     def stock(self) -> dict[int, int] | None:
         """The leader looks what lies there (item id -> count), ``None``: no warehouse keeper near."""
-        npc_id = self.keeper()
-        if npc_id is None:
+        wh, there = self._open("withdraw")
+        if not there:
             return None
         out: dict[int, int] = {}
         # an empty warehouse opens no list: the server only says that nothing is deposited
-        for item in (self.trader._warehouse(npc_id, "withdraw", clan=True) or {}).get("items", []):
+        for item in (wh or {}).get("items", []):
             out[item["item_id"]] = out.get(item["item_id"], 0) + int(item["count"])
         self.adena, self.seen_at = out.get(ADENA, 0), time.time()
         return out
 
     def look(self) -> int | None:
         """The leader looks how much adena the clan has (``None``: the warehouse did not open)."""
-        npc_id = self.keeper()
-        if npc_id is None:
+        wh, there = self._open("withdraw")
+        if not there:
             return None
-        wh = self.trader._warehouse(npc_id, "withdraw", clan=True)
         if wh is None:
             # an empty warehouse opens no list: the server only says that nothing is deposited
             self.adena, self.seen_at = 0, time.time()
@@ -127,11 +142,13 @@ class ClanBank:
         """Put ``count`` of a thing the clan needs into its warehouse; how many went in."""
         s = self.session
         self.refusal = ""
-        npc_id = self.keeper()
-        if s.item_count(item_id) <= 0 or npc_id is None or s.adena < DEPOSIT_FEE:
-            self.refusal = "no warehouse keeper near" if npc_id is None else "nothing to give"
+        if s.item_count(item_id) <= 0 or s.adena < DEPOSIT_FEE:
+            self.refusal = "nothing to give"
             return 0
-        wh = self.trader._warehouse(npc_id, "deposit", clan=True)
+        wh, there = self._open("deposit")
+        if not there:
+            self.refusal = "no warehouse keeper near"
+            return 0
         stack = next((i for i in (wh or {}).get("items", []) if i["item_id"] == item_id), None)
         if stack is None:
             self.refusal = "the clan's warehouse did not open" if wh is None else "the thing cannot be stored"
@@ -150,8 +167,7 @@ class ClanBank:
         """The leader takes a thing out (for the clan's level); how many came."""
         s = self.session
         self.refusal = ""
-        npc_id = self.keeper()
-        wh = self.trader._warehouse(npc_id, "withdraw", clan=True) if npc_id is not None else None
+        wh, _ = self._open("withdraw")
         stack = next((i for i in (wh or {}).get("items", []) if i["item_id"] == item_id), None)
         if stack is None:
             self.refusal = "the thing is not in the clan's warehouse"
@@ -175,8 +191,7 @@ class ClanBank:
         """The leader takes ``amount`` adena out (for the clan's level); what came."""
         s = self.session
         self.refusal = ""
-        npc_id = self.keeper()
-        wh = self.trader._warehouse(npc_id, "withdraw", clan=True) if npc_id is not None else None
+        wh, _ = self._open("withdraw")
         purse = next((i for i in (wh or {}).get("items", []) if i["item_id"] == ADENA), None)
         if purse is None:
             self.refusal = "no adena in the clan's warehouse"

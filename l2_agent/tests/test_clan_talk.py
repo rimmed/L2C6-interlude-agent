@@ -318,6 +318,104 @@ class TalkTest(unittest.TestCase):
         self.tell(alone, status("Bran", 40, {**WOLVES, "leader": "Bran", "online": 1}, leader_self(call=call, recruits=False)))
         self.assertEqual([s for s in self.split(alone.step(NOW))[0] if s.channel == "clan"], [])
 
+    def test_a_clan_without_a_warehouse_collects_by_trade(self):
+        boss, member = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)
+        young = {**WOLVES, "level": 0, "online": 3}
+        call = {"kind": "adena", "amount": 350000, "level": 1, "item": 0}
+        self.tell(boss, status("Aldric", 30, young, leader_self(call=call, recruits=False)))
+        line = next(s for s in self.split(boss.step(NOW))[0] if s.channel == "clan")
+        self.assertIn("трейд", line.text)
+        self.assertNotIn("склад клану", line.text)
+        self.assertEqual(read_need(line.text), call)
+        for text in Recruiter.NEEDS_ADENA_HAND:
+            said = text.format(level=1, amount="350к")
+            self.assertEqual(read_need(said), call, said)
+            self.assertFalse(read_put(said), said)
+        # the member sees the leader: it opens a trade, puts the adena in when the leader took it, and notes its gift
+        self.tell(member, status("Mira", 30, young, {"leader": False, "hand": 40000}, players=[("Aldric", "Wolves")]))
+        _, commands = self.split(member.step(NOW + 5))
+        self.assertEqual([(c["kind"], c["args"]) for c in commands], [("trade_open", {"player": "Aldric"})])
+        self.assertEqual(self.split(member.step(NOW + 30))[1], [])  # one offer at a time
+        member.event({"kind": "trade_changed", "own": [], "player": "Stranger"}, NOW + 7)  # a deal on the market
+        self.assertEqual(self.split(member.step(NOW + 30))[1], [])
+        member.event({"kind": "trade_changed", "own": [], "player": "Aldric"}, NOW + 8)
+        _, commands = self.split(member.step(NOW + 31))
+        self.assertEqual([(c["kind"], c["args"]) for c in commands],
+                         [("trade_add", {"item_id": 57, "count": 40000}), ("trade_confirm", {})])
+        member.event({"kind": "trade_done", "done": True}, NOW + 32)  # both pressed OK: only now it is given
+        self.assertEqual([c["args"] for c in self.split(member.step(NOW + 33))[1]], [{"step": "handed", "adena": 40000}])
+        self.tell(member, status("Mira", 30, young, {"leader": False, "hand": 40000}, players=[("Aldric", "Wolves")],
+                                 at=NOW + 126))
+        self.assertEqual(self.split(member.step(NOW + 126))[1], [])  # the status does not know of the gift yet
+        # a trade that did not open is offered again soon, one that was broken off is no gift
+        again = self.talk("Mira", JOINER)
+        self.tell(again, status("Mira", 30, young, {"leader": False, "hand": 40000}, players=[("Aldric", "Wolves")]))
+        self.assertEqual(len(self.split(again.step(NOW))[1]), 1)
+        again.event({"kind": "directive_failed", "what": "trade_open"}, NOW + 10)
+        again.event({"kind": "trade_changed", "own": [], "player": "Aldric"}, NOW + 11)
+        self.assertEqual(self.split(again.step(NOW + 12))[1], [])
+        self.assertEqual([c["kind"] for c in self.split(again.step(NOW + 56))[1]], ["trade_open"])
+        again.event({"kind": "trade_changed", "own": [], "player": "Aldric"}, NOW + 57)
+        again.step(NOW + 57)
+        again.event({"kind": "trade_done", "done": False}, NOW + 58)
+        self.assertEqual(self.split(again.step(NOW + 59))[1], [])
+        # no leader in sight, or a fight: no trade
+        far = self.talk("Kael", JOINER)
+        self.tell(far, status("Kael", 30, young, {"leader": False, "hand": 40000}))
+        self.assertEqual(self.split(far.step(NOW + 5))[1], [])
+        self.tell(far, status("Kael", 30, young, {"leader": False, "hand": 40000}, players=[("Aldric", "Wolves")],
+                              play="fight"))
+        self.assertEqual(self.split(far.step(NOW + 6))[1], [])
+
+    def test_a_member_asks_where_the_leader_is_and_they_meet_on_the_market(self):
+        """2026-12-28: the leader called and went hunting, and no member saw it again."""
+        boss, member = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)
+        young = {**WOLVES, "level": 0, "online": 3}
+        call = {"kind": "adena", "amount": 350000, "level": 1, "item": 0}
+        gives = {"leader": False, "hand": 40000, "leader_online": True}
+        people = [{"name": "Aldric"}, {"name": "Mira"}]
+        self.tell(member, status("Mira", 30, young, gives, position=[0, 0, 0]))
+        self.assertEqual(member.step(NOW), [])  # from the wilds it does not ask
+        self.tell(member, status("Mira", 30, young, gives))
+        ask, = self.split(member.step(NOW + 1))[0]
+        self.assertEqual((ask.channel, ask.to), ("whisper", "Aldric"))
+        self.assertEqual(member.step(NOW + 60), [])  # once
+        # the leader is out hunting: it goes to town, and writes when it is there
+        self.tell(boss, status("Aldric", 30, young, leader_self(call=call, recruits=False, members=people), position=[0, 0, 0]))
+        self.assertFalse(boss.event(self.chat("Stranger", ask.text, "whisper"), NOW + 2))
+        self.assertTrue(boss.event(self.chat("Mira", ask.text, "whisper"), NOW + 2))
+        says, commands = self.split(boss.step(NOW + 3))
+        going = next(s for s in says if s.to == "Mira")
+        self.assertEqual([c["kind"] for c in commands], ["to_market", "take_break"])
+        self.assertTrue(member.event(self.chat("Aldric", going.text, "whisper"), NOW + 4))
+        self.assertEqual([c["kind"] for c in self.split(member.step(NOW + 5))[1]], ["take_break"])  # no town named yet: it waits
+        self.tell(boss, status("Aldric", 30, young, leader_self(call=call, recruits=False, members=people)))
+        says, commands = self.split(boss.step(NOW + 6))
+        here = next(s for s in says if s.to == "Mira")
+        self.assertEqual([c["kind"] for c in commands], ["to_market", "take_break"])
+        self.assertEqual([s for s in boss.step(NOW + 7) if isinstance(s, Say) and s.to], [])
+        self.assertTrue(member.event(self.chat("Aldric", here.text, "whisper"), NOW + 8))
+        _, commands = self.split(member.step(NOW + 9))
+        self.assertEqual([(c["kind"], c["args"]) for c in commands],
+                         [("to_market", {"town": "Giran"}), ("take_break", {"min": 1.0})])
+        # a leader in a party puts it off: nobody waits for it
+        for text in Recruiter.HAND_LATER:
+            self.assertTrue(member.event(self.chat("Aldric", text, "whisper"), NOW + 10))
+            self.assertEqual(member.step(NOW + 11), [])
+
+    def test_the_words_about_handing_over_are_read(self):
+        from l2_agent.clan.recruit import read_hand
+        from l2_agent.market.places import town_in
+        from l2_agent.society.router import skeleton
+        for text in Recruiter.HAND_WHERE:
+            self.assertTrue(read_hand(text), text)
+        for text in Recruiter.HAND_HERE:
+            self.assertEqual(town_in(skeleton(text.format(town="Giran"))), "Giran", text)
+        for text in (*Recruiter.HAND_GOING, *Recruiter.HAND_LATER, *Recruiter.HAND_HERE, *Recruiter.NEEDS_ADENA_HAND):
+            self.assertFalse(read_hand(text), text)
+        for text in (*Recruiter.HAND_GOING, *Recruiter.HAND_LATER):
+            self.assertFalse(town_in(skeleton(text)), text)
+
     def test_member_tells_of_its_gift_and_the_leader_goes_to_look(self):
         boss, member = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)
         wolves = {**WOLVES, "online": 3}
@@ -475,6 +573,23 @@ class SocietyTest(unittest.TestCase):
         kinds = [c["kind"] for c in self.commands("Aldric")]
         self.assertEqual(kinds.count("say"), 2)  # the ad and "беремо"
         self.assertIn("Mira", self.society.links[0].clan_talk.promised)
+
+    def test_who_waits_for_a_first_directive_is_set_free(self):
+        """2026-12-27: after three hours offline 19 of 19 clan members stood in \"hold\" for good."""
+        def waits(id_):
+            state = json.loads((self.root / "mind" / "Mira" / "status.json").read_text())
+            self.write("Mira", {**state, "directives": [{"id": id_, "kind": "hold", "args": {}}]})
+
+        def freed():
+            return sum(c["kind"] == "free" for c in self.commands("Mira"))
+
+        waits("c17")  # a player told it to wait
+        self.run_for(5)
+        self.assertEqual(freed(), 0)
+        waits("default")
+        self.run_for(20)
+        self.assertEqual(freed(), 1)
+        self.assertEqual([c for c in self.commands("Aldric") if c["kind"] == "free"], [])
 
     def test_a_word_of_several_lines_is_said_to_the_end(self):
         """2026-12-27: of the leader's four lines about the herbs the clan read three."""

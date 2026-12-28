@@ -32,14 +32,20 @@ class SkillTrainer:
         self.talker = talker
         #: NPCs of the trainer table whose dialog has no skill list (e.g. the traders of the Dwarven Village)
         self._no_list: set[int] = set()
+        #: SP that are not for skills, e.g. a leader's for its clan's next level
+        self.kept_sp = lambda: 0
 
     def known(self) -> dict[int, int]:
         """Skill id -> level the character has."""
         return {int(s["id"]): int(s["level"]) for s in self.session.char.skills}
 
+    def spare_sp(self) -> int:
+        """The SP the character may spend on skills."""
+        return max(int(getattr(self.session.char, "sp", 0) or 0) - int(self.kept_sp()), 0)
+
     def due(self) -> list[tuple[int, int, int]]:
         """(skill id, level, sp) the character can learn from a trainer now, by the skill tree and its SP."""
-        known, sp = self.known(), int(getattr(self.session.char, "sp", 0) or 0)
+        known, sp = self.known(), self.spare_sp()
         out = []
         for row in sorted(self._learnable(), key=lambda r: (r["skill_id"], r["skill_level"])):
             if known.get(int(row["skill_id"]), 0) + 1 == int(row["skill_level"]) and row["sp"] <= sp \
@@ -119,7 +125,7 @@ class SkillTrainer:
                                or (s.dialog is not None and s.dialog.received >= asked)
                                or any(at >= asked and msg in NOTHING_TO_LEARN for at, msg in s.system_messages))
             offer = [sk for sk in (s.skill_list or {}).get("skills", []) if (s.skill_list or {}).get("received", 0) >= asked]
-            sp = int(getattr(s.char, "sp", 0) or 0)
+            sp = self.spare_sp()
             affordable = [sk for sk in offer if sk["sp"] <= sp and self._has_items(self._needs(sk["id"], sk["level"]))]
             if not affordable:
                 s.journal.hint(REFUSED, f"{len(offer)} on the trainer's list, none with the SP and books at hand")

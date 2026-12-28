@@ -229,6 +229,10 @@ class Character:
             self.clan_desk.ambition = ClanAmbition(s, self.quests, self.hunter, self.traveller)
             if self.market is not None:
                 self.market.clan_wants = self.clan_desk.wanted  # e.g. a Blood Mark for the clan's third level
+                self.market.gear.saved = lambda: self.clan_desk.saving()[0]
+            # a leader keeps the price of its clan's next level out of its own shops and trainers
+            self.equipment.saved = lambda: self.clan_desk.saving()[0]
+            self.trainer.kept_sp = lambda: self.clan_desk.saving()[1]
         s.listeners.append(self._refresh_status)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
@@ -430,15 +434,15 @@ class Character:
             self.fighter.defend(timeout=DEFEND_S)
             self.session.idle(1.0)  # one out of reach is not fought: no spin then either
 
-    def pause(self, seconds: float) -> None:
-        """The player is away from the keyboard: the character sits until the time is over or a monster attacks."""
+    def pause(self, seconds: float, until=lambda: False) -> None:
+        """The player is away from the keyboard: the character sits until the time is over, ``until`` or a monster attacks."""
         s = self.session
         self._step = ("pause",)
         self._status(self._step)
         with s.journal.action("step", step=["pause"], seconds=round(seconds)):
             if not s.world.sitting:
                 s.send(packets.build_request_action_use(0))
-            s.wait_until(lambda: self.in_fight, seconds)
+            s.wait_until(lambda: self.in_fight or until(), seconds)
             if s.world.sitting:
                 s.send(packets.build_request_action_use(0))
                 s.wait_until(lambda: not s.world.sitting, 3.0)

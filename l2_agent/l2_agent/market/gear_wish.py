@@ -43,6 +43,8 @@ class GearWish:
         self.prices = prices
         self.shops = shops
         self.patience = patience
+        #: adena that is not for gear (``Equipment.saved``)
+        self.saved = lambda: 0
         #: what the way to a market town costs (``None``: not known)
         self.fare = fare or (lambda _town: None)
         self.clock = clock
@@ -76,7 +78,7 @@ class GearWish:
         merchant = self._merchant(item_id)
         if merchant is not None:
             most = min(most, merchant)
-        adena = self.session.adena
+        adena = max(self.session.adena - self.saved(), 0)
         purse = min(adena * (PURSE[0] + (PURSE[1] - PURSE[0]) * great), adena - LEFT_OVER)
         stopgap = self.rater.stopgap(self.session.knowledge.item(item_id), adena)
         if stopgap is not None:  # until its level allows its own piece again

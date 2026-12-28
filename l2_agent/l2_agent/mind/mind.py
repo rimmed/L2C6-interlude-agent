@@ -99,6 +99,8 @@ POTIONS_SHOWN = (1375, 735, 1374, 734, 1539, 1061, 1060, 728, 726)
 SCROLL_OF_ESCAPE = 736
 #: the mode is kept in mode.json; after a new login within this long the character goes on with it
 MODE_KEEP_S = 1800.0
+#: walks to a player it wants to trade with, who may walk on meanwhile
+TRADE_WALKS = 4
 
 
 #: the modules of the party play loaded again when their file changes, in this order (healer builds on party_play)
@@ -729,12 +731,26 @@ class Mind:
         """A deal agreed on in the chat is to be done: the partner is on its way or waits."""
         return any(d.kind == "deal" for d in self.book.actions)
 
+    def _stands_at_trade(self) -> bool:
+        """
+        A player that plays by itself stays where it is while a trade window is open; whether something waits then.
+        2026-12-28: one pressed OK and went to open a store: the other was 137 away, and the server let neither end it.
+        """
+        s = self.session
+        if self.book.mode.kind != "free" or self._dealing or getattr(s, "trade", None) is None:
+            return False
+        fights = lambda: self.character.in_fight  # noqa: E731
+        s.wait_until(lambda: s.trade is None or bool(self.book.actions) or fights(), WINDOW_LEFT_S + 5.0)
+        return bool(self.book.actions)
+
     def run_actions(self) -> None:
         """Do the actions that wait, in their order."""
         self.hot_reload()
         while not self.logout:
             directive = self.book.next_action()
             if directive is None:
+                if self._stands_at_trade():
+                    continue
                 return
             self._doing = directive.kind
             try:
@@ -797,9 +813,15 @@ class Mind:
             oid = self._player(a["player"])
             if oid is None:
                 return False, "player not in sight"
-            x, y = s.players.get(oid, s.position[:2])
-            if math.hypot(x - s.position[0], y - s.position[1]) > 150:
+            for _ in range(TRADE_WALKS):  # it walks on meanwhile
+                x, y = s.players.get(oid, s.position[:2])
+                if math.hypot(x - s.position[0], y - s.position[1]) <= 150:
+                    break
                 c.traveller.walk(Point(int(x), int(y), s.position[2]), arrive=100)
+            else:
+                x, y = s.players.get(oid, s.position[:2])
+                if math.hypot(x - s.position[0], y - s.position[1]) > 150:
+                    return False, "did not get to the player"
             return social.open_trade(oid), ""
         if k == "trade_answer":
             return social.answer_trade(a["accept"]), ""
@@ -825,7 +847,8 @@ class Mind:
             social.gesture(GESTURES[a["name"]])
             return True, ""
         if k == "take_break":
-            c.pause(float(a["min"]) * 60.0)
+            behind = {d.id for d in self.book.actions}  # what was to come after the break; a new word ends it
+            c.pause(float(a["min"]) * 60.0, until=lambda: any(d.id not in behind for d in self.book.actions))
             return True, ""
         if k == "use_item":
             return self._use(a["item_id"])
@@ -895,8 +918,8 @@ class Mind:
                 step, more = a["step"], {}
                 if step in ("create", "ally") and a.get("name"):
                     more["name"] = a["name"]
-                if step in ("give", "bid") and a.get("adena"):
-                    more["adena" if step == "give" else "amount"] = int(a["adena"])
+                if step in ("give", "bid", "handed") and a.get("adena"):
+                    more["amount" if step == "bid" else "adena"] = int(a["adena"])
                 ok = desk.run(step, **more)
             return ok, "" if ok else desk.refusal
         return False, f"unknown action {k}"

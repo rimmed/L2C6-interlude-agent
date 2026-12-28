@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import os
 import random
+import re
 from dataclasses import dataclass
 
 from l2_client import packets
 
 from ..clan.charter import ClanCharter
 from ..clan.choice import FRIEND_FROM, ClanChoice
-from ..clan.growth import ADENA, ClanDuty
+from ..clan.growth import ADENA, WAREHOUSE_LEVEL, ClanDuty
 from ..clan.growth import CALL_EVERY_S as NEED_EVERY_S
 from ..clan.leader import ACADEMY, MEMBER, REFUSES_BELOW, ClanLeader
 from ..clan.leaning import SEEKER, SOLO, ClanLeaning
@@ -30,7 +31,7 @@ from ..clan.ambition import QUEST as AMBITION_QUEST
 from ..clan.proof import (ANEW, BLOOD, DELIVER, KALIS_FIRST, MEMBER_LEVEL, POISONED, SHAMAN_NAMES, START, SYMBOL_PART,
                           WAIT_SYMBOLS)
 from ..clan.proof import QUEST as PROOF_QUEST
-from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_level, read_need, read_put, read_quest
+from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_hand, read_level, read_need, read_put, read_quest
 from ..clan.state import ClanMember, ClanState
 from ..market.places import nearest_market, town_in
 from ..roles import party_role
@@ -81,6 +82,15 @@ Q_ANEW_S = 900.0
 Q_HUNT_EVERY_S = 1500.0
 #: a thing of the quest is handed to the leader from this near, and tried again after so long
 HAND_RANGE, HAND_EVERY_S = 140.0, 40.0
+#: adena for the first level goes to a leader in sight (the character walks up to it), and is offered this often
+ADENA_ITEM, HAND_ADENA_RANGE, HAND_ADENA_EVERY_S = 57, 1200.0, 120.0
+#: ... and after a trade that did not open so soon again
+HAND_ADENA_AGAIN_S = 45.0
+#: a member in a town asks a leader it does not see where to hand it over, this often; the leader waits on the market so
+#: long (minutes), and a member's question is good for so long
+HAND_ASK_EVERY_S, HAND_WAITS_MIN, HAND_ASKED_S = 1500.0, 5.0, 1200.0
+#: ... and the member that came stands on the market so long (minutes; the trade ends the wait of both)
+MEETS_MIN = 1.0
 #: the things a clan's level takes, as the leader names them
 ITEM_NAMES = {1419: "Blood Mark"}
 
@@ -117,6 +127,14 @@ class ClanTalk:
         self._quest_said: dict[str, float] = {}
         #: a member: the thing it hands to the leader in the trade it has opened (0: none), and when it tried last
         self._handing, self._handed_at = 0, 0.0
+        #: adena of the trade that is being opened with the leader (the clan's first level), and when it was offered
+        self._handing_adena, self._adena_at = 0, 0.0
+        #: ... and what lies in the window until both have pressed OK
+        self._handed_adena = 0
+        #: a member: when it asked the leader where it is; the leader: who asked, until when, and since when it waits
+        self._where_at = 0.0
+        self._givers: dict[str, float] = {}
+        self._waits_at = 0.0
         self._anew_at = 0.0
         #: a member: the gift to the warehouse it spoke of last
         self._gift_at = 0.0
@@ -250,7 +268,21 @@ class ClanTalk:
         elif kind == "clan_member_online":
             if self._attitude(str(e.get("name"))) >= FRIEND_FROM and self.rng.random() < 0.6:
                 self._say("clan", self.words.line("back", name=e.get("name")))
-        elif kind == "trade_changed" and self._handing and not e.get("own"):
+        elif kind == "directive_failed" and e.get("what") == "trade_open" and self._handing_adena:
+            self._handing_adena = 0  # it was not reached, or did not answer: soon again
+            self._adena_at = now - HAND_ADENA_EVERY_S + HAND_ADENA_AGAIN_S
+            self._where_at = min(self._where_at, now - HAND_ASK_EVERY_S + HAND_WAITS_MIN * 60.0)  # nor is the next question far
+        elif kind == "trade_changed" and self._handing_adena and not e.get("own") and self._with_leader(e):
+            adena, self._handing_adena = self._handing_adena, 0  # the leader took the trade: the adena goes in, and OK
+            self._handed_adena = adena
+            self._out += [self._command("trade_add", "adena for the clan's first level", item_id=ADENA_ITEM, count=adena),
+                          self._command("trade_confirm", "handed to the leader")]
+        elif kind == "trade_done" and self._handed_adena:
+            adena, self._handed_adena = self._handed_adena, 0
+            self._adena_at = now  # the status tells of the gift a little later: not the same once more meanwhile
+            if e.get("done"):  # both pressed OK: a gift only now
+                self._out.append({"kind": "clan", "args": {"step": "handed", "adena": adena}, "why": "gave it to the leader"})
+        elif kind == "trade_changed" and self._handing and not e.get("own") and self._with_leader(e):
             item, self._handing = self._handing, 0  # the leader took the trade: the thing goes in, and OK
             self._out += [self._command("trade_add", "the thing of the clan's quest", item_id=item, count=1),
                           self._command("trade_confirm", "handed to the leader")]
@@ -259,6 +291,10 @@ class ClanTalk:
         elif kind == "agent_started" and self.clan and self.rng.random() < 0.3 + 0.5 * self._trait("extraversion"):
             self._say("clan", self.words.line("online"))
         return False
+
+    def _with_leader(self, trade: dict) -> bool:
+        """A trade window with the clan's leader: what is meant for the clan goes into no other one."""
+        return str(trade.get("player") or "").lower() == str(self.clan.get("leader") or "").lower()
 
     def _trait(self, name: str) -> float:
         return float(getattr(self.persona, "traits", {}).get(name, 0.5))
@@ -271,6 +307,8 @@ class ClanTalk:
             del self.waiting[speaker]
             waited = None
         if channel == "whisper":
+            if self._hand_line(speaker, text, now):
+                return True
             if waited is not None and waited.what == "level" and read_level(text):
                 del self.waiting[speaker]
                 return self._asked(speaker, read_level(text), now)
@@ -606,6 +644,71 @@ class ClanTalk:
         self._handing, self._handed_at = item, now
         self._out.append(self._command("trade_open", "a thing of the clan's quest for the leader", player=leader))
 
+    def _hand_adena(self, now: float) -> None:
+        """
+        A clan without a warehouse: a member that answers the leader's call opens a trade with it when it sees it
+        (the character walks up), as players do.
+        """
+        adena = int(self.me.get("hand") or 0)
+        if not adena or self._status.get("trade") or self._handing \
+                or (self._status.get("play") or "") == "fight":
+            return
+        leader = str(self.clan.get("leader") or "")
+        beside = self._near().get(leader)
+        reach = HAND_RANGE if self._status.get("party") else HAND_ADENA_RANGE  # a party is not left for it
+        if beside is None or float(beside.get("distance", 1e9)) > reach:
+            if self.me.get("leader_online") and self._town() and self._free() and now - self._where_at >= HAND_ASK_EVERY_S:
+                self._where_at = now
+                self._say("whisper", self.words.line("hand_where"), leader)
+            return
+        if now - self._adena_at < HAND_ADENA_EVERY_S:
+            return
+        self._handing_adena, self._adena_at = adena, now
+        self._out.append(self._command("trade_open", "adena for the clan's first level, to the leader", player=leader))
+
+    def _hand_line(self, speaker: str, text: str, now: float) -> bool:
+        """The whispers in which a member and the leader agree where the adena is handed over."""
+        if self.me.get("leader"):
+            need = self.me.get("call") or {}
+            if need.get("kind") != ADENA or int(need.get("level") or 0) > WAREHOUSE_LEVEL or not read_hand(text) \
+                    or speaker.lower() not in {str(m["name"]).lower() for m in self.me.get("members") or []}:
+                return False
+            if self._status.get("party"):
+                self._say("whisper", self.words.line("hand_later"), speaker)
+                return True
+            self._givers[speaker] = now + HAND_ASKED_S
+            if not self._town():
+                town, _, _ = nearest_market(*(self._status.get("position") or (0, 0))[:2])
+                self._say("whisper", self.words.line("hand_going"), speaker,
+                          then=(self._command("to_market", f"{speaker} hands it adena for the clan", town=town),
+                                # ... and does not run off to the next hunt before it has written that it is there
+                                self._command("take_break", "writes where it stands", min=0.5)))
+            return True
+        if now - self._where_at > HAND_ASKED_S or speaker.lower() != str(self.clan.get("leader") or "").lower():
+            return False
+        town = town_in(skeleton(text))
+        if town and self._free():
+            self._say("whisper", self.words.line("coming"), speaker, then=(
+                self._command("to_market", f"{speaker} waits there for the clan's adena", town=town),
+                self._command("take_break", "looks for the leader on the market", min=MEETS_MIN)))
+        elif self._free() and self._town() and not re.search(r"\bpati\b", skeleton(text)):  # it is on its way
+            self._out.append(self._command("take_break", f"waits for {speaker} in town", min=HAND_WAITS_MIN))
+        return True
+
+    def _wait_for_givers(self, now: float) -> None:
+        """The leader in town: tells who asked where it stands, and waits there a while, as a player does."""
+        self._givers = {name: until for name, until in self._givers.items() if until > now}
+        town = self._town()
+        if not self._givers or not town or not self._free():
+            return
+        for name in self._givers:
+            self._say("whisper", self.words.line("hand_here", town=town), name)
+        self._givers = {}
+        if now - self._waits_at >= HAND_WAITS_MIN * 60.0:
+            self._waits_at = now
+            self._out += [self._command("to_market", "the clan hands it adena there", town=town),
+                          self._command("take_break", "waits for the clan's adena", min=HAND_WAITS_MIN)]
+
     def _call_allies(self, now: float) -> None:
         """The leader of an alliance invites the clan of a recruiter it meets (its ad was heard) and thinks well of."""
         if not self.me.get("ally_leads") or now - self._ally_at < ALLY_EVERY_S:
@@ -631,7 +734,9 @@ class ClanTalk:
             return
         self._needed[key] = now + NEED_EVERY_S * self.rng.uniform(0.8, 1.3)
         if need.get("kind") == ADENA:
-            text = self.words.line("needs_adena", level=need["level"], amount=amount_words(int(need["amount"])))
+            by_hand = int(need.get("level") or 0) <= WAREHOUSE_LEVEL  # for the level that brings the warehouse
+            text = self.words.line("needs_adena_hand" if by_hand else "needs_adena", level=need["level"],
+                                   amount=amount_words(int(need["amount"])))
         else:
             text = self.words.line("needs_item", level=need["level"], item=ITEM_NAMES.get(int(need["item"]), "річ"))
         self._say("clan", text)
@@ -640,6 +745,7 @@ class ClanTalk:
         """In a clan: leave it when it is dead or its leader has become an enemy."""
         if not self.me.get("leader"):
             self._hand_over(now)
+            self._hand_adena(now)
             self._tell_gift(now)
         if self._left or self.me.get("leader") or now - self._weighed_at < LEAVE_WEIGH_S:
             return
@@ -703,6 +809,7 @@ class ClanTalk:
         members = self.me.get("members") or []
         own = self.name
         self._call_clan(now)
+        self._wait_for_givers(now)
         self._quest_lead(now)
         self._call_allies(now)
         if now - self._rank_at > RANK_EVERY_S:
