@@ -10,6 +10,7 @@ import random
 import re
 from dataclasses import dataclass
 
+from ..talk.phrases import phrase_of
 from .ads import level_in, place_in, roles_in
 from .party_contract import ROLE_WORDS
 from .router import skeleton
@@ -126,8 +127,9 @@ class PartyTalk:
 
     @staticmethod
     def is_empty(text: str) -> bool:
-        """"поруч нікого": the one who leads the fight finds nothing."""
-        return "?" not in text and NOBODY.search(unslip(text.lower(), NOBODY_WORDS)) is not None
+        """"поруч нікого": the one who leads the fight finds nothing, or nothing for the party."""
+        phrase = phrase_of(text)
+        return phrase is not None and phrase.key.startswith("left_") or "?" not in text and NOBODY.search(unslip(text.lower(), NOBODY_WORDS)) is not None
 
     def say(self, key: str, **words) -> str:
         """A line for the move, not the one said last."""

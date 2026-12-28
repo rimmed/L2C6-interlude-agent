@@ -41,7 +41,7 @@ from l2_client.tools.data import npc_data
 from .. import buffsets
 from .. import cubics as cubic_skills
 from .. import servitors as _servitors
-from ..approach import SPELL_CLASSES
+from ..approach import LONGEST, SPELL_CLASSES
 from ..combat import TOO_STRONG, CombatConfig, Fighter, by_raid, raid_spots
 from ..density import PACK, most_tough
 from ..knowledge import Point
@@ -86,6 +86,15 @@ LEADER_AWAY = 4000.0
 HOLD_FAR = 3000.0
 #: a pulled monster that hits nobody is followed so far past the edge of the directive's ground
 FIELD_EDGE = 400.0
+#: ... and the ground goes along with the party to monsters so little past its edge, one such step at a time, until its middle
+#: is this share of its radius from where the directive put it (2026-12-27: without an end the party hunted its way out)
+FIELD_STEP, FIELD_DRIFT = 1500.0, 1.0
+#: the way to a monster was too long (:data:`..approach.LONGEST`): measured again after this long
+TOO_FAR_S = 5.0
+#: a monster so much higher or lower is on another floor, but a hillside of this slope is one with its foot (the way tells)
+FLOOR, SLOPE = 250.0, 0.45
+#: why nothing is pulled goes to the journal when it changes, at most so often
+REFUSED_S = 20.0
 EMERGENCY_SKILLS = frozenset({92, 110})  # Shield Stun, Ultimate Defense
 #: back to "free" only this far above the limit, so the tier does not flicker
 MP_HYSTERESIS = 0.05
@@ -160,8 +169,15 @@ class PartyPlay:
         self._engaged_at = 0.0
         #: monsters the pull gave up on (the executor could not hit them): id -> until when
         self._skip: dict[int, float] = {}
+        #: monsters with too long a way to them -> when it is measured again
+        self._too_far: dict[int, float] = {}
         #: a monster the mind named to fight: (id, until when)
         self._focus: tuple[int, float] = (0, 0.0)
+        #: where the directive put it, and since when no word to go on has moved it
+        self._field_from, self._field_word = self.field, time.time()
+        #: the monsters in sight that are not pulled: (how far, why), the nearest first; when that went to the journal
+        self.refused: list[tuple[float, str]] = []
+        self._refused_at, self._refused_as = 0.0, frozenset()
         self._budget = ""
         self._resting_said = False
         #: says a line in the party chat (set by the mind), e.g. when it sits down for MP
@@ -348,6 +364,8 @@ class PartyPlay:
         if doing:
             self.note = doing
             return
+        if self.way == "lead" and not self.in_rooms:
+            self._field_to_the_fight()
         if self.way == "lead" and not guarding:
             self._keep_pull(now)
             if not self.in_rooms:
@@ -951,7 +969,7 @@ class PartyPlay:
 
     def _way(self, mob: int, now: float) -> float | None:
         """How far the monster is on foot; ``None``: no way, or one longer than ``detour_max`` times the straight line."""
-        length, entry = self.fighter.approach.way_length(mob, now), self._entry(mob)
+        length, entry = self.fighter.approach.way_length(mob, now, math.inf), self._entry(mob)
         if length is None or entry is None:
             return None
         straight = self.session.distance(entry["x"], entry["y"])
@@ -1016,35 +1034,66 @@ class PartyPlay:
         """
         s = self.session
         if self.pull or s.world.target_alive() or self.fighter.attackers(now) or self.on_party:
+            self.refused = []
             return
         if self.waiting.why(now) is not None:
+            self.refused = []
             return
         home = self._party_spot()
         z = s.position[2]
+        self._field_to_the_word(now, home)
         # the nearest first; with none within pull_radius the rest of the room (room_radius) too, as a tank goes to the
         # far end for the next one instead of sitting down - but never past the radius of the directive
         reach = self.radius if self._radius else max(self.radius, self.tuning["room_radius"])
-        candidates, raid = [], raid_spots(s)
+        candidates, beyond, refused, raid = [], [], [], raid_spots(s)
+        self._too_far = {m: t for m, t in self._too_far.items() if t > now}
         for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
             npc = s.npcs.get(oid)
             if npc is None or npc.dead or not npc.attackable or e.get("by_other_until", 0.0) > now or by_raid(e, raid):
                 continue
-            if self._no_match(e) or self._off_field(e):
+            off, far = self._off_field(e), math.hypot(e["x"] - home.x, e["y"] - home.y)
+            if self._no_match(e):
+                refused.append((far, "strong"))
                 continue
-            if self._skip.get(oid, 0.0) > now or not s.noticed(oid, now):
-                continue  # given up a moment ago, or just come into sight
-            if abs(e.get("z", z) - z) > 250:
-                continue  # another floor: above ground, or a level down
-            far = math.hypot(e["x"] - home.x, e["y"] - home.y)
+            if off and self._off_field(e, FIELD_STEP):
+                refused.append((far, "field"))
+                continue
+            if self._skip.get(oid, 0.0) > now:
+                refused.append((far, "no_way"))  # given up a moment ago
+                continue
+            if not s.noticed(oid, now):
+                continue  # just come into sight
+            if abs(e.get("z", z) - z) > max(FLOOR, SLOPE * s.distance(e["x"], e["y"])):
+                refused.append((far, "floor"))  # another floor: above ground, or a level down
+                continue
             if far > reach:
+                refused.append((far, "far"))
+                continue
+            if now < self._too_far.get(oid, 0.0) or s.distance(e["x"], e["y"]) > LONGEST:
+                refused.append((far, "far"))
                 continue
             way = self._way(oid, now)
             if way is None:
+                refused.append((far, "no_way"))
                 self._give_up(oid, now, "no way to it")
                 continue
-            candidates.append((far > self.radius, way, oid, e))
-        candidates = self._out_of_camps(candidates, home)
+            if way > LONGEST:  # there is a way: looked at again soon, for the party comes nearer
+                refused.append((far, "far"))
+                self._too_far[oid] = now + TOO_FAR_S
+                continue
+            (beyond if off else candidates).append((far > self.radius, way, oid, e))
+        good = []
+        for found in (candidates, beyond):
+            kept = self._out_of_camps(found, home)
+            refused += [(math.hypot(c[3]["x"] - home.x, c[3]["y"] - home.y), "camp") for c in found if c not in kept]
+            good.append(kept)
+        candidates, beyond = good
+        if not candidates and beyond:
+            candidates = self._field_to(beyond)
+            refused += [(math.hypot(c[3]["x"] - home.x, c[3]["y"] - home.y), "field") for c in beyond if c not in candidates]
+        self._refuse(refused, now)
         if candidates and not self.preparation.ready(now):
+            self.refused = [(0.0, "preparing")]
             return
         for _, way, oid, e in sorted(candidates, key=lambda c: c[:3]):
             if not self.fighter.approach.comes_back(Point(int(e["x"]), int(e["y"]), int(e.get("z", z)))):
@@ -1054,11 +1103,62 @@ class PartyPlay:
                 s.send(packets.build_request_action_use(0))  # monsters came back: up
             self.pull, self._pull_at, self._pulled_back = oid, now, False
             self.anchor = home
+            self.refused = []
             log.info("Pulls %s (%.0f on foot)", e.get("name"), way)
             self.note = f"pulls {e.get('name')}"
             self._engage(self.pull)
             return
         self._back_to_field()
+
+    # -- the ground of the directive goes along with the party ----------------------------------------------------------
+
+    def _move_field(self, x: float, y: float) -> None:
+        """The field over so far that (x, y) lies on it, within :data:`FIELD_DRIFT` of where the directive put it."""
+        gap = self.field.distance(x, y) - self.radius
+        if gap <= 0.0:
+            return
+        share = (gap + 1.0) / (gap + self.radius)
+        spot = Point(int(self.field.x + (x - self.field.x) * share), int(self.field.y + (y - self.field.y) * share), self.field.z)
+        first, most = self._field_from, self.radius * FIELD_DRIFT
+        off = first.distance(spot.x, spot.y)
+        if off > most:
+            spot = Point(int(first.x + (spot.x - first.x) * most / off), int(first.y + (spot.y - first.y) * most / off), spot.z)
+        if spot.distance(self.field.x, self.field.y) > 1.0:
+            log.info("The field goes along: its middle is %.0f from where it was named", first.distance(spot.x, spot.y))
+            self.session.journal.write({"kind": "field_moved", "status": "note", "to": [spot.x, spot.y]})
+            self.field = spot
+
+    def _field_to(self, beyond: list[tuple]) -> list[tuple]:
+        """Nothing is left on the field: it goes to the nearest of the monsters a little past its edge. Those it reaches."""
+        nearest = min(beyond, key=lambda c: c[:3])[3]
+        self._move_field(nearest["x"], nearest["y"])
+        return [c for c in beyond if not self._off_field(c[3], 5.0)]
+
+    def _field_to_the_fight(self) -> None:
+        """One of the party fights a little past the edge: a player goes on to the next monsters there, so does the field."""
+        if self.field is None:
+            return
+        for mob in self.on_party:
+            entry = self._entry(mob)
+            if self._off_field(entry) and not self._off_field(entry, FIELD_STEP):
+                self._move_field(entry["x"], entry["y"])
+                return
+
+    def _field_to_the_word(self, now: float, home: Point) -> None:
+        """«веди» to one who has nothing left where it leads: the field comes to where the party is."""
+        if self.field is not None and self.waiting.told_to_go_after(self._field_word):
+            self._field_word = now
+            self._move_field(home.x, home.y)
+
+    def _refuse(self, refused: list[tuple[float, str]], now: float) -> None:
+        """Keeps why the monsters in sight are left alone, and writes it down."""
+        self.refused = sorted(refused)
+        why = frozenset(w for _, w in refused)
+        if why and why != self._refused_as and now - self._refused_at >= REFUSED_S:
+            self._refused_at, self._refused_as = now, why
+            count = {w: sum(x == w for _, x in refused) for w in sorted(why)}
+            self.session.journal.write({"kind": "nothing_pulled", "status": "note", "why": count,
+                                        "nearest": [round(self.refused[0][0]), self.refused[0][1]]})
 
     def _out_of_camps(self, candidates: list[tuple], home: Point) -> list[tuple]:
         """

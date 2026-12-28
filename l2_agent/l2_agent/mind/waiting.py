@@ -43,7 +43,17 @@ REASONS = {
     "healer_mp": ("waits for the healer's MP", "чекаю на твою ману"),
     "rest": ("rests (the room is clear)", "кімната чиста, відновлююсь"),
     "nobody": ("looks for a monster", "поруч нікого"),
+    # monsters are in sight, and why each is left alone (PartyPlay.refused): the nearest one's reason
+    "camp": ("too many aggressive monsters there", "там забагато агресивних"),
+    "field": ("the monsters are off the field", "моби є, але далеко від нашого місця"),
+    "far": ("the monsters are far off", "моби є, але далеко"),
+    "floor": ("the monsters are higher up or lower down", "моби є, але на іншій висоті"),
+    "no_way": ("no way to the monsters", "до тих мобів звідси не дійти"),
+    "strong": ("the monsters are too strong", "ті моби нам зависокі"),
+    "preparing": ("gets ready", "секунду, готуюсь"),
 }
+#: ... those with nothing to fight where the character stands
+NOTHING_LEFT = ("nobody", "camp", "field", "far", "floor", "no_way", "strong")
 
 
 def stops(text: str) -> bool:
@@ -183,7 +193,7 @@ class Waiting:
                 self._said.clear()
             return
         self._since = self._since or now
-        reason = self.why(now) or "nobody"
+        reason = self.why(now) or next((why for _, why in play.refused), "nobody")
         play.note = REASONS[reason][0]
         if play.say is None or not play.party_here() or now - self._since < SAY_AFTER_S \
                 or now - self._said.get(reason, -1e9) < SAY_AGAIN_S:

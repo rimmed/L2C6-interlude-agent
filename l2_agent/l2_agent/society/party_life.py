@@ -9,7 +9,7 @@ import math
 import random
 from collections import deque
 
-from ..mind.waiting import GO, REASONS, stops
+from ..mind.waiting import GO, NOTHING_LEFT, REASONS, stops
 from ..talk.phrases import WAITS
 
 #: a persona stays about this long in one party (seconds, median), a team player longer
@@ -103,7 +103,7 @@ class PartyLife:
 
     def empty(self, status: dict, now: float) -> bool:
         """The leader has had nothing to fight where it stands for a while."""
-        if status.get("play") != REASONS["nobody"][0]:
+        if status.get("play") not in {REASONS[why][0] for why in NOTHING_LEFT}:
             self.empty_since = 0.0
             return False
         self.empty_since = self.empty_since or now

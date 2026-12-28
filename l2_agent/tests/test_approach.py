@@ -168,6 +168,17 @@ class ApproachTest(unittest.TestCase):
         self.assertEqual(s.sent, [packets.build_attack_request(MOB, 400, 200, 0)])
         self.assertEqual(s.notes[0]["why"], "no clear line")
 
+    def test_a_way_past_the_longest_is_measured_but_not_walked(self):
+        s, approach, _ = make(ROUND)
+        spot = Point(3500, 0, 0)
+        approach.map.within = lambda p: False
+        approach.map.refresh = lambda now: None
+        approach.spot = lambda target: spot
+        approach.nav.geomap = SimpleNamespace(find_path=lambda here, to: [Point(1750, 1200, 0), spot])
+        self.assertIsNone(approach.route(Point(0, 0, 0), spot))
+        self.assertIsNone(approach.way_length(MOB, time.time()))
+        self.assertAlmostEqual(approach.way_length(MOB, time.time(), float("inf")), 4244, delta=2)
+
     def test_no_way_or_one_that_ends_elsewhere(self):
         for route in (None, [Point(300, int(CLOSE) + 100, 0)]):
             _, approach, walks = make(route)

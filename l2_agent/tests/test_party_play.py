@@ -96,11 +96,13 @@ class FakeApproach:
     def __init__(self, session=None, blocked=()):
         self.session, self.blocked, self.failed, self.interrupt = session, set(blocked), {}, None
         self.traps = set()  # places one gets to and not back from
+        self.around, self.asked = {}, []  # monster -> how much longer than the straight line its way is
 
-    def way_length(self, mob, now):
+    def way_length(self, mob, now, longest=4000.0):
         world = self.session.world
+        self.asked.append(mob)
         e = world.char.radar.entries.get(mob) or world._ignored_entries.get(mob)
-        return None if (e["x"], e["y"]) in self.blocked else self.session.distance(e["x"], e["y"])
+        return None if (e["x"], e["y"]) in self.blocked else self.session.distance(e["x"], e["y"]) + self.around.get(mob, 0)
 
     def clear(self, mob):
         return True
@@ -279,15 +281,26 @@ class LeadTest(unittest.TestCase):
         play.tick(time.time())
         self.assertEqual(play.pull, 0)
 
+    def field(self, middle, radius, at, healer):
+        s, play = make(way="lead")
+        s.position, s.players[HEALER] = at, healer
+        play._radius, play.field, play._field_from = radius, Point(*middle), Point(*middle)
+        return s, play
+
     def test_the_field_does_not_wander_with_the_party(self):
         """2026-12-27: a field of 2500 was measured from the party; it hunted its way to the rim of a crater."""
-        s, play = make(way="lead")
-        s.position = (900, 0, -5000)
-        s.players[HEALER] = (900, 0)
-        play._radius, play.field = 1000.0, Point(0, 0, -5000)
-        s.mob(11, 1200, 0)  # near the party, off the field
-        play.tick(time.time())
-        self.assertEqual(play.pull, 0)
+        s, play = self.field((0, 0, -5000), 1000.0, (1100, 0, -5000), (1100, 0))
+        for step, x in enumerate((1700, 1990, 2600)):
+            s.mob(20 + step, x, 0)
+            play.pull = 0
+            play.tick(time.time())
+            self.assertEqual(play.pull, 20 + step if x < 2000 else 0, x)
+            s.npcs[20 + step].dead = step < 2
+        self.assertLessEqual(play.field.distance(0, 0), 1000.0)
+        self.assertIn(play.refused[0][1], ("far", "field"))
+
+    def test_a_monster_that_leaves_the_field_is_let_go(self):
+        s, play = self.field((0, 0, -5000), 1000.0, (900, 0, -5000), (900, 0))
         s.mob(12, 700, 0)
         now = time.time()
         play.tick(now)
@@ -302,6 +315,107 @@ class LeadTest(unittest.TestCase):
         play.fight.seen.on_us.clear()
         play._keep_pull(now + 3)
         self.assertEqual(play.pull, 0)
+
+    def test_the_field_goes_to_the_monsters_just_past_its_edge(self):
+        """2026-12-28: a tank told to fight in 2500 around a point stood 31 s and 181 s, "no monsters", eight in sight."""
+        for at, healer, mobs in (
+                ((61300, 162268, -3024), (61269, 162022), [(62141, 161857, -3144), (62090, 161735, -3120), (62992, 162198, -3248)]),
+                ((60092, 162450, -2944), (60519, 162066), [(61810, 162053, -3096), (61817, 162083, -3096), (62974, 162030, -3296)])):
+            s, play = self.field((59200, 162600, -2872), 2500.0, at, healer)
+            for i, (x, y, z) in enumerate(mobs):
+                s.mob(10 + i, x, y, z=z)
+            play.tick(time.time())
+            self.assertIn(play.pull, (10, 11), at)
+            self.assertTrue(any(n["kind"] == "field_moved" for n in s.notes))
+
+    def test_too_long_a_way_is_far_and_not_no_way(self):
+        """2026-12-28: monsters with a way just over 4000 were left out for two minutes as "no way" while the party came nearer."""
+        s, play = self.field((0, 0, -5000), 5000.0, (0, 0, -5000), (0, 0))
+        way = play.fighter.approach
+        s.mob(11, 3000, 0)
+        way.around[11] = 1100  # 4100 on foot
+        now = time.time()
+        play.tick(now)
+        self.assertEqual((play.pull, play.refused[0][1], play._skip), (0, "far", {}))
+        self.assertFalse(any(n["kind"] == "pull_given_up" for n in s.notes))
+        play.tick(now + 1)
+        self.assertEqual((way.asked.count(11), play.refused[0][1]), (1, "far"), "the way is not searched every tick")
+        s.position, s.players[HEALER] = (300, 0, -5000), (300, 0)  # 3800 on foot
+        play.tick(now + 6)
+        self.assertEqual(play.pull, 11)
+
+    def test_a_monster_past_the_longest_way_is_far_without_a_search(self):
+        s, play = self.field((0, 0, -5000), 5000.0, (0, 0, -5000), (0, 0))
+        s.mob(11, 4200, 0)
+        play.tick(time.time())
+        self.assertEqual((play.pull, play.refused[0][1], play.fighter.approach.asked), (0, "far", []))
+
+    def test_a_detour_is_still_no_way(self):
+        s, play = self.field((0, 0, -5000), 5000.0, (0, 0, -5000), (0, 0))
+        s.mob(11, 1000, 0)
+        play.fighter.approach.around[11] = 3500
+        now = time.time()
+        play.tick(now)
+        self.assertEqual((play.pull, play.refused[0][1]), (0, "no_way"))
+        self.assertGreater(play._skip[11], now + 100)
+
+    def test_the_field_stays_while_there_is_something_on_it(self):
+        s, play = self.field((0, 0, -5000), 1000.0, (900, 0, -5000), (900, 0))
+        s.mob(11, 1100, 0)
+        s.mob(12, 100, 0)
+        play.tick(time.time())
+        self.assertEqual((play.pull, play.field), (12, Point(0, 0, -5000)))
+
+    def test_the_field_comes_to_the_fight_of_a_member(self):
+        s, play = self.field((0, 0, -5000), 1000.0, (900, 0, -5000), (900, 0))
+        s.mob(11, 1400, 0)
+        play.listen(attack(11, HEALER), time.time())
+        play.tick(time.time())
+        self.assertAlmostEqual(play.field.x, 401, delta=2)
+
+    def test_the_word_to_go_on_brings_the_field_to_the_party(self):
+        s, play = self.field((0, 0, -5000), 1000.0, (1500, 0, -5000), (1500, 0))
+        play._field_word = 100.0
+        play.waiting.told_to_go_after = lambda at: at < 200.0
+        play._field_to_the_word(300.0, play._party_spot())
+        self.assertAlmostEqual(play.field.x, 501, delta=2)
+
+    def test_a_slope_is_no_other_floor(self):
+        """2026-12-28 13:24-13:28: 235 s on a hill, ten monsters 1700 off and 650 lower on the same open ground."""
+        s, play = make(way="lead")
+        s.position, s.players[HEALER] = (63669, 162897, -2736), (63638, 163083)
+        play._radius = 3500.0
+        s.mob(11, 63610, 161233, z=-3384)
+        play.tick(time.time())
+        self.assertEqual(play.pull, 11)
+        s, play = make(way="lead", blocked={(1600, 0)})
+        s.mob(11, 1600, 0, z=-4400)
+        s.mob(12, 700, 0, z=-4500)
+        play.tick(time.time())
+        self.assertEqual(play.pull, 0, "no way up there, and one so steeply above")
+
+    def test_the_reason_is_told_and_written_down(self):
+        """2026-12-28: «мобів нема» with eight monsters in sight."""
+        def told(*mobs, crowded=False):
+            s, play = make(way="lead")
+            said = []
+            play.say = lambda text, holds=None: said.append(text)
+            for i, (x, z, level) in enumerate(mobs):
+                s.mob(10 + i, x, 0, z=z)
+                s.char.radar.entries[10 + i]["level"] = level
+            s.char.level = 45
+            if crowded:
+                play._out_of_camps = lambda found, home: []
+            now = time.time()
+            play.waiting._since = now - 60.0
+            play.tick(now)
+            return said, [n["why"] for n in s.notes if n["kind"] == "nothing_pulled"], play.pull
+
+        self.assertEqual(told(), (["поруч нікого"], [], 0))
+        self.assertEqual(told((700, -5000, 45), crowded=True), (["там забагато агресивних"], [{"camp": 1}], 0))
+        self.assertEqual(told((700, -4000, 45)), (["моби є, але на іншій висоті"], [{"floor": 1}], 0))
+        self.assertEqual(told((5000, -5000, 45)), (["моби є, але далеко"], [{"far": 1}], 0))
+        self.assertEqual(told((700, -5000, 70)), (["ті моби нам зависокі"], [{"strong": 1}], 0))
 
     def test_off_the_field_with_nothing_to_fight_it_goes_back(self):
         s, play = make(way="lead")
