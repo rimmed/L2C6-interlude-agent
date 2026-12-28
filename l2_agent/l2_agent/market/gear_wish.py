@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from typing import Callable
 
-from ..gear import GearRater, _slot, grade_of
+from ..gear import GearRater, _slot
 from .disposition import UNDER_MERCHANT
 from .places import MARKETS, nearest_market
 from .prices import NPC_TAX, PriceBook
@@ -29,6 +29,8 @@ LEFT_OVER = 10_000
 FARE = 5000
 #: how long it looks for a player's offer before it pays the merchant (seconds): an impatient one, a thrifty patient one
 LOOKS_FOR_S = (600.0, 3600.0)
+#: a piece a player offered in the chat or in the title of a store is remembered as long (seconds)
+HEARD_S = 7200.0
 #: pieces named at once: in all, for one slot
 LISTED, PER_SLOT = 12, 3
 
@@ -50,6 +52,8 @@ class GearWish:
         self.clock = clock
         #: slot -> since when it looks for a piece among the players
         self.since: dict[str, float] = {}
+        #: the pieces players offer -> when it was heard last
+        self.heard: dict[int, float] = {}
         self._list: tuple[tuple, list[dict]] | None = None
 
     @property
@@ -101,13 +105,16 @@ class GearWish:
 
     def wishes(self) -> list[dict]:
         """
-        The pieces it would buy now, the best for their price first: those the merchants of any market town sell and
-        those it has seen at a price (``item_id``, ``better``, ``most``, ``slot``).
+        The pieces it would buy now, the best for their price first: those the merchants of any market town sell, those
+        it has seen at a price and those players offer (2026-12-28: 29 of the B, A and S pieces on sale had a buyer who
+        would pay, only 3 knew of them) (``item_id``, ``better``, ``most``, ``slot``).
         """
         char = self.session.char
         worn_ids = tuple(sorted(int(i["item_id"]) for i in char.items if i.get("equipped")))
-        known = self.shops.all_gear() | set(self.prices.seen)
-        key = (worn_ids, getattr(char, "level", 0), self.session.adena // 5000, self.town, len(known))
+        now = self.clock()
+        self.heard = {i: at for i, at in self.heard.items() if now - at < HEARD_S}
+        known = self.shops.all_gear() | set(self.prices.seen) | set(self.heard)
+        key = (worn_ids, getattr(char, "level", 0), self.session.adena // 5000, self.town, hash(frozenset(known)))
         if self._list is None or self._list[0] != key:
             self._list = key, self._rate(known)
         self._look(self._list[1])

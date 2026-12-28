@@ -18,8 +18,9 @@ from l2_agent.equipment import Equipment
 from l2_agent.gear import GearRater
 from l2_agent.market.demand import DemandMemory
 from l2_agent.market.desk import ROUND, MarketDesk
+from l2_agent.market.gear_wish import HEARD_S
 from l2_agent.market.disposition import LootDisposition, MarketView
-from l2_agent.market.places import MARKETS
+from l2_agent.market.places import FAR_MARKETS, MARKETS
 from l2_agent.market.prices import NPC_TAX, PriceBook
 from l2_agent.market.stock import Batch
 from l2_agent.market.town_shops import TownShops
@@ -49,7 +50,7 @@ ITEMS = {r["item_id"]: r for r in (
 ITEMS[COAL] = {**_row(COAL, "Coal", "", None, 200.0, None, "EtcItem"), "etcitem_type": "MATERIAL"}
 #: town -> what its one merchant sells (as in the game: Gludin less, Giran everything)
 SELLS = {"Gludin": (SHIRT, SWORD), "Gludio": (SHIRT, SWORD, PLATE), "Dion": (SHIRT, SWORD, PLATE),
-         "Giran": (SHIRT, SWORD, PLATE, FINE_PLATE, FULL, GAITERS, NECKLACE)}
+         "Giran": (SHIRT, SWORD, PLATE, FINE_PLATE, FULL, GAITERS, NECKLACE), **dict.fromkeys(FAR_MARKETS, ())}
 
 
 class World:
@@ -65,6 +66,9 @@ class World:
 
     def item_price(self, item_id):
         return int(ITEMS[item_id]["price"]) if item_id in ITEMS else 0
+
+    def gear_names(self):
+        return {i: r["name"] for i, r in ITEMS.items() if r["type"] in ("Weapon", "Armor") and r["crystal_type"]}
 
     def recipes(self, **_kw):
         return []
@@ -180,6 +184,46 @@ class GearWishTest(MarketCase):
         self.assertEqual(e.best_upgrade()["item"], PLATE)  # no market: the merchant at once
         e.wish = SimpleNamespace(from_merchant=lambda _item: False)
         self.assertIsNone(e.best_upgrade())
+
+
+class HeardTest(MarketCase):
+    """2026-12-28: no merchant sells B gear, and nobody knew that a player did."""
+
+    def desk_that_heard(self, text="", title=""):
+        session = character(level=40, adena=1_000_000, town="Aden")
+        desk = self.desk(session)
+        self.assertNotIn(C_PLATE, {w["item_id"] for w in desk.wants()})
+        if text:
+            session.chat.append({"time": time.time() + 1, "own": False, "name": "Gnom", "text": text})
+        if title:
+            session.shops[9] = {"object_id": 9, "store": 1, "title": title, "name": "Gnom", "x": session.position[0],
+                                "y": session.position[1], "z": session.position[2], "seen": time.time()}
+        desk.hear()
+        return desk
+
+    def test_an_ad(self):
+        desk = self.desk_that_heard("WTS Royal Plate, шкури, Aden")
+        self.assertIn(C_PLATE, {w["item_id"] for w in desk.wants()})
+        self.assertEqual(desk.where.known(C_PLATE, time.time()), ["Aden"])
+        self.assertEqual(desk.where.sellers(C_PLATE, time.time()), {"Gnom"})
+
+    def test_who_buys_it_is_no_seller(self):
+        self.assertEqual(self.desk_that_heard("WTB Royal Plate, Aden").gear.heard, {})
+
+    def test_the_title_of_a_store(self):
+        desk = self.desk_that_heard(title="WTS Royal Plate")
+        self.assertIn(C_PLATE, {w["item_id"] for w in desk.wants()})
+        self.assertEqual(desk._promising(), {"Gnom"})
+
+    def test_the_seller_is_looked_at_first_whatever_its_title(self):
+        desk = self.desk_that_heard("WTS Royal Plate, Aden", title="продам дешево")
+        desk.wants()
+        self.assertEqual(desk._promising(), {"Gnom"})
+
+    def test_forgotten(self):
+        desk = self.desk_that_heard("WTS Royal Plate, Aden")
+        desk.gear.clock = lambda: time.time() + HEARD_S + 60
+        self.assertNotIn(C_PLATE, {w["item_id"] for w in desk.wants()})
 
 
 class NotSoldTest(MarketCase):

@@ -23,6 +23,11 @@ class WhereSoldTest(unittest.TestCase):
             self.assertEqual(self.pick(NOW + 60), then)
         self.assertEqual(self.pick(NOW + EMPTY_S + 1), "Gludin")
 
+    def test_a_far_town_only_when_near_or_known(self):
+        self.assertEqual(self.where.pick(SHOT, 148000, 28000, NOW), "Aden")
+        self.where.seen(SHOT, "Rune", NOW)
+        self.assertEqual(self.pick(), "Rune")
+
     def test_where_somebody_sells_them(self):
         self.where.seen(SHOT, "Dion", NOW - 100)
         self.assertEqual(self.pick(), "Dion")

@@ -219,6 +219,11 @@ class Knowledge:
         row = self.item(item_id)
         return str(row["name"]) if row is not None and row["name"] is not None else f"item {item_id}"
 
+    def gear_names(self) -> dict[int, str]:
+        """The weapons and the armor of a grade that players trade: item id -> name; empty: the reference is not there."""
+        ref = self.ref
+        return ref.gear_names() if ref is not None else {}
+
     def item_price(self, item_id: int) -> int:
         """The item's reference price: a merchant buys it for half of it."""
         row = self.item(item_id)

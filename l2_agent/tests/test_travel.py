@@ -13,7 +13,7 @@ from l2_agent.geomap import GeoMap
 from l2_agent.hunting import Hunter
 from l2_agent.journal import Journal
 from l2_agent.knowledge import Point
-from l2_agent.market.places import MARKETS
+from l2_agent.market.places import FAR_MARKETS, MARKETS
 from l2_agent.navigation import Navigator
 from l2_agent.travel import PASSAGES, Frozen, Hop, Traveller, realm
 from l2_client import packets
@@ -304,7 +304,9 @@ class WhereTest(unittest.TestCase):
     def test_every_market_town(self):
         for class_id in (1, 19, 35, 45, 54):  # a human, an elf, a dark elf, an orc, a dwarf
             for town, spot in MARKETS.items():
-                self.assertEqual(self.at(spot, class_id).here.name, town)
+                t = self.at(spot, class_id)
+                t.session.char.level = 75 if town in FAR_MARKETS else 21
+                self.assertEqual(t.here.name, town)
 
     def test_no_grounds_around_giran_so_those_of_dion(self):
         t, asked = self.at(MARKETS["Giran"]), []
