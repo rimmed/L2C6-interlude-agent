@@ -48,6 +48,11 @@ class DeadlyPlaces:
         """Whether it died alone twice within an hour, whatever it did in between (:meth:`proved` changes nothing here)."""
         return sum(now - at < HUMBLE_S for at in self._alone) >= HUMBLED
 
+    @property
+    def last_alone(self) -> float:
+        """When it died alone last, 0: never."""
+        return self._alone[-1] if self._alone else 0.0
+
     def proved(self) -> None:
         """A hunt alone went well: the oldest of the deaths is forgotten."""
         if self._lost:
