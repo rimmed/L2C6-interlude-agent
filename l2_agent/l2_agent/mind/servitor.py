@@ -1,6 +1,6 @@
 """
 Keeps the character's own servitor out: called in a quiet moment, alone or in a party, again after its death or the end
-of its life; its shots loaded by the server; a word when the crystals run short. The fight with it - whom it attacks, its
+of its life, a new one shortly before that; its shots loaded by the server; a word when the crystals run short. The fight with it - whom it attacks, its
 heals - stays the combat model's.
 """
 
@@ -30,6 +30,13 @@ LOGIN_S = 8.0
 CORPSE_S, RUN = 6.0, 120.0
 #: at most so long before a way (the cast takes 15 s)
 BRING_S = 40.0
+#: a servitor with less than this left to live is sent away for a new one before a pull, not lost in the next fight
+RENEW_S = 90.0
+#: the server takes it away at once, or not at all (it is in a fight): asked again after ``RETRY_LONG_S``
+SENT_OFF_S = 2.0
+#: the one in front waits this long for the call to begin before a pull; when it does not, not for so long again
+HOLDS_S, NOT_AGAIN_S = 4.0, 30.0
+UNSUMMON = 52
 #: the shots of the servitor are asked for again this often while they are not on
 SHOTS_EVERY_S = 60.0
 #: says that the crystals last less than this many minutes, and that there are none, at the soonest after so long again
@@ -53,6 +60,10 @@ class ServitorKeeper:
         #: the servitor the shots were asked for, and which
         self._armed: tuple[int, frozenset[int]] = (0, frozenset())
         self._out = 0
+        #: when the old one was sent away (0: it was not)
+        self._sent_off = 0.0
+        #: since when a pull waits for the call, and until when none does
+        self._holds_since = self._holds_not = 0.0
         self._said: dict[tuple[int, str], float] = {}
         #: dead monster -> when it was first seen dead
         self._fell: dict[int, float] = {}
@@ -88,6 +99,56 @@ class ServitorKeeper:
         cool = self.session.encoder._cooldown_until
         return max(0.0, min((cool.get(v.skill, 0.0) - now for v, _ in self.own()), default=0.0))
 
+    def _keeps(self) -> bool:
+        return self.duty or getattr(getattr(self.session, "char", None), "class_id", None) in CLASSES
+
+    def _old(self, pet: dict, now: float) -> bool:
+        """Whether its life is about over (told by the server; one brought back at login has only the rest of its own)."""
+        ends = pet.get("ends_at")
+        return ends is not None and ends - now < RENEW_S
+
+    def _next(self, now: float) -> tuple[Servitor | None, list[int]]:
+        """The one to call now (``None``: none) and of what there was too little for a better one."""
+        s, short = self.session, []
+        for servitor, level in self.own():
+            if s.encoder._cooldown_until.get(servitor.skill, 0.0) > now:
+                continue
+            if s.item_count(servitor.item) < servitor.count(level):
+                short.append(servitor.item)
+                continue
+            if s.char.cur_mp < mp_cost(servitor.skill, level):
+                return None, []  # it rests as ever, then
+            return servitor, short
+        return None, short
+
+    def wants(self, now: float) -> bool:
+        """Whether a call would begin in a calm moment now: none is out, or an old one, and there is all it takes."""
+        if not self._keeps() or self._asked[0] or now < self._retry_at or not self._began or now - self._began < LOGIN_S \
+                or self.session.world.sitting:
+            return False
+        pet = self.pet()
+        if pet is not None and not self._old(pet, now):
+            return False
+        servitor, _ = self._next(now)
+        if servitor is None or not servitor.corpse:
+            return servitor is not None
+        return pet is None and self.corpse(now) is not None
+
+    def ready(self, now: float) -> bool:
+        """
+        Whether the one in front may go for the next monster: the servitor is called first. The next pull began in the
+        moment the last monster fell, with the last cast not yet over, and no moment was calm enough for the call
+        (2026-12-27: 2 min 42 s and 15 kills without a servitor).
+        """
+        if now < self._holds_not or not self.wants(now):
+            self._holds_since = 0.0
+            return True
+        self._holds_since = self._holds_since or now
+        if now - self._holds_since < HOLDS_S:
+            return False
+        self._holds_since, self._holds_not = 0.0, now + NOT_AGAIN_S
+        return True
+
     # -- the upkeep -------------------------------------------------------------------------------------------------
 
     def tick(self, now: float, calm: bool) -> bool:
@@ -96,17 +157,17 @@ class ServitorKeeper:
         a fight of the others does not break the cast off (it takes 15 s, the party does not stand so long), a monster
         on the character does.
         """
-        if getattr(getattr(self.session, "char", None), "class_id", None) not in CLASSES and not self.duty:
+        if not self._keeps():
             return False
         self._note_the_dead(now)
+        self._began = self._began or now
         pet = self.pet()
         if pet is not None:
             if self._out != pet["object_id"]:
                 self._came(pet, now)
             self._load(pet, now)
-            return False
-        self._out = 0
-        self._began = self._began or now
+            return self._renew(pet, now, calm)
+        self._out, self._sent_off = 0, 0.0
         skill, at, corpse = self._asked
         if skill:
             started = self.session.world.cast_until > at
@@ -149,15 +210,8 @@ class ServitorKeeper:
 
     def _call(self, now: float) -> bool:
         s = self.session
-        short: list[int] = []
-        for servitor, level in self.own():
-            if s.encoder._cooldown_until.get(servitor.skill, 0.0) > now:
-                continue
-            if s.item_count(servitor.item) < servitor.count(level):
-                short.append(servitor.item)
-                continue
-            if s.char.cur_mp < mp_cost(servitor.skill, level):
-                return False  # it rests as ever, then
+        servitor, short = self._next(now)
+        if servitor is not None:
             if servitor.corpse:
                 corpse = self.corpse(now)
                 if corpse is None:
@@ -169,6 +223,20 @@ class ServitorKeeper:
         for item in short[:1]:
             self._tell(item, "none", f"нема {NAMES[item]}, сумона не буде", now)
         return False
+
+    def _renew(self, pet: dict, now: float, calm: bool) -> bool:
+        """Send an old one away in a calm moment, the call follows; ``True`` while the server is waited for."""
+        if self._sent_off:
+            if now - self._sent_off < SENT_OFF_S:
+                return True
+            self._sent_off, self._retry_at = 0.0, now + RETRY_LONG_S
+            return False
+        if not calm or now < self.session.world.cast_until or self._hit(now) or not self.wants(now):
+            return False
+        log.info("The servitor has %.0f s left: a new one", pet["ends_at"] - now)
+        self.session.send(packets.build_request_action_use(UNSUMMON))
+        self._sent_off = now
+        return True
 
     def _failure(self, skill: int, started: bool, now: float) -> None:
         self._asked = (0, 0.0, False)

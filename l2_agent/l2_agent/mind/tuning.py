@@ -88,6 +88,10 @@ DEFAULTS: dict[str, float] = {
     "self_supply_s": 300.0,
     # 1: the monsters' and the character's places are counted between the server's packets (tracking.py), 0: as before it
     "tracking": 1.0,
+    # a support too high to hunt alone (roles.SUPPORT_ALONE_TO) that has had no party for so many minutes hunts alone for the
+    # time being, monsters at least so many levels under its own (0 minutes: never)
+    "support_alone_after_min": 20.0,
+    "support_alone_below": 6.0,
     # chat: 1 Cyrillic as it is (but ґ as г: the client has no glyph for it), 0 all in Latin
     "chat_cyrillic": 1.0,
 }

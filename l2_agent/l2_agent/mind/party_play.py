@@ -517,7 +517,7 @@ class PartyPlay:
         self._say_rooms(now)
         if order.kind == "hit" and order.mob and not self.preparation.ready(now):
             rooms.sit(False, now)
-            self.note = "waits for the dances"
+            self.note = "prepares"
             return
         if order.kind == "hit":
             if order.mob and self.tactics.lead(self, now, stop):

@@ -78,6 +78,10 @@ class Density:
         most = max(most_fierce(self.members) - fewer, 0)
         return [n > most for n in self.fierce(points)]
 
+    def quiet(self, points: list[tuple[float, float, float]]) -> list[bool]:
+        """Whether each of ``points`` is a place for the weakest: hardly an aggressive monster, and none helps another."""
+        return [n < most_fierce(1) and pack <= 1 for n, pack in zip(self.fierce(points), self.packs(points))]
+
     def closed_to_one(self, spot: tuple[float, float, float]) -> bool:
         """Whether one alone has too many aggressive monsters or too big packs around ``spot``."""
         return self.fierce([spot])[0] > most_fierce(1) or self.packs([spot])[0] > PACK

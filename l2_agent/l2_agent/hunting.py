@@ -63,6 +63,8 @@ SWEEPER, SWEEP_TRIES, SWEEP_EVERY_S, CORPSE_S = 42, 3, 1.5, 120.0
 GROUND_BELOW, GROUND_ABOVE = 4, 2
 #: a support alone hunts monsters so many levels under its own, those that attack nobody first
 SUPPORT_BELOW = (5, 3)
+#: one too high for that (``Hunter.lightly``) has this many levels to choose from
+LIGHTLY_SPAN = 6
 #: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level
 #: on: the one the gatekeepers of the villages take on at. The fields of Dion begin at 18, those of Giran at 28; with 18
 #: here whoever stood there at 15-17 found nothing and asked again every half a minute (2026-12-26)
@@ -99,6 +101,9 @@ class Hunter:
         self.ground: dict | None = None
         #: spawns of quest monsters and hunting grounds without a way to them
         self._unreachable: set[Point] = set()
+        #: a support too high to hunt alone does it all the same: monsters at least so many levels lower, where it is quiet;
+        #: 0: as everybody
+        self.lightly = 0
         #: the monsters live nowhere else and are wanted: back to where the character died, then
         self.must = False
         #: so many levels lower it hunts since the last hunts brought nearly nothing
@@ -178,6 +183,9 @@ class Hunter:
         if s.char.class_id in SUPPORTS and self.alone:
             below, above, ways = SUPPORT_BELOW[0], -SUPPORT_BELOW[1], (True, False)
             wanted = min(wanted, level - sum(SUPPORT_BELOW) / 2)
+        lightly = self.lightly if self.alone else 0
+        if lightly:
+            below, above, wanted = lightly + LIGHTLY_SPAN, -lightly, min(wanted, level - lightly - 1.0)
         below, wanted = below + self._eased, wanted - self._eased
         most = None if ServitorKeeper.of(s).pet() is not None else reach(s.char)
         if self.alone and most is not None and most < level + above:
@@ -200,6 +208,8 @@ class Hunter:
                        and self._outside(g)]
             packed = self.too_much([(g["cx"], g["cy"], g["cz"]) for g in grounds])
             grounds = [g for g, much in zip(grounds, packed) if not much]
+            if lightly:
+                grounds = self._quiet(grounds)
             last = last or grounds
             free = [g for g in grounds if not self._shut(g)]
             while free:
@@ -210,7 +220,15 @@ class Hunter:
                 self._unreachable.add(self._middle(ground))
                 free = [g for g in free if not self._shut(g)]
         # nothing with a way to it: what there is, as a try
-        return self._take(self._draw(last, wanted)) if last else None
+        return self._take(self._draw(last, wanted)) if last and not lightly else None
+
+    def _quiet(self, grounds: list[dict]) -> list[dict]:
+        """Those of ``grounds`` without packs and with hardly an aggressive monster around (:meth:`.density.Density.quiet`)."""
+        density = getattr(self.fighter, "density", None)
+        if density is None or not grounds:
+            return grounds
+        spots = [self._middle(g) for g in grounds]
+        return [g for g, quiet in zip(grounds, density.quiet([(p.x, p.y, p.z) for p in spots])) if quiet]
 
     def _take(self, ground: dict) -> dict:
         self.ground = ground

@@ -17,7 +17,7 @@ from l2_agent.character import Character, Option
 from l2_agent.equipment import Equipment
 from l2_agent.gear import GearRater
 from l2_agent.market.demand import DemandMemory
-from l2_agent.market.desk import MarketDesk
+from l2_agent.market.desk import ROUND, MarketDesk
 from l2_agent.market.disposition import LootDisposition, MarketView
 from l2_agent.market.places import MARKETS
 from l2_agent.market.prices import NPC_TAX, PriceBook
@@ -339,7 +339,7 @@ class CommonGearTest(MarketCase):
 class BrowseTest(MarketCase):
     """A wish and stores not seen yet: a look into them comes before the usual errands of a town."""
 
-    def options(self, wanting=True, supplies=True, seen=False, kind="sell", offer=0):
+    def options(self, wanting=True, supplies=True, seen=False, kind="sell", offer=0, for_nothing=0, ago=0.0):
         session = character()
         desk = self.desk(session)
         desk.wanting = {PLATE: {"most": 20_000, "count": 1, "slot": "chest"}} if wanting else {}
@@ -347,6 +347,7 @@ class BrowseTest(MarketCase):
                              "store": packets.STORE_SELL if kind == "sell" else packets.STORE_BUY}}
         if seen:
             desk.browser.looked[7] = time.time() - 60.0
+        desk._for_nothing = (for_nothing, time.time() - ago)
         if offer:
             desk.browser.offers[7] = (time.time(), [{"item_id": PLATE, "count": 1, "price": offer}])
         player = SimpleNamespace(market=desk, session=session, persona=SimpleNamespace(
@@ -360,6 +361,27 @@ class BrowseTest(MarketCase):
     def test_as_before_without_one(self):
         for kw in ({"wanting": False}, {"supplies": False}, {"kind": "buy"}):
             self.assertLess(self.options(**kw)["browse_shops"], 0.6, kw)
+
+    def test_one_round_for_a_wish_and_no_more(self):
+        """2026-12-27: most wished for jewels nobody sells and went from store to store, some 80 times in an hour."""
+        self.assertGreater(self.options(for_nothing=ROUND - 1)["browse_shops"], 0.95)
+        after = self.options(for_nothing=ROUND)["browse_shops"]
+        self.assertLess(after, 0.3)
+        self.assertLess(self.options(for_nothing=2 * ROUND)["browse_shops"], after)
+        self.assertGreater(self.options(for_nothing=ROUND, ago=3601.0)["browse_shops"], 0.95, "later another one")
+
+    def test_the_round_goes_first_where_the_title_says_so(self):
+        desk = self.desk(character())
+        desk.wanting = {PLATE: {"item_id": PLATE, "name": "Plate", "most": 20_000, "count": 1, "slot": "chest"}}
+        shops = [{"object_id": n, "name": str(n), "title": "WTS plate cheap" if n == 7 else "WTS mats"} for n in range(9)]
+        looked, found = [], []
+        desk.browser = SimpleNamespace(looked={}, shops_near=lambda _k=None: shops,
+                                       look=lambda oid: looked.append(oid) or {"items": [], "kind": "sell"})
+        desk.session.idle, desk.bargains = lambda _s: None, lambda: found
+        self.assertEqual((desk.go_round(), looked), (6, [7, 0, 1, 2, 3, 4]))
+        self.assertEqual(desk.looked_for_nothing(), 6)
+        found.append(("8", PLATE, 1, 15_000))
+        self.assertEqual((desk.go_round(), desk.looked_for_nothing()), (3, 0), "it found something")
 
     def test_not_again_at_once(self):
         self.assertNotIn("browse_shops", self.options(seen=True))
@@ -390,7 +412,7 @@ class SellingLikedTest(unittest.TestCase):
                 known=True, vain=0.0, sat=False):
         desk = SimpleNamespace(
             wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
-            vain=lambda: vain,
+            vain=lambda: vain, looked_for_nothing=lambda: 0,
             craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order, wares=lambda: wares),
             stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
             minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
