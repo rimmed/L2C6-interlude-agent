@@ -400,6 +400,10 @@ class Traveller:
         /unstuck: five minutes of a cast. The server goes on with it while a monster hits, and lets the character
         neither strike nor walk meanwhile: 2026-12-27 one stood under the blows of a single monster for twelve minutes
         and died of it. So the cast is stopped for the fight, and begun again after it.
+
+        The server's handler breaks off a cast of its own before it begins the long one: the word of a broken cast
+        counts only while no cast has begun after it. Until 2026-12-28 it stopped all 71 of a clan run's, each after
+        two seconds, and a leader stood in the Dragon Valley for six hours.
         """
         s = self.session
         for _ in range(UNSTUCK_TRIES):
@@ -416,7 +420,7 @@ class Traveller:
 
             def ended(asked_at: float = asked_at, teleports: int = teleports) -> bool:
                 return s.world.teleports > teleports or s.world.dead or bool(self.fighter.attackers()) \
-                    or asked_at < s.cast_broken_at < time.time() - BROKEN_S
+                    or asked_at < s.cast_broken_at < time.time() - BROKEN_S and s.world.cast_until <= s.cast_broken_at
 
             s.wait_until(ended, UNSTUCK_CAST_S)
             if s.world.teleports > teleports and not s.world.dead:

@@ -284,6 +284,7 @@ class HoleTest(unittest.TestCase):
 
         t.fighter = SimpleNamespace(attackers=lambda: state.attackers, outclassed=lambda: False, defend=defend)
         s.journal, s.idle, s.cast_broken_at, s.world.dead = Journal(), lambda _s: None, 0.0, False
+        s.world.cast_until = 0.0
         s.send = state.sent.append
 
         def wait_until(cond, seconds):
@@ -327,6 +328,28 @@ class HoleTest(unittest.TestCase):
                 s.cast_broken_at = state.now
 
         self.assertLess(self.unstuck(happens)[2].now, 1000.0 + 20 * UNSTUCK_TRIES)
+
+    def test_the_word_before_the_cast_does_not_break_it(self):
+        """2026-12-27: the server's /unstuck sends MagicSkillCanceled, then its cast of five minutes."""
+        def happens(cast, at, state, s):
+            if at == 0.5:
+                s.cast_broken_at, s.world.cast_until = state.now, state.now + 300.0
+            if at == 300.0:
+                s.world.teleports += 1
+
+        ok, frozen, state = self.unstuck(happens)
+        self.assertEqual((ok, frozen, state.casts), (True, False, 1))
+
+    def test_a_blow_breaks_the_cast_that_began(self):
+        def happens(cast, at, state, s):
+            if at == 0.5:
+                s.cast_broken_at, s.world.cast_until = state.now, state.now + 300.0
+            if at == 10.0:
+                s.cast_broken_at = s.world.cast_until = state.now
+
+        ok, frozen, state = self.unstuck(happens)
+        self.assertEqual((ok, frozen, state.casts), (False, False, UNSTUCK_TRIES))
+        self.assertLess(state.now, 1000.0 + 20 * UNSTUCK_TRIES)
 
     def test_the_third_time_it_gets_out(self):
         t = self.traveller()
