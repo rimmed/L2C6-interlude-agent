@@ -1,0 +1,6 @@
+{"kind": "hold", "args": {"x": 46550, "y": 173240, "z": -4976}, "why": "until the friend is here", "id": "c1798473123-349bbb"}
+{"kind": "hold", "args": {"x": 46550, "y": 173240, "z": -4976}, "why": "until the friend is here", "id": "c1798473129-cfa788"}
+{"kind": "accept_invite", "args": {}, "why": "the owner's party", "id": "c1798473258-cdfe1e"}
+{"kind": "accept_invite", "args": {}, "why": "the owner's party", "id": "c1798473260-4d5fe2"}
+{"kind": "party_play", "args": {"leader": "Uzgara", "role": "spoiler"}, "why": "the owner's party", "id": "c1798473288-7c09e6"}
+{"kind": "log_out", "why": "game over", "id": "c1798475732-a1bb7b"}
