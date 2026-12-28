@@ -36,6 +36,8 @@ BEHIND, GONE, BEHIND_S = 1200.0, 6000.0, 60.0
 #: ... and not again for so long, when it did not come
 NOT_AGAIN_S = 240.0
 HEALER_MP, HEALER_RESTED, MP_REST_S = 0.3, 0.75, 150.0
+#: without its healer the party does not go on: it is waited for so long, however far behind, then all go back
+HEALER_BEHIND_S = 240.0
 #: the longest way of a party
 MARCH_S = 2700.0
 #: the ends of the wait, for the note of the command
@@ -82,7 +84,7 @@ class Rally:
             left = [oid for oid in seen if spots.get(oid) and oid not in near]
             ahead = [oid for oid in left if Point(place["x"], place["y"], 0).distance(*spots[oid][:2])
                      < Point(place["x"], place["y"], 0).distance(exit_.x, exit_.y)]
-            if left and len(left) == len(seen) and leader and leader.lower() in self._names(ahead):
+            if leader and leader.lower() in self._names(ahead):  # others may stand here still, each waiting for the rest
                 log.info("The others have just set out to %s", place["place"])
                 return WITH
             seen.update(near)
@@ -109,6 +111,9 @@ class Rally:
             why = self._waits(left)
             if why:
                 self._wait(left)
+                if "healer" in self._waits(left).values():
+                    log.info("On the way: the healer does not come")
+                    return False
                 continue
             if t.walk(spot, arrive=arrive, timeout=until - time.time(), interrupt=lambda: bool(self._waits(left))):
                 return True
@@ -120,9 +125,13 @@ class Rally:
     def _waits(self, left: dict[int, float]) -> dict[int, str]:
         """Whom the party waits for: behind, fallen, or a healer without MP. ``left``: those waited for in vain, until when."""
         s, out = self.session, {}
-        for oid, m in list(s.party.members.items()) if s.party is not None else ():
+        members = list(s.party.members.items()) if s.party is not None else []
+        healers = {oid: at for oid, m in members if heals(m) and m.get("cur_hp") != 0 and (at := self.where(oid)) is not None}
+        if healers and not any(s.distance(at[0], at[1]) <= BEHIND for at in healers.values()):
+            out[min(healers, key=lambda oid: s.distance(healers[oid][0], healers[oid][1]))] = "healer"
+        for oid, m in members:
             at = self.where(oid)
-            if left.get(oid, 0.0) > time.time() or at is None or (far := s.distance(at[0], at[1])) > GONE:
+            if oid in out or left.get(oid, 0.0) > time.time() or at is None or (far := s.distance(at[0], at[1])) > GONE:
                 continue
             if m.get("cur_hp") == 0:
                 out[oid] = "fallen"
@@ -135,7 +144,7 @@ class Rally:
     def _wait(self, left: dict[int, float]) -> None:
         s, t, began = self.session, self.traveller, time.time()
         whom = self._waits(left)
-        long = MP_REST_S if "mp" in whom.values() else BEHIND_S
+        long = HEALER_BEHIND_S if "healer" in whom.values() else MP_REST_S if "mp" in whom.values() else BEHIND_S
         log.info("On the way: waits for %s", whom)
 
         def over() -> bool:

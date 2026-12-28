@@ -21,6 +21,7 @@ from l2_agent.clan.muster import Comer, Muster, able, line_up
 from l2_agent.clan.recruit import Recruiter, read_need, read_quest, read_second
 from l2_agent.knowledge import Point
 from l2_agent.mind import rally
+from l2_agent.mind.chat import split_line
 from l2_agent.mind.rally import Rally
 from l2_agent.society.clan_talk import ClanTalk
 from l2_agent.society.party_finder import CLAN_AGAIN_S, GATHERING, PLAYING, PartyFinder, Say
@@ -394,6 +395,64 @@ class PartyTest(unittest.TestCase):
         self.assertEqual(invites(finder.step(NOW + CLAN_AGAIN_S + 1)), ["Cardinal"])
 
 
+    def test_a_missed_invitation_comes_once_more(self):
+        quest = {"stage": "giants", "muster": {"part": "giants", "go": True, "parties": [["CrazyHawk", "Cardinal"]]}}
+        finder = self.finder(leader=True, pressing="quest", quest=quest)
+        invites = lambda out: [c["args"]["player"] for c in out if isinstance(c, dict) and c["kind"] == "invite"]  # noqa: E731
+        self.assertEqual(invites(finder.step(NOW)), ["Cardinal"])
+        for at, again in ((10, ["Cardinal"]), (30, [])):
+            finder.event({"kind": "invite_answer", "name": "Cardinal", "accepted": False, "why": "no answer"}, NOW + at)
+            finder._status["time"] = NOW + at + 8
+            self.assertEqual(invites(finder.step(NOW + at + 8)), again)
+
+    def test_who_comes_late_is_taken_along_while_the_party_stands(self):
+        party = [{"name": "Cardinal", "class_id": 97, "level": 76, "hp": 100, "distance": 100}]
+        finder = self.finder(party=party, leader=True, pressing="quest", quest={
+            "stage": "giants", "muster": {"part": "giants", "go": True, "parties": [["CrazyHawk", "Cardinal"]], "late": ["Saisha"]}})
+        out = finder.step(NOW) + finder.step(NOW + 1)
+        self.assertEqual([c["args"]["player"] for c in out if isinstance(c, dict) and c["kind"] == "invite"], ["Saisha"])
+
+    def test_the_call_is_one_line_of_the_chat(self):
+        for lines in Recruiter.Q_MUSTER.values():
+            for line in lines:
+                self.assertEqual(split_line(line), [line])
+
+
+class CatchUpTest(unittest.TestCase):
+    """Behind the party that has set out."""
+
+    OUT, SPOT = Point(0, 0, 0), Point(30000, 0, 0)
+
+    def go(self, me, others):
+        from l2_agent.mind.mind import Mind
+
+        at, walks = {"x": me}, []
+
+        def walk(to, arrive, timeout):
+            walks.append(to.x)
+            at["x"] = to.x - arrive
+            return True
+
+        session = SimpleNamespace(
+            party=SimpleNamespace(members={i: {"name": name} for i, name in enumerate(others)}), world=SimpleNamespace(dead=False),
+            distance=lambda x, y: Point(at["x"], 0, 0).distance(x, y), idle=lambda s: None)
+        where = lambda oid: (list(others.values())[oid], 0, 0)  # noqa: E731
+        mind = SimpleNamespace(session=session, character=SimpleNamespace(traveller=SimpleNamespace(walk=walk)))
+        return Mind._catch_up(mind, SimpleNamespace(where=where), "CrazyHawk", self.SPOT, self.OUT), walks
+
+    def test_after_the_leader_with_another_one(self):
+        self.assertEqual(self.go(0, {"CrazyHawk": 10000, "Pal": 100}), (True, [10000]))
+
+    def test_not_alone(self):
+        self.assertEqual(self.go(0, {"CrazyHawk": 10000, "Pal": 9000}), (None, []))
+
+    def test_from_the_town_the_gatekeeper_comes_first(self):
+        self.assertEqual(self.go(-20000, {"CrazyHawk": 10000, "Pal": -20000}), (None, []))
+
+    def test_beside_the_leader_it_is_just_followed(self):
+        self.assertEqual(self.go(9000, {"CrazyHawk": 10000, "Pal": 9000}), (None, []))
+
+
 class JourneyTest(unittest.TestCase):
     """The mind's ``travel`` with a part of the quest."""
 
@@ -417,7 +476,7 @@ class JourneyTest(unittest.TestCase):
         spot = Point(191930, 61646, -4892)
         session = SimpleNamespace(position=position, distance=lambda x, y: Point(*position).distance(x, y))
         character = SimpleNamespace(clan_desk=SimpleNamespace(ambition=SimpleNamespace(camp=lambda part: spot)), traveller=None)
-        me = SimpleNamespace(character=character, session=session)
+        me = SimpleNamespace(character=character, session=session, _catch_up=lambda *a: None)
         with mock.patch.object(mind_module, "Rally", Way):
             out = mind_module.Mind._to_clan_hunt(me, "Giants' Cave", part, leader)
         return out, calls
@@ -488,6 +547,17 @@ class MarchTest(unittest.TestCase):
         self.assertTrue(self.rally.march(Point(9000, 0, 0)))
         self.assertGreater(len(waited), 30)
         self.assertLess(self.now, 1000 + 45 * 1.5 + 2 * rally.BEHIND_S)
+
+    def test_nobody_goes_on_without_the_healer(self):
+        self.follow = (2,)
+        self.assertFalse(self.rally.march(Point(9000, 0, 0)))
+        self.assertLess(self.session.position[0], 2000)
+        self.assertGreaterEqual(self.now, 1000 + rally.HEALER_BEHIND_S)
+        # a second one beside them is enough
+        self.members[2]["class_id"] = 16
+        self.members[2].update(cur_mp=90, max_mp=100)
+        self.spots[2] = self.session.position
+        self.assertTrue(self.rally.march(Point(9000, 0, 0)))
 
     def test_the_healer_gets_its_mp_back(self):
         self.members[1]["cur_mp"] = 10

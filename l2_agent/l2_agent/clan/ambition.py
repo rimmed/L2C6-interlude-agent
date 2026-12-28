@@ -251,7 +251,11 @@ class ClanAmbition:
             return {"part": part, "put_off": True}
         if m.part != part:
             return {"part": part}
-        return {"part": part, "came": [c.name for c in m.came], "go": bool(m.gone_at), "parties": m.parties,
+        late = {}
+        if m.gone_at:
+            taken = {name for party in m.parties for name in party}
+            late = {"late": [c.name for c in self._here() if c.name not in taken]}
+        return {"part": part, "came": [c.name for c in m.came], "go": bool(m.gone_at), "parties": m.parties, **late,
                 **({"keeper": True} if isinstance(self.step(), Keeper) else {})}
 
     def camp(self, part: str) -> Point | None:
@@ -341,16 +345,25 @@ class ClanAmbition:
         m.hold(part, time.time())
         s.idle(MUSTER_LOOK_S)
         me = Comer(s.char.name, int(s.char.level), party_role(int(s.char.class_id)))
-        called = [c for c in s.clan.online() if c.level >= HUNTER_LEVEL and c.name != s.char.name]
-        near = {str((s.player_info.get(oid) or {}).get("name") or "") for oid, at in list(s.players.items())
-                if s.distance(at[0], at[1]) <= IN_SIGHT}
-        here = [Comer(c.name, int(c.level), party_role(int(c.class_id))) for c in called if c.name in near]
+        called, here = self._called(), self._here()
         if m.ready(me, here, len(called), time.time()):
             self._had = self._bag()
             log.info("Pursuit of Clan Ambition: to the %s with %s", part, m.parties)
         elif m.rests(time.time()):
             log.info("Pursuit of Clan Ambition: %d came for the %s, no party with a tank and a healer: again later", len(here), part)
         return False
+
+    def _called(self) -> list:
+        """The clan's members in the game who are strong enough for the hunts."""
+        s = self.session
+        return [c for c in s.clan.online() if c.level >= HUNTER_LEVEL and c.name != s.char.name]
+
+    def _here(self) -> list[Comer]:
+        """Those of them the leader sees beside it."""
+        s = self.session
+        near = {str((s.player_info.get(oid) or {}).get("name") or "") for oid, at in list(s.players.items())
+                if s.distance(at[0], at[1]) <= IN_SIGHT}
+        return [Comer(c.name, int(c.level), party_role(int(c.class_id))) for c in self._called() if c.name in near]
 
     def _bag(self) -> tuple:
         return tuple(self.session.item_count(i) for i in (CRYSTAL, POWER_STONE, KEY, SCEPTER))

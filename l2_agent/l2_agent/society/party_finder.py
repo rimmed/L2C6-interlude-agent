@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 
 from ..clan.ambition import GROUNDS
-from ..clan.muster import MUSTER
+from ..clan.muster import FULL, MUSTER
 from ..clan.recruit import read_second
 from ..density import CROWD_BASE, CROWD_EACH, HIGH, PACK, fits, most_fierce, most_tough, of_the_level, place_for, stands, worth
 from ..knowledge import NO_WAY
@@ -198,6 +198,8 @@ class PartyFinder:
         #: the party is the clan's, for a hunt of its quest: its place stays, nobody else is looked for; when it was
         #: gathered last, whom the clan's leader told this one to gather, and how often all were called back to the town
         self.for_clan, self._clan_at, self._second, self._regroups = False, 0.0, [], 0
+        #: at the clan's muster: who did not take the invitation and has got a second one
+        self._asked_twice: set[str] = set()
         #: when the next ad of its own party is due, and how many went out
         self._ad_at, self._ads = 0.0, 0
 
@@ -291,6 +293,9 @@ class PartyFinder:
             if not e.get("accepted"):
                 self.ads.forget(self.invited[0])
             self.promised.pop(self.invited[0], None)
+            if self.for_clan and not e.get("accepted") and self.invited[0] not in self._asked_twice:
+                self._asked_twice.add(self.invited[0])
+                self.promised[self.invited[0]] = now + CLAN_NEXT_S  # it stands at the muster and has missed the window
             self.invited = ("", 0.0)
         elif kind in ("directive_done", "directive_failed") and self.trip is not None and e.get("id") == self.trip.id:
             self._arrived(kind == "directive_done", str(e.get("note") or ""), now)
@@ -557,6 +562,15 @@ class PartyFinder:
         self.organizes, self.for_clan, self._clan_at, self._regroups = True, True, now, 0
         self.size, self.place, self.place_level = len(names) + 1, GROUNDS[part].name, self._level
         self.promised = {name: now + i * CLAN_NEXT_S for i, name in enumerate(names)}
+        self._asked_twice = set()
+
+    def _latecomers(self, members: set[str], now: float) -> None:
+        """Who came to the muster after the party was made up: along with it while there is room and it stands in the town."""
+        muster = (self._status["clan_self"].get("quest") or {}).get("muster") or {}
+        for name in muster.get("late") or ():
+            if name not in members and name not in self.promised and name not in self._asked_twice and self._count() < FULL:
+                self._asked_twice.add(name)
+                self.promised[name] = now
 
     def _regroup(self, now: float) -> None:
         """The leader does not get to its party alone, or stands with too few: all back to the town and on together."""
@@ -817,6 +831,7 @@ class PartyFinder:
         waited, size = now - self.since, len(members) + 1
         full = size >= self.size or waited > GATHER_S and size >= 3 or waited > GATHER_LONG_S
         if self.for_clan:
+            self._latecomers(members, now)
             full = size >= self.size or waited > CLAN_GATHER_S
             if full and self.contract.missing():  # who was to heal or to go first did not come
                 self._goodbye("farewell_wait", "no tank or no healer for the clan's hunt", now)

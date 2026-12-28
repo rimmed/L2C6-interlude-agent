@@ -81,6 +81,14 @@ class RallyTest(unittest.TestCase):
         self.assertEqual(self.rally.meet({**PLACE, "way_pack": 4}, "Tank"), WITH)
         self.assertLess(self.now, 1006.0)
 
+    def test_after_the_leader_though_others_stand_here(self):
+        """2026-12-28: four of eight stood at the exit, each of them waiting for the rest."""
+        self.spots.update({1: EXIT, 2: EXIT, 3: TOWN})
+        self.session.party.members[3] = {"name": "Late"}
+        self.moves = [(3, 1, (3000, 0, 0))]
+        self.assertEqual(self.rally.meet({**PLACE, "way_pack": 4}, "Tank"), WITH)
+        self.assertLess(self.now, 1006.0)
+
     def test_the_leader_back_in_town_is_waited_for(self):
         self.spots.update({1: EXIT, 2: TOWN})
         self.moves = [(3, 1, TOWN), (40, 1, EXIT), (40, 2, EXIT)]

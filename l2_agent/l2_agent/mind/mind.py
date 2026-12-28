@@ -86,6 +86,9 @@ CLOSES = re.compile(r"(\+|(ок|окей|добре|давай|го|так|ні|
 MOVES = ("go_to", "travel", "prepare", "to_market", "town", "resupply")
 #: how near one comes who is called: beside the player, not across the room (a tank 145 away did not move)
 BESIDE = 70
+#: a member behind the clan's party goes after its leader until it is so near, for so long at most, looking again where
+#: the leader is every CATCH_STEP_S
+CAUGHT_UP, CATCH_UP_S, CATCH_STEP_S = 2000.0, 1500.0, 30.0
 #: an invitation without an answer this long is over (the server's own wait is 15 s)
 INVITE_ANSWER_S = 20.0
 #: a friend in sight without a party is invited again at most this often
@@ -1000,6 +1003,8 @@ class Mind:
         out = GROUNDS[part].exit
         rally = Rally(s, c.traveller, lambda oid: PartyPlay(s, c.fighter, c.fighter.nav).where(oid))
         ahead = s.distance(spot.x, spot.y) + AT_EXIT < out.distance(spot.x, spot.y)
+        if leader and (caught := self._catch_up(rally, leader, spot, out)) is not None:
+            return caught, f"{WITH} {leader}" if caught else NOBODY
         if not ahead:
             place = {"place": name, "x": spot.x, "y": spot.y, "z": spot.z, "exit": [out.x, out.y, out.z], "way_pack": math.inf}
             met = rally.meet(place, leader, alone=False, half=True)
@@ -1011,6 +1016,29 @@ class Mind:
             return True, f"{WITH} {leader}"
         ok = rally.march(spot)
         return ok, f"{'at' if ok else 'did not get to'} {name}"
+
+    def _catch_up(self, rally, leader: str, spot: Point, out: Point) -> bool | None:
+        """
+        After ``leader``, who is on the way from the exit ``out`` to ``spot`` already, farther off than a party is waited
+        for; not alone. ``None``: it is not on the way, or near enough to be followed.
+        2026-12-28: four of eight still stood at the exit when the others were ten thousand ahead.
+        """
+        s, t, until = self.session, self.character.traveller, time.time() + CATCH_UP_S
+        followed = False
+        while s.party is not None and s.party.members and not s.world.dead and time.time() < until:
+            spots = {(m.get("name") or "").lower(): rally.where(oid) for oid, m in list(s.party.members.items())}
+            at = spots.pop(leader.lower(), None)
+            far = s.distance(at[0], at[1]) if at else 0.0
+            if at is None or far <= CAUGHT_UP or spot.distance(at[0], at[1]) + AT_EXIT >= out.distance(spot.x, spot.y):
+                return True if followed else None
+            if s.distance(spot.x, spot.y) > out.distance(spot.x, spot.y) + CAUGHT_UP:
+                return None  # still in a town: by the gatekeeper first
+            if not any(p and s.distance(p[0], p[1]) <= CAUGHT_UP for p in spots.values()):
+                return False if followed else None
+            followed = True
+            if not t.walk(Point(*map(int, at)), arrive=CAUGHT_UP / 2, timeout=CATCH_STEP_S) and not s.world.dead:
+                s.idle(1.0)
+        return False if followed else None
 
     def _with_way(self, place: dict) -> dict | None:
         """
