@@ -29,8 +29,8 @@ from ..clan.leaning import SEEKER, SOLO, ClanLeaning
 from ..clan.memory import ClanMemory
 from ..clan.ambition import HUNTER_LEVEL, PART_MONSTERS
 from ..clan.ambition import QUEST as AMBITION_QUEST
-from ..clan.proof import (ANEW, BLOOD, DELIVER, HELPER_LEVEL, HERBS, KALIS_FIRST, MEMBER_LEVEL, POISONED, SHAMAN_LEVELS,
-                          SHAMAN_NAMES, START, SYMBOL_PART, WAIT_SYMBOLS)
+from ..clan.proof import (ANEW, BLOOD, DELIVER, HELPER_LEVEL, HERBS, KALIS_FIRST, POISONED, SHAMAN_LEVELS, SHAMAN_NAMES,
+                          START, SYMBOL, SYMBOL_PART, WAIT_SYMBOLS)
 from ..clan.proof import QUEST as PROOF_QUEST
 from ..clan.recruit import AD, ASK, NO, OFFER, SEEK, YES, Recruiter, amount_words, read, put_words, read_hand, read_level, read_need, read_put, read_quest
 from ..clan.state import ClanMember, ClanState
@@ -83,6 +83,8 @@ Q_ANEW_S = 900.0
 Q_HUNT_EVERY_S = 1500.0
 #: that a member cannot do its part is news for so long
 STUCK_NEWS_S = 600.0
+#: so many members are thought of for the three herbs
+ABLE_MOST = 7
 #: a thing of the quest is handed to the leader from this near, and tried again after so long
 HAND_RANGE, HAND_EVERY_S = 140.0, 40.0
 #: adena for the first level goes to a leader in sight (the character walks up to it), and is offered this often
@@ -125,8 +127,8 @@ class ClanTalk:
         self.words = Recruiter(self.rng)
         #: the leader: the needs it called the clan for, (kind, level, item) -> when it does again
         self._needed: dict[tuple, float] = {}
-        #: the leader: the members that said they come to the statue, in that order; when it spoke of the quest last
-        self._helpers: list[str] = []
+        #: the leader: who has told it that the statue had no symbol of it; when it spoke of the quest last
+        self._no_symbol: set[str] = set()
         self._quest_said: dict[str, float] = {}
         #: ... whom it sent to which shaman, who has the herb already, and who could not get it
         self._herbs: dict[str, int] = {}
@@ -281,6 +283,8 @@ class ClanTalk:
             self._handing_adena = 0  # it was not reached, or did not answer: soon again
             self._adena_at = now - HAND_ADENA_EVERY_S + HAND_ADENA_AGAIN_S
             self._where_at = min(self._where_at, now - HAND_ASK_EVERY_S + HAND_WAITS_MIN * 60.0)  # nor is the next question far
+        elif kind == "trade_changed" and self.me.get("leader") and any(i.get("item_id") == SYMBOL for i in e.get("other") or []):
+            self._brought(str(e.get("player") or ""))
         elif kind == "trade_changed" and self._handing_adena and not e.get("own") and self._with_leader(e):
             adena, self._handing_adena = self._handing_adena, 0  # the leader took the trade: the adena goes in, and OK
             self._handed_adena = adena
@@ -554,11 +558,12 @@ class ClanTalk:
         """A line of the clan's quest: the leader notes who comes; a member takes the part the leader gives it."""
         from_leader = speaker.lower() == str(self.clan.get("leader") or "").lower()
         if self.me.get("leader"):
-            if quest["part"] == "going" and speaker not in self._helpers:
-                self._helpers.append(speaker)
-            if quest["part"] in ("have", "stuck"):
-                self._herb_news(speaker, quest["part"], int(quest["monster"]))
-            return quest["part"] in ("going", "have", "stuck")
+            if quest["part"] == "going" and speaker not in self.memory.helpers:
+                self.memory.helpers.append(speaker)
+                self.memory.save()
+            if quest["part"] in ("have", "stuck", "no symbol"):
+                self._herb_news(speaker, quest["part"], int(quest.get("monster") or 0))
+            return quest["part"] in ("going", "have", "stuck", "no symbol")
         errand = self.me.get("errand") or {}
         # the poisoned leader has its symbols: who is named for a herb leaves the way to the statue
         past = quest["part"] == "herb" and errand.get("part") in (SYMBOL_PART, DELIVER) and not errand.get("herb") \
@@ -596,6 +601,9 @@ class ClanTalk:
             return True
         monster = (quest.get("who") or {}).get(self.name.lower())
         if quest["part"] == "herb" and monster:
+            if not self.me.get("gave_symbol"):
+                self._say("clan", self.words.line("q_no_symbol"))
+                return True
             closed = self.me.get("errand_closed") or {}
             if closed.get("part") == "herb" and closed.get("monster") == monster:
                 return True  # it has said already that it cannot
@@ -613,7 +621,9 @@ class ClanTalk:
         if anew > self._anew_at and now - anew < Q_ANEW_S and stage in (START, KALIS_FIRST) and int(self.clan.get("online") or 0) >= 2:
             self._anew_at = anew
             self._quest_said.clear()
-            self._helpers.clear()
+            self.memory.helpers.clear()
+            self._no_symbol.clear()
+            self.memory.save()
             self._herbs, self._have, self._refused = {}, {}, set()
             self._say("clan", self.words.line("q_anew"))
             return
@@ -632,14 +642,16 @@ class ClanTalk:
             self._say("clan", self.words.line("q_symbols"))
             return
         able = [m["name"] for m in self.me.get("members") or []
-                if m.get("online") and int(m.get("level") or 0) >= MEMBER_LEVEL and m["name"] != self.name]
-        three = ([name for name in self._helpers if name in able] + [n for n in able if n not in self._helpers])[:3]
-        if len(three) < 3:
+                if m.get("online") and int(m.get("level") or 0) >= HELPER_LEVEL and m["name"] not in {self.name, *self._no_symbol}]
+        helpers = self.memory.helpers
+        able = [name for name in helpers if name in able] + [n for n in able if n not in helpers]
+        if len(able) < 3:
             return  # the three that gave the symbols are not all here
         again = self._quest_said.get(stage) is not None
         self._quest_said[stage] = now
         levels = {m["name"]: int(m.get("level") or 0) for m in self.me.get("members") or []}
-        shared = self._share_herbs(sorted(three), levels)
+        shared = next((shared for three in itertools.combinations(able[:ABLE_MOST], 3)
+                       if (shared := self._share_herbs(sorted(three), levels)) is not None), None)
         if shared is None:
             if self._herbs:
                 self._herbs = {}
@@ -671,17 +683,34 @@ class ClanTalk:
                 best = cost, shared
         return None if best is None else best[1]
 
+    def _brought(self, name: str) -> None:
+        """A member hands the leader its symbol: it is one of the three, before those that only said they come."""
+        helpers = self.memory.helpers
+        if name and helpers[:1] != [name]:
+            if name in helpers:
+                helpers.remove(name)
+            helpers.insert(0, name)
+            self._no_symbol.discard(name)
+            self.memory.save()
+
     def _herb_news(self, speaker: str, what: str, monster: int) -> None:
         """The leader hears that a member has its herb, or cannot get at it (at once somebody else is sent)."""
-        name = next((n for n in (*self._helpers, *self._herbs) if n.lower() == speaker.lower()), speaker)
+        helpers = self.memory.helpers
+        name = next((n for n in (*helpers, *self._herbs) if n.lower() == speaker.lower()), speaker)
         if what == "have":
             self._have[name] = monster
         elif monster:
             self._refused.add((name, monster))
             if POISONED in self._quest_said:
                 self._quest_said[POISONED] = float("-inf")
-        elif name in self._helpers:
-            self._helpers.remove(name)
+        else:
+            if name in helpers:
+                helpers.remove(name)
+                self.memory.save()
+            if what == "no symbol":
+                self._no_symbol.add(name)
+                if POISONED in self._quest_said:
+                    self._quest_said[POISONED] = float("-inf")
 
     def _tell_quest(self, now: float) -> None:
         """A member says in the clan's chat that it has its herb, or that it cannot do its part of the quest."""

@@ -100,13 +100,16 @@ def read_quest(text: str) -> dict | None:
     A line of the clan's quest: ``{"part": "symbol"}`` (the leader calls three members to the statue),
     ``{"part": "herb", "who": {name: shaman id}}`` (it sends them for the herbs), ``{"part": "anew"}`` (the poison
     killed it, all begin again), ``{"part": "going"}`` (a member answers that it comes), ``{"part": "have" | "stuck",
-    "monster": shaman id}`` (it has the shaman's herb, or cannot get at it; 0: at the statue), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
+    "monster": shaman id}`` (it has the shaman's herb, or cannot get at it; 0: at the statue), ``{"part": "no symbol"}`` (it was named for a herb, but the statue never had
+    a symbol of it), ``{"part": "wyrms" | "eggs" | "giants" | "graves"}`` (the leader calls for company to a hunt
     of the quest for the fifth level), or ``None``.
     """
     sent = {name.lower(): next(i for shaman, i in SHAMANS.items() if shaman.lower() == which.lower())
             for name, which in _SENT.findall(text)}
     if sent:
         return {"part": "herb", "who": sent}
+    if re.search(r"символ\w* не (давав|давала|було)|не давав\w* символ", text.lower()):
+        return {"part": "no symbol"}
     cannot = re.search(r"не виходить|не можу|не вийде", text.lower())
     shaman = next((i for name, i in SHAMANS.items() if name.lower() in text.lower()), 0)
     if cannot and (shaman or "статуї" in text.lower()):
@@ -248,6 +251,7 @@ class Recruiter:
     Q_HAVE = ("є трава з {shaman}", "маю траву з {shaman}, чекаю на інших")
     Q_STUCK = ("з {shaman} не виходить, дай комусь іншому", "не можу взяти траву з {shaman}, хай хтось інший")
     Q_STUCK_STATUE = ("не можу дістатись до статуї, шукай когось замість мене", "до статуї ніяк не виходить, без мене")
+    Q_NO_SYMBOL = ("я символу не давав, мені трава не випаде. пошли іншого", "не я: не давав символ статуї, хай іде хто давав")
     Q_NO_HERB = ("з травами цього разу не склалось. наберемо сильніших і ще раз", "без усіх трав антидоту не буде, спробуємо пізніше")
     Q_ANEW = ("отрута мене добила, починаємо квест на альянс спочатку", "не вижив під отрутою. квест на альянс заново")
     Q_OK = ("ок, пішов", "+ зрозумів", "ок, зроблю")

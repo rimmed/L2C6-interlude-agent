@@ -349,6 +349,27 @@ class TalkTest(unittest.TestCase):
         self.assertEqual([read_quest(line.text) for line in said], [None])
         self.assertEqual(turn(2000), {})
 
+    def test_only_who_gave_a_symbol_goes_for_a_herb(self):
+        """The server gives herbs to no others. After a restart the leader knew nobody and named the first three."""
+        boss = self.talk("Aldric")
+        lead = {**POISONED, "members": [{"name": n, "level": 60, "online": True, "grade": 5, "unit": 0, "seen": 0}
+                                        for n in ("Bran", "Dana", "Kael", "Mira", "Odo")]}
+        boss.told(self.status("Aldric", lead))
+        for name in ("Bran", "Odo", "Mira"):
+            boss.event(self.chat(name, Recruiter(random.Random(3)).line("q_going")), NOW + 1)
+        for name in ("Kael", "Mira"):  # their symbols are in: before those that only said they come
+            boss.event({"kind": "trade_changed", "player": name, "own": [], "other": [{"item_id": P.SYMBOL}]}, NOW + 2)
+        again = self.talk("Aldric")
+        again.told(self.status("Aldric", lead))
+        self.assertEqual(set(self.sent(again.step(NOW + 3))), {"mira", "kael", "bran"})
+        bran = self.talk("Bran", 2)
+        bran.told(self.status("Bran", {"leader": False}))
+        self.assertTrue(bran.event(self.chat("Aldric", "Bran з Oel Mahum Witch Doctor"), NOW + 4))
+        out = bran.step(NOW + 5)
+        self.assertEqual([c for c in self.commands(out) if c["kind"] == "clan_errand"], [])
+        self.assertTrue(again.event(self.chat("Bran", self.said(out)[0].text), NOW + 6))
+        self.assertIn("odo", self.sent(again.step(NOW + 7)))
+
     def test_a_member_takes_another_shaman_but_not_the_closed_one(self):
         order = "Mira з Oel Mahum Witch Doctor"
         for me, goes in (({"errand": {"quest": 501, "part": "herb", "monster": 20644, "herb": 0}}, 1),
@@ -356,7 +377,7 @@ class TalkTest(unittest.TestCase):
                          ({"errand": {"quest": 501, "part": "herb", "monster": 20644, "herb": 3832}}, 0),
                          ({"errand_closed": {"quest": 501, "part": "herb", "monster": 20576, "at": NOW - 900}}, 0)):
             mira = self.talk("Mira", 2)
-            mira.told(self.status("Mira", {"leader": False, **me}))
+            mira.told(self.status("Mira", {"leader": False, "gave_symbol": True, **me}))
             mira.event(self.chat("Aldric", order), NOW + 1)
             self.assertEqual(len([c for c in self.commands(mira.step(NOW + 2)) if c["kind"] == "clan_errand"]), goes, me)
 
@@ -364,7 +385,7 @@ class TalkTest(unittest.TestCase):
         words = Recruiter()
         for kind, reads in (("Q_HAVE", {"part": "have", "monster": 20685}), ("Q_STUCK", {"part": "stuck", "monster": 20685}),
                             ("Q_STUCK_STATUE", {"part": "stuck", "monster": 0}), ("Q_NO_HERB", None),
-                            ("Q_SYMBOLS", {"part": "symbol"}), ("Q_GOING", {"part": "going"}), ("Q_HERBS", None)):
+                            ("Q_SYMBOLS", {"part": "symbol"}), ("Q_GOING", {"part": "going"}), ("Q_NO_SYMBOL", {"part": "no symbol"}), ("Q_HERBS", None)):
             for text in getattr(words, kind):
                 self.assertEqual(read_quest(text.format(shaman="Vanor Silenos Shaman")), reads, text)
 
@@ -420,7 +441,7 @@ class TalkTest(unittest.TestCase):
         for_bran, for_kael, _ = herbs
         self.assertFalse(any(len(line.text) > 80 for line in herbs))
         kael = self.talk("Kael", 4)
-        kael.told(self.status("Kael", {"leader": False}, at=NOW + 600))
+        kael.told(self.status("Kael", {"leader": False, "gave_symbol": True}, at=NOW + 600))
         kael.rng.random = lambda: 0.0
         self.assertTrue(kael.event(self.chat("Aldric", for_kael.text), NOW + 601))
         self.assertEqual(self.commands(kael.step(NOW + 602))[0]["args"], {"quest": 501, "part": "herb", "monster": 20644})
@@ -428,7 +449,7 @@ class TalkTest(unittest.TestCase):
         for errand, goes in (({"part": "symbol", "holds": 0}, True), ({"part": "deliver", "holds": 0}, True),
                              ({"part": "deliver", "holds": P.BLOOD}, False), ({"part": "herb", "holds": 0}, False)):
             bran = self.talk("Bran", 6)
-            bran.told(self.status("Bran", {"leader": False, "errand": {"quest": 501, **errand}}, at=NOW + 600))
+            bran.told(self.status("Bran", {"leader": False, "gave_symbol": True, "errand": {"quest": 501, **errand}}, at=NOW + 600))
             bran.rng.random = lambda: 0.0
             self.assertEqual(bran.event(self.chat("Aldric", for_bran.text), NOW + 601), goes)
         # the poison killed the leader: it says so once, and each member forgets its symbol, whatever it was sent on

@@ -68,10 +68,12 @@ class ClanMemory:
         #: a leader's: the charter of the clan, each member -> when seen online last
         self.charter: dict = {}
         self.members_seen: dict[str, float] = {}
+        #: ... and who came for the clan's quest, those that brought their symbol first: only they find herbs later
+        self.helpers: list[str] = []
         if self.path.exists():
             data = json.loads(self.path.read_text(encoding="utf-8"))
             self.clans = {k: KnownClan(**v) for k, v in data.get("clans", {}).items()}
-            for key in ("history", "current", "join_after", "create_after", "quiet_since", "charter", "members_seen"):
+            for key in ("history", "current", "join_after", "create_after", "quiet_since", "charter", "members_seen", "helpers"):
                 if key in data:
                     setattr(self, key, data[key])
 
@@ -80,7 +82,7 @@ class ClanMemory:
         tmp = self.path.with_suffix(".tmp")
         data = {"agent": self.agent, "clans": {k: asdict(v) for k, v in self.clans.items()}, "history": self.history,
                 "current": self.current, "join_after": self.join_after, "create_after": self.create_after,
-                "quiet_since": self.quiet_since, "charter": self.charter, "members_seen": self.members_seen}
+                "quiet_since": self.quiet_since, "charter": self.charter, "members_seen": self.members_seen, "helpers": self.helpers}
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, self.path)
 
