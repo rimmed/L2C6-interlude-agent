@@ -5,6 +5,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_party_life``.
 """
 
 import json
+import math
 import struct
 import tempfile
 import time
@@ -56,7 +57,8 @@ class RaiseTest(unittest.TestCase):
         session = SimpleNamespace(party=SimpleNamespace(members=members), distance=lambda x, y: (x * x + y * y) ** 0.5,
                                   char=SimpleNamespace(skills=[], level=40))
         cfg = combat.CombatConfig()
-        fighter = SimpleNamespace(session=session, cfg=cfg)
+        fighter = combat.Fighter.__new__(combat.Fighter)
+        fighter.session, fighter.cfg = session, cfg
         self.assertEqual(combat.Fighter._raise_wait(fighter), cfg.wait_for_raise)
         members[2]["cur_hp"] = 0
         self.assertEqual(combat.Fighter._raise_wait(fighter), cfg.respawn_after)
@@ -64,6 +66,44 @@ class RaiseTest(unittest.TestCase):
         self.assertEqual(combat.Fighter._raise_wait(fighter), cfg.wait_for_scroll)
         session.char.level = 70  # hours of hunting are lost with a death there
         self.assertEqual(combat.Fighter._raise_wait(fighter), cfg.wait_for_scroll * combat.HIGH_WAITS)
+
+    def test_the_dead_wait_for_a_healer_that_ran_off(self):
+        """2026-12-28 13:32: the healer ran 5900 off from eight monsters, the tank asked for the town after 26 s."""
+        healer = {"name": "Aldwena", "class_id": 16, "cur_hp": 2000, "pos": (65131, 166754, -3148)}
+        members, chat = {2: healer}, []
+        session = SimpleNamespace(party=SimpleNamespace(members=members), chat=chat, world=SimpleNamespace(dead_since=100.0),
+                                  distance=lambda x, y: math.dist((63817, 161048), (x, y)),
+                                  char=SimpleNamespace(skills=[], level=49))
+        cfg = combat.CombatConfig()
+        fighter = combat.Fighter.__new__(combat.Fighter)
+        fighter.session, fighter.cfg = session, cfg
+
+        def says(text, at=110.0, name="Aldwena"):
+            chat[:] = [{"name": name, "text": text, "time": at}]
+            return fighter._raise_wait()
+
+        self.assertEqual(fighter._raise_wait(), cfg.wait_for_return)
+        self.assertLess(cfg.wait_for_return, cfg.wait_for_raise)
+        for text in ("не повернусь, тисни в місто", "Йди в місто", "бб", "я все. зберігай лог"):
+            self.assertEqual(says(text), cfg.respawn_after, text)
+        for text in ("зараз повернусь", "чекай, підніму", "ти в місто?", "лежи"):
+            self.assertEqual(says(text), cfg.wait_for_return, text)
+        self.assertEqual(says("йду в місто", at=90.0), cfg.wait_for_return, "said before the death")
+        self.assertEqual(says("йду в місто", name="Other"), cfg.wait_for_return, "somebody else")
+        chat.clear()
+        session.char.level = 65
+        self.assertEqual(fighter._raise_wait(), cfg.wait_for_return * combat.HIGH_WAITS)
+        session.char.level = 49
+        healer["pos"] = (18989, 145201, -3123)  # in Dion
+        self.assertEqual(fighter._raise_wait(), cfg.respawn_after)
+        healer.update(pos=(65131, 166754, -3148), cur_hp=0)  # it fell as well
+        self.assertEqual(fighter._raise_wait(), cfg.respawn_after)
+        healer.update(cur_hp=2000, class_id=4)  # a knight that ran off raises nobody
+        self.assertEqual(fighter._raise_wait(), cfg.respawn_after)
+        healer.update(class_id=16, pos=(63900, 161100, -3400))  # back
+        self.assertEqual(fighter._raise_wait(), cfg.wait_for_raise)
+        members.clear()  # it left the party
+        self.assertEqual(fighter._raise_wait(), cfg.respawn_after)
 
 
 class ModeKeptTest(unittest.TestCase):
