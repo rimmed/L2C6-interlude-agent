@@ -155,7 +155,9 @@ class TalkTest(unittest.TestCase):
         phrase = next(p for p in PHRASES if p.key == "nobody")
         for text in (*phrase.texts, "Мобів тут нема", "путсо тут"):
             self.assertTrue(PartyTalk.is_empty(text), text)
-        others = [t for p in PHRASES if p is not phrase for t in p.texts]
+        for text in (t for p in PHRASES if p.key.startswith("left_") for t in p.texts):
+            self.assertTrue(PartyTalk.is_empty(text), text)
+        others = [t for p in PHRASES if p is not phrase and not p.key.startswith("left_") for t in p.texts]
         for text in (*others, "мобів нема?", "банок нема", "сиджу, поки респ", "мп мало, поїхали в місто"):
             self.assertFalse(PartyTalk.is_empty(text), text)
 
