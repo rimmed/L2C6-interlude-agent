@@ -19,15 +19,27 @@ MARKETS: dict[str, Point] = {
     "Gludio": Point(-14288, 122752, -3112),
     "Dion": Point(18717, 145711, -3097),
     "Giran": Point(82480, 149087, -3464),
+    "Hunters Village": Point(116704, 75695, -2728),
+    "Aden": Point(146819, 28063, -2252),
+    "Goddard": Point(147680, -56928, -2779),
+    "Rune": Point(43792, -48928, -800),
 }
+#: the markets of the levels from forty on. 2026-12-28 a hundred agents of level 40-76 bought 38 of their 63 loads of shots
+#: at the merchants of Hunters Village, Aden, Goddard and Rune, where no player sold any
+FAR_MARKETS = ("Hunters Village", "Aden", "Goddard", "Rune")
 #: a market farther than this is not in reach on foot
 REACH = 20000.0
 #: the towns as players write them, on the skeleton of a line
 WORDS = {"Gludin": r"\bh?gludin\w*|\bhludin\w*", "Gludio": r"\bgludi?o\w*|\bhludio\w*", "Dion": r"\bdion\w*",
-         "Giran": r"\bgiran\w*|\bhiran\w*"}
+         "Giran": r"\bgiran\w*|\bhiran\w*",
+         # as a skeleton; "аден" alone, "адени" is the money
+         "Hunters Village": r"\bhunters? vil\w*|\bhanters?\b|\bhv\b", "Aden": r"\baden\b|\badentovn\b",
+         "Goddard": r"\bgodard\w*|\bhodard\w*", "Rune": r"\brune (?:town|tovn)\b|\brune$|\bruni?$"}
 #: the same on the line as it was typed
 TOWN_WORDS = {"Gludin": r"\bgludin|\bглудін|\bглудин", "Gludio": r"\bgludio|\bглудіо", "Dion": r"\bdion|\bдіон|\bдьон|\bдион",
-              "Giran": r"\bgiran|\bгіран"}
+              "Giran": r"\bgiran|\bгіран", "Hunters Village": r"\bhunters?'? vil|\bхантерс|\bhv\b",
+              "Aden": r"\baden\b|\bаден\b|\bадені\b", "Goddard": r"\bgoddard|\bгодд?ард",
+              "Rune": r"\brune\b|\bрун[аіу]?\b"}
 
 
 @dataclass(frozen=True)
@@ -59,6 +71,18 @@ LANDMARKS = (
     Landmark("Giran", "gatekeeper", "Clarissa", Point(83396, 147904, -3404)),
     Landmark("Giran", "warehouse", "Randolf", Point(82405, 149905, -3520)),
     Landmark("Giran", "merchant", "Groot", Point(83305, 150521, -3514)),
+    Landmark("Hunters Village", "gatekeeper", "Esmeralda", Point(117129, 76917, -2689)),
+    Landmark("Hunters Village", "warehouse", "Silva", Point(115435, 76541, -2649)),
+    Landmark("Hunters Village", "merchant", "Hally", Point(116646, 74820, -2581)),
+    Landmark("Aden", "gatekeeper", "Elisa", Point(146737, 25807, -2013)),
+    Landmark("Aden", "warehouse", "Romp", Point(148859, 27258, -2216)),
+    Landmark("Aden", "merchant", "Holly", Point(146054, 27988, -2250)),
+    Landmark("Goddard", "gatekeeper", "Tatiana", Point(147966, -55228, -2728)),
+    Landmark("Goddard", "warehouse", "Lietta", Point(146440, -57500, -2965)),
+    Landmark("Goddard", "merchant", "Liesel", Point(149312, -57360, -2966)),
+    Landmark("Rune", "gatekeeper", "Ilyana", Point(43824, -47664, -800)),
+    Landmark("Rune", "warehouse", "Daisy", Point(43556, -48640, -800)),
+    Landmark("Rune", "merchant", "Alisha", Point(44620, -47620, -800)),
 )
 #: farther than this from its market spot a character is not in the town any more
 TOWN_REACH = 6500.0

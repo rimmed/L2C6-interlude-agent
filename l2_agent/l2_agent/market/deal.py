@@ -40,6 +40,9 @@ OK_RANGE = 110.0
 GONE_S, ASKS = 45.0, 5
 #: an open window has at least so long, however late it opened
 WINDOW_S = 30.0
+#: a partner who closed the window is given so long to open it again. 2026-12-28: one that had put in too little cancelled
+#: to put in all, and the seller took it for the end
+AGAIN_S, PARTNER_CANCELLED = 25.0, "the partner cancelled"
 #: a partner who pressed OK on a short side: the trade is cancelled after this long (nothing can be put in any more)
 FIX_S = 3.0
 #: with a place to meet the partner is waited for so long there, and the way there and the waiting end after so long
@@ -318,6 +321,9 @@ class DirectDeal:
         deadline = time.time() + wait_s
         trick = self.rng.random() < self.trick_chance
         result = self._once(oid, player, self._held_back(give) if trick else give, give, take, deadline, trick, spoke)
+        if result.note == PARTNER_CANCELLED and not trick:  # it may have forgotten something and ask again at once
+            s.wait_until(lambda: s.trade is None, 5.0)
+            result = self._once(oid, player, give, give, take, min(deadline, time.time() + AGAIN_S), False, spoke)
         if result.status == "short":  # a slip, perhaps: once more
             s.wait_until(lambda: s.trade is None, 5.0)
             result = self._once(oid, player, give, give, take, deadline, False, spoke)
@@ -345,7 +351,7 @@ class DirectDeal:
             if s.trade is None:  # ended: the trade result says how
                 done = s.trade_result is not None and s.trade_result[1] >= opened and s.trade_result[0] == 1
                 return DealResult("done" if done else "cancelled", trick=trick and put != give,
-                                  note="" if done else "the partner cancelled")
+                                  note="" if done else PARTNER_CANCELLED)
             trade = s.trade  # a step or a click reads the server on: the partner may close the window meanwhile
             got = window(trade.other)
             short = missing(got, take)

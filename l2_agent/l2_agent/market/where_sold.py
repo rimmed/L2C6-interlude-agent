@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from .places import MARKETS
 
+#: without any news of the thing it is looked for in so many towns, the nearest ones
+LOOKED_IN = 4
+
 #: a store seen or an offer heard this long ago says little about now (who has shots tells of them every 10-20 minutes;
 #: 2026-12-27 three went to Gludio for some sold out long ago); a town without it is left alone as long
 SOLD_S, EMPTY_S = 1800.0, 2700.0
@@ -45,5 +48,6 @@ class WhereSold:
         known = self.known(item_id, now)
         if known:
             return min(known, key=lambda town: MARKETS[town].distance(x, y))
-        left = [town for town in MARKETS if now - self._empty.get((item_id, town), -EMPTY_S) >= EMPTY_S]
-        return min(left, key=lambda town: MARKETS[town].distance(x, y), default="")
+        near = sorted(MARKETS, key=lambda town: MARKETS[town].distance(x, y))[:LOOKED_IN]
+        left = [town for town in near if now - self._empty.get((item_id, town), -EMPTY_S) >= EMPTY_S]
+        return left[0] if left else ""

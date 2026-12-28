@@ -22,7 +22,7 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(sum(k.share for k in crowd.KINDS.values()), 100)
         roles = Counter(role_of(p.class_id) for p in people)
         self.assertEqual((roles["tank"], roles["healer"], roles["spoiler"]), (16, 19, 7))
-        self.assertEqual({p.town for p in people}, set(crowd.MARKETS))
+        self.assertEqual({p.town for p in people}, set(crowd.MARKETS) - set(crowd.FAR_MARKETS))
         self.assertTrue(all(p.level in crowd.EXP for p in people))
         self.assertEqual(people, crowd.plan(100, taken={"NightHawk", "nighthawk"}))
 

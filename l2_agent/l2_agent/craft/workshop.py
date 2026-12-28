@@ -26,6 +26,8 @@ PRODUCT_S = 1.5
 RESTED, STUCK_S = 0.95, 60.0
 #: "While you are engaged in combat, you cannot operate a private store or private workshop": crafting is refused too
 IN_COMBAT_MESSAGE, IN_COMBAT = 1135, "in combat"
+#: a monster farther off than this attacks no more
+ATTACK_REACH = 2500.0
 
 
 @dataclass
@@ -151,8 +153,10 @@ class Workshop:
             self._later = 0.0
 
     def _attacked(self) -> bool:
-        now = time.time()
-        return any(m.get("attacking_me_until", 0.0) > now for m in self.session.world.char.radar.entries.values())
+        now, s = time.time(), self.session
+        # 2026-12-28 two came back to life in the town and could not work: what had killed them was still on the radar
+        return any(m.get("attacking_me_until", 0.0) > now and ("x" not in m or s.distance(m["x"], m["y"]) < ATTACK_REACH)
+                   for m in s.world.char.radar.entries.values())
 
     def _refused_since(self, asked: float) -> bool:
         return any(at >= asked and m == IN_COMBAT_MESSAGE for at, m in self.session.system_messages)

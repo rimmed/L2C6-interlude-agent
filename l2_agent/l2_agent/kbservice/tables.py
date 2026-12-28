@@ -341,10 +341,13 @@ class KbTables:
         return self.buylists[self.buylists["npc_ids"].apply(lambda ids: npc_id in set(ids))]
 
     def sellers_of(self, item_id: int, area: Area | None = None) -> list[int]:
-        """Merchants (NPC ids) whose lists hold ``item_id``, those with a spawn in ``area`` when given."""
+        """
+        Merchants (NPC ids) whose lists hold ``item_id`` and who stand somewhere, in ``area`` when given: a "Mr. Cat" of
+        the test servers has D-grade shots on his list and stands nowhere.
+        """
         lists = self.buylists[self.buylists["item_id"] == item_id]
         npc_ids = sorted({int(n) for ids in lists["npc_ids"] for n in ids})
-        return [n for n in npc_ids if area is None or self.spawn_points(n, area)]
+        return [n for n in npc_ids if self.spawn_points(n, area)]
 
     def quests_starting_in(self, area: Area, level: int) -> pd.DataFrame:
         """
