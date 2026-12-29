@@ -57,6 +57,19 @@ def count_as_caster(session) -> None:
     cfg.caster_classes = cfg.caster_classes | {ORC_MYSTIC}
 
 
+def spell_ready(session, now: float) -> bool:
+    """
+    Whether a caster (``CombatPolicy.caster_classes``) has a spell to attack with at once: its reuse is over, the MP is
+    there. The model is not let strike with the staff then, and neither may the code around it.
+    """
+    encoder, char = session.encoder, session.char
+    if getattr(char, "class_id", None) not in getattr(encoder, "caster_classes", ()):
+        return False
+    return any(i.category == "attack" and i.mp_cost <= char.cur_mp and encoder._skill_usable(i.skill_id, now)
+               and skill_data.target_race(i.skill_id) is None and not skill_data.burns_mana_only(i.skill_id)
+               for i in encoder._own_slots.values())
+
+
 class Resists:
     """The casts of one character that its monsters resisted: one for a session (:meth:`of`)."""
 

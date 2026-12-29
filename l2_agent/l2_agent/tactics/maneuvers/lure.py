@@ -86,7 +86,7 @@ class Lure:
             if orders >= ORDERS and s.distance(entry["x"], entry["y"]) > UP_TO:
                 play.nav.move_to(Point(int(entry["x"]), int(entry["y"]), int(entry["z"])), arrive=UP_TO, timeout=2.0,
                                  interrupt=over)
-            play._engage(self.mob)
+            play._engage(self.mob, strike=True)
             s.wait_until(over, ORDER_S)
 
     def noticed(self, play) -> bool:
