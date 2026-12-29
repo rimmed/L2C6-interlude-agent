@@ -47,7 +47,7 @@ from ..density import PACK, most_tough
 from ..knowledge import Point
 from ..navigation import Navigator
 from ..roles import heals, role_of, roots_caster, tanks, taunts
-from ..rooms.keeper import MATE_HP, MIND_MP, RESTED_HP, WORDS, Order
+from ..rooms.keeper import HURT, MATE_HP, MIND_MP, RESTED_HP, WORDS, Order
 from ..session import Session
 from ..sight.verdict import Verdicts
 from ..tactics import choice as _choice
@@ -537,6 +537,7 @@ class PartyPlay:
             self.waiting.went()
             further = False
         self._further_from = (self._further_from or room) if further else 0
+        rooms.told_on = self.waiting.lifts(now)
         order = rooms.decide(now, further=further, skip=self._skip)
         self._say_rooms(now)
         if order.kind == "hit" and order.mob and not self.preparation.ready(now):
@@ -559,11 +560,14 @@ class PartyPlay:
         self.note = f"{order.kind}: {order.why}"
         if order.why == "sits":
             self.note = f"waits for {self._sitter()}"
+        # the HP of another one: the party reads whose
+        hurt = rooms.hurt if order.kind == "rest" and order.why == "hp" and rooms.hurt != "мене" else ""
         if order.kind in ("rest", "leave") and self.say is not None and self.members() and order.why not in ("sits", "fallen") \
-                and now - self._said_room.get(order.kind, -1e9) > SAY_ROOM_S:
-            self._said_room[order.kind] = now
+                and now - self._said_room.get(order.kind + hurt, -1e9) > SAY_ROOM_S:
+            self._said_room[order.kind + hurt] = now
             # often the next monster is there before the line is typed: then nobody rests
-            self.say(WORDS[order.kind], holds=lambda kind=order.kind: rooms.order.kind == kind and not rooms.engaged(time.time()))
+            self.say(HURT.format(hurt) if hurt else WORDS[order.kind],
+                     holds=lambda kind=order.kind: rooms.order.kind == kind and not rooms.engaged(time.time()))
         if order.kind == "leave" and self.auto and len(rooms.near(rooms.mates())) < 2 and now - self._escaped_at > ESCAPE_S \
                 and s.distance(order.spot.x, order.spot.y) < 500 and not self.fighter.attackers(now):
             if s.world.sitting:

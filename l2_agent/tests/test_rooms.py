@@ -21,11 +21,13 @@ from l2_agent.localmap import LocalMap
 from l2_agent.mind.healer import HealerPlay
 from l2_agent.mind.party_play import PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
+from l2_agent.mind.waiting import GO, STOP
 from l2_agent.rooms.comfort import Comfort, Fight, Forecast, Member, Verdict
-from l2_agent.rooms.keeper import NOTICE_S, WORDS, Order, RoomKeeper
+from l2_agent.rooms.keeper import HURT, HURT_STILL, NOTICE_S, WORDS, Order, RoomKeeper
 from l2_agent.rooms.map import PASSAGE, RoomMap
 from l2_agent.rooms.table import dungeon_at, dungeons, mob
 from l2_agent.rooms.watch import RoomWatch
+from l2_agent.talk.phrases import BEGIN, WAITS
 from l2_client import packets
 from tests.test_party_play import FakeFighter, FakeSession, attack
 
@@ -419,6 +421,67 @@ class RoomsTest(unittest.TestCase):
         self.assertTrue(holds())
         k.listen(attack(100, s.char.object_id), time.time())
         self.assertFalse(holds(), "a monster is on us before it is typed")
+
+    def leads_a_hurt_player(self, hp=0.45):
+        """The tank leads a player that is hurt, as on 2026-12-28 in the Branded."""
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=51, name="Garnakh", cur_hp=hp * 1000, max_hp=1000)
+        play, k = self.play(s, role="tank")
+        self.mobs(s, self.easy)
+        play.tick(now)
+        self.assertEqual((k.order.kind, k.order.why, play.pull), ("rest", "hp", 0))
+        return s, play, k, now
+
+    def test_go_on_ends_the_wait_for_the_hp_of_a_member(self):
+        say = lambda s, at, text: s.chat.append({"time": at, "own": False, "channel": "party", "name": "Garnakh",
+                                                 "text": text, "object_id": TANK})
+        for hp in (0.6, 0.45):  # above the share a rest begins at, and still below it
+            s, play, k, now = self.leads_a_hurt_player()
+            s.party.members[TANK]["cur_hp"] = 1000 * hp
+            play.tick(now + 5)
+            self.assertEqual(k.order.why, "hp", "it lasts until 80 %")
+            say(s, now + 6, "веди")
+            play.tick(now + 7)
+            self.assertEqual((k.order.kind, play.pull), ("hit", 100), hp)
+        s, play, k, now = self.leads_a_hurt_player()
+        say(s, now + 1, "веди")
+        say(s, now + 2, "стій")
+        play.tick(now + 3)
+        self.assertEqual(play.pull, 0, "told to stop after it")
+        s, play, k, now = self.leads_a_hurt_player()
+        s.char.cur_hp = 0.4 * s.char.max_hp
+        say(s, now + 1, "веди")
+        play.tick(now + 3)
+        self.assertEqual((k.order.why, play.pull), ("hp", 0), "its own HP is below half")
+
+    def test_a_word_from_before_the_wounds_does_not_end_the_wait(self):
+        s, now = self.session(class_id=33, party=True), time.time()
+        s.party.members[TANK].update(class_id=51, name="Garnakh")
+        _, k = self.play(s, role="tank")
+        self.mobs(s, self.easy)
+        k.tick(now)
+        k.told_on = (now, now + 120)
+        self.assertEqual(k.decide(now + 1).kind, "hit")
+        s.party.members[TANK].update(cur_hp=300, max_hp=1000)
+        self.assertEqual((k.decide(now + 10).kind, k.order.why), ("rest", "hp"))
+        k.told_on = (now + 11, now + 131)
+        self.assertEqual(k.decide(now + 12).kind, "hit")
+        self.assertEqual(k.decide(now + 132).kind, "rest", "the word holds for a while only")
+
+    def test_says_whose_hp_it_waits_for(self):
+        s, play, k, now = self.leads_a_hurt_player()
+        self.assertEqual(play.said, ["чекаю, поки в Garnakh буде HP"])
+        ask = lambda at: s.chat.append({"time": at, "own": False, "channel": "party", "name": "Garnakh", "text": "йдемо?",
+                                        "object_id": TANK})
+        for at, words in ((20, "ще чекаю, поки в Garnakh буде HP"), (40, WORDS["wait"]), (130, "ще чекаю, поки в Garnakh буде HP")):
+            play.said.clear()
+            ask(now + at)
+            play.tick(now + at + 1)
+            play.tick(now + at + 2)
+            self.assertEqual(play.said, [words], at)
+        for text in (HURT, HURT_STILL):  # the others take it for a wait, not for «стій» or «веди»
+            text = text.format("Garnakh").lower()
+            self.assertTrue(WAITS.search(text) and not STOP.search(text) and not GO.search(text) and not BEGIN.search(text))
 
     def test_the_healer_rests_with_the_leader(self):
         s, now = self.session(class_id=15, party=True), time.time()

@@ -58,6 +58,8 @@ STANDS_S, IDLES_S, LEFT = 6.0, 30.0, 700.0
 ANSWER_S, NEXT_S = 30.0, 30.0
 #: a question that was not said (the chat is slow) is asked again after so long; one answer to several questions this close
 ASK_AGAIN_S, ANSWERED_S = 20.0, 10.0
+#: whose HP the party waits for, when the rest begins and as an answer; the same answer again only after so long
+HURT, HURT_STILL, NAMED_AGAIN_S = "чекаю, поки в {} буде HP", "ще чекаю, поки в {} буде HP", 90.0
 #: "we wait" of who leads holds for so long, each next time in the same place twice as long, up to this
 WAIT_SAID_S, WAIT_SAID_MOST_S = 120.0, 1200.0
 #: monsters of a room are seen from this far of its middle
@@ -235,6 +237,13 @@ class RoomKeeper:
         self._front = 0
         #: a member asked for a rest at this time, 0: no
         self.asked_rest = 0.0
+        #: «веди» of a member: when it was said and until when it holds; whose HP we wait for, "": of nobody
+        self.told_on = (0.0, 0.0)
+        self.hurt = ""
+        #: since when somebody has too little HP, 0: nobody
+        self._hurt_since = 0.0
+        #: when an answer last named it
+        self._named = 0.0
         self._chosen: tuple[float, Order | None] = (0.0, None)
         self._notice: tuple[int, float] = (0, 0.0)
         self._spot: tuple[int, float, Point | None] = (-1, 0.0, None)
@@ -527,7 +536,7 @@ class RoomKeeper:
             self._asked = (line["time"], who)
             if not line["own"] and self.answers(now) and not mates[0].dead and now - self._answered > ANSWERED_S:
                 self._answered = now
-                self.said.append(WORDS["begin" if mates[0].member.role == "healer" else "wait"])
+                self.said.append(WORDS["begin"] if mates[0].member.role == "healer" else self._wait_words(now))
         elif not line["own"] and who == self._follows[0]:
             if BEGIN.search(text) and "?" not in text:
                 self._lets = line["time"]
@@ -536,6 +545,13 @@ class RoomKeeper:
             if WAITS.search(text) and "?" not in text:
                 self._waits_until = line["time"] + min(WAIT_SAID_S * 2 ** self._waits_said, WAIT_SAID_MOST_S)
                 self._waits_said += 1
+
+    def _wait_words(self, now: float) -> str:
+        """The answer of who leads, with the HP it waits for; the same line twice in a minute would not be said."""
+        if self.order.kind != "rest" or self.order.why != "hp" or not self.hurt or now - self._named < NAMED_AGAIN_S:
+            return WORDS["wait"]
+        self._named = now
+        return HURT_STILL.format(self.hurt)
 
     def _among(self, at: tuple[float, float]) -> bool:
         """Whether a place is a room with living monsters."""
@@ -826,7 +842,11 @@ class RoomKeeper:
     # ------------------------------------------------------------------
 
     def unfit(self, room: Room | None, mates: list[Mate], now: float) -> str:
-        """Why nothing new is begun: who sits, lacks HP, or MP where it matters; empty when we may."""
+        """
+        Why nothing new is begun: who sits, lacks HP, or MP where it matters; empty when we may. «веди» said during the
+        wait for HP ends it (2026-12-28: a player at 60 % said it, the party stood for two minutes more).
+        """
+        self.hurt = ""
         here = self.near(mates)
         team = self.team(mates)
         if self._lie(mates, now):
@@ -835,7 +855,7 @@ class RoomKeeper:
         front = next((m for m in here if m.member.object_id == team[0].object_id), mates[0])
         if any(m.sits and self._lacks(m) for m in here if m is not mates[0]):
             return "sits"
-        whole = RESTED_HP if self.resting else MATE_HP
+        whole, hurt = RESTED_HP if self.resting else MATE_HP, []
         if f is not None and f.verdict != Verdict.DANGEROUS:
             # not until it is whole: until the next fight here ends well above the line, a hard one above the line of a
             # comfortable one (2026-12-25: a tank at 85-89 % sat down 12 times before a fight that takes 26 %)
@@ -847,8 +867,11 @@ class RoomKeeper:
                 whole = min(RESTED_HP, max(enough, MATE_HP))
         if front.hp < whole or f is not None and front.hp - (1.0 - max(f.low, 0.0)) < self.comfort.hard:
             if front.hp < RESTED_HP:
-                return "hp"
-        if any(m.hp < (0.8 if self.resting else MATE_HP) for m in here if m is not front):
+                hurt.append(front)
+        hurt = hurt or [m for m in here if m is not front and m.hp < (0.8 if self.resting else MATE_HP)]
+        self._hurt_since = (self._hurt_since or now) if hurt else 0.0
+        if hurt and not (self.told_on[0] > self._hurt_since and now < self.told_on[1]):
+            self.hurt = self._called(min(hurt, key=lambda m: m.hp), mates)
             return "hp"
         dry = {m.member.object_id for m in here if m.mp < (RESTED_MP if self.resting else MIND_MP)
                and (m.member.role == "healer" or self._casts(m.class_id))}
@@ -857,6 +880,13 @@ class RoomKeeper:
             if not able or self.forecast(room, able).verdict == Verdict.DANGEROUS:
                 return "mp"
         return ""
+
+    def _called(self, m: Mate, mates: list[Mate]) -> str:
+        """How the character names one of us in "I wait until ... has HP"."""
+        if m is mates[0]:
+            return "мене"
+        party = getattr(self.session, "party", None)
+        return (party.members.get(m.member.object_id, {}).get("name") if party is not None else "") or "когось"
 
     def _lacks(self, m: Mate) -> bool:
         """Whether one who sits still needs it: HP, or MP where the fight hangs on it. The others get up when we go."""
