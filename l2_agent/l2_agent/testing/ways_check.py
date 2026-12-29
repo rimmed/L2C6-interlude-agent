@@ -19,7 +19,8 @@ from multiprocessing import get_context
 
 import numpy as np
 
-from ..geomap import GeoMap, way_length
+from .. import pathfinder
+from ..geomap import MAX_CLIMB, MAX_STEP, GeoMap, way_length
 from ..groundmap import GroundMap
 from ..knowledge import Point
 from ..lane import LaneShaper
@@ -68,6 +69,13 @@ def measure(geo: GeoMap, start: Point, route: list[Point]) -> dict:
             "climb": float(np.abs(np.diff(heights)).sum()), "turns": len(route)}
 
 
+def clear(geo: GeoMap, a: Point, b: Point) -> bool:
+    """Whether the server lets a character go straight from ``a`` to ``b``, swimming too."""
+    (ax, ay), (bx, by) = geo.cell(a.x, a.y), geo.cell(b.x, b.y)
+    regs, water = geo._compiled(min(ax, bx), min(ay, by), max(ax, bx), max(ay, by))
+    return pathfinder.line(regs, water, ax, ay, a.z, bx, by, MAX_CLIMB, MAX_STEP, False, True) != pathfinder.BLOCKED
+
+
 def beside(a: np.ndarray, b: np.ndarray) -> float:
     """The share of the way ``a`` within ``BESIDE`` units of ``b``."""
     return float(np.mean([((b - p) ** 2).sum(1).min() < BESIDE ** 2 for p in a]))
@@ -109,7 +117,7 @@ def journey(job: tuple) -> dict | None:
     each = [measure(geo, start, r) for r in routes]
     return {"name": name, "far": start.distance(goal.x, goal.y), "s": spent, "plain": measure(geo, start, plain),
             "taste": {k: float(np.mean([m[k] for m in each])) for k in each[0]},
-            "clear": float(np.mean([geo.straight(p, q, strict=False) for p, q in legs])),
+            "clear": float(np.mean([clear(geo, p, q) for p, q in legs])),
             "beside": float(np.mean([beside(p, q) for p in spots for q in spots if p is not q])),
             "routes": [[(p.x, p.y) for p in (start, *r)] for r in (plain, *routes)]}
 
