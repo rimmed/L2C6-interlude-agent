@@ -25,6 +25,9 @@ GROWN = 3
 #: those that killed it (of each death the strongest counts), a little more for each further death, so many under its own
 #: at most. A place may hold fewer aggressive ones, too
 HUMBLED, HUMBLE_S, WEAKER, WEAKER_EACH, LOWEST = 2, 3600.0, 3, 1, 14
+#: never below this level: the peaceful monsters at the starting villages. 2026-12-29 newbies of level 5 were left with
+#: monsters of level 0 and less, found no ground and stood for an hour
+WEAKEST = 2
 
 
 class DeadlyPlaces:
@@ -63,7 +66,7 @@ class DeadlyPlaces:
         lost = [by for by, lv, at in self._lost if now - at < HUMBLE_S and level < lv + GROWN]
         if len(lost) < HUMBLED:
             return None
-        return max(min(lost) - WEAKER - WEAKER_EACH * (len(lost) - HUMBLED), level - LOWEST)
+        return max(min(lost) - WEAKER - WEAKER_EACH * (len(lost) - HUMBLED), level - LOWEST, WEAKEST)
 
     def avoids(self, x: float, y: float, level: int, now: float, alone: bool = False) -> bool:
         """Whether (x, y) has killed it too often lately; ``alone``: or has been the last to do so, a moment ago."""

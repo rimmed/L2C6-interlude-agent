@@ -454,6 +454,7 @@ class Character:
         self._status(self._step)
         with s.journal.action("step", step=["pause"], seconds=round(seconds)):
             if not s.world.sitting:
+                s.wait_until(lambda: self.in_fight or s.executor.drains_off(time.time()), 7.0)  # its three tries
                 s.send(packets.build_request_action_use(0))
             s.wait_until(lambda: self.in_fight or until(), seconds)
             if s.world.sitting:

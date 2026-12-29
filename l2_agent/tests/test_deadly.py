@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 
 from l2_agent.combat import HuntResult
-from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, HUMBLE_S, LAST_S, DeadlyPlaces
+from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, HUMBLE_S, LAST_S, WEAKEST, DeadlyPlaces
 from l2_agent.hunting import Hunter
 from l2_agent.kbservice.places import hunting_places
 from l2_agent.kbservice.tables import KbTables
@@ -82,6 +82,24 @@ class DeadlyTest(unittest.TestCase):
             for x in (0, 90000):
                 places.died(x, 0, 67, 0.0, alone=alone, by=(62,))
             self.assertIsNone(places.ceiling(67, now))
+
+    def test_newbies_keep_the_weakest_monsters(self):
+        """2026-12-29: at level 5 the limit fell to 0 and less, there was no ground and they stood for an hour."""
+        for level, deaths in ((3, 3), (5, 2), (5, 8), (6, 4)):
+            places = DeadlyPlaces()
+            for n in range(deaths):
+                places.died(9000 * n, 0, level, 0.0, alone=True, by=(level,))
+            self.assertEqual(places.ceiling(level, 1.0), WEAKEST, (level, deaths))
+        places = DeadlyPlaces()
+        for x in (-90000, -50000, -10000):
+            places.died(x, 0, 5, time.time(), alone=True, by=(3,))
+        hunter, asked = self.hunter(places), []
+        hunter.session.char.level = 5
+        hunter.session.knowledge.hunting_grounds = lambda area, level, below, above, **k: asked.append((level - below, level + above)) or []
+        hunter._elsewhere = lambda: []
+        hunter._choose_ground(5.0, False)
+        self.assertTrue(asked)
+        self.assertTrue(all(low <= 1 and high == WEAKEST for low, high in asked), asked)
 
     def test_weaker_monsters_after_them(self):
         places = DeadlyPlaces()
