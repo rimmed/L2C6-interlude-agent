@@ -34,11 +34,11 @@ def character(class_id=BISHOP, level=58, alone=True, mind=True):
     c.hunter, c.cfg = SimpleNamespace(alone=alone), SimpleNamespace(second_class=0)
     c.mind = SimpleNamespace(interrupt=lambda: False, tuning=dict(tuning.DEFAULTS)) if mind else None
     c.fighter = SimpleNamespace(deadly=DeadlyPlaces())
-    c.persona = SimpleNamespace(progress=0.5, exploration=0.5, conscientiousness=0.5, traits={}, motives={})
-    c.state = SimpleNamespace(done_quests=[], failed={}, quest_slow={})
+    c.persona = SimpleNamespace(progress=0.5, exploration=0.5, risk=0.5, conscientiousness=0.5, traits={}, motives={})
+    c.state = SimpleNamespace(done_quests=[], failed={}, quest_slow={}, quest_deaths={})
     c.traveller = SimpleNamespace(here=None, nearest=lambda npcs: 1)
     kills = {1000: [20000], 1001: []}
-    c.quests = SimpleNamespace(too_hard=lambda q: False, book=SimpleNamespace(
+    c.quests = SimpleNamespace(too_hard=lambda q: False, hard_way=lambda q, bold=0: False, book=SimpleNamespace(
         facts=lambda q: SimpleNamespace(kill_npcs=kills[q], start_npcs=[1], talk_npcs=[], min_level=50)))
     c._saving, c._quest_waits, c._near = lambda: False, lambda q: False, lambda npc, floor: 1.0
     c.rng = random.Random(1)

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from l2_agent.knowledge import Point
 from l2_agent.mind.party_play import AGGRESSION, PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
+from l2_client.tools.data import skill_data
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
@@ -615,6 +616,47 @@ class TakenTest(unittest.TestCase):
                          [(100.0, 101.5, 104.0, 4.0, 300)])
         play._engage(10)
         self.assertEqual(len([n for n in s.notes if n["kind"] == "taken"]), 1)
+
+
+class CasterStrikesTest(unittest.TestCase):
+    """2026-12-29: the party play sent mages to strike past the rule of the model, no staff while a spell is ready."""
+
+    @classmethod
+    def setUpClass(cls):
+        skill_data.load_skill_data()
+
+    def make(self, class_id=10, mp=200, reuse=0.0, skills=(1177, 1027)):
+        s = FakeSession()
+        s.char.class_id, s.char.cur_mp = class_id, mp
+        e = s.encoder
+        e.caster_classes = frozenset({10, 25, 38})
+        e._own_slots = {i: skill_data.get_skill_info(k, 1) for i, k in enumerate(skills)}
+        e._cooldown_until = {1177: time.time() + reuse}
+        e._skill_usable = lambda skill, now: e._cooldown_until.get(skill, 0.0) <= now
+        s.mob(10, 40, 0)
+        s.world.target_id, s.world.target_alive = 10, lambda: True
+        s.world.cast_until = s.world.last_hit_at = 0.0
+        return s, PartyPlay(s, FakeFighter(s), None, "lead", tuning=dict(DEFAULTS))
+
+    def struck(self, s):
+        return packets.build_attack_request(10, *s.position) in s.sent
+
+    def test_no_blow_with_a_spell_ready(self):
+        for case, blow in (({}, False), ({"reuse": 5.0}, True), ({"mp": 0}, True), ({"skills": (1027,)}, True), ({"class_id": 0}, True)):
+            with self.subTest(**case):
+                s, play = self.make(**case)
+                play._keep_hitting(time.time(), {10})
+                self.assertEqual(self.struck(s), blow)
+                s, play = self.make(**case)
+                play._engage(10)
+                self.assertEqual(self.struck(s), blow)
+                self.assertEqual(s.world.target_id, 10, "the target in any case")
+
+    def test_a_blow_asked_for_is_struck(self):
+        s, play = self.make()
+        play._engage(10, strike=True)
+        self.assertTrue(self.struck(s))
+
 
 if __name__ == "__main__":
     unittest.main()

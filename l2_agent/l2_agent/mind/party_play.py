@@ -50,6 +50,7 @@ from ..roles import heals, role_of, roots_caster, tanks, taunts
 from ..rooms.keeper import HURT, MATE_HP, MIND_MP, RESTED_HP, WORDS, Order
 from ..session import Session
 from ..sight.verdict import Verdicts
+from ..spells import spell_ready
 from ..tactics import choice as _choice
 from ..tactics import fight as _fight
 from ..tactics import plan as _plan
@@ -644,13 +645,15 @@ class PartyPlay:
     def _keep_hitting(self, now: float, wanted: set[int]) -> None:
         """
         A target of the fight within reach and no hit on it for a while: strike. Choosing a target stops the blows
-        and the model at times looks from one monster to another for seconds.
+        and the model at times looks from one monster to another for seconds. Not a caster with a spell ready: between two
+        casts it was sent to strike every time, and the server strikes on by itself from then on (2026-12-29: mages of
+        level 15-21 struck about twice a monster in a party, 0.2-0.5 times alone).
         """
         s, world = self.session, self.session.world
         target = world.char.radar.entries.get(world.target_id) if world.target_id in wanted else None
         if target is None or not world.target_alive() or world.sitting or now < world.cast_until \
                 or now - max(getattr(world, "last_hit_at", 0.0), self._struck_at) < STRIKE_AGAIN_S \
-                or s.distance(target["x"], target["y"]) > STRIKE_REACH:
+                or s.distance(target["x"], target["y"]) > STRIKE_REACH or spell_ready(s, now):
             return
         self._struck_at = now
         s.send(packets.build_attack_request(world.target_id, *s.position))
@@ -1244,14 +1247,16 @@ class PartyPlay:
                          interrupt=lambda: stop() or bool(self.threats(time.time())))
         return True
 
-    def _engage(self, mob: int, strike: bool = True) -> None:
+    def _engage(self, mob: int, strike: bool | None = None) -> None:
         """
         Take the monster as the target and attack it: the model alone does not walk to a passive one far off. Without
         a clear line only the target: the fight walks round first (``Approach``); one who fights with spells does not
-        ``strike``, it would run up to the monster.
+        ``strike``, it would run up to the monster. Not said: a caster with a spell ready does not.
         """
         s = self.session
         world = s.world
+        if strike is None:
+            strike = not spell_ready(s, time.time())
         self._unhide(mob)
         x, y, z = s.position
         s.send(packets.build_action(mob, x, y, z))

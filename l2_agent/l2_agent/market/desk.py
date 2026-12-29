@@ -24,7 +24,7 @@ from ..craft.recipes import CREATE_ITEM
 from ..equipment import shots_left
 from ..gear import GearRater, _slot, grade_of
 from ..knowledge import GRADED_SHOTS, Point
-from ..regions import FAR_LEVEL
+from ..regions import FAR_LEVEL, TOWNS
 from ..roles import SPOIL
 from .browse import ShopBrowser
 from .clientele import Clientele
@@ -313,7 +313,7 @@ class MarketDesk:
     def trip_gain(self) -> float:
         """
         What a trip to the nearest market brings over the merchant here, its fare off; 0: a market is in reach where the
-        goods were not in vain yet.
+        goods were not in vain yet; 0 too where it could not pay the way back from a town with nothing to hunt for it.
         """
         town = self.other_market()
         if self.market_spot() is not None and not town or self.traveller is None:
@@ -321,7 +321,12 @@ class MarketDesk:
         gain = self.gain("market_sell")
         spot = MARKETS[town] if town else nearest_market(*self.session.position[:2])[1]
         fare = self.traveller.fare(spot) if gain > 0 else None
-        return 0.0 if fare is None else max(gain - 2.0 * fare, 0.0)  # there and back
+        if fare is None:
+            return 0.0
+        there = nearest_market(spot.x, spot.y)[0]
+        if 2 * fare > self.session.adena and not any(t.name == there and t.suits(self.session.char.level) for t in TOWNS):
+            return 0.0  # nobody may buy a thing
+        return max(gain - 2.0 * fare, 0.0)  # there and back
 
     def other_market(self) -> str:
         """

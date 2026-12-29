@@ -37,7 +37,7 @@ from .market.desk import ROUND, MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
-from .questneeds import SLOW_LEVELS
+from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
 from .quest_advisor import QuestAdvisor
 from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .roles import hunts_alone
@@ -68,6 +68,8 @@ SKIPPED_QUESTS = {255, 999, 426, 385, 505}
 #: the test quests of the first and second classes: the career's
 CLASS_QUESTS = {*range(401, 419), *MARK_QUESTS}
 QUESTS_WEIGHED = 8
+#: so many levels lie between what the most careful persona trusts itself with and the boldest, at a hunt and on the way
+RISK_LEVELS = 3.0
 #: what a quest's NPC asks for from outside may cost this part of the purse
 QUEST_SHARE = 0.05
 #: a player with a wish in a town looks into the stores not seen yet, and buys what suits it there, before the usual
@@ -217,6 +219,7 @@ class Character:
         self.quests = QuestRunner(s, self.traveller, self.talker, self.hunter)
         self.quests.fruitless, self.quests.pace = self.state.fruitless, self.state.quest_pace
         self.errands = Errands(s, self.traveller, self.talker, self.trader, self.hunter, self.cfg, self.state)
+        self.trainer.sold = self.errands.books
         self.career = self._choose_career()
         if self.cfg.market:
             self.market = MarketDesk(s, self.agent, self.persona.traits, self.persona.motives, self.trader,
@@ -454,6 +457,7 @@ class Character:
         self._status(self._step)
         with s.journal.action("step", step=["pause"], seconds=round(seconds)):
             if not s.world.sitting:
+                s.wait_until(lambda: self.in_fight or s.executor.drains_off(time.time()), 7.0)  # its three tries
                 s.send(packets.build_request_action_use(0))
             s.wait_until(lambda: self.in_fight or until(), seconds)
             if s.world.sitting:
@@ -548,13 +552,17 @@ class Character:
             elif not saving:
                 out.append(Option(("career",), (0.88 if self.cfg.second_class else 0.74) - CAREER_FEAR * self._fear()))
         due = self.trainer.due()
-        trainer = self.trainer.trainer() if due else None
+        trip = bool(due) and self.trainer.calls()
+        trainer = (self.trainer.trainer() or (self.trainer.trainer(anywhere=True) if trip else None)) if due else None
         if trainer is not None:
             score = min(0.45 + 0.12 * len(due), 0.95)
-            out.append(Option(("skills", level), max(score, 0.9) if career else score * self._near(trainer, 0.6)))
+            near = self._near(trainer, 0.0) >= 0.5  # within 4000: a player drops in when he is in town anyway
+            score = max(score, 0.95 if trip else 0.9) if career or trip or near else score * self._near(trainer, 0.6)
+            out.append(Option(("skills", level), score))
         books = self.errands.books(self.trainer.books_wanted())
         if books:
-            out.append(Option(("books", level), 0.75 * self._near(next(iter(books.values())), 0.6)))
+            score = 0.92 if self.trainer.book_to_fight() else 0.75
+            out.append(Option(("books", level), score * self._near(next(iter(books.values())), 0.6)))
         guide = self.errands.buff_guide()
         if guide is not None:
             if self._near(guide, 0.0) >= 0.5:  # within 4000: in the village anyway, so nearly everybody drops by
@@ -603,8 +611,10 @@ class Character:
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
             if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
+                    or LoneDeaths(self.state.quest_deaths).put_off(quest_id, time.time()) \
                     or self.quests.too_hard(quest_id) \
-                    or s.char.level < self.state.quest_slow.get(str(quest_id), -SLOW_LEVELS) + SLOW_LEVELS:
+                    or s.char.level < self.state.quest_slow.get(str(quest_id), -SLOW_LEVELS) + SLOW_LEVELS \
+                    or self._hard_way(quest_id):
                 continue
             started = quest_id in s.quests
             facts = self.quests.book.facts(quest_id)
@@ -720,7 +730,7 @@ class Character:
         if self.hunt_check.unshot:  # its blows do half: a softer monster, rather than waiting in town for shots
             easy = max(easy, UNSHOT_BELOW)
         result = self.hunter.hunt_ground(
-            wanted=level - 1.0 - easy + 3.0 * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
+            wanted=level - 1.0 - easy + RISK_LEVELS * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
             until=lambda: s.char.level > level or self._must_shop() or called()
             or (self.mind is not None and self.mind.interrupt())
             or bool(self._clan_waits()),
@@ -1099,6 +1109,25 @@ class Character:
         lacks = self._quest_lacks(quest_id)
         return bool(lacks) and not self._affords_for_quest(lacks)
 
+    def _hard_way(self, quest_id: int) -> bool:
+        """Whether the way to the quest's NPCs is too hard yet; who likes risk goes a level earlier, a careful one later."""
+        return self.quests.hard_way(quest_id, bold=round(RISK_LEVELS * (self.persona.risk - 0.5)))
+
+    def _deadly_quest(self, quest_id: int) -> Callable[[], bool]:
+        """Counts the deaths alone at the quest from now on; ``True`` once it is put off for them."""
+        seen, deaths = self.fighter.deaths, LoneDeaths(self.state.quest_deaths)
+
+        def deadly() -> bool:
+            nonlocal seen
+            now, new, seen = time.time(), self.fighter.deaths - seen, self.fighter.deaths
+            if new > 0 and self.hunter.alone:
+                deaths.note(quest_id, new, now)
+                if deaths.put_off(quest_id, now):
+                    log.info("Quest %d: died there alone twice within an hour, put off for %.0f min", quest_id, PUT_OFF_S / 60.0)
+            return deaths.put_off(quest_id, now)
+
+        return deadly
+
     def _bring_for_quest(self, quest_id: int) -> bool:
         """Buy what the quest's NPC waits for; ``False``: too dear, or not to be had."""
         lacks = self._quest_lacks(quest_id)
@@ -1113,9 +1142,11 @@ class Character:
         # what the shop did not mend must not break the hunt off at once: one agent came back to its quest 339 times,
         # for 6 seconds each, with a bag too heavy (2026-12-26)
         pause = (lambda: False) if self._must_shop() else self._must_shop
-        called = self._called_away()
+        called, deadly, lesson = self._called_away(), self._deadly_quest(quest_id), self.trainer.called()
         result = run_generic(self.quests, quest_id, pause=pause,
-                             stop=lambda: self.mind is not None and self.mind.interrupt() or called())
+                             stop=lambda: self.mind is not None and self.mind.interrupt() or called() or deadly()
+                             or lesson())
+        deadly()  # a death of its last steps
         key = str(quest_id)
         if result == "lacks":
             self.state.quest_lacks[key] = {str(i): n for i, n in self.quests.lacks[quest_id].items()}
@@ -1124,8 +1155,12 @@ class Character:
         return result
 
     def _do_quest(self, quest_id: int) -> bool:
+        if self._hard_way(quest_id):
+            log.info("Quest %d is put off: the way to its NPCs is too hard yet", quest_id)
+            return True
         if quest_id in PLANS:
-            result = "done" if run_plan(self.quests, quest_id) else "stuck"
+            deadly = self._deadly_quest(quest_id)
+            result = "done" if run_plan(self.quests, quest_id, stop=deadly) else "paused" if deadly() else "stuck"
         else:
             result = "lacks"
             if self._bring_for_quest(quest_id):

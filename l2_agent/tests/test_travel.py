@@ -503,7 +503,7 @@ class GoHomeTest(unittest.TestCase):
         s = SimpleNamespace(position=(0, 0, 0), items_of=lambda _i: [{}] * scrolls, world=SimpleNamespace(dead=False))
         t = Traveller.__new__(Traveller)
         t.session = s
-        t._town_gate = lambda: TOWN
+        t.town_gate = lambda: TOWN
         t.escape = lambda: done.append("scroll") or escapes
         t.plan = lambda _goal: [] if way else None
         t.reach = lambda goal, arrive: done.append("walk") or goal == TOWN

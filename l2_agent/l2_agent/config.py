@@ -69,6 +69,8 @@ class State:
     quest_slow: dict[str, int] = field(default_factory=dict)
     #: quest id -> {item id: how many} its NPC waits for: not gone on with before they are there or affordable
     quest_lacks: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: quest id -> when it last died at it alone (:class:`~.questneeds.LoneDeaths`)
+    quest_deaths: dict[str, list[float]] = field(default_factory=dict)
     deaths: int = 0
     started: float = field(default_factory=time.time)
     #: the first class it goes for (``profession.PROFESSIONS``), 0: not chosen yet
