@@ -5,12 +5,15 @@ pull its party into a camp.
 Run from ``l2_agent/``: ``python -m unittest tests.test_density``.
 """
 
+import math
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+
+import pandas as pd
 
 from l2_agent.density import DEEPER, FROM_LEVEL, Density, entries_of, most_fierce, of_the_level, place_for, worth
 from l2_agent.hunting import Hunter
@@ -94,6 +97,22 @@ class DensityTest(unittest.TestCase):
             self.assertEqual(t.fierce_at(spots, 35), [0, 0, 0], "those far under the level do not count")
             self.assertEqual(t.fierce_along((-9000, 1000, -2500), (9000, 1000, -2500), 30), 3, "on the way, a hill between")
             self.assertEqual(t.fierce_along((-9000, 9000, -2500), (9000, 9000, -2500), 30), 0)
+
+    def test_the_monsters_of_a_valley_do_not_all_live_in_its_middle(self):
+        """2026-12-28, Tanor Canyon: sixteen on ground 6000 wide, all counted at its centre."""
+        square = [[(x, y) for x, y in ((-3000, -3000), (3000, -3000), (3000, 3000), (-3000, 3000))]]
+        valley = [{"nodes": n, "min_z": -3700, "max_z": -2300} for n in square]
+        with tempfile.TemporaryDirectory() as folder:
+            world(Path(folder))
+            t = KbTables(folder, prefix="t_")
+            t.__dict__["_aggressive"] = pd.DataFrame({
+                "cx": [0.0, 20000.0], "cy": [0.0, 0.0], "cz": [-3000.0, -3000.0], "level": [47, 47], "count": [16, 3],
+                "territories": [valley, None], "x": [math.nan, 20000.0]})
+            middle, corner, outside, fixed = t.fierce_at([(0, 0, -3000), (2900, 2900, -3000), (4600, 0, -3000), (20000, 0, -3000)], 49)
+            self.assertIn(middle, (2, 3, 4), "a circle of 1500 is a fifth of the ground")
+            self.assertTrue(0 < corner < middle)
+            self.assertEqual((outside, fixed), (0, 3))
+            self.assertEqual(t.fierce_along((-9000, 0, -3000), (9000, 0, -3000), 49), middle)
 
     def test_the_tables_count_who_comes_when_one_is_hit(self):
         clans = {2: (300, frozenset({"GOBLIN"})), 1: (300, frozenset({"GOBLIN"})), 3: (300, frozenset({"ORC"}))}
@@ -270,6 +289,20 @@ class PartyTest(unittest.TestCase):
     def test_where_it_stands_among_them_it_goes_on_but_not_to_more(self):
         self.assertEqual(self.lead(here=6, camp=6).pull, 10)
         self.assertEqual(self.lead(here=6, camp=8).pull, 11)
+
+    def test_on_the_ground_of_an_order_it_goes_among_them(self):
+        """2026-12-28 13:18:25: three Nightmares 1250-1500 away, a tank and its Bishop told to fight there stood for 40 s."""
+        def pulled(field, packs=1):
+            s, play = make(way="lead")
+            play._radius, play.field = 3000.0, field
+            s.mob(10, 1300, 0, name="Nightmare Keeper")
+            play.fighter.density = density(members=2, fierce=lambda at: 16 if at > 1000 else 0, packs=lambda at: packs if at > 1000 else 1)
+            play.tick(time.time())
+            return play.pull
+
+        self.assertEqual(pulled(Point(2000, 0, -5000)), 10)
+        self.assertEqual(pulled(None), 0, "nobody named the ground")
+        self.assertEqual(pulled(Point(2000, 0, -5000), packs=5), 0, "nor into a pack")
 
     def test_with_only_the_camp_in_sight_it_looks_for_another_place(self):
         play = self.lead(here=1, camp=6)

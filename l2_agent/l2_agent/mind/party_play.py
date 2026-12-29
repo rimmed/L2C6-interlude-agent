@@ -1188,7 +1188,9 @@ class PartyPlay:
         """
         Without the monsters that stand among more aggressive ones than the party can take (:mod:`..density`): the
         nearest one after the other led a party of three from the edge of the Ol Mahum camp into its middle. Nor those
-        that bring too big a pack. Where the party stands among as many already it goes on, only never to more.
+        that bring too big a pack. Where the party stands among as many already it goes on, only never to more. On the ground
+        an order names (2026-12-28: a player's Bishop beside a tank that saw "no monsters" among eight) the number of
+        aggressive ones was the choice of who gave it; packs and tough ones are left alone there too.
         """
         density = getattr(self.fighter, "density", None)
         if density is None or not candidates:
@@ -1209,7 +1211,7 @@ class PartyPlay:
                 elif hp > hardest:
                     verdicts.refuse(c[2], "tough", "pull", now, n=round(hp, 1), most=round(hardest, 1))
         return [c for c, fierce, brings, hp in zip(candidates, around[1:], packs[1:], tough[1:])
-                if fierce <= most and brings <= pack and hp <= hardest]
+                if (fierce <= most or self.field is not None) and brings <= pack and hp <= hardest]
 
     def recovering(self) -> bool:
         """Sitting (or about to) because HP or MP is not back yet."""

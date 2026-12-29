@@ -26,6 +26,8 @@ WAY_STEP, WAY_FLOOR = 500.0, 1200.0
 COLLISION = 20.0
 #: the pack of a spot: so many of a hundred monsters around it bring no bigger one
 PACK_SHARE = 75
+#: the monsters of a territory are taken to live at spots so far from each other, at most so many of them
+SPREAD_STEP, SPREAD_MOST = 500.0, 60
 
 log = logging.getLogger(__name__)
 
@@ -207,7 +209,7 @@ class KbTables:
         """Spawn centres of the aggressive monsters with their level."""
         mobs = self.spawns.merge(self.npcs[["type", "level", "is_aggressive"]], left_on="npc_id", right_index=True)
         mobs = mobs[(mobs["type"] == "Monster") & mobs["is_aggressive"].astype(bool) & mobs["cx"].notna()]
-        return mobs[["cx", "cy", "cz", "level", "count"]].reset_index(drop=True)
+        return mobs[["cx", "cy", "cz", "level", "count", "territories", "x"]].reset_index(drop=True)
 
     def dangerous(self, x: float, y: float, level: int, radius: float = DANGER_RADIUS) -> bool:
         """
@@ -228,33 +230,45 @@ class KbTables:
         return a["cx"].to_numpy(float), a["cy"].to_numpy(float), a["level"].to_numpy()
 
     @cached_property
-    def _fierce_arrays(self) -> tuple[np.ndarray, np.ndarray]:
-        a = self._aggressive
-        return a["cz"].to_numpy(float), a["count"].fillna(1).to_numpy(int)
+    def _fierce_arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """
+        x, y, z, level and number of the aggressive monsters, by x. Those of a territory are spread over its ground: 2026-12-28 the
+        sixteen of a valley 6000 wide all counted at its middle, so a third of it was closed to a party of two and the rest was empty.
+        """
+        a, rows = self._aggressive, []
+        for x, y, z, level, count, territories, fixed in zip(a["cx"], a["cy"], a["cz"], a["level"], a["count"].fillna(1), a["territories"], a["x"]):
+            spots = [] if fixed == fixed else _spread(territories)
+            rows += [(sx, sy, z, level, count / len(spots)) for sx, sy in spots] or [(x, y, z, level, count)]
+        rows.sort()
+        cx, cy, cz, level, count = np.array(rows, float).reshape(-1, 5).T
+        return cx, cy, cz, level, count
+
+    def _fierce_near(self, x0: float, x1: float, y0: float, y1: float, level: int) -> tuple[np.ndarray, ...]:
+        """x, y, z and number of the aggressive monsters not far under ``level`` within :data:`FIERCE_REACH` of a rectangle."""
+        cx, cy, cz, lv, count = self._fierce_arrays
+        lo, hi = np.searchsorted(cx, (x0 - FIERCE_REACH, x1 + FIERCE_REACH), side="left")
+        near = lo + np.flatnonzero((lv[lo:hi] >= level - FIERCE_BELOW) & (cy[lo:hi] >= y0 - FIERCE_REACH) & (cy[lo:hi] <= y1 + FIERCE_REACH))
+        return cx[near], cy[near], cz[near], count[near]
 
     def fierce_at(self, points: list, level: int) -> list[int]:
-        """How many aggressive monsters live around each (x, y, z), without those far under ``level``."""
-        cx, cy, lv = self._aggressive_arrays
-        cz, count = self._fierce_arrays
-        strong = lv >= level - FIERCE_BELOW
-        return [int(count[strong & ((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < FIERCE_FLOOR)].sum())
-                for x, y, z in points]
+        """How many aggressive monsters live around each (x, y, z), without those far under ``level``: of a territory the usual number."""
+        out = []
+        for x, y, z in points:
+            cx, cy, cz, count = self._fierce_near(x, x, y, y, level)
+            out.append(round(float(count[((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < FIERCE_FLOOR)].sum())))
+        return out
 
     def fierce_along(self, start: tuple[float, float, float], end: tuple[float, float, float], level: int) -> int:
         """
         The most of :meth:`fierce_at` anywhere on the straight way from ``start`` to ``end``. The ground between them is
         higher or lower than the line, so monsters within ``WAY_FLOOR`` of it count.
         """
-        cx, cy, lv = self._aggressive_arrays
-        cz, count = self._fierce_arrays
-        (ax, bx), (ay, by) = (sorted((start[i], end[i])) for i in (0, 1))
-        by_way = np.flatnonzero((lv >= level - FIERCE_BELOW) & (cx >= ax - FIERCE_REACH) & (cx <= bx + FIERCE_REACH)
-                                & (cy >= ay - FIERCE_REACH) & (cy <= by + FIERCE_REACH))
-        cx, cy, cz, count, most = cx[by_way], cy[by_way], cz[by_way], count[by_way], 0
+        cx, cy, cz, count = self._fierce_near(*sorted((start[0], end[0])), *sorted((start[1], end[1])), level)
+        most = 0.0
         for x, y, z in _steps(start, end):
             near = ((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < WAY_FLOOR)
-            most = max(most, int(count[near].sum()))
-        return most
+            most = max(most, float(count[near].sum()))
+        return round(most)
 
     @cached_property
     def _packs(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -392,6 +406,23 @@ def _ground(territories) -> float:
         n = [(float(p[0]), float(p[1])) for p in t["nodes"]]
         total += abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(n, n[1:] + n[:1]))) / 2.0
     return total
+
+
+def _spread(territories) -> list[tuple[float, float]]:
+    """Spots evenly over a spawn's polygons, about :data:`SPREAD_STEP` apart, at most some :data:`SPREAD_MOST` of them."""
+    step, out = max(SPREAD_STEP, math.sqrt(_ground(territories) / SPREAD_MOST)), []
+    for t in territories if territories is not None else ():
+        n = np.array([(float(p[0]), float(p[1])) for p in t["nodes"]], float)
+        if len(n) < 3:
+            continue
+        (x0, y0), (x1, y1) = n.min(axis=0), n.max(axis=0)
+        x, y = (v.ravel() for v in np.meshgrid(np.arange(x0 + step / 2, x1, step), np.arange(y0 + step / 2, y1, step)))
+        inside = np.zeros(len(x), bool)
+        for (ax, ay), (bx, by) in zip(n, np.roll(n, -1, axis=0)):
+            if ay != by:
+                inside ^= ((ay > y) != (by > y)) & (x < (bx - ax) * (y - ay) / (by - ay) + ax)
+        out += zip(x[inside].tolist(), y[inside].tolist())
+    return out
 
 
 def _spawn_centre(row) -> tuple[float, float, float]:
