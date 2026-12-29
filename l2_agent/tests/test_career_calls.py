@@ -3,7 +3,7 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from l2_agent.character import Character
+from l2_agent.character import Character, Option
 
 
 def character(due: list[bool], second_class: int = 43):
@@ -39,9 +39,9 @@ class CalledAway(unittest.TestCase):
 class ClassQuestCalls(unittest.TestCase):
     """When the quest of the first class wants the character for itself."""
 
-    def calls(self, due=True, second_class=0, saving=False, fear=0.0, failures=None) -> bool:
+    def calls(self, due=True, second_class=0, saving=False, fear=0.0, failures=None, passed=(0, 0.0)) -> bool:
         c = SimpleNamespace(cfg=SimpleNamespace(second_class=second_class), career=SimpleNamespace(due=lambda: due),
-                            failures=failures or {}, _quest_calls=(0.0, False), _saving=lambda: saving, _fear=lambda: fear)
+                            failures=failures or {}, _quest_calls=(0.0, False), _quest_passed=passed, _saving=lambda: saving, _fear=lambda: fear)
         return Character.class_quest_calls(c)
 
     def test_it_calls(self):
@@ -50,6 +50,20 @@ class ClassQuestCalls(unittest.TestCase):
         for why in ({"due": False}, {"second_class": 43}, {"saving": True}, {"fear": 2.0},
                     {"failures": {"career": (2.0, time.time())}}):
             self.assertFalse(self.calls(**why), why)
+
+    def test_not_while_the_player_would_rather_hunt(self):
+        career, hunt = Option(("career",), 0.74), Option(("hunt",), 1.0)
+        c = SimpleNamespace(_quest_passed=(0, 0.0))
+        after = lambda *steps, options=(hunt, career): [Character._note_passed(c, list(options), s) for s in steps] and \
+            self.calls(passed=c._quest_passed)
+        self.assertTrue(after(("hunt",)))
+        self.assertTrue(after(("career",), ("hunt",), ("market_sell",)))
+        self.assertFalse(after(("hunt",)))
+        c._quest_passed = 0, time.time() - 1.0  # it looked for a party meanwhile
+        self.assertTrue(after(("market_sell",)))
+        self.assertTrue(after(("hunt",), ("hunt",), options=(hunt,)))  # the quest was not open
+        self.assertFalse(after(("hunt",), ("hunt",)))
+        self.assertTrue(after(("career",)))
 
 
 if __name__ == "__main__":

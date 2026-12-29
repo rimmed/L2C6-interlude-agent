@@ -569,7 +569,7 @@ class ShotsFirstTest(unittest.TestCase):
             options = [Option(("shots",), score), Option(("market_sell",), 0.8), Option(("hunt",), 0.75)]
             me = SimpleNamespace(session=SimpleNamespace(journal=mock.Mock()), mind=None, rng=random.Random(1),
                                  mood=SimpleNamespace(noise=0.2, tilt=0.0, boredom=0.0, fatigue=0.0),
-                                 _weighed=lambda options=options: options)
+                                 _weighed=lambda options=options: options, _note_passed=lambda *_: None)
             self.assertEqual({Character._choose(me) for _ in range(60)} == {("shots",)}, only)
 
 

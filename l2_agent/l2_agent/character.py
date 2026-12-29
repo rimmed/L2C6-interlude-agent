@@ -89,6 +89,8 @@ QUICK_STEP_S = 1.5
 CAREER_FEAR = 0.12
 #: after so many deaths and vain tries of late the class quest lets it look for a party again; looked at this often
 QUEST_TROUBLE, QUEST_CALLS_S = 1.5, 60.0
+#: who went hunting this often in a row with that quest open has other things in mind: it calls again after a while
+QUEST_PASSED, QUEST_RESTS_S = 2, 3600.0
 #: a character that saves for a fare hunts monsters this many levels lower
 SAVING_BELOW = 2.5
 #: minutes left in the session from which on the character thinks of an offline store, and the chance of one at the
@@ -168,6 +170,8 @@ class Character:
         self._career_deaths: list[tuple[float, int]] = []
         #: until when :meth:`class_quest_calls` holds, and its answer
         self._quest_calls: tuple[float, bool] = (0.0, False)
+        #: how often in a row it chose the hunt over that quest, and until when the quest does not call for it
+        self._quest_passed: tuple[int, float] = (0, 0.0)
         self._shots_trip_at = -1e9
         #: a crafter sat in its store since it worked last
         self._sat = False
@@ -497,12 +501,21 @@ class Character:
             self.mind.options = options
         # out of shots it goes for them at once: a seller may be gone when it comes back
         chosen = options[0] if options[0].step == ("shots",) else likes.pick(options, mood.noise, self.rng)
+        self._note_passed(options, chosen.step)
         log.info("Options: %s | tilt %.2f bored %.2f tired %.2f",
                  ", ".join(f"{'/'.join(map(str, o.step))} {o.score:.2f}" for o in options[:6]),
                  mood.tilt, mood.boredom, mood.fatigue)
         s.journal.write({"kind": "choice", "status": "note", "step": list(chosen.step),
                          "options": [[list(o.step), round(o.score, 2)] for o in options[:6]]})
         return chosen.step
+
+    def _note_passed(self, options: list[Option], step: tuple) -> None:
+        """Remember that it hunts although it could go on with the quest of its class, or that it does go on with it."""
+        if step[0] in ("career", "change"):
+            self._quest_passed = 0, 0.0
+        elif step[0] in ("hunt", "quest") and any(o.step == ("career",) for o in options):
+            count, until = self._quest_passed[0] + 1, self._quest_passed[1]
+            self._quest_passed = (0, time.time() + QUEST_RESTS_S) if count >= QUEST_PASSED else (count, until)
 
     def _weighed(self) -> list[Option]:
         now, out = time.time(), []
@@ -751,13 +764,15 @@ class Character:
     def class_quest_calls(self) -> bool:
         """
         The quest or the change of the first class is open and nothing keeps the character from it: neither the fare nor
-        deaths and vain tries of late. In a party it stands still, so the player looks for none and says goodbye to its own.
+        deaths and vain tries of late, nor its own mind. In a party it stands still, so the player looks for none and says
+        goodbye to its own. 2026-12-29: of 109 agents who joined no party for the quest 15 were at it and 58 hunted alone.
         """
         now = time.time()
         if now >= self._quest_calls[0]:
             count, at = self.failures.get("career", (0.0, now))
             self._quest_calls = now + QUEST_CALLS_S, (
                 self.career is not None and not self.cfg.second_class and self.career.due() and not self._saving()
+                and now >= self._quest_passed[1]
                 and self._fear() + count * 0.5 ** ((now - at) / FORGIVE_S) < QUEST_TROUBLE)
         return self._quest_calls[1]
 
