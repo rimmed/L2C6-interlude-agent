@@ -1,6 +1,6 @@
 """
 Runs an agent (``python -m l2_agent ...``) and writes every path search it asks for (start, goal, monsters to keep
-away from) as a JSON line to a file, for ``astar_parity routes``: the live routes, compared offline.
+away from; the way found, in how many seconds, on which trip) as a JSON line to a file, for ``astar_parity routes``: the live routes, compared offline.
 
     python -m l2_agent.testing.route_log routes.jsonl --account ... --agent ...
 """
@@ -12,6 +12,7 @@ import os
 import runpy
 import sys
 import threading
+import time
 
 
 def main() -> None:
@@ -21,12 +22,16 @@ def main() -> None:
     lock = threading.Lock()
     original = geomap.GeoMap.find_path
 
-    def find_path(self, start, goal, danger=()):
+    def find_path(self, start, goal, danger=(), trip=None):
+        began = time.time()
+        route = original(self, start, goal, danger, trip)
         rec = {"start": [start.x, start.y, start.z], "goal": [goal.x, goal.y, goal.z],
-               "danger": [list(map(float, d)) for d in danger], "pid": os.getpid()}
+               "danger": [list(map(float, d)) for d in danger], "pid": os.getpid(),
+               "at": round(began, 1), "s": round(time.time() - began, 3), "trip": trip.seed if trip is not None else None,
+               "route": [[p.x, p.y, p.z] for p in route or ()]}
         with lock, open(path, "a") as f:
             f.write(json.dumps(rec) + "\n")
-        return original(self, start, goal, danger)
+        return route
 
     geomap.GeoMap.find_path = find_path
     sys.argv = ["l2_agent", *args]
