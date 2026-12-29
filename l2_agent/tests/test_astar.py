@@ -177,6 +177,21 @@ class AStar(unittest.TestCase):
             checked += 1
         self.assertGreater(checked, 40)
 
+    def test_to_a_taste_the_same_goals_are_reached(self):
+        regs, water, danger_of = c_views(self.world)
+        taste, reached = taste_of(self.world), 0
+        for sx, sy, sz, gx, gy, gz, margin, bits, danger in self.cases:
+            d = danger_of(np.asarray(danger, np.float64))
+            box = (min(sx, gx) - margin, min(sy, gy) - margin, max(sx, gx) + margin + 1, max(sy, gy) + margin + 1)
+            args = (regs, water, d, sx, sy, sz, gx, gy, gz, box, 0, MAX_CLIMB, MAX_DROP, 18)
+            (plain, a), (way, b) = c_impl.search(*args), c_impl.search(*args, taste)
+            self.assertEqual(a, b)
+            if a == 1:
+                reached += 1
+                self.assertEqual(plain[-1, :2].tolist(), way[-1, :2].tolist())
+                self.assertTrue((np.abs(np.diff(way[:, :2], axis=0)).max(axis=1) == 1).all() if len(way) > 1 else True)
+        self.assertGreater(reached, 40)
+
     def test_same_as_numba(self):
         try:
             from numba.typed import List
@@ -216,6 +231,22 @@ class AStar(unittest.TestCase):
         self.assertIn("sanitized ok", proc.stdout)
 
 
+def taste_of(world_, seed: int = 0) -> c_impl.Taste:
+    """A walker's taste for the made-up world: a road along the middle of region (0, 1), nothing known of (1, 1)."""
+    maps, coarse = [], []
+    for k, h in enumerate(world_[1]):
+        fine = np.full((1024, 1024, 2), 255, np.uint8)
+        fine[..., 1] = 0
+        fine[500:506, :, 0] = 0
+        rough = np.zeros((256, 256, 4), "<i2")
+        rough[..., 0] = 255
+        rough[125:127, :, 0] = 0
+        rough[..., 3] = h[4::8, 4::8, 0].T
+        maps.append(None if k == 2 else fine)
+        coarse.append(None if k == 2 else rough)
+    return c_impl.taste(maps, coarse, 0.8, 2.0, 3.0, 0.5, 1.15, seed)
+
+
 def _sanitized() -> None:
     """The child of test_sanitizers: every call with the library built with the sanitizers."""
     res = run(c_impl, c_views(world()), cases())
@@ -223,6 +254,13 @@ def _sanitized() -> None:
     for case in cases():
         order(regs, water, case)
         c_impl.spread(regs, water, *case[:3], 60, MAX_CLIMB, MAX_DROP)
+    taste = taste_of(world())
+    for sx, sy, sz, gx, gy, gz, margin, bits, danger in cases():
+        d = c_impl.danger(np.asarray(danger, np.float64))
+        box = (min(sx, gx) - margin, min(sy, gy) - margin, max(sx, gx) + margin + 1, max(sy, gy) + margin + 1)
+        way, status = c_impl.search(regs, water, d, sx, sy, sz, gx, gy, gz, box, GOAL_CELLS, MAX_CLIMB, MAX_DROP, bits, taste)
+        if status == 1:
+            c_impl.turns(regs, water, d, way, MAX_CLIMB, MAX_DROP, LONGEST, taste)
     # odd inputs: an empty way, one cell, a way through the missing region
     for way in (np.zeros((0, 3), np.int32), np.array([[2100, 10, 0]], np.int32),
                 np.array([[2047, 2047, 0], [2048, 2048, 0], [1, 1, 0]], np.int32)):

@@ -30,6 +30,7 @@ from .mind.servitor import ServitorKeeper
 from .navigation import FAR_OFF, Navigator, describe_walk, judge_walk, other_level
 from .regions import StartRegion, is_mage, region_of, town_areas
 from .session import Dialog, Npc, Session
+from .waytaste import Trip, WayTaste
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,10 @@ FREE_TELEPORT_LEVEL = 40
 GATEKEEPER_RANGE = 40000.0
 #: nobody walks farther than this: without the adena for a gatekeeper there is no way then
 LONGEST_WALK = 60000.0
+#: a walk longer than this is a journey, on the way the player likes; a shorter one goes where it has to
+JOURNEY_FROM = 1500.0
+#: a walk to a place this near to the last one's goal, begun so soon after it, is the same journey
+SAME_GOAL, SAME_TRIP_S = 500.0, 900.0
 SCROLL_OF_ESCAPE = 736
 #: a walk longer than this is worth a Scroll of Escape; how long its cast may take
 ESCAPE_FROM, ESCAPE_CAST_S = 14000.0, 26.0
@@ -191,6 +196,10 @@ class Traveller:
     _ignored_at: Point | None = None
     #: (gatekeeper, destination) it was not sent to though it asked: until when it does not ask again
     _refused: Mapping[tuple[int, str], float] = MappingProxyType({})
+    #: how the player likes to walk (:mod:`.waytaste`), ``None``: the shortest way, always
+    taste: WayTaste | None = None
+    #: the journey under way: where to, when it was walked last
+    _trip: tuple[Trip, Point, float] | None = None
 
     def __init__(self, session: Session, nav: Navigator, talker: Talker, fighter: Fighter):
         self.session = session
@@ -324,7 +333,12 @@ class Traveller:
                 asked = interrupt is not None and interrupt()
                 return asked or self._disturbed()
 
-            if self.nav.move_to(target, arrive, max(deadline - time.time(), 1.0), stop):
+            self.nav.trip = self._journey(target)
+            try:
+                arrived = self.nav.move_to(target, arrive, max(deadline - time.time(), 1.0), stop)
+            finally:
+                self.nav.trip = None
+            if arrived:
                 return True
             if not (asked or s.world.dead or self.nav.interrupted):
                 self.interrupted = False
@@ -344,6 +358,16 @@ class Traveller:
                 return False
             if s.world.teleports != teleports and s.distance(target.x, target.y) > FAR_OFF:
                 return False  # respawned in a town: whoever sent the character may know a better way back than on foot
+
+    def _journey(self, target: Point) -> Trip | None:
+        """The journey a walk to ``target`` belongs to: a new one, or the one a fight broke off."""
+        now, last = time.time(), self._trip
+        if self.taste is None or self.session.distance(target.x, target.y) < JOURNEY_FROM:
+            return None
+        same = last is not None and last[1].distance(target.x, target.y) < SAME_GOAL and now - last[2] < SAME_TRIP_S
+        trip = last[0] if same else Trip.new(self.taste, self.rng)
+        self._trip = (trip, target, now)
+        return trip
 
     def drowns_ashore(self) -> bool:
         """

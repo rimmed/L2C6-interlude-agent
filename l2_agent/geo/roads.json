@@ -1,0 +1,26 @@
+{
+  "about": "Which ground textures of the client are roads (geo/roads.py). 'textures': a road wherever it is painted; 'regions': the ones that are a road in this region only; 'gaps': the bare base layer seen between the grass is the road there.",
+  "textures": [
+    "t_aden.adc_r", "t_aden.ar_a_01", "t_aden.ar_m_01", "t_aden.ar_n_01",
+    "t_dion.di_s5",
+    "t_giran.gi_s", "t_giran.gi_s1",
+    "t_gludio.gus108", "t_gludio.gur02",
+    "t_godard.gor_01", "t_godard.gos_03", "t_godard.gos_3", "t_godard.gos_104",
+    "t_innadrile.innr_01", "t_innadrile.innr_02", "t_innadrile.innr_03",
+    "t_oren.os_003", "t_oren.os_01", "t_oren.os_04", "t_oren.os_12",
+    "t_rion.orc_s4",
+    "t_rune.rune_r201", "t_rune.rus_01", "t_rune.rus_r1",
+    "t_schtgart.scs03", "t_schtgart.sch_sn001",
+    "t_schtgart1.scht4_s_004", "t_schtgart1.sgt_r01", "t_schtgart1.sr01",
+    "t_sland.sl_r1"
+  ],
+  "regions": {
+    "18_21": ["t_gludio.gus110"],
+    "22_16": ["t_rune.rus_102"],
+    "24_17": ["t_aden.as14_1"]
+  },
+  "gaps": {
+    "18_19": "t_oren.obase_1",
+    "20_18": "t_oren.obase_1"
+  }
+}
