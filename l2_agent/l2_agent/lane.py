@@ -52,7 +52,7 @@ class LaneShaper:
 
     def _on_road(self, spot: Point) -> bool:
         ground = self.geomap.ground
-        return ground is not None and ground.price(spot.x, spot.y)[0] < 0.5
+        return ground is not None and ground.outside(spot.x, spot.y, spot.z) and ground.price(spot.x, spot.y)[0] < 0.5
 
     def _broken(self, start: Point, route: list[Point]) -> list[Point]:
         """``route`` with turns in the middle of its long legs, where the ground there is known."""

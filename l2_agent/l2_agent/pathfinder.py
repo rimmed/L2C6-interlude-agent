@@ -82,7 +82,7 @@ def _lib() -> ctypes.CDLL:
     # L2_ASTAR_SO: a library built otherwise (the tests' one with AddressSanitizer)
     lib = ctypes.CDLL(os.environ.get("L2_ASTAR_SO") or str(build()))
     R, W, D, T = ctypes.POINTER(Regs), ctypes.POINTER(Water), ctypes.POINTER(Danger), ctypes.POINTER(Taste)
-    lib.astar_price.argtypes = [R, T, _i64, _i64]
+    lib.astar_price.argtypes = [R, T, _i64, _i64, _i64]
     lib.astar_price.restype = ctypes.c_double
     lib.astar_nearest.argtypes = [R, _i64, _i64, _i64, _p64, _p64]
     lib.astar_nearest.restype = _i64
@@ -156,10 +156,10 @@ def taste(maps: list[np.ndarray | None], coarse: list[np.ndarray | None], field:
           drift: float, greed: float, seed: int) -> Taste:
     """
     For each entry of the lists of :func:`regions` the ground, rows = y, ``None``: not known. ``maps``: uint8
-    [1024, 1024, 2], 255 off the road, 255 where monsters stand thick; ``coarse``: int16 [256, 256, 4], the same two, the
-    share (0-255) of cells not open on all sides and the height (-32768: no ground).
+    [1024, 1024, 2], 255 off the road, 255 where monsters stand thick; ``coarse``: int16 [256, 256, 5], the same two, the
+    share (0-255) of cells not open on all sides, the height (-32768: no ground) and that of the painted ground.
     """
-    fine, rough = _pointers(maps, np.uint8, (1024, 1024, 2)), _pointers(coarse, np.dtype("<i2"), (256, 256, 4))
+    fine, rough = _pointers(maps, np.uint8, (1024, 1024, 2)), _pointers(coarse, np.dtype("<i2"), (256, 256, 5))
     t = Taste(fine[0], rough[0], field, wild, slope, drift, greed, seed)
     t._keep = (fine, rough)
     return t
@@ -178,9 +178,9 @@ def _ref(t: Taste | None):
     return None if t is None else ctypes.byref(t)
 
 
-def price(regs: Regs, t: Taste, cx: int, cy: int) -> float:
+def price(regs: Regs, t: Taste, cx: int, cy: int, z: int) -> float:
     """What a cell of the way costs the walker at the spot (1: a road)."""
-    return float(_lib().astar_price(ctypes.byref(regs), ctypes.byref(t), cx, cy))
+    return float(_lib().astar_price(ctypes.byref(regs), ctypes.byref(t), cx, cy, z))
 
 
 def nearest(regs: Regs, cx: int, cy: int, z: int) -> tuple[int, int, int]:

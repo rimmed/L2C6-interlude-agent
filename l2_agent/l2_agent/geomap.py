@@ -284,9 +284,8 @@ class GeoMap:
 
     def _to_taste(self, start: Point, goal: Point, s: tuple[int, int], g: tuple[int, int], danger: list[tuple],
                   trip: Trip | None) -> list[Point] | None:
-        """The way this player likes, ``None``: it has no taste here, or none was found (there may still be a shortest)."""
-        if trip is None or self.ground is None \
-                or not all(self.ground.outside(p.x, p.y, p.z) for p in (start, goal)):
+        """The way this player likes, ``None``: it has no taste, or none was found (there may still be a shortest)."""
+        if trip is None or self.ground is None:
             return None
         longest, shortest = DETOUR * start.distance(goal.x, goal.y), None
         for share in (trip.share, trip.share * LESS_TASTE):

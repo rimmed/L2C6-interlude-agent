@@ -23,15 +23,18 @@ from l2_agent.waytaste import Trip, WayTaste
 ROAD_Y = 6400
 
 
-def flat(tmp: Path, wall: bool = False) -> GeoMap:
-    """A map of the one flat region 20_18, with its ground; ``wall``: closed cells right beside the road's south."""
+def flat(tmp: Path, wall: bool = False, level: int = 0) -> GeoMap:
+    """
+    A map of the one flat region 20_18, with its ground; ``wall``: closed cells right beside the road's south;
+    ``level``: the height of the painted ground, the geodata is at 0.
+    """
     road = np.zeros((1024, 1024), bool)
     road[ROAD_Y // 32 - 2:ROAD_Y // 32 + 3] = True
     wild = np.zeros((256, 256), np.uint8)
     wild[70:100, 60:120] = 255  # x 7680-15360, y 8960-12800
     table = tmp / "ground.npz"
     np.savez_compressed(table, **{"20_18_road": np.packbits(road, axis=1), "20_18_wild": wild,
-                                  "20_18_level": np.zeros((128, 128), np.int16)})
+                                  "20_18_level": np.full((128, 128), level, np.int16)})
     nswe = np.full((2048, 2048, 1), 15, np.uint8)
     if wall:
         nswe[:, ROAD_Y // 16 + 2:ROAD_Y // 16 + 12] = 0
@@ -83,16 +86,16 @@ class WayTest(unittest.TestCase):
         self.assertNotEqual(ways[0], ways[2])
         self.assertNotEqual(ways[2], ways[3])
 
-    def test_in_a_cave_there_is_no_road(self):
-        self.assertFalse(self.geomap.ground.outside(3000, 7200, -4000))
-        asked = []
-        real = self.geomap._search
-        self.geomap._search = lambda *a: asked.append(len(a)) or real(*a)
-        try:
-            self.geomap.find_path(Point(3000, 7200, -4000), Point(9000, 7200, -4000), (), trip())
-        finally:
-            del self.geomap._search
-        self.assertEqual(asked, [5], "the plain search only")
+    def test_in_a_village_far_above_the_ground_the_road_below_does_not_count(self):
+        """2026-12-29: the Elven and the Dark Elf Village; their walks were none to a taste, all on one line."""
+        with tempfile.TemporaryDirectory() as tmp:
+            high = flat(Path(tmp), level=-1000)
+            self.assertFalse(high.ground.outside(3000, 7200, 0))
+            a, b = Point(3000, 7200, 0), Point(9000, 7200, 0)
+            ways = [high.find_path(a, b, (), trip(seed)) for seed in (1, 2)]
+        for way in ways:
+            self.assertGreater(self.off_road(a, way), 0.8)
+        self.assertNotEqual(*ways)
 
     def test_a_way_much_too_long_is_not_walked(self):
         a, b = Point(3000, 9500, 0), Point(6000, 9500, 0)

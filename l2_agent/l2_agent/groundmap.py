@@ -55,8 +55,8 @@ class GroundMap:
 
     def coarse(self, rx: int, ry: int, geodata: tuple[np.ndarray, np.ndarray, np.ndarray], cache: Path) -> np.ndarray | None:
         """
-        The region for the rough search, int16 [256, 256, 4], rows = y: off the road, among monsters, not open on all sides
-        (0-255), the height. Made once of its ``geodata`` (layers, heights, nswe) and kept in ``cache``, the geodata's.
+        The region for the rough search, int16 [256, 256, 5], rows = y: off the road, among monsters, not open on all sides
+        (0-255), the height, that of the painted ground. Made once of its ``geodata`` (layers, heights, nswe) and kept in ``cache``, the geodata's.
         """
         name = f"{rx}_{ry}"
         fine = self._map(name)
@@ -64,7 +64,7 @@ class GroundMap:
             return None
         with self._lock:
             if name not in self._coarse:
-                path = cache / self.dir.name / f"{name}_coarse.npy"
+                path = cache / self.dir.name / f"{name}_rough.npy"
                 if not path.exists():
                     _save(path, _overview(fine, self._table[f"{name}_level"], *geodata))
                 self._coarse[name] = np.load(path, mmap_mode="r")
@@ -123,11 +123,12 @@ def _overview(fine: np.ndarray, level: np.ndarray, layers: np.ndarray, height: n
         return a.reshape(n, cells, n, cells).sum((1, 3), dtype=np.int64).T  # to rows = y
 
     some = np.maximum(blocks(ground), 1)
-    out = np.empty((n, n, 4), "<i2")
+    out = np.empty((n, n, 5), "<i2")
     # a road narrower than a block is a road all the same
     road = (fine[..., 0] == 0).reshape(n, SIDE // n, n, SIDE // n).mean((1, 3))
     out[..., 0] = 255 * (1 - np.minimum(road * 2.5, 1))
     out[..., 1] = fine[::SIDE // n, ::SIDE // n, 1]
     out[..., 2] = 255 * blocks(ground & (side != 15)) // some
     out[..., 3] = np.where(blocks(ground) > 0, blocks(np.where(ground, here, 0)) // some, -32768)
+    out[..., 4] = level.repeat(n // LEVEL_SIDE, 0).repeat(n // LEVEL_SIDE, 1)
     return out

@@ -238,10 +238,11 @@ def taste_of(world_, seed: int = 0) -> c_impl.Taste:
         fine = np.full((1024, 1024, 2), 255, np.uint8)
         fine[..., 1] = 0
         fine[500:506, :, 0] = 0
-        rough = np.zeros((256, 256, 4), "<i2")
+        rough = np.zeros((256, 256, 5), "<i2")
         rough[..., 0] = 255
         rough[125:127, :, 0] = 0
         rough[..., 3] = h[4::8, 4::8, 0].T
+        rough[..., 4] = rough[..., 3] + (k == 0) * np.where(np.arange(256) < 128, 0, 900)
         maps.append(None if k == 2 else fine)
         coarse.append(None if k == 2 else rough)
     return c_impl.taste(maps, coarse, 0.8, 2.0, 3.0, 0.5, 1.15, seed)

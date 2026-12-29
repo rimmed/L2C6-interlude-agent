@@ -30,6 +30,8 @@
 #define GREED 1.4          /* how much the search trusts the straight distance */
 #define BLOCK 8            /* cells a side of a block of the rough search */
 #define NO_GROUND (-32768)
+#define OFF_GROUND 500     /* so far from the painted ground its roads do not count */
+#define AROUND_END 320     /* so near (cells) to a start or goal up there the rough map does not count either */
 #define VOID_COST 20.0     /* a cell length over a block without ground: the rough map may be wrong */
 #define PAST 1.15          /* the rough search goes on past the start to so many times its cost */
 #define CUT 1.05           /* a straight walk may cost the walker so much more than the way it cuts ... */
@@ -67,8 +69,10 @@ typedef struct {
 /* What a walker likes: per region (the entries of Regs) an array [1024][1024][2] of (off the road, among monsters), 0-255,
  * row = y, of 2 x 2 cells; NULL: nothing is known of the region. A cell costs (1 + field * off + wild * among) of its
  * length, times 1 +- drift by a smooth noise of the seed, and slope * grade^2 on top.
- * coarse: per region an array [256][256][4] of blocks of 8 x 8 cells, row = y: (off the road, among monsters, not open on
- * all sides: 0-255; the height, NO_GROUND: none), for the first rough search. */
+ * coarse: per region an array [256][256][5] of blocks of 8 x 8 cells, row = y: (off the road, among monsters, not open on
+ * all sides: 0-255; the height, NO_GROUND: none; the height of the painted ground), for the first rough search. The
+ * roads and the monsters are those of the painted ground: whoever is far above or below it, in the Elven Village or in a
+ * cave, is off the road. */
 typedef struct {
     const uint8_t *const *maps;
     const int16_t *const *coarse;
@@ -203,15 +207,24 @@ static inline double wander(const Taste *t, int64_t cx, int64_t cy) {
     return 1.0 + t->drift * (0.5 * smooth((uint64_t)t->seed, cx, cy, 7) + 0.5 * smooth((uint64_t)t->seed + 1, cx, cy, 5));
 }
 
+/* The block of the rough map at the cell, NULL: not known. */
+static inline const int16_t *block_at(const Regs *g, const Taste *t, int64_t cx, int64_t cy) {
+    int64_t rx = (cx >> 11) - g->gx0, ry = (cy >> 11) - g->gy0;
+    if (rx < 0 || ry < 0 || rx >= g->gw || ry >= g->gh || g->grid[rx * g->gh + ry] < 0) return NULL;
+    const int16_t *map = t->coarse[g->grid[rx * g->gh + ry]];
+    return map ? map + ((((cy & 2047) >> 3) << 8) + ((cx & 2047) >> 3)) * 5 : NULL;
+}
+
 /* What a cell length costs the walker at the spot, 1: a road. */
-double astar_price(const Regs *g, const Taste *t, int64_t cx, int64_t cy) {
-    double price = 1.0;
+double astar_price(const Regs *g, const Taste *t, int64_t cx, int64_t cy, int64_t z) {
+    double price = 1.0 + t->field;
     int64_t rx = (cx >> 11) - g->gx0, ry = (cy >> 11) - g->gy0;
     if (rx >= 0 && ry >= 0 && rx < g->gw && ry < g->gh && g->grid[rx * g->gh + ry] >= 0) {
         const uint8_t *map = t->maps[g->grid[rx * g->gh + ry]];
-        if (map) {
+        const int16_t *rough = block_at(g, t, cx, cy);
+        if (map && rough && iabs(z - rough[4]) < OFF_GROUND) {
             const uint8_t *q = map + ((((cy & 2047) >> 1) << 10) + ((cx & 2047) >> 1)) * 2;
-            price += (t->field * q[0] + t->wild * q[1]) / 255.0;
+            price = 1.0 + (t->field * q[0] + t->wild * q[1]) / 255.0;
         }
     }
     return price * wander(t, cx, cy);
@@ -258,7 +271,7 @@ static int64_t walk_line(const Regs *g, const Water *w, int64_t x0, int64_t y0, 
         if (layer < 0 || (strict && n != OPEN)) return BLOCKED;
         if (t) {
             double stride = dx != 0 && dy != 0 ? 1.41421 : 1.0;
-            *price += stride * astar_price(g, t, x, y) + hill(t, h - z, stride);
+            *price += stride * astar_price(g, t, x, y, z) + hill(t, h - z, stride);
         }
         x += dx;
         y += dy;
@@ -361,7 +374,7 @@ static Entry heap_pop(Heap *h) {
  * guess it then is. From the goal outwards until the start is reached and a little past it; the blocks it did not come to
  * cost at least as much as the last one. Row major in y; NULL: out of memory. */
 static float *outline(const Regs *g, const Water *wt, const Danger *dg, const Taste *t, const int64_t *box, int64_t sx,
-                      int64_t sy, int64_t gx, int64_t gy, int64_t *w_out, int64_t *h_out) {
+                      int64_t sy, int64_t sz, int64_t gx, int64_t gy, int64_t gz, int64_t *w_out, int64_t *h_out) {
     int64_t bx = box[0] >> 3, by = box[1] >> 3, w = ((box[2] - 1) >> 3) - bx + 1, h = ((box[3] - 1) >> 3) - by + 1;
     int64_t size = w * h, start = ((sy >> 3) - by) * w + (sx >> 3) - bx;
     float *togo = malloc((size_t)size * sizeof(float));
@@ -379,6 +392,8 @@ static float *outline(const Regs *g, const Water *wt, const Danger *dg, const Ta
         togo[goal] = 0.0f;
         ok = heap_push(&heap, (Entry){0.0f, (int32_t)goal});
     }
+    const int16_t *at_start = block_at(g, t, sx, sy), *at_goal = block_at(g, t, gx, gy);
+    int start_up = at_start && iabs(sz - at_start[4]) >= OFF_GROUND, goal_up = at_goal && iabs(gz - at_goal[4]) >= OFF_GROUND;
     float limit = INFINITY, last = 0.0f;
     while (ok && heap.size) {
         Entry e = heap_pop(&heap);
@@ -395,14 +410,19 @@ static float *outline(const Regs *g, const Water *wt, const Danger *dg, const Ta
             int64_t j = ny * w + nx;
             if (price[j] < 0.0f) {
                 int64_t cx = (nx + bx) * BLOCK + BLOCK / 2, cy = (ny + by) * BLOCK + BLOCK / 2;
-                int64_t rx = (cx >> 11) - g->gx0, ry = (cy >> 11) - g->gy0;
-                const int16_t *map = rx >= 0 && ry >= 0 && rx < g->gw && ry < g->gh && g->grid[rx * g->gh + ry] >= 0
-                                         ? t->coarse[g->grid[rx * g->gh + ry]] : NULL;
-                const int16_t *q = map ? map + ((((cy & 2047) >> 3) << 8) + ((cx & 2047) >> 3)) * 4 : NULL;
+                const int16_t *q = block_at(g, t, cx, cy);
                 level[j] = q ? q[3] : NO_GROUND;
-                double c = VOID_COST;
-                if (level[j] != NO_GROUND) {
-                    c = (1.0 + (t->field * q[0] + t->wild * q[1]) / 255.0) * wander(t, cx, cy) + TIGHT_COST * q[2] / 255.0;
+                double c = (1.0 + t->field) * wander(t, cx, cy); /* nothing is known: open ground */
+                int up = q && ((start_up && iabs(sz - q[3]) > OFF_GROUND && imax(iabs(cx - sx), iabs(cy - sy)) < AROUND_END) ||
+                               (goal_up && iabs(gz - q[3]) > OFF_GROUND && imax(iabs(cx - gx), iabs(cy - gy)) < AROUND_END));
+                if (up) {
+                    level[j] = NO_GROUND; /* another floor than the walker's */
+                } else if (q && level[j] == NO_GROUND) {
+                    c = VOID_COST;
+                } else if (q) {
+                    if (iabs(q[3] - q[4]) < OFF_GROUND)
+                        c = (1.0 + (t->field * q[0] + t->wild * q[1]) / 255.0) * wander(t, cx, cy);
+                    c += TIGHT_COST * q[2] / 255.0;
                     if (dg->count) c += astar_peril(dg, (double)cx, (double)cy, (double)level[j]);
                     if (astar_is_wet(wt, cx, cy, level[j])) c += WET_COST;
                 }
@@ -484,7 +504,7 @@ int astar_search(const Regs *g, const Water *wt, const Danger *dg, const Taste *
         status = -2;
         goto done;
     }
-    if (t && !(togo = outline(g, wt, dg, t, box, sx, sy, gx, gy, &tw, &th))) {
+    if (t && !(togo = outline(g, wt, dg, t, box, sx, sy, z, gx, gy, glayer >= 0 ? gh : gz, &tw, &th))) {
         status = -2;
         goto done;
     }
@@ -517,7 +537,7 @@ int astar_search(const Regs *g, const Water *wt, const Danger *dg, const Taste *
             if (near_left <= 0) break;
         }
         double risk = dg->count ? astar_peril(dg, (double)cx, (double)cy, (double)z) : 0.0;
-        double price = t ? astar_price(g, t, cx, cy) : 1.0;
+        double price = t ? astar_price(g, t, cx, cy, z) : 1.0;
         for (int m = 0; m < 8; m++) {
             int64_t dx = DX[m], dy = DY[m];
             int64_t nx = cx + dx, ny = cy + dy, h, n;
@@ -614,7 +634,7 @@ int64_t astar_turns(const Regs *g, const Water *wt, const Danger *dg, const Tast
         for (int64_t k = 1; k < n; k++) {
             const int32_t *a = way + k * 3 - 3, *b = way + k * 3;
             double stride = a[0] != b[0] && a[1] != b[1] ? 1.41421 : 1.0;
-            spent[k] = spent[k - 1] + stride * astar_price(g, t, a[0], a[1]) + hill(t, b[2] - a[2], stride);
+            spent[k] = spent[k - 1] + stride * astar_price(g, t, a[0], a[1], a[2]) + hill(t, b[2] - a[2], stride);
         }
     while (i < last) {
         int64_t pick = i + 1;
