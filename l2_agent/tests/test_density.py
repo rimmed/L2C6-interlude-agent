@@ -151,6 +151,19 @@ class AloneTest(unittest.TestCase):
         q.book = SimpleNamespace(facts=lambda _id: SimpleNamespace(name="Q", kill_npcs=[1]))
         return q
 
+    def test_under_twenty_the_least_crowded_rather_than_none(self):
+        """2026-12-29: 40 deaths at the golems of quest 152, among up to 16 aggressive monsters, for the rule began at 20."""
+        for level, loose, found in ((12, True, str(LOOSE)), (12, False, "Rim"), (30, False, None)):
+            hunter = self.hunter(loose=loose)
+            hunter.session.char.level, hunter._elsewhere = level, lambda: []
+            grounds = [{**g, "level": level} for g in hunter.session.knowledge.hunting_grounds()]
+            if not loose:
+                grounds.append({**grounds[0], "name": "Rim", "cx": 4000})
+                hunter.session.knowledge.fierce_at = lambda points, _level: [3 if p.x == 4000 else 16 for p in points]
+            hunter.session.knowledge.hunting_grounds = lambda area, lv, below, above, passive_only: grounds if above > 0 else []
+            ground = hunter._choose_ground(level - 1.0, False)
+            self.assertEqual(ground and ground["name"], found)
+
     def test_the_rim_of_an_ant_hill(self):
         hunter = self.hunter()
         points = [Point(x, 0, 0) for x in range(6)]

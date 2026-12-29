@@ -76,6 +76,8 @@ LIGHTLY_SPAN = 4
 #: on: the one the gatekeepers of the villages take on at. The fields of Dion begin at 18, those of Giran at 28; with 18
 #: here whoever stood there at 15-17 found nothing and asked again every half a minute (2026-12-26)
 ELSEWHERE_LEVEL = 15
+#: under this level the least crowded ground will do where all have too many aggressive monsters: rather than none
+CROWDED_UNTIL = 20
 #: with no way to any ground of its level (no adena for it), monsters so many levels under it where it stands will do
 LAST_BELOW = 20
 #: a town this far off is looked through first about a third as often as one near by
@@ -213,8 +215,10 @@ class Hunter:
                 and here.contains(self.ground["cx"], self.ground["cy"]):  # not the one on the island it has left
             return self.ground
         areas, checks, last = (here, *self._elsewhere()), WAYS_CHECKED if level >= FAR_LEVEL else 0, None
+        crowded: list[dict] = []
         for passive, area in ((passive, area) for passive in ways for area in areas):
             grounds = s.knowledge.hunting_grounds(area, level, below=below, above=above, passive_only=passive)
+            crowded = crowded or grounds
             grounds = self._open(grounds)
             if lightly:
                 grounds = self._quiet(grounds)
@@ -232,12 +236,27 @@ class Hunter:
             easy = [g for g in self._open(easier) if not self._shut(g)]
             if easy:
                 return self._take(self._draw(easy, wanted))
+        if not last and not lightly and level < CROWDED_UNTIL and (least := self._least_crowded(crowded)):
+            return self._take(self._draw(least, wanted))
         # nothing with a way to it: what there is, as a try
         return self._take(self._draw(last, wanted)) if last and not lightly else None
 
+    def _bearable(self, grounds: list[dict]) -> list[dict]:
+        """Those of ``grounds`` that did not kill it lately, outside the dungeons."""
+        return [g for g in grounds if not self.avoids(g["cx"], g["cy"]) and not self._killed_it(g) and self._outside(g)]
+
+    def _least_crowded(self, grounds: list[dict]) -> list[dict]:
+        """Of ``grounds``, all of them with too many aggressive monsters, those with the fewest."""
+        grounds = [g for g in self._bearable(grounds) if not self._shut(g)]
+        density = getattr(self.fighter, "density", None)
+        if density is None or not grounds:
+            return grounds
+        around = density.fierce([(p.x, p.y, p.z) for p in map(self._middle, grounds)])
+        return [g for g, n in zip(grounds, around) if n == min(around)]
+
     def _open(self, grounds: list[dict]) -> list[dict]:
-        """Those of ``grounds`` that did not kill it lately, outside the dungeons, without too many aggressive monsters."""
-        grounds = [g for g in grounds if not self.avoids(g["cx"], g["cy"]) and not self._killed_it(g) and self._outside(g)]
+        """The :meth:`_bearable` ones of ``grounds`` without too many aggressive monsters."""
+        grounds = self._bearable(grounds)
         packed = self.too_much([(g["cx"], g["cy"], g["cz"]) for g in grounds])
         return [g for g, much in zip(grounds, packed) if not much]
 

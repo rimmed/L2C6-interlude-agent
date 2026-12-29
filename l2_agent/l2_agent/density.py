@@ -65,8 +65,12 @@ STEPS = (0, 4, 7)
 #: experience an hour in parties at 52-60: 1.6-2.0 M among monsters up to five levels lower, 1.0-1.1 M among those lower yet,
 #: and a quarter of all the time went there, for the easy places hold the most monsters. At 61-69 those 3-5 lower gave the most
 EASIER_FROM, ENOUGH = ((TOP, 7), (HIGH, 4), (1, 0)), 2
-#: under this level the rule does not hold: it was not measured there, and beginners' monsters are weak
-FROM_LEVEL = 20
+#: under this level the rule does not hold: it was not measured there, and beginners' monsters are weak. From 8 on it was,
+#: 92 hours of hunting at levels 8-16 on 2026-12-29: 0.9 deaths an hour with up to two aggressive ones around, 2.3 with three
+#: to five, 6.5 with more; 40 characters died among the werewolves around the Stone Golems of one quest
+FROM_LEVEL = 8
+#: a party looks at the easier places (:data:`STEPS`) from this level of theirs on
+STEPS_FROM = 20
 #: spots this near to each other have one answer
 CELL = 200
 #: so many answers are kept
@@ -105,7 +109,7 @@ def entries_of(known, level: int) -> list[dict]:
     times, the strongest monsters first, the ``edge`` of a place after its middle. ``under``: so many levels easier.
     """
     out = []
-    for step in STEPS if level - STEPS[-1] >= FROM_LEVEL else STEPS[:1]:
+    for step in STEPS if level - STEPS[-1] >= STEPS_FROM else STEPS[:1]:
         for place in known(level - step):
             place = {**place, "level": level - step, "under": step}
             edge = place.pop("edge", None)
