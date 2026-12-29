@@ -68,6 +68,8 @@ SKIPPED_QUESTS = {255, 999, 426, 385, 505}
 #: the test quests of the first and second classes: the career's
 CLASS_QUESTS = {*range(401, 419), *MARK_QUESTS}
 QUESTS_WEIGHED = 8
+#: so many levels lie between what the most careful persona trusts itself with and the boldest, at a hunt and on the way
+RISK_LEVELS = 3.0
 #: what a quest's NPC asks for from outside may cost this part of the purse
 QUEST_SHARE = 0.05
 #: a player with a wish in a town looks into the stores not seen yet, and buys what suits it there, before the usual
@@ -606,7 +608,8 @@ class Character:
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
                     or LoneDeaths(self.state.quest_deaths).put_off(quest_id, time.time()) \
                     or self.quests.too_hard(quest_id) \
-                    or s.char.level < self.state.quest_slow.get(str(quest_id), -SLOW_LEVELS) + SLOW_LEVELS:
+                    or s.char.level < self.state.quest_slow.get(str(quest_id), -SLOW_LEVELS) + SLOW_LEVELS \
+                    or self._hard_way(quest_id):
                 continue
             started = quest_id in s.quests
             facts = self.quests.book.facts(quest_id)
@@ -722,7 +725,7 @@ class Character:
         if self.hunt_check.unshot:  # its blows do half: a softer monster, rather than waiting in town for shots
             easy = max(easy, UNSHOT_BELOW)
         result = self.hunter.hunt_ground(
-            wanted=level - 1.0 - easy + 3.0 * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
+            wanted=level - 1.0 - easy + RISK_LEVELS * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
             until=lambda: s.char.level > level or self._must_shop() or called()
             or (self.mind is not None and self.mind.interrupt())
             or bool(self._clan_waits()),
@@ -1101,6 +1104,10 @@ class Character:
         lacks = self._quest_lacks(quest_id)
         return bool(lacks) and not self._affords_for_quest(lacks)
 
+    def _hard_way(self, quest_id: int) -> bool:
+        """Whether the way to the quest's NPCs is too hard yet; who likes risk goes a level earlier, a careful one later."""
+        return self.quests.hard_way(quest_id, bold=round(RISK_LEVELS * (self.persona.risk - 0.5)))
+
     def _deadly_quest(self, quest_id: int) -> Callable[[], bool]:
         """Counts the deaths alone at the quest from now on; ``True`` once it is put off for them."""
         seen, deaths = self.fighter.deaths, LoneDeaths(self.state.quest_deaths)
@@ -1142,6 +1149,9 @@ class Character:
         return result
 
     def _do_quest(self, quest_id: int) -> bool:
+        if self._hard_way(quest_id):
+            log.info("Quest %d is put off: the way to its NPCs is too hard yet", quest_id)
+            return True
         if quest_id in PLANS:
             deadly = self._deadly_quest(quest_id)
             result = "done" if run_plan(self.quests, quest_id, stop=deadly) else "paused" if deadly() else "stuck"

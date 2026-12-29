@@ -65,6 +65,8 @@ DEADLY_ROUND = 12000.0
 DEADLY_START = 5000.0
 #: a gatekeeper that did not send the character where it asked to go is not asked for that again for so long
 REFUSED_S = 1200.0
+#: how far apart a way is looked at for the monsters along it
+FOOTSTEP = 400.0
 #: a destination among monsters far above the character's level counts so many units more: Antharas' Lair at level 40
 HARSH_EFFORT = 40000.0
 #: ... so near: the dragons do not stand at the arrival, but on the way on from it
@@ -244,12 +246,12 @@ class Traveller:
     @property
     def town(self) -> Area:
         """The town or village of the area nearest to the character: the surroundings of its gatekeeper."""
-        spawn = self._town_gate()
+        spawn = self.town_gate()
         if spawn is None:
             return self.here
         return Area("town", spawn.x - TOWN, spawn.x + TOWN, spawn.y - TOWN, spawn.y + TOWN)
 
-    def _town_gate(self) -> Point | None:
+    def town_gate(self) -> Point | None:
         """
         Where the nearest gatekeeper of a town in the area stands. Not those inside Cruma Tower and the like: 2026-12-28 a
         healer took the marsh above them for a town and waited there for a party, where nobody comes by.
@@ -405,7 +407,7 @@ class Traveller:
             return True
         if s.world.dead:
             return False
-        spawn = self._town_gate()
+        spawn = self.town_gate()
         if spawn is not None and self.plan(spawn) is not None and self.reach(spawn, arrive=1000):
             return True
         return not s.world.dead and (self.town.contains(*s.position[:2]) or unstuck and self._unstuck())
@@ -771,6 +773,25 @@ class Traveller:
             harsh = self.session.knowledge.dangerous_at(arrivals, level, HARSH_RADIUS)
             self._harsh_at = (level, frozenset(p for p, bad in zip(arrivals, harsh) if bad))
         return self._harsh_at[1]
+
+    def footsteps(self, goal: Point, start: Point | None = None) -> list[Point]:
+        """
+        Spots :data:`FOOTSTEP` apart on the walk that ends a journey from ``start`` (the character) to ``goal``, as it would
+        go after the last teleport; empty: no way is known.
+        """
+        start = start or Point(*map(int, self.session.position))
+        hops = self.plan(goal, start=start)
+        if hops is None:
+            return []
+        at = hops[-1].arrival if hops else start
+        turns = self.nav.way(at, goal) if self.nav.geomap is not None else [goal]
+        out = []
+        for turn in turns or ():
+            n = max(int(at.distance(turn.x, turn.y) // FOOTSTEP), 1)
+            out += [Point(*(int(a + (b - a) * i / n) for a, b in zip((at.x, at.y, at.z), (turn.x, turn.y, turn.z))))
+                    for i in range(1, n + 1)]
+            at = turn
+        return out
 
     def fare(self, goal: Point) -> int | None:
         """What the teleports to ``goal`` cost, from here or after a return to the town; ``None``: not enough adena."""

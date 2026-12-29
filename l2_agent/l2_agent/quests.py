@@ -107,6 +107,8 @@ class QuestRunner:
         #: quest id -> the items (and how many) its NPC asked for that the character has not got
         self.lacks: dict[int, dict[int, int]] = {}
         self._harvests: dict[int, Harvest] = {}
+        #: (NPC, level, the gate the way begins at) -> whether that way is too hard for one alone
+        self._hard_ways: dict[tuple[int, int, Point], bool] = {}
         #: why an NPC did not talk of the quest, when the server said it (``open`` sets it)
         self.refusal = ""
 
@@ -364,6 +366,34 @@ class QuestRunner:
         """The quest has monsters to hunt but none the character can take yet, or alone, where they live: later."""
         facts = self.book.facts(quest_id)
         return bool(facts.kill_npcs) and not self._spawns(facts)
+
+    def hard_way(self, quest_id: int, bold: int = 0) -> bool:
+        """
+        One alone would not get through to one of the quest's NPCs, from the town: later, some levels on. The measure is that
+        of the hunting places (``dangerous_at``, :meth:`.hunting.Hunter.too_much`), along the walk and around the NPC.
+        ``bold``: so many levels more it trusts itself. 2026-12-29: 25 of the first 37 deaths of a hundred newbies were at the
+        letters to Sir Collin Windawood (quests 155 and 6, from level 3 on), whose way leads past werewolves of level 10.
+        """
+        if not self.hunter.alone:
+            return False
+        facts = self.book.facts(quest_id)
+        gate = self.traveller.town_gate() or Point(*map(int, self.session.position))
+        return any(self._hard_to_reach(n, gate, bold) for n in dict.fromkeys((*facts.start_npcs, *facts.talk_npcs)))
+
+    def _hard_to_reach(self, npc_id: int, gate: Point, bold: int) -> bool:
+        s = self.session
+        k, level = s.knowledge, max(s.char.level + bold, 1)
+        key = npc_id, level, gate
+        if key not in self._hard_ways:
+            spawn = k.nearest_spawn(npc_id, gate.x, gate.y, self.traveller.here)
+            hard = False
+            if spawn is not None:
+                hard = any(k.dangerous_at([spawn, *self.traveller.footsteps(spawn, gate)], level)) \
+                    or self.hunter.too_much([(spawn.x, spawn.y, spawn.z)])[0]
+            self._hard_ways[key] = hard
+            if hard:
+                log.info("The way to %s is too hard at level %d", k.npc_name(npc_id), s.char.level)
+        return self._hard_ways[key]
 
     def _draw_spot(self, spots: list[tuple[Point, int]]) -> Point:
         """A spawn by the monsters around it per player already there, the nearer ones likelier; with company the fullest."""
