@@ -17,6 +17,8 @@ from .persona import Persona, clamp
 
 #: how much the path search trusts its rough search over the blocks: 1.0 looks at ten times as many cells for the same ways
 GREED = 1.15
+#: how far the side of the road differs from one journey of a player to the next
+LANE_VARIES = 0.35
 
 
 @dataclass(frozen=True)
@@ -42,7 +44,7 @@ class WayTaste:
                    wild=clamp(2.0 + 2.0 * careful, 0.7, 4.0),
                    slope=clamp(3.0 + 2.0 * careful + rng.gauss(0, 0.5), 1.0, 6.0),
                    drift=clamp(0.3 + 0.5 * persona.openness, 0.3, 0.8),
-                   lane=clamp(rng.gauss(0, 0.6), -1.0, 1.0))
+                   lane=rng.uniform(-1.0, 1.0))
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,11 @@ class Trip:
 
     def weaker(self, share: float) -> "Trip":
         return replace(self, share=share)
+
+    @property
+    def lane(self) -> float:
+        """The side it runs on this time, -1 to 1: mostly the player's own."""
+        return clamp(self.taste.lane + random.Random(f"lane/{self.seed}").gauss(0, LANE_VARIES), -1.0, 1.0)
 
     def weights(self) -> tuple[float, float, float, float, float]:
         """(field, wild, slope, drift, greed) for :func:`.pathfinder.taste`."""

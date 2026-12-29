@@ -110,7 +110,7 @@ class LaneTest(unittest.TestCase):
             return LaneShaper(flat(Path(tmp), wall)).shape(self.START, self.ROUTE, trip(lane=lane))
 
     def test_right_and_left(self):
-        right, left = self.shaped(1.0), self.shaped(-1.0)  # eastwards the south is on the right
+        right, left = self.shaped(3.0), self.shaped(-3.0)  # eastwards the south is on the right
         for a, b in zip(right[:-1], left[:-1]):
             self.assertGreater(a.y - ROAD_Y, WIDTH - SWAY - 2)
             self.assertLess(b.y - ROAD_Y, -WIDTH + SWAY + 2)
@@ -121,7 +121,7 @@ class LaneTest(unittest.TestCase):
 
     def test_a_short_leg_stays(self):
         with tempfile.TemporaryDirectory() as tmp:
-            route = [Point(3200, ROAD_Y, 0), Point(3900, ROAD_Y, 0)]
+            route = [Point(3150, ROAD_Y, 0), Point(3650, ROAD_Y, 0)]
             self.assertEqual(LaneShaper(flat(Path(tmp))).shape(self.START, route, trip(lane=1.0)), route)
 
 
@@ -131,7 +131,7 @@ class LaneTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             shaper = LaneShaper(flat(Path(tmp)))
             one, two = (shaper.shape(start, route, trip(seed, lane=lane)) for seed, lane in ((1, 0.7), (2, -0.4)))
-        self.assertEqual((len(one), one[-1], two[-1]), (3, route[0], route[0]))
+        self.assertEqual((len(one), one[-1], two[-1]), (4, route[0], route[0]))
         self.assertGreater(abs(one[0].y - two[0].y), 60)
 
 

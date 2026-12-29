@@ -16,11 +16,13 @@ from .waytaste import Trip
 #: the outermost lane is so far from the middle of a road (units); a player keeps to its own within so many
 WIDTH, SWAY = 70.0, 20.0
 #: ... in the open field, where nothing holds the walkers together
-FIELD_WIDTH, FIELD_SWAY = 160.0, 90.0
+FIELD_WIDTH, FIELD_SWAY = 260.0, 110.0
 #: a leg longer than this gets a turn on the way: a person does not run along a ruler
-LONG_LEG = 800.0
+LONG_LEG = 600.0
 #: turns nearer to the last or the next one stay: a doorway, a bridge, a bend round a wall
-SHORT_LEG = 250.0
+SHORT_LEG = 200.0
+#: aside by so much of the shorter leg at most: more is a zigzag
+BEND = 0.4
 
 
 class LaneShaper:
@@ -32,17 +34,18 @@ class LaneShaper:
     def shape(self, start: Point, route: list[Point], trip: Trip) -> list[Point]:
         """
         ``route`` with its turns but the last moved to the trip's lane, each as far as there is a clear walk to it and
-        from it on to the next turn: all of it, a part of it or not at all. Long legs get turns of their own.
+        from it on to the next turn: all of it, a part of it, a little to the other side, or not at all. Long legs get turns of their own.
         """
         out, last = [], start
         route = self._broken(start, route)
         for turn, after in zip(route, route[1:]):
-            if min(last.distance(turn.x, turn.y), turn.distance(after.x, after.y)) >= SHORT_LEG:
+            leg = min(last.distance(turn.x, turn.y), turn.distance(after.x, after.y))
+            if leg >= SHORT_LEG:
                 # the same turn sways the same way when the rest of the way is planned again
                 sway = random.Random(f"{trip.seed}/{turn.x}/{turn.y}").uniform(-1.0, 1.0)
                 width, own = (WIDTH, SWAY) if self._on_road(turn) else (FIELD_WIDTH, FIELD_SWAY)
-                side = trip.taste.lane * width + sway * own
-                turn = next((p for share in (1.0, 0.5, 0.25) if (p := self._aside(last, turn, after, side * share)) is not None), turn)
+                side = max(-BEND * leg, min(BEND * leg, trip.lane * width + sway * own))
+                turn = next((p for share in (1.0, 0.6, 0.3, -0.4) if (p := self._aside(last, turn, after, side * share)) is not None), turn)
             out.append(turn)
             last = turn
         return [*out, *route[-1:]]
