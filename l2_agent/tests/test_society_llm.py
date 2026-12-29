@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from l2_agent.llm import prompts
 from l2_agent.llm.config import LLMConfig
 from l2_agent.llm.log import LLMLog
 from l2_agent.llm.prompts import plan_rules
@@ -293,12 +294,29 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual([x["check"]["ok"] for x in self.logged()], [True, True], "left out without a second try")
 
     def test_who_has_no_party_cannot_speak_in_it(self):
-        def channels(party):
-            branches = self.planner.schema(False, party)["properties"]["commands"]["items"]["oneOf"]
+        def channels(**status):
+            branches = self.planner.schema(False, prompts.channels_of(status))["properties"]["commands"]["items"]["oneOf"]
             say = next(b for b in branches if b["properties"]["kind"]["const"] == "say")
             return say["properties"]["args"]["properties"]["channel"]["enum"]
-        self.assertIn("party", channels(True))
-        self.assertNotIn("party", channels(False))
+        everybodys = {"all", "whisper", "shout", "trade"}
+        self.assertEqual(set(channels(party=[], clan=None)), everybodys)
+        self.assertEqual(set(channels(party=[{"name": "Seliora"}])), everybodys | {"party"})
+        self.assertEqual(set(channels(clan={"name": "DawnRiders", "ally": ""})), everybodys | {"clan"})
+        self.assertEqual(set(channels(clan={"name": "DawnRiders", "ally": "Dawn"})), everybodys | {"clan", "alliance"})
+
+    def test_a_line_to_an_alliance_it_has_not_goes_elsewhere_or_nowhere(self):
+        """2026-12-29: 70 of 329 lines went to the chat of an alliance nobody had."""
+        line = {"kind": "say", "args": {"channel": "alliance", "text": "го, де паті?"}, "why": "x"}
+        answers = iter([_plan(line), _plan({**line, "args": {**line["args"], "channel": "shout"}}), _plan(line), _plan(line, SIT)])
+        self.fake.answer = lambda payload: (next(answers), 0.0)
+        self.event("agent_started")
+        self.run_for(self.start + 1, until=lambda: self.commands())
+        self.assertEqual(self.commands()[0]["args"], {"channel": "shout", "text": "го, де паті?"})
+        self.assertIn("you have no alliance", self.fake.calls[1]["messages"][-1]["content"])
+        self.assertIn("Channels you can speak in: all, party, whisper, shout, trade.", self.fake.calls[0]["messages"][0]["content"])
+        self.event("member_died", name="Seliora")
+        self.run_for(self.start + 2, until=lambda: len(self.commands()) >= 2)
+        self.assertEqual([c["kind"] for c in self.commands()], ["say", "sit"], "said to nobody twice: left out")
 
     def test_a_party_line_without_a_party_is_a_whisper(self):
         self.society.links[0].status["party"] = []

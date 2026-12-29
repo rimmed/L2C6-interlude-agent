@@ -18,6 +18,7 @@ import time
 
 from ..mind import tuning
 from ..mind.cli import CLASS_NAMES, render, render_event
+from ..mind.directives import CHANNELS
 from ..talk.situation import ChatSituation
 from .schema import PLAY_KINDS, SAY_MAX, describe
 from .words import glossary, mend, on_supplies
@@ -140,12 +141,20 @@ only into the JSON answer.
 Answer ONLY with JSON: {{"commands": [up to 3 commands]}}; an empty list keeps everything as it is."""
 
 
+def channels_of(status: dict) -> tuple[str, ...]:
+    """The chats the agent can speak in now: the party's, the clan's and the alliance's only with one."""
+    clan = status.get("clan") or {}
+    has = {"party": bool(status.get("party")), "clan": bool(clan.get("name")), "alliance": bool(clan.get("ally"))}
+    return tuple(c for c in CHANNELS if has.get(c, True))
+
+
 def plan_system(status: dict, persona: dict | None = None, role: str = "", notes: str = "",
                 kinds: tuple[str, ...] | list[str] = PLAY_KINDS) -> str:
     """The shared rules (:func:`plan_rules`) first, then the agent: who, its persona, its notes."""
     persona = persona if persona is not None else status.get("persona") or {}
     own = "\n".join(x for x in (f"Character: {character_line(status)}{f', {role}' if role else ''}.",
-                                f"Personality: {persona_words(persona)}.", wants(status), notes) if x)
+                                f"Personality: {persona_words(persona)}.",
+                                f"Channels you can speak in: {', '.join(channels_of(status))}.", wants(status), notes) if x)
     return f"{plan_rules(kinds)}\n\nAbout you:\n{own}\n{LANGUAGE_END}"
 
 
