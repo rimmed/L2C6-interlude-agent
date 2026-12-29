@@ -535,6 +535,32 @@ class FinderTest(unittest.TestCase):
         travel = next(o for o in out if not isinstance(o, Say) and o["kind"] == "travel")
         self.assertEqual(travel["args"]["place"], PLACES[1]["place"])
 
+    def test_a_command_the_dead_could_not_take_is_given_again(self):
+        """2026-12-29: turned down with "dead", it was waited for: the leader stood in Gludin, its member in Swampland."""
+        party = [{"name": "Heal", "class_id": 15, "level": 26, "distance": 100}]
+        self.turn(party=party, party_leader="me")
+        self.finder.state, self.finder.place = PLAYING, PLACES[0]["place"]
+        self.finder._prepare(self.now, "return")
+        refused = self.finder.trip
+        self.finder._out.clear()
+        self.finder.event({"kind": "ack", "command_id": "another", "ok": False, "error": "dead"}, self.now)
+        self.assertIs(self.finder.trip, refused)
+        self.finder.event({"kind": "ack", "command_id": refused.id, "ok": True, "what": "prepare"}, self.now)
+        self.assertIs(self.finder.trip, refused)
+        self.finder.event({"kind": "ack", "command_id": refused.id, "ok": False, "error": "dead"}, self.now)
+        self.assertEqual(self.kinds(self.turn(dead=True)), [], "not while it lies there")
+        again = next(o for o in self.turn(dead=False) if not isinstance(o, Say))
+        self.assertEqual((again["kind"], again["args"], self.finder.trip.what), ("prepare", {"trip": True}, "return"))
+        self.finder.event({"kind": "directive_done", "id": again["id"], "note": "ready"}, self.now)
+        self.assertEqual(self.finder.trip.what, "travel", "and on to the place")
+
+    def test_a_command_that_is_wrong_is_not_waited_for(self):
+        self.turn(party=[{"name": "Heal", "class_id": 15, "level": 26, "distance": 100}], party_leader="me")
+        self.finder.state = PLAYING
+        self.finder._start("resupply", self.now, "out of supplies")
+        self.finder.event({"kind": "ack", "command_id": self.finder.trip.id, "ok": False, "error": "no such thing"}, self.now)
+        self.assertIsNone(self.finder.trip)
+
     def organizes(self, off, leader="me", seconds=400, **status):
         """What the organizer does while the tank Bull leads the fight, ``off`` from the middle of the place."""
         party = [{"name": "Bull", "class_id": 4, "level": 26, "distance": 100, "leader": leader == "Bull"}]

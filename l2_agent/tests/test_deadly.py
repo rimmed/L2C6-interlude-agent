@@ -101,6 +101,18 @@ class DeadlyTest(unittest.TestCase):
         self.assertTrue(asked)
         self.assertTrue(all(low <= 1 and high == WEAKEST for low, high in asked), asked)
 
+    def test_easier_monsters_here_where_no_way_leads_on(self):
+        """Too poor for the gatekeeper: what gives a little adena where it stands, before the ground it cannot get to."""
+        hunter = self.hunter(DeadlyPlaces())
+        hunter._elsewhere = lambda: []
+        far, easy = ({"name": n, "level": lv, "count": 5, "cx": x, "cy": 0, "cz": 0} for n, lv, x in (("Far", 25, 50000), ("Easy", 12, 4000)))
+        hunter.session.knowledge.hunting_grounds = lambda area, level, below, above, **k: [
+            g for g in (far, easy) if level - below <= g["level"] <= level + above]
+        self.assertEqual(hunter._choose_ground(24.0, False)["name"], "Far")
+        hunter.ground = None
+        hunter._unreachable.add(Point(50000, 0, 0))
+        self.assertEqual(hunter._choose_ground(24.0, False)["name"], "Easy")
+
     def test_weaker_monsters_after_them(self):
         places = DeadlyPlaces()
         for x in (-90000, -50000):
@@ -109,7 +121,7 @@ class DeadlyTest(unittest.TestCase):
         hunter.session.knowledge.hunting_grounds = lambda area, level, below, above, **k: asked.append((below, above)) or []
         hunter._elsewhere = lambda: []
         hunter._choose_ground(24.0, False)
-        self.assertEqual(asked, [(7, -3)])
+        self.assertEqual(asked, [(7, -3), (20, -8)], "then those weaker yet")
         q = QuestRunner.__new__(QuestRunner)
         q.session, q.hunter, q.area, q._unreachable = hunter.session, hunter, None, set()
         k = hunter.session.knowledge

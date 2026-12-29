@@ -146,6 +146,21 @@ class TownShopsTest(unittest.TestCase):
         self.assertIn(PLATE, shops.gear("Giran"))
 
 
+class TripTest(MarketCase):
+    def test_no_trip_it_could_not_come_back_from(self):
+        """2026-12-29: agents of level 5-12 sat in Gludin with 10 adena, nothing sold and nothing to hunt there."""
+        def gain(level, fare, adena):
+            session = character(town="Gludio", level=level, adena=adena)
+            desk = self.desk(session)
+            desk.traveller = SimpleNamespace(fare=lambda spot: fare)
+            desk.gain, desk.other_market = lambda way: 50_000.0, lambda: "Gludin"
+            return desk.trip_gain()
+        self.assertEqual(gain(45, 3000, 5000), 0.0)
+        self.assertGreater(gain(45, 3000, 6000), 0.0)
+        self.assertGreater(gain(20, 3000, 5000), 0.0, "it can hunt there")
+        self.assertGreater(gain(5, 0, 10), 0.0, "the gatekeepers take it home for nothing")
+
+
 class GearWishTest(MarketCase):
     def test_only_what_is_better_and_fits(self):
         wanted = {w["item_id"] for w in self.desk(character()).wants()}

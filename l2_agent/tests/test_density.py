@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from l2_agent.density import DEEPER, FROM_LEVEL, Density, entries_of, most_fierce, of_the_level, place_for, worth
-from l2_agent.hunting import Hunter
+from l2_agent.hunting import LAST_BELOW, Hunter
 from l2_agent.kbservice import mob_clans
 from l2_agent.kbservice.client import KbError
 from l2_agent.kbservice.tables import KbTables
@@ -180,7 +180,8 @@ class AloneTest(unittest.TestCase):
             asked = []
             hunter.session.knowledge.hunting_grounds = lambda area, lv, below, above, passive_only: asked.append((below, above)) or []
             hunter._choose_ground(level - 1.0, False)
-            self.assertEqual(set(asked), {asks})
+            self.assertEqual(set(asked[:-1]), {asks})
+            self.assertEqual(asked[-1], (LAST_BELOW, -asks[0] - 1), "for want of any way to those")
 
     def test_the_place_for_so_many(self):
         middle, edge = ({"place": "Springs", "crowd": c, "fierce": f, "pack": 1, "tough": t} for c, f, t in ((9, 5, 1.0), (4, 1, 1.0)))

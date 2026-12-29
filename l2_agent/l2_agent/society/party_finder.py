@@ -145,6 +145,9 @@ class Trip:
     what: str
     since: float
     args: dict = field(default_factory=dict)
+    #: kind and reason of the command
+    kind: str = ""
+    why: str = ""
 
 
 class PartyFinder:
@@ -178,6 +181,8 @@ class PartyFinder:
         #: what is known of a player from its own words: name -> (level, role)
         self.known: dict[str, tuple[int | None, str]] = {}
         self.trip: Trip | None = None
+        #: a command that was turned down because the character lay dead: given again once it is up
+        self._refused: Trip | None = None
         self._status: dict = {}
         self._role = "dps"
         self._attitude = lambda name: 0.0
@@ -314,8 +319,13 @@ class PartyFinder:
             self.invited = ("", 0.0)
         elif kind in ("directive_done", "directive_failed") and self.trip is not None and e.get("id") == self.trip.id:
             self._arrived(kind == "directive_done", str(e.get("note") or ""), now)
+        elif kind == "ack" and not e.get("ok") and self.trip is not None and e.get("command_id") == self.trip.id:
+            if e.get("error") == "dead":  # once it is up again
+                self.trip, self._refused = None, self.trip
+            else:
+                self._arrived(False, str(e.get("error") or ""), now)
         elif kind == "agent_started":  # what it was doing before is not known to it any more
-            self.trip = None
+            self.trip = self._refused = None
         return False
 
     def _line(self, channel: str, name: str, text: str, now: float) -> bool:
@@ -837,6 +847,7 @@ class PartyFinder:
             self._ready, self._asked_ready, self._went, self._told_shopping = set(), 0.0, False, False
             self._shopped = self._way_deaths = 0
             self._sheltered = False
+            self._refused = None
             self.life.begin(now)
             self._seen = set()
             if not self.organizes:
@@ -871,6 +882,10 @@ class PartyFinder:
             return
         if self.clan_waits and not self.for_clan:  # 2026-12-28: with the poisoned leader waiting for its herb it went hunting with a party
             self._goodbye("farewell_clan", "the clan's quest waits for it", now)
+            return
+        if self._refused is not None:  # the dead are told nothing: 2026-12-29 a leader stood in Gludin for it, 25 minutes
+            told = self._refused
+            self._start(told.kind, now, told.why, told.what, **told.args)
             return
         if self.trip is not None:
             if self.trip.what == "prepare" and now - self.trip.since > 12.0 and not self._told_shopping:
@@ -1138,6 +1153,7 @@ class PartyFinder:
     def _leave(self, now: float, rests: bool = True) -> None:
         self._remember(now)
         self.state, self.since, self.organizes, self.place = ALONE, now, False, ""
+        self._refused = None
         self.trip, self.talk, self._went, self._calls, self.for_clan, self._homeward = None, None, False, 0, False, False
         self.promised.clear()
         self.contract = PartyContract()
@@ -1149,7 +1165,7 @@ class PartyFinder:
 
     def _start(self, kind: str, now: float, why: str, what: str = "", **args) -> None:
         command = self._command(kind, why, ttl=900.0, **args)
-        self.trip = Trip(command["id"], what or kind, now, args)
+        self.trip, self._refused = Trip(command["id"], what or kind, now, args, kind, why), None
         self._out.append(command)
 
     def _prepare(self, now: float, what: str = "prepare") -> None:
