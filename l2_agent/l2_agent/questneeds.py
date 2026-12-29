@@ -21,6 +21,9 @@ PACE_FROM_S, LEFT_MOST_S, SLOW_LEVELS = 900.0, 7200.0, 4
 #: a gap between two looks longer than this was no hunting
 LOOK_GAP_S = 5.0
 ADENA = 57
+#: a quest it died at so often alone within CLOSE_S is put off for so long. 2026-12-28 a bishop of level 67 walked into
+#: "The Other Side of Truth" again after each of four deaths, in one go at the quest that lasted half an hour
+QUEST_DEATHS, CLOSE_S, PUT_OFF_S = 2, 3600.0, 7200.0
 
 _COUNTED = re.compile(r"getQuestItemsCount\(\s*\w+\s*,\s*(\w+)\s*\)\s*(>=|<|==|>)\s*(\d+)")
 _CALL = re.compile(r"\b(hasQuestItems|getQuestItemsCount|takeItems|giveItems|rewardItems|giveItemRandomly)\(([^;{}()]*)\)")
@@ -63,6 +66,22 @@ def outside_items(quest_items: list[int], source: str, constants: dict[str, int]
 def asked_for(said: str, items: dict[int, int], item_name) -> dict[int, int]:
     """Those of ``items`` an NPC's words name ("Please bring me a work hammer")."""
     return {i: n for i, n in items.items() if re.search(rf"\b{re.escape(item_name(i))}s?\b", said, re.I)}
+
+
+class LoneDeaths:
+    """The deaths alone at each quest, ``{quest id: when the last of them were}`` as the character keeps it between runs."""
+
+    def __init__(self, kept: dict[str, list[float]]):
+        self.kept = kept
+
+    def note(self, quest_id: int, deaths: int, now: float) -> None:
+        if deaths > 0:
+            self.kept[str(quest_id)] = [*self.kept.get(str(quest_id), []), *[now] * deaths][-QUEST_DEATHS:]
+
+    def put_off(self, quest_id: int, now: float) -> bool:
+        """Whether it died there too often a while ago: something else until the time is over."""
+        at = self.kept.get(str(quest_id), [])
+        return len(at) >= QUEST_DEATHS and at[-1] - at[0] <= CLOSE_S and now - at[-1] < PUT_OFF_S
 
 
 class Harvest:

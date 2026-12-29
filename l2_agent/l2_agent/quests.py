@@ -203,7 +203,8 @@ class QuestRunner:
     # Hunting for quest items
     # ------------------------------------------------------------------
 
-    def hunt_items(self, facts: QuestFacts, item_id: int, count: int, timeout: float = 3600.0) -> bool:
+    def hunt_items(self, facts: QuestFacts, item_id: int, count: int, timeout: float = 3600.0,
+                   stop=lambda: False) -> bool:
         """Kill the quest's monsters near their nearest spawn until ``count`` of ``item_id`` are in the bag."""
         s = self.session
         spawns = [p for m in facts.kill_npcs for p in s.knowledge.spawn_points(m, self.area)]
@@ -212,7 +213,8 @@ class QuestRunner:
             return False
         log.info("[%s] hunting %s for %d x %s", facts.name, [s.knowledge.npc_name(m) for m in facts.kill_npcs],
                  count, s.knowledge.item_name(item_id))
-        result = self.hunt_spread(facts, until=lambda: s.item_count(item_id) >= count, timeout=timeout, max_deaths=5)
+        result = self.hunt_spread(facts, until=lambda: s.item_count(item_id) >= count or stop(), timeout=timeout,
+                                  max_deaths=5)
         log.info("[%s] hunt: %s, %d/%d", facts.name, result, s.item_count(item_id), count)
         return s.item_count(item_id) >= count
 
@@ -393,8 +395,8 @@ PLANS: dict[int, list[tuple]] = {
 }
 
 
-def run_plan(runner: QuestRunner, quest_id: int) -> bool:
-    """Do the plan of ``quest_id``; ``True`` when its last step was reached."""
+def run_plan(runner: QuestRunner, quest_id: int, stop=lambda: False) -> bool:
+    """Do the plan of ``quest_id``; ``True`` when its last step was reached, ``False`` also when ``stop()`` ended it."""
     facts = runner.book.facts(quest_id)
     s = runner.session
     if s.char.level < facts.min_level:
@@ -402,6 +404,8 @@ def run_plan(runner: QuestRunner, quest_id: int) -> bool:
         return False
     active = quest_id in runner.refresh()
     for step in PLANS[quest_id]:
+        if stop():
+            return False
         if step[0] == "talk":
             if runner.advance(step[1], facts) is None:
                 return False
@@ -410,11 +414,11 @@ def run_plan(runner: QuestRunner, quest_id: int) -> bool:
                 return True  # finished at this talk (the quest was further along than the plan's start)
             active = quest_id in quests
         elif step[0] == "hunt":
-            if not runner.hunt_items(facts, step[1], step[2]):
+            if not runner.hunt_items(facts, step[1], step[2], stop=stop):
                 return False
         elif step[0] == "hunt_any":
             items, count = step[1], step[2]
-            ok = runner.hunt_spread(facts, until=lambda: sum(s.item_count(i) for i in items) >= count,
+            ok = runner.hunt_spread(facts, until=lambda: sum(s.item_count(i) for i in items) >= count or stop(),
                                     timeout=3600, max_deaths=5)
             if ok.reason != "done":
                 return False

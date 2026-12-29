@@ -16,7 +16,7 @@ from l2_agent.roles import party_role
 from l2_agent.society.ads import GATHERS, SEEKS, Ad, AdMemory, AdReader, FADES_S
 from l2_agent.society.party_contract import PartyContract
 from l2_agent.society.party_finder import ALONE, CANCEL_S, GATHERING, PLAYING, PartyFinder, Say
-from l2_agent.society.party_talk import AGREE, ASK, FACTS, OFFER, REFUSE, WHO, WORDS, PartyTalk
+from l2_agent.society.party_talk import AGREE, ASK, BOTH, FACTS, OFFER, REFUSE, WHO, WORDS, PartyTalk
 from l2_agent.society.party_wish import LOOKS_FROM, SAYS_YES_FROM, WORK_S, PartyWish
 from l2_agent.society.router import QUESTION, SMALLTALK
 from l2_agent.society.style import ukrainian
@@ -120,7 +120,10 @@ class TalkTest(unittest.TestCase):
                  "not_fit": REFUSE, "no": REFUSE, "in_party": REFUSE}
         for key, lines in WORDS.items():
             for line in lines:
-                text = line.format(level=25, role="хіл", place="Windy Hill", lack="банки")
+                text = line.format(level=25, role="хіл", place="Windy Hill", lack="банки", mate="Kora99", mate_level=27, mate_role="дд",
+                                   leader="Lastviper")
+                self.assertEqual(talk.asks_for_both(text), (25, "healer", "Kora99", 27, "dps") if key == "ask_both" else None, text)
+                self.assertEqual(talk.joins(text), "Lastviper" if key == "joins" else "", text)
                 self.assertTrue(ukrainian(text), text)
                 if key in means:
                     self.assertEqual(getattr(talk.read(text), "kind", None), means[key], text)
@@ -140,7 +143,7 @@ class TalkTest(unittest.TestCase):
         talk = PartyTalk()
         for lines in WORDS.values():
             for line in lines:
-                text = line.format(level=25, role="хіл", place="Fields", lack="банки")
+                text = line.format(level=25, role="хіл", place="Fields", lack="банки", mate="Kora99", mate_level=27, mate_role="дд", leader="Lead")
                 meant = getattr(talk.read(text), "kind", None), talk.is_ready(text), talk.asks_ready(text)
                 for slip in slips(text):
                     got = getattr(talk.read(slip), "kind", None), talk.is_ready(slip), talk.asks_ready(slip)
@@ -315,6 +318,64 @@ class FinderTest(unittest.TestCase):
             self.finder.event({"kind": "directive_done", "id": went["id"], "note": ""}, self.now)
             self.assertEqual(self.finder.state, GATHERING)
             self.assertNotIn("town", self.kinds(self.turn(60.0)), "once a party")
+
+    def two(self, waited, name="Me"):
+        """It leads a party of two that has waited so long and has read the ad of Kora."""
+        self.role = "dps"
+        self.turn(name=name, party=[{"name": "Heal", "class_id": 15, "level": 27, "distance": 100}], party_leader="me",
+                  supplies={"in_town": True, "lacks": []})
+        self.finder.size = 4
+        self.hear("Kora", "shout", "збираю паті в Windy Hill 21-31, треба танк і дд")
+        return [s for t in range(waited) for s in self.says(self.turn()) if s.channel != "shout"]
+
+    def test_two_small_parties_become_one(self):
+        """2026-12-28: 18 of 22 parties set out as two, with others for the same levels gathering beside them."""
+        self.assertEqual(self.two(110), [])
+        asks, = [s for t in range(20) for s in self.says(self.turn()) if s.channel == "whisper"]
+        self.assertEqual((asks.to, asks.exact, PartyTalk.asks_for_both(asks.text)), ("Kora", True, (25, "dps", "Heal", 27, "healer")))
+        self.hear("Kora", "whisper", "+, кидаю інвайт")
+        tells, = self.says(self.turn())
+        self.assertEqual((tells.channel, PartyTalk.joins(tells.text), tells.then[0]["kind"]), ("party", "Kora", "leave_party"))
+        self.assertTrue(self.finder.expects("Kora", self.now + 60.0))
+        self.turn(party=[], party_leader=None)
+        self.assertTrue(self.finder.expects("Kora", self.now + 60.0))
+
+    def test_two_that_nobody_takes_set_out(self):
+        self.two(130)
+        self.hear("Kora", "whisper", "сорі, вже повна")
+        lines = [s.text for t in range(300) for s in self.says(self.turn())]
+        self.assertTrue(any(PartyTalk.asks_ready(t) for t in lines))
+        self.assertFalse(any(PartyTalk.asks_for_both(t) for t in lines), "asked once")
+
+    def test_the_other_one_goes_along(self):
+        self.gathering(True)
+        self.assertTrue(self.hear("Lead", "party", "об'єднуємось з Kora, зараз прийде інвайт"))
+        self.assertFalse(self.finder.expects("Lead", self.now))
+        self.turn(party=[], party_leader=None)
+        self.assertTrue(self.finder.expects("Kora", self.now + 60.0))
+
+    def test_who_is_asked_takes_both(self):
+        def asked(size=3, members=1, level=27, **status):
+            self.setUp()
+            party = [{"name": f"A{i}", "class_id": 11, "level": 26, "distance": 100} for i in range(members)]
+            self.turn(party=party, party_leader="me", supplies={"in_town": True, "lacks": []}, **status)
+            self.finder.size = size
+            self.hear("Lead", "whisper", f"нас двоє: я 25 дд і Heal {level} хіл. візьмете обох?")
+            out = self.turn()
+            return PartyTalk().read(self.says(out)[0].text).kind, set(self.finder.promised), self.finder.size
+
+        self.assertEqual(asked(), (AGREE, {"Lead", "Heal"}, 4))
+        self.assertEqual(asked(members=3), (REFUSE, set(), 3))
+        self.assertEqual(asked(level=38), (REFUSE, set(), 3))
+
+    def test_both_ask_each_other(self):
+        for name, stays in (("Anna", True), ("Zoya", False)):
+            self.setUp()
+            self.two(130, name)
+            self.assertEqual(self.finder.talk.asked, BOTH)
+            self.hear("Kora", "whisper", "нас двоє: я 26 дд і Bull 27 танк. візьмете обох?")
+            self.turn()
+            self.assertEqual((set(self.finder.promised), self.finder.talk is None), ({"Kora", "Bull"}, True) if stays else (set(), False))
 
     def test_who_is_in_a_town_stays(self):
         self.gathering(True)
@@ -642,6 +703,17 @@ class EveningTest(unittest.TestCase):
         self.assertEqual(len(set(party)), 3)
         self.assertTrue(any(PartyTalk.asks_ready(line[4]) for line in world.said))
         self.assertGreaterEqual(sum(1 for s in world.said if s[2] == "party" and PartyTalk.is_ready(s[4])), 2)
+
+    def test_two_pairs_play_together(self):
+        """Their leaders have read each other's ads: nobody sets out as two."""
+        with tempfile.TemporaryDirectory() as d:
+            world = World(Path(d), [("Tankor", 4, 25), ("Hilera", 15, 26), ("Magus", 11, 24), ("Orka", 45, 25)], 2)
+            world.parties = [["Tankor", "Hilera"], ["Magus", "Orka"]]
+            world.run(1.0, 1.0)
+            for link in world.society.links:
+                link.finder.size = 4
+            world.run(900.0)
+        self.assertEqual({len(p) for p in world.parties}, {4}, world.said)
 
     def test_levels_far_apart_do_not_play_together(self):
         world = self.evening([("Tankor", 4, 20), ("Hilera", 15, 34)], 40)

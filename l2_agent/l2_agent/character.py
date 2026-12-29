@@ -37,7 +37,7 @@ from .market.desk import ROUND, MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
-from .questneeds import SLOW_LEVELS
+from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
 from .quest_advisor import QuestAdvisor
 from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .roles import hunts_alone
@@ -603,6 +603,7 @@ class Character:
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
             if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
+                    or LoneDeaths(self.state.quest_deaths).put_off(quest_id, time.time()) \
                     or self.quests.too_hard(quest_id) \
                     or s.char.level < self.state.quest_slow.get(str(quest_id), -SLOW_LEVELS) + SLOW_LEVELS:
                 continue
@@ -1099,6 +1100,21 @@ class Character:
         lacks = self._quest_lacks(quest_id)
         return bool(lacks) and not self._affords_for_quest(lacks)
 
+    def _deadly_quest(self, quest_id: int) -> Callable[[], bool]:
+        """Counts the deaths alone at the quest from now on; ``True`` once it is put off for them."""
+        seen, deaths = self.fighter.deaths, LoneDeaths(self.state.quest_deaths)
+
+        def deadly() -> bool:
+            nonlocal seen
+            now, new, seen = time.time(), self.fighter.deaths - seen, self.fighter.deaths
+            if new > 0 and self.hunter.alone:
+                deaths.note(quest_id, new, now)
+                if deaths.put_off(quest_id, now):
+                    log.info("Quest %d: died there alone twice within an hour, put off for %.0f min", quest_id, PUT_OFF_S / 60.0)
+            return deaths.put_off(quest_id, now)
+
+        return deadly
+
     def _bring_for_quest(self, quest_id: int) -> bool:
         """Buy what the quest's NPC waits for; ``False``: too dear, or not to be had."""
         lacks = self._quest_lacks(quest_id)
@@ -1113,9 +1129,10 @@ class Character:
         # what the shop did not mend must not break the hunt off at once: one agent came back to its quest 339 times,
         # for 6 seconds each, with a bag too heavy (2026-12-26)
         pause = (lambda: False) if self._must_shop() else self._must_shop
-        called = self._called_away()
+        called, deadly = self._called_away(), self._deadly_quest(quest_id)
         result = run_generic(self.quests, quest_id, pause=pause,
-                             stop=lambda: self.mind is not None and self.mind.interrupt() or called())
+                             stop=lambda: self.mind is not None and self.mind.interrupt() or called() or deadly())
+        deadly()  # a death of its last steps
         key = str(quest_id)
         if result == "lacks":
             self.state.quest_lacks[key] = {str(i): n for i, n in self.quests.lacks[quest_id].items()}
@@ -1125,7 +1142,8 @@ class Character:
 
     def _do_quest(self, quest_id: int) -> bool:
         if quest_id in PLANS:
-            result = "done" if run_plan(self.quests, quest_id) else "stuck"
+            deadly = self._deadly_quest(quest_id)
+            result = "done" if run_plan(self.quests, quest_id, stop=deadly) else "paused" if deadly() else "stuck"
         else:
             result = "lacks"
             if self._bring_for_quest(quest_id):

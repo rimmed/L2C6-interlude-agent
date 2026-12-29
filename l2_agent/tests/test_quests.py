@@ -4,13 +4,14 @@ A quest from the quest table alone (:func:`l2_agent.quests.run_generic`) and wha
 Run from ``l2_agent/``: ``python -m unittest tests.test_quests``.
 """
 
+import time
 import unittest
 from types import SimpleNamespace
 
 from l2_agent.character import Character
 from l2_agent.hunting import HuntResult
 from l2_agent.knowledge import Point
-from l2_agent.questneeds import FRUITLESS, Harvest, asked_for, outside_items
+from l2_agent.questneeds import FRUITLESS, Harvest, LoneDeaths, asked_for, outside_items
 from l2_agent.quests import QuestFacts, QuestRunner, run_generic
 
 QUEST, MARIA, ALEX = 660, 30608, 30291
@@ -286,7 +287,8 @@ class BringTest(unittest.TestCase):
         s.knowledge.item_price = lambda i: 1000
         a = Character.__new__(Character)
         a.session, a.quests, a.mind, a.failures = s, Son(s), None, {}
-        a.state = SimpleNamespace(quest_lacks={}, failed={}, done_quests=[])
+        a.state = SimpleNamespace(quest_lacks={}, failed={}, done_quests=[], quest_deaths={})
+        a.fighter, a.hunter = SimpleNamespace(deaths=0), SimpleNamespace(alone=True)
         a.traveller = SimpleNamespace(merchant=lambda i: 5 if sold else None)
         a.equipment = SimpleNamespace(stock=lambda wanted: s.bag.update(wanted))
         a.shops, a.heavy, a.cfg = 0, False, SimpleNamespace(second_class=0)
@@ -319,6 +321,32 @@ class BringTest(unittest.TestCase):
         self.assertTrue(a._do_quest(44))
         self.assertGreaterEqual(a.shops, 1)
         self.assertEqual(a.state.done_quests, [44])
+
+
+    def test_two_deaths_alone_put_it_off(self):
+        """2026-12-28: a bishop went on with its quest after each of four deaths, in one go at it."""
+        def dies(alone, times):
+            a, talks = self.agent(100_000), []
+            a.hunter.alone = alone
+            advance = a.quests.advance
+
+            def deadly_way(*args, **kw):
+                talks.append(1)
+                a.fighter.deaths += len(talks) <= times
+                return advance(*args, **kw)
+            a.quests.advance = deadly_way
+            a._do_quest(44)
+            return a
+
+        a = dies(True, 2)
+        self.assertEqual((a.state.done_quests, len(a.state.quest_deaths["44"])), ([], 2))
+        deaths, now = LoneDeaths(a.state.quest_deaths), time.time()
+        self.assertEqual([deaths.put_off(44, now + t) for t in (0, 7100, 7300)], [True, True, False])
+        self.assertFalse(deaths.put_off(45, now))
+        deaths.note(44, 1, now + 7300)  # the first death anew
+        self.assertFalse(deaths.put_off(44, now + 7300))
+        self.assertEqual(dies(True, 1).state.done_quests, [44])
+        self.assertEqual(dies(False, 2).state.quest_deaths, {}, "with a party it is no matter of the quest")
 
 
 if __name__ == "__main__":
