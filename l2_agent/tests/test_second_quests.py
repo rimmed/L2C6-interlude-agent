@@ -45,7 +45,7 @@ class Game:
         self.player = Player(profession.base, level, STOCK if bag is None else bag)
         self.world_ = World(self.player, random.Random(seed))
         self.scripts = {q: QuestWorld(next(SCRIPTS.glob(f"quests/Q00{q}_*/*.java")), self.world_)
-                        for q in profession.quest_ids}
+                        for q in getattr(profession, "quest_ids", None) or (profession.quest_id,)}
         self.masters = QuestWorld(SCRIPTS / f"village_master/{profession.script}/{profession.script}.java", self.world_)
         self.npc: Body | None = None
         self.dialog = None

@@ -87,6 +87,8 @@ DEFEND_S = 60.0
 QUICK_STEP_S = 1.5
 #: how much each death on the test quest takes from the wish to go on with it at once
 CAREER_FEAR = 0.12
+#: after so many deaths and vain tries of late the class quest lets it look for a party again; looked at this often
+QUEST_TROUBLE, QUEST_CALLS_S = 1.5, 60.0
 #: a character that saves for a fare hunts monsters this many levels lower
 SAVING_BELOW = 2.5
 #: minutes left in the session from which on the character thinks of an offline store, and the chance of one at the
@@ -164,6 +166,8 @@ class Character:
         self._quick_fails = 0
         #: (when, at which level) it died on the test quest without getting on
         self._career_deaths: list[tuple[float, int]] = []
+        #: until when :meth:`class_quest_calls` holds, and its answer
+        self._quest_calls: tuple[float, bool] = (0.0, False)
         self._shots_trip_at = -1e9
         #: a crafter sat in its store since it worked last
         self._sat = False
@@ -381,6 +385,9 @@ class Character:
         if self.traveller.observer is None and self.traveller.drowns_ashore():
             raise Frozen("it drowns in a town")
         if not s.world.dead and not self.fighter.attackers():
+            if self.career is not None and self.equipment.gear.favourite != self.career.favourite():
+                self.equipment.gear.favourite = self.career.favourite()
+                self.equipment.wear_best()
             self.equipment.follow_level()
         if self.mind is not None:
             self.mind.run_actions()
@@ -739,6 +746,19 @@ class Character:
             mood.died()
         # "done" without a kill: the way there took the potions, or brought the next level
         return result is not None and result.deaths < 2 and (result.kills > 0 or result.reason == "done")
+
+    def class_quest_calls(self) -> bool:
+        """
+        The quest or the change of the first class is open and nothing keeps the character from it: neither the fare nor
+        deaths and vain tries of late. In a party it stands still, so the player looks for none and says goodbye to its own.
+        """
+        now = time.time()
+        if now >= self._quest_calls[0]:
+            count, at = self.failures.get("career", (0.0, now))
+            self._quest_calls = now + QUEST_CALLS_S, (
+                self.career is not None and not self.cfg.second_class and self.career.due() and not self._saving()
+                and self._fear() + count * 0.5 ** ((now - at) / FORGIVE_S) < QUEST_TROUBLE)
+        return self._quest_calls[1]
 
     def _career_calls(self) -> bool:
         """A quest of the second class that was set aside may be tried again."""

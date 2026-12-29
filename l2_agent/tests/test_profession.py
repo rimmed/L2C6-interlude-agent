@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from l2_agent.hunting import HuntResult
 from l2_agent.profession import PROFESSIONS, Career, Fight, Hunt, Talk, choices
 from l2_agent.quests import QuestFacts, QuestRunner
+from l2_agent.regions import RACES
 
 ORACLE, SHILLIEN = PROFESSIONS[29], PROFESSIONS[42]
 
@@ -24,9 +25,10 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(self.who(SHILLIEN), [30377, 1264, 30377, 30375, 1268, 30375, 30330])
         self.assertEqual(SHILLIEN.plan(5, nothing), Hunt((20457, 20458, 20514, 20515), 1268, 10))
 
-    def test_nobody_becomes_one_by_chance(self):
-        self.assertEqual(choices(25) + choices(38), [])
-        self.assertEqual({p.class_id for p in choices(53)}, {54, 56})
+    def test_every_starting_class_has_all_its_first_classes(self):
+        self.assertEqual({base: {p.class_id for p in choices(base)} for base in RACES},
+                         {0: {1, 4, 7}, 10: {11, 15}, 18: {19, 22}, 25: {26, 29}, 31: {32, 35}, 38: {39, 42},
+                          44: {45, 47}, 49: {50}, 53: {54, 56}})
 
 
 class FightTest(unittest.TestCase):

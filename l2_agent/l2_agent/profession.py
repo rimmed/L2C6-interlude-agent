@@ -2,8 +2,8 @@
 The first class change: the class's test quest from level 19, then the grand master at level 20.
 
 Each quest is a function from its state (the cond and what is in the bag) to the next thing to do, taken from the
-quest scripts (``Q00401`` - ``Q00405``, ``Q00409``, ``Q00413``, ``Q00417``, ``Q00418``). So a character goes on from wherever it is: after a death, a restart, or with
-half of the items hunted.
+quest scripts (``Q00401`` - ``Q00418``). So a character goes on from wherever it is: after a death, a restart, or with half
+of the items hunted.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from .hunting import Hunter
 from .journal import recorded
 from .knowledge import Point
 from .quests import QuestRunner
+from .regions import FISTS, weapon_kind
 from .session import Session
 from .travel import Traveller
 
@@ -122,6 +123,121 @@ def cleric(cond: int, has: Has) -> Step:
     return Talk({3: lionel, 4: gallint, 5: lionel}.get(cond, zigaunt))
 
 
+def elven_knight(cond: int, has: Has) -> Step:
+    if cond == 1:
+        return Hunt((20035, 20042, 20045, 20051, 20054, 20060), 1205, 20)
+    if cond == 4:
+        return Hunt((20782,), 1206, 20)
+    return Talk(30317 if cond in (3, 5) else 30327)  # Kluto, Sorius
+
+
+def elven_scout(cond: int, has: Has) -> Step:
+    reisa, moretti, prias = 30328, 30337, 30426
+    if cond == 2:  # each patrol has the next piece of the torn letter
+        missing = next((i for i in (1208, 1209, 1210, 1211) if not has(i)), 0)
+        if missing:
+            return Hunt((20053,), missing, 1)
+    if cond == 5:
+        return Hunt((27031,), 1293, 1)
+    return Talk(prias if cond in (4, 6) else reisa if cond == 8 else moretti)
+
+
+def elven_wizard(cond: int, has: Has) -> Step:
+    """Three gems, one after the other, all under cond 1: what is in the bag says how far each is."""
+    rosella = 30414
+    # (the gem, Rosella's gift for its keeper, the keeper, the keeper's charm, the monster, its item, how many, her event)
+    gems = ((1220, 1218, 30157, 1272, 20466, 1219, 5, "30414-07.htm"),
+            (1221, 1222, 30371, 1273, 20019, 1223, 5, "30414-14.htm"),
+            (1226, 1224, 30423, 1274, 20047, 1225, 2, "30414-18.htm"))
+    for _, gift, keeper, charm, monster, item, count, _ in gems:
+        if has(gift):
+            return Talk(keeper)
+        if has(charm):
+            return Hunt((monster,), item, count) if has(item) < count else Talk(keeper)
+    return Talk(rosella, prefer=tuple(event for gem, *_, event in gems if not has(gem))[:1])
+
+
+def palus_knight(cond: int, has: Has) -> Step:
+    virgil, kalinta = 30329, 30422
+    if cond == 1:
+        return Hunt((20049,), 1238, 13)
+    if cond == 4:
+        return Hunt((20038,), 1241, 1) if not has(1241) else Hunt((20043,), 1242, 5)
+    return Talk(kalinta if cond in (3, 5) else virgil)
+
+
+def assassin(cond: int, has: Has) -> Step:
+    triskel, arkenia, leikan = 30416, 30419, 30382
+    if cond == 3:
+        return Hunt((20369,), 1248, 10)
+    if cond == 5:
+        return Hunt((27036,), 1250, 1)
+    if cond in (1, 6):
+        return Talk(arkenia, prefer=("30419-05.htm",))
+    return Talk(leikan if cond in (2, 4) else triskel)
+
+
+def dark_wizard(cond: int, has: Has) -> Step:
+    """Three seeds, all under cond 1; Arkenia lives beside Varika, so her errand is taken first and done last."""
+    varika, charkeren, annika, arkenia = 30421, 30415, 30418, 30419
+    if not has(1256) and not has(1279):
+        return Talk(arkenia)
+    # (who has the seed, the seed, the mark of the errand, the monsters, their item, how many)
+    for npc, seed, mark, monsters, item, count in ((annika, 1255, 1278, (20022, 20517, 20518), 1259, 2),
+                                                   (charkeren, 1253, 1277, (20015,), 1257, 3),
+                                                   (arkenia, 1256, 1279, (20045,), 1260, 3)):
+        if not has(seed):
+            return Hunt(monsters, item, count) if has(mark) and has(item) < count else Talk(npc)
+    return Talk(varika)
+
+
+def orc_raider(cond: int, has: Has) -> Step:
+    karukia, kasman = 30570, 30501
+    if cond == 1:  # a Kuruka Ratman Leader comes after some of the goblins
+        return Hunt((20320, 27045), 1580, 10)
+    if cond == 3:
+        return Hunt((27054,), 1591, 2)
+    # of the two ways the one to Gludin, where the class is changed as well: the other's Timora Orcs have two spawns only
+    return Talk(kasman if cond == 4 else karukia, prefer=("30570-07a.htm",))
+
+
+def monk(cond: int, has: Has) -> Step:
+    """The quest is over at once when one of its monsters falls to a weapon other than fists (``Profession.fights_with``)."""
+    gantaki, rosheek, kasman, toruku = 30587, 30590, 30501, 30591
+    pouches = {2: (20479, 1600), 4: (20478, 1601), 6: (20415, 1602)}
+    if cond in pouches:  # the fifth is put into the pouch with the others: the cond says when it is full
+        monster, item = pouches[cond]
+        return Hunt((monster,), item, 5)
+    if cond == 11:
+        for monster, item in ((20014, 1612), (20359, 1610), (20017, 1609), (20024, 1611)):
+            if has(item) < 3:
+                return Hunt((monster,), item, 3)
+    if cond in (1, 3, 5, 7):
+        return Talk(rosheek)
+    if cond in (10, 12):
+        return Talk(toruku)
+    # of the two ways that by Prefect Kasman: a talk with Khavatari Aren that breaks off at cond 19 cannot be taken up
+    return Talk(kasman if cond in (9, 13) else gantaki, prefer=("30587-09a.htm",))
+
+
+def orc_shaman(cond: int, has: Has) -> Step:
+    tataru, hestui, umos, duda_mara = 30585, 30592, 30502, 30593
+    if cond == 1:
+        for monster, item in ((20479, 1617), (20478, 1618), (20415, 1619)):
+            if not has(item):
+                return Hunt((monster,), item, 1)
+    if cond == 6:
+        return Hunt((20335,), 1625, 3)
+    if cond == 9:  # the Durka Spirit comes after six to nine spiders
+        return Hunt((20038, 20043, 27056), 1628, 1)
+    if cond in (8, 10):
+        return Talk(duda_mara)
+    if cond == 3:
+        return Talk(hestui)
+    # of the two ways the one to Umos in Gludin, where the class is changed as well
+    return Talk(umos if cond in (5, 7, 11) else tataru, prefer=("30585-11b.htm",))
+
+
 def oracle(cond: int, has: Has) -> Step:
     manuel, allana, perrin = 30293, 30424, 30428
     if cond == 2:  # the lizardmen come when she has told her story
@@ -186,32 +302,41 @@ class Profession:
     script: str
     masters: tuple[int, ...]
     plan: Callable[[int, Has], Step] = field(compare=False)
-    #: what the master's script calls the change by, 0: the class id
-    change: int = 0
-    #: taken only by who set out for it (a healer for its own crafter), not drawn at random: the other first class of
-    #: its base is not known yet, and every mystic of the race would become this one
-    wished: bool = False
+    #: what the master's script calls the change by, "": the class id
+    change: str = ""
+    #: the kind of weapon it fights with from its quest on, when the quest counts no other ("": any)
+    fights_with: str = ""
 
 
 _FIGHTER = ("ElfHumanFighterChange1", (30373, 30288, 30066))
 _MYSTIC = ("ElfHumanWizardChange1", (30037, 30289, 30070))
+_DARK = ("DarkElfChange1", (30290, 30297, 30462))
+_ORC = ("OrcChange1", (30500, 30505, 30508, 32097))
 PROFESSIONS = {p.class_id: p for p in (
     Profession(1, "Warrior", 0, 401, 30010, 1145, *_FIGHTER, warrior),
     Profession(4, "Human Knight", 0, 402, 30417, 1161, *_FIGHTER, knight),
     Profession(7, "Rogue", 0, 403, 30379, 1190, *_FIGHTER, rogue),
     Profession(11, "Human Wizard", 10, 404, 30391, 1292, *_MYSTIC, wizard),
     Profession(15, "Cleric", 10, 405, 30022, 1201, *_MYSTIC, cleric),
-    Profession(29, "Elven Oracle", 25, 409, 30293, 1235, *_MYSTIC, oracle, wished=True),
-    Profession(42, "Shillien Oracle", 38, 413, 30330, 1270, "DarkElfChange1", (30290, 30297, 30462), shillien_oracle,
-               change=3, wished=True),
+    Profession(19, "Elven Knight", 18, 406, 30327, 1204, *_FIGHTER, elven_knight),
+    Profession(22, "Elven Scout", 18, 407, 30328, 1217, *_FIGHTER, elven_scout),
+    Profession(26, "Elven Wizard", 25, 408, 30414, 1230, *_MYSTIC, elven_wizard),
+    Profession(29, "Elven Oracle", 25, 409, 30293, 1235, *_MYSTIC, oracle),
+    Profession(32, "Palus Knight", 31, 410, 30329, 1244, *_DARK, palus_knight, change="0"),
+    Profession(35, "Assassin", 31, 411, 30416, 1252, *_DARK, assassin, change="1"),
+    Profession(39, "Dark Wizard", 38, 412, 30421, 1261, *_DARK, dark_wizard, change="2"),
+    Profession(42, "Shillien Oracle", 38, 413, 30330, 1270, *_DARK, shillien_oracle, change="3"),
+    Profession(45, "Orc Raider", 44, 414, 30570, 1592, *_ORC, orc_raider),
+    Profession(47, "Monk", 44, 415, 30587, 1615, *_ORC, monk, fights_with=FISTS),
+    Profession(50, "Orc Shaman", 49, 416, 30585, 1631, *_ORC, orc_shaman),
     Profession(54, "Scavenger", 53, 417, 30524, 1642, "DwarfWarehouseChange1", (30498, 30503, 30594, 32092), scavenger),
     Profession(56, "Artisan", 53, 418, 30527, 1635, "DwarfBlacksmithChange1", (30499, 30504, 30595, 32093), artisan),
 )}
 
 
 def choices(class_id: int) -> list[Profession]:
-    """The first classes a starting class may take by itself (those the agent knows the quest of)."""
-    return [p for p in PROFESSIONS.values() if p.base == class_id and not p.wished]
+    """The first classes a starting class may take by itself."""
+    return [p for p in PROFESSIONS.values() if p.base == class_id]
 
 
 class Career:
@@ -229,14 +354,28 @@ class Career:
     def has_proof(self) -> bool:
         return self.session.item_count(self.profession.proof) > 0
 
+    def favourite(self) -> str:
+        """The kind of weapon it goes for whatever else it carries (:attr:`.gear.GearRater.favourite`), "": any."""
+        s, p = self.session, self.profession
+        begun = s.char.level >= QUEST_LEVEL or p.quest_id in s.quests
+        return p.fights_with if s.char.class_id == p.base and begun else ""
+
     def due(self) -> bool:
         s = self.session
         if s.char.class_id != self.profession.base:
             return False
         if self.has_proof():
             return s.char.level >= CHANGE_LEVEL
+        if self.profession.fights_with and not self._armed():
+            return False  # the first kill with another weapon would end the quest: it buys one first
         # once taken it goes on even when a death cost the level
         return s.char.level >= QUEST_LEVEL or self.profession.quest_id in s.quests
+
+    def _armed(self) -> bool:
+        """The weapon in hand is of the kind the quest counts."""
+        rows = (self.session.knowledge.item(i["item_id"]) for i in self.session.char.items if i.get("equipped"))
+        return any(row is not None and row["type"] == "Weapon" and weapon_kind(row) == self.profession.fights_with
+                   for row in rows)
 
     def next_step(self) -> Step | None:
         """What the quest wants now; ``None`` when it is not started."""
@@ -317,7 +456,7 @@ class Career:
             return False
         dialog = self.traveller.visit(master)
         # the script's page, the page of the class, the change itself
-        for pattern in (rf"Script {p.script}$", rf"^(a )?{p.name}\.?$", rf"Script {p.script} {p.change or p.class_id}$"):
+        for pattern in (rf"Script {p.script}$", rf"(^|\s){p.name}s?\W*$", rf"Script {p.script} {p.change or p.class_id}$"):
             link = talker.choose(dialog, pattern)
             if link is None:
                 log.warning("%s has no link %s: %s", s.knowledge.npc_name(master), pattern,

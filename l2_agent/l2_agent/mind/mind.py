@@ -1340,6 +1340,7 @@ class Mind:
             "market": self._market_view(now),
             "shops": [{"name": shop.get("name"), "kind": shop["kind"], "title": shop.get("title"),
                        "distance": shop["distance"]} for shop in (c.market.browser.shops_near()[:8] if c.market else [])],
+            "class_quest": c.class_quest_calls(),
             "step": list(c._step), "play": self.play.note if self.play else "",
             "rooms": c.fighter.rooms.brief(),
             "options": [[list(o.step), round(o.score, 2)] for o in self.options[:5]],
