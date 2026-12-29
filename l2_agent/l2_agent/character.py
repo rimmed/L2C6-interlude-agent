@@ -236,7 +236,8 @@ class Character:
             self.recipes = RecipeBook(s.knowledge, s)
             self.workshop = Workshop(self.recipes, s)
             if self.recipes.skill():
-                self.market.take_up(self.recipes, self._own_shots)
+                self.market.take_up(self.recipes, self._own_shots,
+                                    lambda: self.career.profession.class_id if self.career else 0)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,

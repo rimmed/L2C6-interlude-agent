@@ -194,7 +194,7 @@ class MarketDesk:
         clan = dict(self.clan_wants())  # a thing its clan needs for a level
         if self.craft is None:
             return clan
-        return {**{i: price for i, (_, price) in self.craft.gear_goods().items()}, **self.craft.places.lacking(),
+        return {**{i: price for i, (_, price) in self.craft.gear_goods().items()}, **self.craft.lacking(),
                 **clan}
 
     def _ingredients(self) -> dict[int, str]:
@@ -217,14 +217,18 @@ class MarketDesk:
     def _craft_level(self) -> int:
         return next((int(s["level"]) for s in getattr(self.session.char, "skills", ()) if s["id"] == CREATE_ITEM), 0)
 
-    def take_up(self, book: RecipeBook, own: Callable[[], dict[int, int]]) -> CraftPlanner:
-        """Let it craft: ``book`` holds its recipes, ``own`` what it uses itself (item id -> how much it wants)."""
+    def take_up(self, book: RecipeBook, own: Callable[[], dict[int, int]],
+                goal: Callable[[], int] = lambda: 0) -> CraftPlanner:
+        """
+        Let it craft: ``book`` holds its recipes, ``own`` what it uses itself (item id -> how much it wants), ``goal``
+        the class it goes for.
+        """
         account = getattr(getattr(self.session, "cfg", None), "account", "") or self.agent
         self.stockroom = Stockroom(self.trader, self.traveller, self.root / "stockroom" / f"{account}.json")
         circle = CraftCircle(account, self.root / "circle" / f"{self.agent}.json",
                              lambda ids: [Recipe.of(r) for r in self.session.knowledge.recipes(ids=ids)])
         self.craft = CraftPlanner(book, self.sources, self.demand, own, GRADED_SHOTS, self.stockroom.count,
-                                  self.clientele.interest, circle)
+                                  self.clientele.interest, circle, goal)
         self.stock.products, self.stock.held_back = self.craft.products, self.craft.keeps
         self.stock.spare_recipes = self.craft.spare_recipes
         return self.craft

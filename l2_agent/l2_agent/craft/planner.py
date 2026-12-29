@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ..gear import grade_of
 from .bill import Bill
 from .circle import CraftCircle, CraftRole, Smith
+from .prospect import Prospect
 from .recipes import Recipe, RecipeBook
 from .shelf import Choice, RecipeShelf
 from .workshop import CRYSTALLIZE, CRYSTALS
@@ -49,6 +50,10 @@ KEEP_SHELVES = 2
 RECIPE_WORTH = 2.0
 #: at most this share of the adena goes into the materials of one order
 SPENDS = 0.4
+#: a recipe it can use within so many levels is kept until then ...
+KEEPS_AHEAD = 5
+#: ... and looked for from so many levels before
+LOOKS_AHEAD = 2
 
 #: crystal -> grade
 GRADES = {crystal: grade for grade, (_, crystal) in CRYSTALS.items()}
@@ -79,7 +84,8 @@ class CraftPlanner:
     def __init__(self, book: RecipeBook, sources: ItemSources, demand: DemandMemory,
                  own: Callable[[], dict[int, int]] = dict, shots: frozenset[int] = frozenset(),
                  stowed: Callable[[int], int] = lambda _item_id: 0,
-                 interest: Callable[[int], float] = lambda _item_id: 1.0, circle: CraftCircle | None = None):
+                 interest: Callable[[int], float] = lambda _item_id: 1.0, circle: CraftCircle | None = None,
+                 goal: Callable[[], int] = lambda: 0):
         self.book = book
         self.session = book.session
         self.sources = sources
@@ -96,6 +102,9 @@ class CraftPlanner:
         self.recipe_worth = RECIPE_WORTH
         #: which recipes are worth a place in the book
         self.places = RecipeShelf(self)
+        #: the same with the skills it will have soon; ``goal``: the class it goes for
+        self.prospect = Prospect(book.session, goal)
+        self.later, self.soon = RecipeShelf(self, ahead=KEEPS_AHEAD), RecipeShelf(self, ahead=LOOKS_AHEAD)
 
     # -- the bag ---------------------------------------------------------------------------------------------------------
 
@@ -143,8 +152,8 @@ class CraftPlanner:
             need = out[crystal] // KEEP_SHELVES - self.have(crystal)
             for item in self.scraps(crystal, need) if self.breaks(GRADES[crystal]) else ():
                 out[item["item_id"]] = out.get(item["item_id"], 0) + 1
-        for recipe in self.to_learn():
-            out[recipe.item_id] = 1
+        for item_id in {r.item_id for r in self.to_learn()} | self.recipes_for_later(self._bag()):
+            out[item_id] = 1
         return out
 
     def to_learn(self) -> list[Recipe]:
@@ -153,11 +162,11 @@ class CraftPlanner:
 
     def recipe_choice(self) -> Choice:
         """What to do with the recipes in the bag that it does not know yet and could."""
-        return self.places.choose(self._new_recipes(item["item_id"] for item in self.session.char.items))
+        return self.places.choose(self._new_recipes(self._bag()))
 
     def spare_recipes(self) -> set[int]:
         """The recipe items in the bag that are of no use to it, nor to another dwarf of the circle."""
-        return self.recipe_choice().spare - self.recipes_for_others().keys()
+        return self.recipe_choice().spare - self.recipes_for_others().keys() - self.recipes_for_later(self._bag())
 
     def recipes_for_others(self) -> dict[int, str]:
         """The recipe items in the bag it has no place for and another dwarf has (item id -> the account)."""
@@ -165,16 +174,39 @@ class CraftPlanner:
         return {r.item_id: smith.account for r, smith in found if smith is not None}
 
     def stowed_recipes(self, item_ids) -> set[int]:
-        """Those of ``item_ids`` that are recipes it would learn."""
-        return {recipe.item_id for recipe in self.places.choose(self._new_recipes(item_ids)).learn}
+        """Those of ``item_ids`` that are recipes it would learn, now or soon."""
+        item_ids = list(item_ids)
+        return {recipe.item_id for recipe in self.places.choose(self._new_recipes(item_ids)).learn} \
+            | self.recipes_for_later(item_ids)
 
-    def _new_recipes(self, item_ids) -> list[Recipe]:
+    def recipes_for_later(self, item_ids: Iterable[int]) -> set[int]:
+        """Those of ``item_ids`` that are recipes it would learn with the craft skill it will have within a few levels."""
+        if not self.prospect.grows(KEEPS_AHEAD):
+            return set()
+        return {recipe.item_id for recipe in self.later.choose(self._new_recipes(item_ids, KEEPS_AHEAD)).learn}
+
+    def lacking(self) -> dict[int, int]:
+        """The recipes it looks for (recipe item -> the most it pays), shortly before it can use them as well."""
+        now = self.places.lacking()
+        if not self.prospect.grows(LOOKS_AHEAD):
+            return now
+        purse = int(self.session.adena * SPENDS)
+        return {**{i: min(most, purse) for i, most in self.soon.lacking().items() if purse > 0}, **now}
+
+    def refuses(self, recipe: Recipe, ahead: int = 0) -> bool:
+        """It can not learn ``recipe``, nor will within ``ahead`` levels."""
+        return bool(self.book.refusal(recipe)) and not (ahead and self.prospect.makes(recipe, ahead))
+
+    def _bag(self) -> list[int]:
+        return [item["item_id"] for item in self.session.char.items]
+
+    def _new_recipes(self, item_ids: Iterable[int], ahead: int = 0) -> list[Recipe]:
         found = []
         for item_id in dict.fromkeys(item_ids):
             row = self.session.knowledge.item(item_id)
             if row is not None and row["etcitem_type"] == "RECIPE":
                 recipe = self.book.by_item(item_id)
-                if recipe is not None and not self.book.refusal(recipe) and not self.book.knows(recipe):
+                if recipe is not None and not self.refuses(recipe, ahead) and not self.book.knows(recipe):
                     found.append(recipe)
         return found
 
@@ -385,10 +417,9 @@ class CraftPlanner:
 
     # -- crystals ---------------------------------------------------------------------------------------------------------
 
-    def breaks(self, grade: str) -> bool:
-        """Whether the character can break gear of ``grade``."""
-        have = next((int(k["level"]) for k in self.session.char.skills if k["id"] == CRYSTALLIZE), 0)
-        return have >= CRYSTALS.get(grade, (99, 0))[0]
+    def breaks(self, grade: str, ahead: int = 0) -> bool:
+        """Whether the character can break gear of ``grade``, now or within ``ahead`` levels."""
+        return self.prospect.level(CRYSTALLIZE, ahead) >= CRYSTALS.get(grade, (99, 0))[0]
 
     def scraps(self, crystal: int, lacks: int, bought: frozenset[int] = frozenset()) -> list[dict]:
         """
@@ -442,7 +473,7 @@ class CraftPlanner:
             if most > self.sources.prices.npc_buys(item_id):
                 had = out.get(item_id, (0, 0))
                 out[item_id] = (had[0] + count, max(had[1], most))
-        for item_id, most in self.places.lacking().items():
+        for item_id, most in self.lacking().items():
             out[item_id] = (1, most)
         return out
 
@@ -523,8 +554,8 @@ class CraftPlanner:
         goods.update((i, 1) for i, account in recipes.items() if account == smith.account)
         return {i: n for i, n in goods.items() if n > 0}
 
-    def _can_supply(self, recipe: Recipe) -> bool:
-        return all(self.breaks(GRADES[i]) for i, _ in recipe.ingredients if i in GRADES)
+    def _can_supply(self, recipe: Recipe, ahead: int = 0) -> bool:
+        return all(self.breaks(GRADES[i], ahead) for i, _ in recipe.ingredients if i in GRADES)
 
     def _most(self, recipe: Recipe, crystal: int, count: int) -> int:
         """What a crystal may cost for the work to pay."""
