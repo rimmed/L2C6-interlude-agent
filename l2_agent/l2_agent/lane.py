@@ -13,8 +13,12 @@ from .geomap import FLOATS, GeoMap
 from .knowledge import Point
 from .waytaste import Trip
 
-#: the outermost lane is so far from the middle (units); a player keeps to its own within so many
+#: the outermost lane is so far from the middle of a road (units); a player keeps to its own within so many
 WIDTH, SWAY = 70.0, 20.0
+#: ... in the open field, where nothing holds the walkers together
+FIELD_WIDTH, FIELD_SWAY = 160.0, 90.0
+#: a leg longer than this gets a turn on the way: a person does not run along a ruler
+LONG_LEG = 800.0
 #: turns nearer to the last or the next one stay: a doorway, a bridge, a bend round a wall
 SHORT_LEG = 250.0
 
@@ -28,18 +32,43 @@ class LaneShaper:
     def shape(self, start: Point, route: list[Point], trip: Trip) -> list[Point]:
         """
         ``route`` with its turns but the last moved to the trip's lane, each as far as there is a clear walk to it and
-        from it on to the next turn: all of it, half of it or not at all.
+        from it on to the next turn: all of it, a part of it or not at all. Long legs get turns of their own.
         """
         out, last = [], start
+        route = self._broken(start, route)
         for turn, after in zip(route, route[1:]):
             if min(last.distance(turn.x, turn.y), turn.distance(after.x, after.y)) >= SHORT_LEG:
                 # the same turn sways the same way when the rest of the way is planned again
-                sway = random.Random(f"{trip.seed}/{turn.x}/{turn.y}").uniform(-SWAY, SWAY)
-                side = trip.taste.lane * WIDTH + sway
-                turn = next((p for share in (1.0, 0.5) if (p := self._aside(last, turn, after, side * share)) is not None), turn)
+                sway = random.Random(f"{trip.seed}/{turn.x}/{turn.y}").uniform(-1.0, 1.0)
+                width, own = (WIDTH, SWAY) if self._on_road(turn) else (FIELD_WIDTH, FIELD_SWAY)
+                side = trip.taste.lane * width + sway * own
+                turn = next((p for share in (1.0, 0.5, 0.25) if (p := self._aside(last, turn, after, side * share)) is not None), turn)
             out.append(turn)
             last = turn
         return [*out, *route[-1:]]
+
+    def _on_road(self, spot: Point) -> bool:
+        ground = self.geomap.ground
+        return ground is not None and ground.price(spot.x, spot.y)[0] < 0.5
+
+    def _broken(self, start: Point, route: list[Point]) -> list[Point]:
+        """``route`` with turns in the middle of its long legs, where the ground there is known."""
+        out, last = [], start
+        for turn in route:
+            parts = int(last.distance(turn.x, turn.y) // LONG_LEG) + 1
+            a, z = last, last.z
+            for k in range(1, parts):
+                x, y = (int(p + (q - p) * k / parts) for p, q in ((last.x, turn.x), (last.y, turn.y)))
+                level = self.geomap.height_near(x, y, z)
+                spot = None if level is None else Point(x, y, level)
+                # rounding to other cells may close a narrow way
+                if spot is None or not (self.geomap.straight(a, spot) and self.geomap.straight(spot, turn)):
+                    break
+                out.append(spot)
+                a, z = spot, level
+            out.append(turn)
+            last = turn
+        return out
 
     def _aside(self, last: Point, turn: Point, after: Point, side: float) -> Point | None:
         """The spot ``side`` units to the right of the turn, ``None``: no clear walk over it."""

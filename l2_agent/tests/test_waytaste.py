@@ -121,8 +121,18 @@ class LaneTest(unittest.TestCase):
 
     def test_a_short_leg_stays(self):
         with tempfile.TemporaryDirectory() as tmp:
-            route = [Point(3200, ROAD_Y, 0), Point(5000, ROAD_Y, 0)]
+            route = [Point(3200, ROAD_Y, 0), Point(3900, ROAD_Y, 0)]
             self.assertEqual(LaneShaper(flat(Path(tmp))).shape(self.START, route, trip(lane=1.0)), route)
+
+
+    def test_in_the_field_two_players_keep_apart(self):
+        """2026-12-29: three dark elves ran in one file, step in step, over open ground."""
+        start, route = Point(3000, 20000, 0), [Point(5000, 20000, 0)]
+        with tempfile.TemporaryDirectory() as tmp:
+            shaper = LaneShaper(flat(Path(tmp)))
+            one, two = (shaper.shape(start, route, trip(seed, lane=lane)) for seed, lane in ((1, 0.7), (2, -0.4)))
+        self.assertEqual((len(one), one[-1], two[-1]), (3, route[0], route[0]))
+        self.assertGreater(abs(one[0].y - two[0].y), 60)
 
 
 class TasteTest(unittest.TestCase):
@@ -159,7 +169,7 @@ class JourneyTest(unittest.TestCase):
         walk = Traveller.walk.__wrapped__
         walk(t, Point(5000, 0, 0))
         t.taste = WayTaste()
-        walk(t, Point(1000, 0, 0))
+        walk(t, Point(700, 0, 0))
         walk(t, Point(5000, 0, 0))
         self.assertEqual([x is None for x in t.nav.trips], [True, True, False])
         self.assertIsNone(t.nav.trip, "nothing else is walked to a taste")

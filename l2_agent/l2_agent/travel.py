@@ -45,7 +45,7 @@ GATEKEEPER_RANGE = 40000.0
 #: nobody walks farther than this: without the adena for a gatekeeper there is no way then
 LONGEST_WALK = 60000.0
 #: a walk longer than this is a journey, on the way the player likes; a shorter one goes where it has to
-JOURNEY_FROM = 1500.0
+JOURNEY_FROM = 800.0
 #: a walk to a place this near to the last one's goal, begun so soon after it, is the same journey
 SAME_GOAL, SAME_TRIP_S = 500.0, 900.0
 SCROLL_OF_ESCAPE = 736

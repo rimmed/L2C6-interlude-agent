@@ -32,7 +32,7 @@ TOWNS = ((-14225, 123540), (-82687, 150842), (19025, 145245), (83551, 147945), (
          (111455, 219400), (46951, 51550), (-45113, -113598), (115113, -178212), (147725, -56517))
 #: known journeys looked at one by one: town to town
 JOURNEYS = {"Gludin-Gludio": (1, 0), "Gludio-Dion": (0, 2), "Dion-Giran": (2, 3)}
-FAR = (3000, 6000, 12000, 20000, 28000)
+FAR = (1000, 1800, 3000, 6000, 12000, 20000, 28000)
 STEP, BESIDE = 64.0, 50.0
 
 _map: GeoMap | None = None
@@ -162,7 +162,7 @@ def main() -> None:
     for name in JOURNEYS:
         if rows := [r for r in good if r["name"] == name]:
             print(line(name, rows))
-    for low, high in ((0, 4500), (4500, 9000), (9000, 16000), (16000, 40000)):
+    for low, high in ((0, 2000), (2000, 4500), (4500, 9000), (9000, 16000), (16000, 40000)):
         if rows := [r for r in good if low <= r["far"] < high and r["name"] not in JOURNEYS]:
             print(line(f"{low}-{high}", rows))
     print(f"{len(jobs)} pair(s), {len(good)} with a way; ways lost to a taste: {len(found) - len(good)}")
