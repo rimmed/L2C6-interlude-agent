@@ -200,7 +200,7 @@ static double smooth(uint64_t seed, int64_t cx, int64_t cy, int shift) {
 
 static inline double wander(const Taste *t, int64_t cx, int64_t cy) {
     if (!(t->drift > 0.0)) return 1.0;
-    return 1.0 + t->drift * (0.65 * smooth((uint64_t)t->seed, cx, cy, 7) + 0.35 * smooth((uint64_t)t->seed + 1, cx, cy, 5));
+    return 1.0 + t->drift * (0.5 * smooth((uint64_t)t->seed, cx, cy, 7) + 0.5 * smooth((uint64_t)t->seed + 1, cx, cy, 5));
 }
 
 /* What a cell length costs the walker at the spot, 1: a road. */

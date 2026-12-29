@@ -31,7 +31,7 @@ class WayTaste:
     #: per grade squared: 1 is a slope of 45 degrees
     slope: float = 3.0
     #: how far the liking of a place varies from journey to journey
-    drift: float = 0.55
+    drift: float = 0.85
     #: the side of the road it runs on, -1 (left) to 1
     lane: float = 0.0
 
@@ -43,7 +43,7 @@ class WayTaste:
         return cls(field=clamp(0.8 + 0.6 * careful + rng.gauss(0, 0.1), 0.3, 1.5),
                    wild=clamp(2.0 + 2.0 * careful, 0.7, 4.0),
                    slope=clamp(3.0 + 2.0 * careful + rng.gauss(0, 0.5), 1.0, 6.0),
-                   drift=clamp(0.3 + 0.5 * persona.openness, 0.3, 0.8),
+                   drift=clamp(0.6 + 0.5 * persona.openness, 0.6, 0.95),
                    lane=rng.uniform(-1.0, 1.0))
 
 
