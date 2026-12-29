@@ -219,6 +219,7 @@ class Character:
         self.quests = QuestRunner(s, self.traveller, self.talker, self.hunter)
         self.quests.fruitless, self.quests.pace = self.state.fruitless, self.state.quest_pace
         self.errands = Errands(s, self.traveller, self.talker, self.trader, self.hunter, self.cfg, self.state)
+        self.trainer.sold = self.errands.books
         self.career = self._choose_career()
         if self.cfg.market:
             self.market = MarketDesk(s, self.agent, self.persona.traits, self.persona.motives, self.trader,
@@ -551,13 +552,17 @@ class Character:
             elif not saving:
                 out.append(Option(("career",), (0.88 if self.cfg.second_class else 0.74) - CAREER_FEAR * self._fear()))
         due = self.trainer.due()
-        trainer = self.trainer.trainer() if due else None
+        trip = bool(due) and self.trainer.calls()
+        trainer = (self.trainer.trainer() or (self.trainer.trainer(anywhere=True) if trip else None)) if due else None
         if trainer is not None:
             score = min(0.45 + 0.12 * len(due), 0.95)
-            out.append(Option(("skills", level), max(score, 0.9) if career else score * self._near(trainer, 0.6)))
+            near = self._near(trainer, 0.0) >= 0.5  # within 4000: a player drops in when he is in town anyway
+            score = max(score, 0.95 if trip else 0.9) if career or trip or near else score * self._near(trainer, 0.6)
+            out.append(Option(("skills", level), score))
         books = self.errands.books(self.trainer.books_wanted())
         if books:
-            out.append(Option(("books", level), 0.75 * self._near(next(iter(books.values())), 0.6)))
+            score = 0.92 if self.trainer.book_to_fight() else 0.75
+            out.append(Option(("books", level), score * self._near(next(iter(books.values())), 0.6)))
         guide = self.errands.buff_guide()
         if guide is not None:
             if self._near(guide, 0.0) >= 0.5:  # within 4000: in the village anyway, so nearly everybody drops by
@@ -1137,9 +1142,10 @@ class Character:
         # what the shop did not mend must not break the hunt off at once: one agent came back to its quest 339 times,
         # for 6 seconds each, with a bag too heavy (2026-12-26)
         pause = (lambda: False) if self._must_shop() else self._must_shop
-        called, deadly = self._called_away(), self._deadly_quest(quest_id)
+        called, deadly, lesson = self._called_away(), self._deadly_quest(quest_id), self.trainer.called()
         result = run_generic(self.quests, quest_id, pause=pause,
-                             stop=lambda: self.mind is not None and self.mind.interrupt() or called() or deadly())
+                             stop=lambda: self.mind is not None and self.mind.interrupt() or called() or deadly()
+                             or lesson())
         deadly()  # a death of its last steps
         key = str(quest_id)
         if result == "lacks":

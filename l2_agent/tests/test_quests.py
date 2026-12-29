@@ -293,6 +293,7 @@ class BringTest(unittest.TestCase):
         a.equipment = SimpleNamespace(stock=lambda wanted: s.bag.update(wanted))
         a._hard_way = lambda quest_id: False
         a.shops, a.heavy, a.cfg = 0, False, SimpleNamespace(second_class=0)
+        a.trainer = SimpleNamespace(called=lambda: lambda: False)
         a._must_shop = lambda: a.heavy
         s.char = SimpleNamespace(level=25)
 

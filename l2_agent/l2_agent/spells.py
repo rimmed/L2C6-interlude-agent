@@ -25,6 +25,7 @@ REACH = 10
 #: a spell is left out against a kind of monster after so many resisted casts, when they are this share of all; it is
 #: tried again after so long
 VAIN_FROM, VAIN_SHARE, FORGET_S = 3, 0.6, 900.0
+ORC_MYSTIC = 49
 
 
 def reach(char) -> int | None:
@@ -40,6 +41,20 @@ def _reach(skills: tuple[tuple[int, int], ...]) -> int | None:
     infos = (skill_data.get_skill_info(*k) for k in skills)
     levels = [i.magic_level for i in infos if i is not None and i.is_magic and i.category == "attack" and i.power > 0 and i.magic_level > 0]
     return max(levels) + REACH if levels else None
+
+
+def count_as_caster(session) -> None:
+    """
+    An orc mystic fights with its staff until it has a spell to attack with (Life Drain, from level 7 on), as the model
+    does by itself: from then on it is a caster like the other mystics, no staff while the spell is ready and a rest for MP.
+    """
+    if getattr(session.char, "class_id", None) != ORC_MYSTIC:
+        return
+    encoder, cfg = session.encoder, session.executor.cfg
+    if ORC_MYSTIC in cfg.caster_classes or reach(session.char) is None:
+        return
+    encoder.caster_classes = encoder.caster_classes | {ORC_MYSTIC}
+    cfg.caster_classes = cfg.caster_classes | {ORC_MYSTIC}
 
 
 class Resists:
