@@ -69,6 +69,19 @@ class DirectivesTest(unittest.TestCase):
         self.assertLess(shop.score, 0.8)
         self.assertEqual(quest.score, 0.5)
 
+    def test_who_must_shop_hunts_not_on_whatever_was_wished(self):
+        """2026-12-29: "prefer hunt" without potions: one hunt after another ended at once, up to 39 minutes long."""
+        from l2_agent.mind.mind import Mind
+
+        mind = Mind.__new__(Mind)
+        mind.book = DirectiveBook()
+        mind.book.add(parse_command({"kind": "free", "why": "x"}))
+        mind.book.add(parse_command({"kind": "prefer", "args": {"step": "hunt"}, "why": "x"}))
+        options = [Opt(("hunt",), 0.6), Opt(("shop", 6), 0.75)]
+        for must_shop, first in ((True, "shop"), (False, "hunt")):
+            mind.character = SimpleNamespace(_must_shop=lambda: must_shop)
+            self.assertEqual(max(mind.choose_options(lambda: options), key=lambda o: o.score).step[0], first)
+
     def test_cancel(self):
         book = DirectiveBook()
         mode = parse_command({"kind": "lead", "why": "x"})

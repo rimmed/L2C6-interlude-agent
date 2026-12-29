@@ -670,12 +670,18 @@ class Mind:
     # ------------------------------------------------------------------
 
     def choose_options(self, normal) -> list:
-        """The options in mind mode: the mode's step, or in ``free`` mode the utility AI's options with the biases."""
+        """
+        The options in mind mode: the mode's step, or in ``free`` mode the utility AI's options with the biases.
+
+        Who cannot hunt on without a shop goes there first, whatever was wished: its hunts end at once. 2026-12-29: with
+        "prefer hunt" 93 of 250 agents without potions began one hunt after another and stood there, up to 39 minutes.
+        """
         from ..character import Option  # noqa: PLC0415 (the character imports this module)
 
         mode = self.book.mode
         if mode.kind == "free":
-            return self.book.bias(normal())
+            options = normal()
+            return options if self.character._must_shop() else self.book.bias(options)
         return [Option(("mind", mode.kind), 1.0)]
 
     def run_mode(self, kind: str) -> bool:
