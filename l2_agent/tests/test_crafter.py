@@ -10,6 +10,7 @@ import random
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -144,17 +145,25 @@ class OrderTest(CrafterCase):
 
     def test_it_makes_all_it_can_pay(self):
         # the boots to break first, then 660 for the ore of each run; at 0.4 of the purse 40 000 would not do for the boots
-        for adena, runs in ((30_000, 0), (40_000, 5), (43_000, 7), (500_000, 14)):
-            order = self.crafter({}, adena=adena).craft.order()
+        for adena, runs, asked in ((30_000, 0, 1), (40_000, 0, 0), (40_000, 5, 1), (43_000, 7, 1), (500_000, 15, 1)):
+            desk = self.crafter({}, adena=adena)
+            if asked:
+                desk.demand.note(SHOT, "asked", "Ann")
+            order = desk.craft.order()
             self.assertEqual((adena, order.runs if order else 0), (adena, runs))
 
     def test_a_dearer_share_only_for_what_sells(self):
         craft = self.crafter({}).craft
-        self.assertAlmostEqual(craft.spends(SHOT), 0.75)
-        self.assertAlmostEqual(craft.spends(BOOTS), 0.4)
-        for _ in range(6):
+        shots = craft.finals()[0]
+        self.assertAlmostEqual(craft.spends(shots), 0.4)
+        craft.demand.note(SHOT, "asked", "Ann")
+        self.assertAlmostEqual(craft.spends(shots), 0.75)
+        for _ in range(3):
             craft.demand.note(SHOT, "left", hours=3.0)
-        self.assertLess(craft.spends(SHOT), 0.6)
+        self.assertAlmostEqual(craft.spends(shots), 0.4)
+        craft.demand.note(SHOT, "sold out", hours=0.5)
+        self.assertAlmostEqual(craft.spends(shots), 0.75)
+        self.assertAlmostEqual(craft.spends(replace(shots, success_rate=60)), 0.4)  # may fail: as before
 
     def test_a_shelf_soon_bare_was_too_small(self):
         desk = self.crafter({})

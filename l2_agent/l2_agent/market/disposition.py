@@ -13,6 +13,7 @@ import random
 from dataclasses import dataclass, field
 from typing import Callable
 
+from ..knowledge import SHOT_RECIPES
 from .demand import DemandMemory
 from .gather_wish import GatherWish
 from .prices import NPC_TAX, PriceBook
@@ -45,6 +46,8 @@ SELLS_OFFLINE = 0.8
 #: character sees and sells itself soon counts for more (:class:`DemandMemory`)
 SELLS = {"material": (0.0, 0.01), "recipe": (0.03, 0.1), "loot": (0.05, 0.1), "dye": (0.05, 0.1)}
 SELLS_PLAIN = (0.2, 0.35)
+#: ... and the recipe of a shot: 2026-12-30 5 of 16 dwarves lacked it and 9 lay in the bags and warehouses of others (an estimate)
+SELLS_SHOT_RECIPE = (0.5, 0.6)
 #: ... and a material some crafter was seen or heard to buy: 170 of the 185 recipes in the dwarves' books need what no merchant
 #: has, so it belongs on the shelves (an estimate: none was offered at a price the crafters pay before)
 SELLS_WANTED = (0.25, 0.35)
@@ -155,7 +158,7 @@ class LootDisposition:
         npc = p.npc_buys(batch.item_id)
         made = batch.kind == "product"  # its own work: the merchant pays less than half of what it cost
         order = self.gather.order(batch.item_id) if self.gather is not None and not made else None
-        if npc > 0 and not made and not self._wanted(batch, order is not None):
+        if npc > 0 and not made and not self._for_crafters(batch) and not self._wanted(batch, order is not None):
             adena["npc_sell"], minutes["npc_sell"] = npc * n, NPC_MIN
 
         bid = p.best_bid(batch.item_id, now)
@@ -199,7 +202,8 @@ class LootDisposition:
             best_now = max(adena.get("sell_to_buyshop", 0.0), adena.get("npc_sell", 0.0))
             bonus["keep"] += max(value - best_now, 0.0) * 0.15 * self.patience
 
-        if made and "market_sell" in adena:  # made to be sold: the warehouse is no choice for it
+        # made to be sold, or of use to a crafter only: the warehouse is no choice for it
+        if (made or self._for_crafters(batch)) and "market_sell" in adena:
             del adena["keep"], minutes["keep"], bonus["keep"]
 
         shares = shares or {}
@@ -226,6 +230,8 @@ class LootDisposition:
         """The chance that a store sells the thing, for who knows nothing about it yet."""
         if batch.kind == "material" and (self._talk(batch) or self.gather is not None and self.gather.order(batch.item_id)):
             return SELLS_WANTED[view.offline]
+        if batch.item_id in SHOT_RECIPES:
+            return SELLS_SHOT_RECIPE[view.offline]
         if batch.kind in SELLS:
             return SELLS[batch.kind][view.offline]
         if self.plain(batch.item_id):
@@ -233,6 +239,11 @@ class LootDisposition:
         if view.offline:
             return SELLS_OFFLINE
         return SELLS_ON_MARKET if view.on_market or batch.kind == "product" else SELLS_ELSEWHERE
+
+    @staticmethod
+    def _for_crafters(batch: Batch) -> bool:
+        """The recipe of a shot it has no use for: a dwarf without it makes the shots all look for."""
+        return batch.item_id in SHOT_RECIPES and batch.need < NEEDED
 
     def _talk(self, batch: Batch) -> bool:
         """Somebody asked for the material of late: it stays in the bag, at hand for a deal in the chat."""

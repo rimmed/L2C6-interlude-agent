@@ -24,7 +24,7 @@ from ..craft.recipes import CREATE_ITEM
 from ..craft.shop import CraftShop
 from ..equipment import shots_left
 from ..gear import GearRater, _slot, grade_of
-from ..knowledge import GRADED_SHOTS, Point
+from ..knowledge import GRADED_SHOTS, SHOT_RECIPES, Point
 from ..regions import FAR_LEVEL, TOWNS
 from ..roles import SPOIL
 from .browse import ShopBrowser
@@ -300,7 +300,7 @@ class MarketDesk:
         row = self.session.knowledge.item(item_id)
         if row is not None and row.get("type") in ("Weapon", "Armor"):
             return f"{_slot(row)}/{grade_of(row)}"
-        return self.stock.kind(item_id) if row is not None and row.get("etcitem_type") == "RECIPE" else str(item_id)
+        return self.stock.kind(item_id) if row is not None and row.get("etcitem_type") == "RECIPE" and item_id not in SHOT_RECIPES else str(item_id)
 
     def _is_gear(self, item_id: int) -> bool:
         row = self.session.knowledge.item(item_id)

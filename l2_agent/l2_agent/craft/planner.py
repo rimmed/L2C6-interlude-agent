@@ -34,8 +34,8 @@ SEEN_SCARCE = 1.25
 BUSY_WARES = 0.1
 #: runs of one recipe kept on the shelf when everybody buys it (soulshots: 156 a run), fewer when few do
 STOCK_RUNS = 20
-#: ... twice as many each time a short stay left the shelf bare, up to so many
-STOCK_MOST = 60
+#: ... twice as many each time a short stay left the shelf bare, up to so many shelves
+SHELVES_MOST = 3
 #: ... and pieces of one kind of gear
 GEAR_STOCK = 2
 #: ... and of a material or a part made for sale, which only crafters buy; the chance that one sells (estimates)
@@ -58,10 +58,12 @@ KEEP_SHELVES = 2
 RECIPE_WORTH = 2.0
 #: at most this share of the adena goes into the materials of one order
 SPENDS = 0.4
-#: ... and up to this much for shots that sell: they are gone within the hour, and the crystals over stay for the next work.
-#: 2026-12-30 a Ring of Devotion to break took a purse of 47 000: 5 of 11 dwarves with the recipe made no shot in four hours, 43
-#: agents bought 44 000 of one player meanwhile. The whole of it from the chance SURE on
-SPENDS_SHOTS, SURE = 0.75, 0.7
+#: ... and this much for what was gone within the hour the last time, and for the first shots when it saw somebody look for them.
+#: Never for a recipe that may fail. 2026-12-30 a Ring of Devotion to break took a purse of 47 000: 5 of 11 dwarves with the recipe made no shot in four hours, 43
+#: agents bought 44 000 of one player meanwhile
+SPENDS_SURE = 0.75
+#: ... which are to sell with this chance at least: stays that sold nothing take it away
+SEEMS_SURE = 0.5
 #: a recipe it can use within so many levels is kept until then ...
 KEEPS_AHEAD = 5
 #: ... and looked for from so many levels before
@@ -296,23 +298,20 @@ class CraftPlanner:
         return STOCK_RUNS if recipe.product_id in self.shots else PART_STOCK
 
     def batch(self, recipe: Recipe) -> int:
-        """The most runs of one order: a full shelf, and more of shots that were gone at once the last times."""
-        shelf = self.shelf(recipe)
-        if recipe.product_id not in self.shots:
-            return shelf
-        return min(shelf * 2 ** min(self.demand.sold_out(recipe.product_id), 8), max(STOCK_MOST, shelf))
+        """The most runs of one order: a full shelf, and more of what was gone at once the last times."""
+        return self.shelf(recipe) * min(2 ** min(self.demand.sold_out(recipe.product_id), 8), SHELVES_MOST)
 
     def sold_out(self, item_id: int) -> bool:
         """Nothing worth a store is left of a thing of its work, over its own use."""
         made = min((r.product_count for r in self.finals() if r.product_id == item_id), default=0)
         return self.at_hand(item_id) - self.supply().get(item_id, 0) < made
 
-    def spends(self, item_id: int) -> float:
-        """The share of its adena that may go into the goods for ``item_id``."""
-        if item_id not in self.shots:
-            return SPENDS
-        chance = self.demand.chance(item_id, self.sells_unseen(item_id))
-        return SPENDS + (SPENDS_SHOTS - SPENDS) * min(chance / SURE, 1.0)
+    def spends(self, recipe: Recipe) -> float:
+        """The share of its adena that may go into the goods for one order."""
+        item_id = recipe.product_id
+        sure = self.demand.sold_out(item_id) or item_id in self.shots and self.demand.asked(item_id) \
+            and self.demand.chance(item_id, self.sells_unseen(item_id)) >= SEEMS_SURE
+        return SPENDS_SURE if sure and recipe.success_rate >= 100 else SPENDS
 
     def sells_unseen(self, item_id: int) -> float:
         """The chance that a thing nobody was seen to buy sells: gear by who is about, a part to other crafters only."""
@@ -393,7 +392,7 @@ class CraftPlanner:
 
     def _afford(self, recipe: Recipe, runs: int, own: bool) -> Order | None:
         """``runs`` or as many as the materials and the adena allow, when it pays."""
-        budget = self.session.adena * self.spends(recipe.product_id)
+        budget = self.session.adena * self.spends(recipe)
 
         def supplied(count: int) -> tuple[Bill, tuple[dict[int, int], float, float]] | None:
             bill = self.bill(recipe, count)
