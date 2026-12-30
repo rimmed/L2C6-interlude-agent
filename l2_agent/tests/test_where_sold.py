@@ -16,26 +16,17 @@ class WhereSoldTest(unittest.TestCase):
     def pick(self, now=NOW):
         return self.where.pick(SHOT, *self.gludin, now)
 
-    def test_one_town_after_the_other(self):
+    def test_without_news_only_the_town_it_stands_in(self):
         self.assertEqual(self.pick(), "Gludin")
-        for town, then in (("Gludin", "Gludio"), ("Gludio", "Dion"), ("Dion", "Giran"), ("Giran", "")):
-            self.where.in_vain(SHOT, town, NOW)
-            self.assertEqual(self.pick(NOW + 60), then)
+        self.where.in_vain(SHOT, "Gludin", NOW)
+        self.assertEqual(self.pick(NOW + 60), "", "not to the next market on the off chance")
         self.assertEqual(self.pick(NOW + EMPTY_S + 1), "Gludin")
+        self.assertEqual(self.where.pick(SHOT, MARKETS["Rune"].x + 15000, MARKETS["Rune"].y, NOW), "")
 
     def test_a_far_town_only_when_near_or_known(self):
         self.assertEqual(self.where.pick(SHOT, 148000, 28000, NOW), "Aden")
         self.where.seen(SHOT, "Rune", NOW)
         self.assertEqual(self.pick(), "Rune")
-
-    def test_the_hub_before_the_far_towns(self):
-        """2026-12-28: 19 of 35 trips of parties went to Aden and Rune, nobody sold shots there."""
-        field = MARKETS["Rune"].x + 15000, MARKETS["Rune"].y
-        self.assertEqual(self.where.pick(SHOT, *field, NOW), "Giran")
-        self.where.seen(SHOT, "Hunters Village", NOW - SOLD_S - 100)  # old news are better than none
-        self.assertEqual(self.where.pick(SHOT, 130000, 60000, NOW), "Hunters Village")
-        self.where.in_vain(SHOT, "Giran", NOW)
-        self.assertIn(self.where.pick(SHOT, *field, NOW), MARKETS)
 
     def test_where_somebody_sells_them(self):
         self.where.seen(SHOT, "Dion", NOW - 100)
