@@ -178,6 +178,30 @@ class OfflineShopTest(unittest.TestCase):
         self.assertFalse(shop.leave())
         self.assertIsNone(shop.left)
 
+    def test_a_crafter_with_nothing_to_sell_works_for_others(self):
+        desk = FakeDesk(FakeSession({57: 1000}), self.root, goods=[])
+        stays = []
+        desk.craft_shop = FakeShop()
+        desk.service = SimpleNamespace(offers=lambda: [1], stayed=lambda seconds, jobs: stays.append(len(jobs)))
+
+        def open_service():
+            desk.craft_shop.listed = [{"recipe_id": 31, "item_id": 40, "price": 500}, {"recipe_id": 20, "item_id": 1463, "price": 300}]
+            return True
+
+        desk.open_service = open_service
+        shop = OfflineShop(desk, self.path)
+        self.assertFalse(shop.wanted())  # not without the switch
+        shop.crafts = True
+        self.assertTrue(shop.wanted())
+        self.assertTrue(shop.leave())
+        self.assertEqual(shop.left["kind"], "craft")
+        desk.session = FakeSession({57: 1800})
+        got = shop.back()
+        self.assertEqual((got["store"], got["adena"], got["deals"], stays), ("craft", 800, [], [2]))
+        desk.goods = [(1868, 10, 120)]
+        self.assertTrue(shop.leave())
+        self.assertEqual(shop.left["kind"], "sell")  # its goods come first
+
 
 class OfflineCommandTest(unittest.TestCase):
     """The mind's offline_shop command."""

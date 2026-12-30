@@ -27,6 +27,8 @@ class OfflineShop:
         self.path = path
         #: what the last return found (the mind's status shows it)
         self.returned: dict | None = None
+        #: a crafter with nothing to sell leaves a craft store
+        self.crafts = False
 
     # -- what is left -------------------------------------------------------
 
@@ -58,7 +60,11 @@ class OfflineShop:
 
     def wanted(self) -> bool:
         """A market in reach and something worth putting up."""
-        return self.desk.market_spot() is not None and bool(self.goods())
+        return self.desk.market_spot() is not None and (bool(self.goods()) or self.serves())
+
+    def serves(self) -> bool:
+        """It is a crafter that works for others, and has something to offer them."""
+        return self.crafts and self.desk.service is not None and bool(self.desk.service.offers())
 
     def leave(self, kind: str = "sell", items: list[tuple[int, int, int]] | None = None,
               title: str | None = None) -> bool:
@@ -68,11 +74,15 @@ class OfflineShop:
         store is closed again).
         """
         desk = self.desk
-        s, shop = desk.session, desk.shop
-        if kind == "buy":
+        if kind == "sell" and not items and not (items := self.goods()) and self.serves():
+            kind = "craft"
+        s, shop = desk.session, desk.craft_shop if kind == "craft" else desk.shop
+        if kind == "craft":
+            opened = desk.open_service()
+        elif kind == "buy":
             opened = bool(items) and desk.open_buy(items, title)
         else:
-            opened = desk.open_sell(items if items else self.goods(), title)
+            opened = desk.open_sell(items, title)
         if not opened:
             return False
         state = {"left_at": time.time(), "kind": kind, "listed": shop.listed, "adena": s.adena,
@@ -104,17 +114,22 @@ class OfflineShop:
         sell = state["kind"] != "buy"
         deals = []
         hours = (time.time() - state["left_at"]) / 3600.0
-        for item in state["listed"]:
+        for item in state["listed"] if state["kind"] != "craft" else ():  # what it made for others never was in its bag
             item_id, before = item["item_id"], int(state["bag"].get(str(item["item_id"]), 0))
             moved = (before - s.item_count(item_id)) if sell else (s.item_count(item_id) - before)
             moved = max(min(moved, int(item["count"])), 0)
             if moved:
                 deals.append({"item_id": item_id, "count": moved, "price": int(item["price"])})
                 desk.prices.see(item_id, int(item["price"]), "deal", state.get("name", ""), moved)
-        if sell:  # the hours offline count on the shelf clock of what it listed
+        earned = s.adena - int(state["adena"])
+        if state["kind"] == "craft":
+            if desk.service is not None and state["listed"]:  # the server tells it nothing of the jobs: the fees do
+                fee = min(i["price"] for i in state["listed"])
+                desk.service.stayed(hours * 3600.0, [{}] * min(earned // max(fee, 1), len(state["listed"])) if earned > 0 else [])
+        elif sell:  # the hours offline count on the shelf clock of what it listed
             desk.shelved(state["listed"], hours, {d["item_id"] for d in deals})
         summary = {"store": state["kind"], "hours": round(hours, 2), "deals": deals,
-                   "adena": s.adena - int(state["adena"]), "listed": state["listed"]}
+                   "adena": earned, "listed": state["listed"]}
         desk.log.write("offline_back", **summary)
         desk.prices.save()
         self._keep(None)

@@ -1069,8 +1069,8 @@ class MarketDesk:
         """Out of whatever store it sits in."""
         return all([self.shop.close(), self.craft_shop.close()])
 
-    def serve(self, stop: Callable[[], bool] | None = None, minutes: float | None = None) -> bool:
-        """Go to the market and sit in a craft store ``minutes`` (the persona's) or until ``stop()``."""
+    def open_service(self) -> bool:
+        """Go to the market and open a craft store with what it makes for others."""
         offers = self.service.offers() if self.service is not None else []
         if not offers:
             return False
@@ -1078,7 +1078,11 @@ class MarketDesk:
         title = next((t for t in self.rng.sample(CRAFT_TITLES[:-1], len(CRAFT_TITLES) - 1)
                       if len(t.format(names=self._short(names[0]))) <= STORE_MSG_MAX - 4), CRAFT_TITLES[-1])
         title = self._fitted(title, names)
-        if not self._open_somewhere(lambda: self.craft_shop.open(offers, title), self.craft_shop):
+        return self._open_somewhere(lambda: self.craft_shop.open(offers, title), self.craft_shop)
+
+    def serve(self, stop: Callable[[], bool] | None = None, minutes: float | None = None) -> bool:
+        """Sit in a craft store on the market for ``minutes`` (the persona's) or until ``stop()``."""
+        if not self.open_service():
             return False
         since = time.time()
         jobs = self.craft_shop.sit(minutes if minutes is not None else 10.0 + 20.0 * self.disposition.patience, stop)
