@@ -15,7 +15,8 @@ import pandas as pd
 from l2_agent.combat import HuntResult
 from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, HUMBLE_S, LAST_S, WEAKEST, DeadlyPlaces
 from l2_agent.hunting import Hunter
-from l2_agent.kbservice.places import hunting_places
+from l2_agent.density import spots_for
+from l2_agent.kbservice.places import _apart, hunting_places
 from l2_agent.kbservice.tables import KbTables
 from l2_agent.knowledge import NO_WAY
 from l2_agent.knowledge import Point
@@ -374,6 +375,57 @@ class GroundOfTheLeaderTest(unittest.TestCase):
                 self.assertTrue(m._travel("Fortress", 25, "Lead")[0])
                 self.assertEqual(self.went, [goal])
                 self.assertEqual(m._went[1:], goal)
+
+
+class SpotsTest(unittest.TestCase):
+    """2026-12-30: every party of a level went to the one spot of a place."""
+
+    def test_the_service_gives_spots_apart_from_each_other(self):
+        first, *looked = [{"x": x, "y": 0, "n": i} for i, x in enumerate((0, 1000, 3000, 4000, 6000, 9000, 12000, 15000, 18000))]
+        self.assertEqual([p["x"] for p in _apart(first, [first, *looked])], [3000, 6000, 9000, 12000, 15000])
+
+    def test_each_party_has_its_own_favourite_and_its_members_know_it(self):
+        place = {"place": "Fortress", "x": 0, "y": 0, "crowd": 4,
+                 "spots": [{"x": 3000, "y": 0, "crowd": 4}, {"x": 6000, "y": 0, "crowd": 4}, {"x": 9000, "y": 0, "crowd": 90}]}
+        first = [spots_for(place, 4, 25, f"Lead{i}")[0]["x"] for i in range(60)]
+        self.assertEqual(set(first), {0, 3000, 6000}, "not into the crowd")
+        self.assertEqual(first, [spots_for(place, 4, 25, f"lead{i}")[0]["x"] for i in range(60)])
+
+    def mind(self):
+        spot = {"y": 0, "z": 0, "crowd": 1, "fierce": 0, "way": 0}
+        place = {"place": "Fortress", "count": 50, "exit": [-9000, 0, 0], "x": 0, **spot, "others": [],
+                 "spots": [{"x": 3000, **spot}, {"x": 6000, **spot}]}
+        m = Mind.__new__(Mind)
+        party = SimpleNamespace(members={7: {"name": "Heal", "pos": None}})
+        m.session = SimpleNamespace(char=SimpleNamespace(level=25), position=(0, 0, 0), party=party, players={}, player_info={},
+                                    conn=SimpleNamespace(character_name="Lead"), own_windows=set(),
+                                    distance=lambda x, y: math.hypot(m.session.position[0] - x, m.session.position[1] - y),
+                                    knowledge=SimpleNamespace(hunting_places=lambda level: [place] if level == 25 else []))
+
+        def reach(spot, **_):
+            m.session.position = (spot.x, spot.y, spot.z)
+            return True
+
+        m.character = SimpleNamespace(traveller=SimpleNamespace(
+            nav=SimpleNamespace(geomap=SimpleNamespace(find_path=lambda a, b: [b])), reach=reach, in_a_town=lambda x, y: False),
+            fighter=SimpleNamespace(nav=None, deadly=deadly(9e6, 0, level=25)))
+        m._places_of, m._ways = (0, []), {}
+        return m
+
+    def test_elsewhere_is_a_spot_not_seen_taken(self):
+        m = self.mind()
+        self.assertTrue(m._travel("Fortress", 25)[0])
+        been = [m.session.position[0]]
+        for _ in range(2):
+            self.assertNotIn("taken", m._places()[0])
+            self.assertTrue(m._travel("Fortress", 25, elsewhere=True)[0])
+            been.append(m.session.position[0])
+        self.assertEqual(sorted(been), [0, 3000, 6000])
+        self.assertFalse(m._travel("Fortress", 25, elsewhere=True)[0])
+        self.assertTrue(m._places()[0]["taken"])
+        self.assertTrue(m._travel("Fortress", 25)[0], "told to go there it goes all the same")
+        m._taken = tuple((x, y, time.time() - 1) for x, y, _ in m._taken)
+        self.assertNotIn("taken", m._places()[0], "after a while it looks again")
 
 
 class WayToThePlaceTest(unittest.TestCase):

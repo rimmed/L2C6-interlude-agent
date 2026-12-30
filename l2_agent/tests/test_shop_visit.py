@@ -69,7 +69,7 @@ class NeedTest(unittest.TestCase):
 
     def test_a_beginners_weapon_after_a_lost_level(self):
         e = needs([])
-        e.gear = SimpleNamespace(waiting=lambda: {"weapon": {6367}}, favourite="")
+        e.own = SimpleNamespace(waiting=lambda: {"weapon": {6367}}, favourite="")
         e.upgrade = lambda: {"item": 1}
         self.assertGreater(e.need_of_shop(0.5), 0.8)
         e.upgrade = lambda: None

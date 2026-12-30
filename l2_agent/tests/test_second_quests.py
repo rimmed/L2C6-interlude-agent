@@ -388,7 +388,7 @@ class Patience(unittest.TestCase):
 
         bought = []
         it.workshop = SimpleNamespace(crystallize=crystallize)
-        it.equipment = SimpleNamespace(wanted={9}, stock=stock)
+        it.equipment = SimpleNamespace(wanted={9}, stock=stock, not_for_sale=set)
         it._crystals(1458, 70)
         self.assertEqual(bought, [{2: 2}])  # 43 are missing
         self.assertGreaterEqual(have[1458], 70)

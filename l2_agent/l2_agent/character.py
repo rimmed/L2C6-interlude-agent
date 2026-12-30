@@ -14,6 +14,7 @@ import logging
 import random
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from l2_client import packets
@@ -47,6 +48,7 @@ from .rooms.table import dungeon_at
 from .second_career import SECOND_PROFESSIONS, SecondCareer
 from .second_quests import MARK_QUESTS
 from .session import Session, SessionConfig
+from .shadow import GONE_MIN, ShadowArms
 from .sight.writer import SightWriter
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
@@ -90,6 +92,8 @@ QUICK_STEP_S = 1.5
 CAREER_FEAR = 0.12
 #: the way to a merchant with fists, without which the monk's quest does not begin
 FISTS_LIKED = 0.85
+#: the shadow weapons for its coupons: with a guild master near, and a trip to a town for them
+SHADOW_NEAR, SHADOW_TRIP = 0.9, 0.8
 #: after so many deaths and vain tries of late the class quest lets it look for a party again; looked at this often
 QUEST_TROUBLE, QUEST_CALLS_S = 1.5, 60.0
 #: who went hunting this often in a row with that quest open has other things in mind: it calls again after a while
@@ -190,6 +194,7 @@ class Character:
         self.session: Session | None = None
         self.mind = None
         self.market: MarketDesk | None = None
+        self.arms: ShadowArms | None = None
         self.signs: SignsDesk | None = None
         self.clan_desk: ClanDesk | None = None
         self.watch = None
@@ -229,6 +234,7 @@ class Character:
         self.trader.no_warehouse = set(self.state.no_warehouse)
         self.trainer = SkillTrainer(s, self.traveller, self.talker)
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
+        self.arms = ShadowArms(s, self.equipment, self.trader, self.traveller)
         self.hunt_check = HuntCheck(s, self.equipment, self.persona.conscientiousness)
         self.quests = QuestRunner(s, self.traveller, self.talker, self.hunter)
         self.quests.fruitless, self.quests.pace = self.state.fruitless, self.state.quest_pace
@@ -239,7 +245,7 @@ class Character:
             self.market = MarketDesk(s, self.agent, self.persona.traits, self.persona.motives, self.trader,
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
-            self.equipment.wish = self.market.dress(self.equipment.gear, self.equipment.wear_best)
+            self.equipment.wish = self.market.dress(self.equipment.own, self.equipment.wear_best)
             self.equipment.of_players = self.market.before_merchant
             self.equipment.kept_back = self._kept_back
             self.hunter.gather = self.market.gather
@@ -266,6 +272,7 @@ class Character:
             self.trainer.kept_sp = lambda: self.clan_desk.saving()[1]
         s.listeners.append(self._refresh_status)
         s.tickers.append(SightWriter(self).tick)
+        s.tickers.append(self.arms.tick)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
         self.errands.settle(3.0)
@@ -575,6 +582,9 @@ class Character:
         career, saving = self._career_due(), self._saving()
         if self._wants_fists():
             out.append(Option(("weapon",), FISTS_LIKED))
+        arms = self._wants_shadow(saving)
+        if arms:
+            out.append(Option(("shadow",), arms))
         if career:
             # the test quest leads through dangerous places: skills, gear and potions first (they score higher)
             if self.career.has_proof():
@@ -757,6 +767,14 @@ class Character:
         career = self.career
         return career is not None and self.equipment.gear.favourite == FISTS and not career.has_proof() \
             and self.equipment.far_weapon() is not None
+
+    def _wants_shadow(self, saving: bool) -> float:
+        """How much it wants the weapons for its coupons (:class:`~.shadow.ShadowArms`), 0: not now."""
+        if not self.arms.due():
+            return 0.0
+        if self.arms.near() is not None:
+            return SHADOW_NEAR
+        return SHADOW_TRIP if not saving and self.arms.due(GONE_MIN) and self.arms.master() is not None else 0.0
 
     def _fear(self) -> float:
         """Deaths on the way of the test quest without progress, at this level or (a death may cost one) above; old ones count less."""
@@ -991,15 +1009,27 @@ class Character:
     def _do_clan(self, what: str) -> bool:
         return self.clan_desk.run(what)
 
+    @contextmanager
+    def _sparing(self):
+        """A stay in a store: a shadow weapon in the hand would run out there."""
+        spared = self.arms is not None and self.arms.spare()
+        try:
+            yield
+        finally:
+            if spared:
+                self.equipment.wear_best()
+
     def _do_market_sell(self) -> bool:
         self.market.plan(write=True)
-        done = self.market.market_sell(stop=self._market_stop)
+        with self._sparing():
+            done = self.market.market_sell(stop=self._market_stop)
         self._sat = self._sat or done
         return done
 
     def _do_market_buy(self) -> bool:
         """A buy store for the goods of the next piece of gear."""
-        done = self.market.market_buy(self.market.buy_items(), stop=self._market_stop)
+        with self._sparing():
+            done = self.market.market_buy(self.market.buy_items(), stop=self._market_stop)
         self._bought_at = time.time()
         return done
 
@@ -1114,7 +1144,8 @@ class Character:
             self.equipment.stock(order.buy)
         for item_id, lacks in planner.bill(order.recipe, order.runs).lacks.items():
             if item_id in GRADES:
-                for item in planner.scraps(item_id, lacks, frozenset(order.buy)):
+                kept = self.equipment.not_for_sale()
+                for item in (i for i in planner.scraps(item_id, lacks, frozenset(order.buy)) if i["item_id"] not in kept):
                     if self._market_stop():
                         return False
                     self.workshop.crystallize(item)
@@ -1161,6 +1192,9 @@ class Character:
 
     def _do_gear(self, _level: int) -> bool:
         return self.equipment.buy_upgrades()
+
+    def _do_shadow(self) -> bool:
+        return self.arms.take()
 
     def _do_weapon(self) -> bool:
         return self.equipment.buy_far_weapon()

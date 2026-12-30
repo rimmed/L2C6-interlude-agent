@@ -335,7 +335,9 @@ class Traveller:
                 return True
             if not (asked or s.world.dead or self.nav.interrupted):
                 self.interrupted = False
-                if time.time() < self._no_scroll_until and self._ignored_at is not None and self.observer is None \
+                # a step it took none of says nothing: where the map had no way the server was not asked. 2026-12-30: one
+                # with Zariche in hand, whom no scroll takes home, logged in 389 times in five hours and never hunted
+                if self.nav.stepped and time.time() < self._no_scroll_until and self._ignored_at is not None and self.observer is None \
                         and self._ignored_at.distance(*s.position[:2]) < FROZEN:
                     raise Frozen(f"neither scroll nor step at {s.position}")
                 if time.time() < deadline and self._shut_in():

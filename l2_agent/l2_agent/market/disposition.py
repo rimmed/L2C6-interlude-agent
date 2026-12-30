@@ -147,6 +147,7 @@ class LootDisposition:
         value = p.value(batch.item_id, now) * n
         minute = view.minute_value * (1.3 - 0.6 * self.patience)
         adena: dict[str, float] = {}
+        hopeless = False  # nobody is likely to buy it, now or later
         minutes: dict[str, float] = {}
         bonus: dict[str, float] = {}
         price, target = 0, ""
@@ -186,8 +187,11 @@ class LootDisposition:
             price = ask
             if sells < (NO_BUYER_OFFLINE if view.offline else NO_BUYER):  # it would stand there for nothing
                 del adena["market_sell"], minutes["market_sell"], bonus["market_sell"]
+                hopeless = batch.need < NEEDED
 
-        if "npc_sell" not in adena or not self.plain(batch.item_id):  # nobody stows a wooden helmet away
+        # nobody stows a wooden helmet away, nor what no player buys and it does not need itself: "later" would be never.
+        # 2026-12-30 they stowed 170 things an hour, bones and thread for the most part, and only crafters fetch any again
+        if "npc_sell" not in adena or not hopeless and not self.plain(batch.item_id):
             adena["keep"] = value * (batch.need * BUY_BACK + (1.0 - batch.need) * LATER)
             minutes["keep"] = WAREHOUSE_MIN
             bonus["keep"] = (self.hoard - 0.5) * 0.4 * value

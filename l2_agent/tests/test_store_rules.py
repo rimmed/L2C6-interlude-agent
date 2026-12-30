@@ -159,6 +159,16 @@ class ChanceTest(unittest.TestCase):
             self.assertNotIn("market_sell", d.scores)
             self.assertIn("npc_sell", d.scores)
 
+    def test_what_nobody_buys_is_not_stowed_away(self):
+        """2026-12-30: 170 things an hour went to the warehouse, animal bones and thread, and none was ever fetched."""
+        for kind in ("material", "recipe", "loot"):
+            for minute in (10.0, 3000.0):
+                d = self.book.decide(Batch(COAL, 1, 100, "Coal", kind, 0.26), MarketView(True, minute_value=minute))
+                self.assertEqual(d.path, "npc_sell", (kind, minute))
+        self.assertIn("keep", self.book.decide(Batch(COAL, 1, 100, "Coal", "recipe", 0.7), MarketView(True)).scores, "it needs it")
+        self.demand.note(COAL, "asked", "Tetera")
+        self.assertIn("keep", self.decide().scores, "somebody may buy it")
+
     def test_once_players_ask_for_them(self):
         self.demand.note(COAL, "asked", "Tetera")
         d = self.decide()
