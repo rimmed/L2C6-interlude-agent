@@ -18,7 +18,8 @@ from ..knowledge import GRADED_SHOTS
 from ..market.deal import MEET_S, OFF, TRIP_WORTH
 from ..market.places import TOWN_REACH, Landmark, beside, landmark_for, landmark_in, nearest_market, town_in
 from .craft_talk import CraftTalk
-from .haggle import Haggle, adena_text, item_of, numbers, parse_offer, side_of
+from .haggle import RECIPE, Haggle, adena_text, item_of, numbers, parse_offer, recipe_product, side_of
+from .recipe_talk import RecipeTalk
 from .router import skeleton
 
 ADENA = 57
@@ -106,6 +107,8 @@ class MarketTalk:
         self.rng = rng or random.Random()
         #: the talk about work: crafters and their customers
         self.crafts = CraftTalk(self.rng)
+        #: recipes asked for, and offered to who asked
+        self.recipes = RecipeTalk(self._called, self.rng)
         self.talks: dict[tuple[str, str], Talk] = {}
         self.shout_at: dict[str, float] = {}
         #: agent -> shots it told of: item id -> (when to tell again, how many there were)
@@ -421,6 +424,10 @@ class MarketTalk:
             return asks
         if not self.partner(link, now) and (work := self.crafts.shout(link, now)):
             return work
+        if not link.status.get("party") and not self.partner(link, now) \
+                and (asks := self.recipes.shout(link, str(self._market(link).get("town") or ""), now)):
+            self.advertised[link.name] = ("wtb", str(self._market(link).get("town") or ""), now)
+            return asks
         due = self.shout_at.get(link.name)
         if due is None:
             self.shout_at[link.name] = now + self.rng.uniform(*SHOUT_EVERY_S) * self.rng.random()
@@ -506,7 +513,24 @@ class MarketTalk:
         item_id, name = int(entry["item_id"]), str(entry.get("name") or entry["item_id"])
         if item_id in GRADED_SHOTS:  # "B-grade" alone says nothing to anybody
             return UA_NAMES.get(item_id) or name
+        if RECIPE.match(name):  # "D-Grade" alone says nothing either
+            product, percent = recipe_product(name)
+            return "рецепт " + (UA_NAMES.get(item_of(product, {})) or product) + (f" {percent}%" if percent < 100 else "")
         return UA_NAMES.get(item_id) or name.split(":")[-1].strip()
+
+    def news(self, link, now: float) -> tuple[str, str] | None:
+        """The agent has a thing somebody asked for: the buyer and the whisper that begins the haggling."""
+        if self.partner(link, now) or (found := self.recipes.news(link, now)) is None:
+            return None
+        entry, line = found
+        buyer = str(entry["for"])
+        if self.active(link.name, buyer, now) is not None:
+            return None
+        name, ask = self._called(entry), int(entry["ask"])
+        self.talks[(link.name, buyer)] = Talk(link, buyer, Haggle(
+            True, int(entry["item_id"]), name, 1, ask, int(entry["least"]), _traits(link), self.rng, float(entry.get("value") or 0)),
+            now, str(entry.get("town") or ""))
+        return buyer, line
 
     def _buys(self, link, wants: list[dict], town: str, now: float) -> str:
         names = ", ".join(self._called(w) for w in self.rng.sample(wants, min(3, len(wants))))

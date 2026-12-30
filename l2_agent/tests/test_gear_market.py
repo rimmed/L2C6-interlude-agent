@@ -515,18 +515,21 @@ class SellingLikedTest(unittest.TestCase):
     """Goods worth a store win against a middling quest (0.55) and the hunt, whatever they bring."""
 
     def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0,
-                known=True, vain=0.0, sat=False, elsewhere=0.0, serves=(), ordered=None):
+                known=True, vain=0.0, sat=False, elsewhere=0.0, serves=(), ordered=None,
+                breaks=(), piece=None):
         desk = SimpleNamespace(
             wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
             vain=lambda: vain, looked_for_nothing=lambda: 0,
-            craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order, wares=lambda: wares),
+            craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order, wares=lambda: wares,
+                                  crystals=SimpleNamespace(piece=lambda: piece)),
             service=SimpleNamespace(offers=lambda: list(serves), hoped=lambda _offers: 9000.0, vain=lambda: 0.0),
             orders=SimpleNamespace(ready=lambda: ordered), town="Gludin", stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
             minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
             chosen=lambda way: [1] if way == "market_sell" else [], gain=lambda _way: gain,
             trip_gain=lambda: elsewhere if on_market else gain, buy_items=lambda: list(lacks))
         player = SimpleNamespace(
-            market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, handover=None, _must_shop=lambda: False,
+            market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, handover=None,
+            _kept_for_work=lambda: False, _to_break=lambda: list(breaks), _must_shop=lambda: False,
             cfg=SimpleNamespace(craft_service=bool(serves)), _bought_at=time.time() - sat_ago, _sat=sat,
             persona=SimpleNamespace(economy=economy, openness=0.5, conscientiousness=0.5),
             traveller=SimpleNamespace(town=SimpleNamespace(contains=lambda *_: True)))
@@ -535,6 +538,11 @@ class SellingLikedTest(unittest.TestCase):
     def test_a_crafter_looks_into_its_warehouse_once(self):
         self.assertGreater(self.options(known=False)["stockroom"], 0.7)
         self.assertNotIn("stockroom", self.options())
+
+    def test_crystals_for_sale(self):
+        self.assertFalse({"crystallize", "crystals"} & set(self.options()))
+        self.assertGreater(self.options(breaks=[1])["crystallize"], 0.7)
+        self.assertGreater(self.options(piece=(40, 25080, 3000.0))["crystals"], 0.0)
 
     def test_a_store_here(self):
         self.assertGreater(self.options()["market_sell"], 0.6)

@@ -17,6 +17,8 @@ from .town_shops import TownShops
 CRYSTALS = {1458: "D", 1459: "C", 1460: "B", 1461: "A", 1462: "S"}
 #: shots no merchant sells are worth this much more than the merchants' price would be
 SHOTS_SCARCE = 1.25
+#: ... and a crystal so much more than its reference price, to who cannot break gear
+CRYSTAL_SCARCE = 1.25
 
 
 class ItemSources:
@@ -44,6 +46,10 @@ class ItemSources:
             piece = self.scrap(CRYSTALS[item_id], 1)
             here = piece[1] / self.crystals_in(piece[0]) if piece is not None else None
         return value if here is None else min(here, value) if self.prices.market(item_id) is not None else here
+
+    def crystal_worth(self, crystal: int) -> int:
+        """The most who needs a crystal and cannot break gear pays for it: everybody knows no merchant has them."""
+        return round(self.knowledge.item_price(crystal) * CRYSTAL_SCARCE)
 
     def scarce(self, item_id: int) -> bool:
         """Whether it is a shot of a grade that no merchant sells."""

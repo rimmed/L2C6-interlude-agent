@@ -127,6 +127,8 @@ SOLD_LITTLE = 0.8
 STOCKROOM_LIKED = 0.75
 #: the steps out among the monsters: what they bring is its income
 HUNTS = frozenset(("hunt", "mind", "quest", "career", "company", "signs"))
+#: ... and to break the gear a merchant would get for half its price, before the visit to one
+CRYSTALLIZE_LIKED = 0.9
 #: what it made for the player's other dwarf is brought there before the next order
 HANDOVER_LIKED = 0.8
 #: under this need of a shop nobody goes to one for its own sake
@@ -718,6 +720,11 @@ class Character:
                 out.append(Option(("stockroom",), STOCKROOM_LIKED))
             if self.handover is not None and m.market_spot() is not None and self.handover.load() is not None:
                 out.append(Option(("handover",), HANDOVER_LIKED))
+            if self._to_break():
+                out.append(Option(("crystallize",), CRYSTALLIZE_LIKED))
+            piece = m.craft.crystals.piece() if order is None and not self._kept_for_work() else None
+            if piece is not None:  # a merchant's piece, broken for who looks for crystals
+                out.append(Option(("crystals",), likes.craft(p, piece[2], minute, False)))
             if order is not None:  # its own shots before the hunt; for sale it is work like any other
                 out.append(Option(("craft",), 0.7 if order.own else likes.craft(p, order.gain, minute, self._sat)))
             if m.market_spot() is not None and time.time() - self._bought_at > BUY_AGAIN_S:
@@ -1170,6 +1177,31 @@ class Character:
             return False
         room.fetch(self.market.craft.stowed_recipes(room.counts))
         return True
+
+    def _kept_for_work(self) -> bool:
+        """It saves for its own work: no adena for other trade."""
+        return self.market.saving is not None and self.market.saving.lacks() > 0
+
+    def _do_crystallize(self) -> bool:
+        """Break the gear a merchant would get for half its price."""
+        return sum(self._break(item) for item in self._to_break()) > 0
+
+    def _to_break(self) -> list[dict]:
+        kept = self.equipment.not_for_sale()
+        return [item for item in self.market.to_break() if item["item_id"] not in kept]
+
+    def _do_crystals(self) -> bool:
+        """Buy a piece of the merchants, break it and have crystals to sell."""
+        piece = self.market.craft.crystals.piece()
+        if piece is None or not self.equipment.stock({piece[0]: 1}).get(piece[0]):
+            return False
+        item = next((i for i in self.session.char.items if i["item_id"] == piece[0] and not i.get("equipped")), None)
+        return item is not None and self._break(item, piece[1]) > 0
+
+    def _break(self, item: dict, paid: int = 0) -> int:
+        got = self.workshop.crystallize(item)
+        self.market.log.write("crystals", item_id=item["item_id"], count=got, paid=paid)
+        return got
 
     def _do_craft(self) -> bool:
         """One order: the goods from the merchants, crystals out of the spare gear, then the work."""

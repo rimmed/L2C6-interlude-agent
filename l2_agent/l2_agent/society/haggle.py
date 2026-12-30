@@ -68,7 +68,7 @@ OTHER_THING = """armor armour gloves gaiters boots shirt helmet helm shoes stock
  axe club staff blade dagger sword bow spear mace hammer knife dirk halberd katana arrow
  recipe spellbook fragment pattern design piece pouch purse head potion hard reinforced plated crafted banded scale
  sealed cursed puma lion manticore drake dragon draconic elven black mithril adamantite crystal""".split()
-SHOTS = r"\b(bsps|bs|bss|sps|spiritshot\w*|blesed spiritshot\w*|soulshot\w*|s|soski|sosk\w*|shot\w*)\b:? ?(d|c|b|a|s|nh|ng|no hrade)?\b"
+SHOTS = r"\b(bsps|bs|bss|sps|spiri(?:tsh|ch)ot\w*|blesed spiri(?:tsh|ch)ot\w*|soulshot\w*|s|soski|sosk\w*|shot\w*)\b:? ?(d|c|b|a|s|nh|ng|no hrade)?\b"
 #: the trade side of a line
 SELL_WORDS = r"\b(wts|selling|sell)\b|продам|продаю|продаєм|prodam|prodau"
 BUY_WORDS = r"\b(wtb|buying|buy)\b|куплю|купляю|скуп|kuplu|kupl"
@@ -132,19 +132,48 @@ def _by_itself(line: str, start: int, end: int) -> bool:
     return not (before is not None and before[1] in _OTHER or after is not None and after[1] in _OTHER)
 
 
+#: "рецепт сс д", "Recipe: Soulshot: D-Grade", "рецепт Great Sword 60%"
+RECIPE = re.compile(r"рецепт\w*|\brecip\w*|\brecept\w*|\bretsept\w*", re.IGNORECASE)
+PERCENT = re.compile(r"\(?\b(\d{1,3})\s*%\)?")
+
+
+def recipe_product(name: str) -> tuple[str, int]:
+    """What a recipe makes, by the item's name, and how often it works in per cent."""
+    percent = PERCENT.search(name)
+    return PERCENT.sub("", name.split(":", 1)[-1]).strip(), int(percent[1]) if percent else 100
+
+
+def _recipe_of(text: str, names: dict[int, str]) -> int | None:
+    """Which of the recipes among ``names`` the text names; without a chance in it, the surest."""
+    asked, body = PERCENT.search(text), RECIPE.sub(" ", PERCENT.sub(" ", text))
+    s, shot, found = skeleton(body), item_of(body, {}), []
+    for item_id, name in names.items():
+        if not RECIPE.match(name):
+            continue
+        product, percent = recipe_product(name)
+        full = skeleton(product)
+        if asked and int(asked[1]) != percent or "package" in name.lower():
+            continue
+        if shot is not None and item_of(product, {}) == shot or full and re.search(rf"\b{re.escape(full)}\b", s):
+            found.append((len(full), percent, item_id))
+    return max(found)[2] if found else None
+
+
 def item_of(text: str, names: dict[int, str] | None = None) -> int | None:
     """
     The item the text names: the shots and their grades, the given names, then the players' words. A word that is
     only a part of another thing's name names nothing: 142 adena were agreed on for a Bone Helmet by one who had bones
     to sell (2026-12-26).
     """
+    if RECIPE.search(text):
+        return _recipe_of(text, names or {})
     s = skeleton(text)
     shots = re.search(SHOTS, s)
     if shots:
         kind, grade = shots.group(1), (shots.group(2) or "d")
         grade = "" if grade in ("nh", "ng", "no hrade") else grade
         table = BLESSED if kind in ("bsps", "bs", "bss") or kind.startswith("blesed") else \
-            SPIRITSHOTS if kind.startswith(("sps", "spirit")) else SOULSHOTS
+            SPIRITSHOTS if kind.startswith(("sps", "spiri")) else SOULSHOTS
         if kind != "s" or shots.group(2):  # a lone "s" is no soulshot
             return table[grade]
     for name_id, name in sorted((names or {}).items(), key=lambda kv: -len(kv[1])):
@@ -197,6 +226,8 @@ def parse_offer(text: str, names: dict[int, str] | None = None,
         item_id = item_of(part, names)
         if item_id is None:
             continue
+        if RECIPE.search(part):
+            part = PERCENT.sub(" ", part)
         count, price, _ = numbers(part, value(item_id) if value else None)
         out.append(Offer(side, item_id, count, price))
     return out
