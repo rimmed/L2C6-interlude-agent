@@ -289,6 +289,8 @@ class HuntCheck:
         """
         if self.escort is not None:
             self.escort.supply()
+        if self.equipment.arms is not None:
+            self.equipment.arms.drop_by()  # another weapon takes other shots
         self.shots_of_players(now, **place)
         windows = self.escort is not None and now - self._windows_at >= AGAIN_S and self.escort.potions_wanted() > 0
         if self.ready(**place) and not windows:

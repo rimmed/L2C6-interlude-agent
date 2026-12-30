@@ -329,14 +329,16 @@ class JourneyTest(unittest.TestCase):
     def test_a_new_login_when_the_server_ignores_the_steps_too(self):
         t = self.start(Point(0, 0, 0))
         del t.walk
-        t.nav.move_to, t.nav.interrupted = lambda *a: False, False
+        t.nav.move_to, t.nav.interrupted, t.nav.stepped = lambda *a: False, False, True
         t._shut_in, t.no_way = lambda: False, lambda *_: True
         t.session.journal = Journal(None)
         self.assertFalse(t.walk(self.GOAL))
         t._no_scroll_until, t._ignored_at = time.time() + 300, Point(10, 0, 0)
         with self.assertRaises(Frozen):
             t.walk(self.GOAL)
-        t._ignored_at = Point(5000, 0, 0)  # it has walked since
+        t.nav.stepped = False  # no way on the map: the server was not asked for a step
+        self.assertFalse(t.walk(self.GOAL))
+        t.nav.stepped, t._ignored_at = True, Point(5000, 0, 0)  # it has walked since
         self.assertFalse(t.walk(self.GOAL))
 
     def test_runs_on_out_of_a_fight_without_an_end(self):
