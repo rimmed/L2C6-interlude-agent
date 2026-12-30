@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Callable
 
 from l2_actor.executor import BUFF_POTIONS, HEALING_POTION_IDS
 from l2_client import packets
@@ -164,6 +165,8 @@ class Equipment:
         self.gear = GearRater(session)
         #: when it waits for a player's offer instead of paying the merchant (``market.gear_wish.GearWish``)
         self.wish = None
+        #: (item id, the merchant's price) -> whether a player sold it one as good for less (``MarketDesk.before_merchant``)
+        self.of_players: Callable[[int, int], bool] | None = None
         #: adena the shops must leave: the fare of the next journey
         self.kept = 0
         #: adena the gear must leave, e.g. a leader's for its clan's next level (shots and potions are bought all the same)
@@ -358,12 +361,18 @@ class Equipment:
         for _ in range(8):
             worn = self._equipped_ids()
             best = self.best_upgrade()
-            if best is None or not self.trader.buy(best["merchant"], {best["item"]: 1}, best["list"]).get(best["item"]):
+            if best is None or not self._buy_piece(best):
                 break
             self.wear_best()
             if self._equipped_ids() == worn:
                 break
         return self._equipped_ids() != before
+
+    def _buy_piece(self, best: dict) -> bool:
+        """The piece :meth:`best_upgrade` chose, of a player when one near by has it cheaper, else of the merchant."""
+        if self.of_players is not None and self.of_players(best["item"], best["price"]):
+            return True
+        return bool(self.trader.buy(best["merchant"], {best["item"]: 1}, best["list"]).get(best["item"]))
 
     def _equipped_ids(self) -> set[int]:
         return {i["object_id"] for i in self.session.char.items if i.get("equipped")}
@@ -603,7 +612,7 @@ class Equipment:
             self.recover()
         self._buy_beast_shots()
         best = self.best_upgrade() if gear else None
-        if best is not None and self.trader.buy(best["merchant"], {best["item"]: 1}, best["list"]).get(best["item"]):
+        if best is not None and self._buy_piece(best):
             self.wear_best()
         self.auto_shots()
         no_potions = healing_potions(s) < cfg.potions_min and s.adena >= 500

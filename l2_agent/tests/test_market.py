@@ -400,7 +400,7 @@ class DispositionTest(unittest.TestCase):
         self.assertEqual(d.path, "keep")
 
     def test_a_trader_sits_with_valuable_goods(self):
-        d = self.decide(Batch(1804, 4, 3, "Recipe", "recipe", 0.0), MarketView(True, 0, 120, 100), economy=0.9,
+        d = self.decide(Batch(1804, 4, 3, "Recipe", "recipe", 0.0), MarketView(True, 0, 120, 100, offline=True), economy=0.9,
                         conscientiousness=0.8, stability=0.8, risk=0.9)
         self.assertEqual(d.path, "market_sell")
         self.assertGreater(d.price, PriceBook(self.k).npc_buys(1804))

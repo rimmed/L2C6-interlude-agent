@@ -240,6 +240,7 @@ class Character:
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
             self.equipment.wish = self.market.dress(self.equipment.gear, self.equipment.wear_best)
+            self.equipment.of_players = self.market.before_merchant
             self.equipment.kept_back = self._kept_back
             self.hunter.gather = self.market.gather
             self.hunt_check.players = self._shots_of_players
@@ -974,7 +975,7 @@ class Character:
     def _kept_back(self) -> dict:
         """``supply_market`` by the market's last plan."""
         return {} if self.market is None else {"hold": self.market.held(),
-                                               "stash": {d.batch.item_id for d in self.market.chosen("keep")}}
+                                               "stash": {d.batch.item_id for d in self.market.chosen("keep") if not d.extra.get("talk")}}
 
     def _do_signs(self, what: str) -> bool:
         s, level, deaths = self.session, self.session.char.level, self.fighter.deaths

@@ -21,8 +21,15 @@ SAYS = {"sold": 2.0, "asked": 1.0, "bid": 1.0}
 LEFT_HOUR, LEFT_MOST = 2.0, 3.0
 #: the sightings the base chance weighs; what one of the same kind says against one of the item itself
 BASE_WEIGHS, SAME_KIND = 3.0, 0.3
+#: ... and what it weighs for loot: a player soon believes its own eyes there; a crafter does not give up its work so fast
+LOOT_WEIGHS = 2.0
+#: who asks for loot in the chat buys it by a talk, seldom in the store: of the 4000 materials asked for in the night of
+#: 2026-12-30 165 were sold so and none in 1700 places of online stores. Such a wish says so much there, and is old so soon
+ASKED_LOOT, ASKED_HALF_S = 0.3, 2 * 3600.0
 #: a sighting's weight halves in this long (seconds); one under this weight is forgotten
 HALF_LIFE_S, FORGET = 24 * 3600.0, 0.05
+#: so long somebody is taken to want the thing still: a crafter gathers the goods of a piece for days
+ASKED_S = 24 * 3600.0
 #: the sightings kept
 KEPT = 300
 #: the same player asks for the same thing again within this long: one wish
@@ -56,19 +63,27 @@ class DemandMemory:
     def _weight(sighting: tuple, now: float) -> float:
         return sighting[3] * 0.5 ** ((now - sighting[0]) / HALF_LIFE_S)
 
-    def chance(self, item_id: int, base: float) -> float:
-        """The chance that the item sells in a store; ``base``: that of a thing it knows nothing about."""
+    def chance(self, item_id: int, base: float, loot: bool = False) -> float:
+        """The chance that the item sells in a store; ``base``: that of a thing not known yet, ``loot``: not its own work."""
         now, kind = self.clock(), self.kind_of(item_id)
         bought = left = 0.0
+        weighs = LOOT_WEIGHS if loot else BASE_WEIGHS
         for sighting in self.seen:
             same = 1.0 if sighting[1] == item_id else SAME_KIND if self.kind_of(sighting[1]) == kind else 0.0
             if same:
                 weight = same * self._weight(sighting, now)
+                if loot and sighting[2] == "asked":
+                    weight = same * sighting[3] * ASKED_LOOT * 0.5 ** ((now - sighting[0]) / ASKED_HALF_S)
                 if sighting[2] == "left":
                     left += weight
                 else:
                     bought += weight
-        return (BASE_WEIGHS * base + bought) / (BASE_WEIGHS + bought + left)
+        return (weighs * base + bought) / (weighs + bought + left)
+
+    def asked(self, item_id: int) -> bool:
+        """Whether it saw somebody ask for the thing or a buy store take it of late."""
+        now = self.clock()
+        return any(s[1] == item_id and s[2] in ("asked", "bid") and now - s[0] < ASKED_S for s in self.seen)
 
     def wished(self, most: int) -> list[int]:
         """What it has seen bought or asked for, the most first."""

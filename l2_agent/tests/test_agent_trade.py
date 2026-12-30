@@ -240,7 +240,7 @@ class BargainTest(unittest.TestCase):
         desk.wanting = {SKIN: wants()}
         desk.browser = SimpleNamespace(
             offers={7: (time.time(), [{"item_id": SKIN, "count": 500, "price": price}, {"item_id": 1, "count": 1, "price": 1}])},
-            shops_near=lambda kind: [{"object_id": 7, "name": "Tetera"}])
+            shops_near=lambda kind: [{"object_id": 7, "name": "Tetera"}], known=lambda *_: True)
         return desk
 
     def test_bought_at_its_price_and_not_with_all_its_adena(self):
