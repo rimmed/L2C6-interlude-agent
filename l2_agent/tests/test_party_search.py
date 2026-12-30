@@ -16,6 +16,7 @@ from l2_agent.roles import party_role
 from l2_agent.society.ads import GATHERS, SEEKS, Ad, AdMemory, AdReader, FADES_S
 from l2_agent.society.party_contract import PartyContract
 from l2_agent.society.party_finder import ALONE, CANCEL_S, GATHERING, PLAYING, PartyFinder, Say
+from l2_agent.society.party_life import PartyLife
 from l2_agent.society.party_talk import AGREE, ASK, BOTH, FACTS, OFFER, REFUSE, WHO, WORDS, PartyTalk
 from l2_agent.society.party_wish import LOOKS_FROM, SAYS_YES_FROM, WORK_S, PartyWish
 from l2_agent.society.router import QUESTION, SMALLTALK
@@ -127,7 +128,7 @@ class TalkTest(unittest.TestCase):
                 self.assertTrue(ukrainian(text), text)
                 if key in means:
                     self.assertEqual(getattr(talk.read(text), "kind", None), means[key], text)
-                if key in ("go", "here", "move", "empty"):
+                if key in ("go", "here", "move", "empty", "thin"):
                     self.assertEqual(talk.goes_to(text), "Windy Hill", text)
                 self.assertEqual(talk.asks_ready(text), key == "ready_ask", text)
                 self.assertEqual(talk.is_ready(text), key in ("ready", "ready_less"), text)
@@ -534,6 +535,35 @@ class FinderTest(unittest.TestCase):
         out = begin(near, "looks for a monster")  # nothing left in the middle of the place: another one
         travel = next(o for o in out if not isinstance(o, Say) and o["kind"] == "travel")
         self.assertEqual(travel["args"]["place"], PLACES[1]["place"])
+
+    def test_a_leader_that_waits_for_monsters_again_and_again_goes_elsewhere(self):
+        """2026-12-30: parties stayed on crowded grounds for up to 40 minutes, no single wait lasted a whole minute."""
+        near = [{**PLACES[0], "distance": 500}, {**PLACES[1], "distance": 20000}]
+        party = [{"name": "Heal", "class_id": 15, "level": 26, "distance": 100}]
+        far = "the monsters are far off"
+
+        def hunts(waits, play=far, looks=330):
+            """Rounds of 40 s, ``waits`` of the 20 looks in one without a fight."""
+            self.setUp()
+            self.turn(party=party, party_leader="me", places=near, play="fight")
+            self.finder.state, self.finder.place, self.finder.trip = PLAYING, PLACES[0]["place"], None
+            self.finder.size = 2
+            return [o for i in range(looks) for o in self.turn(2.0, play=play if i % 20 < waits else "fight")
+                    if not isinstance(o, Say) and o["kind"] == "travel"]
+
+        self.assertEqual(hunts(4), [], "a wait now and then is a hunt as any other")
+        self.assertEqual(hunts(12, "rest"), [], "a rest is no lack of monsters")
+        self.assertEqual(hunts(12, looks=200), [], "not after a few minutes")
+        self.assertEqual([o["args"]["place"] for o in hunts(12)][:1], [PLACES[1]["place"]])
+
+    def test_looks_for_monsters_are_counted_only_while_it_plays(self):
+        life = PartyLife(persona(), random.Random(1))
+        life.begin(0.0)
+        status = {"play": "the monsters are far off"}
+        self.assertFalse(any(life.thin(status, 100.0 * i) for i in range(1, 30)), "trips between the looks")
+        self.assertTrue(any(life.thin(status, 3000.0 + 10.0 * i) for i in range(70)))
+        life.moved_on(3700.0)
+        self.assertFalse(any(life.thin(status, 3700.0 + 10.0 * i) for i in range(50)), "a new place, a new count")
 
     def test_a_command_the_dead_could_not_take_is_given_again(self):
         """2026-12-29: turned down with "dead", it was waited for: the leader stood in Gludin, its member in Swampland."""

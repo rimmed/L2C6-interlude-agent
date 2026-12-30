@@ -1138,6 +1138,9 @@ class PartyFinder:
             self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
             self._prepare(now, "return")
             return True
+        if not self.for_clan and self.life.thin(self._status, now) and not empty:
+            self.life.moved_on(now)
+            return self._move(now, "thin")
         if not empty:
             return False
         self.life.moved_on(now)
@@ -1148,7 +1151,7 @@ class PartyFinder:
         return True
 
     def _move(self, now: float, why: str = "move") -> bool:
-        """The leader takes the party to another place: an easier one, or (``empty``) where there is something to fight."""
+        """The leader takes the party to another place: an easier one, or (``empty``, ``thin``) where there is more to fight."""
         if self.for_clan:  # to the next camp of the same monsters, the others behind it; or together from the town again
             if why == "empty":
                 if self.contract.puller != self._status.get("name"):
