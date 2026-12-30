@@ -62,6 +62,46 @@ class TalkTest(unittest.TestCase):
             self.assertEqual((offer.side, offer.item_id, offer.price), ("wtb", 1, 6000), line)
         self.assertFalse(any(talk.recipes.shout(link("Bob", wants=[{**self.WANT, "recipe": False}]), "Dion", 60.0 * i) for i in range(300)))
 
+    def test_who_has_one_answers_the_ad_and_they_agree(self):
+        """2026-12-30: "4128 - норм ціна" was the whole answer to an ad for a recipe, and the buyer made nothing of it."""
+        for seed in range(40):
+            seller, buyer = MarketTalk(random.Random(seed)), MarketTalk(random.Random(seed + 50))
+            hunter, smith = link("Hunter", goods=[{**self.HAS, "for": ""}]), link("Smith", wants=[self.WANT])
+            ad = next(t for i in range(300) if (t := buyer.shout(smith, 60.0 * i)))
+            now = buyer.advertised["Smith"][2] + 1
+            line = seller.whisper(hunter, "Smith", ad, now)
+            sold, bought = seller.agreed(hunter, "Smith", now), None
+            self.assertTrue(buyer.concerns(smith, "Hunter", line, now), line)
+            for _ in range(8):
+                answer = buyer.whisper(smith, "Hunter", line, now)
+                bought = bought or buyer.agreed(smith, "Hunter", now)
+                line = seller.whisper(hunter, "Smith", answer, now + 1) if answer else None
+                sold = sold or seller.agreed(hunter, "Smith", now + 1)
+                if not line:
+                    break
+                now += 2
+            self.assertTrue(sold and bought, (seed, ad))
+
+    def test_a_price_alone_is_about_the_one_thing_of_the_ad(self):
+        buyer, smith = MarketTalk(random.Random(1)), link("Smith", wants=[self.WANT])
+        self.assertFalse(buyer.concerns(smith, "Hunter", "5500 норм?", 0.0))
+        next(t for i in range(300) if (t := buyer.shout(smith, 60.0 * i)))
+        now = buyer.advertised["Smith"][2] + 1
+        for text, about in (("5500 норм?", True), ("5.5к", True), ("я 25 рівень", False), ("буду за 5 хв", False), ("привіт", False)):
+            self.assertEqual(buyer.concerns(smith, "Hunter", text, now), about, text)
+        self.assertIsNotNone(buyer.whisper(smith, "Hunter", "5500 норм?", now))
+
+    def test_the_news_waits_for_the_end_of_another_haggling(self):
+        seller, hunter = MarketTalk(random.Random(3)), link("Hunter", goods=[self.HAS])
+        seller.active = lambda *_: object()
+        self.assertIsNone(seller.news(hunter, 100.0))
+        del seller.active
+        self.assertIsNotNone(seller.news(hunter, 200.0))
+
+    def test_what_a_recipe_is_called(self):
+        called = MarketTalk._called
+        self.assertEqual(called({"item_id": 9, "name": "Recipe: High Grade Suede"}), "рецепт High Grade Suede")
+
     def test_who_got_one_tells_the_buyer_and_they_agree(self):
         for seed in range(12):
             seller, buyer = MarketTalk(random.Random(seed)), MarketTalk(random.Random(seed + 50))

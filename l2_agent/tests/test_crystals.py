@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import unittest
 
 from tests.test_crafter import BOOTS, CRYSTAL, ORE, SWORD, CrafterCase, World
@@ -13,6 +14,20 @@ class CrystalsForSaleTest(CrafterCase):
         for who in range(asked):
             desk.demand.note(CRYSTAL, "asked", f"P{who}")
         return desk, desk.craft.crystals
+
+    def test_a_request_in_the_chat_and_a_ring_broken_for_it(self):
+        """2026-12-30: the request was not noted, and the crystals made for it were kept for shots to come."""
+        desk = self.crafter({})
+        trade = desk.craft.crystals
+        self.assertIsNone(trade.piece())
+        for n in range(4):
+            desk.session.chat.append({"time": time.time() + 1 + n, "own": False, "text": "куплю кристали д, Gludin", "name": f"P{n}"})
+            desk.hear()
+        self.assertIsNotNone(trade.piece())
+        self.assertEqual(self.crafter({CRYSTAL: 38}).goods(), [])  # nobody looks for them: kept for the shots
+        desk.session.char.items.append({"item_id": CRYSTAL, "count": 38, "object_id": 77})
+        self.assertGreater(trade.for_sale(CRYSTAL), 20)
+        self.assertIsNone(trade.piece())
 
     def test_what_the_merchant_would_get_is_broken(self):
         desk, trade = self.trade({BOOTS: 1})

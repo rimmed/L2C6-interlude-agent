@@ -26,6 +26,8 @@ class RecipeTalk:
         self.called = called
         self.rng = rng or random.Random()
         self._ask_at: dict[str, float] = {}
+        #: agent -> the recipe it asked for last
+        self.asked: dict[str, int] = {}
         #: (agent, buyer, item id) -> when it told
         self._told: dict[tuple[str, str, int], float] = {}
 
@@ -41,14 +43,18 @@ class RecipeTalk:
             return None
         self._ask_at[link.name] = now + self.rng.uniform(*ASK_EVERY_S)
         want = self.rng.choices(wants, [w["bid"] for w in wants])[0]
+        self.asked[link.name] = int(want["item_id"])
         return self.rng.choice(ASK).format(name=self.called(want), price=adena_text(want["bid"]), town=town)
 
-    def news(self, link, now: float) -> tuple[dict, str] | None:
-        """It has what somebody asked for: the entry of its goods and the line to its buyer (``for``)."""
+    def news(self, link, now: float, busy=lambda _buyer: False) -> tuple[dict, str] | None:
+        """
+        It has what somebody asked for: the entry of its goods and the line to its buyer (``for``).
+        ``busy``: whether it haggles with that one already, about whatever.
+        """
         for entry in (link.status.get("market") or {}).get("goods", []):
             buyer = str(entry.get("for") or "")
             key = (link.name, buyer, int(entry["item_id"]))
-            if buyer and now - self._told.get(key, -TOLD_S) >= TOLD_S:
+            if buyer and not busy(buyer) and now - self._told.get(key, -TOLD_S) >= TOLD_S:
                 self._told[key] = now
                 return entry, self.rng.choice(NEWS).format(name=self.called(entry), price=adena_text(entry["ask"]))
         return None

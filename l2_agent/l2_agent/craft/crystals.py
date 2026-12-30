@@ -41,6 +41,17 @@ class CrystalTrade:
         ask = max(prices.ask(crystal), round(self.sources.knowledge.item_price(crystal) * ASK))
         return min(ask, self.sources.crystal_worth(crystal))
 
+    def keeps(self, crystal: int, need: int) -> int:
+        """
+        Of the ``need`` for its own work what it does not sell. While players look for crystals of a grade the merchants have
+        gear of, no more than for a small batch: a new piece costs less than these bring. 2026-12-30 one broke a ring for
+        sale, kept all of it for shots to come and would have bought the next three.
+        """
+        grade = CRYSTALS[crystal]
+        if self.chance(crystal) < SURE or not self.planner.breaks(grade) or self.sources.scrap(grade, 1) is None:
+            return need
+        return min(need, self.planner.small_batch(crystal))
+
     def chance(self, crystal: int) -> float:
         return self.demand.chance(crystal, SELLS)
 

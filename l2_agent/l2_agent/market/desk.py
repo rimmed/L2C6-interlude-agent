@@ -655,7 +655,8 @@ class MarketDesk:
                     self._offered_gear(offer.item_id, line["time"], line["name"], town_in(skeleton(line["text"])))
                     if offer.price:
                         self.prices.see(offer.item_id, offer.price, "chat", line["name"], now=line["time"])
-                if offer.side == "wtb" and (offer.item_id in names or offer.item_id in self._makeable()):
+                if offer.side == "wtb" and (offer.item_id in names or offer.item_id in self._makeable()
+                                             or offer.item_id in CRYSTALS):
                     self.demand.note(offer.item_id, "asked", line["name"])
                     if offer.price:
                         self.prices.see(offer.item_id, offer.price, WANTED, line["name"], now=line["time"])

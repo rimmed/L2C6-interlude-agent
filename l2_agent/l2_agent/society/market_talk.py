@@ -99,6 +99,9 @@ def _worth(entry: dict | None) -> float:
     """What the whole of a good or a want is worth."""
     return float(entry.get("value") or entry.get("ask") or entry.get("bid") or 0) * int(entry["count"]) if entry else 0.0
 
+#: a whisper of so few words with a price is about the one thing of the advert, when that is not too far from its value
+PRICE_WORDS, PRICE_LIKE = 5, 0.3
+
 
 class MarketTalk:
     """The trade talk of all the society's agents."""
@@ -117,6 +120,8 @@ class MarketTalk:
         self.shots_asked: dict[str, float] = {}
         #: agent -> its own last ad: (side, town, when); a whisper after it is about these things
         self.advertised: dict[str, tuple[str, str, float]] = {}
+        #: agent -> the one thing its advert named, and when: "4к норм?" is about that
+        self.named: dict[str, tuple[int, float]] = {}
         #: hagglings that came to nothing: (agent, player) -> (the talk, when)
         self.ended: dict[tuple[str, str], tuple[Talk, float]] = {}
         #: agent -> where it meets the partner of that deal
@@ -177,8 +182,18 @@ class MarketTalk:
         """Whether a whisper is about a trade: a haggling runs, or it asks for what the agent has advertised."""
         if self.active(link.name, player, now) is not None or self.crafts.concerns(link, player, text, now):
             return True
-        return any(o.item_id is not None and (o.side or self._advertised(link, now))
-                   for o in parse_offer(text, self._names([link]), self._values([link])))
+        return self._meant(link, text, now) or any(
+            o.item_id is not None and (o.side or self._advertised(link, now))
+            for o in parse_offer(text, self._names([link]), self._values([link])))
+
+    def _meant(self, link, text: str, now: float) -> int:
+        """The thing of the agent's advert when a whisper tells nothing but a price; 0: it named several, or none."""
+        item_id, at = self.named.get(link.name, (0, 0.0))
+        if not item_id or not self._advertised(link, now) or self.advertised[link.name][2] != at:
+            return 0
+        value = self._values([link])(item_id) or 0
+        price = numbers(text, value or None)[1] if len(text.split()) <= PRICE_WORDS else None
+        return item_id if price is not None and value * PRICE_LIKE <= price <= value / PRICE_LIKE else 0
 
     def _advertised(self, link, now: float) -> str:
         side, _, at = self.advertised.get(link.name, ("", "", -1e9))
@@ -266,7 +281,9 @@ class MarketTalk:
         self.talks[(link.name, player)] = Talk(link, player, haggle, now, town)
         if price is not None:
             answer = haggle.hear(str(price))
-            if answer:
+            if answer and haggle.status == "agreed":  # the first line names the thing: the player asked for several maybe
+                return f"{name}: {answer}"
+            if answer and haggle.status != "open":
                 return answer
         if not sells and price is None:
             return haggle.asks()
@@ -327,14 +344,23 @@ class MarketTalk:
                 return ""
             if partner:  # about the deal under way: the trade window says the rest
                 return "" if numbers(text)[1] is not None else None
-            for offer in parse_offer(text, self._names([link]), self._values([link])):
+            offers = parse_offer(text, self._names([link]), self._values([link]))
+            for offer in offers:
                 # "почім шкури?" after our "WTS шкури": the player buys
                 ours = self._advertised(link, now)
                 side = offer.side or {"wts": "wtb", "wtb": "wts"}.get(ours)
                 if side and offer.item_id is not None:
                     town = self.advertised[link.name][1] if ours else ""
                     self.ended.pop((link.name, player), None)
-                    return self.start(link, player, side, offer.item_id, offer.count, offer.price, now, town)
+                    count, price = offer.count, offer.price
+                    if price is None and sum(o.item_id is not None for o in offers) == 1:  # "рецепт сс д: ок, 1 шт по 6к"
+                        more, price, _ = numbers(text, self._values([link])(offer.item_id))
+                        count = count or more
+                    return self.start(link, player, side, offer.item_id, count, price, now, town)
+            if meant := self._meant(link, text, now):
+                side, town, _ = self.advertised[link.name]
+                count, price, _ = numbers(text, self._values([link])(meant))
+                return self.start(link, player, {"wts": "wtb", "wtb": "wts"}[side], meant, count, price, now, town)
             return self._after(link, player, text, now)
         talk.last = now
         h, goods = talk.haggle, self._market(link).get("goods")
@@ -427,6 +453,7 @@ class MarketTalk:
         if not link.status.get("party") and not self.partner(link, now) \
                 and (asks := self.recipes.shout(link, str(self._market(link).get("town") or ""), now)):
             self.advertised[link.name] = ("wtb", str(self._market(link).get("town") or ""), now)
+            self.named[link.name] = (self.recipes.asked[link.name], now)
             return asks
         due = self.shout_at.get(link.name)
         if due is None:
@@ -448,7 +475,7 @@ class MarketTalk:
         where = f", {town}"
         if gear and self.rng.random() < ASKS_FOR_GEAR:
             wish = self.rng.choice(gear[:3])
-            self.advertised[link.name] = ("wtb", town, now)
+            self.advertised[link.name], self.named[link.name] = ("wtb", town, now), (int(wish["item_id"]), now)
             return self.rng.choice(SHOUT_BUY_ONE).format(names=wish["name"]) + where
         scrap = [w for w in market.get("wants", []) if w.get("scrap")]
         if scrap and self.rng.random() < ASKS_FOR_GEAR:
@@ -513,19 +540,18 @@ class MarketTalk:
         item_id, name = int(entry["item_id"]), str(entry.get("name") or entry["item_id"])
         if item_id in GRADED_SHOTS:  # "B-grade" alone says nothing to anybody
             return UA_NAMES.get(item_id) or name
-        if RECIPE.match(name):  # "D-Grade" alone says nothing either
-            product, percent = recipe_product(name)
-            return "рецепт " + (UA_NAMES.get(item_of(product, {})) or product) + (f" {percent}%" if percent < 100 else "")
+        if RECIPE.match(name):  # "D-Grade" alone says nothing either; "рецепт замша" is not that of High Grade Suede
+            (product, percent), shot = recipe_product(name), item_of(recipe_product(name)[0], {})
+            return "рецепт " + (UA_NAMES.get(shot) if shot in GRADED_SHOTS else product) + (f" {percent}%" if percent < 100 else "")
         return UA_NAMES.get(item_id) or name.split(":")[-1].strip()
 
     def news(self, link, now: float) -> tuple[str, str] | None:
         """The agent has a thing somebody asked for: the buyer and the whisper that begins the haggling."""
-        if self.partner(link, now) or (found := self.recipes.news(link, now)) is None:
+        if self.partner(link, now) or (found := self.recipes.news(
+                link, now, lambda buyer: self.active(link.name, buyer, now) is not None)) is None:
             return None
         entry, line = found
         buyer = str(entry["for"])
-        if self.active(link.name, buyer, now) is not None:
-            return None
         name, ask = self._called(entry), int(entry["ask"])
         self.talks[(link.name, buyer)] = Talk(link, buyer, Haggle(
             True, int(entry["item_id"]), name, 1, ask, int(entry["least"]), _traits(link), self.rng, float(entry.get("value") or 0)),

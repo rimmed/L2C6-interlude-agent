@@ -187,9 +187,15 @@ class CraftPlanner:
             need = out[crystal] // KEEP_SHELVES - self.have(crystal)
             for item in self.scraps(crystal, need) if self.breaks(GRADES[crystal]) else ():
                 out[item["item_id"]] = out.get(item["item_id"], 0) + 1
+        for crystal in GRADES.keys() & out.keys() if self.crystals is not None else ():
+            out[crystal] = self.crystals.keeps(crystal, out[crystal])
         for item_id in {r.item_id for r in self.to_learn()} | self.recipes_for_later(self._bag()):
             out[item_id] = 1
         return out
+
+    def small_batch(self, item_id: int) -> int:
+        """How many of the thing :data:`START_RUNS` runs of its recipes take at most."""
+        return max((n * START_RUNS for r in self.finals() for i, n in r.ingredients if i == item_id), default=0)
 
     def to_learn(self) -> list[Recipe]:
         """The recipes in the bag that are worth a place in the book."""
