@@ -86,6 +86,8 @@ class State:
     gem_done: bool = False
     #: Warehouse NPCs without a private warehouse (freightmen)
     no_warehouse: list[int] = field(default_factory=list)
+    #: the coupons of the Adventurers' Guild it has had, one of each for a character (:mod:`l2_agent.guild_arms`)
+    guild_coupons: list[int] = field(default_factory=list)
     #: seconds it sat for MP over its craft (:mod:`l2_agent.craft.healer_wish`)
     mana_waited: float = 0.0
     #: adena a day the recipes would have earned that had no place in its book (:mod:`l2_agent.craft.smith_wish`)
