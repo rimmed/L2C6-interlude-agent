@@ -114,6 +114,47 @@ class JourneyTest(unittest.TestCase):
         self.assertTrue(t.reach(self.GOAL))
         self.assertEqual(t.jumps, ["Mines"])
 
+    def test_not_by_a_gatekeeper_feet_do_not_reach(self):
+        """2026-12-30: to the Sea of Spores and from there, over the mountains, to the gatekeeper of the Elven Village."""
+        far, goal = Point(50000, 100000, 0), Point(21000, 10000, 0)
+        t = self.start(self.GATE)
+        t._network = lambda: [(1, self.GATE, [Hop(1, "Shore", 10, self.SHORE), Hop(1, "Mines", 100000, Point(52000, 100000, 0))]),
+                              (2, Point(30000, 20000, 0), [Hop(2, "Ruins", 10, Point(20000, 12000, 0))]),
+                              (3, far, [Hop(3, "Ruins", 10, Point(20000, 12000, 0))])]
+        t._towns = t._network
+        shut = (self.SHORE, Point(30000, 20000, 0))
+        t.nav = SimpleNamespace(geomap=object(), way=lambda a, b: None if (a, b) == shut or b == goal and a.distance(goal.x, goal.y) > 9000 else [b])
+        go = {"Shore": self.SHORE, "Mines": Point(52000, 100000, 0), "Ruins": Point(20000, 12000, 0)}
+
+        def teleport(npc_id, destination, **kw):
+            t.jumps.append(destination)
+            p = go[destination]
+            t.session.position, t.session.distance = (p.x, p.y, p.z), p.distance
+            t.session.world.teleports += 1
+            return True
+
+        t.teleport = teleport
+        self.assertTrue(t.reach(goal))
+        self.assertEqual(t.jumps, ["Mines", "Ruins"])
+
+    def test_a_town_no_way_leads_on_from_is_still_changed_in(self):
+        """2026-12-30: the Elven Village, looked up in vain itself, was barred as a stop to the Elven Fortress too."""
+        village, fort = Point(40000, 60000, 0), Point(22000, 3000, 0)
+        t = self.start(self.GATE)
+        t._network = lambda: [(1, self.GATE, [Hop(1, "Village", 10, village)]), (2, village, [Hop(2, "Fortress", 10, fort)])]
+        t._dead_end(village, self.GOAL, "no way")
+        self.assertEqual([h.destination for h in t.plan(self.GOAL)], ["Village", "Fortress"])
+
+    def test_ways_looked_up_in_vain_are_no_legs(self):
+        """2026-12-30: ten dead ends before the Elven Ruins, and the journey ended after its first teleport."""
+        t = self.start(self.GATE)
+        shut = [Point(20000 + i, 500, 0) for i in range(14)]
+        t._network = lambda: [(1, self.GATE, [*(Hop(1, f"Shut {i}", 1, p) for i, p in enumerate(shut)), Hop(1, "Mines", 5000, self.MINES)])]
+        t.nav = SimpleNamespace(geomap=object(), way=lambda a, b: None if a in shut else [b])
+        t._leads_on = lambda a, b, near=0.0: a not in shut
+        self.assertTrue(t.reach(self.GOAL))
+        self.assertEqual(t.jumps, ["Mines"])
+
     def test_another_destination_after_a_death_on_the_way_from_one(self):
         t = self.start(self.GATE)
         walk = t.walk
