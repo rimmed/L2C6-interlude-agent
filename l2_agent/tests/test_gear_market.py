@@ -101,6 +101,12 @@ class Clock:
         return self.now
 
 
+def memory(seen=()):
+    """The part of a store browser that tells which stores were looked into."""
+    looked = set(seen)
+    return {"known": lambda shop, _now=None: shop["object_id"] in looked, "visited": lambda shop: looked.add(shop["object_id"])}
+
+
 class MarketCase(unittest.TestCase):
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory()
@@ -271,7 +277,7 @@ class StoreTest(MarketCase):
         desk.browser = SimpleNamespace(offers={7: (time.time(), [{"item_id": PLATE, "count": 1, "price": price},
                                                                  {"item_id": FULL, "count": 1, "price": price}])},
                                        buy=self.buy(session),
-                                       shops_near=lambda kind: [{"object_id": 7, "name": "Tetera"}])
+                                       shops_near=lambda kind: [{"object_id": 7, "name": "Tetera"}], known=lambda *_: True)
         return desk, session
 
     @staticmethod
@@ -360,7 +366,7 @@ class DemandTest(MarketCase):
 
 
 class CommonGearTest(MarketCase):
-    """Gear without a grade the merchants sell: every player gets it there."""
+    """Gear without a grade: put up at about its value, and for the merchant once it lay there in vain."""
 
     def paths(self, bag, asked=(), town="Gludin", offline=False):
         session = character(worn=(), bag=bag, town=town)
@@ -373,10 +379,15 @@ class CommonGearTest(MarketCase):
             for d in desk.plan(offline=offline):
                 yield d
 
-    def test_it_goes_to_the_merchant(self):
-        for offline in (False, True):
-            for d in self.paths((NECKLACE, SWORD), offline=offline):
-                self.assertNotIn("market_sell", d.scores)
+    def test_it_goes_to_the_merchant_after_an_hour_in_vain(self):
+        for d in self.paths((NECKLACE, SWORD)):
+            self.assertIn("market_sell", d.scores)
+            self.assertNotIn("keep", d.scores, "nobody stows it away")
+        session = character(worn=(), bag=(NECKLACE, SWORD))
+        desk = self.desk(session, economy=0.7)
+        desk.stock.to_wear = set
+        desk.shelved([{"item_id": i, "price": 1} for i in (NECKLACE, SWORD)], 1.0, set())
+        self.assertEqual({d.path for d in desk.plan()}, {"npc_sell"})
 
     def test_a_grade_or_one_no_merchant_sells_goes_up(self):
         for item in (FINE_PLATE, RARE_BOOTS):
@@ -434,7 +445,7 @@ class BrowseTest(MarketCase):
         desk.wanting = {PLATE: {"item_id": PLATE, "name": "Plate", "most": 20_000, "count": 1, "slot": "chest"}}
         shops = [{"object_id": n, "name": str(n), "title": "WTS plate cheap" if n == 7 else "WTS mats"} for n in range(9)]
         looked, found = [], []
-        desk.browser = SimpleNamespace(looked={}, shops_near=lambda _k=None: shops,
+        desk.browser = SimpleNamespace(**memory(), shops_near=lambda _k=None: shops,
                                        look=lambda oid: looked.append(oid) or {"items": [], "kind": "sell"})
         desk.session.idle, desk.bargains = lambda _s: None, lambda: found
         self.assertEqual((desk.go_round(), looked), (6, [7, 0, 1, 2, 3, 4]))
@@ -453,7 +464,7 @@ class BrowseTest(MarketCase):
         desk = self.desk(character())
         looked = []
         shops = [{"object_id": n, "name": str(n)} for n in range(10)]
-        browser = SimpleNamespace(looked={n: time.time() for n in range(6)}, shops_near=lambda _k=None: shops,
+        browser = SimpleNamespace(**memory(range(6)), shops_near=lambda _k=None: shops,
                                   look=lambda oid: looked.append(oid))  # none opens
         desk.browser, desk.session.idle = browser, lambda _s: None
         self.assertEqual(desk.browse(stop=lambda: True), 0)
@@ -569,7 +580,7 @@ class ShotsFirstTest(unittest.TestCase):
             options = [Option(("shots",), score), Option(("market_sell",), 0.8), Option(("hunt",), 0.75)]
             me = SimpleNamespace(session=SimpleNamespace(journal=mock.Mock()), mind=None, rng=random.Random(1),
                                  mood=SimpleNamespace(noise=0.2, tilt=0.0, boredom=0.0, fatigue=0.0),
-                                 _weighed=lambda options=options: options)
+                                 _weighed=lambda options=options: options, _note_passed=lambda *_: None)
             self.assertEqual({Character._choose(me) for _ in range(60)} == {("shots",)}, only)
 
 

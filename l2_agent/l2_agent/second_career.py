@@ -159,7 +159,7 @@ class SecondCareer(Career):
         self._under_way = 0
         #: what the last NPC said
         self._said = ""
-        equipment.gear.favourite = FAVOURITES.get(profession.class_id, "")
+        equipment.gear.favourite = self.favourite()
         equipment.wanted = set().union(*(SUPPLIES.get(q, set()) for q in profession.quest_ids))
 
     # -- where it stands --------------------------------------------------------------------------------------------
@@ -196,6 +196,9 @@ class SecondCareer(Career):
     def next_step(self) -> Step | None:
         quest = self.quest
         return None if quest is None or quest.quest_id not in self.session.quests else self._step_of(quest)
+
+    def favourite(self) -> str:
+        return FAVOURITES.get(self.profession.class_id, "")
 
     def weapon(self) -> int:
         return 0  # a quest's weapon is no good for the fight: it is taken in hand for the last blows only

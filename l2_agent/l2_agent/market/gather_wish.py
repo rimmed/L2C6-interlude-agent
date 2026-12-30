@@ -74,6 +74,10 @@ class GatherWish:
             return None
         return order
 
+    def needs(self, item_id: int) -> bool:
+        """Whether the character needs the thing itself: for its craft or its clan."""
+        return int(item_id) in self._needs()
+
     def met(self, order: Order) -> float:
         """The chance that the buyer of ``order`` is still there."""
         return ORDER_MET * 0.5 ** (max(self.clock() - order.at, 0.0) / ORDER_HALF_S)

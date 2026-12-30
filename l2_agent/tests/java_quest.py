@@ -833,6 +833,8 @@ class QuestWorld:
                 return type("Categories", (), {c: c for c in CATEGORIES})
             case "State":
                 return QuestState
+            case "WeaponType":
+                return type("WeaponTypes", (), {"FIST": "FIST", "DUALFIST": "DUALFIST"})
             case "Inventory":
                 return type("Inventory", (), {"PAPERDOLL_RHAND": 7})
             case "World":

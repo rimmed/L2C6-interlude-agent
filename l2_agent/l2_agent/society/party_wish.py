@@ -78,6 +78,8 @@ class PartyWish:
             wish -= 0.4
         if float(mood.get("fatigue") or 0.0) > 0.85:
             wish -= 0.3  # soon to bed: no new party
+        if status.get("class_quest"):  # in a party it stands still
+            wish = min(wish, SAYS_YES_FROM - 0.05)
         if (status.get("store") or {}).get("kind"):
             wish = min(wish - STORE_WISH, (LOOKS_FROM + SAYS_YES_FROM) / 2)
         if (status.get("market") or {}).get("work"):

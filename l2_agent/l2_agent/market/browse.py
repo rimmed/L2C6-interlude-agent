@@ -23,6 +23,9 @@ log = logging.getLogger(__name__)
 NEAR = 80.0
 #: with no way right up to it, a click from here still opens it
 OPENS_FROM = 240.0
+#: a store's list looked at this long ago is looked at again; so long after when it still stands there with the same title: some
+#: of it may be sold by then
+LOOK_AGAIN_S, SAME_S = 600.0, 3600.0
 KIND_OF = {packets.STORE_SELL: "sell", packets.STORE_PACKAGE_SELL: "sell", packets.STORE_BUY: "buy",
            packets.STORE_MANUFACTURE: "craft"}
 
@@ -38,6 +41,8 @@ class ShopBrowser:
         self.log = log_
         #: store owner -> when its list was looked at last
         self.looked: dict[int, float] = {}
+        #: ... and how it stood there then (:meth:`_sign`)
+        self.signs: dict[int, tuple] = {}
         #: owner of a sell store -> (when looked at, its items: ``item_id``, ``count``, ``price``)
         self.offers: dict[int, tuple[float, list[dict]]] = {}
 
@@ -54,6 +59,24 @@ class ShopBrowser:
             if d <= radius:
                 out.append({"object_id": oid, "kind": k, "distance": round(d), **shop})
         return sorted(out, key=lambda shop: shop["distance"])
+
+    @staticmethod
+    def _sign(shop: dict) -> tuple:
+        """What tells a store from the next one of the same owner without a look into it: the title and the place."""
+        return shop.get("title") or "", shop.get("x"), shop.get("y")
+
+    def visited(self, shop: dict, now: float | None = None) -> None:
+        """It looked into the store, or tried to."""
+        self.looked[shop["object_id"]], self.signs[shop["object_id"]] = time.time() if now is None else now, self._sign(shop)
+
+    def known(self, shop: dict, now: float | None = None) -> bool:
+        """
+        Whether it knows what the store has: it looked into it lately, or it stands there still as it did. Nobody can change
+        the prices of an open store. 2026-12-30: 6900 of 30000 looks were into a store known already, with the same prices.
+        """
+        now = time.time() if now is None else now
+        ago = now - self.looked.get(shop["object_id"], 0.0)
+        return ago <= (SAME_S if self.signs.get(shop["object_id"]) == self._sign(shop) else LOOK_AGAIN_S)
 
     def look(self, object_id: int) -> dict | None:
         """Walk to the store, open its list and note its prices; the list (``kind`` sell or buy)."""
@@ -79,7 +102,7 @@ class ShopBrowser:
             log.warning("The store of %s did not open", shop.get("name"))
             return None
         got = s.store_list
-        self.looked[object_id] = time.time()
+        self.visited({"object_id": object_id, **shop})
         if got["kind"] == "sell" and not got.get("package"):
             self.offers[object_id] = (time.time(), [{k: i[k] for k in ("item_id", "count", "price")}
                                                     for i in got["items"]])

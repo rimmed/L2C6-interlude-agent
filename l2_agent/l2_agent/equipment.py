@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Callable
 
 from l2_actor.executor import BUFF_POTIONS, HEALING_POTION_IDS
 from l2_client import packets
@@ -16,7 +17,7 @@ from .config import CharacterConfig
 from .gear import ARROWS, PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of  # noqa: F401
 from .journal import recorded
 from .persona import clamp
-from .regions import BOW, RECOMMENDATIONS, is_mage
+from .regions import BOW, RECOMMENDATIONS, is_mage, weapon_kind
 from .roles import SUPPORTS
 from .session import Session
 from .trade import TAX, Trader
@@ -164,6 +165,8 @@ class Equipment:
         self.gear = GearRater(session)
         #: when it waits for a player's offer instead of paying the merchant (``market.gear_wish.GearWish``)
         self.wish = None
+        #: (item id, the merchant's price) -> whether a player sold it one as good for less (``MarketDesk.before_merchant``)
+        self.of_players: Callable[[int, int], bool] | None = None
         #: adena the shops must leave: the fare of the next journey
         self.kept = 0
         #: adena the gear must leave, e.g. a leader's for its clan's next level (shots and potions are bought all the same)
@@ -173,6 +176,10 @@ class Equipment:
         #: what the market keeps back from the merchant, and what of it goes to the warehouse (``supply``'s ``hold`` and ``stash``)
         self.kept_back = None
         self._upgrade_key: tuple | None = None
+        #: :meth:`far_weapon`: what it was looked up for, what it found, the lists with weapons of the kind
+        self._far_key: tuple | None = None
+        self._far: dict | None = None
+        self._far_offers: tuple[str, list[dict]] | None = None
         self._upgrade: dict | None = None
 
     # ------------------------------------------------------------------
@@ -295,6 +302,50 @@ class Equipment:
             best["merchant"] = self.traveller.nearest(best["npcs"])
         return best
 
+    def far_weapon(self) -> dict | None:
+        """
+        The strongest weapon of the favourite kind that some merchant of the world sells for the purse, better than the one in
+        hand; ``None``: none, or the bag has one that would do. :meth:`best_upgrade` sees only the shops of the town it stands in.
+        """
+        s, k, kind = self.session, self.session.knowledge, self.gear.favourite
+        key = (kind, s.char.level, s.adena // 1000, len(s.char.items), self.kept)
+        if self._far_key == key:
+            return self._far
+        self._far_key, self._far = key, None
+        worn, budget = self._worn(), s.adena - self.kept - self.saved() - max(self.cfg.reserve, 10000)
+        if not kind or any(weapon_kind(row) == kind and self.gear.suits(row) and self.gear.strength(row) >= worn.get("weapon", 0.0)
+                           for i in s.char.items if (row := k.item(i["item_id"])) is not None and row["type"] == "Weapon"):
+            return None
+        if self._far_offers is None or self._far_offers[0] != kind:
+            sold = [row for row in k.buylist_rows() if len(row["npc_ids"])
+                    and (item := k.item(row["item_id"])) is not None and item["type"] == "Weapon" and weapon_kind(item) == kind]
+            if not sold:
+                return None  # no reference now: asked again when something changes
+            self._far_offers = (kind, sold)
+        best: tuple[float, int, int] | None = None
+        for row in self._far_offers[1]:
+            item, listed = k.item(row["item_id"]), row["price"]
+            price = math.ceil(TAX * (listed if not math.isnan(listed) else item["price"]))
+            if 0 < price <= budget and self.gear.suits(item) and self.gear.gain(item, worn) > 0:
+                best = max(best or (0.0, 0, 0), (self.gear.strength(item), -price, int(row["item_id"])))
+        if best is not None:
+            rows = [row for row in self._far_offers[1] if int(row["item_id"]) == best[2]]
+            merchant = self.traveller.nearest_anywhere(sorted({int(n) for row in rows for n in row["npc_ids"]}))
+            if merchant is not None:
+                self._far = {"item": best[2], "price": -best[1], "merchant": merchant,
+                             "list": next(int(row["list_id"]) for row in rows if merchant in {int(n) for n in row["npc_ids"]})}
+        return self._far
+
+    def buy_far_weapon(self) -> bool:
+        """To that merchant, wherever it stands, for the weapon; whether it is worn now."""
+        want = self.far_weapon()
+        if want is None or not self.traveller.go_to_npc(want["merchant"]):
+            return False
+        if not self.trader.buy(want["merchant"], {want["item"]: 1}, want["list"]).get(want["item"]):
+            return False
+        self.wear_best()
+        return any(i["item_id"] == want["item"] and i.get("equipped") for i in self.session.char.items)
+
     def upgrade(self) -> dict | None:
         """:meth:`best_upgrade`, looked up once for the same purse: its gain, the worn piece's strength, the merchant."""
         s = self.session
@@ -310,12 +361,18 @@ class Equipment:
         for _ in range(8):
             worn = self._equipped_ids()
             best = self.best_upgrade()
-            if best is None or not self.trader.buy(best["merchant"], {best["item"]: 1}, best["list"]).get(best["item"]):
+            if best is None or not self._buy_piece(best):
                 break
             self.wear_best()
             if self._equipped_ids() == worn:
                 break
         return self._equipped_ids() != before
+
+    def _buy_piece(self, best: dict) -> bool:
+        """The piece :meth:`best_upgrade` chose, of a player when one near by has it cheaper, else of the merchant."""
+        if self.of_players is not None and self.of_players(best["item"], best["price"]):
+            return True
+        return bool(self.trader.buy(best["merchant"], {best["item"]: 1}, best["list"]).get(best["item"]))
 
     def _equipped_ids(self) -> set[int]:
         return {i["object_id"] for i in self.session.char.items if i.get("equipped")}
@@ -555,7 +612,7 @@ class Equipment:
             self.recover()
         self._buy_beast_shots()
         best = self.best_upgrade() if gear else None
-        if best is not None and self.trader.buy(best["merchant"], {best["item"]: 1}, best["list"]).get(best["item"]):
+        if best is not None and self._buy_piece(best):
             self.wear_best()
         self.auto_shots()
         no_potions = healing_potions(s) < cfg.potions_min and s.adena >= 500

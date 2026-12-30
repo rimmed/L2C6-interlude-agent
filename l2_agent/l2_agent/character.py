@@ -40,6 +40,7 @@ from .profession import PROFESSIONS, Career, choices
 from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
 from .quest_advisor import QuestAdvisor
 from .quests import PLANS, QuestRunner, run_generic, run_plan
+from .regions import FISTS
 from .roles import hunts_alone
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
@@ -87,6 +88,15 @@ DEFEND_S = 60.0
 QUICK_STEP_S = 1.5
 #: how much each death on the test quest takes from the wish to go on with it at once
 CAREER_FEAR = 0.12
+#: the way to a merchant with fists, without which the monk's quest does not begin
+FISTS_LIKED = 0.85
+#: after so many deaths and vain tries of late the class quest lets it look for a party again; looked at this often
+QUEST_TROUBLE, QUEST_CALLS_S = 1.5, 60.0
+#: who went hunting this often in a row with that quest open has other things in mind: it calls again after a while
+QUEST_PASSED, QUEST_RESTS_S = 2, 3600.0
+#: so many deaths at one step of the first class' quest without getting on: only so many levels later again. 2026-12-30: 25 went into
+#: the Elven Ruins for the wizard's relic at levels 19-27, 20 died on that trip; only the one of level 27 brought it
+CAREER_DEATHS, CAREER_LEVELS = 2, 2
 #: a character that saves for a fare hunts monsters this many levels lower
 SAVING_BELOW = 2.5
 #: minutes left in the session from which on the character thinks of an offline store, and the chance of one at the
@@ -164,6 +174,10 @@ class Character:
         self._quick_fails = 0
         #: (when, at which level) it died on the test quest without getting on
         self._career_deaths: list[tuple[float, int]] = []
+        #: until when :meth:`class_quest_calls` holds, and its answer
+        self._quest_calls: tuple[float, bool] = (0.0, False)
+        #: how often in a row it chose the hunt over that quest, and until when the quest does not call for it
+        self._quest_passed: tuple[int, float] = (0, 0.0)
         self._shots_trip_at = -1e9
         #: a crafter sat in its store since it worked last
         self._sat = False
@@ -226,13 +240,15 @@ class Character:
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
             self.equipment.wish = self.market.dress(self.equipment.gear, self.equipment.wear_best)
+            self.equipment.of_players = self.market.before_merchant
             self.equipment.kept_back = self._kept_back
             self.hunter.gather = self.market.gather
             self.hunt_check.players = self._shots_of_players
             self.recipes = RecipeBook(s.knowledge, s)
             self.workshop = Workshop(self.recipes, s)
             if self.recipes.skill():
-                self.market.take_up(self.recipes, self._own_shots)
+                self.market.take_up(self.recipes, self._own_shots,
+                                    lambda: self.career.profession.class_id if self.career else 0)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
@@ -381,6 +397,9 @@ class Character:
         if self.traveller.observer is None and self.traveller.drowns_ashore():
             raise Frozen("it drowns in a town")
         if not s.world.dead and not self.fighter.attackers():
+            if self.career is not None and self.equipment.gear.favourite != self.career.favourite():
+                self.equipment.gear.favourite = self.career.favourite()
+                self.equipment.wear_best()
             self.equipment.follow_level()
         if self.mind is not None:
             self.mind.run_actions()
@@ -489,12 +508,21 @@ class Character:
             self.mind.options = options
         # out of shots it goes for them at once: a seller may be gone when it comes back
         chosen = options[0] if options[0].step == ("shots",) else likes.pick(options, mood.noise, self.rng)
+        self._note_passed(options, chosen.step)
         log.info("Options: %s | tilt %.2f bored %.2f tired %.2f",
                  ", ".join(f"{'/'.join(map(str, o.step))} {o.score:.2f}" for o in options[:6]),
                  mood.tilt, mood.boredom, mood.fatigue)
         s.journal.write({"kind": "choice", "status": "note", "step": list(chosen.step),
                          "options": [[list(o.step), round(o.score, 2)] for o in options[:6]]})
         return chosen.step
+
+    def _note_passed(self, options: list[Option], step: tuple) -> None:
+        """Remember that it hunts although it could go on with the quest of its class, or that it does go on with it."""
+        if step[0] in ("career", "change"):
+            self._quest_passed = 0, 0.0
+        elif step[0] in ("hunt", "quest") and any(o.step == ("career",) for o in options):
+            count, until = self._quest_passed[0] + 1, self._quest_passed[1]
+            self._quest_passed = (0, time.time() + QUEST_RESTS_S) if count >= QUEST_PASSED else (count, until)
 
     def _weighed(self) -> list[Option]:
         now, out = time.time(), []
@@ -544,7 +572,9 @@ class Character:
             out.append(Option(("errand", errand), 0.95))
         elif self.errands.wants_gemstone():
             out.append(Option(("gemstone",), 0.9))
-        career, saving = self.career is not None and self.career.due(), self._saving()
+        career, saving = self._career_due(), self._saving()
+        if self._wants_fists():
+            out.append(Option(("weapon",), FISTS_LIKED))
         if career:
             # the test quest leads through dangerous places: skills, gear and potions first (they score higher)
             if self.career.has_proof():
@@ -705,9 +735,25 @@ class Character:
     def _saving(self) -> bool:
         """The fare to the next one of the test quest is missing: hunt for it and buy no gear until then."""
         career = self.career
-        fare = career.fare() if career is not None and career.due() and not career.has_proof() else 0
+        fare = career.fare() if career is not None and self._career_due() and not career.has_proof() else 0
         self.equipment.kept = fare or 0  # what it has is not spent in the shop either
         return fare is None
+
+    def _career_due(self) -> bool:
+        """The career has something to do, and is not put off until some levels later for the deaths there."""
+        if self.career is None or not self.career.due():
+            return False
+        slow = self.state.quest_slow.get(str(self.career.profession.quest_id)) if not self.cfg.second_class else None
+        return slow is None or self.session.char.level >= slow + CAREER_LEVELS or self.career.has_proof()
+
+    def _wants_fists(self) -> bool:
+        """
+        The quest of its class counts only what falls to fists, it has none worth wearing, and a merchant elsewhere has some it
+        can pay. 2026-12-30: two stood with 60 000 adena and a Gladius all night, only the Orc Village sells the cheap ones.
+        """
+        career = self.career
+        return career is not None and self.equipment.gear.favourite == FISTS and not career.has_proof() \
+            and self.equipment.far_weapon() is not None
 
     def _fear(self) -> float:
         """Deaths on the way of the test quest without progress, at this level or (a death may cost one) above; old ones count less."""
@@ -739,6 +785,21 @@ class Character:
             mood.died()
         # "done" without a kill: the way there took the potions, or brought the next level
         return result is not None and result.deaths < 2 and (result.kills > 0 or result.reason == "done")
+
+    def class_quest_calls(self) -> bool:
+        """
+        The quest or the change of the first class is open and nothing keeps the character from it: neither the fare nor
+        deaths and vain tries of late, nor its own mind. In a party it stands still, so the player looks for none and says
+        goodbye to its own. 2026-12-29: of 109 agents who joined no party for the quest 15 were at it and 58 hunted alone.
+        """
+        now = time.time()
+        if now >= self._quest_calls[0]:
+            count, at = self.failures.get("career", (0.0, now))
+            self._quest_calls = now + QUEST_CALLS_S, (
+                not self.cfg.second_class and (self._wants_fists() or self._career_due() and not self._saving())
+                and now >= self._quest_passed[1]
+                and self._fear() + count * 0.5 ** ((now - at) / FORGIVE_S) < QUEST_TROUBLE)
+        return self._quest_calls[1]
 
     def _career_calls(self) -> bool:
         """A quest of the second class that was set aside may be tried again."""
@@ -863,6 +924,10 @@ class Character:
         if moved_on:
             self._career_deaths.clear()
         self._career_deaths += [(time.time(), level)] * died
+        if died and len(self._career_deaths) >= CAREER_DEATHS and not self.cfg.second_class:
+            quest_id, self._career_deaths = self.career.profession.quest_id, []
+            self.state.quest_slow[str(quest_id)] = level
+            log.info("Quest %d: died there %d times without getting on, put off to level %d", quest_id, CAREER_DEATHS, level + CAREER_LEVELS)
         # a death is no dead end: gear, buffs and another level first, then again
         return moved_on or died > 0
 
@@ -910,7 +975,7 @@ class Character:
     def _kept_back(self) -> dict:
         """``supply_market`` by the market's last plan."""
         return {} if self.market is None else {"hold": self.market.held(),
-                                               "stash": {d.batch.item_id for d in self.market.chosen("keep")}}
+                                               "stash": {d.batch.item_id for d in self.market.chosen("keep") if not d.extra.get("talk")}}
 
     def _do_signs(self, what: str) -> bool:
         s, level, deaths = self.session, self.session.char.level, self.fighter.deaths
@@ -1089,6 +1154,9 @@ class Character:
 
     def _do_gear(self, _level: int) -> bool:
         return self.equipment.buy_upgrades()
+
+    def _do_weapon(self) -> bool:
+        return self.equipment.buy_far_weapon()
 
     def _do_travel(self, _level: int) -> bool:
         region = self.traveller.region

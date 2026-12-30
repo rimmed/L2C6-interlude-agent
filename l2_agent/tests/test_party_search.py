@@ -710,6 +710,80 @@ class FinderTest(unittest.TestCase):
         self.assertIn("travel", self.kinds(self.turn()))
 
 
+    def test_who_has_the_quest_of_its_class_open_leaves_for_it(self):
+        lead = [{"name": "Lead", "class_id": 4, "level": 20, "leader": True, "distance": 100}]
+        for quest, after, leaves in ((False, 4000.0, False), (True, 1000.0, False), (True, 4000.0, True)):
+            with self.subTest(quest=quest, after=after):
+                self.setUp()
+                self.role = "dps"
+                self.turn(party=lead, party_leader="Lead", class_id=18, class_quest=quest)
+                self.finder.life.stays_s, self.finder.state = 1e9, PLAYING
+                out = self.turn(after, party=lead)
+                self.assertEqual("leave_party" in [c["kind"] for s in self.says(out) for c in s.then], leaves)
+
+    def test_the_quest_of_its_class_comes_before_a_new_party(self):
+        wish = PartyWish(persona(teamplay=1.0, social=1.0), random.Random(1))
+        status = {"level": 20, "class_id": 18}
+        self.assertGreater(wish.value(status, "tank", 0.0), LOOKS_FROM)
+        self.assertLess(wish.value({**status, "class_quest": True}, "tank", 0.0), SAYS_YES_FROM)
+
+    def test_a_leader_out_hunting_is_followed_soon_however_far(self):
+        """2026-12-30: a healer waited five minutes for a leader far off, who stood and waited for its healer."""
+        for in_town, goes in ((False, True), (True, False)):
+            with self.subTest(in_town=in_town):
+                self.setUp()
+                self.role = "dps"
+                lead = [{"name": "Lead", "class_id": 4, "level": 26, "leader": True, "distance": 12000, "in_town": in_town}]
+                self.turn(party=lead, party_leader="Lead", class_id=11, went={"place": "Windy Hill", "distance": 200})
+                self.finder.state, self.finder.place = PLAYING, "Windy Hill"
+                self.status["directives"] = [{"id": "x", "kind": "party_play", "args": {"leader": "Lead", "role": "dps"}}]
+                self.turn(party=lead)
+                self.assertEqual("go_to" in self.kinds(self.turn(120.0)), goes)
+
+    def test_the_leader_goes_by_the_level_it_has_now(self):
+        """The others take its present level for the ground; a level more since it chose the place and they stood apart."""
+        self.turn(party=[{"name": "Heal", "class_id": 15, "level": 26, "distance": 100}], party_leader="me", level=27)
+        self.finder.size, self.finder.place, self.finder.place_level = 2, PLACES[0]["place"], 26
+        for _ in range(8):
+            for o in self.turn():
+                if not isinstance(o, Say) and o["kind"] == "travel":
+                    self.assertEqual(o["args"]["level"], 27)
+                    return
+            if self.finder.trip is not None:
+                self.finder.event({"kind": "directive_done", "id": self.finder.trip.id, "note": "ready"}, self.now)
+            self.finder._ready = {"Heal"}
+        self.fail("it did not set out")
+
+    def test_it_goes_to_the_one_it_follows_who_hunts_elsewhere(self):
+        """2026-12-29: each at its own ground of the same place, 8000 apart, for up to 49 minutes."""
+        def lead(distance):
+            return [{"name": "Lead", "class_id": 4, "level": 26, "leader": True, "distance": distance}]
+
+        self.role = "dps"
+        self.turn(party=lead(100), party_leader="Lead", class_id=11, went={"place": "Windy Hill", "distance": 200})
+        self.finder.state, self.finder.place = PLAYING, "Windy Hill"
+        self.status["directives"] = [{"id": "x", "kind": "party_play", "args": {"leader": "Lead", "role": "dps"}}]
+        went = 0
+        for distance, before, after in ((3500, 400.0, None), (7600, 60.0, 60.0), (12000, 250.0, 100.0)):
+            with self.subTest(distance=distance):
+                self.finder.trip = None
+                self.turn(party=lead(100))
+                self.turn(party=lead(distance))
+                self.assertNotIn("go_to", self.kinds(self.turn(before)))
+                if after is None:
+                    continue
+                out = self.turn(after)
+                self.assertEqual([o["args"] for o in out if not isinstance(o, Say) and o["kind"] == "go_to"], [{"player": "Lead"}])
+                went += 1
+        self.assertEqual(went, 2)
+        for _ in range(3):  # and never gets there
+            self.finder.event({"kind": "directive_failed", "id": self.finder.trip.id, "note": "at"}, self.now) if self.finder.trip else None
+            self.turn()
+            out = self.turn(400.0)
+        self.assertEqual(self.finder.state, ALONE)
+        self.assertIn("leave_party", [c["kind"] for s in self.says(out) for c in s.then])
+
+
 class EveningTest(unittest.TestCase):
     """Agents that know of each other only by the chat."""
 

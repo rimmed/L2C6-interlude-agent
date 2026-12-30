@@ -104,6 +104,11 @@ LEVEL_EFFORT = 20000.0
 LIFT_RANGE = 3000.0
 #: a journey has so many legs at most: Gludio - Dion - Giran - Oren - Ivory Tower and the way on foot are five
 LEGS = 12
+#: ... and so many ways are looked up in vain for it. 2026-12-30: ten of the 12 legs to the Elven Ruins were such, the two left
+#: ended half way
+SHUT_WAYS = 24
+#: where nothing leads on from one spot, nothing does from another so near to it
+SAME_ARRIVAL = 1000.0
 #: an NPC a dialog or a quest wants is visited outside of the scope too, up to this far
 OUT_OF_AREA = 45000.0
 
@@ -704,6 +709,10 @@ class Traveller:
         """Those of them that stand in towns."""
         return self.session.knowledge.gatekeepers()  # asked once: the client keeps the answer
 
+    def in_a_town(self, x: float, y: float) -> bool:
+        """Whether that spot, someone else's too, lies in a town that has a gatekeeper."""
+        return any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._towns())
+
     def plan(self, goal: Point, adena: int | None = None, on_foot: bool = True,
              start: Point | None = None) -> list[Hop] | None:
         """
@@ -726,9 +735,11 @@ class Traveller:
         queue = [(0.0, 0, start, 0, ())]
 
         def on_from(at: Point) -> float:
-            """The effort of the walk from ``at`` to the goal; infinite: the character has just died on that way."""
-            if not daring and any(around and until > now and at.distance(a.x, a.y) < DEADLY_START and goal.distance(p.x, p.y) <= around
-                                  for (a, p), (until, around) in self._dead_ends.items()):
+            """The effort of the walk from ``at`` to the goal; infinite: there is no way, or the character has just died on it."""
+            if any(until > now and goal.distance(p.x, p.y) <= around
+                   and (not daring and at.distance(a.x, a.y) < DEADLY_START if around
+                        else at.distance(a.x, a.y) < SAME_ARRIVAL and not other_level(at, a))
+                   for (a, p), (until, around) in self._dead_ends.items()):
                 return float("inf")
             return _walk_effort(at, goal)
 
@@ -745,14 +756,13 @@ class Traveller:
                 found, found_effort = hops, effort + on_from(at)
             for _, stands, offers in self._network():
                 walk = _walk_effort(at, stands)
+                if self._dead_ends.get((at, stands), (0.0, 0.0))[0] > now:
+                    continue  # feet do not lead from there to this gatekeeper
                 if walk == float("inf") or walk > (GATEKEEPER_RANGE if hops else walkable):
                     continue
                 for hop in offers:
                     if hop.max_level is not None and s.char.level > hop.max_level \
                             or self._refused.get((hop.npc_id, hop.destination), 0.0) > now:
-                        continue
-                    if any(arrival == hop.arrival and until > now and not (daring and around) and goal.distance(p.x, p.y) <= around
-                           for (arrival, p), (until, around) in self._dead_ends.items()):
                         continue
                     hop = replace(hop, fee=0) if free else hop
                     total = effort + walk + TELEPORT_EFFORT + hop.fee * ADENA_EFFORT \
@@ -886,7 +896,9 @@ class Traveller:
         if self.observer is not None:
             self.observer.before_journey()
         may_jump = self.observer is None or self.observer.may_leave()
-        for _ in range(LEGS):
+        legs, shut_ways = 0, 0
+        while legs < LEGS and shut_ways < SHUT_WAYS:
+            legs += 1
             hops = self.plan(goal, on_foot=on_foot)
             may_jump = may_jump and (self.observer is None or self.observer.may_leave())  # a jump may have left one
             if not may_jump and (hops or on_foot is False):
@@ -940,6 +952,15 @@ class Traveller:
                 continue  # or in a town now: another plan from there
             if not self._leads_on(hops[-1].arrival, goal):
                 self._dead_end(hops[-1].arrival, goal, "no way")
+                legs, shut_ways = legs - 1, shut_ways + 1  # looked up, not travelled
+                continue
+            # 2026-12-30: by the Sea of Spores to the gatekeeper of the Elven Village, 30 000 off with no way on foot: back by a
+            # scroll, and the same journey again, for hours
+            shut = next(((a, b) for a, b in zip([Point(*s.position), *(h.arrival for h in hops)],
+                                                [self._stand(h.npc_id) for h in hops]) if not self._leads_on(a, b)), None)
+            if shut is not None:
+                self._dead_end(*shut, "no way to the gatekeeper")
+                legs, shut_ways = legs - 1, shut_ways + 1
                 continue
             log.info("Journey to %s: %s", goal, " > ".join(f"{h.destination} ({h.fee})" for h in hops))
             if not self.teleport(hops[0].npc_id, hops[0].destination, by_foot=True, listing=hops[0].listing) \

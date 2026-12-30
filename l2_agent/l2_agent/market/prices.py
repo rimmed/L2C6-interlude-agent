@@ -42,6 +42,11 @@ CONTRADICT, CONTRADICT_AFTER_S = 0.3, 600.0
 NPC_NOISE = 0.15
 #: what a sell store's ask tells of the value: asks are a little over it (the sellers' greed)
 ASK_DISCOUNT = 0.88
+#: what loot is asked at when the buyers count their adena: gear without a grade, which every merchant has, and materials, for
+#: which the crafters offer 0.87 of the reference. About its value, a greedy seller a little over it and an honest one under it: from the first share, by the second one's part of
+#: the greed. 2026-12-30: at 0.96 of the reference 47 of 1290 were sold and somebody paid in 29 % of the cases, at 0.8 in 83 %;
+#: materials at 1.04 found 4 buyers for 2014
+PLAIN_ASK, PLAIN_GREED = 0.88, 0.6
 #: the sightings kept per item and kind
 KEPT = 20
 #: the value from the latest sightings: two or more prices of the last CONSENSUS_H hours that agree (within
@@ -94,12 +99,15 @@ class PriceBook:
     def __init__(self, knowledge: Knows, economy: float = 0.5, honesty: float = 0.5, path: Path | None = None,
                  sold_by_npc: Callable[[int], bool] | None = None, memory: float = 0.5, seed: str = "",
                  relevance: Callable[[int, bool], float] | None = None, importance_mode: str = "relevance",
-                 rare: Callable[[int], bool] | None = None, gear: Callable[[int], bool] | None = None):
+                 rare: Callable[[int], bool] | None = None, gear: Callable[[int], bool] | None = None,
+                 plain: Callable[[int], bool] | None = None):
         self.knowledge = knowledge
         #: a rare item (dear or of a high grade): it waits longer on the shelf
         self.rare = rare or (lambda item_id: self.knowledge.item_price(item_id) >= DEAR_FROM)
         #: a piece of gear: its price comes down sooner
         self.gear = gear or (lambda _item_id: False)
+        #: gear without a grade and materials that it did not make: asked at about their value
+        self.plain = plain or (lambda _item_id: False)
         #: item id -> {"hours": on the shelf unsold since the last sale or markdown, "marks": markdowns so far}
         self.shelf: dict[int, dict] = {}
         #: (item id, own deal) -> 0-1, what the item means to the character (:mod:`.relevance`); none: all alike
@@ -216,10 +224,15 @@ class PriceBook:
         push one another up.
         """
         rows = self._fresh(item_id, kinds, time.time() if now is None else now)
-        rows = [(r.price * (ASK_DISCOUNT if r.kind == "ask" else 1.0), w * (0.5 if r.kind == "ask" else 1.0))
+        discount = self._discount(item_id)
+        rows = [(r.price * (discount if r.kind == "ask" else 1.0), w * (0.5 if r.kind == "ask" else 1.0))
                 for r, w in rows]
         weight = sum(w for _, w in rows)
         return sum(p * w for p, w in rows) / weight if weight > 0 else None
+
+    def _discount(self, item_id: int) -> float:
+        """What an ask tells of the value: that of plain loot is the value (else the sellers would pull one another down)."""
+        return 1.0 if self.plain(int(item_id)) else ASK_DISCOUNT
 
     def confidence(self, item_id: int, now: float | None = None) -> float:
         """0 when nothing was seen, towards 1 with several fresh sightings."""
@@ -255,7 +268,8 @@ class PriceBook:
 
     def consensus(self, item_id: int, now: float) -> float | None:
         """The mean of the prices of the last CONSENSUS_H hours that agree, when two or more do (asks discounted)."""
-        recent = [r.price * (ASK_DISCOUNT if r.kind == "ask" else 1.0) for r in self.seen.get(int(item_id), [])
+        discount = self._discount(item_id)
+        recent = [r.price * (discount if r.kind == "ask" else 1.0) for r in self.seen.get(int(item_id), [])
                   if r.kind in ("ask", "deal", "chat") and now - r.time <= CONSENSUS_H * 3600.0]
         if len(recent) < 2:
             return None
@@ -321,7 +335,8 @@ class PriceBook:
 
     def ask(self, item_id: int, now: float | None = None) -> int:
         """The price per piece it puts on its own sell store: never below what a merchant pays."""
-        price = self.value(item_id, now) * (1.0 + self.greed)
+        over = PLAIN_ASK + PLAIN_GREED * self.greed if self.plain(int(item_id)) else 1.0 + self.greed
+        price = self.value(item_id, now) * over
         if self.gear(int(item_id)):
             price = self._towards_wanted(item_id, price, time.time() if now is None else now)
         return max(int(round(price)), self.npc_buys(item_id) + 1)

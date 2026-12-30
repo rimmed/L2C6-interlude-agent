@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 
 from . import buffsets
-from .regions import BOW, ONE_HANDED, TWO_HANDED, trait_of, weapon_kind
+from .regions import BOW, FISTS, ONE_HANDED, TWO_HANDED, trait_of, weapon_kind
 
 #: a weapon of another kind is worth this share of its strength to a class with a kind of its own: its skills want that
 FOREIGN = 0.5
@@ -58,6 +58,8 @@ class GearRater:
 
     def own_weapons(self) -> tuple[str, ...]:
         """The kinds of weapon the character fights with (:class:`~.regions.ClassTrait`); a mystic's: none."""
+        if self.favourite == FISTS:  # bought when there are none yet: until then any other is better than none
+            return (FISTS,)
         if self.favourite and any((row := self.session.knowledge.item(i["item_id"])) is not None
                                   and self._favourite(row) for i in self.session.char.items):
             return (self.favourite,)
@@ -177,7 +179,8 @@ class GearRater:
                 return item["for_npc"] is not True and (  # of two hands and one it buys the latter
                     own != (ONE_HANDED, TWO_HANDED) or weapon_kind(item) == ONE_HANDED
                     or any(i["item_id"] == item["item_id"] for i in bag))
-            if any((row := self.session.knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"
+            # who only means to become a monk keeps its sword until it has fists worth it
+            if self.favourite != FISTS and any((row := self.session.knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon"
                    and weapon_kind(row) in own and self.allowed(row) and self._shoots(row) for i in bag):
                 return False
         if item["armor_type"] == "HEAVY" and learnt & LIGHT_MASTERY and not learnt & HEAVY_MASTERY:

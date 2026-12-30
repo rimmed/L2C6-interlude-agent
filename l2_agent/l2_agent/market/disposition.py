@@ -40,11 +40,18 @@ SELLING_LIKED = 0.08
 SELLS_ON_MARKET, SELLS_ELSEWHERE = 0.7, 0.35
 #: ... and an offline store, which stands for hours while the player is away (an estimate as well)
 SELLS_OFFLINE = 0.8
-#: with a smaller chance the thing is not put up at all
-NO_BUYER = 0.15
-#: ... and that of gear without a grade which the merchants sell: every player has as good or gets it there. Under
-#: NO_BUYER: only somebody who asked for it or a buy store that took it puts it up (:class:`DemandMemory`)
-SELLS_COMMON = 0.05
+#: ... and what a kind of thing began with in the stores of 250 agents (2026-12-30, 6.5 hours; a stay, an offline store): 4 of
+#: 2014 materials were sold, 13 of 429 recipes, 47 of 1290 pieces of gear without a grade. Only where everybody begins: what the
+#: character sees and sells itself soon counts for more (:class:`DemandMemory`)
+SELLS = {"material": (0.0, 0.01), "recipe": (0.03, 0.1), "loot": (0.05, 0.1), "dye": (0.05, 0.1)}
+SELLS_PLAIN = (0.2, 0.35)
+#: ... and a material some crafter was seen or heard to buy: 170 of the 185 recipes in the dwarves' books need what no merchant
+#: has, so it belongs on the shelves (an estimate: none was offered at a price the crafters pay before)
+SELLS_WANTED = (0.25, 0.35)
+#: a thing somebody is known to buy, or that it needs itself from this need on, is not for the merchant
+NEEDED = 0.5
+#: with a smaller chance the thing is not put up at all; in an offline store, which costs nothing, a small one will do
+NO_BUYER, NO_BUYER_OFFLINE = 0.15, 0.09
 #: a thing the merchants of this very town sell stands in the own store at most at this share of their price
 UNDER_MERCHANT = 0.95
 #: what an unknown buy store is likely to pay (share of the value) and the chance one in sight takes the item
@@ -103,11 +110,11 @@ class LootDisposition:
 
     def __init__(self, prices: PriceBook, traits: dict[str, float], motives: dict[str, float],
                  rng: random.Random | None = None, demand: DemandMemory | None = None,
-                 common: Callable[[int], bool] | None = None, merchant: Callable[[int], float | None] | None = None):
+                 plain: Callable[[int], bool] | None = None, merchant: Callable[[int], float | None] | None = None):
         self.prices = prices
-        #: gear without a grade that the merchants sell; what the merchants of this town ask for a thing before the
+        #: gear without a grade that it did not make; what the merchants of this town ask for a thing before the
         #: tax (``None``: they do not sell it)
-        self.common = common or (lambda _item_id: False)
+        self.plain = plain or (lambda _item_id: False)
         self.merchant = merchant or (lambda _item_id: None)
         #: what it has seen the players buy; none: every thing sells alike
         self.demand = demand
@@ -146,11 +153,11 @@ class LootDisposition:
 
         npc = p.npc_buys(batch.item_id)
         made = batch.kind == "product"  # its own work: the merchant pays less than half of what it cost
-        if npc > 0 and not made:
+        order = self.gather.order(batch.item_id) if self.gather is not None and not made else None
+        if npc > 0 and not made and not self._wanted(batch, order is not None):
             adena["npc_sell"], minutes["npc_sell"] = npc * n, NPC_MIN
 
         bid = p.best_bid(batch.item_id, now)
-        order = self.gather.order(batch.item_id) if self.gather is not None and not made else None
         if bid is not None and bid.price >= npc:
             adena["sell_to_buyshop"] = bid.price * min(n, bid.count or n)
             minutes["sell_to_buyshop"] = BUYSHOP_NEAR_MIN if bid.who in view.buyers_near else BUYSHOP_MIN
@@ -169,25 +176,24 @@ class LootDisposition:
             here = self.merchant(batch.item_id)
             if here is not None:
                 ask = max(min(ask, int(here * NPC_TAX * UNDER_MERCHANT)), 1)
-            sells = SELLS_OFFLINE if view.offline else SELLS_ON_MARKET if view.on_market or made else SELLS_ELSEWHERE
-            if self.common(batch.item_id):
-                sells = SELLS_COMMON
+            sells = self._begins_with(batch, view)
             if self.demand is not None:
-                sells = self.demand.chance(batch.item_id, sells)
+                sells = self.demand.chance(batch.item_id, sells, not made)
             sit = SIT_MIN[0] + (SIT_MIN[1] - SIT_MIN[0]) * self.patience
             adena["market_sell"] = ask * n * sells + npc * n * (1.0 - sells)  # what does not sell goes to the merchant
             minutes["market_sell"] = 0.0 if view.offline else sit * SITTING_COST
             bonus["market_sell"] = (SELLING_LIKED * (1.0 - batch.need) + (self.economy - 0.5) * 0.4 + (self.patience - 0.5) * 0.3) * value
             price = ask
-            if sells < NO_BUYER:  # it would stand there for nothing, even while the player is away
+            if sells < (NO_BUYER_OFFLINE if view.offline else NO_BUYER):  # it would stand there for nothing
                 del adena["market_sell"], minutes["market_sell"], bonus["market_sell"]
 
-        adena["keep"] = value * (batch.need * BUY_BACK + (1.0 - batch.need) * LATER)
-        minutes["keep"] = WAREHOUSE_MIN
-        bonus["keep"] = (self.hoard - 0.5) * 0.4 * value
-        # a low market now: one who waits keeps it for a better day
-        best_now = max(adena.get("sell_to_buyshop", 0.0), adena.get("npc_sell", 0.0))
-        bonus["keep"] += max(value - best_now, 0.0) * 0.15 * self.patience
+        if "npc_sell" not in adena or not self.plain(batch.item_id):  # nobody stows a wooden helmet away
+            adena["keep"] = value * (batch.need * BUY_BACK + (1.0 - batch.need) * LATER)
+            minutes["keep"] = WAREHOUSE_MIN
+            bonus["keep"] = (self.hoard - 0.5) * 0.4 * value
+            # a low market now: one who waits keeps it for a better day
+            best_now = max(adena.get("sell_to_buyshop", 0.0), adena.get("npc_sell", 0.0))
+            bonus["keep"] += max(value - best_now, 0.0) * 0.15 * self.patience
 
         if made and "market_sell" in adena:  # made to be sold: the warehouse is no choice for it
             del adena["keep"], minutes["keep"], bonus["keep"]
@@ -209,7 +215,33 @@ class LootDisposition:
             price = {"npc_sell": npc}.get(path, 0)
         why = self._why(path, batch, value, adena, minute)
         return Decision(batch, path, scores, adena, minutes, price, target if path == "sell_to_buyshop" else "", why,
-                        {"value": round(value), "minute": round(minute), "timeless": max(timeless, key=timeless.get)})
+                        {"value": round(value), "minute": round(minute), "npc": npc * n,
+                         "talk": self._talk(batch), "timeless": max(timeless, key=timeless.get)})
+
+    def _begins_with(self, batch: Batch, view: MarketView) -> float:
+        """The chance that a store sells the thing, for who knows nothing about it yet."""
+        if batch.kind == "material" and (self._talk(batch) or self.gather is not None and self.gather.order(batch.item_id)):
+            return SELLS_WANTED[view.offline]
+        if batch.kind in SELLS:
+            return SELLS[batch.kind][view.offline]
+        if self.plain(batch.item_id):
+            return SELLS_PLAIN[view.offline]
+        if view.offline:
+            return SELLS_OFFLINE
+        return SELLS_ON_MARKET if view.on_market or batch.kind == "product" else SELLS_ELSEWHERE
+
+    def _talk(self, batch: Batch) -> bool:
+        """Somebody asked for the material of late: it stays in the bag, at hand for a deal in the chat."""
+        return batch.kind == "material" and batch.need < NEEDED and self.demand is not None and self.demand.asked(batch.item_id)
+
+    def _wanted(self, batch: Batch, ordered: bool) -> bool:
+        """
+        Whether a material is too good for the merchant: a crafter it has seen or heard buys it, or it needs it itself.
+        Soulshots of the D grade are made of soul ore and crystals, and the merchants would eat them up.
+        """
+        return batch.kind == "material" and (
+            ordered or batch.need >= NEEDED or self._talk(batch)
+            or self.gather is not None and self.gather.needs(batch.item_id))
 
     def _why(self, path: str, batch: Batch, value: float, adena: dict, minute: float) -> str:
         if path == "keep":

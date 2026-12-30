@@ -89,6 +89,14 @@ RESUPPLY_AGAIN_S, SHOPS_BEFORE = 240.0, 2
 AT_PLACE, IN_PLACE = 8000.0, 1200.0
 #: a member that stands so long far from both the place and the leader, with nothing to do there, goes back to the place
 BEHIND_S = 30.0
+#: the first class' quest is done alone: whose has opened leaves the party for it, not before so long with it. 2026-12-29: of
+#: 25 with the quest begun 14 were in a party, where it stood still. The next night, with 900 s: 35-39 such goodbyes for 100
+#: hours in parties, none before, and the parties stood and gathered anew instead of fighting
+QUEST_AFTER_S = 3600.0
+#: who follows one that hunts this far off (``party_play.LEADER_AWAY``: it stands and waits then) goes there after so long, later
+#: when that one may be in a town; so many times in a row, then it leaves. 2026-12-29: the ground of one name each finds for
+#: its own level, 8000 apart: 125 of 299 stood at theirs, 7 % of all time in parties, up to 49 minutes at a stretch
+APART, APART_S, APART_LONG_S, FETCHES = 4000.0, 90.0, 300.0, 3
 #: a place that went badly is left alone for so long
 BAD_PLACE_S = 7200.0
 #: the leader calls its party back to the same place at most this often, and so often without having been there in
@@ -186,7 +194,7 @@ class PartyFinder:
         self._status: dict = {}
         self._role = "dps"
         self._attitude = lambda name: 0.0
-        self._weigh_at = self._waits_until = self._mode_at = self._resupply_at = self._behind_since = 0.0
+        self._weigh_at = self._waits_until = self._mode_at = self._resupply_at = self._behind_since = self._apart_since = 0.0
         #: when another one of the party went for shots
         self._other_shops_at = -1e9
         #: standing in a town with its party, with nothing to do there, since then
@@ -197,7 +205,7 @@ class PartyFinder:
         #: how often it shopped for shots before leaving with its party
         self._shopped = 0
         #: it died so often on the way to the place, alone
-        self._way_deaths = 0
+        self._way_deaths = self._fetched = 0
         self._told_shopping = False
         #: while this party gathers it went to a town to wait there
         self._sheltered = False
@@ -304,7 +312,7 @@ class PartyFinder:
         if kind == "died":
             self.wish.died(now)
             self.life.died(now)
-            if self.trip is not None and self.trip.what == "travel":
+            if self.trip is not None and self.trip.what in ("travel", "catch_up"):
                 self.life.died(now)  # alone on the way: the next try leads past the same monsters
                 self._way_deaths += 1
         elif kind == "invite_answer" and e.get("name") == self.invited[0]:
@@ -845,7 +853,8 @@ class PartyFinder:
         if self.state not in (GATHERING, PLAYING):
             self.state, self.since, self.talk, self.expected = GATHERING, now, None, ("", 0.0)
             self._ready, self._asked_ready, self._went, self._told_shopping = set(), 0.0, False, False
-            self._shopped = self._way_deaths = 0
+            self._shopped = self._way_deaths = self._fetched = 0
+            self._apart_since = 0.0
             self._sheltered = False
             self._refused = None
             self.life.begin(now)
@@ -882,6 +891,9 @@ class PartyFinder:
             return
         if self.clan_waits and not self.for_clan:  # 2026-12-28: with the poisoned leader waiting for its herb it went hunting with a party
             self._goodbye("farewell_clan", "the clan's quest waits for it", now)
+            return
+        if status.get("class_quest") and not self.for_clan and now - self.life.since > QUEST_AFTER_S:
+            self._goodbye("farewell_quest", "the quest of its class waits for it", now)
             return
         if self._refused is not None:  # the dead are told nothing: 2026-12-29 a leader stood in Gludin for it, 25 minutes
             told = self._refused
@@ -971,6 +983,8 @@ class PartyFinder:
                 pass  # the quest names the place
             elif not self.place or self.place in known - {p["place"] for p in self._open_places(size)}:
                 self.place = self._choose_place(now, size) or self.place  # chosen for more than have come
+            if self.organizes and not self.for_clan:
+                self.place_level = self._level  # the others take the level it has when it says where to go
             self.place_level = self.place_level or self._level
             if self.place:
                 self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
@@ -1023,6 +1037,13 @@ class PartyFinder:
             self._travel(now)
             return
         puller = self.contract.puller
+        if self._apart(now):
+            self._apart_since, self._fetched = 0.0, self._fetched + 1
+            if self._fetched > FETCHES:
+                self._goodbye("farewell_lost", "does not get to the one it follows", now)
+            else:
+                self._start("go_to", now, f"to {puller}, who hunts elsewhere", "catch_up", player=puller)
+            return
         if self.for_clan and not leads and puller == status.get("name") and self.life.empty(status, now):
             self.life.moved_on(now)
             self._travel(now)  # it goes first: to the next camp
@@ -1088,6 +1109,19 @@ class PartyFinder:
         self._behind_since = self._behind_since or now
         return now - self._behind_since > BEHIND_S
 
+    def _apart(self, now: float) -> bool:
+        """Whether the one it follows has been hunting without it for a while, on another ground of the same place."""
+        puller = self.contract.puller
+        other = next((m for m in self._status["party"] if m.get("name") == puller), {})
+        far = other.get("distance")
+        busy = any(d.get("kind") not in (*MODES, *BIASES) for d in self._status.get("directives") or [])
+        if far is None or far <= APART or busy or self.for_clan:  # the clan's hunt marches together (Rally.march)
+            self._apart_since = 0.0
+            self._fetched = 0 if far is not None and far <= APART else self._fetched
+            return False
+        self._apart_since = self._apart_since or now
+        return now - self._apart_since > (APART_S if far <= AT_PLACE or other.get("in_town") is False else APART_LONG_S)
+
     def _back_to_place(self, now: float) -> bool:
         """The leader stands in a town after a death, or where no monsters are: to the place, or on to another one."""
         off = self._off_place()
@@ -1127,7 +1161,7 @@ class PartyFinder:
         self._bad[self.place] = now
         place = self._choose_place(now, len(self._status.get("party") or []) + 1)
         self.life.moved()
-        self._way_deaths = 0
+        self._way_deaths = self._fetched = 0
         if not place or place == self.place:
             return False
         self.place, self.place_level, self._calls = place, self._level, 0

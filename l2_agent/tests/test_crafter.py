@@ -68,12 +68,17 @@ class World:
     def givers(self, _item_ids, _level_min=0, _level_max=100):
         return []
 
+    def skill_tree(self, class_id):
+        rows = {53: ((172, 1, 5),), 56: ((172, 2, 20), (248, 1, 20), (172, 3, 28), (172, 4, 36))}.get(class_id, ())
+        return [{"skill_id": i, "skill_level": level, "get_level": at} for i, level, at in rows]
+
     def recipes(self, ids=None, item_ids=None, products=None):
         return [SOULSHOT] if 20 in (ids or ()) or RECIPE in (item_ids or ()) or SHOT in (products or ()) else []
 
 
 class CrafterCase(unittest.TestCase):
-    def crafter(self, bag, known=True, level=2, crystallize=1, adena=500_000, own=0, world=None):
+    def crafter(self, bag, known=True, level=2, crystallize=1, adena=500_000, own=0, world=None,
+                char_level=30, class_id=56, goal=0):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         spot = MARKETS["Gludin"]
@@ -83,13 +88,13 @@ class CrafterCase(unittest.TestCase):
             players_sitting=set(), players_seated=set(),
             recipe_books={True: {20} if known else set()}, distance=lambda x, y: 0.0,
             item_count=lambda i: sum(x["count"] for x in items if x["item_id"] == i),
-            char=SimpleNamespace(items=items, level=30, class_id=56, max_mp=300,
+            char=SimpleNamespace(items=items, level=char_level, class_id=class_id, max_mp=300,
                                  skills=[{"id": 172, "level": level}, {"id": 248, "level": crystallize}]))
         s.items_of = lambda i: [x for x in items if x["item_id"] == i]
         desk = MarketDesk(s, "Test", {"conscientiousness": 0.5, "stability": 0.5, "honesty": 1.0, "risk": 0.5},
                           {"economy": 0.5}, keep=KEEP, root=Path(d.name))
         desk.prices.memory = 1.0
-        desk.take_up(RecipeBook(s.knowledge, s), lambda: {SHOT: own} if own else {})
+        desk.take_up(RecipeBook(s.knowledge, s), lambda: {SHOT: own} if own else {}, lambda: goal)
         return desk
 
 
@@ -421,7 +426,7 @@ class MarketTest(CrafterCase):
         self.assertEqual(set(wants), {CRYSTAL, BOOTS})
         self.assertLessEqual(wants[CRYSTAL]["most"], 661)
         self.assertEqual({w["item_id"] for w in self.crafter({}, known=False).wants()}, {RECIPE})
-        self.assertEqual(self.crafter({}, known=False, level=1).wants(), [])  # a Scavenger
+        self.assertEqual(self.crafter({}, known=False, level=1, class_id=54).wants(), [])  # a Scavenger
         self.assertEqual(self.crafter({RECIPE: 1}, known=False).wants(), [])
 
     def test_a_recipe_to_learn_is_not_sold(self):
@@ -429,6 +434,34 @@ class MarketTest(CrafterCase):
         self.assertEqual([r.id for r in desk.craft.to_learn()], [20])
         self.assertEqual([g["count"] for g in desk.goods()], [1])
         self.assertEqual(self.crafter({RECIPE: 2}).craft.to_learn(), [])
+
+    def young(self, bag, char_level, goal=56, **kwargs):
+        """A dwarf before its first class."""
+        return self.crafter(bag, known=False, level=1, crystallize=0, char_level=char_level, class_id=53, goal=goal, **kwargs)
+
+    def test_a_recipe_for_the_next_craft_skill_is_kept(self):
+        """A dwarf of level 19 sold the recipe it could use from level 20 on."""
+        for level in (15, 19, 24):
+            desk = self.young({RECIPE: 2}, level)
+            self.assertEqual([g["count"] for g in desk.goods()], [1], level)  # the second one goes
+            self.assertEqual((desk.craft.to_learn(), desk.craft.stowed_recipes([RECIPE])), ([], {RECIPE}))
+            self.assertIsNone(desk.craft.order())
+        for sells in (self.young({RECIPE: 1}, 14), self.young({RECIPE: 1}, 19, goal=54)):  # too early; a Scavenger
+            self.assertEqual([g["count"] for g in sells.goods()], [1])
+
+    def test_it_looks_for_one_shortly_before(self):
+        self.assertEqual(self.young({}, 17).wants(), [])
+        self.assertEqual(self.young({}, 19, goal=54).wants(), [])
+        want, = self.young({}, 18).wants()
+        self.assertEqual(want["item_id"], RECIPE)
+        self.assertLessEqual(want["most"], 10_000)
+        self.assertEqual(self.young({}, 18, adena=5000).wants()[0]["most"], 2000)  # not all it has
+        self.assertEqual(self.young({RECIPE: 1}, 18).wants(), [])
+
+    def test_without_the_skill_trees_only_what_it_can_now(self):
+        desk = self.young({RECIPE: 1}, 19)
+        desk.session.knowledge.skill_tree = lambda _class_id: []
+        self.assertEqual([g["count"] for g in desk.goods()], [1])
 
     def test_a_player_pays_what_the_crafter_asks(self):
         crafter = self.crafter({SHOT: 3000})
