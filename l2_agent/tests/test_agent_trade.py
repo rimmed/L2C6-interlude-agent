@@ -236,7 +236,8 @@ class BargainTest(unittest.TestCase):
 
     def desk(self, price, adena=10_000):
         desk = MarketDesk.__new__(MarketDesk)
-        desk.session = SimpleNamespace(adena=adena)
+        desk.session = SimpleNamespace(adena=adena, held=0, item_count=lambda _: desk.session.held)
+        desk._paid = {}
         desk.wanting = {SKIN: wants()}
         desk.browser = SimpleNamespace(
             offers={7: (time.time(), [{"item_id": SKIN, "count": 500, "price": price}, {"item_id": 1, "count": 1, "price": 1}])},
@@ -248,6 +249,47 @@ class BargainTest(unittest.TestCase):
         self.assertEqual(self.desk(100, 1_000_000).bargains(), [("Tetera", SKIN, 100, 100)])
         self.assertEqual(self.desk(120).bargains(), [])
         self.assertEqual(self.desk(100, 10).bargains(), [])
+
+    def shopping(self, stock, adena=10_000):
+        """A desk that has ``adena``, before a store with ``stock`` skins at 100."""
+        desk = self.desk(100, adena)
+        desk.wanting[SKIN]["count"] = 1000
+        goods_there = desk.browser.offers[7][1]
+        goods_there[0]["count"] = stock
+
+        def buy(_owner, wanted, _most):
+            desk.session.held += wanted[SKIN]
+            desk.session.adena -= 100 * wanted[SKIN]
+            goods_there[0]["count"] -= wanted[SKIN]
+            return dict(wanted)
+
+        desk.session.shops = {7: {"name": "Tetera"}}
+        desk.browser.buy, desk.prices, desk.gear, desk.craft = buy, SimpleNamespace(save=lambda: None), None, None
+        return desk
+
+    def test_one_purchase_a_visit_and_none_of_what_is_left_of_the_purse(self):
+        desk = self.shopping(500)
+        self.assertEqual(desk.buy_bargains(), 40)
+        self.assertEqual((desk.bargains(), desk.buy_bargains()), ([], 0))
+        desk.session.adena += 500  # it sold a trifle
+        self.assertEqual(desk.bargains(), [])
+
+    def test_more_once_the_purse_is_full_again_or_the_goods_are_used_up(self):
+        desk = self.shopping(500)
+        desk.buy_bargains()
+        desk.session.adena = 30_000
+        self.assertEqual(desk.bargains(), [("Tetera", SKIN, 96, 100)])
+        desk = self.shopping(500)
+        desk.buy_bargains()
+        desk.session.held = 10
+        self.assertEqual(desk.bargains(), [("Tetera", SKIN, 24, 100)])
+
+    def test_another_store_fills_what_the_first_had_not(self):
+        desk = self.shopping(5)
+        self.assertEqual(desk.buy_bargains(), 5)
+        desk.browser.offers[7][1][0]["count"] = 500
+        self.assertEqual(desk.buy_bargains(), 35)
+        self.assertEqual(desk.bargains(), [])
 
 
 if __name__ == "__main__":

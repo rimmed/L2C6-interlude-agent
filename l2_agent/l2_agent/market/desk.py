@@ -77,6 +77,10 @@ TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
 TRADER_BUYS_TO, TRADER_SELLS_FROM = 0.85, 0.95
 #: at most this share of the adena goes to one purchase from a player
 SPENDS = 0.4
+#: more of a thing it bought already is worth another click when the purse gives at least this share of what it paid before ...
+MORE_FROM = 0.5
+#: ... or when no more than this share of what it had after the purchase is left
+USED_UP = 0.5
 #: it begins to haggle for the shots it needs at this share of the most it pays
 SHOTS_BID = 0.85
 #: a stay in the store this long without a sale was in vain; after this long half of it is forgotten
@@ -183,6 +187,8 @@ class MarketDesk:
         #: where the server let it open no store
         self._no_store: deque[tuple[float, float]] = deque(maxlen=20)
         self.browser = ShopBrowser(session, self._walk_to, self.prices, self.log)
+        #: thing -> (paid to the stores for it, how many it had then), until most of them are used up
+        self._paid: dict[int, tuple[int, int]] = {}
         self.offline = OfflineShop(self, root / "offline" / f"{agent}.json")
         self.minutes_left: Callable[[], float] = lambda: 120.0
         self.decisions: list[Decision] = []
@@ -384,11 +390,25 @@ class MarketDesk:
                     continue
                 if want is None or item["price"] > want["most"]:
                     continue
-                count = min(item["count"], want["count"], int(adena * SPENDS) // max(item["price"], 1))
+                count = min(item["count"], want["count"], self.purse_for(item["item_id"]) // max(item["price"], 1))
                 if count > 0:
                     out.append((item["price"] / max(want["most"], 1), shop.get("name", ""), item["item_id"], count,
                                 item["price"]))
         return [bargain[1:] for bargain in sorted(out, key=lambda b: b[0])]
+
+    def purse_for(self, item_id: int) -> int:
+        """
+        What it may pay the stores for a thing it buys by the piece: a share of its adena, and what it paid for the same thing
+        already counts. 2026-12-30: the share was taken of what was left again and again, and one bought 278, 143, 86, 51, 31,
+        18, 11, 7, 4, 2 and 2 shots of one store.
+        """
+        adena = self.session.adena
+        paid, held = self._paid.get(item_id, (0, 0))
+        if paid and self.session.item_count(item_id) <= held * USED_UP:
+            del self._paid[item_id]  # it has shot them since: a new purchase
+            paid = 0
+        left = int((adena + paid) * SPENDS) - paid
+        return left if left >= paid * MORE_FROM else 0
 
     def _slot_of(self, item_id: int) -> str:
         """The slot of a piece of gear, "" for anything else."""
@@ -403,7 +423,9 @@ class MarketDesk:
             scrap = self.craft.scrap_worth(item_id) if self.craft is not None else 0
             if gear and self.gear is not None and price > max(self.gear.limit(item_id), scrap):
                 continue  # the one bought a moment ago is as good
-            got = self.buy_from(seller, item_id, count, price)
+            if not gear:
+                count = min(count, self.purse_for(item_id) // max(price, 1))  # the store before took its share
+            got = self.buy_from(seller, item_id, count, price) if count > 0 else 0
             bought += got
             if got and gear and self.wear is not None:
                 self.wear()
@@ -1001,8 +1023,12 @@ class MarketDesk:
                      None)
         if owner is None:
             return 0
-        most = {item_id: max_price} if max_price else None
-        return self.browser.buy(owner, {item_id: count}, most).get(item_id, 0)
+        most, adena = {item_id: max_price} if max_price else None, self.session.adena
+        got = self.browser.buy(owner, {item_id: count}, most).get(item_id, 0)
+        if got:
+            cost = got * max_price if max_price else max(adena - self.session.adena, 0)
+            self._paid[item_id] = (self._paid.get(item_id, (0, 0))[0] + cost, self.session.item_count(item_id))
+        return got
 
     def _most_for_shots(self, shot: int) -> int:
         """
@@ -1050,8 +1076,9 @@ class MarketDesk:
         # only now: while it looks around the list of its wants is made anew, without the shots it still has enough of
         self.wanting[shot] = {"item_id": shot, "count": count, "most": most}
         for seller, item_id, pieces, price in self.bargains():
-            if item_id == shot and bought < count and not (stop is not None and stop()):
-                bought += self.buy_from(seller, shot, min(pieces, count - bought), price)
+            pieces = min(pieces, count - bought, self.purse_for(shot) // max(price, 1)) if item_id == shot else 0
+            if pieces > 0 and not (stop is not None and stop()):
+                bought += self.buy_from(seller, shot, pieces, price)
         if bought >= count:
             self.wanting.pop(shot, None)
         elif shot in self.wanting:
