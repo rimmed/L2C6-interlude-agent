@@ -36,7 +36,7 @@ class Service:
     #: ``done``, ``failed`` (the recipe did not work) or why it was not made
     status: str = ""
     fees: int = 0
-    #: the pieces of the last step
+    #: how many of the ordered thing came of it, all runs together
     count: int = 0
     jobs: list[dict] = field(default_factory=list)
 
@@ -49,17 +49,22 @@ class CraftClient:
         self.browser = browser
         self.log = log_
 
-    def order(self, object_id: int, steps: list[Step], fees: dict[int, int], stop: Callable[[], bool] | None = None) -> Service:
-        """Have ``steps`` made one run after the other in the store of ``object_id``, each at its fee of ``fees``."""
-        s, out = self.session, Service()
-        name = (s.shops.get(object_id) or {}).get("name", "")
-        for step in steps:
+    def order(self, object_id: int | None, steps: list[Step], fees: dict[int, int], stop: Callable[[], bool] | None = None,
+              name: str = "") -> Service:
+        """
+        Have ``steps`` made one run after the other in the store of ``object_id``, each at its fee of ``fees``; ``None``: the store
+        of ``name`` is not there any more.
+        """
+        s, out = self.session, Service("gone")
+        name = name or (s.shops.get(object_id) or {}).get("name", "")
+        for step in steps if object_id is not None else ():
             for _ in range(step.runs):
                 out.status = self._run(object_id, step.recipe, fees[step.recipe.id], out, stop)
                 if out.status != "done":
                     break
             if out.status != "done":
                 break
+        out.count = sum(j["count"] for j in out.jobs if j["item_id"] == steps[-1].recipe.product_id)
         s.settle_bag()
         log.info("Order at %s: %s, %d adena", name, out.status, out.fees)
         if self.log:
@@ -95,7 +100,6 @@ class CraftClient:
             return refused() or "no answer"
         out.jobs.append(made)
         out.fees += made["fee"]
-        out.count = made["count"]
         return "done" if made["count"] else "failed"
 
     def _offered(self, object_id: int, recipe, fee: int, stop: Callable[[], bool] | None) -> str:

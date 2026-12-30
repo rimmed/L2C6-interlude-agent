@@ -73,10 +73,12 @@ class ShopBrowser:
         """
         Whether it knows what the store has: it looked into it lately, or it stands there still as it did. Nobody can change
         the prices of an open store. 2026-12-30: 6900 of 30000 looks were into a store known already, with the same prices.
+        A crafter opens again at the same place under the same title with other fees: its store is looked into sooner.
         """
         now = time.time() if now is None else now
         ago = now - self.looked.get(shop["object_id"], 0.0)
-        return ago <= (SAME_S if self.signs.get(shop["object_id"]) == self._sign(shop) else LOOK_AGAIN_S)
+        same = shop.get("kind") != "craft" and self.signs.get(shop["object_id"]) == self._sign(shop)
+        return ago <= (SAME_S if same else LOOK_AGAIN_S)
 
     def look(self, object_id: int) -> dict | None:
         """Walk to the store, open its list and note its prices; the list (``kind`` sell, buy or craft)."""

@@ -29,7 +29,7 @@ from ..regions import FAR_LEVEL, TOWNS
 from ..roles import SPOIL
 from .browse import ShopBrowser
 from .clientele import Clientele
-from .craft_client import CraftClient, Service
+from .craft_client import CraftClient
 from .craft_wish import CraftPlan, CraftWish
 from .crafters import KnownCrafters
 from .deal import DealResult, DirectDeal
@@ -100,6 +100,8 @@ MERCHANT_LOOKS_FROM = 1500
 ROUND, ROUND_S = 18, 3600.0
 #: what the character has, wants and hunts is looked at again this often (for what its price memory keeps)
 CONTEXT_S = 60.0
+#: so many craft stores it looks into first on each round, who has things made
+CRAFTERS_LOOKED = 2
 #: a crafter without the MP for an order is asked again after so long
 NO_MP_S = 600.0
 #: farther than this from every market the character is on its hunting spot
@@ -915,22 +917,24 @@ class MarketDesk:
         if self._craft_store_of(name) is None and self.market_spot() is not None and not self.on_market:
             self.go_to()
         owner = self._craft_store_of(name)
-        result = self.client.order(owner, plan.bill.steps, plan.crafter.fees, stop) if owner is not None else Service("gone")
-        self._note_crafter(name)  # its list may be another one by now
+        result = self.client.order(owner, plan.bill.steps, plan.crafter.fees, stop, name)
+        noted = self._note_crafter(name)  # its list may be another one by now
         if result.status == "no mp":
             self.crafters.put_off(name, NO_MP_S)
-        elif result.status not in ("done", "failed"):
+        elif result.status not in ("done", "failed") and not (noted and result.status in ("dearer", "not offered")):
             self.crafters.put_off(name)
         wish.look_again()
         if result.count and plan.use == "wear" and self.wear is not None:
             self.wear()
         return result.count > 0
 
-    def _note_crafter(self, name: str) -> None:
-        """What the craft store looked into last offers, when it is that of ``name``."""
+    def _note_crafter(self, name: str) -> bool:
+        """What the craft store looked into last offers, when it is that of ``name``; whether it is."""
         got = self.session.store_list or {}
         if got.get("kind") == "craft" and (self.session.shops.get(got["store_id"]) or {}).get("name") == name:
             self.crafters.seen(name, self.town, {i["recipe_id"]: i["price"] for i in got["items"]}, got["max_mp"])
+            return True
+        return False
 
     def _craft_store_of(self, name: str) -> int | None:
         return next((shop["object_id"] for shop in self.browser.shops_near("craft") if shop.get("name") == name), None)
@@ -1004,9 +1008,11 @@ class MarketDesk:
     def go_round(self, stop: Callable[[], bool] | None = None) -> int:
         """A part of the round over the stores by itself, those first whose title names what it wants; how many it saw."""
         before, now = self.looked_for_nothing(), time.time()
+        # the craft stores would not come up among the many others
+        crafters = self.browse("craft", CRAFTERS_LOOKED, stop) if self.orders is not None else 0
         looked = self.browse(stop=stop, first=self._promising)
         self._for_nothing = (0, now) if self.bargains() else (before + looked, self._for_nothing[1] if before else now)
-        return looked
+        return crafters + looked
 
     def _promising(self) -> set[str]:
         """The owners of the stores in sight whose title names something it wants, and those heard to sell it."""

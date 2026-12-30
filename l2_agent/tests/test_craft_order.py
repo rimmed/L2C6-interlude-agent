@@ -225,7 +225,7 @@ class ClientTest(unittest.TestCase):
     def test_an_order(self):
         s = CrafterStore({SKIN: 40}, works=(1, 1))
         got = self.order(s, runs=2)
-        self.assertEqual((got.status, got.fees, got.count, len(got.jobs), s.sent, s.settled), ("done", 10_000, 1, 2, [0xB5, 0xB6] * 2, 1))
+        self.assertEqual((got.status, got.fees, got.count, len(got.jobs), s.sent, s.settled), ("done", 10_000, 2, 2, [0xB5, 0xB6] * 2, 1))
         (kind, line), = self.lines
         self.assertEqual((kind, line["with"], line["status"], line["fees"]), ("craft_order", "Ann", "done", 10_000))
 
@@ -280,7 +280,7 @@ class DeskTest(CrafterCase):
         worn, ordered = [], []
         desk.wear = lambda: worn.append(1)
         status = ["done"]
-        desk.client.order = lambda owner, steps, fees, stop: ordered.append((owner, steps[-1].recipe.id, fees)) or SimpleNamespace(
+        desk.client.order = lambda owner, steps, fees, stop, name: ordered.append((owner, steps[-1].recipe.id, fees)) or SimpleNamespace(
             status=status[0], count=int(status[0] == "done"))
         self.assertTrue(desk.order_craft(desk.orders.ready(), lambda _buy: None))
         self.assertEqual((ordered, worn), ([(7, 31, {31: 2000})], [1]))
@@ -291,8 +291,38 @@ class DeskTest(CrafterCase):
     def test_the_crafter_is_gone(self):
         desk = self.desk({SKIN: 20})
         desk.close_stores = lambda: True
+        lines = []
+        desk.client.log = SimpleNamespace(write=lambda kind, **f: lines.append((kind, f["with"], f["status"])))
         self.assertFalse(desk.order_craft(desk.orders.ready(), lambda _buy: None))
         self.assertIsNone(desk.orders.ready())
+        self.assertEqual(lines, [("craft_order", "Ann", "gone")])
+
+    def test_another_fee_is_weighed_at_once(self):
+        for fee, still in ((2500, True), (900_000, False)):
+            desk = self.desk({SKIN: 20})
+            x, y = desk.session.position[:2]
+            desk.session.shops = {7: {"name": "Ann", "store": packets.STORE_MANUFACTURE, "x": x, "y": y}}
+            desk.close_stores = lambda: True
+
+            def dearer(*_args, desk=desk, fee=fee):
+                desk.session.store_list = {"kind": "craft", "store_id": 7, "max_mp": 200, "items": [{"recipe_id": 31, "price": fee}]}
+                return SimpleNamespace(status="dearer", count=0)
+
+            desk.client.order = dearer
+            self.assertFalse(desk.order_craft(desk.orders.ready(), lambda _buy: None))
+            self.assertEqual(desk.orders.ready() is not None, still)
+
+    def test_craft_stores_come_first_on_a_round(self):
+        desk, asked = self.desk({}), []
+        desk.browse = lambda kind=None, limit=6, stop=None, first=set: asked.append(kind) or 1
+        self.assertEqual((desk.go_round(), asked), (2, ["craft", None]))
+
+    def test_a_craft_store_is_looked_into_again_sooner(self):
+        desk = self.desk({})
+        for kind, known in (("craft", False), ("sell", True)):
+            shop = {"object_id": 7, "kind": kind, "title": "t", "x": 1, "y": 1}
+            desk.browser.visited(shop, 1000.0)
+            self.assertEqual(desk.browser.known(shop, 1000.0 + 700.0), known)
 
 
 class LikesTest(unittest.TestCase):
