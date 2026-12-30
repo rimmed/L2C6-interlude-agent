@@ -507,13 +507,13 @@ class SellingLikedTest(unittest.TestCase):
     """Goods worth a store win against a middling quest (0.55) and the hunt, whatever they bring."""
 
     def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0,
-                known=True, vain=0.0, sat=False, elsewhere=0.0, serves=()):
+                known=True, vain=0.0, sat=False, elsewhere=0.0, serves=(), ordered=None):
         desk = SimpleNamespace(
             wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
             vain=lambda: vain, looked_for_nothing=lambda: 0,
             craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order, wares=lambda: wares),
             service=SimpleNamespace(offers=lambda: list(serves), hoped=lambda _offers: 9000.0, vain=lambda: 0.0),
-            stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
+            orders=SimpleNamespace(ready=lambda: ordered), town="Gludin", stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
             minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
             chosen=lambda way: [1] if way == "market_sell" else [], gain=lambda _way: gain,
             trip_gain=lambda: elsewhere if on_market else gain, buy_items=lambda: list(lacks))
@@ -573,6 +573,12 @@ class SellingLikedTest(unittest.TestCase):
         free, stocked = self.options(serves=[1]), self.options(serves=[1], wares=1.0)
         self.assertGreater(free["craft_service"], 0.6)
         self.assertGreater(stocked["market_sell"], stocked["craft_service"] + 0.25)  # what it made is sold first
+
+    def test_a_piece_whose_goods_are_all_there(self):
+        self.assertNotIn("craft_order", self.options())
+        plan = SimpleNamespace(use="wear", worth=20_000, cost=8000, crafter=SimpleNamespace(town="Dion"))
+        options = self.options(ordered=plan)
+        self.assertGreater(options["craft_order"], options["market_sell"])
 
     def test_a_crafter_waits_for_what_it_lacks(self):
         lacks = [(1864, 100, 70)]

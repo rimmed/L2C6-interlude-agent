@@ -249,6 +249,8 @@ class Character:
             if self.recipes.skill():
                 self.market.take_up(self.recipes, self._own_shots,
                                     lambda: self.career.profession.class_id if self.career else 0)
+            if self.cfg.craft_service:
+                self.market.order_out(self._own_shots)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
@@ -694,6 +696,8 @@ class Character:
             if self.cfg.craft_service and m.market_spot() is not None and (offers := m.service.offers()):
                 out.append(Option(("craft_service",), likes.serve(p, m.service.hoped(offers), minute, m.craft.wares(),
                                                                   m.service.vain())))
+        if m.orders is not None and (plan := m.orders.ready()) is not None:
+            out.append(Option(("craft_order",), likes.order(p, plan.use, plan.worth - plan.cost, minute, plan.crafter.town == m.town)))
         decisions = m.plan()
         if not decisions:
             return out
@@ -1006,6 +1010,11 @@ class Character:
     def _do_craft_service(self) -> bool:
         """A craft store: what others bring the goods for."""
         return self.market.serve(stop=self._market_stop)
+
+    def _do_craft_order(self) -> bool:
+        """Have a crafter make something out of the goods it gathered."""
+        plan = self.market.orders.ready()
+        return plan is not None and self.market.order_craft(plan, self.equipment.stock, self._market_stop)
 
     def _shots_of_players(self, shot: int, count: int) -> int:
         # half a minute at the stores: only a monster ends it. The mind orders it too, and it is at the head of a party
