@@ -167,6 +167,14 @@ class GearWantsTest(GearCase):
         paid = sum(more[i][1] * n for i, n in GOODS.items()) + 2 * 1200
         self.assertLess(paid, desk.craft.price(DEVOTION))
 
+    def test_no_goods_for_what_it_would_not_make(self):
+        for interest in (0.1, 0.3, 0.6, 1.0):  # 2026-12-30: next to nobody about could wear the necklace
+            empty, full = self.smith({}), self.smith({**GOODS, GEMSTONE: 2})
+            empty.craft.interest = full.craft.interest = lambda _i, much=interest: much
+            self.assertEqual(empty.craft.next_gear() is not None, full.craft.order() is not None, interest)
+            if interest == 0.1:
+                self.assertIsNone(empty.craft.next_gear())
+
     def test_first_what_it_can_get_the_goods_for(self):
         desk = self.smith({}, book=(44, 45, *PARTS))
         first = desk.craft.next_gear()[0].product_id

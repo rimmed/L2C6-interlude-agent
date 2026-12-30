@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -475,8 +474,9 @@ class CraftPlanner:
             if not self.is_gear(product) or self.book.refusal(recipe) or recipe.mp > (self.session.char.max_mp or 0) \
                     or not self._can_supply(recipe):
                 continue
-            chance = self.demand.chance(product, SELLS)
-            if self.at_hand(product) >= max(round(GEAR_STOCK * chance), 1):
+            # as in :meth:`order`: 2026-12-30 a dwarf would have bought the goods for a necklace it then had no order for
+            chance = self.demand.chance(product, self.sells_unseen(product))
+            if self.at_hand(product) >= round(self.shelf(recipe) * chance):
                 continue
             here = other = floor = 0.0
             goods = Bill.of(recipe, 1, self._maker).lacks
@@ -499,7 +499,7 @@ class CraftPlanner:
         """It has the goods, a merchant here sells them, or a player asked no more than it would pay."""
         if self.have(item_id) >= count or self.sources.merchant(item_id) is not None:
             return True
-        prices, most, now = self.sources.prices, self._worth(item_id) * share, time.time()
+        prices, most, now = self.sources.prices, self._worth(item_id) * share, self.places.clock()
         return any(r.kind == "ask" and r.price <= most and now - r.time < SEEN_S for r in prices.seen.get(item_id, ()))
 
     def _worth(self, item_id: int) -> float:
