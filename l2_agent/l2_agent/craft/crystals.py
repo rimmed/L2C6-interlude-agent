@@ -8,6 +8,7 @@ such gear of players, and, when somebody looks for crystals, a piece of the merc
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -40,6 +41,12 @@ class CrystalTrade:
         prices = self.sources.prices
         ask = max(prices.ask(crystal), round(self.sources.knowledge.item_price(crystal) * ASK))
         return min(ask, self.sources.crystal_worth(crystal))
+
+    def least(self, crystal: int) -> int:
+        """Under this it sells none to a player: what one of a merchant's piece costs, 0 when it can break none."""
+        grade = CRYSTALS[crystal]
+        piece = self.sources.scrap(grade, 1) if self.planner.breaks(grade) else None
+        return min(math.ceil(piece[1] / self.sources.crystals_in(piece[0])), self.ask(crystal)) if piece is not None else 0
 
     def keeps(self, crystal: int, need: int) -> int:
         """

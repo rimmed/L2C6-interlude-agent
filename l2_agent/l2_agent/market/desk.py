@@ -291,7 +291,7 @@ class MarketDesk:
         self.service = CraftService(self.craft)
         self.craft.to_wear = lambda: self.stock.to_wear()  # set by :meth:`dress`, before this or after
         self.stock.products, self.stock.held_back = self.craft.products, self._keeps
-        self.stock.spare_recipes, self.stock.uses = self.craft.spare_recipes, self.craft.uses
+        self.stock.spare_recipes = self.craft.spare_recipes
         self.craft.crystals = CrystalTrade(self.craft, lambda i: max(self.session.item_count(i) - self.craft.keeps().get(i, 0), 0))
         return self.craft
 
@@ -800,6 +800,7 @@ class MarketDesk:
                 least, ask = max(least, self.craft.least(b.item_id)), self.craft.price(b.item_id)
             if b.item_id in CRYSTALS:
                 ask = self._crystal_ask(b.item_id)
+                least = max(least, self.craft.crystals.least(b.item_id) if self.craft is not None else 0)
             asked = self.commissions.of(b.item_id) if b.kind == "recipe" else None
             if asked is not None:  # what was offered for it, not what it would ask in a store
                 ask, least = asked.price, min(least, asked.price)

@@ -129,7 +129,7 @@ NOT_AN_ORDER = r"\b(nasho|navisho|nawiso|comu|zacem|zachem|ne treba|ne nado|ne i
 #: the other kinds: kind -> patterns
 KINDS: list[tuple[str, tuple[str, ...]]] = [
     (INSULT, (r"\b(durak|durni|idiot|nub|nob|loh|lox|debil|tupi[ia]?|suk[ai]|nahui|bidlo|kretin|dibil)\b", r"\bpishov\s+(ti\s+)?(na\s*)?(hui|xui|nahui|nah)\b")),
-    (TRADE, (r"^(wts|wtb|wtt)\b", r"\bhto\b.{0,30}\bs?kraft|\bs?krafcu\b|\bkraftera?\b.* na\b|^kraft\b", r"\b(prodam|prodau|kuplu|kupl|obmin)\w*")),
+    (TRADE, (r"^(wts|wtb|wtt)\b", r"\bhto\b.{0,30}\bs?kraft|\bs?krafcu\b|\bkraftera?\b.* na\b|^kraft\b", r"\bskup(au|ovuu?)\b", r"\b(prodam|prodau|kuplu|kupl|obmin)\w*")),
     (PARTY_SEARCH, (r"\b(lfp|lfm|lf\d|lfg)\b", r"\b(shukau|shukaem|ishu|shuka) (pati|hil\w*|tank\w*|dd|spoil\w*)\b", r"\bv pati\?", r"^pati ?\??( ?i?e)?\??$", r"\bi?e pati\b")),
     (GREETING, (r"^(privit|privet|pri|hi|helo|hai|hei|zdorov\w*|dobri (den|vecir|ranok)|ku|q|salut|vitau)\b",)),
     (FAREWELL, (r"^(b|bai|bye|buvai|bivai|poka|do zustr\w*|pa|gn|dobranic\w*|bvai|ciao)\b", r"\b(viho[dz]u|ide spati)\b")),

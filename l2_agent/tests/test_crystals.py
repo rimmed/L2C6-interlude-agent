@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import time
 import unittest
 
@@ -28,6 +29,17 @@ class CrystalsForSaleTest(CrafterCase):
         desk.session.char.items.append({"item_id": CRYSTAL, "count": 38, "object_id": 77})
         self.assertGreater(trade.for_sale(CRYSTAL), 20)
         self.assertIsNone(trade.piece())
+        goods, = desk.goods()
+        self.assertGreaterEqual(goods["least"], 25080 / 38)  # not under what a new one costs
+        self.assertIn("market_sell", {d.path for d in desk.plan() if d.batch.item_id == CRYSTAL})
+
+    def test_a_scale_mail_keeps_no_crystals_from_the_summoners(self):
+        """Five of them take 200: the dwarf in the game had 100, wanted another ring and sold none."""
+        desk = self.crafter({CRYSTAL: 100})
+        mail = dataclasses.replace(desk.craft.finals()[0], id=98, product_id=SWORD, ingredients=((CRYSTAL, 40),))
+        finals = desk.craft.finals()
+        desk.craft.finals = lambda: [*finals, mail]
+        self.assertLessEqual(desk.craft.small_batch(CRYSTAL), 20)
 
     def test_what_the_merchant_would_get_is_broken(self):
         desk, trade = self.trade({BOOTS: 1})

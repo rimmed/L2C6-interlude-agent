@@ -194,8 +194,9 @@ class CraftPlanner:
         return out
 
     def small_batch(self, item_id: int) -> int:
-        """How many of the thing :data:`START_RUNS` runs of its recipes take at most."""
-        return max((n * START_RUNS for r in self.finals() for i, n in r.ingredients if i == item_id), default=0)
+        """How many of the thing :data:`START_RUNS` runs of its shots take at most; a Scale Mail alone takes 40 crystals."""
+        return max((n * START_RUNS for r in self.finals() if r.product_id in self.shots
+                    for i, n in r.ingredients if i == item_id), default=0)
 
     def to_learn(self) -> list[Recipe]:
         """The recipes in the bag that are worth a place in the book."""
@@ -683,7 +684,3 @@ class CraftPlanner:
         lacks, most = (self.wants() if wants is None else wants).get(crystal, (0, 0))
         own = min(inside, lacks) * most + max(inside - lacks, 0) * self.sources.prices.npc_buys(crystal) if lacks else 0
         return max(own, self.crystals.scrap_worth(item_id) if self.crystals is not None else 0)
-
-    def uses(self, item_id: int) -> bool:
-        """Whether one of its recipes takes the thing."""
-        return any(item_id == i for recipe in self.finals() for i, _ in recipe.ingredients)

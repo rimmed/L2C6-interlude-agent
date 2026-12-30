@@ -101,6 +101,10 @@ class TalkTest(unittest.TestCase):
     def test_what_a_recipe_is_called(self):
         called = MarketTalk._called
         self.assertEqual(called({"item_id": 9, "name": "Recipe: High Grade Suede"}), "рецепт High Grade Suede")
+        self.assertEqual(called({"item_id": 9, "name": "Recipe: Soulshot: S-Grade"})[:7], "рецепт ")
+        for grade in "CBAS":  # no Ukrainian name: 2026-12-30 a TypeError here would have stopped the chat of all
+            for shot in ("Soulshot", "Spiritshot", "Blessed Spiritshot"):
+                self.assertIn(f"{grade}", called({"item_id": 9, "name": f"Recipe: {shot}: {grade}-Grade"}).upper().replace("РЕЦЕПТ", ""))
 
     def test_who_got_one_tells_the_buyer_and_they_agree(self):
         for seed in range(12):

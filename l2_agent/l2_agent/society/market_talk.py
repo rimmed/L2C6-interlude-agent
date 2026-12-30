@@ -542,7 +542,7 @@ class MarketTalk:
             return UA_NAMES.get(item_id) or name
         if RECIPE.match(name):  # "D-Grade" alone says nothing either; "рецепт замша" is not that of High Grade Suede
             (product, percent), shot = recipe_product(name), item_of(recipe_product(name)[0], {})
-            return "рецепт " + (UA_NAMES.get(shot) if shot in GRADED_SHOTS else product) + (f" {percent}%" if percent < 100 else "")
+            return "рецепт " + (shot in GRADED_SHOTS and UA_NAMES.get(shot) or product) + (f" {percent}%" if percent < 100 else "")
         return UA_NAMES.get(item_id) or name.split(":")[-1].strip()
 
     def news(self, link, now: float) -> tuple[str, str] | None:
