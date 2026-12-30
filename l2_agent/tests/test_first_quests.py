@@ -10,6 +10,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from l2_agent.equipment import Equipment
 from l2_agent.gear import GearRater
 from l2_agent.profession import PROFESSIONS, Career
 from l2_agent.quests import QuestRunner
@@ -149,6 +150,42 @@ class MonksFists(unittest.TestCase):
         self.assertGreater(gear.better(weapon_row(CESTUS)), 0.0)  # the shop's are worth buying
         self.assertGreater(career(FirstGame(PROFESSIONS[47], 1), PROFESSIONS[47], 30500).favourite(), "")
         self.assertEqual(career(FirstGame(PROFESSIONS[47], 1, level=18), PROFESSIONS[47], 30500).favourite(), "")
+
+    def test_fists_from_another_town(self):
+        """2026-12-30: 60 000 adena, a Gladius, and only the Orc Village sells fists for that."""
+        def fists(p_atk, price):
+            return {**weapon_row(CESTUS), "stats": {"pAtk": p_atk}, "price": price}
+
+        rows = {1: fists(1.0, 700.0), 2: fists(60.0, 12500.0), 3: fists(90.0, 136000.0), SWORD: weapon_row(SWORD)}
+        for i, row in rows.items():
+            row["item_id"] = i
+        sold = [{"item_id": i, "price": float("nan"), "npc_ids": [n], "list_id": 10 * n} for i, n in ((1, 5), (2, 5), (3, 6), (SWORD, 5))]
+
+        def monk(adena, *bag):
+            items = [{"item_id": i, "object_id": i, "equipped": int(i == SWORD)} for i in bag]
+            s = SimpleNamespace(char=SimpleNamespace(class_id=44, level=23, skills=[], items=items), adena=adena, item_count=lambda i: 0,
+                                knowledge=SimpleNamespace(item=rows.get, buylist_rows=lambda: sold))
+            e = Equipment(s, SimpleNamespace(nearest_anywhere=lambda ids: min(ids), go_to_npc=lambda n: went.append(n) or True), None, None)
+            e.gear.favourite, e.kept, e.saved, e.cfg = FISTS, 0, lambda: 0, SimpleNamespace(reserve=1000)
+            return e
+
+        went = []
+        self.assertEqual(monk(60000, SWORD).far_weapon()["item"], 2)
+        self.assertIsNone(monk(12000, SWORD).far_weapon())
+        self.assertIsNone(monk(60000, SWORD, 3).far_weapon())  # it has some
+        e = monk(60000, SWORD)
+        e.gear.favourite = ""
+        self.assertIsNone(e.far_weapon())
+        e = monk(60000, SWORD)
+
+        def buy(npc, wanted, listing):
+            went.append((npc, wanted, listing))
+            e.session.char.items.append({"item_id": 2, "object_id": 2, "equipped": 0})
+            return wanted
+
+        e.trader, e.wear = SimpleNamespace(buy=buy), lambda item, slot="": item.update(equipped=1)
+        self.assertTrue(e.buy_far_weapon())
+        self.assertEqual(went, [5, (5, {2: 1}, 50)])
 
 
 if __name__ == "__main__":

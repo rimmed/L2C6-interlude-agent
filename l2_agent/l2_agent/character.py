@@ -40,6 +40,7 @@ from .profession import PROFESSIONS, Career, choices
 from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
 from .quest_advisor import QuestAdvisor
 from .quests import PLANS, QuestRunner, run_generic, run_plan
+from .regions import FISTS
 from .roles import hunts_alone
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
@@ -87,10 +88,15 @@ DEFEND_S = 60.0
 QUICK_STEP_S = 1.5
 #: how much each death on the test quest takes from the wish to go on with it at once
 CAREER_FEAR = 0.12
+#: the way to a merchant with fists, without which the monk's quest does not begin
+FISTS_LIKED = 0.85
 #: after so many deaths and vain tries of late the class quest lets it look for a party again; looked at this often
 QUEST_TROUBLE, QUEST_CALLS_S = 1.5, 60.0
 #: who went hunting this often in a row with that quest open has other things in mind: it calls again after a while
 QUEST_PASSED, QUEST_RESTS_S = 2, 3600.0
+#: so many deaths at one step of the first class' quest without getting on: only so many levels later again. 2026-12-30: 25 went into
+#: the Elven Ruins for the wizard's relic at levels 19-27, 20 died on that trip; only the one of level 27 brought it
+CAREER_DEATHS, CAREER_LEVELS = 2, 2
 #: a character that saves for a fare hunts monsters this many levels lower
 SAVING_BELOW = 2.5
 #: minutes left in the session from which on the character thinks of an offline store, and the chance of one at the
@@ -565,7 +571,9 @@ class Character:
             out.append(Option(("errand", errand), 0.95))
         elif self.errands.wants_gemstone():
             out.append(Option(("gemstone",), 0.9))
-        career, saving = self.career is not None and self.career.due(), self._saving()
+        career, saving = self._career_due(), self._saving()
+        if self._wants_fists():
+            out.append(Option(("weapon",), FISTS_LIKED))
         if career:
             # the test quest leads through dangerous places: skills, gear and potions first (they score higher)
             if self.career.has_proof():
@@ -726,9 +734,25 @@ class Character:
     def _saving(self) -> bool:
         """The fare to the next one of the test quest is missing: hunt for it and buy no gear until then."""
         career = self.career
-        fare = career.fare() if career is not None and career.due() and not career.has_proof() else 0
+        fare = career.fare() if career is not None and self._career_due() and not career.has_proof() else 0
         self.equipment.kept = fare or 0  # what it has is not spent in the shop either
         return fare is None
+
+    def _career_due(self) -> bool:
+        """The career has something to do, and is not put off until some levels later for the deaths there."""
+        if self.career is None or not self.career.due():
+            return False
+        slow = self.state.quest_slow.get(str(self.career.profession.quest_id)) if not self.cfg.second_class else None
+        return slow is None or self.session.char.level >= slow + CAREER_LEVELS or self.career.has_proof()
+
+    def _wants_fists(self) -> bool:
+        """
+        The quest of its class counts only what falls to fists, it has none worth wearing, and a merchant elsewhere has some it
+        can pay. 2026-12-30: two stood with 60 000 adena and a Gladius all night, only the Orc Village sells the cheap ones.
+        """
+        career = self.career
+        return career is not None and self.equipment.gear.favourite == FISTS and not career.has_proof() \
+            and self.equipment.far_weapon() is not None
 
     def _fear(self) -> float:
         """Deaths on the way of the test quest without progress, at this level or (a death may cost one) above; old ones count less."""
@@ -771,7 +795,7 @@ class Character:
         if now >= self._quest_calls[0]:
             count, at = self.failures.get("career", (0.0, now))
             self._quest_calls = now + QUEST_CALLS_S, (
-                self.career is not None and not self.cfg.second_class and self.career.due() and not self._saving()
+                not self.cfg.second_class and (self._wants_fists() or self._career_due() and not self._saving())
                 and now >= self._quest_passed[1]
                 and self._fear() + count * 0.5 ** ((now - at) / FORGIVE_S) < QUEST_TROUBLE)
         return self._quest_calls[1]
@@ -899,6 +923,10 @@ class Character:
         if moved_on:
             self._career_deaths.clear()
         self._career_deaths += [(time.time(), level)] * died
+        if died and len(self._career_deaths) >= CAREER_DEATHS and not self.cfg.second_class:
+            quest_id, self._career_deaths = self.career.profession.quest_id, []
+            self.state.quest_slow[str(quest_id)] = level
+            log.info("Quest %d: died there %d times without getting on, put off to level %d", quest_id, CAREER_DEATHS, level + CAREER_LEVELS)
         # a death is no dead end: gear, buffs and another level first, then again
         return moved_on or died > 0
 
@@ -1125,6 +1153,9 @@ class Character:
 
     def _do_gear(self, _level: int) -> bool:
         return self.equipment.buy_upgrades()
+
+    def _do_weapon(self) -> bool:
+        return self.equipment.buy_far_weapon()
 
     def _do_travel(self, _level: int) -> bool:
         region = self.traveller.region
