@@ -36,6 +36,8 @@ BUSY_WARES = 0.1
 STOCK_RUNS = 20
 #: ... twice as many each time a short stay left the shelf bare, up to so many shelves
 SHELVES_MOST = 3
+#: ... of no less than so many runs of shots
+SOLD_RUNS = 2
 #: ... and pieces of one kind of gear
 GEAR_STOCK = 2
 #: ... and of a material or a part made for sale, which only crafters buy; the chance that one sells (estimates)
@@ -301,10 +303,11 @@ class CraftPlanner:
         """The most runs of one order: a full shelf, and more of what was gone at once the last times."""
         return self.shelf(recipe) * min(2 ** min(self.demand.sold_out(recipe.product_id), 8), SHELVES_MOST)
 
-    def sold_out(self, item_id: int) -> bool:
-        """Nothing worth a store is left of a thing of its work, over its own use."""
+    def sold_out(self, item_id: int, had: int) -> bool:
+        """Of ``had`` pieces of its work nothing worth a store is left, over its own use. The rest of a batch says nothing."""
         made = min((r.product_count for r in self.finals() if r.product_id == item_id), default=0)
-        return self.at_hand(item_id) - self.supply().get(item_id, 0) < made
+        least = made * SOLD_RUNS if item_id in self.shots else made
+        return 0 < least <= had and self.at_hand(item_id) - self.supply().get(item_id, 0) < made
 
     def spends(self, recipe: Recipe) -> float:
         """The share of its adena that may go into the goods for one order."""

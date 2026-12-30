@@ -167,7 +167,7 @@ class OrderTest(CrafterCase):
 
     def test_a_shelf_soon_bare_was_too_small(self):
         desk = self.crafter({})
-        recipe, listed = desk.craft.finals()[0], [{"item_id": SHOT, "price": 11}]
+        recipe, listed = desk.craft.finals()[0], [{"item_id": SHOT, "count": 400, "price": 11}]
         self.assertEqual(desk.craft.batch(recipe), 20)
         desk.shelved(listed, 0.5, {SHOT})
         self.assertEqual((desk.craft.batch(recipe), desk.craft.shelf(recipe)), (40, 20))
@@ -175,11 +175,29 @@ class OrderTest(CrafterCase):
         desk.shelved(listed, 9.0, {SHOT})  # a night is no hour
         self.assertEqual(desk.craft.batch(recipe), 60)
         self.assertGreater(desk.craft.order().runs, 30)
+        desk.shelved(listed, 0.01, set())  # cut short at once
+        self.assertEqual(desk.craft.batch(recipe), 60)
         desk.shelved(listed, 0.5, set())
+        self.assertEqual(desk.craft.batch(recipe), 20)
+        desk.shelved([{"item_id": SHOT, "count": 90, "price": 11}], 0.5, {SHOT})  # the rest of a batch
         self.assertEqual(desk.craft.batch(recipe), 20)
         full = self.crafter({SHOT: 1000})
         full.shelved(listed, 0.5, {SHOT})
         self.assertEqual(full.craft.batch(recipe), 20)
+
+    def test_who_is_no_crafter_takes_its_shot_recipes_out(self):
+        desk, asked = self.crafter({}), []
+        desk.stowed = {RECIPE, SKIN}
+        desk.traveller = SimpleNamespace(nearest_type=lambda *_a, **_k: 5)
+        desk.trader = SimpleNamespace(no_warehouse=set(), deposit=lambda _npc, ids: sorted(ids),
+                                      withdraw=lambda _npc, ids: asked.append(ids) or [RECIPE])
+        desk.deposit({SKIN})
+        self.assertEqual(asked, [])
+        desk.craft = None
+        desk.deposit({SKIN})
+        desk.deposit({SKIN})
+        self.assertEqual(asked, [{RECIPE}])
+        self.assertIn("withdraw", [line["kind"] for line in desk.log.read()])
 
     def test_no_crystals_no_work(self):
         self.assertIsNone(self.crafter({}, world=World(gear=False)).craft.order())

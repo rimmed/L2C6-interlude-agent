@@ -143,7 +143,12 @@ class MarketDesk:
         self._for_nothing: tuple[int, float] = (0, 0.0)
         #: what it would buy from players (:meth:`wants`), by item
         self.wanting: dict[int, dict] = {}
-        self.stowed: set[int] = {int(e["item_id"]) for e in self.log.read() if e.get("kind") == "deposit"}
+        self.stowed: set[int] = set()
+        for e in self.log.read():
+            if e.get("kind") == "deposit":
+                self.stowed.add(int(e["item_id"]))
+            elif e.get("kind") == "withdraw":
+                self.stowed.discard(int(e["item_id"]))
         self.hunt_at: tuple[float, float] | None = None
         self._spot: tuple[tuple[int, int], set[int]] | None = None
         self._context: tuple[float, Context] | None = None
@@ -721,14 +726,14 @@ class MarketDesk:
             adena = take.get(57, 0) or give.get(57, 0)
             goods = {i: n for i, n in (give if 57 in take else take).items() if i != 57}
             pieces = sum(goods.values())
+            self.session.settle_bag()  # what comes next is planned with the true bag
             for item_id, count in goods.items():
                 if pieces and adena:
                     self.prices.see(item_id, max(int(round(adena / pieces)), 1), "deal", player, count)
                 if 57 in take:
-                    self.demand.note(item_id, "sold", player)
+                    self.demand.note(item_id, "sold out" if self._sold_out(item_id, count) else "sold", player)
             self.prices.save()
             self.demand.save()
-            self.session.settle_bag()  # what comes next is planned with the true bag
             if 57 in give and self.wear is not None and any(self._slot_of(i) for i in goods):
                 self.wear()
         return result
@@ -864,7 +869,7 @@ class MarketDesk:
         """The shelf clock of each item that sat ``hours`` in its sell store (:meth:`PriceBook.on_shelf`)."""
         for item in listed:
             item_id = int(item["item_id"])
-            out = item_id in sold and hours <= SOLD_OUT_H and self.craft is not None and self.craft.sold_out(item_id)
+            out = item_id in sold and hours <= SOLD_OUT_H and self._sold_out(item_id, item.get("count", 0))
             self.demand.note(item_id, "sold out" if out else "sold" if item_id in sold else "left", hours=hours)
             if self.prices.on_shelf(item_id, hours, item_id in sold):
                 log.info("Nothing of %s sold for %.0f h at %s: marked down", item_id,
@@ -872,6 +877,9 @@ class MarketDesk:
                 self.log.write("markdown", item_id=item_id, price=item.get("price"),
                                marks=self.prices.shelf[item_id]["marks"])
         self.demand.save()
+
+    def _sold_out(self, item_id: int, had: int) -> bool:
+        return self.craft is not None and self.craft.sold_out(item_id, int(had))
 
     def close_stores(self) -> bool:
         """Out of whatever store it sits in."""
@@ -1174,8 +1182,19 @@ class MarketDesk:
                 for item_id in stored:
                     self.log.write("deposit", item_id=item_id, npc=warehouse)
                     self.stowed.add(int(item_id))
+                self._take_shot_recipes(warehouse)
                 return stored
         return []
+
+    def _take_shot_recipes(self, warehouse: int) -> None:
+        """
+        Standing at the warehouse: take the shot recipes out that it stowed before it sold them. A crafter sees to its own.
+        2026-12-30 eight of the ten for D shots lay there.
+        """
+        if self.craft is None and (there := self.stowed & SHOT_RECIPES):
+            self.stowed -= there
+            for item_id in self.trader.withdraw(warehouse, there):
+                self.log.write("withdraw", item_id=item_id, npc=warehouse)
 
     def npc_sell(self, keep: set[int]) -> int:
         """Sell the batches decided for the merchant (and nothing in ``keep``) to the nearest grocer."""

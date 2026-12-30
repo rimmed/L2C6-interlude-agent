@@ -19,6 +19,8 @@ from typing import Callable
 SAYS = {"sold": 2.0, "sold out": 2.0, "asked": 1.0, "bid": 1.0}
 #: a shelf bare within so many hours of a stay was too small
 SOLD_OUT_H = 1.0
+#: ... until a stay of this long sold nothing: one cut short after half a minute says nothing
+LEFT_TELLS_H = 0.15
 #: an hour on the shelf of the own store without a sale, and the most one sitting says
 LEFT_HOUR, LEFT_MOST = 2.0, 3.0
 #: the sightings the base chance weighs; what one of the same kind says against one of the item itself
@@ -85,9 +87,11 @@ class DemandMemory:
     def sold_out(self, item_id: int) -> int:
         """How many times of late its shelf was bare of the thing at the end of a short stay, since some of it was left."""
         now, times = self.clock(), 0
-        for at, seen_id, what, _, _ in self.seen:
+        for at, seen_id, what, weight, _ in self.seen:
             if seen_id == item_id and now - at < HALF_LIFE_S:
-                times = 0 if what == "left" else times + (what == "sold out")
+                if what == "left" and weight >= LEFT_TELLS_H * LEFT_HOUR:
+                    times = 0
+                times += what == "sold out"
         return times
 
     def asked(self, item_id: int) -> bool:

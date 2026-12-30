@@ -686,9 +686,9 @@ class Character:
         if m is None or self.in_fight or not self.traveller.town.contains(*s.position[:2]):
             return []
         out, order = [], m.craft.order() if m.craft is not None else None
-        # who has work for sale to do does it first: the wishes for gear are paid with it. 2026-12-30 a dwarf with 245 000
-        # adena and work at 41 looks went from store to store instead and worked 8 times
-        wishes = bool(m.wanting) and not self._must_shop() and (order is None or order.own)
+        # who has work to do does it first, the shots for itself as well: what it sells pays for the gear. 2026-12-30 a dwarf
+        # with 245 000 adena and work at 41 looks went from store to store instead and worked 8 times
+        wishes = bool(m.wanting) and not self._must_shop() and order is None
         if m.unseen():
             seen = m.looked_for_nothing()
             out.append(Option(("browse_shops",), WISHED_STORES if wishes and seen < ROUND and m.unseen("sell")
