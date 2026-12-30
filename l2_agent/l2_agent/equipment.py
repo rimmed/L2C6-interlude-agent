@@ -72,6 +72,8 @@ ARROWS_OUT, NEED_ARROWS = 100, 0.9
 MUST_SHOP = 0.6
 #: a better weapon up to this many times the purse is worth saving for; meanwhile a piece of armor may cost this share
 SAVE_FOR, SAVING_SHARE = 3.0, 0.1
+#: a weapon this much stronger than the worn one comes before the rest
+FAR_BEHIND = 1.5
 #: at most this share of the adena goes to one piece of a grade
 GRADED_SHARE = 0.6
 #: under this share of the adena the price is no matter: the strongest piece. 2026-12-27 one with 67 million bought itself
@@ -184,6 +186,8 @@ class Equipment:
         self.kept = 0
         #: adena the gear must leave, e.g. a leader's for its clan's next level (shots and potions are bought all the same)
         self.saved = lambda: 0
+        #: the part of it a much stronger weapon may take: who fights with a stick does not earn what it saves for
+        self.for_weapon = lambda: 0
         #: Scrolls of Escape its windows lack (``Escort.scrolls_wanted``), bought with its own
         self.scrolls_for_windows = None
         #: what the market keeps back from the merchant, and what of it goes to the warehouse (``supply``'s ``hold`` and ``stash``)
@@ -288,9 +292,10 @@ class Equipment:
         dream = 0.0
         for row in offer:
             item = k.item(row["item_id"])
-            if _slot(item) == "weapon" and self.own.strength(item) > 1.5 * worn.get("weapon", 0.0) \
+            if _slot(item) == "weapon" and self.own.strength(item) > FAR_BEHIND * worn.get("weapon", 0.0) \
                     and budget < TAX * float(item["price"]) <= SAVE_FOR * s.adena:
                 dream = max(dream, float(item["price"]))
+        lent = self.for_weapon()
         for row in offer:
             item = k.item(row["item_id"])
             sellers = [int(n) for n in row["npc_ids"] if int(n) in merchants]
@@ -299,7 +304,10 @@ class Equipment:
             strength = worn.get(_slot(item), 0.0)
             gain = self.own.gain(item, worn)
             # how much more damage it deals or stops; a dearer piece saves buying the next one soon
-            purse = budget * SAVING_SHARE if dream and _slot(item) != "weapon" else budget
+            weapon = _slot(item) == "weapon"
+            purse = budget * SAVING_SHARE if dream and not weapon else budget
+            if weapon and self.own.strength(item) > FAR_BEHIND * strength:
+                purse += lent
             if grade_of(item):  # the shots and the potions of the next hunts come out of the same purse
                 purse = min(purse, GRADED_SHARE * s.adena)
             stopgap = self.own.stopgap(item, s.adena)

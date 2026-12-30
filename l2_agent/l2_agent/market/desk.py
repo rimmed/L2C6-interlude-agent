@@ -21,9 +21,11 @@ from l2_client.packets import STORE_MSG_MAX
 
 from ..craft import CraftCircle, CraftPlanner, CraftService, Recipe, RecipeBook, Stockroom
 from ..craft.recipes import CREATE_ITEM
+from ..craft.saving import WorkSaving
 from ..craft.shop import CraftShop
 from ..equipment import shots_left
 from ..gear import GearRater, _slot, grade_of
+from ..income import ADENA
 from ..knowledge import GRADED_SHOTS, SHOT_RECIPES, Point
 from ..regions import FAR_LEVEL, TOWNS
 from ..roles import SPOIL
@@ -188,6 +190,8 @@ class MarketDesk:
         #: what the players buy of the loot, and which monsters give it
         #: things the character's clan needs that it would hunt for: item id -> worth (``ClanDesk.wanted``)
         self.clan_wants: Callable[[], dict[int, int]] = dict
+        #: what a crafter saves for (:class:`~l2_agent.craft.saving.WorkSaving`)
+        self.saving: WorkSaving | None = None
         self.gather = GatherWish(k, self.prices, self._spoils, lambda: int(session.char.level), self._own_order)
         self.disposition.gather = self.gather
         self._made_of: dict[int, str] | None = None
@@ -233,6 +237,8 @@ class MarketDesk:
     def _own_order(self) -> dict[int, int]:
         """What it would pay for the goods of its own next piece and for a recipe: got by itself they are not bought."""
         clan = dict(self.clan_wants())  # a thing its clan needs for a level
+        if self.saving is not None and self.saving.lacks():  # where the monsters carry more adena
+            clan[ADENA] = 1
         if self.orders is not None:  # and the goods for what a crafter is to make for it
             clan = {**{i: most for i, (_, most) in self.orders.lacking().items()}, **clan}
         if self.craft is None:
