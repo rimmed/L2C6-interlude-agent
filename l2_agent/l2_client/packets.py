@@ -246,6 +246,8 @@ class GameClientPacket(IntEnum):
     REQUEST_RECIPE_SHOP_MESSAGE_SET = 0xB1
     REQUEST_RECIPE_SHOP_LIST_SET = 0xB2
     REQUEST_RECIPE_SHOP_MANAGE_QUIT = 0xB3
+    REQUEST_RECIPE_SHOP_MAKE_INFO = 0xB5
+    REQUEST_RECIPE_SHOP_MAKE_ITEM = 0xB6
     REQUEST_JOIN_PLEDGE = 0x24
     REQUEST_ANSWER_JOIN_PLEDGE = 0x25
     REQUEST_WITHDRAWAL_PLEDGE = 0x26
@@ -679,6 +681,16 @@ def build_recipe_shop_list(offers: list[tuple[int, int]]) -> bytes:
 def build_recipe_shop_quit() -> bytes:
     """RequestRecipeShopManageQuit (0xB3): close the craft store and stand up."""
     return pack(bytearray([GameClientPacket.REQUEST_RECIPE_SHOP_MANAGE_QUIT]))
+
+
+def build_recipe_shop_make_info(store_id: int, recipe_id: int) -> bytes:
+    """RequestRecipeShopMakeInfo (0xB5): the goods a recipe on the list of another's craft store takes."""
+    return pack(bytearray([GameClientPacket.REQUEST_RECIPE_SHOP_MAKE_INFO]) + struct.pack("<ii", store_id, recipe_id))
+
+
+def build_recipe_shop_make_item(store_id: int, recipe_id: int) -> bytes:
+    """RequestRecipeShopMakeItem (0xB6): one run there, for the fee on the list, out of the goods in the own bag."""
+    return pack(bytearray([GameClientPacket.REQUEST_RECIPE_SHOP_MAKE_ITEM]) + struct.pack("<iii", store_id, recipe_id, 0))
 
 
 def parse_recipe_shop_sell_list(body: bytes) -> dict:

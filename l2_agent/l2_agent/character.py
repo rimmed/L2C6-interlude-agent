@@ -258,6 +258,8 @@ class Character:
             if self.recipes.skill():
                 self.market.take_up(self.recipes, self._own_shots,
                                     lambda: self.career.profession.class_id if self.career else 0)
+            if self.cfg.craft_service:
+                self.market.order_out(self._own_shots)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
@@ -683,8 +685,10 @@ class Character:
         m, s, p = self.market, self.session, self.persona
         if m is None or self.in_fight or not self.traveller.town.contains(*s.position[:2]):
             return []
-        out, order = [], None
-        wishes = bool(m.wanting) and not self._must_shop()
+        out, order = [], m.craft.order() if m.craft is not None else None
+        # who has work to do does it first, the shots for itself as well: what it sells pays for the gear. 2026-12-30 a dwarf
+        # with 245 000 adena and work at 41 looks went from store to store instead and worked 8 times
+        wishes = bool(m.wanting) and not self._must_shop() and order is None
         if m.unseen():
             seen = m.looked_for_nothing()
             out.append(Option(("browse_shops",), WISHED_STORES if wishes and seen < ROUND and m.unseen("sell")
@@ -700,7 +704,6 @@ class Character:
                 out.append(Option(("stockroom",), STOCKROOM_LIKED))
             if self.handover is not None and m.market_spot() is not None and self.handover.load() is not None:
                 out.append(Option(("handover",), HANDOVER_LIKED))
-            order = m.craft.order()
             if order is not None:  # its own shots before the hunt; for sale it is work like any other
                 out.append(Option(("craft",), 0.7 if order.own else likes.craft(p, order.gain, minute, self._sat)))
             if m.market_spot() is not None and time.time() - self._bought_at > BUY_AGAIN_S:
@@ -710,6 +713,8 @@ class Character:
             if self.cfg.craft_service and m.market_spot() is not None and (offers := m.service.offers()):
                 out.append(Option(("craft_service",), likes.serve(p, m.service.hoped(offers), minute, m.craft.wares(),
                                                                   m.service.vain())))
+        if m.orders is not None and (plan := m.orders.ready()) is not None:
+            out.append(Option(("craft_order",), likes.order(p, plan.use, plan.worth - plan.cost, minute, plan.crafter.town == m.town)))
         decisions = m.plan()
         if not decisions:
             return out
@@ -1049,6 +1054,11 @@ class Character:
         with self._sparing():
             return self.market.serve(stop=self._market_stop)
 
+    def _do_craft_order(self) -> bool:
+        """Have a crafter make something out of the goods it gathered."""
+        plan = self.market.orders.ready()
+        return plan is not None and self.market.order_craft(plan, self.equipment.stock, self._market_stop)
+
     def _shots_of_players(self, shot: int, count: int) -> int:
         # half a minute at the stores: only a monster ends it. The mind orders it too, and it is at the head of a party
         # or behind its leader then, which :meth:`_market_stop` takes for another command
@@ -1156,7 +1166,8 @@ class Character:
             self.equipment.stock(order.buy)
         for item_id, lacks in planner.bill(order.recipe, order.runs).lacks.items():
             if item_id in GRADES:
-                kept = self.equipment.not_for_sale()
+                # what was bought to be broken is broken, however good it is: 2026-12-30 eight of eleven rings went on the finger
+                kept = self.equipment.not_for_sale() - order.buy.keys()
                 for item in (i for i in planner.scraps(item_id, lacks, frozenset(order.buy)) if i["item_id"] not in kept):
                     if self._market_stop():
                         return False

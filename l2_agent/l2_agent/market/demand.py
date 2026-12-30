@@ -16,7 +16,11 @@ from pathlib import Path
 from typing import Callable
 
 #: how much a sighting says: its own sale, somebody asking for it in the chat, a buy store with it
-SAYS = {"sold": 2.0, "asked": 1.0, "bid": 1.0}
+SAYS = {"sold": 2.0, "sold out": 2.0, "asked": 1.0, "bid": 1.0}
+#: a shelf bare within so many hours of a stay was too small
+SOLD_OUT_H = 1.0
+#: ... until a stay of this long sold nothing: one cut short after half a minute says nothing
+LEFT_TELLS_H = 0.15
 #: an hour on the shelf of the own store without a sale, and the most one sitting says
 LEFT_HOUR, LEFT_MOST = 2.0, 3.0
 #: the sightings the base chance weighs; what one of the same kind says against one of the item itself
@@ -50,7 +54,7 @@ class DemandMemory:
             self._load()
 
     def note(self, item_id: int, what: str, who: str = "", hours: float = 0.0) -> None:
-        """Seen: ``sold``, ``asked``, ``bid``, or ``left`` on the own shelf for ``hours``."""
+        """Seen: ``sold`` (``sold out``: all there was), ``asked``, ``bid``, or ``left`` on the own shelf for ``hours``."""
         weight = min(hours * LEFT_HOUR, LEFT_MOST) if what == "left" else SAYS[what]
         now, item_id = self.clock(), int(item_id)
         if weight <= 0.0 or what in ("asked", "bid") and any(
@@ -79,6 +83,16 @@ class DemandMemory:
                 else:
                     bought += weight
         return (weighs * base + bought) / (weighs + bought + left)
+
+    def sold_out(self, item_id: int) -> int:
+        """How many times of late its shelf was bare of the thing at the end of a short stay, since some of it was left."""
+        now, times = self.clock(), 0
+        for at, seen_id, what, weight, _ in self.seen:
+            if seen_id == item_id and now - at < HALF_LIFE_S:
+                if what == "left" and weight >= LEFT_TELLS_H * LEFT_HOUR:
+                    times = 0
+                times += what == "sold out"
+        return times
 
     def asked(self, item_id: int) -> bool:
         """Whether it saw somebody ask for the thing or a buy store take it of late."""

@@ -10,10 +10,13 @@ import random
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+from l2_agent.character import Character
 from l2_agent.craft import RecipeBook
+from l2_agent.craft.workshop import Made
 from l2_agent.equipment import KEEP
 from l2_agent.market.desk import MarketDesk
 from l2_agent.market.places import MARKETS
@@ -139,8 +142,88 @@ class OrderTest(CrafterCase):
         self.assertFalse(self.crafter({SHOT: 100}, own=100).craft.busy(False), "on the hunt, with nothing to sell")
 
     def test_as_much_as_it_can_pay(self):
-        self.assertLess(self.crafter({CRYSTAL: 20}, adena=10_000).craft.order().runs, 5)
+        self.assertLess(self.crafter({CRYSTAL: 20}, adena=10_000).craft.order().runs, 14)
         self.assertIsNone(self.crafter({}, adena=1000).craft.order())
+
+    def test_it_makes_all_it_can_pay(self):
+        # the boots to break first, then 660 for the ore of each run; at 0.4 of the purse 40 000 would not do for the boots
+        for adena, runs, asked in ((30_000, 0, 1), (40_000, 0, 0), (40_000, 5, 1), (43_000, 7, 1), (500_000, 15, 1)):
+            desk = self.crafter({}, adena=adena)
+            if asked:
+                desk.demand.note(SHOT, "asked", "Ann")
+            order = desk.craft.order()
+            self.assertEqual((adena, order.runs if order else 0), (adena, runs))
+
+    def test_a_dearer_share_only_for_what_sells(self):
+        craft = self.crafter({}).craft
+        shots = craft.finals()[0]
+        self.assertAlmostEqual(craft.spends(shots), 0.4)
+        craft.demand.note(SHOT, "asked", "Ann")
+        self.assertAlmostEqual(craft.spends(shots), 0.75)
+        for _ in range(3):
+            craft.demand.note(SHOT, "left", hours=3.0)
+        self.assertAlmostEqual(craft.spends(shots), 0.4)
+        craft.demand.note(SHOT, "sold out", hours=0.5)
+        self.assertAlmostEqual(craft.spends(shots), 0.75)
+        self.assertAlmostEqual(craft.spends(replace(shots, success_rate=60)), 0.4)  # may fail: as before
+
+    def test_a_shelf_soon_bare_was_too_small(self):
+        desk = self.crafter({})
+        recipe, listed = desk.craft.finals()[0], [{"item_id": SHOT, "count": 400, "price": 11}]
+        self.assertEqual(desk.craft.batch(recipe), 20)
+        desk.shelved(listed, 0.5, {SHOT})
+        self.assertEqual((desk.craft.batch(recipe), desk.craft.shelf(recipe)), (40, 20))
+        desk.shelved(listed, 0.5, {SHOT})
+        desk.shelved(listed, 9.0, {SHOT})  # a night is no hour
+        self.assertEqual(desk.craft.batch(recipe), 60)
+        self.assertGreater(desk.craft.order().runs, 30)
+        desk.shelved(listed, 0.01, set())  # cut short at once
+        self.assertEqual(desk.craft.batch(recipe), 60)
+        desk.shelved(listed, 0.5, set())
+        self.assertEqual(desk.craft.batch(recipe), 20)
+        desk.shelved([{"item_id": SHOT, "count": 90, "price": 11}], 0.5, {SHOT})  # the rest of a batch
+        self.assertEqual(desk.craft.batch(recipe), 20)
+        full = self.crafter({SHOT: 1000})
+        full.shelved(listed, 0.5, {SHOT})
+        self.assertEqual(full.craft.batch(recipe), 20)
+
+    def test_who_is_no_crafter_takes_its_shot_recipes_out(self):
+        desk, asked = self.crafter({}), []
+        desk.stowed = {RECIPE, SKIN}
+        desk.traveller = SimpleNamespace(nearest_type=lambda *_a, **_k: 5)
+        desk.trader = SimpleNamespace(no_warehouse=set(), deposit=lambda _npc, ids: sorted(ids),
+                                      withdraw=lambda _npc, ids: asked.append(ids) or [RECIPE])
+        desk.deposit({SKIN})
+        self.assertEqual(asked, [])
+        desk.craft = None
+        desk.deposit({SKIN})
+        desk.deposit({SKIN})
+        self.assertEqual(asked, [{RECIPE}])
+        self.assertIn("withdraw", [line["kind"] for line in desk.log.read()])
+
+    def test_a_piece_bought_to_be_broken_is_broken(self):
+        """Also one that is better than the worn; such a piece of the bag is no crystals for the order."""
+        desk = self.crafter({})
+        s, broken = desk.session, []
+        desk.stock.to_wear = lambda: {BOOTS}
+        desk.shop.close = desk.craft_shop.close = lambda: True
+
+        def add(item_id, count):
+            s.char.items.append({"object_id": 900 + item_id, "item_id": item_id, "count": count, "equipped": 0})
+
+        def crystallize(item):
+            broken.append(item["item_id"])
+            s.char.items.remove(item)
+            add(CRYSTAL, desk.sources.crystals_in(item["item_id"]))
+
+        player = SimpleNamespace(
+            _tell_circle=lambda: None, market=desk, session=s, _market_stop=lambda: False,
+            equipment=SimpleNamespace(stock=lambda buy: [add(i, n) for i, n in buy.items()], not_for_sale=lambda: {BOOTS}),
+            workshop=SimpleNamespace(waited=0.0, crystallize=crystallize, work=lambda *_: Made(1, 156, "")))
+        self.assertTrue(Character._do_craft(player))
+        self.assertEqual(broken, [BOOTS])
+        add(BOOTS, 1)
+        self.assertEqual((desk.craft.scraps(CRYSTAL, 500), len(desk.craft.scraps(CRYSTAL, 500, frozenset({BOOTS})))), ([], 1))
 
     def test_no_crystals_no_work(self):
         self.assertIsNone(self.crafter({}, world=World(gear=False)).craft.order())
