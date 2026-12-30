@@ -19,6 +19,8 @@ OWN_WORK = 0.5
 FEE_LEAST = 100
 #: a stay without a customer lowers its fees by a tenth, one with several raises them; within these bounds
 NOBODY_CAME, BUSY, RATE = 0.9, 1.1, (0.4, 1.3)
+#: a fee agreed on in the chat holds as long (seconds)
+PROMISED_S = 1800.0
 #: so many jobs in one stay are a queue
 QUEUE = 3
 #: a stay this long without a customer was in vain; after this long half of that is forgotten
@@ -46,6 +48,16 @@ class CraftService:
         #: what the customers taught it about its fees
         self.rate = 1.0
         self._vain = (0.0, 0.0)
+        #: product -> (the fee agreed on in the chat, until when)
+        self.promised: dict[int, tuple[int, float]] = {}
+
+    def promise(self, item_id: int, fee: int) -> None:
+        """It agreed to make the thing for ``fee``: its store asks no more for a while."""
+        self.promised[int(item_id)] = int(fee), self.clock() + PROMISED_S
+
+    def _promised(self, recipe: Recipe) -> int:
+        fee, until = self.promised.get(recipe.product_id, (0, 0.0))
+        return fee if self.clock() < until else 0
 
     def saving(self, recipe: Recipe) -> float:
         """What a run saves who has the goods: the finished thing in a store against what the goods would bring."""
@@ -75,8 +87,8 @@ class CraftService:
         for recipe in planner.book.known():
             if recipe.mp > (char.max_mp or 0) or planner.book.refusal(recipe):
                 continue
-            if fee := self.fee(recipe, mp_worth):
-                found.append((self._hoped(Offer(recipe, fee)), recipe.id, Offer(recipe, fee)))
+            if fee := (promised := self._promised(recipe)) or self.fee(recipe, mp_worth):  # what was agreed on first
+                found.append((float("inf") if promised else self._hoped(Offer(recipe, fee)), recipe.id, Offer(recipe, fee)))
         return [offer for *_, offer in sorted(found, key=lambda f: (-f[0], f[1]))[:OFFERED]]
 
     def hoped(self, offers: list[Offer]) -> float:

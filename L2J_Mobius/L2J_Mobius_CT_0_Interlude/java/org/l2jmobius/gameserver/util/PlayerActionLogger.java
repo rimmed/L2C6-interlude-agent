@@ -43,6 +43,7 @@ import org.l2jmobius.gameserver.model.actor.holders.creature.TimeStamp;
 import org.l2jmobius.gameserver.model.actor.holders.npc.AggroInfo;
 import org.l2jmobius.gameserver.model.groups.Party;
 import org.l2jmobius.gameserver.model.item.instance.Item;
+import org.l2jmobius.gameserver.model.item.recipe.RecipeList;
 import org.l2jmobius.gameserver.model.itemcontainer.Inventory;
 import org.l2jmobius.gameserver.model.skill.BuffInfo;
 import org.l2jmobius.gameserver.model.skill.Skill;
@@ -65,6 +66,7 @@ import org.l2jmobius.gameserver.network.holders.TradeList;
  * A summon's actions are written on its owner's lines: {@code SUMMON} / {@code UNSUMMON} / {@code PETDIED}, the owner's commands ({@code PETCMD}), its casts ({@code PETSKILL}), its damage ({@code DMG ... by pet}), its kills ({@code KILL ... by pet}) and the damage it takes ({@code PETHIT}).
  * A kill is one {@code KILL} line with every drop ({@code drop Name[count] auto|ground; ...}, {@code drop -} without drops).
  * A private store is written on {@code STORE} lines: {@code open <type> [offline] msg <title>}, {@code close <type> <reason>}, {@code offline <type>} and one {@code deal sold|bought <item>[id] x<count> @<price> with <name> store <type>} for each side of every deal (the line's character sold or bought); they carry a {@code | store <type> n<items>; <item>[id] x<count> @<price>; ...} block with what the store holds, and any action line of a character in a store has it too.
+ * A run in a craft store is {@code craft made|ordered <recipe>[id] ok|failed fee <adena> with <name>} for each side: the crafter made it, the customer ordered it.
  * Character state that rarely changes is written on its own lines, only when it changed: {@code STATS} (level, exp, sp, combat stats, the class id {@code cls} and the healing potions carried {@code hpot}), {@code EQUIP} (paperdoll) and {@code SKILLS} (known skills). A parser keeps the last state per character.
  */
 public class PlayerActionLogger
@@ -966,6 +968,31 @@ public class PlayerActionLogger
 		if (!isAgent(customer))
 		{
 			storeLine(customer, "deal " + (sellStore ? "bought " : "sold ") + goods + " with " + owner.getName() + " store " + type);
+		}
+	}
+	
+	/**
+	 * One run in a craft store, a line for each side.
+	 * @param crafter the owner of the store
+	 * @param customer who ordered it
+	 * @param recipe what was made
+	 * @param fee what the customer paid, for a failed run too
+	 * @param success it worked
+	 */
+	public static void logCraftJob(Player crafter, Player customer, RecipeList recipe, long fee, boolean success)
+	{
+		if ((crafter == null) || (customer == null) || (recipe == null))
+		{
+			return;
+		}
+		final String job = recipe.getRecipeName() + "[" + recipe.getId() + "] " + (success ? "ok" : "failed") + " fee " + fee + " with ";
+		if (!isAgent(crafter))
+		{
+			storeLine(crafter, "craft made " + job + customer.getName());
+		}
+		if (!isAgent(customer))
+		{
+			storeLine(customer, "craft ordered " + job + crafter.getName());
 		}
 	}
 }

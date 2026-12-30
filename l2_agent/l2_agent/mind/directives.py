@@ -64,6 +64,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     # up what the loot decisions gave to the own store
     "shop_open": {"kind": (str, True), "items": (list, False), "title": (str, False), "minutes": ((int, float), False)},
     "shop_close": {},
+    # its craft store, with the fee agreed on in the chat for the thing ``item_id``
+    "shop_craft": {"item_id": (int, False), "fee": (int, False), "player": (str, False), "minutes": ((int, float), False)},
     "shop_browse": {"kind": (str, False)},
     "shop_buy": {"seller": (str, True), "item_id": (int, True), "count": (int, False), "max_price": (int, False)},
     "shop_sell_to": {"buyer": (str, True), "item_id": (int, True), "count": (int, False), "min_price": (int, False)},
