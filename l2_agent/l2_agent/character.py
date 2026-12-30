@@ -32,6 +32,7 @@ from .dialog import Talker
 from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
 from .errands import Errands
 from .geomap import GeoMap
+from .guild_arms import GuildArms
 from .huntcheck import SHOTS, HuntCheck
 from .hunting import Hunter
 from .market.desk import ROUND, MarketDesk
@@ -195,6 +196,7 @@ class Character:
         self.mind = None
         self.market: MarketDesk | None = None
         self.arms: ShadowArms | None = None
+        self.guild_arms: GuildArms | None = None
         self.signs: SignsDesk | None = None
         self.clan_desk: ClanDesk | None = None
         self.watch = None
@@ -235,6 +237,7 @@ class Character:
         self.trainer = SkillTrainer(s, self.traveller, self.talker)
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
         self.arms = ShadowArms(s, self.equipment, self.trader, self.traveller)
+        self.guild_arms = GuildArms(s, self.equipment, self.trader, self.traveller, self.talker, self.state.guild_coupons)
         self.hunt_check = HuntCheck(s, self.equipment, self.persona.conscientiousness)
         self.quests = QuestRunner(s, self.traveller, self.talker, self.hunter)
         self.quests.fruitless, self.quests.pace = self.state.fruitless, self.state.quest_pace
@@ -585,6 +588,9 @@ class Character:
         arms = self._wants_shadow(saving)
         if arms:
             out.append(Option(("shadow",), arms))
+        lent = self._wants_guild_arms()
+        if lent:
+            out.append(Option(("guild_arms",), lent))
         if career:
             # the test quest leads through dangerous places: skills, gear and potions first (they score higher)
             if self.career.has_proof():
@@ -775,6 +781,11 @@ class Character:
         if self.arms.near() is not None:
             return SHADOW_NEAR
         return SHADOW_TRIP if not saving and self.arms.due(GONE_MIN) and self.arms.master() is not None else 0.0
+
+    def _wants_guild_arms(self) -> float:
+        """How much it wants a weapon of the Adventurers' Guild (:class:`~.guild_arms.GuildArms`), 0: not now."""
+        near = self.guild_arms.near()
+        return SHADOW_NEAR if near and self.guild_arms.due() else 0.0 if near else self.guild_arms.trip()
 
     def _fear(self) -> float:
         """Deaths on the way of the test quest without progress, at this level or (a death may cost one) above; old ones count less."""
@@ -1196,6 +1207,9 @@ class Character:
 
     def _do_shadow(self) -> bool:
         return self.arms.take()
+
+    def _do_guild_arms(self) -> bool:
+        return self.guild_arms.take()
 
     def _do_weapon(self) -> bool:
         return self.equipment.buy_far_weapon()

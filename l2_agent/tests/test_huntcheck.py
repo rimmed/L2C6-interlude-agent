@@ -37,7 +37,7 @@ class Bag:
 class Shop:
     """The equipment's part: what is bought goes into the bag; ``sells``: what the town's merchants have."""
 
-    arms = None
+    fetch_arms = staticmethod(lambda: None)
 
     def __init__(self, bag, sells=tuple(PRICES), shot=SHOT):
         self.bag, self.sells, self.shot = bag, set(sells), shot

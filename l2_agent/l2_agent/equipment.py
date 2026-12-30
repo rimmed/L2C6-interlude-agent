@@ -42,6 +42,10 @@ RECOVERY_WAIT_S = 12.0
 #: the coupons for shadow weapons of the first and of the second class change, by the grade of the weapon
 SHADOW_COUPONS = {"D": 8869, "C": 8870}
 COUPONS = frozenset(SHADOW_COUPONS.values())
+#: coupon of the Adventurers' Guild -> the weapons one gets for it (multisell 317606001 of no grade, 317606003 of grade D)
+GUILD_ARMS = {7832: tuple(range(7816, 7822)), 7833: tuple(range(7822, 7832))}
+#: what no merchant buys and nobody takes as a gift
+LENT = COUPONS.union(GUILD_ARMS, *GUILD_ARMS.values())
 #: items the character never sells
 KEEP = {57, BLUE_GEM, *RECOMMENDATIONS, LESSER_HEALING_POTION, SOULSHOT_BEGINNER, SPIRITSHOT_BEGINNER,
         *SOULSHOTS.values(), *SPIRITSHOTS.values(), *BLESSED_SPIRITSHOTS.values(), 5588, SCROLL_OF_ESCAPE,
@@ -170,6 +174,8 @@ class Equipment:
         self.own = self.gear.lasting()
         #: the weapons for its coupons (``shadow.ShadowArms``)
         self.arms = None
+        #: those the Adventurers' Guild lends (``guild_arms.GuildArms``)
+        self.guild_arms = None
         #: when it waits for a player's offer instead of paying the merchant (``market.gear_wish.GearWish``)
         self.wish = None
         #: (item id, the merchant's price) -> whether a player sold it one as good for less (``MarketDesk.before_merchant``)
@@ -410,7 +416,13 @@ class Equipment:
     def not_for_sale(self) -> set[int]:
         """What no merchant gets now, beside :data:`KEEP`."""
         shadows = {int(i["item_id"]) for i in self.session.char.items if is_shadow(i)}  # nobody buys one, it is no reason for a shop
-        return self._skill_items() | self._own_weapons() | shadows | COUPONS
+        return self._skill_items() | self._own_weapons() | shadows | LENT
+
+    def fetch_arms(self) -> None:
+        """In a town anyway: the weapons it gets there for nothing, those that last first."""
+        for desk in (self.guild_arms, self.arms):
+            if desk is not None:
+                desk.drop_by()
 
     def _own_weapons(self) -> set[int]:
         """
@@ -610,8 +622,7 @@ class Equipment:
             if seller is not None:
                 self.trader.buy(seller, {arrow: count})
                 self.wear_best()  # the bow comes back into the hand
-        if self.arms is not None:
-            self.arms.drop_by()
+        self.fetch_arms()
         # and the scrolls its windows lack: it hands them over (``l2_agent.escort``)
         extra = self.scrolls_for_windows() if self.scrolls_for_windows is not None else 0
         if s.char.level >= ESCAPE_LEVEL and s.adena > 5000 + 500 * extra and s.item_count(SCROLL_OF_ESCAPE) < 2 + extra:

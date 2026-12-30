@@ -12,11 +12,10 @@ import math
 import time
 
 from l2_client import packets
-from l2_client.tools.data import skill_data
 
-from .equipment import ARROWS_BUY, SHADOW_COUPONS, SOULSHOTS, SPIRITSHOTS, shots_left
-from .gear import ARROWS, GRADE_LEVEL, _strength, grade_of, is_shadow
-from .regions import BOW, ONE_HANDED, TWO_HANDED, weapon_kind
+from .arms_choice import ArmsChoice
+from .equipment import SHADOW_COUPONS
+from .gear import GRADE_LEVEL, grade_of, is_shadow
 
 log = logging.getLogger(__name__)
 
@@ -36,8 +35,6 @@ LASTS_MIN = 90
 #: with less left than ``LOW_MIN`` it takes new ones when it is in a town anyway, up to ``ENOUGH_MIN`` in all (the first
 #: time two at once: they last only while worn); with less than ``GONE_MIN`` it goes to a town for them
 LOW_MIN, ENOUGH_MIN, GONE_MIN = 60, 150, 10
-#: a blow or a spell with a shot does twice what it does without
-SHOT = 2.0
 #: a master so near is no detour
 NEAR = 4000.0
 #: a master looked for in the whole world is remembered so long, one who gave nothing is left alone so long
@@ -57,6 +54,7 @@ class ShadowArms:
         self.trader = trader
         self.traveller = traveller
         self.clock = clock
+        self.choice = ArmsChoice(session, equipment)
         self._refused: dict[int, float] = {}
         self._found: tuple[float, int | None] = (-1e9, None)
         #: the weapon last seen in the hand: its object id, whether it was a shadow item
@@ -69,65 +67,18 @@ class ShadowArms:
 
     def minutes_left(self) -> int:
         """What is left of the shadow weapons it can use, worn or in the bag."""
-        k, kinds, rater = self.session.knowledge, self._kinds(), self.equipment.gear
+        k = self.session.knowledge
         return sum(int(i["mana"]) for i in self.session.char.items
-                   if is_shadow(i) and (row := k.item(i["item_id"])) is not None and row["type"] == "Weapon"
-                   and rater.allowed(row) and self._for_class(row, kinds))
+                   if is_shadow(i) and (row := k.item(i["item_id"])) is not None and self.choice.usable(row))
 
     def _coupons(self) -> list[str]:
         """The grades it has a coupon for and may wear."""
         level = int(self.session.char.level)
         return [g for g, item in SHADOW_COUPONS.items() if level >= GRADE_LEVEL[g] and self.session.item_count(item)]
 
-    def _kinds(self) -> tuple[str, ...]:
-        """The kinds of weapon its class fights with; who wears a shield keeps the hand for it."""
-        own = self.equipment.own
-        kinds = (own.favourite,) if own.favourite else own.own_weapons()
-        k = self.session.knowledge
-        shield = any(i.get("equipped") and (row := k.item(i["item_id"])) is not None and row["bodypart"] == "lhand" and row["type"] == "Armor"
-                     for i in self.session.char.items)
-        return tuple(kind for kind in kinds if kind != TWO_HANDED or not shield or ONE_HANDED not in kinds)
-
-    def _for_class(self, row, kinds: tuple[str, ...]) -> bool:
-        return bool(row["is_magic_weapon"]) if self.equipment.gear.mage else weapon_kind(row) in kinds
-
-    def _may_shoot(self, row) -> bool:
-        """Whether there are arrows for the bow: in the bag, or a merchant of the area has them."""
-        arrows = ARROWS[grade_of(row)]
-        return weapon_kind(row) != BOW or bool(self.session.item_count(arrows)) or self.equipment.has_merchant(arrows)
-
-    def _skills(self, row) -> int:
-        """How many of its skills work with the weapon."""
-        shield = row["bodypart"] == "rhand"
-        return sum(skill_data.usable_with(int(sk["id"]), row["weapon_type"], "", shield) for sk in self.session.char.skills)
-
     def pick(self) -> int | None:
-        """
-        The weapon it takes for its coupons, ``None``: none is for its class, or its own is as good. Its skills come first,
-        then the strength, then the kind it is used to.
-        """
-        k, mage = self.session.knowledge, self.equipment.gear.mage
-        kinds, best = self._kinds(), None
-        reserve = self.equipment.own.reserve()
-        used_to = k.item(reserve["item_id"]) if reserve is not None else None
-        for grade in self._coupons():
-            for item_id in WEAPONS[grade]:
-                row = k.item(item_id)
-                if row is None or not self._for_class(row, kinds) or not self._may_shoot(row):
-                    continue
-                same = used_to is not None and used_to["weapon_type"] == row["weapon_type"]
-                rank = (self._skills(row), _strength(row, mage), same)
-                if best is None or rank > best[0]:
-                    best = rank, item_id, row
-        if best is None or self._hits(best[2]) <= (self._hits(used_to) if used_to is not None else 0.0):
-            return None
-        return best[1]
-
-    def _hits(self, row) -> float:
-        """How hard it hits with the weapon and the shots it has for it."""
-        mage = self.equipment.gear.mage
-        shots = shots_left(self.session, (SPIRITSHOTS if mage else SOULSHOTS)[grade_of(row)])
-        return self.equipment.gear.strength(row) * (SHOT if shots >= 100 else 1.0)
+        """The weapon it takes for its coupons; ``None``: none is for its class, or its own is as good."""
+        return self.choice.best([w for g in self._coupons() for w in WEAPONS[g]])
 
     # -- when ----------------------------------------------------------------------------------------------------------
 
@@ -170,11 +121,8 @@ class ShadowArms:
         if weapon is None or npc is None:
             return False
         s, row = self.session, self.session.knowledge.item(weapon)
-        arrows = ARROWS[grade_of(row)] if weapon_kind(row) == BOW else None
-        if arrows and not s.item_count(arrows):
-            self.equipment.stock({arrows: ARROWS_BUY})
-            if not s.item_count(arrows):
-                return False
+        if not self.choice.arrows(weapon):
+            return False
         if not self.traveller.go_to_npc(npc):
             self._found = -1e9, None
             return False

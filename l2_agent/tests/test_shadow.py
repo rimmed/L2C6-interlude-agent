@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from l2_agent import shadow
+from l2_agent import arms_choice, shadow
 from l2_agent.character import Character
 from l2_agent.equipment import COUPONS, SOULSHOTS, SPIRITSHOTS, Equipment, shot_of
 from l2_agent.session import parse_links
@@ -127,7 +127,7 @@ class ChoiceTest(unittest.TestCase):
         self.assertEqual(arms(RANGER, [KNIFE], counts={1341: 300}).pick(), BOW_D)
 
     def test_its_skills_come_before_the_strength(self):
-        with mock.patch.object(shadow.skill_data, "usable_with", lambda _i, weapon, *_: weapon == "BLUNT"):
+        with mock.patch.object(arms_choice.skill_data, "usable_with", lambda _i, weapon, *_: weapon == "BLUNT"):
             self.assertEqual(arms(WARRIOR, [GLADIUS], skills=[1]).pick(), SPIKED)
 
     def test_not_under_the_level_and_the_better_coupon_first(self):
