@@ -140,6 +140,8 @@ class GameServerPacket(IntEnum):
     MULTI_SELL_LIST = 0xD0
     RECIPE_BOOK_ITEM_LIST = 0xD6
     RECIPE_ITEM_MAKE_INFO = 0xD7
+    RECIPE_SHOP_SELL_LIST = 0xD9
+    RECIPE_SHOP_MSG = 0xDB
     RADAR_CONTROL = 0xEB
     PARTY_SPELLED = 0xEE
     PRIVATE_STORE_MANAGE_LIST_SELL = 0x9A
@@ -241,6 +243,9 @@ class GameClientPacket(IntEnum):
     REQUEST_RECIPE_BOOK_OPEN = 0xAC
     REQUEST_RECIPE_BOOK_DESTROY = 0xAD
     REQUEST_RECIPE_ITEM_MAKE_SELF = 0xAF
+    REQUEST_RECIPE_SHOP_MESSAGE_SET = 0xB1
+    REQUEST_RECIPE_SHOP_LIST_SET = 0xB2
+    REQUEST_RECIPE_SHOP_MANAGE_QUIT = 0xB3
     REQUEST_JOIN_PLEDGE = 0x24
     REQUEST_ANSWER_JOIN_PLEDGE = 0x25
     REQUEST_WITHDRAWAL_PLEDGE = 0x26
@@ -653,6 +658,38 @@ def parse_recipe_book(body: bytes) -> dict:
     common, max_mp, count = struct.unpack_from("<iii", body, 1)
     return {"dwarven": common == 0, "max_mp": max_mp,
             "recipes": [struct.unpack_from("<ii", body, 13 + 8 * i)[0] for i in range(count)]}
+
+
+def build_recipe_shop_msg(text: str) -> bytes:
+    """RequestRecipeShopMessageSet (0xB1): the title over the craft store, cut to ``STORE_MSG_MAX`` letters."""
+    return pack(bytearray([GameClientPacket.REQUEST_RECIPE_SHOP_MESSAGE_SET]) + _utf16(text[:STORE_MSG_MAX]))
+
+
+def build_recipe_shop_list(offers: list[tuple[int, int]]) -> bytes:
+    """
+    RequestRecipeShopListSet (0xB2): open a craft store with (recipe number, fee for one run). Every recipe must be in the
+    character's own books: the server punishes any other as a hack.
+    """
+    p = bytearray([GameClientPacket.REQUEST_RECIPE_SHOP_LIST_SET]) + struct.pack("<i", len(offers))
+    for recipe_id, fee in offers:
+        p += struct.pack("<ii", recipe_id, fee)
+    return pack(p)
+
+
+def build_recipe_shop_quit() -> bytes:
+    """RequestRecipeShopManageQuit (0xB3): close the craft store and stand up."""
+    return pack(bytearray([GameClientPacket.REQUEST_RECIPE_SHOP_MANAGE_QUIT]))
+
+
+def parse_recipe_shop_sell_list(body: bytes) -> dict:
+    """
+    RecipeShopSellList (0xD9): the craft store of ``store_id``: its owner's ``mp`` and per item the number of the recipe
+    (``recipe_id``) and the fee for one run (``price``).
+    """
+    store_id, mp, max_mp, adena, count = struct.unpack_from("<iiiii", body, 1)
+    rows = (struct.unpack_from("<iii", body, 21 + 12 * i) for i in range(min(count, (len(body) - 21) // 12)))
+    return {"store_id": store_id, "mp": mp, "max_mp": max_mp, "adena": adena,
+            "items": [{"recipe_id": recipe_id, "price": fee} for recipe_id, _, fee in rows]}
 
 
 def build_multisell_choose(list_id: int, entry_id: int, amount: int = 1) -> bytes:

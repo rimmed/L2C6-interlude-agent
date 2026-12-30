@@ -49,7 +49,7 @@ DATAPACK = Path(__file__).resolve().parents[2] / "L2J_Mobius" / "L2J_Mobius_CT_0
 TRANSACTION_INTERVAL_S = 1.2
 #: the private store packets the session reads
 STORE_PACKETS = (G.PRIVATE_STORE_MSG_SELL, G.PRIVATE_STORE_MSG_BUY, G.PRIVATE_STORE_LIST_SELL, G.PRIVATE_STORE_LIST_BUY,
-                 G.PRIVATE_STORE_MANAGE_LIST_SELL, G.PRIVATE_STORE_MANAGE_LIST_BUY)
+                 G.PRIVATE_STORE_MANAGE_LIST_SELL, G.PRIVATE_STORE_MANAGE_LIST_BUY, G.RECIPE_SHOP_MSG, G.RECIPE_SHOP_SELL_LIST)
 #: a cast was broken off (MagicSkillCanceled)
 MAGIC_SKILL_CANCELED = 0x49
 #: the party window's packets: from PartySmallWindowAll to PartySmallWindowUpdate
@@ -75,6 +75,9 @@ BAG_AFTER_S = 0.5
 #: "You have purchased ... from $s1" = I bought from $s1 (stackable items carry the count as $s3)
 SOLD_TO = (378, 380)
 BOUGHT_FROM = (559, 561)
+#: ... and those of a craft store: what it made for a customer (one piece, several, a failure) and, in the same order, what
+#: was made for the character in somebody else's
+MADE_FOR, MADE_BY = (1145, 1147, 1149), (1146, 1148, 1150)
 #: a private store deal kept this long
 STORE_DEALS_KEPT = 200
 
@@ -243,6 +246,8 @@ class Session:
         self.own_store_title = ""
         #: private store deals of the character: {time, side (sold|bought), with, item_id, count}
         self.store_deals: deque[dict] = deque(maxlen=STORE_DEALS_KEPT)
+        #: the work of craft stores: its own for others (``side`` "for") and that of others for it ("by")
+        self.craft_jobs: deque[dict] = deque(maxlen=STORE_DEALS_KEPT)
         #: where the quest arrow on the map points
         self.radar_mark: tuple[int, int, int] | None = None
         #: slots of the inventory and the warehouses (ExStorageMaxCount)
@@ -592,6 +597,7 @@ class Session:
                 self.system_messages.append((now, msg.get("msg_id", 0)))
                 del self.system_messages[:-50]
                 self._note_deal(msg, now)
+                self._note_job(msg, now)
 
     def _note_store(self, oid: int, name: str, x: int, y: int, info: dict, now: float) -> None:
         """A player in sight with or without a private store (CharInfo)."""
@@ -604,7 +610,7 @@ class Session:
             self.shops.pop(oid, None)
 
     def _handle_store(self, pid: int, body: bytes, now: float) -> None:
-        if pid in (G.PRIVATE_STORE_MSG_SELL, G.PRIVATE_STORE_MSG_BUY):
+        if pid in (G.PRIVATE_STORE_MSG_SELL, G.PRIVATE_STORE_MSG_BUY, G.RECIPE_SHOP_MSG):
             msg = packets.parse_private_store_msg(body)
             if msg["object_id"] == self.char.object_id:
                 self.own_store_title = msg["text"]
@@ -616,6 +622,8 @@ class Session:
             self.store_list = {**packets.parse_private_store_list_sell(body), "kind": "sell", "received": now}
         elif pid == G.PRIVATE_STORE_LIST_BUY:
             self.store_list = {**packets.parse_private_store_list_buy(body), "kind": "buy", "received": now}
+        elif pid == G.RECIPE_SHOP_SELL_LIST:
+            self.store_list = {**packets.parse_recipe_shop_sell_list(body), "kind": "craft", "received": now}
         elif pid == G.PRIVATE_STORE_MANAGE_LIST_SELL:
             self.store_manage = {**packets.parse_private_store_manage_list_sell(body), "kind": "sell", "received": now}
         elif pid == G.PRIVATE_STORE_MANAGE_LIST_BUY:
@@ -631,6 +639,19 @@ class Session:
                                  "item_id": params[1], "count": count})
         if msg_id in SOLD_TO:
             self.goods_gone(now)
+
+    def _note_job(self, msg: dict, now: float) -> None:
+        """One run in a craft store, from its SystemMessage: with whom, what, how many (0: it failed) and the fee."""
+        msg_id, params = msg.get("msg_id"), msg.get("params") or []
+        if msg_id not in MADE_FOR + MADE_BY:
+            return
+        side = MADE_FOR if msg_id in MADE_FOR else MADE_BY
+        several = msg_id == side[1]
+        if len(params) != (4 if several else 3):
+            return
+        self.craft_jobs.append({"time": now, "side": "for" if side is MADE_FOR else "by", "with": params[0],
+                                "item_id": params[-2], "count": params[1] if several else int(msg_id == side[0]),
+                                "fee": params[-1]})
 
     def _handle_party(self, pid: int, body: bytes, now: float) -> None:
         if pid == G.ASK_JOIN_PARTY:

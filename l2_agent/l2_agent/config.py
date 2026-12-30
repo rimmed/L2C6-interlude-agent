@@ -40,6 +40,9 @@ class CharacterConfig:
     market: bool = True
     #: the character plays the Seven Signs from level 20 on (:mod:`l2_agent.signs`): a side, the stones, the dungeons
     signs: bool = True
+    #: a crafter sits in a craft store and works for others out of their goods (:mod:`l2_agent.craft.service`). Off until it
+    #: has been tried on the live server; ``--craft-service`` or ``L2_CRAFT_SERVICE=1`` turns it on
+    craft_service: bool = field(default_factory=lambda: os.environ.get("L2_CRAFT_SERVICE") == "1")
     #: the second class the character goes for (``second_career.SECOND_PROFESSIONS``), 0: none
     second_class: int = 0
     #: the language model is asked when a quest of the second class change does not get on

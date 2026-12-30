@@ -507,18 +507,19 @@ class SellingLikedTest(unittest.TestCase):
     """Goods worth a store win against a middling quest (0.55) and the hunt, whatever they bring."""
 
     def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0,
-                known=True, vain=0.0, sat=False, elsewhere=0.0):
+                known=True, vain=0.0, sat=False, elsewhere=0.0, serves=()):
         desk = SimpleNamespace(
             wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
             vain=lambda: vain, looked_for_nothing=lambda: 0,
             craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order, wares=lambda: wares),
+            service=SimpleNamespace(offers=lambda: list(serves), hoped=lambda _offers: 9000.0, vain=lambda: 0.0),
             stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
             minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
             chosen=lambda way: [1] if way == "market_sell" else [], gain=lambda _way: gain,
             trip_gain=lambda: elsewhere if on_market else gain, buy_items=lambda: list(lacks))
         player = SimpleNamespace(
             market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, handover=None, _must_shop=lambda: False,
-            _bought_at=time.time() - sat_ago, _sat=sat,
+            cfg=SimpleNamespace(craft_service=bool(serves)), _bought_at=time.time() - sat_ago, _sat=sat,
             persona=SimpleNamespace(economy=economy, openness=0.5, conscientiousness=0.5),
             traveller=SimpleNamespace(town=SimpleNamespace(contains=lambda *_: True)))
         return {o.step[0]: o.score for o in Character._market_options(player)}
@@ -565,6 +566,13 @@ class SellingLikedTest(unittest.TestCase):
         few, full = (self.options(gain=100.0, wares=w)["market_sell"] for w in (0.0, 1.0))
         self.assertLess(few, 0.6)
         self.assertGreater(full, 0.7)  # over the quests and the work for sale of 2026-12-26
+
+    def test_work_for_others(self):
+        self.assertNotIn("craft_service", self.options())
+        self.assertNotIn("craft_service", self.options(serves=[1], on_market=False))
+        free, stocked = self.options(serves=[1]), self.options(serves=[1], wares=1.0)
+        self.assertGreater(free["craft_service"], 0.6)
+        self.assertGreater(stocked["market_sell"], stocked["craft_service"] + 0.25)  # what it made is sold first
 
     def test_a_crafter_waits_for_what_it_lacks(self):
         lacks = [(1864, 100, 70)]

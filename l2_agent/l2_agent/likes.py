@@ -25,6 +25,8 @@ SELL_LIKED, TRIP_LIKED = 0.5, 0.4
 #: ... and how much more a crafter with a full shelf: it made the goods to sell them. Three of six crafters made
 #: 2600-3000 soulshots each on 2026-12-26 and opened no store in 3.5 hours: at 0.51 it lost to a quest of 0.64
 WARES_LIKED = 0.25
+#: ... and how much it likes to sit in a craft store for others: under its own work, over a stroll through the stores
+SERVE_LIKED = 0.45
 #: ... and how much less anybody likes it after each stay that sold nothing: 129 of 143 stays of 2026-12-27 did not,
 #: and the next one began a minute or two later: 41 % of the time alone went by in stores
 VAIN_FACTOR = 0.45
@@ -72,6 +74,15 @@ def sell(persona, gain: float, minute: float, wares: float = 0.0, vain: float = 
     if rest:  # with a full shelf the work and the store are both at 1: it would sit down again
         liked -= CRAFT_AFTER_SALE
     return liked * VAIN_FACTOR ** (vain * (1.0 - wares))
+
+
+def serve(persona, gain: float, minute: float, wares: float = 0.0, vain: float = 0.0) -> float:
+    """
+    A stay in a craft store, for the fees of others. With goods of its own work on the shelf (``wares``) it sells them first:
+    a character has one store at a time, and the market lives on what the crafters sell.
+    """
+    liked = clamp(SERVE_LIKED + 0.4 * squash(gain, minute) + 0.15 * (persona.economy - 0.5))
+    return liked * (1.0 - 0.5 * wares) * VAIN_FACTOR ** vain
 
 
 def trip(persona, gain: float, minute: float) -> float:
