@@ -90,8 +90,9 @@ AT_PLACE, IN_PLACE = 8000.0, 1200.0
 #: a member that stands so long far from both the place and the leader, with nothing to do there, goes back to the place
 BEHIND_S = 30.0
 #: the first class' quest is done alone: whose has opened leaves the party for it, not before so long with it. 2026-12-29: of
-#: 25 with the quest begun 14 were in a party, where it stood still
-QUEST_AFTER_S = 900.0
+#: 25 with the quest begun 14 were in a party, where it stood still. The next night, with 900 s: 35-39 such goodbyes for 100
+#: hours in parties, none before, and the parties stood and gathered anew instead of fighting
+QUEST_AFTER_S = 3600.0
 #: who follows one that hunts this far off (``party_play.LEADER_AWAY``: it stands and waits then) goes there after so long, later
 #: when that one may be in a town; so many times in a row, then it leaves. 2026-12-29: the ground of one name each finds for
 #: its own level, 8000 apart: 125 of 299 stood at theirs, 7 % of all time in parties, up to 49 minutes at a stretch
@@ -982,6 +983,8 @@ class PartyFinder:
                 pass  # the quest names the place
             elif not self.place or self.place in known - {p["place"] for p in self._open_places(size)}:
                 self.place = self._choose_place(now, size) or self.place  # chosen for more than have come
+            if self.organizes and not self.for_clan:
+                self.place_level = self._level  # the others take the level it has when it says where to go
             self.place_level = self.place_level or self._level
             if self.place:
                 self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
@@ -1109,14 +1112,15 @@ class PartyFinder:
     def _apart(self, now: float) -> bool:
         """Whether the one it follows has been hunting without it for a while, on another ground of the same place."""
         puller = self.contract.puller
-        far = next((m.get("distance") for m in self._status["party"] if m.get("name") == puller), None)
+        other = next((m for m in self._status["party"] if m.get("name") == puller), {})
+        far = other.get("distance")
         busy = any(d.get("kind") not in (*MODES, *BIASES) for d in self._status.get("directives") or [])
         if far is None or far <= APART or busy or self.for_clan:  # the clan's hunt marches together (Rally.march)
             self._apart_since = 0.0
             self._fetched = 0 if far is not None and far <= APART else self._fetched
             return False
         self._apart_since = self._apart_since or now
-        return now - self._apart_since > (APART_S if far <= AT_PLACE else APART_LONG_S)
+        return now - self._apart_since > (APART_S if far <= AT_PLACE or other.get("in_town") is False else APART_LONG_S)
 
     def _back_to_place(self, now: float) -> bool:
         """The leader stands in a town after a death, or where no monsters are: to the place, or on to another one."""

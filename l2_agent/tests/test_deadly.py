@@ -348,6 +348,34 @@ class CallTest(unittest.TestCase):
                                        {**seen, "under": 4, "distance": 50000}])
 
 
+class GroundOfTheLeaderTest(unittest.TestCase):
+    """2026-12-30: each went to the ground of the place for its own level, up to 20000 from the leader."""
+
+    def mind(self, at, town=False, way=True):
+        place = {"place": "Fortress", "count": 50, "crowd": 4, "exit": [0, 0, 0], "x": 9000, "y": 0, "z": 0}
+        m = Mind.__new__(Mind)
+        m.session = SimpleNamespace(char=SimpleNamespace(level=25), position=(0, 0, 0), players={}, player_info={},
+                                    own_windows=set(), knowledge=SimpleNamespace(hunting_places=lambda level: [place]),
+                                    party=SimpleNamespace(members={7: {"name": "Lead", "pos": at}}))
+        geomap = SimpleNamespace(find_path=lambda a, b: [b] if way or b.x == 9000 else None)
+        self.went = []
+        m.character = SimpleNamespace(traveller=SimpleNamespace(
+            nav=SimpleNamespace(geomap=geomap), in_a_town=lambda x, y: town,
+            reach=lambda spot, **k: self.went.append((spot.x, spot.y)) or True), fighter=SimpleNamespace(nav=None))
+        m._places_of, m._ways = (0, []), {}
+        return m
+
+    def test_it_goes_where_the_leader_hunts(self):
+        for at, more, goal in (((15000, 6000, 0), {}, (15000, 6000)), ((15000, 6000, 0), {"town": True}, (9000, 0)),
+                               ((15000, 6000, 0), {"way": False}, (9000, 0)), ((40000, 0, 0), {}, (9000, 0)),
+                               ((300, 0, 0), {}, (9000, 0)), (None, {}, (9000, 0))):
+            with self.subTest(at=at, **more):
+                m = self.mind(at, **more)
+                self.assertTrue(m._travel("Fortress", 25, "Lead")[0])
+                self.assertEqual(self.went, [goal])
+                self.assertEqual(m._went[1:], goal)
+
+
 class WayToThePlaceTest(unittest.TestCase):
     """2026-12-27: two of level 40 jumped to the Enchanted Valley for nine minutes, its spot lay behind rocks."""
 

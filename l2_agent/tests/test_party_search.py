@@ -712,12 +712,12 @@ class FinderTest(unittest.TestCase):
 
     def test_who_has_the_quest_of_its_class_open_leaves_for_it(self):
         lead = [{"name": "Lead", "class_id": 4, "level": 20, "leader": True, "distance": 100}]
-        for quest, after, leaves in ((False, 1000.0, False), (True, 300.0, False), (True, 1000.0, True)):
+        for quest, after, leaves in ((False, 4000.0, False), (True, 1000.0, False), (True, 4000.0, True)):
             with self.subTest(quest=quest, after=after):
                 self.setUp()
                 self.role = "dps"
                 self.turn(party=lead, party_leader="Lead", class_id=18, class_quest=quest)
-                self.finder.life.stays_s = 1e9
+                self.finder.life.stays_s, self.finder.state = 1e9, PLAYING
                 out = self.turn(after, party=lead)
                 self.assertEqual("leave_party" in [c["kind"] for s in self.says(out) for c in s.then], leaves)
 
@@ -726,6 +726,33 @@ class FinderTest(unittest.TestCase):
         status = {"level": 20, "class_id": 18}
         self.assertGreater(wish.value(status, "tank", 0.0), LOOKS_FROM)
         self.assertLess(wish.value({**status, "class_quest": True}, "tank", 0.0), SAYS_YES_FROM)
+
+    def test_a_leader_out_hunting_is_followed_soon_however_far(self):
+        """2026-12-30: a healer waited five minutes for a leader far off, who stood and waited for its healer."""
+        for in_town, goes in ((False, True), (True, False)):
+            with self.subTest(in_town=in_town):
+                self.setUp()
+                self.role = "dps"
+                lead = [{"name": "Lead", "class_id": 4, "level": 26, "leader": True, "distance": 12000, "in_town": in_town}]
+                self.turn(party=lead, party_leader="Lead", class_id=11, went={"place": "Windy Hill", "distance": 200})
+                self.finder.state, self.finder.place = PLAYING, "Windy Hill"
+                self.status["directives"] = [{"id": "x", "kind": "party_play", "args": {"leader": "Lead", "role": "dps"}}]
+                self.turn(party=lead)
+                self.assertEqual("go_to" in self.kinds(self.turn(120.0)), goes)
+
+    def test_the_leader_goes_by_the_level_it_has_now(self):
+        """The others take its present level for the ground; a level more since it chose the place and they stood apart."""
+        self.turn(party=[{"name": "Heal", "class_id": 15, "level": 26, "distance": 100}], party_leader="me", level=27)
+        self.finder.size, self.finder.place, self.finder.place_level = 2, PLACES[0]["place"], 26
+        for _ in range(8):
+            for o in self.turn():
+                if not isinstance(o, Say) and o["kind"] == "travel":
+                    self.assertEqual(o["args"]["level"], 27)
+                    return
+            if self.finder.trip is not None:
+                self.finder.event({"kind": "directive_done", "id": self.finder.trip.id, "note": "ready"}, self.now)
+            self.finder._ready = {"Heal"}
+        self.fail("it did not set out")
 
     def test_it_goes_to_the_one_it_follows_who_hunts_elsewhere(self):
         """2026-12-29: each at its own ground of the same place, 8000 apart, for up to 49 minutes."""

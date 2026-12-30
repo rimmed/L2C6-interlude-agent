@@ -92,6 +92,8 @@ BESIDE = 70
 CAUGHT_UP, CATCH_UP_S, CATCH_STEP_S = 2000.0, 1500.0, 30.0
 #: ... and by itself when the leader is no farther than this: the monsters on the way have just been killed
 ALONE_UP_TO = 7000.0
+#: whoever hunts at the party's place is no farther than this from the ground of that name for its own level
+SAME_PLACE = 15000.0
 #: an invitation without an answer this long is over (the server's own wait is 15 s)
 INVITE_ANSWER_S = 20.0
 #: a friend in sight without a party is invited again at most this often
@@ -988,6 +990,7 @@ class Mind:
             entries.remove(best)
         if place is None:
             return False, f"{NO_WAY} to {named}"
+        place = self._where_it_hunts(leader, place) or place
         spot = Point(place["x"], place["y"], place["z"])
         self._went = (place["place"], place["x"], place["y"])
         c = self.character
@@ -1000,6 +1003,25 @@ class Mind:
                 return True, f"{WITH} {leader}"
         ok = self.character.traveller.reach(spot, arrive=600)
         return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
+
+    def _where_it_hunts(self, leader: str, place: dict) -> dict | None:
+        """
+        ``place`` with the spot where ``leader`` hunts there already; ``None``: it does not yet, or feet do not reach it.
+        2026-12-30: each went to the ground of that name for its own level and the party's size at that moment: who came
+        later stood farther than 4000 from the leader in four cases of ten, with another level in six.
+        """
+        s, c = self.session, self.character
+        oid = self._player(leader) if leader and s.party is not None else None
+        at = PartyPlay(s, c.fighter, c.fighter.nav).where(oid) if oid is not None else None
+        if at is None or c.traveller.in_a_town(at[0], at[1]) or math.hypot(at[0] - place["x"], at[1] - place["y"]) > SAME_PLACE:
+            return None
+        spot, exit_ = Point(*map(int, at)), place.get("exit")
+        if exit_ and math.hypot(at[0] - exit_[0], at[1] - exit_[1]) <= 2 * AT_EXIT:
+            return None  # still at the gatekeeper's exit: it waits for the others there
+        geomap = getattr(getattr(c.traveller, "nav", None), "geomap", None)
+        if geomap is not None and exit_ and geomap.find_path(Point(*map(int, exit_)), spot) is None:
+            return None
+        return {**place, "x": spot.x, "y": spot.y, "z": spot.z}
 
     def _to_clan_hunt(self, name: str, part: str, leader: str = "") -> tuple[bool, str]:
         """
@@ -1295,6 +1317,7 @@ class Mind:
                 party.append({"name": m.get("name"), "class_id": m.get("class_id"), "level": m.get("level"),
                               "hp": _pct(m.get("cur_hp"), m.get("max_hp")), "mp": _pct(m.get("cur_mp"), m.get("max_mp")),
                               "distance": round(math.hypot(spot[0] - x, spot[1] - y)) if spot else None,
+                              "in_town": bool(spot) and c.traveller.in_a_town(spot[0], spot[1]),
                               "leader": oid == s.party.leader_id, "sits": oid in s.players_sitting,
                               "target": self._describe(target[0]) if target and now - target[1] < 60 else None})
         players = []
