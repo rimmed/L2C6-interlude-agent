@@ -117,6 +117,7 @@ class PartyFight:
         barred = {m for m in self.seen.engaged(now) | extra
                   if failed.get(m, 0.0) > now or npc_data.is_raid((play._entry(m) or {}).get("npc_id") or 0)
                   or not s.noticed(m, now, m in self.seen.on_us or m in self.seen.hit)}
+        barred |= {m for m in self.seen.engaged(now) | extra if play.theirs(m, now)}
         barred |= play.tactics.beyond(play, (self.seen.engaged(now) | extra) - barred, now)
         rooms = play.rooms if play.in_rooms else None
         facts = (1.0, 1.0)

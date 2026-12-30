@@ -87,6 +87,8 @@ RESUPPLY_AGAIN_S, SHOPS_BEFORE = 240.0, 2
 #: this far from the middle of the party's place its people are not there (they came to life in a town); nearer than
 #: this the leader has looked there
 AT_PLACE, IN_PLACE = 8000.0, 1200.0
+#: one who leads the fight goes to another spot of the same place at most so often and this many times: then another place
+ASIDE_S, ASIDES = 600.0, 2
 #: a member that stands so long far from both the place and the leader, with nothing to do there, goes back to the place
 BEHIND_S = 30.0
 #: the first class' quest is done alone: whose has opened leaves the party for it, not before so long with it. 2026-12-29: of
@@ -214,6 +216,8 @@ class PartyFinder:
         self._bad: dict[str, float] = {}
         #: the leader's calls back to the place since it was last there: how many, when the last was
         self._calls, self._called_at = 0, 0.0
+        #: the place where it went to other spots, how many times, when last
+        self._aside: tuple[str, int, float] = ("", 0, 0.0)
         self._tuned = False
         self._seen: set[str] = set()
         self._mode_sent: tuple = ()
@@ -739,7 +743,7 @@ class PartyFinder:
         if not places:
             return ""
         # a party does not walk in step, and who died comes back alone: the way is weighed as for one
-        weights = [p["count"] / (1.0 + p.get("distance", 0) / 30000.0) * (0.3 if p["place"] in taken else 1.0)
+        weights = [p["count"] / (1.0 + p.get("distance", 0) / 30000.0) * (0.3 if p["place"] in taken or p.get("taken") else 1.0)
                    * (TWOS if p.get("pack", 0) > 1 else 1.0)
                    * p.get("ordered", 1.0)  # players buy what falls there
                    * worth(members, self._level, p.get("fierce", 0), p.get("tough", 0), p.get("under", 0))
@@ -1048,6 +1052,8 @@ class PartyFinder:
             self.life.moved_on(now)
             self._travel(now)  # it goes first: to the next camp
             return
+        if status.get("spot_held") and puller == status.get("name") and (self._go_aside(now, "aside") or leads and self._crowded_out(now)):
+            return
         healers = [n for n, r in self.contract.roles.items() if r == "healer" and n != status.get("name")]
         named = (self._mode_now().get("args") or {}).get("healer")
         healer = named if named in healers else next(iter(healers), "")  # two of them: the one it has already
@@ -1140,7 +1146,7 @@ class PartyFinder:
             return True
         if not self.for_clan and self.life.thin(self._status, now) and not empty:
             self.life.moved_on(now)
-            return self._move(now, "thin")
+            return self._go_aside(now, "aside_thin") or self._move(now, "thin")
         if not empty:
             return False
         self.life.moved_on(now)
@@ -1149,6 +1155,31 @@ class PartyFinder:
         self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
         self._travel(now)
         return True
+
+    def _go_aside(self, now: float, why: str) -> bool:
+        """
+        Who leads the fight goes to another spot of the same place, the others behind it: another party was here first, or
+        there are too few monsters. Not again and again (:data:`ASIDES`).
+        """
+        place, times, at = self._aside
+        times = times if place == self.place else 0
+        if self.for_clan or not self.place or times >= ASIDES or now - at < ASIDE_S or self._off_place() > AT_PLACE \
+                or self.contract.puller != self._status.get("name") or any(m.get("attacks_me") for m in self._status.get("monsters") or []):
+            return False
+        self._aside = (self.place, times + 1, now)
+        self.life.moved_on(now)
+        self._out.append(Say("party", self.talk_words.say(why)))
+        self._start("travel", now, "another spot of the place", "aside", place=self.place, level=self.place_level or self._level,
+                    elsewhere=True)
+        return True
+
+    def _crowded_out(self, now: float) -> bool:
+        """The leader has tried the other spots of the place and still stands beside another party: to another place."""
+        place, times, at = self._aside
+        if self.for_clan or place != self.place or times < ASIDES or now - at < ASIDE_S:
+            return False
+        self._aside = (place, times, now)
+        return self._move(now, "busy")
 
     def _move(self, now: float, why: str = "move") -> bool:
         """The leader takes the party to another place: an easier one, or (``empty``, ``thin``) where there is more to fight."""
@@ -1237,6 +1268,9 @@ class PartyFinder:
             self._prepare(now, "return")
         elif trip.what == "return":
             self._travel(now)
+        elif trip.what == "aside":
+            if not ok and self._status.get("party_leader") == "me" and not self._status.get("dead"):
+                self._move(now, "busy")
         elif trip.what == "travel":
             if ok and self.state == GATHERING and self._status.get("party_leader") != "me":
                 self._out.append(Say("party", self.talk_words.say("arrived")))

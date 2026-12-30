@@ -21,6 +21,7 @@ a third of the kills. Where they are as weak as elsewhere four and five of level
 from __future__ import annotations
 
 import math
+import random
 
 from .knowledge import Point
 
@@ -125,6 +126,17 @@ def place_for(entries: list[dict], members: int, level: int = 0) -> dict:
     easiest. Every member finds the same one by itself.
     """
     return next((p for p in entries if fits(p, members, level)), entries[-1])
+
+
+def spots_for(place: dict, members: int, level: int, who: str) -> list[dict]:
+    """
+    ``place`` at each of its spots for so many, in the order the party led by ``who`` likes them: the ones with more monsters
+    more often first, but not the same one for every party. Its members find the same order by themselves.
+    """
+    found = [place, *(at for spot in place.get("spots") or () if fits(at := {**place, **spot, "others": []}, members, level))]
+    rng = random.Random(f"{who.lower()} {place['place']}")
+    liked = {id(p): rng.random() ** (1.0 / (1.0 + min(p.get("crowd", 0), CROWD_BASE))) for p in found}
+    return sorted(found, key=lambda p: -liked[id(p)])
 
 
 def of_the_level(places: list[dict], level: int, taken: set[str] = frozenset()) -> list[dict]:

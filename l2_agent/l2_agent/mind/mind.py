@@ -24,7 +24,7 @@ from l2_client.packets import GameServerPacket as G
 
 from ..clan.leader import RANK_PRIVILEGES
 from ..clan.state import Privilege
-from ..density import entries_of, place_for
+from ..density import entries_of, place_for, spots_for
 from ..equipment import shots_in_bag, shots_left
 from ..huntcheck import HUNT_MIN
 from ..knowledge import NO_WAY, Point, find_place
@@ -94,6 +94,8 @@ CAUGHT_UP, CATCH_UP_S, CATCH_STEP_S = 2000.0, 1500.0, 30.0
 ALONE_UP_TO = 7000.0
 #: whoever hunts at the party's place is no farther than this from the ground of that name for its own level
 SAME_PLACE = 15000.0
+#: a spot where it saw another party hunt is left to it for so long, and all so near to it
+TAKEN_S, TAKEN_NEAR = 1800.0, 1500.0
 #: an invitation without an answer this long is over (the server's own wait is 15 s)
 INVITE_ANSWER_S = 20.0
 #: a friend in sight without a party is invited again at most this often
@@ -159,6 +161,8 @@ class Mind:
     _shots_on_at = 0.0
     #: the hunting place of the last journey: (name, x, y). Its middle is another one at another level
     _went: tuple[str, float, float] | None = None
+    #: the spots it left to other parties, or found too poor: (x, y, until when)
+    _taken: tuple[tuple[float, float, float], ...] = ()
     #: whom it whispered to: name -> when, the last few
     _whispered: dict[str, list[float]] = {}  # noqa: RUF012 (replaced per object before the first change)
     _closed_at: dict[str, float] = {}  # noqa: RUF012 (the same)
@@ -908,7 +912,8 @@ class Mind:
         if k == "travel":
             if a.get("part"):
                 return self._to_clan_hunt(a["place"], str(a["part"]), str(a.get("leader") or ""))
-            return self._travel(a["place"], a.get("level"), str(a.get("leader") or ""), bool(a.get("alone", True)))
+            return self._travel(a["place"], a.get("level"), str(a.get("leader") or ""), bool(a.get("alone", True)),
+                                bool(a.get("elsewhere")))
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
             if not c.has_shopping(party=bool(s.party)):  # 48 potions in the bag, and it went to the grocer all the same
@@ -971,11 +976,15 @@ class Mind:
         short = ", ".join(f"{lack['what']} {lack['have']}/{lack['need']}" for lack in brief["lacks"])
         return brief["ready"], "ready" if not short else f"short of {short}"
 
-    def _travel(self, name: str, level: int | None, leader: str = "", alone: bool = True) -> tuple[bool, str]:
+    def _travel(self, name: str, level: int | None, leader: str = "", alone: bool = True,
+                elsewhere: bool = False) -> tuple[bool, str]:
         """
         To the hunting place of that name, by gatekeeper and on foot; past many monsters together with the party
-        (:class:`Rally`), behind ``leader`` when that one is there.
+        (:class:`Rally`), behind ``leader`` when that one is there. A place has several spots: each party has its own
+        favourite (:func:`..density.spots_for`), ``elsewhere``: another one than here, where others hunt.
         """
+        if elsewhere:
+            self._leave_the_spot()
         level = level or self.session.char.level
         known = entries_of(self.session.knowledge.hunting_places, level)
         place = find_place(name, known)
@@ -986,8 +995,12 @@ class Mind:
         members, entries = 1 + (len(party.members) if party is not None else 0), [p for p in known if p["place"] == named]
         while entries and place is None:  # the spot for so many, if feet reach it
             best = place_for(entries, members, level)
-            place = self._with_way(best)
+            spots = spots_for(best, members, level, leader or str(self.session.conn.character_name)) if members > 1 else [best]
+            free = [p for p in spots if not self._is_taken(p)]
+            place = next((way for p in free or ([] if elsewhere else spots) if (way := self._with_way(p)) is not None), None)
             entries.remove(best)
+        if place is None and elsewhere:
+            return False, f"no other spot at {named}"
         if place is None:
             return False, f"{NO_WAY} to {named}"
         place = self._where_it_hunts(leader, place) or place
@@ -1003,6 +1016,15 @@ class Mind:
                 return True, f"{WITH} {leader}"
         ok = self.character.traveller.reach(spot, arrive=600)
         return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
+
+    def _leave_the_spot(self) -> None:
+        """Remember that where it stands is no spot for its party now."""
+        now, (x, y) = time.time(), self.session.position[:2]
+        self._taken = (*(t for t in self._taken if t[2] > now), (x, y, now + TAKEN_S))
+
+    def _is_taken(self, spot: dict) -> bool:
+        now = time.time()
+        return any(until > now and math.hypot(spot["x"] - x, spot["y"] - y) <= TAKEN_NEAR for x, y, until in self._taken)
 
     def _where_it_hunts(self, leader: str, place: dict) -> dict | None:
         """
@@ -1116,7 +1138,8 @@ class Mind:
         return [{"place": p["place"], "count": p["count"], "crowd": p.get("crowd", 0), "fierce": p.get("fierce", 0),
                  "way": p.get("way", 0), "pack": p.get("pack", 0), "tough": p.get("tough", 0), "under": p["under"],
                  "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
-                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}), **ordered(p)} for p in found]
+                 **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}),
+                 **({"taken": True} if all(map(self._is_taken, (p, *(p.get("spots") or ())))) else {}), **ordered(p)} for p in found]
 
     def _went_to(self) -> dict | None:
         """The place of the last journey and how far its middle is, for the status."""
@@ -1349,6 +1372,9 @@ class Mind:
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
             "supplies": self._supplies(now), "places": self._places(),
             "went": self._went_to(),
+            # another party was here first: whoever leads the fight takes its own elsewhere
+            "spot_held": self.play is not None and self.play.way == "lead" and not self.play.in_rooms
+            and self.play.strangers.hold_the_spot(now),
             "position": [x, y, z], "area": c.traveller.here.name, "dead": s.world.dead, "sitting": s.world.sitting,
             "target": self._describe(s.world.target_id), "party": party,
             "companions": self.companions() if self.companions is not None else [],
