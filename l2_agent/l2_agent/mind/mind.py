@@ -1199,6 +1199,14 @@ class Mind:
                 ok = m.market_sell(float(a.get("minutes", 20)), stop, items, a.get("title"))
             deals = m.shop.sales(m.shop.opened_at) if ok else []
             return ok, (f"{len(deals)} deals, adena {before} -> {s.adena}" if ok else m.shop.refusal or "no store")
+        if k == "shop_craft":
+            if m.service is None:
+                return False, "it is no crafter"
+            if a.get("item_id") and a.get("fee"):
+                m.service.promise(a["item_id"], a["fee"])
+            m.close_stores()
+            ok = m.serve(self._new_command, float(a.get("minutes", 15)))
+            return ok, f"{len(m.craft_shop.jobs(created))} jobs" if ok else m.craft_shop.refusal or "nothing to offer"
         if k == "shop_close":
             return m.close_stores(), ""
         if k == "shop_browse":
@@ -1448,6 +1456,8 @@ class Mind:
             self._market_at, self._market_cache = now, {
                 "town": c.market.town, "on_market": c.market.on_market,
                 "goods": c.market.goods(), "wares": round(c.market.craft.wares(), 2) if c.market.craft is not None else 0.0,
+                "crafts": c.market.crafts() if c.cfg.craft_service else [], "craft_open": c.market.craft_shop.is_open,
+                "seeks": c.market.seeks(),
                 "work": c.market.craft is not None and c.market.craft.busy(c.market.on_market),
                 "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy, lacks)}
         return self._market_cache

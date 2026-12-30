@@ -45,6 +45,8 @@ SELLS = 0.5
 GIVES_OVER, GOODS_MOST = 0.6, 1.5
 #: at most this share of the adena goes into one order, the fees and the goods still bought for it
 SPENDS = 0.6
+#: the fee of a crafter that named none: this share of what the work saves
+GUESSED = 0.4
 #: how long one look at it all holds (seconds)
 LOOKED_S = 20.0
 
@@ -156,6 +158,26 @@ class CraftWish:
         sales = [p for p in self._plans(self._for_sale) if not p.bill.lacks and not p.goods.keys() & mine.keys()
                  and self.known.sits(p.crafter) and self._complete(p)]
         return max(sales, key=lambda p: p.worth - p.cost, default=None)
+
+    def most(self, plan: CraftPlan) -> int:
+        """The most it pays for the last run of ``plan``: over that the finished piece is as good."""
+        chance = plan.recipe.success_rate / 100.0
+        over = (plan.worth * (1.0 - SAVES) - plan.cost) * chance
+        return max(int(plan.crafter.fees[plan.recipe.id] + over), 0)
+
+    def guess_fee(self, recipe: Recipe) -> int:
+        """What a crafter that named no fee is likely to take."""
+        return max(int(GUESSED * self._saving(recipe)), 0)
+
+    def _saving(self, recipe: Recipe) -> float:
+        goods = sum(self._price(i) * n for i, n in recipe.ingredients)
+        return self.sources.worth(recipe.product_id) * recipe.product_count * recipe.success_rate / 100.0 - goods
+
+    def wanted(self, recipe: Recipe) -> int:
+        """The most it would pay a crafter for a piece nobody it knows makes, 0: no use for it."""
+        if 1.0 - recipe.success_rate / 100.0 > FAILS_MOST * self.risk or self.makes(recipe.product_id):
+            return 0
+        return max(int(self._saving(recipe) - SAVES * self.sources.worth(recipe.product_id)), 0)
 
     def to_buy(self, plan: CraftPlan) -> dict[int, int]:
         """The goods for it from the merchants here."""

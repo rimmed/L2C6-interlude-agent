@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from ..knowledge import GRADED_SHOTS
 from ..market.deal import MEET_S, OFF, TRIP_WORTH
 from ..market.places import TOWN_REACH, Landmark, beside, landmark_for, landmark_in, nearest_market, town_in
+from .craft_talk import CraftTalk
 from .haggle import Haggle, adena_text, item_of, numbers, parse_offer, side_of
 from .router import skeleton
 
@@ -103,6 +104,8 @@ class MarketTalk:
 
     def __init__(self, rng: random.Random | None = None):
         self.rng = rng or random.Random()
+        #: the talk about work: crafters and their customers
+        self.crafts = CraftTalk(self.rng)
         self.talks: dict[tuple[str, str], Talk] = {}
         self.shout_at: dict[str, float] = {}
         #: agent -> shots it told of: item id -> (when to tell again, how many there were)
@@ -169,7 +172,7 @@ class MarketTalk:
 
     def concerns(self, link, player: str, text: str, now: float) -> bool:
         """Whether a whisper is about a trade: a haggling runs, or it asks for what the agent has advertised."""
-        if self.active(link.name, player, now) is not None:
+        if self.active(link.name, player, now) is not None or self.crafts.concerns(link, player, text, now):
             return True
         return any(o.item_id is not None and (o.side or self._advertised(link, now))
                    for o in parse_offer(text, self._names([link]), self._values([link])))
@@ -191,6 +194,9 @@ class MarketTalk:
         A player's WTS / WTB line: for each item one of ``links`` has (or wants), the agent that answers and its first
         line. Agents already haggling with the player are left alone.
         """
+        work = self.crafts.offers(links, player, text, now)
+        if work is not None:
+            return work
         out, town = [], town_in(skeleton(text))
         scrap = self._scrap(links, player, text, now, town)
         if scrap is not None:
@@ -269,7 +275,7 @@ class MarketTalk:
         agent had refused was agreed to, and one deal was closed at two prices (2026-12-26).
         """
         ended = self.ended.get((link.name, player), (None, -1e9))[1]
-        return self.active(link.name, player, now) is not None or now - ended < ENDED_S \
+        return self.active(link.name, player, now) is not None or self.crafts.active(link, player, now) is not None or now - ended < ENDED_S \
             or self.partner(link, now) == player and numbers(text)[1] is not None
 
     def _after(self, link, player: str, text: str, now: float) -> str | None:
@@ -300,6 +306,9 @@ class MarketTalk:
         A whisper of the player to the agent: the haggling goes on, or a new trade line starts one. ``None``: it is not
         about a trade, "": it is, and there is nothing to say to it.
         """
+        work = self.crafts.whisper(link, player, text, now) if self.active(link.name, player, now) is None else None
+        if work is not None:
+            return work
         talk, partner = self.active(link.name, player, now), self.partner(link, now)
         if OFF.search(text):  # it has agreed with somebody else
             self.talks.pop((link.name, player), None)
@@ -382,7 +391,9 @@ class MarketTalk:
         return self.rng.choice(I_COME).format(place=to.beside) if to is not None else "ще йду"
 
     def agreed(self, link, player: str, now: float) -> dict | None:
-        """The deal command when the haggling of the agent with the player ended in an agreement."""
+        """The command when the talk of the agent with the player ended in an agreement: a deal, or work in its craft store."""
+        if (work := self.crafts.agreed(link, player)) is not None:
+            return work
         talk = self.talks.get((link.name, player))
         if talk is None or talk.haggle.status != "agreed":
             return None
@@ -408,6 +419,8 @@ class MarketTalk:
             return shots
         if not self.partner(link, now) and (asks := self._asks_for_shots(link, now)):
             return asks
+        if not self.partner(link, now) and (work := self.crafts.shout(link, now)):
+            return work
         due = self.shout_at.get(link.name)
         if due is None:
             self.shout_at[link.name] = now + self.rng.uniform(*SHOUT_EVERY_S) * self.rng.random()

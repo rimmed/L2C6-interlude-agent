@@ -102,6 +102,10 @@ ROUND, ROUND_S = 18, 3600.0
 CONTEXT_S = 60.0
 #: so many craft stores it looks into first on each round, who has things made
 CRAFTERS_LOOKED = 2
+#: with this share of the goods for its piece it asks in the chat who makes it, when it knows nobody
+ASKS_FROM = 0.5
+#: how often it thinks anew of a piece to ask for
+SOUGHT_S = 600.0
 #: a crafter without the MP for an order is asked again after so long
 NO_MP_S = 600.0
 #: farther than this from every market the character is on its hunting spot
@@ -183,6 +187,10 @@ class MarketDesk:
         self.gather = GatherWish(k, self.prices, self._spoils, lambda: int(session.char.level), self._own_order)
         self.disposition.gather = self.gather
         self._made_of: dict[int, str] | None = None
+        #: all that can be made at all, by name
+        self._products: dict[int, str] = {}
+        #: the piece it would ask the crafters for when it knows none, and when it looked for it
+        self._sought: tuple[float, dict | None] = (0.0, None)
         #: the craft level and what a crafter of it can make, by name
         self._made_by: tuple[int, dict[int, str]] = 0, {}
         self.shop = PrivateShop(session, self.log)
@@ -230,7 +238,10 @@ class MarketDesk:
         """What things are made of, by name: the crafters ask for it in the chat."""
         if not self._made_of:  # no answer is asked for again
             k = self.session.knowledge
-            ids = {int(i["item_id"]) for r in k.recipes() for i in r["ingredients"]}
+            recipes = k.recipes()
+            ids = {int(i["item_id"]) for r in recipes for i in r["ingredients"]}
+            products = {int(r["product_id"]) for r in recipes}
+            self._products = {i: k.item_name(i) for i in products if k.item(i) is not None}
             self._made_of = {i: k.item_name(i) for i in ids if k.item(i) is not None}
         return self._made_of
 
@@ -573,6 +584,8 @@ class MarketDesk:
         k = self.session.knowledge
         known = {**{i: k.item_name(i) for i in GRADED_SHOTS if k.item(i) is not None}, **names}
         for line in lines:
+            if self._hear_craft(line):
+                continue
             called = known
             if side_of(line["text"]) == "wts" and (offered := self._gear_in(line["text"])):
                 called = {**offered, **known}
@@ -593,6 +606,66 @@ class MarketDesk:
                     self.demand.note(offer.item_id, "asked", line["name"])
                     if offer.price:
                         self.prices.see(offer.item_id, offer.price, WANTED, line["name"], now=line["time"])
+
+    def _hear_craft(self, line: dict) -> bool:
+        """A line about work: who makes what for others, and what somebody would have made. Whether it is one."""
+        from ..society.craft_talk import craft_side, fee_of, named_in  # noqa: PLC0415
+        from ..society.router import skeleton  # noqa: PLC0415
+
+        text, side = str(line["text"]), craft_side(str(line["text"]))
+        if not side or self.orders is None and self.service is None:
+            return False
+        words, _ = skeleton(text), self._ingredients()
+        named = named_in(text, {i: n for i, n in self._products.items() if skeleton(n) in words or i in GRADED_SHOTS})
+        if side == "asks":
+            for item_id, _percent in named:
+                if item_id in self._makeable():
+                    self.demand.note(item_id, "asked", line["name"])
+        elif self.orders is not None and named:
+            rows = [Recipe.of(r) for r in self.session.knowledge.recipes(products=[i for i, _ in named])]
+            fees, told = {}, fee_of(text) if len(named) == 1 else None
+            for item_id, percent in named:
+                fitting = [r for r in rows if r.product_id == item_id and (percent is None or r.success_rate == percent)]
+                if fitting:  # who has the recipe that fails says so
+                    recipe = max(fitting, key=lambda r: r.success_rate)
+                    fees[recipe.id] = told or self.orders.guess_fee(recipe)
+            self.crafters.heard(line["name"], town_in(words), fees)
+            if told:
+                for recipe_id in fees:
+                    self.crafters.told(line["name"], recipe_id, told)
+            self.orders.look_again()
+        return bool(named)
+
+    def crafts(self) -> list[dict]:
+        """What it makes for others: the chat talk tells of it (``item_id``, ``name``, ``fee``, ``rate``)."""
+        name = self.session.knowledge.item_name
+        return [{"item_id": o.recipe.product_id, "name": name(o.recipe.product_id), "fee": o.fee, "rate": o.recipe.success_rate}
+                for o in (self.service.offers() if self.service is not None else [])]
+
+    def seeks(self) -> dict | None:
+        """
+        What it would have made: the piece it gathers for, or, knowing no crafter for any, one it would wear and somebody might
+        make (``item_id``, ``name``, ``most``; ``ready``: the goods are there; ``ask``: it knows nobody who could make it now).
+        """
+        if self.orders is None:
+            return None
+        name, plan = self.session.knowledge.item_name, self.orders.plan()
+        if plan is not None:
+            item_id = plan.recipe.product_id
+            return {"item_id": item_id, "name": name(item_id), "most": self.orders.most(plan), "ready": not plan.bill.lacks,
+                    "ask": plan.there >= ASKS_FROM and not self.crafters.sits(plan.crafter)}
+        if time.time() - self._sought[0] >= SOUGHT_S:
+            self._sought = time.time(), self._seek()
+        return self._sought[1]
+
+    def _seek(self) -> dict | None:
+        pieces = {w["item_id"]: w["better"] for w in self.gear.wishes()} if self.gear is not None else {}
+        rows = self.session.knowledge.recipes(products=sorted(pieces)) if pieces else []
+        found = [(pieces[r.product_id], most, r.product_id) for r in map(Recipe.of, rows) if (most := self.orders.wanted(r)) > 0]
+        if not found:
+            return None
+        _, most, item_id = max(found)
+        return {"item_id": item_id, "name": self.session.knowledge.item_name(item_id), "most": most, "ready": False, "ask": True}
 
     def _gear_in(self, text: str) -> dict[int, str]:
         """The pieces of gear a line may name, by name; none for who buys no gear."""
@@ -907,9 +980,7 @@ class MarketDesk:
 
     def order_craft(self, plan: CraftPlan, stock: Callable[[dict[int, int]], object],
                     stop: Callable[[], bool] | None = None) -> bool:
-        """
-        Have ``plan`` made: the goods out of the warehouse and, with ``stock``, from the merchants here, then to the crafter.
-        """
+        """Have ``plan`` made: the goods out of the warehouse and, with ``stock``, from the merchants here, then to the crafter."""
         wish, name = self.orders, plan.crafter.name
         self.close_stores()  # the server serves nobody who sits in a store
         stowed = {i for i, n in plan.bill.taken.items() if n > self.session.item_count(i)}

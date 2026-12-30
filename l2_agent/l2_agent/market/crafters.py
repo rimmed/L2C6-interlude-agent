@@ -47,6 +47,22 @@ class KnownCrafters:
         self.met = {c.name: c for c in sorted(self.met.values(), key=lambda c: -c.at)[:KEPT]}
         self._save()
 
+    def heard(self, name: str, town: str, fees: dict[int, int]) -> None:
+        """It told of its work in the chat; ``fees`` as far as it named them, else a guess. What its store showed stays."""
+        if not name or not fees:
+            return
+        old = self.met.get(name)
+        if old is not None and self.clock() - old.at < KNOWN_S:
+            self.seen(name, town or old.town, {**fees, **old.fees}, old.max_mp)
+        else:
+            self.seen(name, town, fees)
+
+    def told(self, name: str, recipe_id: int, fee: int) -> None:
+        """The fee it named to this player."""
+        if name in self.met:
+            self.met[name].fees[int(recipe_id)] = int(fee)
+            self._save()
+
     def put_off(self, name: str, seconds: float = SITS_S) -> None:
         """It was not where it was seen, or it cannot work now."""
         if name in self.met:
