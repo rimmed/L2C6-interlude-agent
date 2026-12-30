@@ -14,7 +14,9 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+from l2_agent.character import Character
 from l2_agent.craft import RecipeBook
+from l2_agent.craft.workshop import Made
 from l2_agent.equipment import KEEP
 from l2_agent.market.desk import MarketDesk
 from l2_agent.market.places import MARKETS
@@ -198,6 +200,30 @@ class OrderTest(CrafterCase):
         desk.deposit({SKIN})
         self.assertEqual(asked, [{RECIPE}])
         self.assertIn("withdraw", [line["kind"] for line in desk.log.read()])
+
+    def test_a_piece_bought_to_be_broken_is_broken(self):
+        """Also one that is better than the worn; such a piece of the bag is no crystals for the order."""
+        desk = self.crafter({})
+        s, broken = desk.session, []
+        desk.stock.to_wear = lambda: {BOOTS}
+        desk.shop.close = desk.craft_shop.close = lambda: True
+
+        def add(item_id, count):
+            s.char.items.append({"object_id": 900 + item_id, "item_id": item_id, "count": count, "equipped": 0})
+
+        def crystallize(item):
+            broken.append(item["item_id"])
+            s.char.items.remove(item)
+            add(CRYSTAL, desk.sources.crystals_in(item["item_id"]))
+
+        player = SimpleNamespace(
+            _tell_circle=lambda: None, market=desk, session=s, _market_stop=lambda: False,
+            equipment=SimpleNamespace(stock=lambda buy: [add(i, n) for i, n in buy.items()], not_for_sale=lambda: {BOOTS}),
+            workshop=SimpleNamespace(waited=0.0, crystallize=crystallize, work=lambda *_: Made(1, 156, "")))
+        self.assertTrue(Character._do_craft(player))
+        self.assertEqual(broken, [BOOTS])
+        add(BOOTS, 1)
+        self.assertEqual((desk.craft.scraps(CRYSTAL, 500), len(desk.craft.scraps(CRYSTAL, 500, frozenset({BOOTS})))), ([], 1))
 
     def test_no_crystals_no_work(self):
         self.assertIsNone(self.crafter({}, world=World(gear=False)).craft.order())

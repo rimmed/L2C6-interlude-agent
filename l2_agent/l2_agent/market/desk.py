@@ -259,6 +259,7 @@ class MarketDesk:
         self.craft = CraftPlanner(book, self.sources, self.demand, own, GRADED_SHOTS, self.stockroom.count,
                                   self.clientele.interest, circle, goal)
         self.service = CraftService(self.craft)
+        self.craft.to_wear = lambda: self.stock.to_wear()  # set by :meth:`dress`, before this or after
         self.stock.products, self.stock.held_back = self.craft.products, self._keeps
         self.stock.spare_recipes = self.craft.spare_recipes
         return self.craft

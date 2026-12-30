@@ -116,6 +116,8 @@ class CraftPlanner:
         #: the other dwarves it works with
         self.circle = circle or CraftCircle()
         self.recipe_worth = RECIPE_WORTH
+        #: the gear of the bag it is to put on: nothing to break
+        self.to_wear: Callable[[], set[int]] = set
         #: which recipes are worth a place in the book
         self.places = RecipeShelf(self)
         #: the same with the skills it will have soon; ``goal``: the class it goes for
@@ -468,10 +470,12 @@ class CraftPlanner:
         The spare gear of the bag to break for ``lacks`` crystals, the smallest first. A big piece stays whole when its
         sale brings more than the crystals: those over the need count only what a merchant gives for them. ``bought``: pieces bought to be broken.
         """
-        prices, out = self.sources.prices, []
+        prices, out, wears = self.sources.prices, [], self.to_wear() - bought
         for item in sorted(self.spare(GRADES[crystal]), key=lambda i: self.sources.crystals_in(i["item_id"])):
             if lacks <= 0:
                 break
+            if item["item_id"] in wears:
+                continue
             inside = self.sources.crystals_in(item["item_id"])
             broken = min(inside, lacks) * self.sources.cost(crystal) + max(inside - lacks, 0) * prices.npc_buys(crystal)
             chance = self.demand.chance(item["item_id"], SELLS)

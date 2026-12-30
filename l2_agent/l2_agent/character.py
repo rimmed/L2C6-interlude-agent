@@ -1166,7 +1166,8 @@ class Character:
             self.equipment.stock(order.buy)
         for item_id, lacks in planner.bill(order.recipe, order.runs).lacks.items():
             if item_id in GRADES:
-                kept = self.equipment.not_for_sale()
+                # what was bought to be broken is broken, however good it is: 2026-12-30 eight of eleven rings went on the finger
+                kept = self.equipment.not_for_sale() - order.buy.keys()
                 for item in (i for i in planner.scraps(item_id, lacks, frozenset(order.buy)) if i["item_id"] not in kept):
                     if self._market_stop():
                         return False
