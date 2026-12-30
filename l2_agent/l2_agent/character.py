@@ -27,6 +27,7 @@ from .combat import Fighter
 from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
 from .craft.planner import GRADES
+from .craft.saving import WorkSaving
 from .density import HIGH, TOP
 from .dialog import Talker
 from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
@@ -35,6 +36,7 @@ from .geomap import GeoMap
 from .guild_arms import GuildArms
 from .huntcheck import SHOTS, HuntCheck
 from .hunting import Hunter
+from .income import Income
 from .market.desk import ROUND, MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
@@ -48,6 +50,7 @@ from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
 from .second_career import SECOND_PROFESSIONS, SecondCareer
 from .second_quests import MARK_QUESTS
+from .savings import Savings
 from .session import Session, SessionConfig
 from .shadow import GONE_MIN, ShadowArms
 from .sight.writer import SightWriter
@@ -122,6 +125,8 @@ SHOTS_KNOWN = 0.97
 SOLD_LITTLE = 0.8
 #: a crafter in a town looks once what its warehouse holds: the materials and recipes there decide what it makes
 STOCKROOM_LIKED = 0.75
+#: the steps out among the monsters: what they bring is its income
+HUNTS = frozenset(("hunt", "mind", "quest", "career", "company", "signs"))
 #: what it made for the player's other dwarf is brought there before the next order
 HANDOVER_LIKED = 0.8
 #: under this need of a shop nobody goes to one for its own sake
@@ -236,6 +241,8 @@ class Character:
         self.trader.no_warehouse = set(self.state.no_warehouse)
         self.trainer = SkillTrainer(s, self.traveller, self.talker)
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
+        self.savings = Savings()
+        self.equipment.saved = self.savings.total
         self.arms = ShadowArms(s, self.equipment, self.trader, self.traveller)
         self.guild_arms = GuildArms(s, self.equipment, self.trader, self.traveller, self.talker, self.state.guild_coupons)
         self.hunt_check = HuntCheck(s, self.equipment, self.persona.conscientiousness)
@@ -255,9 +262,16 @@ class Character:
             self.hunt_check.players = self._shots_of_players
             self.recipes = RecipeBook(s.knowledge, s)
             self.workshop = Workshop(self.recipes, s)
+            self.income = Income(s, self.market.prices.npc_buys, self._hunts, self.state.income)
+            s.tickers.append(self.income.tick)
             if self.recipes.skill():
-                self.market.take_up(self.recipes, self._own_shots,
-                                    lambda: self.career.profession.class_id if self.career else 0)
+                planner = self.market.take_up(self.recipes, self._own_shots,
+                                              lambda: self.career.profession.class_id if self.career else 0)
+                work = self.market.saving = WorkSaving(planner, self.income, self.market.disposition.patience,
+                                                       lambda: self.savings.besides("work"))
+                self.savings.put("work", work.saved)
+                self.equipment.for_weapon = self.market.gear.for_weapon = work.saved
+            self.market.gear.saved = self.savings.total
             if self.cfg.craft_service:
                 self.market.order_out(self._own_shots)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
@@ -271,9 +285,9 @@ class Character:
             self.clan_desk.ambition = ClanAmbition(s, self.quests, self.hunter, self.traveller)
             if self.market is not None:
                 self.market.clan_wants = self.clan_desk.wanted  # e.g. a Blood Mark for the clan's third level
-                self.market.gear.saved = lambda: self.clan_desk.saving()[0]
             # a leader keeps the price of its clan's next level out of its own shops and trainers
-            self.equipment.saved = lambda: self.clan_desk.saving()[0]
+            self.savings.put("clan", lambda: self.clan_desk.saving()[0])
+            self.clan_desk.kept = lambda: self.savings.besides("clan")
             self.trainer.kept_sp = lambda: self.clan_desk.saving()[1]
         s.listeners.append(self._refresh_status)
         s.tickers.append(SightWriter(self).tick)
@@ -762,6 +776,10 @@ class Character:
         fare = career.fare() if career is not None and self._career_due() and not career.has_proof() else 0
         self.equipment.kept = fare or 0  # what it has is not spent in the shop either
         return fare is None
+
+    def _hunts(self) -> bool:
+        """It is out for the monsters: alone, with a party or for a quest."""
+        return bool(self._step) and self._step[0] in HUNTS and not self.in_town and not self.session.world.dead
 
     def _career_due(self) -> bool:
         """The career has something to do, and is not put off until some levels later for the deaths there."""

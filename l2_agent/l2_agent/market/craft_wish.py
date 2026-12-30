@@ -19,6 +19,7 @@ from pathlib import Path
 
 from ..craft.bill import Bill
 from ..craft.recipes import Recipe
+from ..income import HOUR_PER_LEVEL
 from ..knowledge import GRADED_SHOTS
 from .crafters import Crafter, KnownCrafters
 from .journal import MarketLog
@@ -27,8 +28,8 @@ from .journal import MarketLog
 SAVES = 0.1
 #: a recipe that fails: the goods and the fee are gone then. Who takes every risk goes for one that fails so often
 FAILS_MOST = 0.7
-#: what an hour of play brings per level (adena, an estimate as ``desk.ADENA_PER_LEVEL_MIN``), and the hours a piece may take
-HOUR_PER_LEVEL, HOURS = 2400.0, 6.0
+#: the hours of play a piece may take
+HOURS = 6.0
 #: a piece with nothing gathered for it yet is liked this much of one whose goods are all there
 BEGUN = 0.25
 #: another piece must be this much better than the chosen one: who changes its mind gathers for nothing

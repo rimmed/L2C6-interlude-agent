@@ -614,6 +614,9 @@ class DeskTest(unittest.TestCase):
         self.assertIn("give", self.steps(member))
         self.assertTrue(member.run("give"))
         self.assertGreater(self.trader.stored, usual)
+        member.kept = lambda: 900_000  # it saves for its work
+        self.assertEqual(member.choice.gift(900000, member.reserve, time.time()), 0)
+        member.kept = lambda: 0
         self.assertLess(m.adena, 900000 - usual)
         self.assertGreaterEqual(m.adena, member.reserve)
         self.assertNotIn("give", self.steps(member))  # not again at once

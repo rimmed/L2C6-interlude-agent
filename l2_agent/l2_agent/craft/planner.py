@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -64,6 +65,8 @@ SPENDS = 0.4
 #: Never for a recipe that may fail. 2026-12-30 a Ring of Devotion to break took a purse of 47 000: 5 of 11 dwarves with the recipe made no shot in four hours, 43
 #: agents bought 44 000 of one player meanwhile
 SPENDS_SURE = 0.75
+#: runs of the batch it saves for when it has no adena to work with
+START_RUNS = 5
 #: ... which are to sell with this chance at least: stays that sold nothing take it away
 SEEMS_SURE = 0.5
 #: a recipe it can use within so many levels is kept until then ...
@@ -92,6 +95,17 @@ class Order:
     @property
     def gain(self) -> float:
         return (self.price - self.cost) * self.recipe.product_count * self.runs
+
+
+@dataclass(frozen=True)
+class Start:
+    """The smallest batch worth beginning with."""
+
+    order: Order
+    #: the adena to have in the purse for it, with the goods at hand
+    purse: int
+    #: ... and with none of them, as the next batches will need it
+    fresh: int
 
 
 class CraftPlanner:
@@ -395,9 +409,29 @@ class CraftPlanner:
                     break
         return max(orders, key=lambda o: (o.own, o.gain), default=None)
 
-    def _afford(self, recipe: Recipe, runs: int, own: bool) -> Order | None:
-        """``runs`` or as many as the materials and the adena allow, when it pays."""
-        budget = self.session.adena * self.spends(recipe)
+    def start(self) -> Start | None:
+        """
+        The batch for sale to save for, whatever is in the purse now: of what players look for if it has the recipe, then
+        the one that brings most for the adena it takes. 2026-12-30 two of eleven dwarves saved 102 000 for blessed
+        spiritshots nobody had asked for, with a recipe of soulshots (34 800) that sold.
+        """
+        found = []
+        for recipe in self._worked():
+            if recipe.success_rate < 100 or recipe.mp > (self.session.char.max_mp or 0) or self.book.refusal(recipe):
+                continue
+            order = self._afford(recipe, min(START_RUNS, self.batch(recipe)), False, math.inf)
+            if order is None:
+                continue
+            fresh = self._supply(Bill.of(recipe, order.runs, self._maker, lambda _item_id: 0), scraps=False)
+            gain = order.gain * self.demand.chance(recipe.product_id, self.sells_unseen(recipe.product_id))
+            if fresh is not None and fresh[2] > 0 and gain > 0:
+                now, share = sum((self.sources.merchant(i) or 0.0) * n for i, n in order.buy.items()), self.spends(recipe)
+                found.append((share, gain / fresh[2], recipe.id, Start(order, math.ceil(now / share), math.ceil(fresh[2] / share))))
+        return max(found, default=(0.0, 0.0, 0, None))[3]
+
+    def _afford(self, recipe: Recipe, runs: int, own: bool, budget: float | None = None) -> Order | None:
+        """``runs`` or as many as the materials and the ``budget`` (a share of its adena) allow, when it pays."""
+        budget = self.session.adena * self.spends(recipe) if budget is None else budget
 
         def supplied(count: int) -> tuple[Bill, tuple[dict[int, int], float, float]] | None:
             bill = self.bill(recipe, count)
@@ -425,10 +459,10 @@ class CraftPlanner:
             return None
         return Order(recipe, runs, cost, price, buy, own)
 
-    def _supply(self, bill: Bill) -> tuple[dict[int, int], float, float] | None:
+    def _supply(self, bill: Bill, scraps: bool = True) -> tuple[dict[int, int], float, float] | None:
         """
         What to buy at the merchants for ``bill``, what of its price goes into this work and the price itself;
-        ``None``: something is not to be had here.
+        ``None``: something is not to be had here. ``scraps``: the spare gear of the bag is broken for crystals first.
         """
         buy, paid, over = {}, 0.0, 0.0
         for item_id, lacks in bill.lacks.items():
@@ -439,7 +473,8 @@ class CraftPlanner:
                 continue
             if grade is None or not self.breaks(grade):
                 return None
-            lacks -= sum(self.sources.crystals_in(i["item_id"]) for i in self.scraps(item_id, lacks))
+            if scraps:
+                lacks -= sum(self.sources.crystals_in(i["item_id"]) for i in self.scraps(item_id, lacks))
             if lacks <= 0:
                 continue
             piece = self.sources.scrap(grade, lacks)

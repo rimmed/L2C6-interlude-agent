@@ -48,6 +48,9 @@ SOON = 2
 #: ... and at most this share of the adena goes to one piece worn until then: armor and jewels, a weapon
 STOPGAP = (0.04, 0.1)
 
+#: a weapon this much stronger than the worn one comes before what the adena is saved for
+FAR_BEHIND = 1.5
+
 
 class GearRater:
     """Rates gear for one character."""
@@ -104,6 +107,11 @@ class GearRater:
         if item["type"] == "Weapon" and not self.mage and weapon_kind(item) not in self.own_weapons():
             strength *= FOREIGN
         return strength
+
+    def far_better(self, item, worn: dict[str, float] | None = None) -> bool:
+        """A weapon :data:`FAR_BEHIND` times as strong as the worn one."""
+        worn = self.worn() if worn is None else worn
+        return _slot(item) == "weapon" and self.strength(item) > FAR_BEHIND * worn.get("weapon", 0.0)
 
     def allowed(self, item, ahead: int = 0) -> bool:
         """
