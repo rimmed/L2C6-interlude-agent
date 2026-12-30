@@ -27,6 +27,7 @@ from .combat import Fighter
 from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
 from .craft.planner import GRADES
+from .craft.patience import WorkPatience
 from .craft.saving import WorkSaving
 from .density import HIGH, TOP
 from .dialog import Talker
@@ -129,6 +130,10 @@ STOCKROOM_LIKED = 0.75
 HUNTS = frozenset(("hunt", "mind", "quest", "career", "company", "signs"))
 #: ... and to break the gear a merchant would get for half its price, before the visit to one
 CRYSTALLIZE_LIKED = 0.9
+#: ... and to go on with a batch that was broken off, for so long (seconds): its goods are in the bag
+RESUME_LIKED, RESUME_S = 0.85, 3600.0
+#: a crafter to its buyer while the batch is not done; no number, that would be a price
+ALMOST_DONE = ("зараз доварю партію і віддам, зачекай трохи", "секунду, докрафчу і трейдну", "я крафчу, пару хвилин і підійду")
 #: what it made for the player's other dwarf is brought there before the next order
 HANDOVER_LIKED = 0.8
 #: under this need of a shop nobody goes to one for its own sake
@@ -161,6 +166,8 @@ class Character:
     _lone_since = 0.0
     #: how often it waited for a party and nobody came, and when the last such wait ended
     _in_vain = (0.0, 0.0)
+    #: the recipe of the batch that was broken off last, and when
+    _broken_off = (0, 0.0)
 
     def __init__(self, login: SessionConfig, persona: Persona, mood: Mood, geomap: GeoMap | None,
                  cfg: CharacterConfig | None = None, agent: str = "", plan=None):
@@ -726,7 +733,11 @@ class Character:
             if piece is not None:  # a merchant's piece, broken for who looks for crystals
                 out.append(Option(("crystals",), likes.craft(p, piece[2], minute, False)))
             if order is not None:  # its own shots before the hunt; for sale it is work like any other
-                out.append(Option(("craft",), 0.7 if order.own else likes.craft(p, order.gain, minute, self._sat)))
+                liked = 0.7 if order.own else likes.craft(p, order.gain, minute, self._sat)
+                recipe_id, since = self._broken_off
+                if order.recipe.id == recipe_id and time.time() - since < RESUME_S:
+                    liked = max(liked, RESUME_LIKED)
+                out.append(Option(("craft",), liked))
             if m.market_spot() is not None and time.time() - self._bought_at > BUY_AGAIN_S:
                 goods = m.buy_items()
                 if goods:  # what it lacks for its next piece of gear: it waits for the sellers in a store
@@ -764,6 +775,18 @@ class Character:
 
     def _market_stop(self) -> bool:
         return self.in_fight or (self.mind is not None and self.mind.interrupt()) or bool(self._clan_waits())
+
+    def _work_stop(self, patience: WorkPatience) -> bool:
+        """:meth:`_market_stop` for the bench: a batch is done before most of what comes up meanwhile."""
+        if self.in_fight:
+            return True
+        mind = self.mind
+        if mind is not None and mind.book.mode.kind != "free":  # a party waits
+            return True
+        return patience.breaks(mind.book.actions if mind is not None else (), self._clan_waits())
+
+    def _almost_done(self, player: str) -> None:
+        self.mind.chatter.say("whisper", self.rng.choice(ALMOST_DONE), to=player)
 
     def _clan_waits(self) -> str:
         """The step of the clan's quest others wait for, ``""``: none."""
@@ -1209,6 +1232,8 @@ class Character:
         order = planner.order()
         if order is None:
             return False
+        patience = WorkPatience(self._almost_done)
+        stop = lambda: self._work_stop(patience)  # noqa: E731
         self.market.close_stores()  # the server lets nobody work who sits in a store
         if self.market.stockroom.fetch(planner.to_fetch(order)):
             order = planner.order() or order  # the warehouse showed what it really holds
@@ -1219,7 +1244,7 @@ class Character:
                 # what was bought to be broken is broken, however good it is: 2026-12-30 eight of eleven rings went on the finger
                 kept = self.equipment.not_for_sale() - order.buy.keys()
                 for item in (i for i in planner.scraps(item_id, lacks, frozenset(order.buy)) if i["item_id"] not in kept):
-                    if self._market_stop():
+                    if stop():
                         return False
                     self.workshop.crystallize(item)
         bill = planner.ready(order)
@@ -1227,7 +1252,8 @@ class Character:
             log.info("Not all goods for %s are there", order.recipe.name)
             return False
         waited, self._sat = self.workshop.waited, False
-        made = self.workshop.work(bill.steps, self._market_stop)
+        made = self.workshop.work(bill.steps, stop)
+        self._broken_off = (order.recipe.id, time.time()) if made.stopped == "interrupted" else (0, 0.0)
         if self.workshop.waited > waited:
             self.state.mana_waited += self.workshop.waited - waited
             self._save()

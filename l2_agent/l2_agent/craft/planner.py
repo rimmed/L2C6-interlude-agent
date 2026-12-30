@@ -66,6 +66,9 @@ SPENDS = 0.4
 #: Never for a recipe that may fail. 2026-12-30 a Ring of Devotion to break took a purse of 47 000: 5 of 11 dwarves with the recipe made no shot in four hours, 43
 #: agents bought 44 000 of one player meanwhile
 SPENDS_SURE = 0.75
+#: minutes a batch takes beside the bench (buying, buyers, the store) and the MP that comes back a minute while it sits, measured
+#: on 2026-12-30 over 31 batches
+AROUND_MIN, MP_A_MIN = 4.0, 105.0
 #: runs of the batch it saves for when it has no adena to work with
 START_RUNS = 5
 #: ... which are to sell with this chance at least: stays that sold nothing take it away
@@ -96,6 +99,11 @@ class Order:
     @property
     def gain(self) -> float:
         return (self.price - self.cost) * self.recipe.product_count * self.runs
+
+    @property
+    def minutes(self) -> float:
+        """What the work and its sale take, about: a big batch wins over a small one."""
+        return AROUND_MIN + self.recipe.mp * self.runs / MP_A_MIN
 
 
 @dataclass(frozen=True)
@@ -417,7 +425,7 @@ class CraftPlanner:
                 if found is not None:
                     orders.append(found)
                     break
-        return max(orders, key=lambda o: (o.own, o.gain), default=None)
+        return max(orders, key=lambda o: (o.own, o.gain / o.minutes), default=None)
 
     def start(self) -> Start | None:
         """
