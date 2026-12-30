@@ -228,6 +228,31 @@ class OwnWeaponTest(unittest.TestCase):
         self.assertEqual(e.own.to_wear(), e.gear.to_wear())
 
 
+class AskedOftenTest(unittest.TestCase):
+    """A hunter asks several times a second what it would sell: looked up again only when the bag has changed."""
+
+    def test_only_a_change_makes_it_look_again(self):
+        it = arms()
+        it.take()
+        e, items = it.equipment, it.session.char.items
+        kept, worn = e.not_for_sale(), e.own.worn()
+        with mock.patch.object(type(e.gear), "suits", side_effect=AssertionError("looked again")):
+            self.assertEqual((e.not_for_sale(), e.own.worn()), (kept, worn))
+        next(i for i in items if i["equipped"])["mana"] = 12  # a minute later nothing else is different
+        with mock.patch.object(type(e.gear), "suits", side_effect=AssertionError("looked again")):
+            e.not_for_sale()
+        items.append({"item_id": REAL, "object_id": 90, "equipped": 0, "mana": -1, "count": 1, "body_part": 0x80})
+        self.assertIn(REAL, e.not_for_sale())
+        self.assertEqual(e.own.worn()["weapon"], 92.0)
+        it.session.char.level = 19
+        self.assertEqual(e.own.worn().get("weapon"), 17.0)
+
+    def test_what_it_gives_may_be_changed(self):
+        e = arms().equipment
+        e.gear.worn()["weapon"] = 0.0
+        self.assertEqual(e.gear.worn()["weapon"], 17.0)
+
+
 class UsedUpTest(unittest.TestCase):
     def setUp(self):
         self.it = arms()
