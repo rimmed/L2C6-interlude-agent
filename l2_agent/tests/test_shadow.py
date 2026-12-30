@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from l2_agent import shadow
+from l2_agent.character import Character
 from l2_agent.equipment import COUPONS, SOULSHOTS, SPIRITSHOTS, Equipment, shot_of
 from l2_agent.session import parse_links
 from l2_agent.shadow import LINK, MASTERS, WEAPONS, ShadowArms
@@ -274,6 +275,19 @@ class UsedUpTest(unittest.TestCase):
         self.assertFalse(self.it.spare())
         self.it.equipment.wear_best()
         self.assertEqual(in_hand(self.it), TWO_HANDER)
+
+    def test_every_stay_in_a_store_spares_it(self):
+        hands, c = [], Character.__new__(Character)
+        c.arms, c.equipment, c._sat = self.it, self.it.equipment, False
+
+        def sits(*_a, **_kw):
+            hands.append(in_hand(self.it))
+            return True
+
+        c.market = SimpleNamespace(plan=lambda write: None, buy_items=list, market_sell=sits, market_buy=sits, serve=sits)
+        for step in (c._do_market_sell, c._do_market_buy, c._do_craft_service):
+            self.assertTrue(step())
+            self.assertEqual((hands.pop(), in_hand(self.it)), (GLADIUS, TWO_HANDER), step.__name__)
 
 
 class ServerFilesTest(unittest.TestCase):

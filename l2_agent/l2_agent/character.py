@@ -1035,7 +1035,8 @@ class Character:
 
     def _do_craft_service(self) -> bool:
         """A craft store: what others bring the goods for."""
-        return self.market.serve(stop=self._market_stop)
+        with self._sparing():
+            return self.market.serve(stop=self._market_stop)
 
     def _shots_of_players(self, shot: int, count: int) -> int:
         # half a minute at the stores: only a monster ends it. The mind orders it too, and it is at the head of a party
