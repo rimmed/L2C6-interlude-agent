@@ -91,7 +91,7 @@ class CraftShop:
             jobs = self.jobs(since)
             for job in jobs[seen:]:
                 log.info("Made for a customer: %s", job)
-                self._write("craft_service", mp=round(self.session.char.cur_mp or 0), **{k: v for k, v in job.items() if k != "time"})
+                self._write("craft_service", **{k: v for k, v in job.items() if k != "time"})
             seen = len(jobs)
         self.close()
         return self.jobs(since)

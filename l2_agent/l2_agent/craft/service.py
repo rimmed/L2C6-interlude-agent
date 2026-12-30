@@ -76,14 +76,16 @@ class CraftService:
             if recipe.mp > (char.max_mp or 0) or planner.book.refusal(recipe):
                 continue
             if fee := self.fee(recipe, mp_worth):
-                found.append((fee * planner.interest(recipe.product_id), recipe.id, Offer(recipe, fee)))
+                found.append((self._hoped(Offer(recipe, fee)), recipe.id, Offer(recipe, fee)))
         return [offer for *_, offer in sorted(found, key=lambda f: (-f[0], f[1]))[:OFFERED]]
 
     def hoped(self, offers: list[Offer]) -> float:
         """What a stay with ``offers`` may bring (adena): more for what players ask for."""
-        planner = self.planner
-        return HOPED * max((o.fee * planner.interest(i) * planner.demand.chance(i, UNASKED)
-                            for o in offers for i in (o.recipe.product_id,)), default=0.0)
+        return HOPED * max(map(self._hoped, offers), default=0.0)
+
+    def _hoped(self, offer: Offer) -> float:
+        item_id = offer.recipe.product_id
+        return offer.fee * self.planner.interest(item_id) * self.planner.demand.chance(item_id, UNASKED)
 
     def stayed(self, seconds: float, jobs: list[dict]) -> None:
         """A stay is over: what it says about the fees and about the next one."""

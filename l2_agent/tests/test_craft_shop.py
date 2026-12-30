@@ -180,6 +180,14 @@ class ServiceTest(CrafterCase):
             desk.demand.note(BOOTS, "asked", name)
         self.assertGreater(service.hoped(found), 2 * before)
 
+    def test_what_is_asked_for_comes_first(self):
+        desk, service = self.service()
+        self.assertEqual(service.offers()[0].recipe.id, 31)  # the dearest work gives the store its title
+        service.fee = lambda recipe, _mp_worth=0.0: {20: 500, 31: 700}[recipe.id]
+        for name in ("Ann", "Bob", "Cid", "Dan"):
+            desk.demand.note(SHOT, "asked", name)
+        self.assertEqual(service.offers()[0].recipe.id, 20)
+
     def test_a_stay_on_the_market(self):
         desk, service = self.service()
         opened = []
