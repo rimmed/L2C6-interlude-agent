@@ -685,8 +685,10 @@ class Character:
         m, s, p = self.market, self.session, self.persona
         if m is None or self.in_fight or not self.traveller.town.contains(*s.position[:2]):
             return []
-        out, order = [], None
-        wishes = bool(m.wanting) and not self._must_shop()
+        out, order = [], m.craft.order() if m.craft is not None else None
+        # who has work for sale to do does it first: the wishes for gear are paid with it. 2026-12-30 a dwarf with 245 000
+        # adena and work at 41 looks went from store to store instead and worked 8 times
+        wishes = bool(m.wanting) and not self._must_shop() and (order is None or order.own)
         if m.unseen():
             seen = m.looked_for_nothing()
             out.append(Option(("browse_shops",), WISHED_STORES if wishes and seen < ROUND and m.unseen("sell")
@@ -702,7 +704,6 @@ class Character:
                 out.append(Option(("stockroom",), STOCKROOM_LIKED))
             if self.handover is not None and m.market_spot() is not None and self.handover.load() is not None:
                 out.append(Option(("handover",), HANDOVER_LIKED))
-            order = m.craft.order()
             if order is not None:  # its own shots before the hunt; for sale it is work like any other
                 out.append(Option(("craft",), 0.7 if order.own else likes.craft(p, order.gain, minute, self._sat)))
             if m.market_spot() is not None and time.time() - self._bought_at > BUY_AGAIN_S:

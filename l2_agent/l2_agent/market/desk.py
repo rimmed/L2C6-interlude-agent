@@ -33,7 +33,7 @@ from .craft_client import CraftClient
 from .craft_wish import CraftPlan, CraftWish
 from .crafters import KnownCrafters
 from .deal import DealResult, DirectDeal
-from .demand import DemandMemory
+from .demand import SOLD_OUT_H, DemandMemory
 from .disposition import UNDER_MERCHANT, Decision, LootDisposition, MarketView
 from .gather_wish import GatherWish
 from .gear_wish import GearWish, market_fare
@@ -864,7 +864,8 @@ class MarketDesk:
         """The shelf clock of each item that sat ``hours`` in its sell store (:meth:`PriceBook.on_shelf`)."""
         for item in listed:
             item_id = int(item["item_id"])
-            self.demand.note(item_id, "sold" if item_id in sold else "left", hours=hours)
+            out = item_id in sold and hours <= SOLD_OUT_H and self.craft is not None and self.craft.sold_out(item_id)
+            self.demand.note(item_id, "sold out" if out else "sold" if item_id in sold else "left", hours=hours)
             if self.prices.on_shelf(item_id, hours, item_id in sold):
                 log.info("Nothing of %s sold for %.0f h at %s: marked down", item_id,
                          self.prices.shelf_hours(item_id), item.get("price"))

@@ -34,6 +34,8 @@ SEEN_SCARCE = 1.25
 BUSY_WARES = 0.1
 #: runs of one recipe kept on the shelf when everybody buys it (soulshots: 156 a run), fewer when few do
 STOCK_RUNS = 20
+#: ... twice as many each time a short stay left the shelf bare, up to so many
+STOCK_MOST = 60
 #: ... and pieces of one kind of gear
 GEAR_STOCK = 2
 #: ... and of a material or a part made for sale, which only crafters buy; the chance that one sells (estimates)
@@ -56,6 +58,10 @@ KEEP_SHELVES = 2
 RECIPE_WORTH = 2.0
 #: at most this share of the adena goes into the materials of one order
 SPENDS = 0.4
+#: ... and up to this much for shots that sell: they are gone within the hour, and the crystals over stay for the next work.
+#: 2026-12-30 a Ring of Devotion to break took a purse of 47 000: 5 of 11 dwarves with the recipe made no shot in four hours, 43
+#: agents bought 44 000 of one player meanwhile. The whole of it from the chance SURE on
+SPENDS_SHOTS, SURE = 0.75, 0.7
 #: a recipe it can use within so many levels is kept until then ...
 KEEPS_AHEAD = 5
 #: ... and looked for from so many levels before
@@ -289,6 +295,25 @@ class CraftPlanner:
             return GEAR_STOCK
         return STOCK_RUNS if recipe.product_id in self.shots else PART_STOCK
 
+    def batch(self, recipe: Recipe) -> int:
+        """The most runs of one order: a full shelf, and more of shots that were gone at once the last times."""
+        shelf = self.shelf(recipe)
+        if recipe.product_id not in self.shots:
+            return shelf
+        return min(shelf * 2 ** min(self.demand.sold_out(recipe.product_id), 8), max(STOCK_MOST, shelf))
+
+    def sold_out(self, item_id: int) -> bool:
+        """Nothing worth a store is left of a thing of its work, over its own use."""
+        made = min((r.product_count for r in self.finals() if r.product_id == item_id), default=0)
+        return self.at_hand(item_id) - self.supply().get(item_id, 0) < made
+
+    def spends(self, item_id: int) -> float:
+        """The share of its adena that may go into the goods for ``item_id``."""
+        if item_id not in self.shots:
+            return SPENDS
+        chance = self.demand.chance(item_id, self.sells_unseen(item_id))
+        return SPENDS + (SPENDS_SHOTS - SPENDS) * min(chance / SURE, 1.0)
+
     def sells_unseen(self, item_id: int) -> float:
         """The chance that a thing nobody was seen to buy sells: gear by who is about, a part to other crafters only."""
         return SELLS * self.interest(item_id) if item_id in self.shots or self.is_gear(item_id) else PART_SELLS
@@ -352,7 +377,7 @@ class CraftPlanner:
                 continue
             have, need = self.at_hand(product), own.get(product, 0)
             sells = self.demand.chance(product, self.sells_unseen(product))
-            most = self.shelf(recipe)
+            most = self.batch(recipe)
             shelf = round(most * sells)
             # with most of its own there, a batch for sale brings the rest as well: 2026-12-28 two dwarves with 997 and 994
             # of their 1000 shots saw only the work for the last few, which nothing made them do, and made none for sale
@@ -368,16 +393,25 @@ class CraftPlanner:
 
     def _afford(self, recipe: Recipe, runs: int, own: bool) -> Order | None:
         """``runs`` or as many as the materials and the adena allow, when it pays."""
-        budget = self.session.adena * SPENDS
-        while runs > 0:
-            bill = self.bill(recipe, runs)
+        budget = self.session.adena * self.spends(recipe.product_id)
+
+        def supplied(count: int) -> tuple[Bill, tuple[dict[int, int], float, float]] | None:
+            bill = self.bill(recipe, count)
             supply = self._supply(bill)
-            if supply is not None and supply[2] <= budget:
-                break
-            runs //= 2
-        else:
+            return (bill, supply) if supply is not None and supply[2] <= budget else None
+
+        found, over = None, runs + 1
+        while runs > 0 and (found := supplied(runs)) is None:
+            runs, over = runs // 2, runs
+        if found is None:
             return None
-        buy, paid, _ = supply
+        while over - runs > 1:  # not half of what it can pay
+            middle = (runs + over) // 2
+            if (more := supplied(middle)) is not None:
+                runs, found = middle, more
+            else:
+                over = middle
+        bill, (buy, paid, _) = found
         pieces = recipe.product_count * recipe.success_rate / 100.0
         cost = (paid + sum(self.unit(i) * n for i, n in bill.taken.items())) / (pieces * runs)
         product = recipe.product_id

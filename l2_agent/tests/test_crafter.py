@@ -139,8 +139,38 @@ class OrderTest(CrafterCase):
         self.assertFalse(self.crafter({SHOT: 100}, own=100).craft.busy(False), "on the hunt, with nothing to sell")
 
     def test_as_much_as_it_can_pay(self):
-        self.assertLess(self.crafter({CRYSTAL: 20}, adena=10_000).craft.order().runs, 5)
+        self.assertLess(self.crafter({CRYSTAL: 20}, adena=10_000).craft.order().runs, 14)
         self.assertIsNone(self.crafter({}, adena=1000).craft.order())
+
+    def test_it_makes_all_it_can_pay(self):
+        # the boots to break first, then 660 for the ore of each run; at 0.4 of the purse 40 000 would not do for the boots
+        for adena, runs in ((30_000, 0), (40_000, 5), (43_000, 7), (500_000, 14)):
+            order = self.crafter({}, adena=adena).craft.order()
+            self.assertEqual((adena, order.runs if order else 0), (adena, runs))
+
+    def test_a_dearer_share_only_for_what_sells(self):
+        craft = self.crafter({}).craft
+        self.assertAlmostEqual(craft.spends(SHOT), 0.75)
+        self.assertAlmostEqual(craft.spends(BOOTS), 0.4)
+        for _ in range(6):
+            craft.demand.note(SHOT, "left", hours=3.0)
+        self.assertLess(craft.spends(SHOT), 0.6)
+
+    def test_a_shelf_soon_bare_was_too_small(self):
+        desk = self.crafter({})
+        recipe, listed = desk.craft.finals()[0], [{"item_id": SHOT, "price": 11}]
+        self.assertEqual(desk.craft.batch(recipe), 20)
+        desk.shelved(listed, 0.5, {SHOT})
+        self.assertEqual((desk.craft.batch(recipe), desk.craft.shelf(recipe)), (40, 20))
+        desk.shelved(listed, 0.5, {SHOT})
+        desk.shelved(listed, 9.0, {SHOT})  # a night is no hour
+        self.assertEqual(desk.craft.batch(recipe), 60)
+        self.assertGreater(desk.craft.order().runs, 30)
+        desk.shelved(listed, 0.5, set())
+        self.assertEqual(desk.craft.batch(recipe), 20)
+        full = self.crafter({SHOT: 1000})
+        full.shelved(listed, 0.5, {SHOT})
+        self.assertEqual(full.craft.batch(recipe), 20)
 
     def test_no_crystals_no_work(self):
         self.assertIsNone(self.crafter({}, world=World(gear=False)).craft.order())
