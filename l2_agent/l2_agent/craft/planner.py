@@ -44,6 +44,12 @@ OWN_SHORT = 0.5
 SELLS = 0.7
 #: gear with more crystals in it than this is not asked for: its owner sells it whole for more
 SCRAP_LARGEST = 100
+#: goods the players have may cost it more than their worth when the piece pays for them: it gives this share of what is
+#: over, up to so much. 2026-12-30: 33 dwarves offered 87 % of the reference price, the stores asked 104-110 %, 58 buy
+#: stores got nothing, while the players bought 1040 pieces the dwarves have the recipes for of the merchants
+GIVES_OVER, GOODS_MOST = 0.6, 1.5
+#: a piece whose goods it has or saw for sale within so long comes first: each kind it saw none of takes this much off
+SEEN_S, UNSEEN = 24 * 3600.0, 0.6
 #: materials of this many shelves are held back from a sale
 KEEP_SHELVES = 2
 #: what a crafter pays for a recipe it lacks, in reference prices: no merchant has them
@@ -499,20 +505,33 @@ class CraftPlanner:
             if not self.is_gear(product) or self.book.refusal(recipe) or recipe.mp > (self.session.char.max_mp or 0) \
                     or not self._can_supply(recipe):
                 continue
-            chance = self.demand.chance(product, SELLS)
-            if self.at_hand(product) >= max(round(GEAR_STOCK * chance), 1):
+            # as in :meth:`order`: 2026-12-30 a dwarf would have bought the goods for a necklace it then had no order for
+            chance = self.demand.chance(product, self.sells_unseen(product))
+            if self.at_hand(product) >= round(self.shelf(recipe) * chance):
                 continue
             here = other = floor = 0.0
-            for item_id, count in Bill.of(recipe, 1, self._maker).lacks.items():
+            goods = Bill.of(recipe, 1, self._maker).lacks
+            for item_id, count in goods.items():
                 sold = self.sources.merchant(item_id)
                 here += sold * count if sold is not None else 0.0
                 other += self._worth(item_id) * count if sold is None else 0.0
                 floor += prices.npc_buys(item_id) * count if sold is None else 0.0
             brings = self._brings(product) * recipe.success_rate / 100.0 / GEAR_MARGIN - here
             if brings > floor and other:  # for less than a merchant gives nobody sells it anything
-                found.append((chance * (brings - floor), recipe, min(brings / other, 1.0)))
+                share = brings / other
+                if share > 1.0:
+                    share = min(1.0 + (share - 1.0) * GIVES_OVER, GOODS_MOST)
+                missing = sum(not self._to_be_had(i, n, share) for i, n in goods.items())
+                found.append((chance * (brings - floor) * UNSEEN ** missing, recipe, share))
         best = max(found, key=lambda f: f[0], default=None)
         return best[1:] if best is not None else None
+
+    def _to_be_had(self, item_id: int, count: int, share: float) -> bool:
+        """It has the goods, a merchant here sells them, or a player asked no more than it would pay."""
+        if self.have(item_id) >= count or self.sources.merchant(item_id) is not None:
+            return True
+        prices, most, now = self.sources.prices, self._worth(item_id) * share, self.places.clock()
+        return any(r.kind == "ask" and r.price <= most and now - r.time < SEEN_S for r in prices.seen.get(item_id, ()))
 
     def _worth(self, item_id: int) -> float:
         return self.sources.cost(item_id) if item_id in GRADES else self.sources.prices.value(item_id)

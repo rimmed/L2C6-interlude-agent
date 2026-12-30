@@ -14,6 +14,7 @@ from unittest import mock
 
 from l2_agent.character import Character
 from l2_agent.craft import Bill, Recipe, Step, Stockroom, Workshop
+from l2_agent.craft.planner import GOODS_MOST
 from l2_agent.craft.workshop import Made
 from l2_agent.society.market_talk import MarketTalk
 from tests import test_crafter
@@ -152,6 +153,40 @@ class GearWantsTest(GearCase):
             self.assertLess(most, 0.86 * price)
         paid = sum(most * GOODS[i] for i, (_, most) in wants.items()) + 2 * 1200
         self.assertLess(paid, craft.price(DEVOTION))
+
+    def test_more_than_their_worth_when_the_piece_pays_for_it(self):
+        """2026-12-30: 33 dwarves offered 87 % of the reference price, the stores asked 104-110 %: nobody made anything."""
+        desk = self.smith({})
+        usual = self.goods(desk.craft)
+        for who in "abc":
+            desk.prices.see(DEVOTION, 33000, "deal", who)
+        more = self.goods(desk.craft)
+        for item_id in usual:
+            self.assertGreater(more[item_id][1], usual[item_id][1])
+            self.assertLessEqual(more[item_id][1], desk.craft._worth(item_id) * GOODS_MOST)
+        paid = sum(more[i][1] * n for i, n in GOODS.items()) + 2 * 1200
+        self.assertLess(paid, desk.craft.price(DEVOTION))
+
+    def test_no_goods_for_what_it_would_not_make(self):
+        for interest in (0.1, 0.3, 0.6, 1.0):  # 2026-12-30: next to nobody about could wear the necklace
+            empty, full = self.smith({}), self.smith({**GOODS, GEMSTONE: 2})
+            empty.craft.interest = full.craft.interest = lambda _i, much=interest: much
+            self.assertEqual(empty.craft.next_gear() is not None, full.craft.order() is not None, interest)
+            if interest == 0.1:
+                self.assertIsNone(empty.craft.next_gear())
+
+    def test_first_what_it_can_get_the_goods_for(self):
+        desk = self.smith({}, book=(44, 45, *PARTS))
+        first = desk.craft.next_gear()[0].product_id
+        other = {DEVOTION: ENCHANTED, ENCHANTED: DEVOTION}[first]
+        chain = {DEVOTION: CHAIN, ENCHANTED: GOLD_CHAIN}[other]
+        desk.prices.see(chain, ITEMS[chain]["price"] // 2, "ask", "Seller")
+        craft = desk.craft
+        self.assertTrue(craft._to_be_had(chain, 5, 1.0))
+        self.assertFalse(craft._to_be_had({CHAIN: GOLD_CHAIN, GOLD_CHAIN: CHAIN}[chain], 5, 1.0))
+        rest = [i for i in GOODS if i not in (CHAIN, GOLD_CHAIN)]
+        craft.session.char.items += [{"item_id": i, "count": 1000, "object_id": 900 + i} for i in rest]
+        self.assertEqual(craft.next_gear()[0].product_id, other)
 
     def test_crystals_for_the_dearer_one(self):
         wants = self.smith({}, book=(45, *PARTS)).craft.wants()
