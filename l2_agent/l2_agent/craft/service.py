@@ -23,8 +23,9 @@ NOBODY_CAME, BUSY, RATE = 0.9, 1.1, (0.4, 1.3)
 QUEUE = 3
 #: a stay this long without a customer was in vain; after this long half of that is forgotten
 VAIN_FROM_S, VAIN_HALF_S = 600.0, 3600.0
-#: the runs it hopes for in one stay (an estimate until the runs tell)
-HOPED = 3
+#: the runs it hopes for in one stay when somebody asks for the work, and the chance that a customer comes for a thing nobody
+#: was heard to ask for. On 2026-12-30 24 of 267 players had the goods for any recipe their dwarves knew (both estimates)
+HOPED, UNASKED = 3, 0.15
 
 
 @dataclass(frozen=True)
@@ -79,8 +80,10 @@ class CraftService:
         return [offer for *_, offer in sorted(found, key=lambda f: (-f[0], f[1]))[:OFFERED]]
 
     def hoped(self, offers: list[Offer]) -> float:
-        """What a stay with ``offers`` may bring (adena)."""
-        return HOPED * max((o.fee * self.planner.interest(o.recipe.product_id) for o in offers), default=0.0)
+        """What a stay with ``offers`` may bring (adena): more for what players ask for."""
+        planner = self.planner
+        return HOPED * max((o.fee * planner.interest(i) * planner.demand.chance(i, UNASKED)
+                            for o in offers for i in (o.recipe.product_id,)), default=0.0)
 
     def stayed(self, seconds: float, jobs: list[dict]) -> None:
         """A stay is over: what it says about the fees and about the next one."""

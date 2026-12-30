@@ -171,6 +171,15 @@ class ServiceTest(CrafterCase):
         self.assertEqual(service.vain(), 0.0)
         self.assertGreater(service.rate, NOBODY_CAME * 1.05)
 
+    def test_it_hopes_for_more_when_somebody_asks(self):
+        desk, service = self.service()
+        found = service.offers()
+        before = service.hoped(found)
+        self.assertLess(before, 0.5 * max(o.fee for o in found))
+        for name in ("Ann", "Bob"):
+            desk.demand.note(BOOTS, "asked", name)
+        self.assertGreater(service.hoped(found), 2 * before)
+
     def test_a_stay_on_the_market(self):
         desk, service = self.service()
         opened = []
