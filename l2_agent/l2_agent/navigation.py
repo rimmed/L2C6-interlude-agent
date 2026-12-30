@@ -120,6 +120,8 @@ class Navigator:
         self.going: list[Point] = []
         #: the last walk was stopped on purpose (by its ``interrupt`` or a respawn far away), not by the ground
         self.interrupted = False
+        #: the last :meth:`move_to` had the character take a step at all: without a way on the map it does not
+        self.stepped = False
 
     def move_to(self, target: Point, arrive: float = 120.0, timeout: float = 600.0,
                 interrupt=None, route: list[Point] | None = None) -> bool:
@@ -137,7 +139,7 @@ class Navigator:
 
     def _move_to(self, target: Point, arrive: float, timeout: float, interrupt, route: list[Point] | None) -> bool:
         s = self.session
-        self.interrupted = False
+        self.interrupted = self.stepped = False
         deadline = time.time() + timeout
         replans = 0
         teleports = s.world.teleports
@@ -239,6 +241,7 @@ class Navigator:
         detours = 0
         best = s.distance(target.x, target.y)
         waypoint: Point | None = None
+        self.stepped = True
         self._send_leg(target)
         last_progress = time.time()  # after the first leg: it may have had to stand up first
         while time.time() < deadline:

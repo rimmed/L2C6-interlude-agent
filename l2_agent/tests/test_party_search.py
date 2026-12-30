@@ -128,7 +128,7 @@ class TalkTest(unittest.TestCase):
                 self.assertTrue(ukrainian(text), text)
                 if key in means:
                     self.assertEqual(getattr(talk.read(text), "kind", None), means[key], text)
-                if key in ("go", "here", "move", "empty", "thin"):
+                if key in ("go", "here", "move", "empty", "thin", "busy"):
                     self.assertEqual(talk.goes_to(text), "Windy Hill", text)
                 self.assertEqual(talk.asks_ready(text), key == "ready_ask", text)
                 self.assertEqual(talk.is_ready(text), key in ("ready", "ready_less"), text)
@@ -554,7 +554,45 @@ class FinderTest(unittest.TestCase):
         self.assertEqual(hunts(4), [], "a wait now and then is a hunt as any other")
         self.assertEqual(hunts(12, "rest"), [], "a rest is no lack of monsters")
         self.assertEqual(hunts(12, looks=200), [], "not after a few minutes")
-        self.assertEqual([o["args"]["place"] for o in hunts(12)][:1], [PLACES[1]["place"]])
+        first = hunts(12)[0]["args"]
+        self.assertEqual((first["place"], first["elsewhere"]), (PLACES[0]["place"], True), "another spot of the place first")
+        self.finder.event({"kind": "directive_failed", "id": self.finder.trip.id, "note": "no other spot"}, self.now)
+        self.assertEqual(self.finder.trip.args["place"], PLACES[1]["place"], "none: another place")
+
+    def test_who_came_second_goes_to_another_spot(self):
+        """2026-12-30: three parties stood within 500 of each other in the Ruins of Agony."""
+        near = [{**PLACES[0], "distance": 500}, {**PLACES[1], "distance": 20000}]
+        party = [{"name": "Heal", "class_id": 15, "level": 26, "distance": 100}]
+
+        def begin(**more):
+            self.setUp()
+            self.turn(party=party, party_leader="me", places=near, play="fight", spot_held=False)
+            self.finder.state, self.finder.place, self.finder.trip, self.finder.size = PLAYING, PLACES[0]["place"], None, 2
+            return self.turn(spot_held=True, **more)
+
+        def journeys(out):
+            return [(o["args"]["place"], o["args"].get("elsewhere", False)) for o in out
+                    if not isinstance(o, Say) and o["kind"] == "travel"]
+
+        out = begin()
+        self.assertEqual(journeys(out), [(PLACES[0]["place"], True)])
+        self.assertIn(self.says(out)[-1].text, WORDS["aside"])
+        self.assertEqual(PartyTalk().goes_to(self.says(out)[-1].text), "", "the others only follow")
+
+        def arrives():
+            self.finder.event({"kind": "directive_done", "id": self.finder.trip.id, "note": "at it"}, self.now)
+
+        arrives()
+        self.assertEqual(journeys(o for _ in range(100) for o in self.turn(5.0)), [], "a pause first")
+        self.assertEqual(journeys(o for _ in range(25) for o in self.turn(5.0)), [(PLACES[0]["place"], True)])
+        arrives()
+        self.assertEqual(journeys(o for _ in range(130) for o in self.turn(5.0)), [(PLACES[1]["place"], False)], "then away")
+        self.assertEqual(journeys(begin(monsters=[{"attacks_me": True}])), [], "not out of a fight")
+
+    def test_a_place_with_all_its_spots_taken_is_chosen_less(self):
+        self.turn(places=[{**PLACES[0], "distance": 100}, {**PLACES[0], "place": "Springs", "distance": 100, "taken": True}])
+        chosen = [self.finder._choose_place(self.now, 3) for _ in range(300)]
+        self.assertTrue(10 < chosen.count("Springs") < 120, chosen.count("Springs"))
 
     def test_looks_for_monsters_are_counted_only_while_it_plays(self):
         life = PartyLife(persona(), random.Random(1))

@@ -91,6 +91,10 @@ def unsold() -> frozenset[int]:
     return frozenset(out)
 
 
+#: NPCs that a script of the server puts into the world, not its spawn lists: Miss Queen (``custom/MissQueen``)
+OF_SCRIPTS = {31760: ((114885, -178092, -832), (45472, 49312, -3072), (10968, 17540, -4572), (-14048, 123184, -3120),
+                      (-44979, -113508, -199), (-84119, 243254, -3730), (-82032, 150160, -3127))}
+
 #: how long the agent waits before asking again for the local reference it could not get
 REF_RETRY_S = 30.0
 #: the language model's answer to a look-up while the service is down
@@ -236,9 +240,13 @@ class Knowledge:
 
     def spawn_points(self, npc_id: int, area: Area | None = None) -> list[Point]:
         """Where ``npc_id`` spawns (the centre of a territory spawn), optionally inside ``area``."""
+        if npc_id in OF_SCRIPTS:
+            return [Point(*p) for p in OF_SCRIPTS[npc_id] if area is None or area.contains(*p[:2])]
         return self._ask(list, "spawn_points", npc_id=int(npc_id), area=area)
 
     def nearest_spawn(self, npc_id: int, x: float, y: float, area: Area | None = None) -> Point | None:
+        if npc_id in OF_SCRIPTS:
+            return min(self.spawn_points(npc_id, area), key=lambda p: p.distance(x, y), default=None)
         return self._ask(None, "nearest_spawn", npc_id=int(npc_id), x=float(x), y=float(y), area=area)
 
     def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0, company: bool = False) -> list[tuple]:

@@ -30,6 +30,8 @@ LOOKED_AT = 12
 #: ... and so many more for its edge: a spot for fewer people than the richest one takes, by parties of up to EDGE_MOST
 #: with so many monsters around it at least
 EDGE_LOOKED_AT, EDGE_MOST, EDGE_CROWD = 40, 9, 3
+#: the spots of a place for several parties at once (``spots``): the richest ones, so far from each other, so many at most
+APART, MANY = 2500.0, 6
 #: a place's crowd: the monsters no more than CROWD_BELOW under the level this near to its spot, on its floor. They
 #: help each other and come along: the more there are, the bigger a party has to be
 CROWD_REACH, CROWD_FLOOR, CROWD_BELOW = 1500.0, 300.0, 4
@@ -46,7 +48,8 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
     party of two went to a spot with one aggressive monster around it and died five times among the eight on the way
     there, 9,000 long. ``tough``: how many times the usual HP they have. ``edge``: the same of the spot for the fewest
     people, when the first one takes more of them. 2026-12-28: at levels 76-78 none of the richest spots was for a party of
-    five or less, and such parties stood in a town for an hour and more.
+    five or less, and such parties stood in a town for an hour and more. ``spots``: more of them, :data:`APART` from the
+    first and from each other. 2026-12-30: all parties of a level went to the one spot and stood in each other's way.
     """
     t, s, npcs = tables.teleports, tables.spawns, tables.npcs
     named = t[t["name"].notna() & (t["type"] == "NORMAL")].groupby("name", as_index=False)[["x", "y", "z"]].mean()
@@ -99,8 +102,17 @@ def _places(tables: KbTables, s: pd.DataFrame, named: pd.DataFrame, level: int, 
             out.append({"place": str(name), "count": total, **spots[0], "exit": [int(v) for v in exits[name]],
                         **({"edge": edge} if _least(edge, level) < _least(spots[0], level) else {}),
                         "npcs": {str(i): int(n) for i, n in group.groupby("npc_id")["n"].sum().items()},
-                        "others": spots[1:]})
+                        "others": spots[1:], "spots": _apart(spots[0], looked)})
     return out
+
+
+def _apart(first: dict, looked: list[dict]) -> list[dict]:
+    """Of the spots ``looked`` at, the richest first, those :data:`APART` from ``first`` and from each other."""
+    out = [first]
+    for spot in looked:
+        if len(out) < MANY and all(np.hypot(spot["x"] - o["x"], spot["y"] - o["y"]) >= APART for o in out):
+            out.append(spot)
+    return out[1:]
 
 
 def _least(spot: dict, level: int) -> int:

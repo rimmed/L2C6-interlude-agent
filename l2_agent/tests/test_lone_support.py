@@ -124,6 +124,8 @@ class LoneSupportTest(unittest.TestCase):
         c.errands = SimpleNamespace(pending=lambda: "", wants_gemstone=lambda: False, books=lambda w: {}, buff_guide=lambda: None)
         c.equipment = SimpleNamespace(need_of_shop=lambda x: 0.0, upgrade=lambda: None)
         c.hunt_check = SimpleNamespace(ready=lambda in_town: True)
+        c.arms = SimpleNamespace(due=lambda: False)
+        c.guild_arms = SimpleNamespace(near=lambda: False, trip=lambda: 0.0)
         c._may_look_for_shots = lambda: False
         c.mind.interrupt = lambda: bool(comes)
         c.session.world = SimpleNamespace(dead=False)

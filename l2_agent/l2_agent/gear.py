@@ -32,6 +32,11 @@ GRADE_LEVEL = {"": 1, "D": 20, "C": 40, "B": 52, "A": 61, "S": 76}
 ARROWS = {"": 17, "D": 1341, "C": 1342, "B": 1343, "A": 1344, "S": 1345}
 
 
+def is_shadow(entry) -> bool:
+    """Whether an inventory entry is a shadow item: it has a time left (minutes worn), any other item says -1."""
+    return int(entry.get("mana", -1)) >= 0
+
+
 def grade_of(item) -> str:
     """The grade of an item's row, "": none."""
     grade = item.get("crystal_type")
@@ -51,6 +56,29 @@ class GearRater:
         self.session = session
         #: the kind of weapon it goes for whatever else is in the bag (``BOW``, ``POLE``); "": by its masteries
         self.favourite = ""
+        #: what was found for a state of the bag (:meth:`_once`)
+        self._found: dict[str, tuple[tuple, object]] = {}
+
+    def _once(self, name: str, find):
+        """
+        ``find()``, asked again only when the bag, the level or the skills have changed: a hunter alone asks several times a
+        second whether it needs a shop. 2026-12-30: with a shadow weapon in hand that took a tenth of a core for each agent.
+        """
+        char = self.session.char
+        state = (getattr(char, "level", None), char.class_id, len(char.skills), self.favourite,
+                 tuple((i["item_id"], i.get("object_id"), bool(i.get("equipped")), is_shadow(i)) for i in char.items))
+        found = self._found.get(name)
+        if found is None or found[0] != state:
+            found = self._found[name] = state, find()
+        return found[1]
+
+    def bag(self) -> list[dict]:
+        """The entries of the inventory it judges by."""
+        return self.session.char.items
+
+    def lasting(self) -> LastingRater:
+        """The same character without its shadow weapon: what it still has when that one is used up."""
+        return LastingRater(self)
 
     @property
     def mage(self) -> bool:
@@ -61,7 +89,7 @@ class GearRater:
         if self.favourite == FISTS:  # bought when there are none yet: until then any other is better than none
             return (FISTS,)
         if self.favourite and any((row := self.session.knowledge.item(i["item_id"])) is not None
-                                  and self._favourite(row) for i in self.session.char.items):
+                                  and self._favourite(row) for i in self.bag()):
             return (self.favourite,)
         learnt = {sk.get("id") for sk in self.session.char.skills}
         own = trait_of(self.session.char.class_id).own(learnt)
@@ -94,8 +122,11 @@ class GearRater:
         Slot -> the items it has for it and may wear again some levels later: not sold, and no more than
         :meth:`stopgap` paid until then. 2026-12-27: a warlock died from level 61 to 60 and put its staff and robe up for sale.
         """
+        return self._once("waiting", self._waiting)
+
+    def _waiting(self) -> dict[str, set[int]]:
         out: dict[str, set[int]] = {}
-        for i in self.session.char.items:
+        for i in self.bag():
             row = self.session.knowledge.item(i["item_id"])
             if row is not None and row["type"] in ("Weapon", "Armor") and self._waits(row):
                 out.setdefault(_slot(row), set()).add(i["item_id"])
@@ -129,7 +160,7 @@ class GearRater:
         """The strongest piece of the bag for each slot where it beats the worn one: slot -> the inventory entry."""
         k, worn = self.session.knowledge, self.worn()
         best: dict[str, tuple[float, dict]] = {}
-        for item in self.session.char.items:
+        for item in self.bag():
             row = k.item(item["item_id"]) if not item.get("equipped") else None
             if row is None or not self.suits(row):
                 continue
@@ -145,6 +176,9 @@ class GearRater:
         The items of :meth:`best_in_bag` and those of :meth:`waiting`: not for sale. They are still in the bag when a
         quest wants another weapon in hand, or when the server did not let them be put on.
         """
+        return self._once("to_wear", self._to_wear)
+
+    def _to_wear(self) -> set[int]:
         return {item["item_id"] for item in self.best_in_bag().values()}.union(*self.waiting().values())
 
     def above_level(self) -> list[dict]:
@@ -152,7 +186,7 @@ class GearRater:
         The worn pieces of a grade the level does not allow (any more): one of them slows and weakens the character as a
         whole. A weapon only when the bag has another one.
         """
-        k, items = self.session.knowledge, self.session.char.items
+        k, items = self.session.knowledge, self.bag()
         rows = [(i, row) for i in items if (row := k.item(i["item_id"])) is not None]
         armed = any(row["type"] == "Weapon" and self.suits(row) for _, row in rows)
         return [i for i, row in rows if i.get("equipped") and not self.allowed(row) and (armed or row["type"] != "Weapon")]
@@ -160,7 +194,7 @@ class GearRater:
     def _one_piece_worn(self) -> bool:
         k = self.session.knowledge
         return any((row := k.item(i["item_id"])) is not None and row["bodypart"] == "onepiece"
-                   for i in self.session.char.items if i.get("equipped"))
+                   for i in self.bag() if i.get("equipped"))
 
     def suits(self, item, ahead: int = 0) -> bool:
         """:func:`_fits`, of a grade the level (or one ``ahead``) allows; the weapon of who knows dances is a pair of dual swords only."""
@@ -170,7 +204,7 @@ class GearRater:
         dances = any(sk.get("id") in buffsets.DANCES for sk in self.session.char.skills)  # none without dual swords
         if dances and item["type"] == "Weapon":
             return item["weapon_type"] == "DUAL" and item["for_npc"] is not True
-        learnt, bag = {sk.get("id") for sk in self.session.char.skills}, self.session.char.items
+        learnt, bag = {sk.get("id") for sk in self.session.char.skills}, self.bag()
         if item["type"] == "Weapon" and not mage:
             # a rogue put its dagger away for a Squire's Sword, a monk its fists (and offered them for sale); without
             # such a weapon in the bag any other is better than none
@@ -201,13 +235,16 @@ class GearRater:
     def _shoots(self, weapon) -> bool:
         """Whether there are arrows for it, if it is a bow: without them it is a stick."""
         arrows = ARROWS[grade_of(weapon)]
-        return weapon_kind(weapon) != BOW or any(i["item_id"] == arrows for i in self.session.char.items)
+        return weapon_kind(weapon) != BOW or any(i["item_id"] == arrows for i in self.bag())
 
     def worn(self) -> dict[str, float]:
         """The strength worn in each slot; of two earrings or rings the weaker one, 0 while a place is free."""
+        return dict(self._once("worn", self._worn))
+
+    def _worn(self) -> dict[str, float]:
         k = self.session.knowledge
         worn: dict[str, list[float]] = {}
-        for i in self.session.char.items:
+        for i in self.bag():
             # A worn piece the agent would not choose (a bow without arrows) counts as an empty slot.
             row = k.item(i["item_id"]) if i.get("equipped") else None
             if row is not None and self.suits(row):
@@ -215,6 +252,52 @@ class GearRater:
                 if row["bodypart"] == "onepiece":  # covers the legs too: gaiters would take it off
                     worn.setdefault("legs", []).append(self.strength(row))
         return {slot: 0.0 if slot in PAIRS and len(all_) < 2 else min(all_) for slot, all_ in worn.items()}
+
+
+class LastingRater(GearRater):
+    """
+    Rates gear as if the character had no shadow weapon: that one lasts an hour and a half, so it keeps nobody from
+    wishing for a weapon of its own. With one in hand the best other weapon of the bag counts as worn.
+    """
+
+    def __init__(self, rater: GearRater):
+        self.rater = rater
+        #: the bag :meth:`reserve` looks through at the moment
+        self._looks_at: list[dict] | None = None
+        super().__init__(rater.session)
+
+    @property
+    def favourite(self) -> str:
+        return self.rater.favourite
+
+    @favourite.setter
+    def favourite(self, _kind: str) -> None:
+        """It is the character's (:class:`GearRater` sets its default)."""
+
+    def bag(self) -> list[dict]:
+        if self._looks_at is not None:
+            return self._looks_at
+        items = self.session.char.items
+        return self._once("bag", self._without_shadows) if any(is_shadow(i) for i in items) else items
+
+    def _without_shadows(self) -> list[dict]:
+        items = self.session.char.items
+        reserve = self.reserve() if any(is_shadow(i) and i.get("equipped") for i in items) else None
+        return [{**i, "equipped": 1} if i is reserve else i for i in items if not is_shadow(i)]
+
+    def reserve(self) -> dict | None:
+        """The strongest weapon of its own in the bag, worn or not; ``None``: it has none it would use."""
+        self._looks_at = [i for i in self.session.char.items if not is_shadow(i)]
+        try:
+            rows = [(self.strength(row), i) for i in self._looks_at
+                    if (row := self.session.knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon" and self.suits(row)]
+        finally:
+            self._looks_at = None
+        return max(rows, key=lambda r: r[0], default=(0.0, None))[1]
+
+    def _to_wear(self) -> set[int]:
+        reserve = self.reserve() if any(is_shadow(i) for i in self.session.char.items) else None
+        return super()._to_wear() | ({reserve["item_id"]} if reserve is not None else set())
 
 
 def _slot(item) -> str:

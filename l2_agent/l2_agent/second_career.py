@@ -496,7 +496,7 @@ class SecondCareer(Career):
                 and row["crystal_type"] == GRADES[crystal] else 0
 
         def break_up() -> None:
-            keep = self.equipment.wanted
+            keep = self.equipment.wanted | self.equipment.not_for_sale()
             for item in sorted(s.char.items, key=lambda i: inside(i["item_id"])):
                 if s.item_count(crystal) >= count:
                     return

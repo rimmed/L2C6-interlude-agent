@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from .places import FAR_MARKETS, MARKETS
+from .places import MARKETS
 
-#: without any news of the thing it is looked for in so many towns, the nearest ones
+#: so many towns, the nearest ones, are in reach for a look at the stores
 LOOKED_IN = 4
-#: ... and where most players trade, first of all, unless it stands in a town already (so near to its square). 2026-12-28:
-#: 19 of 35 parties' trips went to Aden and Rune, all stores with shots stood in Giran and Hunters Village
-HUB, HERE = "Giran", 5000.0
+#: so near to its square it stands in a town
+HERE = 5000.0
 
 #: a store seen or an offer heard this long ago says little about now (who has shots tells of them every 10-20 minutes;
 #: 2026-12-27 three went to Gludio for some sold out long ago); a town without it is left alone as long
@@ -45,16 +44,13 @@ class WhereSold:
 
     def pick(self, item_id: int, x: float, y: float, now: float) -> str:
         """
-        The town to look for it in: the nearest it is known to be sold in, else one that was not looked at of late: the
-        one it stands in, one where it was sold earlier, the nearest, those far from the trade (:data:`FAR_MARKETS`) after
-        :data:`HUB`. ``""``: it was in all of them in vain, until somebody offers it.
+        The town to look for it in: the nearest it is known to be sold in; without news the one it stands in, once in a
+        while, and ``""`` elsewhere: nobody travels from market to market on the off chance. 2026-12-30: with shadow weapons
+        in hand 172 of 250 agents made 394 trips for shots of grade D in 85 minutes, 325 of them without any news, and
+        bought 6 times; their parties waited and killed a third less.
         """
         known = self.known(item_id, now)
         if known:
             return min(known, key=lambda town: MARKETS[town].distance(x, y))
-        near = sorted(MARKETS, key=lambda town: MARKETS[town].distance(x, y))[:LOOKED_IN]
-        left = [town for town in dict.fromkeys((*near, HUB))
-                if now - self._empty.get((item_id, town), -EMPTY_S) >= EMPTY_S]
-        return min(left, default="", key=lambda town: (
-            MARKETS[town].distance(x, y) > HERE, (item_id, town) not in self._sold, town in FAR_MARKETS,
-            MARKETS[town].distance(x, y)))
+        return next((town for town, square in MARKETS.items() if square.distance(x, y) <= HERE
+                     and now - self._empty.get((item_id, town), -EMPTY_S) >= EMPTY_S), "")

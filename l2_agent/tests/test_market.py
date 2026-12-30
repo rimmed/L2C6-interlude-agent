@@ -410,7 +410,7 @@ class DispositionTest(unittest.TestCase):
         self.assertNotIn("market_sell", d.scores)
 
     def test_people_differ(self):
-        batch, view = Batch(1870, 4, 40, "Coal", "material", 0.1), MarketView(True, 1, 120, 300)
+        batch, view = Batch(1870, 4, 40, "Coal", "recipe", 0.1), MarketView(True, 1, 120, 300, offline=True)
         paths = {self.decide(batch, view, seed=i, economy=e, conscientiousness=c, stability=c, risk=r).path
                  for i, (e, c, r) in enumerate([(0.9, 0.9, 0.9), (0.1, 0.1, 0.9), (0.2, 0.9, 0.05)])}
         self.assertGreaterEqual(len(paths), 2)

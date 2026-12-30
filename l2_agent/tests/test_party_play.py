@@ -706,6 +706,137 @@ class SpoilerTest(unittest.TestCase):
         self.assertEqual(play._spoils, {})
 
 
+class OtherPartiesTest(unittest.TestCase):
+    """2026-12-30: three parties in the Ruins of Agony ran after the same monsters, blow for blow."""
+
+    THEIR_TANK, THEIR_ROGUE = 501, 502
+
+    def ground(self, *mobs):
+        s, play = make(way="lead")
+        s.players |= {self.THEIR_TANK: (900, 0), self.THEIR_ROGUE: (950, 50)}
+        for oid, x in mobs:
+            s.mob(oid, x, 0)
+        s.mob(99, 960, 0)
+        return s, play
+
+    def test_a_monster_another_party_began_with_is_left_to_it(self):
+        s, play = self.ground((11, 500))
+        now = time.time()
+        play.tick(now)
+        self.assertEqual(play.pull, 11)
+        play.listen(attack(self.THEIR_TANK, 11), now + 1)
+        s.mob(12, -600, 0)
+        play._keep_pull(now + 1.1)
+        self.assertEqual((play.pull, 11 in s.world.ignored), (0, True), "the real world drops the target with it")
+        self.assertTrue(any(n["kind"] == "pull_given_up" for n in s.notes))
+        play._choose_pull(now + 1.2)
+        self.assertEqual(play.pull, 12)
+
+    def test_ours_stays_ours_when_they_join_in(self):
+        s, play = self.ground((11, 500))
+        now = time.time()
+        play.tick(now)
+        play.listen(attack(HEALER, 11), now + 1)
+        play.listen(attack(self.THEIR_TANK, 11), now + 1.5)
+        play._keep_pull(now + 2)
+        self.assertEqual(play.pull, 11)
+        self.assertFalse(play.theirs(11, now + 2))
+
+    def test_what_hits_us_is_fought_whoever_began(self):
+        s, play = self.ground((11, 500))
+        now = time.time()
+        play.listen(attack(self.THEIR_TANK, 11), now)
+        self.assertTrue(play.theirs(11, now + 0.1))
+        play.listen(attack(11, HEALER), now + 1)
+        self.assertFalse(play.theirs(11, now + 1.1))
+
+    def test_a_monster_that_came_back_is_a_new_one(self):
+        s, play = self.ground((11, 500))
+        now = time.time()
+        play.listen(attack(self.THEIR_TANK, 11), now)
+        self.assertFalse(play.theirs(11, now + 60))
+        play.listen(attack(HEALER, 11), now + 60)
+        play.listen(attack(self.THEIR_TANK, 11), now + 61)
+        self.assertFalse(play.theirs(11, now + 62))
+
+    def test_a_party_takes_the_next_one_on_its_own_side(self):
+        s, play = self.ground((11, 650), (12, -700))
+        now = time.time()
+        play._choose_pull(now)
+        self.assertEqual(play.pull, 11, "those who only stand there take nothing")
+        play.pull = 0
+        play.listen(attack(self.THEIR_TANK, 99), now)
+        play._choose_pull(now + 1)
+        self.assertEqual(play.pull, 12)
+        play.pull = 0
+        s.npcs[12].dead = True
+        play._choose_pull(now + 2)
+        self.assertEqual(play.pull, 11, "nothing else is left")
+
+    def test_two_parties_at_one_spot_part(self):
+        """Both see the last monster die at the same moment; each of the next ones is of one party only."""
+        now, picks = time.time(), []
+        for me, healer, other in (((0, 0, -5000), (60, 0), (200, 40)), ((200, 40, -5000), (180, 90), (0, 0))):
+            s, play = make(way="lead")
+            s.position, s.players = me, {HEALER: healer, self.THEIR_TANK: other}
+            for oid, x, y in ((11, 500, 60), (12, -650, 0), (99, 100, 0)):
+                s.mob(oid, x, y)
+            play.listen(attack(self.THEIR_TANK, 99), now)
+            s.npcs[99].dead = True
+            play._choose_pull(now + 1)
+            picks.append(play.pull)
+        self.assertEqual(picks, [12, 11])
+
+    def stand(self, s, play, now, seconds, *who):
+        """So many seconds beside others who strike a monster every five; whether the spot is theirs at the end."""
+        held = False
+        for i in range(0, seconds, 5):
+            for p in who:
+                play.listen(attack(p, 99), now + i)
+            held = play.strangers.hold_the_spot(now + i)
+        return held
+
+    def test_who_was_here_first_holds_the_spot(self):
+        now = time.time()
+        s, play = self.ground()
+        self.assertFalse(self.stand(s, play, now, 40, self.THEIR_TANK), "somebody passes by")
+        self.assertTrue(self.stand(s, play, now + 40, 60, self.THEIR_TANK))
+        self.assertFalse(play.strangers.hold_the_spot(now + 400), "they are gone")
+        s, play = self.ground()
+        self.stand(s, play, now, 300)
+        self.assertFalse(self.stand(s, play, now + 300, 200, self.THEIR_TANK), "we were here first")
+        s.position = (4000, 0, -5000)  # ... and now we come to where they are
+        s.players |= {self.THEIR_TANK: (4300, 0), self.THEIR_ROGUE: (4350, 0)}
+        play.strangers._met.clear()
+        self.assertTrue(self.stand(s, play, now + 500, 100, self.THEIR_TANK))
+
+    def test_a_lone_hunter_and_our_clan_hold_nothing(self):
+        now = time.time()
+        s, play = self.ground()
+        del s.players[self.THEIR_ROGUE]
+        self.assertFalse(self.stand(s, play, now, 200, self.THEIR_TANK))
+        s, play = self.ground()
+        s.char.clan_id = 7
+        s.player_info |= {p: {"name": "x", "clan_id": 7} for p in (self.THEIR_TANK, self.THEIR_ROGUE)}
+        self.assertFalse(self.stand(s, play, now, 200, self.THEIR_TANK))
+
+    def test_one_that_attacks_the_character_is_fought_whoever_began(self):
+        s, play = self.ground((11, 500))
+        now = time.time()
+        play.listen(attack(self.THEIR_TANK, 11), now)
+        s.char.radar.entries[11]["attacking_me_until"] = now + 5
+        self.assertFalse(play.theirs(11, now + 1))
+
+    def test_the_members_leave_it_too(self):
+        s, play = self.ground((11, 300))
+        play.way = "follow"
+        now = time.time()
+        s.player_targets[HEALER] = (11, now)
+        self.assertIn(11, play.wanted(now))
+        play.listen(attack(self.THEIR_TANK, 11), now + 1)
+        self.assertNotIn(11, play.wanted(now + 2))
+
+
 class AfterwardsTest(unittest.TestCase):
     def test_the_play_leaves_no_question_of_its_own_behind(self):
         """Its ``stop`` holds for ever once the mode is another one: it ended every walk of the lone hunter at once."""
