@@ -54,6 +54,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--quest-llm", action="store_true",
                    help="Ask the language model (l2_agent.llm) when a quest of the second class does not get on")
     p.add_argument("--aims", action="store_true", help="what the player wants of the game steers it (l2_agent.aims)")
+    p.add_argument("--craft-service", action="store_true",
+                   help="a crafter sits in a craft store and works for others out of their goods (l2_agent.craft.service)")
     p.add_argument("--clans", action="store_true", help="the character takes part in clans (l2_agent.clan)")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
@@ -98,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         gm_speed=args.gm_speed, mind=args.mind, second_class=args.second_class, quest_llm=args.quest_llm,
         # who goes for its class keeps no store and plays no Seven Signs meanwhile
         market=not args.second_class, signs=not args.second_class, **({"clans": True} if args.clans else {}),
-        **({"aims": True} if args.aims else {})),
+        **({"aims": True} if args.aims else {}), **({"craft_service": True} if args.craft_service else {})),
                   pilot=pilot, healer=args.healer, smith=args.smith)
     try:
         if args.explore:

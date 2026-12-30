@@ -354,7 +354,7 @@ class Mind:
         if self.book.actions or self.book.mode.kind == "free" or self.session.world.dead:
             return
         c = self.character
-        if c.market is not None and c.market.shop.kind is not None:
+        if c.market is not None and (c.market.shop.kind is not None or c.market.craft_shop.is_open):
             return  # sits in its store: no hunt, no shots needed
         shot = c.equipment._shot_item()
         if not shot or shots_left(self.session, shot) >= SELF_SUPPLY_BELOW or self.session.adena < 10000:
@@ -1177,7 +1177,7 @@ class Mind:
             deals = m.shop.sales(m.shop.opened_at) if ok else []
             return ok, (f"{len(deals)} deals, adena {before} -> {s.adena}" if ok else m.shop.refusal or "no store")
         if k == "shop_close":
-            return m.shop.close(), ""
+            return m.close_stores(), ""
         if k == "shop_browse":
             looked = m.browse(a.get("kind"))
             return True, f"{looked} stores looked into"
@@ -1429,6 +1429,9 @@ class Mind:
     def _store(self) -> dict | None:
         """The character's own store while it is open."""
         m = self.character.market
+        if m is not None and m.craft_shop.is_open:
+            return {"kind": "craft", "title": self.session.own_store_title, "items": m.craft_shop.listed,
+                    "deals": m.craft_shop.jobs(m.craft_shop.opened_at)}
         if m is None or m.shop.kind is None:
             return None
         return {"kind": m.shop.kind, "title": self.session.own_store_title, "items": m.shop.listed,

@@ -322,8 +322,8 @@ class Character:
             self.leave_offline()
         if self.left_offline:
             self.session = None  # the server closed the connection; the character stays in the world as a store
-        if self.market is not None and self.session is not None and self.market.shop.kind is not None:
-            self.market.shop.close()  # left open it would stay as an offline store: that is leave_offline's call
+        if self.market is not None and self.session is not None:
+            self.market.close_stores()  # left open it would stay as an offline store: that is leave_offline's call
         if self.watch is not None:
             self.watch.close()
             self.watch = None
@@ -691,6 +691,9 @@ class Character:
                 goods = m.buy_items()
                 if goods:  # what it lacks for its next piece of gear: it waits for the sellers in a store
                     out.append(Option(("market_buy",), clamp(BUY_LIKED + 0.25 * p.economy)))
+            if self.cfg.craft_service and m.market_spot() is not None and (offers := m.service.offers()):
+                out.append(Option(("craft_service",), likes.serve(p, m.service.hoped(offers), minute, m.craft.wares(),
+                                                                  m.service.vain())))
         decisions = m.plan()
         if not decisions:
             return out
@@ -1000,6 +1003,10 @@ class Character:
         self._bought_at = time.time()
         return done
 
+    def _do_craft_service(self) -> bool:
+        """A craft store: what others bring the goods for."""
+        return self.market.serve(stop=self._market_stop)
+
     def _shots_of_players(self, shot: int, count: int) -> int:
         # half a minute at the stores: only a monster ends it. The mind orders it too, and it is at the head of a party
         # or behind its leader then, which :meth:`_market_stop` takes for another command
@@ -1100,7 +1107,7 @@ class Character:
         order = planner.order()
         if order is None:
             return False
-        self.market.shop.close()  # the server lets nobody work who sits in a store
+        self.market.close_stores()  # the server lets nobody work who sits in a store
         if self.market.stockroom.fetch(planner.to_fetch(order)):
             order = planner.order() or order  # the warehouse showed what it really holds
         if order.buy:

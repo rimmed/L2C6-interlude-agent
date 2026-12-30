@@ -79,7 +79,7 @@ class ShopBrowser:
         return ago <= (SAME_S if self.signs.get(shop["object_id"]) == self._sign(shop) else LOOK_AGAIN_S)
 
     def look(self, object_id: int) -> dict | None:
-        """Walk to the store, open its list and note its prices; the list (``kind`` sell or buy)."""
+        """Walk to the store, open its list and note its prices; the list (``kind`` sell, buy or craft)."""
         s = self.session
         shop = s.shops.get(object_id)
         if not shop or "x" not in shop:
@@ -106,6 +106,11 @@ class ShopBrowser:
         if got["kind"] == "sell" and not got.get("package"):
             self.offers[object_id] = (time.time(), [{k: i[k] for k in ("item_id", "count", "price")}
                                                     for i in got["items"]])
+        if got["kind"] == "craft":  # its fees are no prices of things
+            if self.log:
+                self.log.write("store_seen", owner=shop.get("name"), store="craft", title=shop.get("title", ""),
+                               mp=got["mp"], items=got["items"])
+            return got
         sighting = "ask" if got["kind"] == "sell" else "bid"
         for item in got["items"]:
             count = item["count"] if got["kind"] == "sell" else item.get("wanted", 0)
