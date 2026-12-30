@@ -410,7 +410,11 @@ class CraftPlanner:
         return max(orders, key=lambda o: (o.own, o.gain), default=None)
 
     def start(self) -> Start | None:
-        """The batch for sale to save for, whatever is in the purse now: the one that brings most for the adena it takes."""
+        """
+        The batch for sale to save for, whatever is in the purse now: of what players look for if it has the recipe, then
+        the one that brings most for the adena it takes. 2026-12-30 two of eleven dwarves saved 102 000 for blessed
+        spiritshots nobody had asked for, with a recipe of soulshots (34 800) that sold.
+        """
         found = []
         for recipe in self._worked():
             if recipe.success_rate < 100 or recipe.mp > (self.session.char.max_mp or 0) or self.book.refusal(recipe):
@@ -418,12 +422,12 @@ class CraftPlanner:
             order = self._afford(recipe, min(START_RUNS, self.batch(recipe)), False, math.inf)
             if order is None:
                 continue
-            fresh = self._supply(Bill.of(recipe, order.runs, self._maker, lambda _item_id: 0))
+            fresh = self._supply(Bill.of(recipe, order.runs, self._maker, lambda _item_id: 0), scraps=False)
             gain = order.gain * self.demand.chance(recipe.product_id, self.sells_unseen(recipe.product_id))
             if fresh is not None and fresh[2] > 0 and gain > 0:
                 now, share = sum((self.sources.merchant(i) or 0.0) * n for i, n in order.buy.items()), self.spends(recipe)
-                found.append((gain / fresh[2], recipe.id, Start(order, math.ceil(now / share), math.ceil(fresh[2] / share))))
-        return max(found, default=(0.0, 0, None))[2]
+                found.append((share, gain / fresh[2], recipe.id, Start(order, math.ceil(now / share), math.ceil(fresh[2] / share))))
+        return max(found, default=(0.0, 0.0, 0, None))[3]
 
     def _afford(self, recipe: Recipe, runs: int, own: bool, budget: float | None = None) -> Order | None:
         """``runs`` or as many as the materials and the ``budget`` (a share of its adena) allow, when it pays."""
@@ -455,10 +459,10 @@ class CraftPlanner:
             return None
         return Order(recipe, runs, cost, price, buy, own)
 
-    def _supply(self, bill: Bill) -> tuple[dict[int, int], float, float] | None:
+    def _supply(self, bill: Bill, scraps: bool = True) -> tuple[dict[int, int], float, float] | None:
         """
         What to buy at the merchants for ``bill``, what of its price goes into this work and the price itself;
-        ``None``: something is not to be had here.
+        ``None``: something is not to be had here. ``scraps``: the spare gear of the bag is broken for crystals first.
         """
         buy, paid, over = {}, 0.0, 0.0
         for item_id, lacks in bill.lacks.items():
@@ -469,7 +473,8 @@ class CraftPlanner:
                 continue
             if grade is None or not self.breaks(grade):
                 return None
-            lacks -= sum(self.sources.crystals_in(i["item_id"]) for i in self.scraps(item_id, lacks))
+            if scraps:
+                lacks -= sum(self.sources.crystals_in(i["item_id"]) for i in self.scraps(item_id, lacks))
             if lacks <= 0:
                 continue
             piece = self.sources.scrap(grade, lacks)

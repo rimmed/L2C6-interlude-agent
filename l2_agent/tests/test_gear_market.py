@@ -188,6 +188,14 @@ class GearWishTest(MarketCase):
         for adena in (5_000, 15_000, 60_000):
             self.assertLessEqual(self.desk(character(adena=adena)).gear.limit(FINE_PLATE), max(adena - 10_000, 0))
 
+    def test_a_much_stronger_weapon_of_a_player_before_what_it_saves_for(self):
+        def limit(piece, worn):
+            gear = self.desk(character(worn=worn)).gear
+            gear.saved = gear.for_weapon = lambda: 100_000
+            return gear.limit(piece)
+        self.assertGreater(limit(SWORD, (SHIRT,)), 0)
+        self.assertEqual(limit(PLATE, (SHIRT, SWORD)), 0)
+
     def test_the_merchant_gets_it_when_no_player_offers(self):
         desk = self.desk(character(town="Gludio"))
         wish, wish.clock = desk.gear, Clock()

@@ -72,8 +72,6 @@ ARROWS_OUT, NEED_ARROWS = 100, 0.9
 MUST_SHOP = 0.6
 #: a better weapon up to this many times the purse is worth saving for; meanwhile a piece of armor may cost this share
 SAVE_FOR, SAVING_SHARE = 3.0, 0.1
-#: a weapon this much stronger than the worn one comes before the rest
-FAR_BEHIND = 1.5
 #: at most this share of the adena goes to one piece of a grade
 GRADED_SHARE = 0.6
 #: under this share of the adena the price is no matter: the strongest piece. 2026-12-27 one with 67 million bought itself
@@ -292,7 +290,7 @@ class Equipment:
         dream = 0.0
         for row in offer:
             item = k.item(row["item_id"])
-            if _slot(item) == "weapon" and self.own.strength(item) > FAR_BEHIND * worn.get("weapon", 0.0) \
+            if self.own.far_better(item, worn) \
                     and budget < TAX * float(item["price"]) <= SAVE_FOR * s.adena:
                 dream = max(dream, float(item["price"]))
         lent = self.for_weapon()
@@ -306,7 +304,7 @@ class Equipment:
             # how much more damage it deals or stops; a dearer piece saves buying the next one soon
             weapon = _slot(item) == "weapon"
             purse = budget * SAVING_SHARE if dream and not weapon else budget
-            if weapon and self.own.strength(item) > FAR_BEHIND * strength:
+            if self.own.far_better(item, worn):
                 purse += lent
             if grade_of(item):  # the shots and the potions of the next hunts come out of the same purse
                 purse = min(purse, GRADED_SHARE * s.adena)

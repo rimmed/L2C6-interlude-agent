@@ -110,7 +110,9 @@ class ClanDesk:
         self.session = session
         self.persona = persona
         self.rng = rng or random.Random()
-        self.reserve = reserve
+        self._reserve = reserve
+        #: adena put aside for the character's own purposes (``Savings.besides``): no gift for the clan
+        self.kept = lambda: 0
         self.leaning = ClanLeaning.of(persona)
         if plan is not None:  # what the player wants tonight (``l2_agent.aims``)
             self.leaning = self.leaning.lifted(plan.lift("clan"), plan.lift("lead"))
@@ -264,6 +266,11 @@ class ClanDesk:
         if need is None or need.kind != ADENA or now - float(self.memory.current.get("gave_at", 0.0)) < CALL_GIFT_EVERY_S:
             return 0
         return self.duty.gift(need, self.session.adena, self.reserve)
+
+    @property
+    def reserve(self) -> int:
+        """The adena a gift to the clan leaves it."""
+        return self._reserve + self.kept()
 
     def told_of_gift(self, now: float | None = None) -> bool:
         """A member said that something for the clan lies in the warehouse now: the leader goes to look."""

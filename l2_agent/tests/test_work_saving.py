@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import unittest
 from types import SimpleNamespace
 
 from l2_agent.craft.saving import WorkSaving
 from l2_agent.income import ADENA, GAP_S, HOUR_PER_LEVEL, KEPT_H, LOOK_MOST, LOOK_S, Income
 from l2_agent.savings import Savings
-from tests.test_crafter import CRYSTAL, CrafterCase
+from tests.test_crafter import BOOTS, CRYSTAL, CrafterCase
 
 
 class IncomeTest(unittest.TestCase):
@@ -89,6 +90,24 @@ class WorkSavingTest(CrafterCase):
         full = self.saving(500_000, {CRYSTAL: 20})
         self.assertLess(full.start().purse, full.start().fresh)
         self.assertEqual(full.saved(), full.start().fresh)
+
+    def test_what_players_look_for_before_what_seems_to_bring_more(self):
+        poor = self.saving(500)
+        craft, own = poor.planner, poor.planner.finals()[0]
+        dear = dataclasses.replace(own, id=99, product_id=BOOTS, product_count=100)  # it brings far more, by the list
+        craft._worked = lambda: [dear, own]
+        craft.book.refusal = lambda _recipe: ""
+        craft.spends = lambda _recipe: 0.4
+        self.assertEqual(craft.start().order.recipe.id, 99)
+        craft.spends = lambda recipe: 0.75 if recipe is own else 0.4
+        self.assertEqual(craft.start().order.recipe.id, own.id)
+
+    def test_the_next_batch_without_the_spare_piece_of_the_bag(self):
+        planner = self.saving(500, {BOOTS: 1}).planner
+        planner.scraps = lambda *_, **__: planner.spare("D")
+        spare = planner.start()
+        self.assertLess(spare.purse, spare.fresh)
+        self.assertEqual(spare.fresh, self.saving(500).planner.start().fresh)
 
     def test_not_for_what_is_out_of_reach(self):
         self.assertEqual((self.saving(100, an_hour=10).lacks(), self.saving(100, an_hour=10).saved()), (0, 0))

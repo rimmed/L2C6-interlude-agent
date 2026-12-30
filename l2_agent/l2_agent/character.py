@@ -125,6 +125,8 @@ SHOTS_KNOWN = 0.97
 SOLD_LITTLE = 0.8
 #: a crafter in a town looks once what its warehouse holds: the materials and recipes there decide what it makes
 STOCKROOM_LIKED = 0.75
+#: the steps out among the monsters: what they bring is its income
+HUNTS = frozenset(("hunt", "mind", "quest", "career", "company", "signs"))
 #: what it made for the player's other dwarf is brought there before the next order
 HANDOVER_LIKED = 0.8
 #: under this need of a shop nobody goes to one for its own sake
@@ -268,7 +270,7 @@ class Character:
                 work = self.market.saving = WorkSaving(planner, self.income, self.market.disposition.patience,
                                                        lambda: self.savings.besides("work"))
                 self.savings.put("work", work.saved)
-                self.equipment.for_weapon = work.saved
+                self.equipment.for_weapon = self.market.gear.for_weapon = work.saved
             self.market.gear.saved = self.savings.total
             if self.cfg.craft_service:
                 self.market.order_out(self._own_shots)
@@ -285,6 +287,7 @@ class Character:
                 self.market.clan_wants = self.clan_desk.wanted  # e.g. a Blood Mark for the clan's third level
             # a leader keeps the price of its clan's next level out of its own shops and trainers
             self.savings.put("clan", lambda: self.clan_desk.saving()[0])
+            self.clan_desk.kept = lambda: self.savings.besides("clan")
             self.trainer.kept_sp = lambda: self.clan_desk.saving()[1]
         s.listeners.append(self._refresh_status)
         s.tickers.append(SightWriter(self).tick)
@@ -775,8 +778,8 @@ class Character:
         return fare is None
 
     def _hunts(self) -> bool:
-        """It is out for the monsters, alone or with a party."""
-        return bool(self._step) and self._step[0] in ("hunt", "mind") and not self.in_town and not self.session.world.dead
+        """It is out for the monsters: alone, with a party or for a quest."""
+        return bool(self._step) and self._step[0] in HUNTS and not self.in_town and not self.session.world.dead
 
     def _career_due(self) -> bool:
         """The career has something to do, and is not put off until some levels later for the deaths there."""
