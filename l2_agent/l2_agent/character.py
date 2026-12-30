@@ -1100,7 +1100,7 @@ class Character:
         return town if any(town in self.market.where.known(i, now) for i in shot_kinds(self.equipment._shot_item())) else ""
 
     def shots_looked_for_in(self) -> str:
-        """The town to look for them in without any news of a seller, ``""``: not out of them, or it looked everywhere."""
+        """The town to look for them in without any news of a seller, ``""``: not out of them, or it stands in none it has not looked at."""
         return "" if not self._may_look_for_shots() or self.shots_sold_in() else self._shots_town()
 
     def shot_of_players(self) -> int:

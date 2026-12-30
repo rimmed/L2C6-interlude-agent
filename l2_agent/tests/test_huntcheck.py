@@ -27,7 +27,7 @@ class Bag:
     def __init__(self, class_id=KNIGHT, level=30, adena=1_000_000):
         self.items = {}
         self.adena = adena
-        self.char = SimpleNamespace(class_id=class_id, level=level, items=[], cur_load=0, max_load=100_000)
+        self.char = SimpleNamespace(class_id=class_id, level=level, skills=[], items=[], cur_load=0, max_load=100_000)
         self.knowledge = SimpleNamespace(item_price=lambda i: PRICES.get(i, 0), item_name=str)
 
     def item_count(self, item_id):
@@ -223,7 +223,7 @@ class PlayersShotsTest(unittest.TestCase):
             hunt_check=SimpleNamespace(order=lambda **_: {}),
             equipment=SimpleNamespace(supply=lambda *_a, **_k: done.append("merchant") or True, stock=lambda _order: None))
         session = SimpleNamespace(world=SimpleNamespace(dead=False), party={1: {}}, position=(1, 2, 3), adena=0,
-                                  char=SimpleNamespace(items=[]), knowledge=None)
+                                  char=SimpleNamespace(skills=[], items=[]), knowledge=None)
         mind = SimpleNamespace(character=me, social=None, play=None, session=session)
         me.fighter = SimpleNamespace(rooms=SimpleNamespace(asked_rest=0.0))
         with mock.patch("l2_agent.mind.mind.shots_in_bag", lambda _s: 900):
