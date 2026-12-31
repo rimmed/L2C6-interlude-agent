@@ -539,10 +539,10 @@ class MarketDesk:
         spot = self.market_spot()
         return spot is not None and self.session.distance(spot.x, spot.y) <= MARKET_RADIUS
 
-    def _walk_to(self, x: float, y: float, arrive: float = 60.0) -> bool:
+    def _walk_to(self, x: float, y: float, arrive: float = 60.0, z: float | None = None) -> bool:
         if self.traveller is None:
             return False
-        return bool(self.traveller.walk(Point(int(x), int(y), self.session.position[2]), arrive=arrive))
+        return bool(self.traveller.walk(Point(int(x), int(y), int(self.session.position[2] if z is None else z)), arrive=arrive))
 
     def _go_meet(self, spot: Point, stop: Callable[[], bool]) -> bool:
         """To the place of a deal, over the gatekeepers when it is far, until ``stop()``."""
@@ -883,7 +883,7 @@ class MarketDesk:
         """A deal agreed in the chat, window to window (:class:`DirectDeal`); its prices go to the price book."""
         self.close_stores()  # the server lets nobody trade who sits in a store
         dd = DirectDeal(self.session, social, self.prices.honesty, self.rng, say,
-                        lambda x, y: self._walk_to(x, y, 80.0), self.session.knowledge.item_name, self.log,
+                        lambda x, y, z: self._walk_to(x, y, 80.0, z), self.session.knowledge.item_name, self.log,
                         lambda spot, stop: self._go_meet(spot, stop),
                         lambda open_: self._sell_beside(give) if open_ else self._close_store())
         result = dd.run(player, give, take, wait_s, spoke, off, place, town, heard)

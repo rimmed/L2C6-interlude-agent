@@ -159,7 +159,7 @@ class BuffFavour:
                 return False
             x, y = s.player_at(oid)
             # not the traveller's walk: that one goes for the monsters beside the way first (live check of 2026-12-31)
-            self.character.fighter.nav.move_to(Point(int(x), int(y), int(s.position[2])),
+            self.character.fighter.nav.move_to(Point(int(x), int(y), int(s.height_of(oid))),
                                                arrive=buffsets.TARGET_RANGE * 0.6, timeout=WALK_S,
                                                interrupt=lambda: bool(self._unfit(oid)))
         return off() <= buffsets.TARGET_RANGE

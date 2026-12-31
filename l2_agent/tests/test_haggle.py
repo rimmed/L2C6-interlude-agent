@@ -188,6 +188,9 @@ class FakeSession:
     def player_at(self, oid):
         return self.players[oid][:2] if oid in self.players else None
 
+    def height_of(self, _oid):
+        return 0
+
     def settle_bag(self):
         pass
 
@@ -254,8 +257,9 @@ class DealTest(unittest.TestCase):
                 return False
             return True
 
-        def walk(_x, _y):
+        def walk(*_):
             s.trade, s.trade_result = None, (0, time.time())
+            return True
 
         import l2_agent.market.deal as deal_module
         dd._beside, dd.walk = beside, walk
@@ -326,7 +330,7 @@ class DealTest(unittest.TestCase):
         s = FakeSession([])
         s.players[7] = (900.0, 0.0)
         dd, _ = self.deal(s)
-        dd.walk = lambda x, y: s.players.clear()
+        dd.walk = lambda *_: s.players.clear()
         result = dd.run("Seliora", {1868: 20}, {57: 2000}, wait_s=0.2)
         self.assertEqual((result.status, result.note), ("no_partner", "not in sight"))
 
@@ -341,7 +345,7 @@ class DealTest(unittest.TestCase):
             s.players[7] = (400.0, 0.0)  # the partner fights on
             return put(*a)
 
-        def walk(x, _y):
+        def walk(x, *_):
             s.position = (x - 50.0, 0.0, 0.0)
 
         dd.social.put_in_trade, dd.walk = put_and_part, walk
@@ -433,12 +437,16 @@ class TownWorld:
     SIGHT = 1500.0
 
     def __init__(self, at, partner_at, partner_to=None):
+        self.trade = None
         self.now, self.position, self.partner, self.partner_to = 0.0, at, partner_at, partner_to
         self.player_info = {7: {"name": "Kodane"}}
         self.went = []
 
     def player_at(self, oid):
         return self.players.get(oid)
+
+    def height_of(self, _oid):
+        return 0
 
     @property
     def players(self):
@@ -473,7 +481,7 @@ class MeetTest(unittest.TestCase):
     def meet(self, w, sells, place=None, heard=None, off=lambda: False, town="Dion", worth=300):
         said = []
         dd = DirectDeal(w, None, 0.8, random.Random(1), lambda to, text: said.append(text),
-                        lambda x, y: w.go(Point(int(x), int(y), 0), lambda: False), go=w.go)
+                        lambda x, y, _z: w.go(Point(int(x), int(y), 0), lambda: False), go=w.go)
         with mock.patch("l2_agent.market.deal.time", SimpleNamespace(time=lambda: w.now)):
             return dd._meet("Kodane", 600.0, off, place, town, heard, sells, worth), said, dd
 
@@ -499,11 +507,28 @@ class MeetTest(unittest.TestCase):
         self.assertEqual(w.went, [gate.spot], "no walking to and fro")
         self.assertLess(w.now, 800.0)
 
+    def test_no_way_to_the_partner(self):
+        """2026-12-31: 3899 walks in four minutes, each to the partner's place at the walker's own height."""
+        w, walks = TownWorld(self.GATE, (self.GATE[0] + 800, self.GATE[1])), []
+        w.height_of, plain = lambda oid: -300, w.pump
+        w.pump = lambda seconds: plain(min(seconds, 0.05))  # packets come all the time
+        dd = DirectDeal(w, None, 0.8, random.Random(1), None, lambda *to: walks.append(to), go=w.go)
+        with mock.patch("l2_agent.market.deal.time", SimpleNamespace(time=lambda: w.now)):
+            self.assertIsNone(dd._meet("Kodane", 60.0, lambda: False))
+        self.assertEqual(set(walks), {(self.GATE[0] + 800, self.GATE[1], -300)})
+        self.assertLessEqual(len(walks), 31)
+
+    def test_too_far_is_the_servers_message(self):
+        """The module's own words for "too far" hid it: after such a refusal it waited as after any other."""
+        from l2_agent.market import deal
+        from l2_agent.social import TOO_FAR
+        self.assertEqual(deal.TOO_FAR, TOO_FAR)
+
     def test_the_store_is_open_while_the_seller_waits(self):
         """2026-12-27: two kept their stores shut for 7 and 8 minutes for one who did not come."""
         gate, kept = landmark_in("біля гк", "Dion"), []
         w = TownWorld(self.GATE, self.SQUARE)
-        dd = DirectDeal(w, None, 0.8, random.Random(1), None, lambda x, y: w.go(Point(int(x), int(y), 0), lambda: False),
+        dd = DirectDeal(w, None, 0.8, random.Random(1), None, lambda x, y, _z: w.go(Point(int(x), int(y), 0), lambda: False),
                         go=w.go, store=lambda open_: kept.append((open_, w.now)))
         with mock.patch("l2_agent.market.deal.time", SimpleNamespace(time=lambda: w.now)):
             self.assertIsNone(dd._meet("Kodane", 600.0, lambda: False, gate, "Dion", None, True, 300))

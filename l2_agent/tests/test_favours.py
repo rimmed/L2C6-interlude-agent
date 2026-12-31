@@ -210,6 +210,9 @@ class FakeSession:
     def player_at(self, oid):
         return self.players.get(oid)
 
+    def height_of(self, _oid):
+        return 0
+
     def distance(self, x, y):
         return ((self.position[0] - x) ** 2 + (self.position[1] - y) ** 2) ** 0.5
 

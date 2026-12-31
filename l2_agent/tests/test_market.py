@@ -172,6 +172,7 @@ class SessionStoreTest(unittest.TestCase):
         s.shops, s.store_list, s.store_manage, s.own_store_title = {}, None, None, ""
         s.store_deals, s.system_messages = __import__("collections").deque(maxlen=10), []
         s.player_targets, s.chat, s.party = {}, [], None
+        s.tracker = SimpleNamespace(heights={})
         self.s = s
 
     def test_shop_comes_and_goes(self):

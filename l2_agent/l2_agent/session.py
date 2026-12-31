@@ -484,8 +484,9 @@ class Session:
                 if npc_data.is_summon(self.npcs[npc["object_id"]].npc_id) and npc["title"]:
                     self.servitors[npc["object_id"]] = npc["title"]
         elif pid == G.CHAR_INFO and len(body) >= 21:
-            x, y, _z, _vehicle, oid = struct.unpack_from("<iiiii", body, 1)
+            x, y, z, _vehicle, oid = struct.unpack_from("<iiiii", body, 1)
             if oid != char.object_id:
+                self.tracker.heights[oid] = z
                 self.players[oid] = (x, y)
                 try:
                     info = packets.parse_char_info_head(body)
@@ -757,6 +758,10 @@ class Session:
             return None
         track = self.tracker.tracks.get(object_id)
         return tuple((track.position(time.time()) if track is not None else self.players[object_id])[:2])
+
+    def height_of(self, object_id: int) -> int:
+        """The height another player was last seen at (where its walk ends), else the character's own."""
+        return self.tracker.heights.get(object_id, self.position[2])
 
     def stand(self) -> float:
         """

@@ -820,7 +820,7 @@ class Mind:
                 return True
             x, y = s.players.get(oid, s.position[:2])
             if s.distance(x, y) > 100:
-                self.character.traveller.walk(Point(int(x), int(y), s.position[2]), arrive=100)
+                self.character.traveller.walk(Point(int(x), int(y), s.height_of(oid)), arrive=100)
             s.wait_until(near, COMES_S)  # it is on its way here
         return near()
 
