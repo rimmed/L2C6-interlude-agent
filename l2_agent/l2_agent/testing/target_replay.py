@@ -23,6 +23,7 @@ from ..rooms.table import mob
 from ..tactics.choice import TargetChoice
 from ..tactics.plan import FightPlan
 from ..tactics.view import FIGHT_S, OTHERS_DRINK, Ally, Foe, View, front_of, guess, taken_for
+from .books import open_books
 
 LINE = re.compile(r"^\S+ (\d\d):(\d\d):(\d\d\.\d+) (\S+) ([A-Z]+) ?(.*)")
 ENV = re.compile(r"(\d+)#(\d+) L(\d+) d(\d+) hp(\d+) a\d+( me)?(?: by:(\S+))?")
@@ -151,6 +152,7 @@ def main() -> None:
     p.add_argument("--to", dest="end", default="24:00:00")
     p.add_argument("--show", type=int, default=0, help="print so many of the dearest mistakes")
     args = p.parse_args()
+    open_books()
     clock = lambda t: sum(float(x) * k for x, k in zip(t.split(":"), (3600, 60, 1)))
     begin, end = clock(args.begin), clock(args.end)
     replay, last = Replay(), 0.0

@@ -21,6 +21,7 @@ from l2_agent.tactics.facts.situation import Situation
 from l2_agent.tactics.forecast import TacticForecast
 from l2_agent.tactics.rules import RULES, Ban, Offer, Rule, RuleBook, Weigh, rule
 from l2_agent.tactics.tactic import Amount, Control, Hit, Pull, Step, Tactic
+from l2_agent.testing.books import books_for_module
 from l2_agent.testing.tactic_table import FIELD, SETS, places, seats
 
 RULE_FILES = Path(__file__).parents[1] / "l2_agent/tactics/rules"
@@ -46,6 +47,10 @@ def at(line: str = TANK, mobs: PackProfile | None = None, place=None, **more) ->
 
 
 INSIDE, CORRIDOR = Place("inside"), Place("corridor", 0.0, 700.0)
+
+
+def setUpModule():
+    books_for_module()
 
 
 class RulesCase(unittest.TestCase):

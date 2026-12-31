@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from ..knowledge import Area, Point
+from .bestiary import Bestiary
 from .fields import ITEM_COUNT, ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT, NPC_COLUMNS, SPAWN_COLUMNS  # noqa: F401
 from .tables import KbTables
 
@@ -51,6 +52,7 @@ class KbStore:
 
     def __init__(self, tables: KbTables | None = None):
         self.t = tables or KbTables()
+        self.bestiary = Bestiary()
         self._loot = None
         self._costs: dict[tuple[int, ...], dict] = {}
         self._hunting_places: dict[tuple[int, int], list[dict]] = {}
@@ -59,7 +61,7 @@ class KbStore:
 
     @cached_property
     def version(self) -> str:
-        """Changes when a Parquet file changes: the clients drop their caches then."""
+        """Changes when a Parquet file or a book of the bestiary changes: the clients drop their caches then."""
         h = hashlib.sha256()
         for name in ("npcs", "items", "spawns", "buylists", "teleports", "skill_trees", "trainers", "zones", "quests",
                      "recipes"):
@@ -67,6 +69,7 @@ class KbStore:
             if p.exists():
                 st = p.stat()
                 h.update(f"{name}:{st.st_size}:{int(st.st_mtime)}".encode())
+        h.update(self.bestiary.version().encode())
         return "kb-" + h.hexdigest()[:16]
 
     def localref(self) -> dict:
@@ -187,6 +190,26 @@ class KbStore:
 
             self._loot = Loot(self.t)
         return self._loot
+
+    # -- the dungeons' monsters and the raid bosses (:class:`.bestiary.Bestiary`) ------------------------------------
+
+    def dungeon_places(self) -> list[dict]:
+        return self.bestiary.dungeon_places()
+
+    def dungeon_spawns(self, name: str) -> list[dict] | None:
+        return self.bestiary.dungeon_spawns(name)
+
+    def dungeon_kind(self, npc_id: int) -> dict | None:
+        return self.bestiary.dungeon_kind(npc_id)
+
+    def raid_kind(self, npc_id: int) -> dict | None:
+        return self.bestiary.raid_kind(npc_id)
+
+    def raid_boss(self, npc_id: int) -> dict | None:
+        return self.bestiary.raid_boss(npc_id)
+
+    def raid_bosses(self, least: int = 1, most: int = 99) -> list[int]:
+        return self.bestiary.raid_bosses(int(least), int(most))
 
     # -- trade -----------------------------------------------------------------------------------------------------
 
@@ -314,6 +337,7 @@ class KbStore:
     def preload(self) -> None:
         """Read every table and build the derived answers now, before the first agent asks."""
         self.t.preload()
+        self.bestiary.preload()
         self.localref()
         self.t._threats  # noqa: B018
         self.t._company  # noqa: B018
@@ -328,6 +352,7 @@ METHODS = frozenset({
     "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "givers", "buylists_of", "buylist_rows", "sellers_of",
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
     "signs_dungeons", "tool", "recipes", "cost_prices",
+    "dungeon_places", "dungeon_spawns", "dungeon_kind", "raid_kind", "raid_boss", "raid_bosses",
 })
 #: answers not kept in the server's cache (big ones are built once in the store anyway, or vary)
 UNCACHED = frozenset({"localref", "tool"})

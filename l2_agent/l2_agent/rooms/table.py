@@ -1,20 +1,14 @@
 """
-The catacombs and necropolises as the datapack has them: the spawn areas, the monsters and how strong they are
-(``dungeons.json``, written by ``geo.dungeons``). Small enough to be read without the knowledge service.
+The catacombs and necropolises as the datapack has them: the spawn areas, the monsters and how strong they are. The
+knowledge service holds them (:class:`..kbservice.bestiary.Bestiary`); an agent keeps the outlines of the dungeons and the
+kinds it has met.
 """
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
-from functools import lru_cache
-from pathlib import Path
 
-from ..knowledge import Point
-
-FILE = Path(__file__).with_name("dungeons.json")
-#: the walls lie this much farther out than the spawn areas, the floor this much above and below their heights
-EDGE, EDGE_Z = 800, 300
+from ..knowledge import Knowledge, Point
 
 
 @dataclass(frozen=True)
@@ -35,6 +29,8 @@ class Mob:
     help: int
     #: what stands against spells
     mdef: int = 0
+    #: how hard it is to hit, 0: not known (the raid bosses only: some evade half of the blows)
+    evasion: int = 0
 
 
 @dataclass(frozen=True)
@@ -59,39 +55,37 @@ class Spawn:
 @dataclass(frozen=True)
 class Dungeon:
     name: str
-    spawns: tuple[Spawn, ...]
     #: where the gatekeeper puts a character in
     inside: Point
     #: the box around it: x, x, y, y, z, z
     box: tuple[int, int, int, int, int, int]
+
+    @property
+    def spawns(self) -> tuple[Spawn, ...]:
+        """Empty while the knowledge service is down."""
+        return Knowledge.shared().dungeon_spawns(self.name, _spawn)
 
     def contains(self, x: float, y: float, z: float) -> bool:
         x0, x1, y0, y1, z0, z1 = self.box
         return x0 <= x <= x1 and y0 <= y <= y1 and z0 <= z <= z1
 
 
-@lru_cache(maxsize=1)
-def _table() -> tuple[dict[str, Dungeon], dict[int, Mob]]:
-    raw = json.loads(FILE.read_text())
-    places = {}
-    for name, d in raw["dungeons"].items():
-        spawns = tuple(Spawn(tuple(map(tuple, s["poly"])), sum(s["z"]) // 2, tuple(map(tuple, s["npcs"])), tuple(s["respawn"]))
-                       for s in d["spawns"])
-        xs, ys = [x for s in spawns for x, _ in s.poly], [y for s in spawns for _, y in s.poly]
-        zs = [s.z for s in spawns]
-        places[name] = Dungeon(name, spawns, Point(*d["inside"]), (
-            min(xs) - EDGE, max(xs) + EDGE, min(ys) - EDGE, max(ys) + EDGE, min(zs) - EDGE_Z, max(zs) + EDGE_Z))
-    return places, {int(i): Mob(int(i), **m) for i, m in raw["monsters"].items()}
+def _spawn(s: dict) -> Spawn:
+    return Spawn(tuple(map(tuple, s["poly"])), sum(s["z"]) // 2, tuple(map(tuple, s["npcs"])), tuple(s["respawn"]))
+
+
+def _dungeon(d: dict) -> Dungeon:
+    return Dungeon(d["name"], Point(*d["inside"]), tuple(d["box"]))
 
 
 def dungeons() -> dict[str, Dungeon]:
-    return _table()[0]
+    return {d.name: d for d in Knowledge.shared().dungeon_places(_dungeon)}
 
 
 def mob(npc_id: int | None) -> Mob | None:
-    return _table()[1].get(npc_id or 0)
+    return Knowledge.shared().dungeon_kind(npc_id, lambda m: Mob(npc_id, **m)) if npc_id else None
 
 
 def dungeon_at(x: float, y: float, z: float) -> Dungeon | None:
     """The catacomb or necropolis a place lies in: the rules of the rooms hold there only."""
-    return next((d for d in dungeons().values() if d.contains(x, y, z)), None)
+    return next((d for d in Knowledge.shared().dungeon_places(_dungeon) if d.contains(x, y, z)), None)

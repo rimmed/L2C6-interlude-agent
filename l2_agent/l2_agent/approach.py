@@ -29,6 +29,8 @@ STRIKES = 60.0
 SHOT_RANGE, CAST_RANGE = 500.0, 500.0
 #: those who fight from afar with spells (the orc mystics fight hand to hand too)
 SPELL_CLASSES = frozenset({*range(10, 18), *range(25, 31), *range(38, 44), *range(94, 99), 103, 104, 105, 110, 111, 112})
+#: the monsters' spells that root (Hold): Greyclaw Kutus holds all within 300 for 30 s, again and again
+HOLDS = frozenset({4047, 4186, 4197, 4202, 4581, 4657, 4658})
 #: a way that ends farther than this from the target does not lead to it; one longer than this is not walked for a fight
 CLOSE, LONGEST = 120.0, 4000.0
 #: a walk is looked at again after this long: the target moves, the fight changes
@@ -113,6 +115,18 @@ class Approach:
         spot = self.spot(target)
         return self.melee and spot is not None and here.distance(spot.x, spot.y) > STALLED_FAR \
             and now - max(since, getattr(world, "last_hit_at", 0.0)) >= STALLED_S
+
+    def rooted(self) -> bool:
+        """A monster's Hold is on the character: it strikes what is beside it and walks nowhere."""
+        return any(b.get("skill_id") in HOLDS for b in getattr(self.session.char, "buffs", None) or ())
+
+    def held_off(self, target: int) -> bool:
+        """
+        Rooted out of reach of the target: to wait is all there is (trial of 2026-12-31: two walked "round" to a boss 150
+        away for two minutes and gave it up as unreachable for another).
+        """
+        spot = self.spot(target) if target and self.melee and self.rooted() else None
+        return spot is not None and self.session.distance(spot.x, spot.y) > STALLED_FAR
 
     def _comes(self, target: int, now: float) -> bool:
         """The target runs at the character: let it."""

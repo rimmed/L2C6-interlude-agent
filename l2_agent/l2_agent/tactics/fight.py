@@ -14,9 +14,9 @@ import math
 from dataclasses import replace
 
 from l2_client import packets
-from l2_client.tools.data import npc_data
 
 from ..approach import SPELL_CLASSES
+from ..raid.permit import forbidden
 from ..roles import heals, mp_cost
 from ..sight.verdict import Verdicts
 from . import plan as _plan
@@ -29,6 +29,8 @@ log = logging.getLogger(__name__)
 #: Aggression (knights) and the same on all monsters around, within this distance (affectRange 200, the places are a
 #: little off); after either a monster is given this long to turn
 AGGRESSION, AURA_OF_HATE, AURA_RANGE, TURNS_S = 28, 18, 180.0, 2.5
+#: Aggression is cast from this near
+PROVOKES = 600.0
 #: the choice is thought over this often (at once when somebody new is hit); a target the model or a cast let go of is
 #: taken again after this long
 THINKS_S, AGAIN_S = 0.5, 1.0
@@ -115,7 +117,7 @@ class PartyFight:
         extra = {play.pull if play.way == "lead" else 0, play._focus[0] if play._focus[1] > now else 0, ahead or 0} - {0}
         failed = play.fighter.approach.failed
         barred = {m for m in self.seen.engaged(now) | extra
-                  if failed.get(m, 0.0) > now or npc_data.is_raid((play._entry(m) or {}).get("npc_id") or 0)
+                  if failed.get(m, 0.0) > now or forbidden(s, (play._entry(m) or {}).get("npc_id"))
                   or not s.noticed(m, now, m in self.seen.on_us or m in self.seen.hit)}
         barred |= {m for m in self.seen.engaged(now) | extra if play.theirs(m, now)}
         barred |= play.tactics.beyond(play, (self.seen.engaged(now) | extra) - barred, now)
@@ -231,21 +233,31 @@ class PartyFight:
         waiting = [m for m in threats if now - self._aggro_at.get(m, 0.0) >= play.tuning["aggression_every_s"]]
         skill = self._taunt(waiting, now) if play.role == "tank" and waiting else 0
         if skill:
-            mob = threats[0]
-            x, y, z = s.position
-            taken = self._around(waiting) if skill == AURA_OF_HATE else [mob]
-            if skill == AGGRESSION:
-                s.send(packets.build_action(mob, x, y, z))
-                s.world.target_id = mob
-            s.send(packets.build_use_skill(skill))
-            self._aggression_at = now
-            self._aggro_at.update({m: now for m in taken})
-            name = (play._entry(mob) or {}).get("name")
-            play.note = f"aggression on {name}" if skill == AGGRESSION else f"hate on {len(taken)} around"
-            log.info("%s on %s (hit a party member)", "Aggression" if skill == AGGRESSION else "Aura of Hate",
-                     name if skill == AGGRESSION else f"{len(taken)} around")
-            s.journal.write({"kind": "reflex", "status": "note", "skill": skill, "target": mob, "taken": len(taken)})
+            self._hate(skill, threats[0], self._around(waiting) if skill == AURA_OF_HATE else [threats[0]], now)
         return True
+
+    def provoke(self, mob: int, now: float, every_s: float) -> bool:
+        """Hate on a monster that is on the tank already, so that it stays there; ``True`` when it was cast."""
+        entry = self.play._entry(mob)
+        if entry is None or now - self._aggro_at.get(mob, 0.0) < every_s \
+                or self.session.distance(entry["x"], entry["y"]) > PROVOKES or self._taunt([mob], now) != AGGRESSION:
+            return False
+        self._hate(AGGRESSION, mob, [mob], now)
+        return True
+
+    def _hate(self, skill: int, mob: int, taken: list[int], now: float) -> None:
+        play, s = self.play, self.session
+        if skill == AGGRESSION:
+            s.send(packets.build_action(mob, *s.position))
+            s.world.target_id = mob
+        s.send(packets.build_use_skill(skill))
+        self._aggression_at = now
+        self._aggro_at.update({m: now for m in taken})
+        name = (play._entry(mob) or {}).get("name")
+        play.note = f"aggression on {name}" if skill == AGGRESSION else f"hate on {len(taken)} around"
+        log.info("%s on %s", "Aggression" if skill == AGGRESSION else "Aura of Hate",
+                 name if skill == AGGRESSION else f"{len(taken)} around")
+        s.journal.write({"kind": "reflex", "status": "note", "skill": skill, "target": mob, "taken": len(taken)})
 
     def hold(self, now: float) -> None:
         """

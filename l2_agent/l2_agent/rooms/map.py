@@ -121,6 +121,8 @@ class RoomMap:
         key = (id(geomap), dungeon.name)
         with cls._lock:
             if key not in cls._shared:
+                if not dungeon.spawns:  # the knowledge service is down
+                    return None
                 cls._shared[key] = cls(geomap, dungeon)
             return cls._shared[key]
 

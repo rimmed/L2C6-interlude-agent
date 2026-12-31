@@ -1,6 +1,6 @@
 """
 The table of the catacombs and necropolises for ``l2_agent.rooms``: their spawn areas and monsters, read from the
-datapack and written small enough to go along with the agent (``l2_agent/rooms/dungeons.json``).
+datapack and kept by the knowledge service (``l2_agent/kbservice/dungeons.json``).
 
     python -m geo.dungeons
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from l2_agent.kbservice.tables import KbTables
@@ -19,7 +20,7 @@ from l2_agent.signs.catalog import SignsCatalog
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/game/data"
-OUT = Path(__file__).resolve().parents[1] / "l2_agent/rooms/dungeons.json"
+OUT = Path(__file__).resolve().parents[1] / "l2_agent/kbservice/dungeons.json"
 #: passive skill -> the stat it multiplies
 MORE = {4408: "maxHp", 4410: "pAtk", 4412: "pDef"}
 
@@ -43,18 +44,24 @@ def _bonus(stat: str) -> dict[int, float]:
     return {int(v): float(b) for v, b in re.findall(r'<stat value="(\d+)" bonus="([\d.]+)"', block)}
 
 
+@lru_cache(maxsize=1)
+def templates() -> dict[int, tuple[str, str]]:
+    """Id -> (attributes, inside) of the monsters' templates; the guards named inside a boss's own have no level."""
+    text = "".join(p.read_text() for p in sorted((DATA / "stats/npcs").glob("2*.xml")))
+    return {int(i): (head, body) for i, head, body in re.findall(r'<npc id="(\d+)" (level=[^>]*)>(.*?)</npc>\s', text, re.S)}
+
+
 def monsters(ids: set[int]) -> dict[int, dict]:
     """What the server makes of the templates."""
     more = _multipliers()
     strength, health, speed, mind = _bonus("STR"), _bonus("CON"), _bonus("DEX"), _bonus("MEN")
-    text = "".join(p.read_text() for p in sorted((DATA / "stats/npcs").glob("2*.xml")))
-    out = {}
+    known, out = templates(), {}
     for npc_id in sorted(ids):
-        head, body = re.search(rf'<npc id="{npc_id}" ([^>]*)>(.*?)</npc>', text, re.S).groups()
+        head, body = known[npc_id]
         level = int(_attrs(head)["level"])
         stats = _attrs(re.search(r"<stats ([^>]*)>", body)[1])
         attack = _attrs(re.search(r"<attack ([^>]*)/>", body)[1])
-        ai = _attrs(re.search(r"<ai([^>]*)>", body)[1])
+        ai = _attrs((re.search(r"<ai([^>]*)>", body) or ("", 'isAggressive="false"'))[1])
         have = {int(s): int(n) for s, n in re.findall(r'<skill id="(\d+)" level="(\d+)"', body)}
         k = {s: more[s][have[s] - 1] if s in have else 1.0 for s in MORE}
         by_level = (level + 89) / 100
@@ -65,7 +72,7 @@ def monsters(ids: set[int]) -> dict[int, dict]:
             "pdef": round(float(re.search(r'<defence physical="([\d.]+)"', body)[1]) * by_level * k[4412]),
             "mdef": round(float(re.search(r'<defence physical="[\d.]+" magical="([\d.]+)"', body)[1]) * mind[int(stats["men"])] * by_level),
             "speed": round(float(attack["attackSpeed"]) * speed[int(stats["dex"])]),
-            "aggro": int(ai["aggroRange"]) if ai.get("isAggressive", "true") == "true" else 0,
+            "aggro": int(ai.get("aggroRange", 0)) if ai.get("isAggressive", "true") == "true" else 0,
             "help": int(ai.get("clanHelpRange", 0)),
         }
     return out
