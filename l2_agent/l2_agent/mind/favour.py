@@ -17,6 +17,7 @@ from l2_client.packets import GameServerPacket as G
 from .. import buffsets
 from ..knowledge import Point
 from ..roles import mp_cost
+from ..selection import aim
 
 #: this share of the MP stays for the own party, and for itself when it is alone
 KEEP_IN_PARTY, KEEP_ALONE = 0.5, 0.3
@@ -169,9 +170,7 @@ class BuffFavour:
         s = self.session
         s.wait_until(lambda: time.time() >= s.world.cast_until, 6.0)
         if s.world.target_id != oid:
-            s.send(packets.build_action(oid, *map(int, s.position)))
-            s.world.target_id = oid
-            s.idle(0.4)
+            aim(s, oid)
         self._began = 0
         s.send(packets.build_use_skill(skill))
         if not s.wait_until(lambda: self._began == skill, BEGINS_S):

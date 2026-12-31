@@ -12,12 +12,30 @@ from __future__ import annotations
 
 import struct
 
+from l2_client import packets
 from l2_client.packets import GameClientPacket as C
 
 MY_TARGET_SELECTED, TARGET_UNSELECTED = 0xA6, 0x2A
 PACKETS = {MY_TARGET_SELECTED, TARGET_UNSELECTED}
 #: the server's word on an older click may come so long after a newer one: it is not about this
 ANSWER_S = 1.5
+#: a spell waits so long for the server's word that the click before it has taken
+TAKES_S = 0.6
+
+
+def aim(session, oid: int) -> None:
+    """
+    Click ``oid`` and wait until the server has it as the target. It works at a click and at the spell after it at the same
+    time: 2026-12-31 in two hours seven buffs were cast some 0.1 ms before their click counted, on the merchant of a moment ago.
+    """
+    selection = getattr(session, "selection", None)
+    if selection is not None:
+        selection.taken = 0
+    session.send(packets.build_action(oid, *map(int, session.position)))
+    session.world.target_id = oid
+    if selection is not None:
+        session.wait_until(lambda: selection.taken == oid, TAKES_S)
+        session.world.target_id = oid
 
 
 class Selection:
@@ -26,6 +44,8 @@ class Selection:
     def __init__(self, session):
         self.session = session
         self._clicked_at = -1e9
+        #: whom the server named last as the target
+        self.taken = 0
 
     def sent(self, packet: bytes, now: float) -> None:
         """A packet (with its two bytes of length) on its way to the server."""
@@ -39,6 +59,8 @@ class Selection:
         self._aims_at(oid)
 
     def handle(self, body: bytes, now: float) -> None:
+        if body[0] == MY_TARGET_SELECTED and len(body) >= 5:
+            self.taken = struct.unpack_from("<i", body, 1)[0]
         if body[0] not in PACKETS or now - self._clicked_at < ANSWER_S or len(body) < 5:
             return
         oid = struct.unpack_from("<i", body, 1)[0]

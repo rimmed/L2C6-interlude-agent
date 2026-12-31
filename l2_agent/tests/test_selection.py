@@ -74,6 +74,20 @@ class SelectionTest(unittest.TestCase):
         self.assertTrue(self.healer._cast(SHIELD, person(ME), 200.0))
         self.assertEqual(self.s.casts, [ME, ME])
 
+    def test_a_spell_waits_until_the_click_has_taken(self):
+        """2026-12-31 11:50:16.733: the server cast Focus on the merchant and took the click after it."""
+        waited = []
+
+        def wait_until(on, timeout):
+            waited.append(on())
+            self.s.selection.handle(bytes([MY_TARGET_SELECTED]) + struct.pack("<ih", ME, 0), 100.0)
+            waited.append((on(), len(self.s.casts)))
+            return True
+
+        self.s.wait_until = wait_until
+        self.healer._cast(SHIELD, person(ME), 100.0)
+        self.assertEqual((waited, self.s.casts, self.s.world.target_id), ([False, (True, 0)], [ME], ME))
+
     def test_a_buff_on_itself_after_a_look_into_a_store(self):
         self.healer._cast(SHIELD, person(ME), 100.0)
         browser = ShopBrowser.__new__(ShopBrowser)

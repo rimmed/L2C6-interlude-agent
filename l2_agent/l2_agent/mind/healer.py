@@ -25,6 +25,7 @@ from .. import buffsets
 from ..knowledge import Point
 from ..roles import heals, mp_cost
 from ..rooms.keeper import RESTED_HP
+from ..selection import aim
 from ..tactics.facts.abilities import abilities
 from .party_play import LEADER_AWAY, PartyPlay
 
@@ -279,12 +280,8 @@ class HealerPlay(PartyPlay):
             if s.distance(at[0], at[1]) > CAST_RANGE:
                 self.nav.move_to(Point(int(at[0]), int(at[1]), int(at[2])), arrive=CAST_RANGE * 0.6, timeout=3.0)
                 return True  # on its way: the next tick casts
-        x, y, z = s.position
-        if person is not None:
-            target = person["id"]
-            if s.world.target_id != target:
-                s.send(packets.build_action(target, x, y, z))
-                s.world.target_id = target
+        if person is not None and s.world.target_id != person["id"]:
+            aim(s, person["id"])
         s.send(packets.build_use_skill(skill))
         self._cast_at[key] = now
         self._busy_until = now + 0.8
