@@ -12,12 +12,28 @@ from __future__ import annotations
 import json
 import logging
 import time
+from itertools import combinations_with_replacement
 from pathlib import Path
+
+from ..craft.service import QUEUE
 
 log = logging.getLogger(__name__)
 
 #: adena
 ADENA = 57
+
+
+
+def jobs_for(earned: int, fees: list[int]) -> int:
+    """
+    The fewest jobs that bring ``earned``, up to QUEUE: that many customers and more make the crafter busy all the same. 12 runs for
+    250 come as 3000 adena, one costly one as its own fee.
+    """
+    if earned <= 0:
+        return 0
+    return next((n for n in range(1, QUEUE) if any(sum(c) == earned for c in combinations_with_replacement(set(fees), n))),
+                QUEUE if earned >= min(fees) * QUEUE else 1)
+
 
 class OfflineShop:
     """The offline store of one character, over the market desk's store."""
@@ -124,8 +140,7 @@ class OfflineShop:
         earned = s.adena - int(state["adena"])
         if state["kind"] == "craft":
             if desk.service is not None and state["listed"]:  # the server tells it nothing of the jobs: the fees do
-                fee = min(i["price"] for i in state["listed"])
-                desk.service.stayed(hours * 3600.0, [{}] * min(earned // max(fee, 1), len(state["listed"])) if earned > 0 else [])
+                desk.service.stayed(hours * 3600.0, [{}] * jobs_for(earned, [int(i["price"]) for i in state["listed"]]))
         elif sell:  # the hours offline count on the shelf clock of what it listed
             desk.shelved(state["listed"], hours, {d["item_id"] for d in deals})
         summary = {"store": state["kind"], "hours": round(hours, 2), "deals": deals,
