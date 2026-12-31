@@ -36,8 +36,8 @@ def main() -> None:
 
     shape = lane.LaneShaper.shape
 
-    def shaped(self, start, route, trip):
-        out = shape(self, start, route, trip)
+    def shaped(self, start, route, trip, danger=()):
+        out = shape(self, start, route, trip, danger)
         with lock, open(f"{path}.walked", "a") as f:
             f.write(json.dumps({"at": round(time.time(), 1), "start": [start.x, start.y, start.z], "trip": trip.seed,
                                 "lane": round(trip.lane, 2), "route": [[p.x, p.y, p.z] for p in out]}) + "\n")

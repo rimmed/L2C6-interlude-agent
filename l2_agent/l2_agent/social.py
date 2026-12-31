@@ -17,10 +17,17 @@ GREET, VICTORY, ADVANCE, NO, YES, BOW = 2, 3, 4, 5, 6, 7
 ANSWER_S = 16.0
 #: an invitation or a trade request older than this is gone
 REQUEST_S = 14.0
+#: the server's messages that refuse a trade request: nothing more comes after them
+TOO_FAR, IN_A_STORE = 22, 1065
+TRADE_REFUSALS = {TOO_FAR: "too far", IN_A_STORE: "in a store", 142: "in another trade", 143: "the partner is in another trade",
+                  119: "declined"}
 
 
 class Social:
     """Parties, trades and gestures of one character."""
+
+    #: the server's message that refused the last trade request, 0: none
+    trade_refused = 0
 
     def __init__(self, session: Session):
         self.session = session
@@ -74,13 +81,26 @@ class Social:
     def open_trade(self, object_id: int) -> bool:
         """
         Ask the player next to the character for a trade and wait for the window; a request of theirs ends the wait:
-        both had asked at once, and each waited for the other's answer until both requests were gone (2026-12-25).
+        both had asked at once, and each waited for the other's answer until both requests were gone (2026-12-25). A
+        refusal of the server ends it too (:attr:`trade_refused`): 1300 of 2783 requests waited 16 s for nothing after one
+        (2026-12-31). Too far although it looks near: the character asks the server where it stands itself.
         """
         s = self.session
+        self.trade_refused = 0
         if s.trade is not None:
             return s.trade.partner_id == object_id
+        asked = time.time()
         s.transact(packets.build_trade_request(object_id))
-        s.wait_until(lambda: s.trade is not None or self.trade_asked_by == object_id, ANSWER_S)
+
+        def refused() -> int:
+            return next((m for t, m in getattr(s, "system_messages", ()) if t >= asked and m in TRADE_REFUSALS), 0)
+
+        s.wait_until(lambda: s.trade is not None or self.trade_asked_by == object_id or refused(), ANSWER_S)
+        if s.trade is None and self.trade_asked_by != object_id and refused():
+            self.trade_refused = refused()
+            s.journal.hint(REFUSED, TRADE_REFUSALS[self.trade_refused])
+            if self.trade_refused == TOO_FAR:
+                s.stand()
         return s.trade is not None
 
     @recorded("trade_answer", lambda self, accept: {"with": self.trade_asked_by, "accept": accept})

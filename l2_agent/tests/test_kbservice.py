@@ -263,6 +263,7 @@ class OutageTest(unittest.TestCase):
             started = time.perf_counter()
             self.assertEqual(k.spawn_points(1), [])
             self.assertIsNone(k.nearest_spawn(1, 0, 0))
+            self.assertIsNone(k.nearest_spawn(None, 0, 0))  # what a search during the outage came to
             self.assertFalse(k.dangerous(0, 0, 1))
             self.assertEqual(k.gatekeepers(), [])
             self.assertEqual(k.tool("item_info", {"name": "x"}), UNAVAILABLE)

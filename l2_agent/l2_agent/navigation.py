@@ -232,12 +232,13 @@ class Navigator:
         """The turns from ``start`` to ``target`` as the character would walk them; ``None``: no way."""
         s = self.session
         wary = max(self.wary, HIGH_WARY) if s.char.level >= HIGH else self.wary
-        danger = s.knowledge.threats(start, target, s.char.level - wary, company=wary > WARY) \
+        danger = s.knowledge.threats(start, target, s.char.level - wary, company=wary > WARY,
+                                       spread=self.trip is not None) \
             if start.distance(target.x, target.y) > DANGER_MIN else ()
         if self.trip is None:
             return self.geomap.find_path(start, target, danger)
         route = self.geomap.find_path(start, target, danger, self.trip)
-        return route and self._lanes.shape(start, route, self.trip)
+        return route and self._lanes.shape(start, route, self.trip, danger)
 
     def _walk(self, target: Point, arrive: float, timeout: float, interrupt, max_detours: int,
               passed: Callable[[], bool] | None = None) -> bool:

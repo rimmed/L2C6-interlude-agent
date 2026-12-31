@@ -264,23 +264,30 @@ class Knowledge:
             return [Point(*p) for p in OF_SCRIPTS[npc_id] if area is None or area.contains(*p[:2])]
         return self._ask(list, "spawn_points", npc_id=int(npc_id), area=area)
 
-    def nearest_spawn(self, npc_id: int, x: float, y: float, area: Area | None = None) -> Point | None:
+    def nearest_spawn(self, npc_id: int | None, x: float, y: float, area: Area | None = None) -> Point | None:
+        if npc_id is None:  # the caller's own search found no NPC, as while the service is away
+            return None
         if npc_id in OF_SCRIPTS:
             return min(self.spawn_points(npc_id, area), key=lambda p: p.distance(x, y), default=None)
         return self._ask(None, "nearest_spawn", npc_id=int(npc_id), x=float(x), y=float(y), area=area)
 
-    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0, company: bool = False) -> list[tuple]:
+    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0, company: bool = False,
+                spread: bool = False) -> list[tuple]:
         """
         (x, y, z, range) of the aggressive monsters of ``level`` or higher round the way from ``a`` to ``b``;
-        ``company``: and of the peaceful ones among them, that help them (an old service does not know those).
+        ``company``: and of the peaceful ones among them, that help them; ``spread``: those of a territory all over its
+        ground, not at its middle only. An old service knows one of these or none.
         """
-        if company:
+        wishes = {"company": company, "spread": spread}
+        for wish in ({k: True for k, v in wishes.items() if v}, {"company": True} if company and spread else {}):
+            if not wish:
+                continue
             from .kbservice.client import KbError  # noqa: PLC0415
 
             try:
-                return self._ask(list, "threats", a=a, b=b, level=int(level), margin=float(margin), company=True)
+                return self._ask(list, "threats", a=a, b=b, level=int(level), margin=float(margin), **wish)
             except KbError as e:
-                log.warning("The knowledge service does not know the company of monsters: %s", e)
+                log.warning("The knowledge service does not know the monsters' %s: %s", " and ".join(wish), e)
         return self._ask(list, "threats", a=a, b=b, level=int(level), margin=float(margin))
 
     def dangerous(self, x: float, y: float, level: int, radius: float = DANGER_RADIUS) -> bool:

@@ -2,6 +2,7 @@
 
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -17,7 +18,7 @@ def bare(result):
     g.covers = lambda x, y: True
     g.calls = 0
 
-    def search(*a):
+    def search(*a, **_):
         g.calls += 1
         return result
 
@@ -51,7 +52,7 @@ class NoWayCacheTest(unittest.TestCase):
         g = bare(None)
         g._long_way = (g.cell(c.x, c.y), [a, b, c], False)
         searched = []
-        g._search = lambda start, goal, *x: searched.append(goal) or [start, goal]
+        g._search = lambda start, goal, *x, **_: searched.append(goal) or [start, goal]
         beside = Point(9000, 300, 0)
         self.assertEqual(g.find_path(beside, c), [beside, b, c])
         g.find_path(Point(9000, 9000, 0), c)  # far off it
@@ -104,6 +105,25 @@ class ThreatsTest(unittest.TestCase):
         way, asked = self.ways({True: 0, False: 1})
         self.assertIsNone(way)
         self.assertNotIn(False, asked)
+
+    def test_a_margin_without_a_way_is_searched_once(self):
+        g = geomap.GeoMap.__new__(geomap.GeoMap)
+        g._compiled = lambda *box: (None, None)
+        g._taste = lambda box, trip: trip
+        boxes = []
+
+        def search(regs, water, threats, *a):
+            boxes.append(a[6][2])  # the narrow box holds no way; the wide one is too much for the search without a taste
+            near = a[6][2] == 5 + geomap.MARGINS[0] + 1
+            return np.array([[5, 5, 0]]), 0 if near else 1 if len(a) > 11 or not threats.count else -1
+
+        shut, trip = set(), SimpleNamespace()
+        with mock.patch.object(pathfinder, "search", search):
+            args = Point(0, 0, 0), Point(80, 80, 0), g.cell(0, 0), g.cell(80, 80), [(40, 40, 0, 300)]
+            self.assertTrue(g._search(*args, trip, shut))
+            self.assertEqual((shut, len(boxes)), ({geomap.MARGINS[0]}, 2))
+            self.assertTrue(g._search(*args, None, shut))
+        self.assertEqual(boxes.count(boxes[0]), 1)
 
 
 

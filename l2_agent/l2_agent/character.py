@@ -1137,9 +1137,13 @@ class Character:
             return False  # no way there from here: from the next place perhaps
         self._shots_trip_at = time.time()
         count = self.hunt_check.norms()[SHOTS].full - shots_left(self.session, shot)
-        if count > 0 and not self._shots_of_players(shot, count) and not self.in_fight and not self._deal_waits():
+        if count > 0:
+            got = self._shots_of_players(shot, count)
             for kind in shot_kinds(shot):
-                self.market.where.in_vain(kind, town, time.time())
+                if got:
+                    self.market.where.found(kind)
+                elif not self.in_fight and not self._deal_waits():
+                    self.market.where.in_vain(kind, town, time.time())
         self._shots_for_the_party()
         return True
 

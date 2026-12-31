@@ -30,6 +30,9 @@ CFLAGS = ("-O2", "-fPIC", "-shared", "-ffp-contract=off", "-fno-fast-math", "-st
 
 _i64 = ctypes.c_int64
 _p64 = ctypes.POINTER(ctypes.c_int64)
+_p32 = ctypes.POINTER(ctypes.c_int32)
+#: the monsters are looked up by squares of ground of 2**SQUARE cells, as in ``_astar.c``
+SQUARE = 5
 
 
 class Regs(ctypes.Structure):
@@ -49,7 +52,8 @@ class Water(ctypes.Structure):
 class Danger(ctypes.Structure):
     """``Danger`` of ``_astar.c``: the aggressive monsters."""
 
-    _fields_ = [("rows", ctypes.POINTER(ctypes.c_double)), ("count", _i64)]
+    _fields_ = [("rows", ctypes.POINTER(ctypes.c_double)), ("count", _i64), ("starts", _p64), ("near", _p32),
+                *((n, _i64) for n in ("x0", "y0", "gw", "gh"))]
 
 
 class Taste(ctypes.Structure):
@@ -90,6 +94,8 @@ def _lib() -> ctypes.CDLL:
     lib.astar_is_wet.restype = ctypes.c_int
     lib.astar_peril.argtypes = [D, ctypes.c_double, ctypes.c_double, ctypes.c_double]
     lib.astar_peril.restype = ctypes.c_double
+    lib.astar_squares.argtypes = [D, _p64, _p32]
+    lib.astar_squares.restype = _i64
     lib.astar_exposure.argtypes = [D, _i64, _i64, _i64, _i64, _i64]
     lib.astar_exposure.restype = ctypes.c_double
     lib.astar_line.argtypes = [R, W, _i64, _i64, _i64, _i64, _i64, _i64, _i64, ctypes.c_int, ctypes.c_int]
@@ -144,6 +150,16 @@ def danger(rows: np.ndarray) -> Danger:
     rows = np.ascontiguousarray(rows, np.float64).reshape(-1, 4)
     d = Danger(rows.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), rows.shape[0])
     d._keep = rows
+    if len(rows):
+        lo, hi = (np.floor(v).astype(np.int64) for v in ((rows[:, :2] - rows[:, 3:]).min(0), (rows[:, :2] + rows[:, 3:]).max(0)))
+        d.x0, d.y0 = lo.tolist()
+        d.gw, d.gh = ((hi - lo >> SQUARE) + 1).tolist()
+        starts = np.empty(d.gw * d.gh + 1, np.int64)
+        d.starts = starts.ctypes.data_as(_p64)
+        near = np.empty(_lib().astar_squares(ctypes.byref(d), d.starts, None), np.int32)
+        d.near = near.ctypes.data_as(_p32)
+        _lib().astar_squares(ctypes.byref(d), d.starts, d.near)
+        d._keep = rows, starts, near
     return d
 
 

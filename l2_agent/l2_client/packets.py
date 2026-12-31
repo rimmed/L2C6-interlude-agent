@@ -201,6 +201,7 @@ class GameClientPacket(IntEnum):
     REQUEST_ACTION_USE = 0x45
     APPEARING = 0x30
     SAY2 = 0x38
+    VALIDATE_POSITION = 0x48
     REQUEST_QUEST_LIST = 0x63
     REQUEST_ACQUIRE_SKILL_INFO = 0x6B
     REQUEST_ACQUIRE_SKILL = 0x6C
@@ -398,6 +399,11 @@ def build_game_guard_reply() -> bytes:
 def build_move_to_location(tx: int, ty: int, tz: int,
                            ox: int, oy: int, oz: int, mode: int = 1) -> bytes:
     return pack(bytearray([GameClientPacket.MOVE_TO_LOCATION]) + struct.pack("<iiiiiii", tx, ty, tz, ox, oy, oz, mode))
+
+
+def build_validate_position(x: int, y: int, z: int, heading: int = 0) -> bytes:
+    """ValidatePosition (0x48): where the character is by the client's count; the last field is the boat it is on."""
+    return pack(bytearray([GameClientPacket.VALIDATE_POSITION]) + struct.pack("<iiiii", x, y, z, heading, 0))
 
 
 def build_say2(msg: str, chat_type: int = 0, target: str = "") -> bytes:
@@ -1996,6 +2002,7 @@ def parse_private_store_msg(body: bytes) -> dict:
 
 #: CharInfo between the base class and the title: 12 paperdoll ids, the C6 block of shorts with two augmentation ids
 #: (48 bytes), 14 ints of flags and speeds, 4 doubles, hair style / colour and face
+_CHAR_INFO_TO_FLAGS = 12 * 4 + 48  # the PvP flag, then the karma
 _CHAR_INFO_TO_TITLE = 12 * 4 + 48 + 14 * 4 + 4 * 8 + 3 * 4
 #: after the title: clan, crest, ally, ally crest, relation, then the bytes sitting, running, combat, dead, invisible,
 #: mount and the private store
@@ -2003,12 +2010,18 @@ _CHAR_INFO_TITLE_TO_STORE = 5 * 4 + 6
 
 
 def parse_char_info_store(body: bytes) -> dict:
-    """CharInfo (0x03): the player's ``title``, clan and alliance, whether it ``sits``, its private store (``store``)."""
+    """
+    CharInfo (0x03): the player's ``title``, clan and alliance, whether it ``sits``, its private store (``store``),
+    whether it is flagged for PvP (``pvp``) and its ``karma``.
+    """
     name_end = _read_utf16le_string(body, 21)[1]
+    flags = name_end + 12 + _CHAR_INFO_TO_FLAGS
+    pvp, karma = struct.unpack_from("<ii", body, flags) if flags + 8 <= len(body) else (0, 0)
     pos = name_end + 12 + _CHAR_INFO_TO_TITLE
     title, pos = _read_utf16le_string(body, pos)
     clan_id, _crest, ally_id = struct.unpack_from("<iii", body, pos) if pos + 12 <= len(body) else (0, 0, 0)
     pos += _CHAR_INFO_TITLE_TO_STORE
     if pos >= len(body):
         return {}
-    return {"title": title, "sits": body[pos - 6] == 0, "store": body[pos], "clan_id": clan_id, "ally_id": ally_id}
+    return {"title": title, "sits": body[pos - 6] == 0, "store": body[pos], "clan_id": clan_id, "ally_id": ally_id,
+            "pvp": bool(pvp), "karma": karma}

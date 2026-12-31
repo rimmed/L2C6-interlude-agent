@@ -89,7 +89,7 @@ class Journal:
     def note_sent(self, data: bytes) -> None:
         opcode = data[2]
         self.sent[opcode] += 1
-        if opcode not in (GameClientPacket.NET_PING, GameClientPacket.MOVE_TO_LOCATION):
+        if opcode not in (GameClientPacket.NET_PING, GameClientPacket.MOVE_TO_LOCATION, GameClientPacket.VALIDATE_POSITION):
             self.ring.append((time.time(), ">", opcode, len(data) - 2, data[2:2 + HEAD].hex()))
 
     def note_received(self, body: bytes, now: float, handled: set[int]) -> None:

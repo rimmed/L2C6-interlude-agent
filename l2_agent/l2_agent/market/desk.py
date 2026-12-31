@@ -82,6 +82,8 @@ TRADE_MATERIALS = (1864, 1867, 1868, 1869, 1870, 1871, 1872, 1865, 1866)
 TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
 #: a trader pays at most, and sells at least, this share of the value (its margin)
 TRADER_BUYS_TO, TRADER_SELLS_FROM = 0.85, 0.95
+#: whether merchants sell a thing is asked again after so many seconds, when the answer was no
+ASK_AGAIN_S = 600.0
 #: with so much of the bag taken, or of the load, or less adena than this a level, materials go to the merchant (estimates; over
 #: half of the load a character regenerates worse)
 FULL_SLOTS, FULL_LOAD, POOR_PER_LEVEL = 0.7, 0.45, 500
@@ -169,10 +171,12 @@ class MarketDesk:
         self._context: tuple[float, Context] | None = None
         self.economy = motives.get("economy", 0.5)
         self.risk = traits.get("risk", 0.5)
+        #: item id -> whether merchants sell it, and until when that is taken for true
+        self._sold_by_npc: dict[int, tuple[bool, float]] = {}
         # the agent's own memory of prices, nobody else reads it; an orderly one keen on trading remembers better
         memory = 0.6 * traits.get("conscientiousness", 0.5) + 0.4 * motives.get("economy", 0.5)
         self.prices = PriceBook(k, motives.get("economy", 0.5), traits.get("honesty", 0.5),
-                                root / "prices" / f"{agent}.json", sold_by_npc=lambda i: bool(k.sellers_of(i)),
+                                root / "prices" / f"{agent}.json", sold_by_npc=self._merchants_have,
                                 memory=memory, seed=agent, relevance=self._relevance,
                                 importance_mode=importance_mode or os.environ.get("L2_PRICE_IMPORTANCE", "relevance"),
                                 rare=self._rare, gear=self._is_gear, plain=self._at_value,
@@ -539,10 +543,10 @@ class MarketDesk:
         spot = self.market_spot()
         return spot is not None and self.session.distance(spot.x, spot.y) <= MARKET_RADIUS
 
-    def _walk_to(self, x: float, y: float, arrive: float = 60.0) -> bool:
+    def _walk_to(self, x: float, y: float, arrive: float = 60.0, z: float | None = None) -> bool:
         if self.traveller is None:
             return False
-        return bool(self.traveller.walk(Point(int(x), int(y), self.session.position[2]), arrive=arrive))
+        return bool(self.traveller.walk(Point(int(x), int(y), int(self.session.position[2] if z is None else z)), arrive=arrive))
 
     def _go_meet(self, spot: Point, stop: Callable[[], bool]) -> bool:
         """To the place of a deal, over the gatekeepers when it is far, until ``stop()``."""
@@ -582,6 +586,17 @@ class MarketDesk:
         return MarketView(self.on_market, unseen, self.minutes_left(),
                           ADENA_PER_LEVEL_MIN * max(int(getattr(s.char, "level", 1) or 1), 1),
                           frozenset(shop.get("name", "") for shop in buyers), town=self.town, pressed=self._pressed())
+
+    def _merchants_have(self, item_id: int) -> bool:
+        """
+        Whether some merchant sells the thing: asked for every price, so the answer of the service is kept. A no may only mean
+        that the service was away: it is asked again after a while.
+        """
+        sold, until = self._sold_by_npc.get(item_id, (False, 0.0))
+        if time.monotonic() >= until:
+            sold = bool(self.session.knowledge.sellers_of(item_id))
+            self._sold_by_npc[item_id] = sold, math.inf if sold else time.monotonic() + ASK_AGAIN_S
+        return sold
 
     def _pressed(self) -> bool:
         """The bag is getting full, or the adena is gone: the loot has to go, for whatever a merchant gives."""
@@ -810,6 +825,8 @@ class MarketDesk:
             ask = p.ask(b.item_id)
             if self.craft is not None and b.kind == "product":  # not under what it cost to make
                 least, ask = max(least, self.craft.least(b.item_id)), self.craft.price(b.item_id)
+                if p.sold_by_npc(b.item_id):  # made already: what it cost does not make it dearer than the merchant's
+                    least = min(least, ask)
             if b.item_id in CRYSTALS:
                 ask = self._crystal_ask(b.item_id)
                 least = max(least, self.craft.crystals.least(b.item_id) if self.craft is not None else 0)
@@ -883,7 +900,7 @@ class MarketDesk:
         """A deal agreed in the chat, window to window (:class:`DirectDeal`); its prices go to the price book."""
         self.close_stores()  # the server lets nobody trade who sits in a store
         dd = DirectDeal(self.session, social, self.prices.honesty, self.rng, say,
-                        lambda x, y: self._walk_to(x, y, 80.0), self.session.knowledge.item_name, self.log,
+                        lambda x, y, z: self._walk_to(x, y, 80.0, z), self.session.knowledge.item_name, self.log,
                         lambda spot, stop: self._go_meet(spot, stop),
                         lambda open_: self._sell_beside(give) if open_ else self._close_store())
         result = dd.run(player, give, take, wait_s, spoke, off, place, town, heard)
