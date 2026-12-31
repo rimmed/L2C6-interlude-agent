@@ -1,7 +1,6 @@
 """
 Two dwarves of one player: what each of them makes, what they make and bring one another
-(:mod:`l2_agent.craft.circle`, :mod:`l2_agent.craft.handover`), and who raises a second one
-(:mod:`l2_agent.craft.smith_wish`). No server.
+(:mod:`l2_agent.craft.circle`, :mod:`l2_agent.roster.supply`). No server.
 
 Run from ``l2_agent/``: ``python -m unittest tests.test_two_dwarves``.
 """
@@ -14,13 +13,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from l2_agent.agent import Agent
-from l2_agent.config import CharacterConfig, State
 from l2_agent.craft.circle import ANY, COMMON, FRESH_S, TOP, TOP_FROM, CraftCircle, CraftRole, Smith
-from l2_agent.craft.handover import AGAIN_S, Handover, TakePlay
 from l2_agent.craft.recipes import Recipe
-from l2_agent.craft.smith_wish import ARTISAN, DWARVEN_FIGHTER, SmithWish
 from l2_agent.pilot import Pilot
+from l2_agent.roster.supply import AGAIN_S, Supply, TakePlay
 from l2_agent.session import SessionConfig
 from tests.recipe_bench import Bench
 from tests.test_gear_craft import CHAIN, COKES, HEMP, MOLD, PARTS, RECIPES, SILVER, GearCase
@@ -58,7 +54,7 @@ class CircleTest(Folder):
     def test_what_the_other_one_told(self):
         a, b = self.circle("a"), self.circle("b")
         self.assertEqual((a.others(), a.maker(MOLD), a.needs()), ([], None, {}))
-        b.tell(Smith("b", level=60, recipes=[34], needs={HEMP: 15}, at=self.now))
+        b.tell(Smith("b", level=60, craft=7, recipes=[34], needs={HEMP: 15}, at=self.now))
         self.assertEqual([s.account for s in a.others()], ["b"])
         self.assertEqual((a.maker(MOLD).id, a.maker(HEMP), a.needs()), (34, None, {HEMP: 15}))
         self.assertEqual((b.others(), b.maker(MOLD), b.needs()), ([], None, {}))
@@ -177,11 +173,11 @@ class HandoverTest(Pair):
 
         self.give = mock.Mock(return_value=given)
         for name, by in (("Window", window), ("Escort", lambda *_: SimpleNamespace(give=self.give))):
-            p = mock.patch(f"l2_agent.craft.handover.{name}", by)
+            p = mock.patch(f"l2_agent.roster.supply.{name}", by)
             p.start()
             self.addCleanup(p.stop)
         self.now = NOW
-        return Handover(c, desk.craft.circle, self.pilot, {"other": SessionConfig(account="other")}, lambda: self.now)
+        return Supply(c, desk.craft.circle, self.pilot, {"other": SessionConfig(account="other")}, lambda: self.now)
 
     def test_brings_what_is_needed(self):
         h = self.handover({MOLD: 1}, needs={MOLD: 1, HEMP: 15}, adena=500_000)
@@ -215,47 +211,6 @@ class TakePlayTest(unittest.TestCase):
             play.session.world.dead = True
             play.step(2.0)
         answer.assert_called_once_with(1.0)
-
-
-class SmithWishTest(Folder):
-    def wish(self, passed=1e6, economy=0.8, patience=0.7):
-        State(recipes_passed=passed).save(self.dir / "state_smith.json")
-        return SmithWish(SessionConfig(account="smith"), SimpleNamespace(economy=economy, conscientiousness=patience),
-                         self.dir, random.Random(1))
-
-    def test_who_wants_one(self):
-        self.assertTrue(self.wish().due())
-        self.assertFalse(self.wish(passed=50_000).due())
-        self.assertFalse(self.wish(economy=0.55).due())
-        self.assertFalse(self.wish(patience=0.5).due())
-        self.assertTrue(self.wish(passed=150_000, economy=0.98).due())
-        self.assertFalse(self.wish(passed=150_000, economy=0.65).due())
-
-    def test_a_dwarf_of_its_own_account(self):
-        wish = self.wish()
-        login, cfg = wish.login(), wish.cfg(CharacterConfig(mind=True))
-        self.assertEqual((login.account, login.newcomer.look([])["class_id"]), ("smiths", DWARVEN_FIGHTER))
-        self.assertEqual((cfg.mind, State.load(self.dir / "state_smiths.json").profession), (False, ARTISAN))
-
-    def test_grown_it_goes_on_with_a_mind_and_has_its_sessions(self):
-        wish = self.wish()
-        (self.dir / "status").mkdir()
-        (self.dir / "status" / "smiths.json").write_text(json.dumps({"class_id": ARTISAN, "level": 22}))
-        self.assertTrue(wish.grown())
-        self.assertTrue(wish.cfg(CharacterConfig(mind=True)).mind)
-        share = sum(wish.plays() for _ in range(2000)) / 2000
-        self.assertTrue(wish.SHARE[0] < share < wish.SHARE[1])
-
-    def test_the_agent_plays_one_of_the_two(self):
-        self.wish()
-        for plays, account in ((True, "smiths"), (False, "smith")):
-            with mock.patch.object(SmithWish, "plays", return_value=plays), \
-                    mock.patch.object(SmithWish, "due", return_value=True), \
-                    mock.patch("l2_agent.agent.GEODATA", self.dir / "none"):
-                agent = Agent("t", [SessionConfig(account="smith")], CharacterConfig(state_dir=self.dir), self.dir,
-                              smith=True)
-            self.assertEqual([c.account for c in agent.characters], [account])
-            self.assertEqual((sorted(agent.dwarves), agent.pilot.windows), (["smith", "smiths"], []))
 
 
 if __name__ == "__main__":

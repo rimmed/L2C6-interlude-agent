@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -43,8 +43,8 @@ NAME_TAKEN, NAME_TOO_LONG, NAME_BAD = 2, 3, 4
 class Newcomer:
     """The account ``name`` of an agent (its number in our files, not its login) and the character on it."""
 
-    def __init__(self, name: str, persona: Persona, state_dir: Path, profession: int = 0):
-        """``profession``: the first class is settled already (a crafter's healer); else the player chooses."""
+    def __init__(self, name: str, persona: Persona, state_dir: Path, wanted: Mapping[int, float] | None = None):
+        """``wanted``: the first classes that will do, each with its weight (a player that needs a healer); else any."""
         self.name = name
         self.persona = persona
         self.rng = random.Random(f"newcomer/{name}")  # a crash before the character is there changes no choice
@@ -52,7 +52,7 @@ class Newcomer:
         self.names = NameMaker(name, self.rng)
         self.taste = CharacterTaste(persona)
         self.choice: CharacterChoice | None = None
-        self._settled = profession
+        self._wanted = wanted
 
     @staticmethod
     def folder(state_dir: Path) -> Path:
@@ -99,12 +99,13 @@ class Newcomer:
 
     def look(self, templates: list[dict]) -> dict:
         offered = {t["class_id"] for t in templates}
-        wanted = PROFESSIONS[self._settled] if self._settled else self.taste.choose(self.rng, offered)
+        wanted = PROFESSIONS[self.rng.choices(list(self._wanted), list(self._wanted.values()))[0]] if self._wanted \
+            else self.taste.choose(self.rng, offered)
         race = RACES[wanted.base]
         looks = Looks.choose(race, float(getattr(self.persona, "openness", 0.5)), self.rng)
         self.choice = CharacterChoice(name=self.names.first(), race=race, class_id=wanted.base, **asdict(looks),
                                       profession=wanted.class_id,
-                                      reason="needed" if self._settled else self.taste.reason(wanted.class_id))
+                                      reason="needed" if self._wanted else self.taste.reason(wanted.class_id))
         return self.choice.packet()
 
     def refused(self, reason: int) -> dict | None:

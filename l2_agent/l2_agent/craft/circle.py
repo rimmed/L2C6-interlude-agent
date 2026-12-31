@@ -1,6 +1,6 @@
 """
-Dwarves that work for one another: two of one player so far. Each writes down what it can make and what it lacks; one
-does not learn what the other makes already, and makes for it what that one lacks.
+The characters of one player that work for one another: its crafters, and those they work for. Each writes down what it can
+make and what it lacks; one does not learn what the other makes already, and makes for it what that one lacks.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ class Smith:
     account: str
     name: str = ""
     level: int = 0
-    #: its level of Create Item, and the free places in its book
+    #: its level of Create Item (0: no crafter), and the free places in its book
     craft: int = 0
     room: int = 0
     adena: int = 0
@@ -87,7 +87,7 @@ class CraftCircle:
         return [s for s in self._smiths.values() if s.account != self.account and now - s.at < FRESH_S]
 
     def role(self, level: int) -> CraftRole:
-        return CraftRole.of(level, [s.level for s in self.others()])
+        return CraftRole.of(level, [s.level for s in self.others() if s.craft])
 
     def maker(self, item_id: int) -> Recipe | None:
         """The recipe another one makes it by."""

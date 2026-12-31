@@ -174,7 +174,7 @@ class Mind:
     def __init__(self, character: "Character"):
         self.character = character
         s = self.session = character.session
-        self.port = MindPort(character.account)
+        self.port = MindPort(character.home)
         self.book = DirectiveBook()
         self.feed = EventFeed(s)
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
@@ -1442,7 +1442,7 @@ class Mind:
             "closed": [d.brief() for d in self.book.closed[-5:]],
             "chat": [{"t": round(line["time"]), "ch": line["channel"], "name": line["name"], "text": line["text"],
                       "own": line["own"]} for line in list(s.chat)[-10:]],
-            **({"aims": c.watch.status()} if c.watch is not None else {}),
+            **({"aims": aims} if (aims := c.leanings()) else {}),
             "persona": {**persona.traits, **persona.motives},
             "mood": {"tilt": round(mood.tilt, 2), "boredom": round(mood.boredom, 2), "fatigue": round(mood.fatigue, 2)},
         }

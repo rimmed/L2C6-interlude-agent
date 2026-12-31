@@ -17,7 +17,7 @@ keeps in `checkpoints/agent/accounts/aden401.json` (readable by its owner only; 
    motives; the persona moves the odds and settles nothing. Sex, hair, its colour and the face are chosen too.
 4. **The name** (`names.py`). Taken: the same with a number or letter more, then another one. Up to 12 tries.
 
-A crafter's healer or second dwarf (`craft/twink.py`) comes the same way, with its class settled by what the crafter needs.
+A second character (`l2_agent/roster`) comes the same way, with its class among those that fit what the player needs.
 In a long run a row of `plan.json` with the `account` alone is such an agent.
 
 ## The port of the agents

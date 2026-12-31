@@ -43,7 +43,7 @@ class Folder(unittest.TestCase):
         self.dir = Path(d.name)
 
     def newcomer(self, name="aden401", profession=0, **values):
-        return Newcomer(name, persona(**values), self.dir, profession)
+        return Newcomer(name, persona(**values), self.dir, {profession: 1.0} if profession else None)
 
 
 class AccountTest(Folder):

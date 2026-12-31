@@ -143,13 +143,16 @@ class MarketDesk:
 
     def __init__(self, session, agent: str, traits: dict[str, float], motives: dict[str, float],
                  trader=None, traveller=None, keep: set[int] | frozenset = frozenset(), root: Path | None = None,
-                 rng: random.Random | None = None, importance_mode: str | None = None):
+                 rng: random.Random | None = None, importance_mode: str | None = None,
+                 own: str = ""):
         self.session = session
         self.trader = trader
         self.traveller = traveller
         self.rng = rng or random.Random()
         root = root or MARKET_DIR
         self.agent, self.root = agent, root
+        #: the files of this character alone go by this name: a player with several remembers the prices for all of them
+        self.own = own = own or agent
         self.log = MarketLog(agent, root)
         k = session.knowledge
         self.relevance = Relevance(self._grade_of, self._is_material)
@@ -205,7 +208,7 @@ class MarketDesk:
         self.gather = GatherWish(k, self.prices, self._spoils, lambda: int(session.char.level), self._own_order)
         self.disposition.gather = self.gather
         #: the recipes other players asked for
-        self.commissions = Commissions(self.root / "commissions" / f"{agent}.json")
+        self.commissions = Commissions(self.root / "commissions" / f"{own}.json")
         self.gather.asked = self.commissions.prices
         self.disposition.asked_for = lambda i: self.stock.kind(i) == "recipe" and self.commissions.of(i) is not None
         self._recipe_names: dict[int, str] = {}
@@ -231,7 +234,7 @@ class MarketDesk:
         self.browser = ShopBrowser(session, self._walk_to, self.prices, self.log)
         #: thing -> (paid to the stores for it, how many it had then), until most of them are used up
         self._paid: dict[int, tuple[int, int]] = {}
-        self.offline = OfflineShop(self, root / "offline" / f"{agent}.json")
+        self.offline = OfflineShop(self, root / "offline" / f"{own}.json")
         self.minutes_left: Callable[[], float] = lambda: 120.0
         self.decisions: list[Decision] = []
         self.decided_at = 0.0
@@ -309,13 +312,13 @@ class MarketDesk:
         :meth:`dress` and, for a crafter, :meth:`take_up`.
         """
         if self.stockroom is None:
-            self.stockroom = Stockroom(self.trader, self.traveller, self.root / "stockroom" / f"{self.agent}.json")
+            self.stockroom = Stockroom(self.trader, self.traveller, self.root / "stockroom" / f"{self.own}.json")
         self.crafters = KnownCrafters(self.root / "crafters" / f"{self.agent}.json")
         self.orders = CraftWish(
             self.session, self.crafters, lambda i: self.gear.better(i) if self.gear is not None else 0.0, self.sources, self.demand,
             lambda i: self.session.item_count(i) + self.stockroom.count(i), self.risk, shots,
             lambda i: self.craft is not None and self.craft.knows(i), lambda: self.gear.saved() if self.gear is not None else 0,
-            self.root / "orders" / f"{self.agent}.json", self.log)
+            self.root / "orders" / f"{self.own}.json", self.log)
         self.client = CraftClient(self.session, self.browser, self.log)
         self.stock.held_back = self._keeps
         return self.orders

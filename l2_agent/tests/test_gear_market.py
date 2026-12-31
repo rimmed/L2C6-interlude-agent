@@ -432,7 +432,7 @@ class BrowseTest(MarketCase):
         if offer:
             desk.browser.offers[7] = (time.time(), [{"item_id": PLATE, "count": 1, "price": offer}])
         player = SimpleNamespace(market=desk, session=session, persona=SimpleNamespace(
-            economy=0.5, openness=0.5, conscientiousness=0.5), in_fight=False, handover=None, _must_shop=lambda: not supplies,
+            economy=0.5, openness=0.5, conscientiousness=0.5), in_fight=False, handover=None, _asks_buffs=lambda: False, _must_shop=lambda: not supplies,
             traveller=SimpleNamespace(town=SimpleNamespace(contains=lambda *_: True)))
         return {o.step[0]: o.score for o in Character._market_options(player)}
 
@@ -531,7 +531,7 @@ class SellingLikedTest(unittest.TestCase):
             chosen=lambda way: [1] if way == "market_sell" else [], gain=lambda _way: gain,
             trip_gain=lambda: elsewhere if on_market else gain, buy_items=lambda: list(lacks))
         player = SimpleNamespace(
-            market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, handover=None,
+            market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, handover=None, _asks_buffs=lambda: False,
             _kept_for_work=lambda: False, _to_break=lambda: list(breaks), _broken_off=broken_off, _must_shop=lambda: False,
             cfg=SimpleNamespace(craft_service=bool(serves)), _bought_at=time.time() - sat_ago, _sat=sat,
             persona=SimpleNamespace(economy=economy, openness=0.5, conscientiousness=0.5),
