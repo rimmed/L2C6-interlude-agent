@@ -40,6 +40,9 @@ class CharacterConfig:
     market: bool = True
     #: the character plays the Seven Signs from level 20 on (:mod:`l2_agent.signs`): a side, the stones, the dungeons
     signs: bool = True
+    #: a crafter sits in a craft store and works for others out of their goods (:mod:`l2_agent.craft.service`). Off until it
+    #: has been tried on the live server; ``--craft-service`` or ``L2_CRAFT_SERVICE=1`` turns it on
+    craft_service: bool = field(default_factory=lambda: os.environ.get("L2_CRAFT_SERVICE") == "1")
     #: the second class the character goes for (``second_career.SECOND_PROFESSIONS``), 0: none
     second_class: int = 0
     #: the language model is asked when a quest of the second class change does not get on
@@ -72,6 +75,8 @@ class State:
     quest_slow: dict[str, int] = field(default_factory=dict)
     #: quest id -> {item id: how many} its NPC waits for: not gone on with before they are there or affordable
     quest_lacks: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: quest id -> when it last died at it alone (:class:`~.questneeds.LoneDeaths`)
+    quest_deaths: dict[str, list[float]] = field(default_factory=dict)
     deaths: int = 0
     started: float = field(default_factory=time.time)
     #: the first class it goes for (``profession.PROFESSIONS``), 0: not chosen yet
@@ -84,8 +89,12 @@ class State:
     gem_done: bool = False
     #: Warehouse NPCs without a private warehouse (freightmen)
     no_warehouse: list[int] = field(default_factory=list)
+    #: the coupons of the Adventurers' Guild it has had, one of each for a character (:mod:`l2_agent.guild_arms`)
+    guild_coupons: list[int] = field(default_factory=list)
     #: seconds it sat for MP over its craft (:mod:`l2_agent.craft.healer_wish`)
     mana_waited: float = 0.0
+    #: the hours it hunted of late and the adena they brought (:class:`~.income.Income`)
+    income: list[float] = field(default_factory=list)
     #: adena a day the recipes would have earned that had no place in its book (:mod:`l2_agent.craft.smith_wish`)
     recipes_passed: float = 0.0
     #: the level at which it reached the goal its player had set for it (``CharacterConfig.goal_level``), 0: not yet

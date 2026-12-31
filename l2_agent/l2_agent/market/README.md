@@ -9,14 +9,16 @@ Private stores of players and what a character does with its loot (stages 1-5 of
 | `disposition.py` | `LootDisposition` | per batch: `keep` (warehouse), `sell_to_buyshop`, `market_sell` (own store), `npc_sell`; score = adena - minutes x what a minute is worth + future-need bonus, the persona shifts it |
 | `gather_wish.py` | `GatherWish` | what other players buy (ads, buy stores) and what a crafter lacks itself: the grounds whose monsters give it are liked more, a spoiler spoils them, the loot goes to the buyer, in another town too. Needs `givers` of the knowledge service: restart it with this code |
 | `shop.py` | `PrivateShop` | the character's own sell / buy store: open, sit, close, deals |
-| `browse.py` | `ShopBrowser` | the stores around: look (prices go to the PriceBook), buy, sell to a buy store |
+| `browse.py` | `ShopBrowser` | the stores around: look (prices go to the PriceBook; a craft store's recipes and fees only to the journal), buy, sell to a buy store |
+| `../craft/shop.py`, `../craft/service.py` | `CraftShop`, `CraftService` | the craft store of a dwarf: open, sit, close, jobs; what it offers and the fee for a run: a share of what the customer saves against the finished piece. Off without `--craft-service` / `L2_CRAFT_SERVICE=1` |
+| `crafters.py`, `craft_wish.py`, `craft_client.py` | `KnownCrafters`, `CraftWish`, `CraftClient` | the customer of a craft store: which crafters it met and what they make; the one piece it gathers for (its goods are held back, the rest is bought, asked for in the chat or hunted), or a thing to sell it has all the goods for; the order, run by run, only for what is on the list at the fee it reckoned with. The same switch |
 | `desk.py` | `MarketDesk` | all of it for one character: the market spot, the plan, the steps |
 | `journal.py` | `MarketLog` | `checkpoints/agent/market/<agent>.jsonl`: decisions with every score, stores, deals, prices seen |
 | `deal.py` | `DirectDeal` | a deal agreed in the chat, window to window: the partner's side looked into before OK; a short OK is cancelled (twice: a cheat); a sly persona's "forgotten" piece |
 | `offline.py` | `OfflineShop` | the offline store: open a store and leave with Logout (the server keeps it), come back and count from the bag and the adena what sold; what was left: `<market dir>/offline/<agent>.json` |
 
 The package imports neither `mind` nor `society`. The utility AI's steps (`character.py`): `market_sell`,
-`sell_to_buyshop`, `browse_shops`, `warehouse_deposit`, `npc_sell` (in a town only). The mind's commands:
+`craft_service`, `craft_order`, `sell_to_buyshop`, `browse_shops`, `warehouse_deposit`, `npc_sell` (in a town only). The mind's commands:
 
 ```
 $M do '{"kind":"shop_open","args":{"kind":"sell","minutes":20}}' --why "..."          # the loot decided for the store

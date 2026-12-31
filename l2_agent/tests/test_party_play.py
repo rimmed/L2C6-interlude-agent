@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from l2_agent.knowledge import Point
 from l2_agent.mind.party_play import AGGRESSION, PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
+from l2_client.tools.data import skill_data
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
@@ -616,6 +617,47 @@ class TakenTest(unittest.TestCase):
         play._engage(10)
         self.assertEqual(len([n for n in s.notes if n["kind"] == "taken"]), 1)
 
+
+class CasterStrikesTest(unittest.TestCase):
+    """2026-12-29: the party play sent mages to strike past the rule of the model, no staff while a spell is ready."""
+
+    @classmethod
+    def setUpClass(cls):
+        skill_data.load_skill_data()
+
+    def make(self, class_id=10, mp=200, reuse=0.0, skills=(1177, 1027)):
+        s = FakeSession()
+        s.char.class_id, s.char.cur_mp = class_id, mp
+        e = s.encoder
+        e.caster_classes = frozenset({10, 25, 38})
+        e._own_slots = {i: skill_data.get_skill_info(k, 1) for i, k in enumerate(skills)}
+        e._cooldown_until = {1177: time.time() + reuse}
+        e._skill_usable = lambda skill, now: e._cooldown_until.get(skill, 0.0) <= now
+        s.mob(10, 40, 0)
+        s.world.target_id, s.world.target_alive = 10, lambda: True
+        s.world.cast_until = s.world.last_hit_at = 0.0
+        return s, PartyPlay(s, FakeFighter(s), None, "lead", tuning=dict(DEFAULTS))
+
+    def struck(self, s):
+        return packets.build_attack_request(10, *s.position) in s.sent
+
+    def test_no_blow_with_a_spell_ready(self):
+        for case, blow in (({}, False), ({"reuse": 5.0}, True), ({"mp": 0}, True), ({"skills": (1027,)}, True), ({"class_id": 0}, True)):
+            with self.subTest(**case):
+                s, play = self.make(**case)
+                play._keep_hitting(time.time(), {10})
+                self.assertEqual(self.struck(s), blow)
+                s, play = self.make(**case)
+                play._engage(10)
+                self.assertEqual(self.struck(s), blow)
+                self.assertEqual(s.world.target_id, 10, "the target in any case")
+
+    def test_a_blow_asked_for_is_struck(self):
+        s, play = self.make()
+        play._engage(10, strike=True)
+        self.assertTrue(self.struck(s))
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -662,6 +704,137 @@ class SpoilerTest(unittest.TestCase):
         del s.npcs[7]  # the corpse is gone
         self.assertFalse(play._spoiler(now + 7.0))
         self.assertEqual(play._spoils, {})
+
+
+class OtherPartiesTest(unittest.TestCase):
+    """2026-12-30: three parties in the Ruins of Agony ran after the same monsters, blow for blow."""
+
+    THEIR_TANK, THEIR_ROGUE = 501, 502
+
+    def ground(self, *mobs):
+        s, play = make(way="lead")
+        s.players |= {self.THEIR_TANK: (900, 0), self.THEIR_ROGUE: (950, 50)}
+        for oid, x in mobs:
+            s.mob(oid, x, 0)
+        s.mob(99, 960, 0)
+        return s, play
+
+    def test_a_monster_another_party_began_with_is_left_to_it(self):
+        s, play = self.ground((11, 500))
+        now = time.time()
+        play.tick(now)
+        self.assertEqual(play.pull, 11)
+        play.listen(attack(self.THEIR_TANK, 11), now + 1)
+        s.mob(12, -600, 0)
+        play._keep_pull(now + 1.1)
+        self.assertEqual((play.pull, 11 in s.world.ignored), (0, True), "the real world drops the target with it")
+        self.assertTrue(any(n["kind"] == "pull_given_up" for n in s.notes))
+        play._choose_pull(now + 1.2)
+        self.assertEqual(play.pull, 12)
+
+    def test_ours_stays_ours_when_they_join_in(self):
+        s, play = self.ground((11, 500))
+        now = time.time()
+        play.tick(now)
+        play.listen(attack(HEALER, 11), now + 1)
+        play.listen(attack(self.THEIR_TANK, 11), now + 1.5)
+        play._keep_pull(now + 2)
+        self.assertEqual(play.pull, 11)
+        self.assertFalse(play.theirs(11, now + 2))
+
+    def test_what_hits_us_is_fought_whoever_began(self):
+        s, play = self.ground((11, 500))
+        now = time.time()
+        play.listen(attack(self.THEIR_TANK, 11), now)
+        self.assertTrue(play.theirs(11, now + 0.1))
+        play.listen(attack(11, HEALER), now + 1)
+        self.assertFalse(play.theirs(11, now + 1.1))
+
+    def test_a_monster_that_came_back_is_a_new_one(self):
+        s, play = self.ground((11, 500))
+        now = time.time()
+        play.listen(attack(self.THEIR_TANK, 11), now)
+        self.assertFalse(play.theirs(11, now + 60))
+        play.listen(attack(HEALER, 11), now + 60)
+        play.listen(attack(self.THEIR_TANK, 11), now + 61)
+        self.assertFalse(play.theirs(11, now + 62))
+
+    def test_a_party_takes_the_next_one_on_its_own_side(self):
+        s, play = self.ground((11, 650), (12, -700))
+        now = time.time()
+        play._choose_pull(now)
+        self.assertEqual(play.pull, 11, "those who only stand there take nothing")
+        play.pull = 0
+        play.listen(attack(self.THEIR_TANK, 99), now)
+        play._choose_pull(now + 1)
+        self.assertEqual(play.pull, 12)
+        play.pull = 0
+        s.npcs[12].dead = True
+        play._choose_pull(now + 2)
+        self.assertEqual(play.pull, 11, "nothing else is left")
+
+    def test_two_parties_at_one_spot_part(self):
+        """Both see the last monster die at the same moment; each of the next ones is of one party only."""
+        now, picks = time.time(), []
+        for me, healer, other in (((0, 0, -5000), (60, 0), (200, 40)), ((200, 40, -5000), (180, 90), (0, 0))):
+            s, play = make(way="lead")
+            s.position, s.players = me, {HEALER: healer, self.THEIR_TANK: other}
+            for oid, x, y in ((11, 500, 60), (12, -650, 0), (99, 100, 0)):
+                s.mob(oid, x, y)
+            play.listen(attack(self.THEIR_TANK, 99), now)
+            s.npcs[99].dead = True
+            play._choose_pull(now + 1)
+            picks.append(play.pull)
+        self.assertEqual(picks, [12, 11])
+
+    def stand(self, s, play, now, seconds, *who):
+        """So many seconds beside others who strike a monster every five; whether the spot is theirs at the end."""
+        held = False
+        for i in range(0, seconds, 5):
+            for p in who:
+                play.listen(attack(p, 99), now + i)
+            held = play.strangers.hold_the_spot(now + i)
+        return held
+
+    def test_who_was_here_first_holds_the_spot(self):
+        now = time.time()
+        s, play = self.ground()
+        self.assertFalse(self.stand(s, play, now, 40, self.THEIR_TANK), "somebody passes by")
+        self.assertTrue(self.stand(s, play, now + 40, 60, self.THEIR_TANK))
+        self.assertFalse(play.strangers.hold_the_spot(now + 400), "they are gone")
+        s, play = self.ground()
+        self.stand(s, play, now, 300)
+        self.assertFalse(self.stand(s, play, now + 300, 200, self.THEIR_TANK), "we were here first")
+        s.position = (4000, 0, -5000)  # ... and now we come to where they are
+        s.players |= {self.THEIR_TANK: (4300, 0), self.THEIR_ROGUE: (4350, 0)}
+        play.strangers._met.clear()
+        self.assertTrue(self.stand(s, play, now + 500, 100, self.THEIR_TANK))
+
+    def test_a_lone_hunter_and_our_clan_hold_nothing(self):
+        now = time.time()
+        s, play = self.ground()
+        del s.players[self.THEIR_ROGUE]
+        self.assertFalse(self.stand(s, play, now, 200, self.THEIR_TANK))
+        s, play = self.ground()
+        s.char.clan_id = 7
+        s.player_info |= {p: {"name": "x", "clan_id": 7} for p in (self.THEIR_TANK, self.THEIR_ROGUE)}
+        self.assertFalse(self.stand(s, play, now, 200, self.THEIR_TANK))
+
+    def test_one_that_attacks_the_character_is_fought_whoever_began(self):
+        s, play = self.ground((11, 500))
+        now = time.time()
+        play.listen(attack(self.THEIR_TANK, 11), now)
+        s.char.radar.entries[11]["attacking_me_until"] = now + 5
+        self.assertFalse(play.theirs(11, now + 1))
+
+    def test_the_members_leave_it_too(self):
+        s, play = self.ground((11, 300))
+        play.way = "follow"
+        now = time.time()
+        s.player_targets[HEALER] = (11, now)
+        self.assertIn(11, play.wanted(now))
+        play.listen(attack(self.THEIR_TANK, 11), now + 1)
+        self.assertNotIn(11, play.wanted(now + 2))
 
 
 class AfterwardsTest(unittest.TestCase):

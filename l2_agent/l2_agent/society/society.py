@@ -408,7 +408,7 @@ class Society:
             if not isinstance(out, Say):
                 self._send(link, out)
                 continue
-            text = link.talker.finish(out.text, cut=False, smile=False)
+            text = out.text if out.exact else link.talker.finish(out.text, cut=False, smile=False)
             self._schedule(link, out.channel, text, out.to, now,
                            {"speaker": out.to, "channel": out.channel, "kind": out.kind, "backend": "party"},
                            list(out.then), tries=TRIES if out.kind == "party_talk" else 0)

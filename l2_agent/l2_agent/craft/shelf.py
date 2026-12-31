@@ -48,15 +48,18 @@ PAYS_IN_DAYS = 3.0
 class RecipeValue:
     """What recipes earn one crafter, in adena a day."""
 
-    def __init__(self, planner: CraftPlanner, clock: Callable[[], float] = time.time):
+    def __init__(self, planner: CraftPlanner, clock: Callable[[], float] = time.time, ahead: int = 0):
         self.planner = planner
         self.clock = clock
+        #: with the skills it will have so many levels on
+        self.ahead = ahead
         #: recipe item -> whether a monster gives it
         self._given: dict[int, bool] = {}
 
     def usable(self, recipe: Recipe) -> bool:
         p = self.planner
-        return not p.book.refusal(recipe) and recipe.mp <= (p.session.char.max_mp or 0) and p._can_supply(recipe)
+        return not p.refuses(recipe, self.ahead) and recipe.mp <= (p.session.char.max_mp or 0) \
+            and p._can_supply(recipe, self.ahead)
 
     def of(self, recipes: Iterable[Recipe]) -> "Books":
         recipes = [r for r in recipes if self.usable(r)]
@@ -230,9 +233,9 @@ class Choice:
 class RecipeShelf:
     """The places of the books of one crafter: what to learn, what to forget, what to sell, what to look for."""
 
-    def __init__(self, planner: CraftPlanner, clock: Callable[[], float] = time.time):
+    def __init__(self, planner: CraftPlanner, clock: Callable[[], float] = time.time, ahead: int = 0):
         self.planner = planner
-        self.value = RecipeValue(planner, clock)
+        self.value = RecipeValue(planner, clock, ahead)
         self.clock = clock
         self._choice: tuple[tuple, float, Choice] = ((), -math.inf, Choice())
         self._lacking: tuple[tuple, float, dict[int, int]] = ((), -math.inf, {})

@@ -28,7 +28,7 @@ from ..mind.rally import NOBODY, WITH
 from .ads import GATHERS, SEEKS, Ad, AdMemory, AdReader
 from .party_contract import ROLE_WORDS, PartyContract
 from .party_life import PartyLife
-from .party_talk import AGREE, ASK, FACTS, LACK_WORDS, OFFER, REFUSE, WHO, PartyTalk
+from .party_talk import AGREE, ASK, BOTH, FACTS, LACK_WORDS, OFFER, REFUSE, WHO, PartyTalk
 from .party_wish import LOOKS_FROM, SAYS_YES_FROM, PartyWish
 
 #: one LFP line per agent at most this often; a friend is called at most this often
@@ -54,6 +54,11 @@ TYPES_S, ANSWERS_S = 8.0, 20.0
 AGAIN_S = 1200.0
 #: a party short of its size leaves after so long with three, after this with two
 GATHER_S, GATHER_LONG_S = 300.0, 420.0
+#: a party that is still of two after so long asks another one that gathers to take both. 2026-12-28: 18 of 22 parties
+#: set out as two, 7 of them had read the ad of another leader for their levels, and no two parties ever became one
+MERGE_S = 120.0
+#: ... they leave their party first: the invitations go out this much later
+MERGE_LEAVES_S = 20.0
 #: who waits for the others out among the monsters goes to a town after so long. 2026-12-27 a healer of level 59 stood a
 #: quarter of an hour between them for the party it had joined, at half of its HP
 SHELTER_S = 30.0
@@ -82,8 +87,18 @@ RESUPPLY_AGAIN_S, SHOPS_BEFORE = 240.0, 2
 #: this far from the middle of the party's place its people are not there (they came to life in a town); nearer than
 #: this the leader has looked there
 AT_PLACE, IN_PLACE = 8000.0, 1200.0
+#: one who leads the fight goes to another spot of the same place at most so often and this many times: then another place
+ASIDE_S, ASIDES = 600.0, 2
 #: a member that stands so long far from both the place and the leader, with nothing to do there, goes back to the place
 BEHIND_S = 30.0
+#: the first class' quest is done alone: whose has opened leaves the party for it, not before so long with it. 2026-12-29: of
+#: 25 with the quest begun 14 were in a party, where it stood still. The next night, with 900 s: 35-39 such goodbyes for 100
+#: hours in parties, none before, and the parties stood and gathered anew instead of fighting
+QUEST_AFTER_S = 3600.0
+#: who follows one that hunts this far off (``party_play.LEADER_AWAY``: it stands and waits then) goes there after so long, later
+#: when that one may be in a town; so many times in a row, then it leaves. 2026-12-29: the ground of one name each finds for
+#: its own level, 8000 apart: 125 of 299 stood at theirs, 7 % of all time in parties, up to 49 minutes at a stretch
+APART, APART_S, APART_LONG_S, FETCHES = 4000.0, 90.0, 300.0, 3
 #: a place that went badly is left alone for so long
 BAD_PLACE_S = 7200.0
 #: the leader calls its party back to the same place at most this often, and so often without having been there in
@@ -117,6 +132,8 @@ class Say:
     then: tuple = ()
     #: party moves are typed after a moment, an ad has no hurry
     kind: str = "party_talk"
+    #: goes out as it is: a player's name in it must not be mistyped
+    exact: bool = False
 
 
 @dataclass
@@ -124,7 +141,7 @@ class Talk:
     """A whispering with one player: what was asked, until when an answer is waited for."""
 
     player: str
-    asked: str  # ASK, OFFER or WHO
+    asked: str  # ASK, OFFER, WHO or BOTH
     until: float
     level: int | None = None
     role: str = ""
@@ -138,6 +155,9 @@ class Trip:
     what: str
     since: float
     args: dict = field(default_factory=dict)
+    #: kind and reason of the command
+    kind: str = ""
+    why: str = ""
 
 
 class PartyFinder:
@@ -171,10 +191,12 @@ class PartyFinder:
         #: what is known of a player from its own words: name -> (level, role)
         self.known: dict[str, tuple[int | None, str]] = {}
         self.trip: Trip | None = None
+        #: a command that was turned down because the character lay dead: given again once it is up
+        self._refused: Trip | None = None
         self._status: dict = {}
         self._role = "dps"
         self._attitude = lambda name: 0.0
-        self._weigh_at = self._waits_until = self._mode_at = self._resupply_at = self._behind_since = 0.0
+        self._weigh_at = self._waits_until = self._mode_at = self._resupply_at = self._behind_since = self._apart_since = 0.0
         #: when another one of the party went for shots
         self._other_shops_at = -1e9
         #: standing in a town with its party, with nothing to do there, since then
@@ -185,7 +207,7 @@ class PartyFinder:
         #: how often it shopped for shots before leaving with its party
         self._shopped = 0
         #: it died so often on the way to the place, alone
-        self._way_deaths = 0
+        self._way_deaths = self._fetched = 0
         self._told_shopping = False
         #: while this party gathers it went to a town to wait there
         self._sheltered = False
@@ -194,6 +216,8 @@ class PartyFinder:
         self._bad: dict[str, float] = {}
         #: the leader's calls back to the place since it was last there: how many, when the last was
         self._calls, self._called_at = 0, 0.0
+        #: the place where it went to other spots, how many times, when last
+        self._aside: tuple[str, int, float] = ("", 0, 0.0)
         self._tuned = False
         self._seen: set[str] = set()
         self._mode_sent: tuple = ()
@@ -292,7 +316,7 @@ class PartyFinder:
         if kind == "died":
             self.wish.died(now)
             self.life.died(now)
-            if self.trip is not None and self.trip.what == "travel":
+            if self.trip is not None and self.trip.what in ("travel", "catch_up"):
                 self.life.died(now)  # alone on the way: the next try leads past the same monsters
                 self._way_deaths += 1
         elif kind == "invite_answer" and e.get("name") == self.invited[0]:
@@ -307,8 +331,13 @@ class PartyFinder:
             self.invited = ("", 0.0)
         elif kind in ("directive_done", "directive_failed") and self.trip is not None and e.get("id") == self.trip.id:
             self._arrived(kind == "directive_done", str(e.get("note") or ""), now)
+        elif kind == "ack" and not e.get("ok") and self.trip is not None and e.get("command_id") == self.trip.id:
+            if e.get("error") == "dead":  # once it is up again
+                self.trip, self._refused = None, self.trip
+            else:
+                self._arrived(False, str(e.get("error") or ""), now)
         elif kind == "agent_started":  # what it was doing before is not known to it any more
-            self.trip = None
+            self.trip = self._refused = None
         return False
 
     def _line(self, channel: str, name: str, text: str, now: float) -> bool:
@@ -333,9 +362,13 @@ class PartyFinder:
 
     def _whisper(self, name: str, text: str, now: float) -> bool:
         talk = self.talk if self.talk is not None and self.talk.player == name and now < self.talk.until else None
-        if talk is None and not self.talk_words.about_party(text) and not self._answers_ad(text):
+        if talk is None and not self.talk_words.about_party(text) and not self._answers_ad(text) \
+                and self.talk_words.asks_for_both(text) is None:
             return False
         move = self.talk_words.read(text)
+        if (both := self.talk_words.asks_for_both(text)) is not None:
+            self._asked_by_two(name, *both, now)
+            return True
         if move is None:
             return False
         level, role = self.known.get(name, (None, ""))
@@ -371,7 +404,41 @@ class PartyFinder:
         elif talk.asked == ASK and move.kind in (AGREE, OFFER):
             self.talk = None
             self.expected = (name, now + INVITE_S)
+        elif talk.asked == BOTH and move.kind in (AGREE, OFFER):
+            self.talk = None
+            if self.state == GATHERING and not self._went and self._count() == 2:
+                self._out.append(Say("party", self.talk_words.say("joins", leader=name), exact=True,
+                                     then=(self._command("leave_party", f"both go over to the party of {name}"),)))
+                self._goes_over(name, now)
+                self._gone_until = now + GONE_S
         return True
+
+    def _goes_over(self, leader: str, now: float) -> None:
+        """Out of its party of two and into that of ``leader``, who invites it in a moment; without that it looks on."""
+        self._leave(now, rests=False)
+        self.state, self._waits_until, self.expected = SEEKING, now + WAITS_S[0], (leader, now + INVITE_S)
+
+    def _asked_by_two(self, name: str, level: int, role: str, mate: str, mate_level: int, mate_role: str, now: float) -> None:
+        """The leader of a party of two offers to come over with its other one."""
+        asked_it = self.talk is not None and self.talk.asked == BOTH and self.talk.player == name
+        if asked_it and name < str(self._status.get("name")):
+            return  # both asked each other: that one takes us
+        self.known[name], self.known[mate] = (level, role), (mate_level, mate_role)
+        if self._status.get("party") and self._status.get("party_leader") != "me":
+            self._whisper_to(name, "in_party", now)
+        elif self.leaving or self.clan_waits or self.for_clan or not self.organizes \
+                or min(self._attitude(name), self._attitude(mate)) <= -0.2:
+            self._whisper_to(name, "no", now)
+        elif self._count() + 2 > SIZES[-1]:
+            self._whisper_to(name, "full", now)
+        elif max(abs(level - self._level), abs(mate_level - self._level)) > SPREAD:
+            self._whisper_to(name, "not_fit", now)
+        else:
+            if self.talk is not None and self.talk.asked == BOTH:
+                self.talk = None  # it stays: others come to it
+            self.size = max(self.size, self._count() + 2)  # better one more than it had in mind than two small ones
+            self._invite(name, now)
+            self.promised[name] = self.promised[mate] = now + MERGE_LEAVES_S
 
     def _answers_ad(self, text: str) -> bool:
         """"25 хіл" as a whisper right after our own ad: it asks to be taken."""
@@ -458,6 +525,10 @@ class PartyFinder:
                 self._prepare(now, "return")
             else:
                 self._start("town", now, "the party meets in the town", "regroup")
+            return True
+        other = words.joins(text)
+        if other and self.state == GATHERING and any(m.get("name") == name and m.get("leader") for m in self._status.get("party") or []):
+            self.expected = (other, now + INVITE_S)  # once this party is no more (:meth:`_parted`)
             return True
         place = words.goes_to(text)
         leader = next((m for m in self._status.get("party") or [] if m.get("name") == name and m.get("leader")), None)
@@ -672,7 +743,7 @@ class PartyFinder:
         if not places:
             return ""
         # a party does not walk in step, and who died comes back alone: the way is weighed as for one
-        weights = [p["count"] / (1.0 + p.get("distance", 0) / 30000.0) * (0.3 if p["place"] in taken else 1.0)
+        weights = [p["count"] / (1.0 + p.get("distance", 0) / 30000.0) * (0.3 if p["place"] in taken or p.get("taken") else 1.0)
                    * (TWOS if p.get("pack", 0) > 1 else 1.0)
                    * p.get("ordered", 1.0)  # players buy what falls there
                    * worth(members, self._level, p.get("fierce", 0), p.get("tough", 0), p.get("under", 0))
@@ -729,9 +800,31 @@ class PartyFinder:
 
     def _fitting(self, now: float) -> list[Ad]:
         """The ads of others who gather a party and want one like it."""
+        return [ad for ad in self._gatherers(now) if ad.fits(self._level, self._role, SPREAD)]
+
+    def _gatherers(self, now: float) -> list[Ad]:
+        """The ads of others who gather a party, not asked yet, for a place it would go to."""
         avoided = {*self._bad, *self._packed(), *(p["place"] for p in self._status.get("places") or [] if p.get("deadly"))}
         return [ad for ad in self.ads.recent(GATHERS, now) if ad.author not in self._asked and ad.place not in avoided
-                and self._attitude(ad.author) > -0.2 and ad.fits(self._level, self._role, SPREAD)]
+                and self._attitude(ad.author) > -0.2]
+
+    def _merge(self, now: float) -> bool:
+        """The leader of two asks another one who gathers for their levels to take both; ``True``: it waits for the answer."""
+        if self.talk is not None:
+            return self.talk.asked == BOTH
+        mate = self._status["party"][0]
+        level, role = int(mate.get("level") or 0), _role_of(int(mate.get("class_id") or 0))
+        # any role of the two will do: the ad names the first two of those it lacks
+        able = [ad for ad in self._gatherers(now) if ad.author != mate.get("name")
+                and any(ad.fits(self._level, r, SPREAD) and ad.fits(level, r, SPREAD) for r in (self._role, role))]
+        if not able or not level:
+            return False
+        ad = max(able, key=lambda a: (self._attitude(a.author), a.at))
+        self._asked[ad.author] = now
+        self.talk = Talk(ad.author, BOTH, now + ANSWER_S)
+        self._out.append(Say("whisper", self.talk_words.say(
+            "ask_both", level=self._level, role=self._role, mate=mate["name"], mate_level=level, mate_role=role), ad.author, exact=True))
+        return True
 
     def _ask_leader(self, now: float) -> bool:
         able = self._fitting(now)
@@ -764,8 +857,10 @@ class PartyFinder:
         if self.state not in (GATHERING, PLAYING):
             self.state, self.since, self.talk, self.expected = GATHERING, now, None, ("", 0.0)
             self._ready, self._asked_ready, self._went, self._told_shopping = set(), 0.0, False, False
-            self._shopped = self._way_deaths = 0
+            self._shopped = self._way_deaths = self._fetched = 0
+            self._apart_since = 0.0
             self._sheltered = False
+            self._refused = None
             self.life.begin(now)
             self._seen = set()
             if not self.organizes:
@@ -800,6 +895,13 @@ class PartyFinder:
             return
         if self.clan_waits and not self.for_clan:  # 2026-12-28: with the poisoned leader waiting for its herb it went hunting with a party
             self._goodbye("farewell_clan", "the clan's quest waits for it", now)
+            return
+        if status.get("class_quest") and not self.for_clan and now - self.life.since > QUEST_AFTER_S:
+            self._goodbye("farewell_quest", "the quest of its class waits for it", now)
+            return
+        if self._refused is not None:  # the dead are told nothing: 2026-12-29 a leader stood in Gludin for it, 25 minutes
+            told = self._refused
+            self._start(told.kind, now, told.why, told.what, **told.args)
             return
         if self.trip is not None:
             if self.trip.what == "prepare" and now - self.trip.since > 12.0 and not self._told_shopping:
@@ -862,6 +964,9 @@ class PartyFinder:
             if full and self.contract.missing():  # who was to heal or to go first did not come
                 self._goodbye("farewell_wait", "no tank or no healer for the clan's hunt", now)
                 return
+        if size == 2 and waited > MERGE_S and not self._asked_ready and not self.for_clan and not self.promised \
+                and self._merge(now):
+            return
         if not full:
             if self.talk is None and not self.promised and not self.for_clan:
                 self._recruit(now)
@@ -882,6 +987,8 @@ class PartyFinder:
                 pass  # the quest names the place
             elif not self.place or self.place in known - {p["place"] for p in self._open_places(size)}:
                 self.place = self._choose_place(now, size) or self.place  # chosen for more than have come
+            if self.organizes and not self.for_clan:
+                self.place_level = self._level  # the others take the level it has when it says where to go
             self.place_level = self.place_level or self._level
             if self.place:
                 self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
@@ -934,9 +1041,18 @@ class PartyFinder:
             self._travel(now)
             return
         puller = self.contract.puller
+        if self._apart(now):
+            self._apart_since, self._fetched = 0.0, self._fetched + 1
+            if self._fetched > FETCHES:
+                self._goodbye("farewell_lost", "does not get to the one it follows", now)
+            else:
+                self._start("go_to", now, f"to {puller}, who hunts elsewhere", "catch_up", player=puller)
+            return
         if self.for_clan and not leads and puller == status.get("name") and self.life.empty(status, now):
             self.life.moved_on(now)
             self._travel(now)  # it goes first: to the next camp
+            return
+        if status.get("spot_held") and puller == status.get("name") and (self._go_aside(now, "aside") or leads and self._crowded_out(now)):
             return
         healers = [n for n, r in self.contract.roles.items() if r == "healer" and n != status.get("name")]
         named = (self._mode_now().get("args") or {}).get("healer")
@@ -999,6 +1115,19 @@ class PartyFinder:
         self._behind_since = self._behind_since or now
         return now - self._behind_since > BEHIND_S
 
+    def _apart(self, now: float) -> bool:
+        """Whether the one it follows has been hunting without it for a while, on another ground of the same place."""
+        puller = self.contract.puller
+        other = next((m for m in self._status["party"] if m.get("name") == puller), {})
+        far = other.get("distance")
+        busy = any(d.get("kind") not in (*MODES, *BIASES) for d in self._status.get("directives") or [])
+        if far is None or far <= APART or busy or self.for_clan:  # the clan's hunt marches together (Rally.march)
+            self._apart_since = 0.0
+            self._fetched = 0 if far is not None and far <= APART else self._fetched
+            return False
+        self._apart_since = self._apart_since or now
+        return now - self._apart_since > (APART_S if far <= AT_PLACE or other.get("in_town") is False else APART_LONG_S)
+
     def _back_to_place(self, now: float) -> bool:
         """The leader stands in a town after a death, or where no monsters are: to the place, or on to another one."""
         off = self._off_place()
@@ -1015,6 +1144,9 @@ class PartyFinder:
             self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
             self._prepare(now, "return")
             return True
+        if not self.for_clan and self.life.thin(self._status, now) and not empty:
+            self.life.moved_on(now)
+            return self._go_aside(now, "aside_thin") or self._move(now, "thin")
         if not empty:
             return False
         self.life.moved_on(now)
@@ -1024,8 +1156,33 @@ class PartyFinder:
         self._travel(now)
         return True
 
+    def _go_aside(self, now: float, why: str) -> bool:
+        """
+        Who leads the fight goes to another spot of the same place, the others behind it: another party was here first, or
+        there are too few monsters. Not again and again (:data:`ASIDES`).
+        """
+        place, times, at = self._aside
+        times = times if place == self.place else 0
+        if self.for_clan or not self.place or times >= ASIDES or now - at < ASIDE_S or self._off_place() > AT_PLACE \
+                or self.contract.puller != self._status.get("name") or any(m.get("attacks_me") for m in self._status.get("monsters") or []):
+            return False
+        self._aside = (self.place, times + 1, now)
+        self.life.moved_on(now)
+        self._out.append(Say("party", self.talk_words.say(why)))
+        self._start("travel", now, "another spot of the place", "aside", place=self.place, level=self.place_level or self._level,
+                    elsewhere=True)
+        return True
+
+    def _crowded_out(self, now: float) -> bool:
+        """The leader has tried the other spots of the place and still stands beside another party: to another place."""
+        place, times, at = self._aside
+        if self.for_clan or place != self.place or times < ASIDES or now - at < ASIDE_S:
+            return False
+        self._aside = (place, times, now)
+        return self._move(now, "busy")
+
     def _move(self, now: float, why: str = "move") -> bool:
-        """The leader takes the party to another place: an easier one, or (``empty``) where there is something to fight."""
+        """The leader takes the party to another place: an easier one, or (``empty``, ``thin``) where there is more to fight."""
         if self.for_clan:  # to the next camp of the same monsters, the others behind it; or together from the town again
             if why == "empty":
                 if self.contract.puller != self._status.get("name"):
@@ -1038,7 +1195,7 @@ class PartyFinder:
         self._bad[self.place] = now
         place = self._choose_place(now, len(self._status.get("party") or []) + 1)
         self.life.moved()
-        self._way_deaths = 0
+        self._way_deaths = self._fetched = 0
         if not place or place == self.place:
             return False
         self.place, self.place_level, self._calls = place, self._level, 0
@@ -1048,6 +1205,9 @@ class PartyFinder:
 
     def _parted(self, now: float) -> None:
         """No party any more: it fell apart or it left."""
+        if self.expected[0]:  # its leader took it along to another one
+            self._goes_over(self.expected[0], now)
+            return
         if self.state == GATHERING and self.organizes and not self._went and not self.for_clan:
             self.state = SEEKING  # the only member left again before they went: look on
             return
@@ -1058,20 +1218,22 @@ class PartyFinder:
         if self.place and self.life.too_hard(now):
             self._bad[self.place] = now
 
-    def _leave(self, now: float) -> None:
+    def _leave(self, now: float, rests: bool = True) -> None:
         self._remember(now)
         self.state, self.since, self.organizes, self.place = ALONE, now, False, ""
+        self._refused = None
         self.trip, self.talk, self._went, self._calls, self.for_clan, self._homeward = None, None, False, 0, False, False
         self.promised.clear()
         self.contract = PartyContract()
-        self.wish.parted(now)
+        if rests:
+            self.wish.parted(now)
         self._weigh_at = now + WEIGH_S
 
     # -- commands that take a while --------------------------------------------------------------------------------------------
 
     def _start(self, kind: str, now: float, why: str, what: str = "", **args) -> None:
         command = self._command(kind, why, ttl=900.0, **args)
-        self.trip = Trip(command["id"], what or kind, now, args)
+        self.trip, self._refused = Trip(command["id"], what or kind, now, args, kind, why), None
         self._out.append(command)
 
     def _prepare(self, now: float, what: str = "prepare") -> None:
@@ -1106,6 +1268,9 @@ class PartyFinder:
             self._prepare(now, "return")
         elif trip.what == "return":
             self._travel(now)
+        elif trip.what == "aside":
+            if not ok and self._status.get("party_leader") == "me" and not self._status.get("dead"):
+                self._move(now, "busy")
         elif trip.what == "travel":
             if ok and self.state == GATHERING and self._status.get("party_leader") != "me":
                 self._out.append(Say("party", self.talk_words.say("arrived")))

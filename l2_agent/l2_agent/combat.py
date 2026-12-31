@@ -32,7 +32,7 @@ from .roles import RESURRECTION, heals
 from .rooms.keeper import RoomKeeper
 from .session import FIT_HP, Session
 from .sight.verdict import Verdicts
-from .spells import Resists, reach
+from .spells import Resists, count_as_caster, reach
 from .support import SupportAlone
 from .talk.phrases import says_no_raise
 
@@ -45,6 +45,8 @@ PET_BETWEEN_S, PET_COMES_S = 2.0, 6.0
 HP_EFFECTS = frozenset({"Heal", "HealOverTime", "HealPercent"})
 MP_EFFECTS = frozenset({"ManaHeal", "ManaHealByLevel", "ManaHealOverTime", "ManaHealPercent"})
 CURES = frozenset({"DispelBySlot"})
+#: a toggle just switched on shows up among the effects within this long
+TOGGLE_ANSWER_S = 3.0
 #: which abnormal types each cure a character learns takes away (``tests/test_cures.py`` checks them against the datapack)
 _ROOTS = frozenset({"ROOT_PHYSICALLY", "ROOT_MAGICALLY"})
 CURED = {21: frozenset({"POISON"}), 34: frozenset({"BLEEDING"}), 44: frozenset({"BLEEDING"}), 61: frozenset({"BLEEDING"}),
@@ -202,6 +204,8 @@ class Fighter:
         #: the last monster the model spoiled: (object id, casts, when the last was)
         self._spoiled: tuple[int, int, float] = (0, 0, 0.0)
         self._moved_at = 0.0
+        #: toggle -> when the model switched it on
+        self._toggled: dict[int, float] = {}
         #: when the model was last asked for a potion in the middle of a cast
         self._cast_asked = 0.0
         #: the monster the servitor was last sent at, and when
@@ -266,6 +270,7 @@ class Fighter:
         if self.leave_raid(now):
             return False
         self.support.update()
+        count_as_caster(s)
         self._leave_others_mobs(now)
         if spots := raid_spots(s):
             for entry in list(world.char.radar.entries.values()):
@@ -326,6 +331,8 @@ class Fighter:
             decision = replace(decision, action="attacked", skill_id=None)
         here = s.position
         did = executor.execute(decision, now)
+        if decision.action == "used_skill":
+            self._toggled[decision.skill_id] = now
         if decision.action == "pet_attack":
             self._pet_sent = (world.target_id, now)
         world.pos = here  # the executor takes a move for done; where it really goes the server tells
@@ -362,7 +369,7 @@ class Fighter:
         attackers, valid = self.attackers(now), dict(obs.valid)
         npc_id = self.resists.kind(world.target_id)
         useful = tuple(i for i in obs.usable_slots if not self._vain_heal(obs.panel[i])
-                       and not self.resists.vain(obs.panel[i], npc_id))
+                       and not self.resists.vain(obs.panel[i], npc_id) and not self._is_on(obs.panel[i], now))
         if len(useful) < len(obs.usable_slots):
             valid["used_skill"] = valid["used_skill"] and bool(useful)
             if not any(_strikes(obs.panel[i]) for i in useful):
@@ -385,6 +392,16 @@ class Fighter:
             valid["moved"] = True
         obs.valid.update(valid)
         return replace(obs, usable_slots=useful) if len(useful) < len(obs.usable_slots) else obs
+
+    def _is_on(self, skill_id: int, now: float) -> bool:
+        """
+        A toggle that is on, or was switched on a moment ago: used again it would go off. 2026-12-29 the orc mystics
+        spent every second decision of their fights on Soul Cry, on and off.
+        """
+        attrs = skill_data.skill_attrs(skill_id)
+        return attrs is not None and attrs.operate_type == "T" and (
+            now - self._toggled.get(skill_id, -1e9) < TOGGLE_ANSWER_S
+            or any(b["skill_id"] == skill_id for b in getattr(self.session.char, "buffs", ())))
 
     def _vain_heal(self, skill_id: int) -> bool:
         """

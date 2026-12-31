@@ -78,6 +78,8 @@ log = logging.getLogger(__name__)
 
 #: the soulshots, spiritshots and blessed spiritshots of the grades D to S: no merchant of the default shops has them
 GRADED_SHOTS = frozenset((1463, 1464, 1465, 1466, 1467, 2510, 2511, 2512, 2513, 2514, 3948, 3949, 3950, 3951, 3952))
+#: ... and the recipes (the items) they are made by
+SHOT_RECIPES = frozenset((1804, 1805, 1806, 1807, 1808, 3032, 3033, 3034, 3035, 3036, 3953, 3954, 3955, 3956, 3957))
 
 
 def unsold() -> frozenset[int]:
@@ -90,6 +92,10 @@ def unsold() -> frozenset[int]:
         out |= GRADED_SHOTS if word == "shots" else {int(word)}
     return frozenset(out)
 
+
+#: NPCs that a script of the server puts into the world, not its spawn lists: Miss Queen (``custom/MissQueen``)
+OF_SCRIPTS = {31760: ((114885, -178092, -832), (45472, 49312, -3072), (10968, 17540, -4572), (-14048, 123184, -3120),
+                      (-44979, -113508, -199), (-84119, 243254, -3730), (-82032, 150160, -3127))}
 
 #: how long the agent waits before asking again for the local reference it could not get
 REF_RETRY_S = 30.0
@@ -236,9 +242,13 @@ class Knowledge:
 
     def spawn_points(self, npc_id: int, area: Area | None = None) -> list[Point]:
         """Where ``npc_id`` spawns (the centre of a territory spawn), optionally inside ``area``."""
+        if npc_id in OF_SCRIPTS:
+            return [Point(*p) for p in OF_SCRIPTS[npc_id] if area is None or area.contains(*p[:2])]
         return self._ask(list, "spawn_points", npc_id=int(npc_id), area=area)
 
     def nearest_spawn(self, npc_id: int, x: float, y: float, area: Area | None = None) -> Point | None:
+        if npc_id in OF_SCRIPTS:
+            return min(self.spawn_points(npc_id, area), key=lambda p: p.distance(x, y), default=None)
         return self._ask(None, "nearest_spawn", npc_id=int(npc_id), x=float(x), y=float(y), area=area)
 
     def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0, company: bool = False) -> list[tuple]:

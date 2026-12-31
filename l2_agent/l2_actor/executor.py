@@ -100,6 +100,12 @@ BUFF_STRENGTH: dict[int, tuple[int, ...]] = {
 }
 #: A drunk potion's effect may take a moment to show up in AbnormalStatusUpdate: do not drink again meanwhile.
 POTION_RETRY_S = 8.0
+#: Effects that take MP again and again while a toggle is on.
+MANA_DRAINS: frozenset[str] = frozenset(("ManaDamOverTime", "MpConsumePerLevel"))
+#: so many times a toggle is switched off before a rest; if it is on even then, the character sits down with it
+DRAIN_TRIES = 3
+#: a toggle just switched on takes so long to show up: no decision meanwhile, a second use would switch it off
+DRAIN_ANSWER_S = 0.5
 #: Heals a fighter casts on itself (Elemental Heal of the elven fighters), best first.
 SELF_HEAL_SKILLS: tuple[int, ...] = (58,)
 
@@ -108,6 +114,12 @@ def buff_strength(skill_id: int, level: int) -> int:
     """How strong a running, attack or casting speed effect is; one we do not know is stronger than any potion."""
     levels = BUFF_STRENGTH.get(skill_id)
     return 99 if levels is None else levels[min(max(level, 1), len(levels)) - 1]
+
+
+def drains_mana(skill_id: int) -> bool:
+    """A toggle that costs MP as long as it is on (Soul Cry, Accuracy, the stances ...), by the skill data."""
+    attrs = skill_data.skill_attrs(skill_id)
+    return attrs is not None and attrs.operate_type == "T" and not MANA_DRAINS.isdisjoint(attrs.effects)
 
 
 def find_healing_potion(char) -> dict | None:
@@ -150,6 +162,12 @@ class ActionExecutor:
         self._self_heal_at = 0.0
         self._rest_tick = 0.0
         self._heal_at = 0.0
+        #: the toggles :meth:`drains_off` switched off: on again for the next fight
+        self._drains: set[int] = set()
+        self._drain_at = self._drained_on_at = 0.0
+        self._drain_tries = 0
+        #: stood up from a rest to switch them off: down again after it
+        self._up_for_drains = False
 
     # ------------------------------------------------------------------
     # Gating
@@ -166,7 +184,8 @@ class ActionExecutor:
     def rest(self, now: float) -> bool:
         """
         Sit down when MP or HP is low out of combat, restore both with .heal and stand up; stand up as well when
-        a monster attacks. Scripted like the buff potions. ``True`` while the character rests: no decision then.
+        a monster attacks. Toggles that cost MP are off meanwhile (:meth:`drains_off`), and on again for the next fight.
+        Scripted like the buff potions. ``True`` while the character rests: no decision then.
         """
         world, char, cfg = self.world, self.world.char, self.cfg
         attacked = any(mob.get("attacking_me_until", 0.0) > now for mob in char.radar.entries.values())
@@ -179,7 +198,10 @@ class ActionExecutor:
         if world.sitting:
             self.rest_s += now - self._rest_tick if self._rest_tick else 0.0
             self._rest_tick = now
-            if not attacked and (mp < cfg.rest_until or hp < cfg.rest_until):
+            tired = not attacked and (mp < cfg.rest_until or hp < cfg.rest_until)
+            # who sits can switch nothing off: up for it
+            self._up_for_drains = tired and self._drain_tries < DRAIN_TRIES and bool(self._draining())
+            if tired and not self._up_for_drains:
                 if cfg.rest_heal and now - self._heal_at >= cfg.rest_heal_retry_s:
                     self._send(packets.build_say2(".heal"))
                     self._heal_at = now
@@ -192,11 +214,57 @@ class ActionExecutor:
         self._rest_tick = 0.0
         if now - self._toggle_at < cfg.rest_retry_s:
             return now - self._toggle_at < 1.0 and (mp < rest_mp or hp < rest_hp)  # a sit on its way
-        if attacked or world.target_alive() or self.busy(now) or (mp >= rest_mp and hp >= rest_hp):
+        if attacked or world.target_alive():
+            self._up_for_drains = False
+            return mp >= rest_mp and self._drains_on(now)
+        if self.busy(now) or (mp >= rest_mp and hp >= rest_hp and not self._up_for_drains):
             return False
+        if not self.drains_off(now):
+            return True
+        self._up_for_drains = False
         self._send(packets.build_request_action_use(0))
         self._toggle_at = now
         return True
+
+    def _draining(self) -> list[int]:
+        """The toggles on the character that cost MP; none counts where .heal restores it, that rest is over at once."""
+        if self.cfg.rest_heal:
+            return []
+        return [b["skill_id"] for b in getattr(self.world.char, "buffs", ()) if drains_mana(b["skill_id"])]
+
+    def drains_off(self, now: float) -> bool:
+        """
+        Switch off the toggles that cost MP; whether the character may sit down now. The server switches none off for who
+        sits. 2026-12-29 three orc mystics sat with Soul Cry on, which took more MP than the rest gave.
+        """
+        on = self._draining()
+        if not on:
+            self._drain_tries = 0
+            return True
+        if now - self._drain_at < self.cfg.rest_retry_s:
+            return False
+        if self._drain_tries >= DRAIN_TRIES:
+            return True
+        self._drain_at = now
+        self._drain_tries += 1
+        self._drains.update(on)
+        for skill_id in on:
+            self._send(packets.build_use_skill(skill_id))  # used again: off
+        return False
+
+    def _drains_on(self, now: float) -> bool:
+        """
+        A fight: the toggles :meth:`drains_off` switched off are used once more, those that are not on already. ``True``: no
+        decision in this step, the model's own use of one would switch it off.
+        """
+        if self._drains and not self.busy(now) and now - self._drain_at >= self.cfg.rest_retry_s:
+            for skill_id in sorted(self._drains.difference(self._draining())):
+                self._send(packets.build_use_skill(skill_id))
+                self.encoder.note_skill_used(skill_id, now)
+                self._drained_on_at = now
+            self._drains.clear()
+            self._drain_tries = 0
+        return now - self._drained_on_at < DRAIN_ANSWER_S
 
     def drop_stuck_target(self, now: float) -> bool:
         """Ignore the current target when it took no hit for ``stuck_target_s`` (it is unreachable)."""

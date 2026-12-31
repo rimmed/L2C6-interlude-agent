@@ -18,6 +18,11 @@ from .style import unslip
 
 #: what a whisper means: asks to be taken, offers a place, agrees, refuses, asks who one is, says who it is
 ASK, OFFER, AGREE, REFUSE, WHO, FACTS = "ask", "offer", "agree", "refuse", "who", "facts"
+#: the leader of a party of two asks another leader to take both: "нас двоє: я 45 дд і Kora 44 хіл"
+BOTH = "both"
+_BOTH = re.compile(r"нас двоє: я (\d{1,2}) (\S+) і (\S+) (\d{1,2}) ([^\s,.?!]+)", re.IGNORECASE)
+#: ... and tells its own party whose invitation comes next
+_JOINS = re.compile(r"об'єднуємось з (\S+?),", re.IGNORECASE)
 
 #: meaning -> patterns on the skeleton, the first that matches (a refusal first: "ні, вже в паті")
 MEANINGS: list[tuple[str, tuple[str, ...]]] = [
@@ -37,6 +42,9 @@ WORDS: dict[str, tuple[str, ...]] = {
             "ще є місце в паті? я {role} {level}"),
     "offer": ("го в паті? я {role} {level}, йдемо в {place}", "привіт, ходи в паті, ми в {place}. я {level} {role}",
               "го в паті на {place}? в мене {role} {level}", "бачу шукаєш, го в паті? {place}"),
+    "ask_both": ("нас двоє: я {level} {role} і {mate} {mate_level} {mate_role}. візьмете обох?",
+                 "привіт, нас двоє: я {level} {role} і {mate} {mate_level} {mate_role}, об'єднаємось?"),
+    "joins": ("об'єднуємось з {leader}, зараз прийде інвайт", "об'єднуємось з {leader}, приймай інвайт від нього"),
     "agree_invite": ("+, кидаю інвайт", "ок, лови інвайт", "го, зараз кину інвайт", "давай, кидаю інвайт", "так, кидаю інвайт"),
     "agree": ("+, кидай інвайт", "го, кидай", "давай, кидай інвайт", "ок, кидай інвайт", "так, го"),
     "who": ("який лвл і клас?", "який в тебе лвл і клас?", "хто ти, який клас і лвл?"),
@@ -58,10 +66,17 @@ WORDS: dict[str, tuple[str, ...]] = {
     "farewell_deaths": ("сорі, забагато смертей, я пас. бб", "не йде сьогодні, я пішов, сорі", "все, досить лежати, бб"),
     "farewell_lost": ("сорі, не можу до вас дійти, бб", "не добираюсь до вас, вийду, сорі"),
     "farewell_clan": ("сорі, клан кличе на квест, піду. бб", "мушу йти, кланові треба поміч з квестом. дякую за паті"),
+    "farewell_quest": ("піду робити квест на профу. дяк за паті, бб", "мені час на профу, йду на квест. дякую всім, бб",
+                       "все, йду здавати профу, дякую за паті. бб"),
     "clan_done": ("все, тут зробили. дякую всім, паті розпускаю", "на сьогодні тут усе, дяк всім за поміч! бб"),
     "regroup": ("вертайтесь всі в місто, зберемось і підемо разом", "я в місті. вертайтесь теж, сам до вас не дійду"),
     "farewell_wait": ("довго збираємось, я піду. бб", "щось не збираємось сьогодні, пас, сорі", "не дочекаюсь, піду. бб всім"),
     "empty": ("тут пусто, го в {place}", "нема кого бити, йдемо в {place}", "мобів нема, міняємо місце, йдемо в {place}"),
+    "thin": ("мало мобів на нас, го в {place}", "більше чекаємо ніж б'ємо, йдемо в {place}",
+             "тут тіснувато, го в {place}"),
+    "busy": ("тут уже б'ються інші, го в {place}", "місце зайняте, йдемо в {place}"),
+    "aside": ("тут уже б'ються, пройдемо трохи далі, за мною", "зайнято, відійдемо вбік, за мною", "не будемо заважати, трохи далі станемо"),
+    "aside_thin": ("мало кого бити, пройдемо трохи далі, за мною", "тут рідко стоять, відійдемо далі"),
     "move": ("тут важкувато, го в {place}", "може змінимо місце? йдемо в {place}", "тут складно, йдемо в {place}"),
 }
 #: a line that tells there is nothing to fight ("сяду, поки нікого" is a rest, "багато мобів нема сенсу" no such word)
@@ -109,6 +124,21 @@ class PartyTalk:
         return bool(re.search(r"\b(pati|party|lfp|lfm|inv(ait|aite)?|do vas|z vami|vizmesh)\b", skeleton(unslip(text, KNOWN))))
 
     @staticmethod
+    def asks_for_both(text: str) -> tuple[int, str, str, int, str] | None:
+        """(level, role, name of the other one, its level, its role) of who asks for a place for two."""
+        m = _BOTH.search(unslip(text, KNOWN))
+        if m is None:
+            return None
+        mine, its = roles_in(m[2]), roles_in(m[5])
+        return (int(m[1]), mine[0], m[3], int(m[4]), its[0]) if mine and its else None
+
+    @staticmethod
+    def joins(text: str) -> str:
+        """The leader whose party ours goes over to, ``""``: no such line."""
+        m = _JOINS.search(unslip(text, KNOWN))
+        return m[1] if m else ""
+
+    @staticmethod
     def is_ready(text: str) -> bool:
         s = skeleton(unslip(text, KNOWN))
         return "?" not in text and bool(re.search(r"\b(hotov\w*|gotov\w*|redi|ready|rdi)\b", s)) \
@@ -149,6 +179,8 @@ class PartyTalk:
         """A line for the move, not the one said last."""
         if "role" in words:
             words["role"] = ROLE_WORDS.get(words["role"], words["role"])
+        if "mate_role" in words:
+            words["mate_role"] = ROLE_WORDS.get(words["mate_role"], words["mate_role"])
         lines = [x for x in WORDS[key] if x != self._last.get(key)] or list(WORDS[key])
         line = self.rng.choice(lines)
         self._last[key] = line

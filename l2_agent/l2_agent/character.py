@@ -14,6 +14,7 @@ import logging
 import random
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from l2_client import packets
@@ -26,27 +27,33 @@ from .combat import Fighter
 from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
 from .craft.planner import GRADES
+from .craft.saving import WorkSaving
 from .density import HIGH, TOP
 from .dialog import Talker
 from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
 from .errands import Errands
 from .geomap import GeoMap
 from .groundmap import GroundMap
+from .guild_arms import GuildArms
 from .huntcheck import SHOTS, HuntCheck
 from .hunting import Hunter
+from .income import Income
 from .market.desk import ROUND, MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
-from .questneeds import SLOW_LEVELS
+from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
 from .quest_advisor import QuestAdvisor
 from .quests import PLANS, QuestRunner, run_generic, run_plan
+from .regions import FISTS
 from .roles import hunts_alone
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
 from .second_career import SECOND_PROFESSIONS, SecondCareer
 from .second_quests import MARK_QUESTS
+from .savings import Savings
 from .session import Session, SessionConfig
+from .shadow import GONE_MIN, ShadowArms
 from .sight.writer import SightWriter
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
@@ -70,6 +77,8 @@ SKIPPED_QUESTS = {255, 999, 426, 385, 505}
 #: the test quests of the first and second classes: the career's
 CLASS_QUESTS = {*range(401, 419), *MARK_QUESTS}
 QUESTS_WEIGHED = 8
+#: so many levels lie between what the most careful persona trusts itself with and the boldest, at a hunt and on the way
+RISK_LEVELS = 3.0
 #: what a quest's NPC asks for from outside may cost this part of the purse
 QUEST_SHARE = 0.05
 #: a player with a wish in a town looks into the stores not seen yet, and buys what suits it there, before the usual
@@ -87,6 +96,17 @@ DEFEND_S = 60.0
 QUICK_STEP_S = 1.5
 #: how much each death on the test quest takes from the wish to go on with it at once
 CAREER_FEAR = 0.12
+#: the way to a merchant with fists, without which the monk's quest does not begin
+FISTS_LIKED = 0.85
+#: the shadow weapons for its coupons: with a guild master near, and a trip to a town for them
+SHADOW_NEAR, SHADOW_TRIP = 0.9, 0.8
+#: after so many deaths and vain tries of late the class quest lets it look for a party again; looked at this often
+QUEST_TROUBLE, QUEST_CALLS_S = 1.5, 60.0
+#: who went hunting this often in a row with that quest open has other things in mind: it calls again after a while
+QUEST_PASSED, QUEST_RESTS_S = 2, 3600.0
+#: so many deaths at one step of the first class' quest without getting on: only so many levels later again. 2026-12-30: 25 went into
+#: the Elven Ruins for the wizard's relic at levels 19-27, 20 died on that trip; only the one of level 27 brought it
+CAREER_DEATHS, CAREER_LEVELS = 2, 2
 #: a character that saves for a fare hunts monsters this many levels lower
 SAVING_BELOW = 2.5
 #: minutes left in the session from which on the character thinks of an offline store, and the chance of one at the
@@ -107,6 +127,8 @@ SHOTS_KNOWN = 0.97
 SOLD_LITTLE = 0.8
 #: a crafter in a town looks once what its warehouse holds: the materials and recipes there decide what it makes
 STOCKROOM_LIKED = 0.75
+#: the steps out among the monsters: what they bring is its income
+HUNTS = frozenset(("hunt", "mind", "quest", "career", "company", "signs"))
 #: what it made for the player's other dwarf is brought there before the next order
 HANDOVER_LIKED = 0.8
 #: under this need of a shop nobody goes to one for its own sake
@@ -164,6 +186,10 @@ class Character:
         self._quick_fails = 0
         #: (when, at which level) it died on the test quest without getting on
         self._career_deaths: list[tuple[float, int]] = []
+        #: until when :meth:`class_quest_calls` holds, and its answer
+        self._quest_calls: tuple[float, bool] = (0.0, False)
+        #: how often in a row it chose the hunt over that quest, and until when the quest does not call for it
+        self._quest_passed: tuple[int, float] = (0, 0.0)
         self._shots_trip_at = -1e9
         #: a crafter sat in its store since it worked last
         self._sat = False
@@ -176,6 +202,8 @@ class Character:
         self.session: Session | None = None
         self.mind = None
         self.market: MarketDesk | None = None
+        self.arms: ShadowArms | None = None
+        self.guild_arms: GuildArms | None = None
         self.signs: SignsDesk | None = None
         self.clan_desk: ClanDesk | None = None
         self.watch = None
@@ -219,23 +247,39 @@ class Character:
         self.trader.no_warehouse = set(self.state.no_warehouse)
         self.trainer = SkillTrainer(s, self.traveller, self.talker)
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
+        self.savings = Savings()
+        self.equipment.saved = self.savings.total
+        self.arms = ShadowArms(s, self.equipment, self.trader, self.traveller)
+        self.guild_arms = GuildArms(s, self.equipment, self.trader, self.traveller, self.talker, self.state.guild_coupons)
         self.hunt_check = HuntCheck(s, self.equipment, self.persona.conscientiousness)
         self.quests = QuestRunner(s, self.traveller, self.talker, self.hunter)
         self.quests.fruitless, self.quests.pace = self.state.fruitless, self.state.quest_pace
         self.errands = Errands(s, self.traveller, self.talker, self.trader, self.hunter, self.cfg, self.state)
+        self.trainer.sold = self.errands.books
         self.career = self._choose_career()
         if self.cfg.market:
             self.market = MarketDesk(s, self.agent, self.persona.traits, self.persona.motives, self.trader,
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng)
-            self.equipment.wish = self.market.dress(self.equipment.gear, self.equipment.wear_best)
+            self.equipment.wish = self.market.dress(self.equipment.own, self.equipment.wear_best)
+            self.equipment.of_players = self.market.before_merchant
             self.equipment.kept_back = self._kept_back
             self.hunter.gather = self.market.gather
             self.hunt_check.players = self._shots_of_players
             self.recipes = RecipeBook(s.knowledge, s)
             self.workshop = Workshop(self.recipes, s)
+            self.income = Income(s, self.market.prices.npc_buys, self._hunts, self.state.income)
+            s.tickers.append(self.income.tick)
             if self.recipes.skill():
-                self.market.take_up(self.recipes, self._own_shots)
+                planner = self.market.take_up(self.recipes, self._own_shots,
+                                              lambda: self.career.profession.class_id if self.career else 0)
+                work = self.market.saving = WorkSaving(planner, self.income, self.market.disposition.patience,
+                                                       lambda: self.savings.besides("work"))
+                self.savings.put("work", work.saved)
+                self.equipment.for_weapon = self.market.gear.for_weapon = work.saved
+            self.market.gear.saved = self.savings.total
+            if self.cfg.craft_service:
+                self.market.order_out(self._own_shots)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
@@ -247,12 +291,13 @@ class Character:
             self.clan_desk.ambition = ClanAmbition(s, self.quests, self.hunter, self.traveller)
             if self.market is not None:
                 self.market.clan_wants = self.clan_desk.wanted  # e.g. a Blood Mark for the clan's third level
-                self.market.gear.saved = lambda: self.clan_desk.saving()[0]
             # a leader keeps the price of its clan's next level out of its own shops and trainers
-            self.equipment.saved = lambda: self.clan_desk.saving()[0]
+            self.savings.put("clan", lambda: self.clan_desk.saving()[0])
+            self.clan_desk.kept = lambda: self.savings.besides("clan")
             self.trainer.kept_sp = lambda: self.clan_desk.saving()[1]
         s.listeners.append(self._refresh_status)
         s.tickers.append(SightWriter(self).tick)
+        s.tickers.append(self.arms.tick)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
         self.errands.settle(3.0)
@@ -309,8 +354,8 @@ class Character:
             self.leave_offline()
         if self.left_offline:
             self.session = None  # the server closed the connection; the character stays in the world as a store
-        if self.market is not None and self.session is not None and self.market.shop.kind is not None:
-            self.market.shop.close()  # left open it would stay as an offline store: that is leave_offline's call
+        if self.market is not None and self.session is not None:
+            self.market.close_stores()  # left open it would stay as an offline store: that is leave_offline's call
         if self.watch is not None:
             self.watch.close()
             self.watch = None
@@ -384,6 +429,9 @@ class Character:
         if self.traveller.observer is None and self.traveller.drowns_ashore():
             raise Frozen("it drowns in a town")
         if not s.world.dead and not self.fighter.attackers():
+            if self.career is not None and self.equipment.gear.favourite != self.career.favourite():
+                self.equipment.gear.favourite = self.career.favourite()
+                self.equipment.wear_best()
             self.equipment.follow_level()
         if self.mind is not None:
             self.mind.run_actions()
@@ -460,6 +508,7 @@ class Character:
         self._status(self._step)
         with s.journal.action("step", step=["pause"], seconds=round(seconds)):
             if not s.world.sitting:
+                s.wait_until(lambda: self.in_fight or s.executor.drains_off(time.time()), 7.0)  # its three tries
                 s.send(packets.build_request_action_use(0))
             s.wait_until(lambda: self.in_fight or until(), seconds)
             if s.world.sitting:
@@ -491,12 +540,21 @@ class Character:
             self.mind.options = options
         # out of shots it goes for them at once: a seller may be gone when it comes back
         chosen = options[0] if options[0].step == ("shots",) else likes.pick(options, mood.noise, self.rng)
+        self._note_passed(options, chosen.step)
         log.info("Options: %s | tilt %.2f bored %.2f tired %.2f",
                  ", ".join(f"{'/'.join(map(str, o.step))} {o.score:.2f}" for o in options[:6]),
                  mood.tilt, mood.boredom, mood.fatigue)
         s.journal.write({"kind": "choice", "status": "note", "step": list(chosen.step),
                          "options": [[list(o.step), round(o.score, 2)] for o in options[:6]]})
         return chosen.step
+
+    def _note_passed(self, options: list[Option], step: tuple) -> None:
+        """Remember that it hunts although it could go on with the quest of its class, or that it does go on with it."""
+        if step[0] in ("career", "change"):
+            self._quest_passed = 0, 0.0
+        elif step[0] in ("hunt", "quest") and any(o.step == ("career",) for o in options):
+            count, until = self._quest_passed[0] + 1, self._quest_passed[1]
+            self._quest_passed = (0, time.time() + QUEST_RESTS_S) if count >= QUEST_PASSED else (count, until)
 
     def _weighed(self) -> list[Option]:
         now, out = time.time(), []
@@ -546,7 +604,15 @@ class Character:
             out.append(Option(("errand", errand), 0.95))
         elif self.errands.wants_gemstone():
             out.append(Option(("gemstone",), 0.9))
-        career, saving = self.career is not None and self.career.due(), self._saving()
+        career, saving = self._career_due(), self._saving()
+        if self._wants_fists():
+            out.append(Option(("weapon",), FISTS_LIKED))
+        arms = self._wants_shadow(saving)
+        if arms:
+            out.append(Option(("shadow",), arms))
+        lent = self._wants_guild_arms()
+        if lent:
+            out.append(Option(("guild_arms",), lent))
         if career:
             # the test quest leads through dangerous places: skills, gear and potions first (they score higher)
             if self.career.has_proof():
@@ -554,13 +620,17 @@ class Character:
             elif not saving:
                 out.append(Option(("career",), (0.88 if self.cfg.second_class else 0.74) - CAREER_FEAR * self._fear()))
         due = self.trainer.due()
-        trainer = self.trainer.trainer() if due else None
+        trip = bool(due) and self.trainer.calls()
+        trainer = (self.trainer.trainer() or (self.trainer.trainer(anywhere=True) if trip else None)) if due else None
         if trainer is not None:
             score = min(0.45 + 0.12 * len(due), 0.95)
-            out.append(Option(("skills", level), max(score, 0.9) if career else score * self._near(trainer, 0.6)))
+            near = self._near(trainer, 0.0) >= 0.5  # within 4000: a player drops in when he is in town anyway
+            score = max(score, 0.95 if trip else 0.9) if career or trip or near else score * self._near(trainer, 0.6)
+            out.append(Option(("skills", level), score))
         books = self.errands.books(self.trainer.books_wanted())
         if books:
-            out.append(Option(("books", level), 0.75 * self._near(next(iter(books.values())), 0.6)))
+            score = 0.92 if self.trainer.book_to_fight() else 0.75
+            out.append(Option(("books", level), score * self._near(next(iter(books.values())), 0.6)))
         guide = self.errands.buff_guide()
         if guide is not None:
             if self._near(guide, 0.0) >= 0.5:  # within 4000: in the village anyway, so nearly everybody drops by
@@ -609,8 +679,10 @@ class Character:
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
             if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
+                    or LoneDeaths(self.state.quest_deaths).put_off(quest_id, time.time()) \
                     or self.quests.too_hard(quest_id) \
-                    or s.char.level < self.state.quest_slow.get(str(quest_id), -SLOW_LEVELS) + SLOW_LEVELS:
+                    or s.char.level < self.state.quest_slow.get(str(quest_id), -SLOW_LEVELS) + SLOW_LEVELS \
+                    or self._hard_way(quest_id):
                 continue
             started = quest_id in s.quests
             facts = self.quests.book.facts(quest_id)
@@ -633,8 +705,10 @@ class Character:
         m, s, p = self.market, self.session, self.persona
         if m is None or self.in_fight or not self.traveller.town.contains(*s.position[:2]):
             return []
-        out, order = [], None
-        wishes = bool(m.wanting) and not self._must_shop()
+        out, order = [], m.craft.order() if m.craft is not None else None
+        # who has work to do does it first, the shots for itself as well: what it sells pays for the gear. 2026-12-30 a dwarf
+        # with 245 000 adena and work at 41 looks went from store to store instead and worked 8 times
+        wishes = bool(m.wanting) and not self._must_shop() and order is None
         if m.unseen():
             seen = m.looked_for_nothing()
             out.append(Option(("browse_shops",), WISHED_STORES if wishes and seen < ROUND and m.unseen("sell")
@@ -650,13 +724,17 @@ class Character:
                 out.append(Option(("stockroom",), STOCKROOM_LIKED))
             if self.handover is not None and m.market_spot() is not None and self.handover.load() is not None:
                 out.append(Option(("handover",), HANDOVER_LIKED))
-            order = m.craft.order()
             if order is not None:  # its own shots before the hunt; for sale it is work like any other
                 out.append(Option(("craft",), 0.7 if order.own else likes.craft(p, order.gain, minute, self._sat)))
             if m.market_spot() is not None and time.time() - self._bought_at > BUY_AGAIN_S:
                 goods = m.buy_items()
                 if goods:  # what it lacks for its next piece of gear: it waits for the sellers in a store
                     out.append(Option(("market_buy",), clamp(BUY_LIKED + 0.25 * p.economy)))
+            if self.cfg.craft_service and m.market_spot() is not None and (offers := m.service.offers()):
+                out.append(Option(("craft_service",), likes.serve(p, m.service.hoped(offers), minute, m.craft.wares(),
+                                                                  m.service.vain())))
+        if m.orders is not None and (plan := m.orders.ready()) is not None:
+            out.append(Option(("craft_order",), likes.order(p, plan.use, plan.worth - plan.cost, minute, plan.crafter.town == m.town)))
         decisions = m.plan()
         if not decisions:
             return out
@@ -701,9 +779,42 @@ class Character:
     def _saving(self) -> bool:
         """The fare to the next one of the test quest is missing: hunt for it and buy no gear until then."""
         career = self.career
-        fare = career.fare() if career is not None and career.due() and not career.has_proof() else 0
+        fare = career.fare() if career is not None and self._career_due() and not career.has_proof() else 0
         self.equipment.kept = fare or 0  # what it has is not spent in the shop either
         return fare is None
+
+    def _hunts(self) -> bool:
+        """It is out for the monsters: alone, with a party or for a quest."""
+        return bool(self._step) and self._step[0] in HUNTS and not self.in_town and not self.session.world.dead
+
+    def _career_due(self) -> bool:
+        """The career has something to do, and is not put off until some levels later for the deaths there."""
+        if self.career is None or not self.career.due():
+            return False
+        slow = self.state.quest_slow.get(str(self.career.profession.quest_id)) if not self.cfg.second_class else None
+        return slow is None or self.session.char.level >= slow + CAREER_LEVELS or self.career.has_proof()
+
+    def _wants_fists(self) -> bool:
+        """
+        The quest of its class counts only what falls to fists, it has none worth wearing, and a merchant elsewhere has some it
+        can pay. 2026-12-30: two stood with 60 000 adena and a Gladius all night, only the Orc Village sells the cheap ones.
+        """
+        career = self.career
+        return career is not None and self.equipment.gear.favourite == FISTS and not career.has_proof() \
+            and self.equipment.far_weapon() is not None
+
+    def _wants_shadow(self, saving: bool) -> float:
+        """How much it wants the weapons for its coupons (:class:`~.shadow.ShadowArms`), 0: not now."""
+        if not self.arms.due():
+            return 0.0
+        if self.arms.near() is not None:
+            return SHADOW_NEAR
+        return SHADOW_TRIP if not saving and self.arms.due(GONE_MIN) and self.arms.master() is not None else 0.0
+
+    def _wants_guild_arms(self) -> float:
+        """How much it wants a weapon of the Adventurers' Guild (:class:`~.guild_arms.GuildArms`), 0: not now."""
+        near = self.guild_arms.near()
+        return SHADOW_NEAR if near and self.guild_arms.due() else 0.0 if near else self.guild_arms.trip()
 
     def _fear(self) -> float:
         """Deaths on the way of the test quest without progress, at this level or (a death may cost one) above; old ones count less."""
@@ -726,7 +837,7 @@ class Character:
         if self.hunt_check.unshot:  # its blows do half: a softer monster, rather than waiting in town for shots
             easy = max(easy, UNSHOT_BELOW)
         result = self.hunter.hunt_ground(
-            wanted=level - 1.0 - easy + 3.0 * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
+            wanted=level - 1.0 - easy + RISK_LEVELS * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
             until=lambda: s.char.level > level or self._must_shop() or called()
             or (self.mind is not None and self.mind.interrupt())
             or bool(self._clan_waits()),
@@ -735,6 +846,21 @@ class Character:
             mood.died()
         # "done" without a kill: the way there took the potions, or brought the next level
         return result is not None and result.deaths < 2 and (result.kills > 0 or result.reason == "done")
+
+    def class_quest_calls(self) -> bool:
+        """
+        The quest or the change of the first class is open and nothing keeps the character from it: neither the fare nor
+        deaths and vain tries of late, nor its own mind. In a party it stands still, so the player looks for none and says
+        goodbye to its own. 2026-12-29: of 109 agents who joined no party for the quest 15 were at it and 58 hunted alone.
+        """
+        now = time.time()
+        if now >= self._quest_calls[0]:
+            count, at = self.failures.get("career", (0.0, now))
+            self._quest_calls = now + QUEST_CALLS_S, (
+                not self.cfg.second_class and (self._wants_fists() or self._career_due() and not self._saving())
+                and now >= self._quest_passed[1]
+                and self._fear() + count * 0.5 ** ((now - at) / FORGIVE_S) < QUEST_TROUBLE)
+        return self._quest_calls[1]
 
     def _career_calls(self) -> bool:
         """A quest of the second class that was set aside may be tried again."""
@@ -859,6 +985,10 @@ class Character:
         if moved_on:
             self._career_deaths.clear()
         self._career_deaths += [(time.time(), level)] * died
+        if died and len(self._career_deaths) >= CAREER_DEATHS and not self.cfg.second_class:
+            quest_id, self._career_deaths = self.career.profession.quest_id, []
+            self.state.quest_slow[str(quest_id)] = level
+            log.info("Quest %d: died there %d times without getting on, put off to level %d", quest_id, CAREER_DEATHS, level + CAREER_LEVELS)
         # a death is no dead end: gear, buffs and another level first, then again
         return moved_on or died > 0
 
@@ -906,7 +1036,7 @@ class Character:
     def _kept_back(self) -> dict:
         """``supply_market`` by the market's last plan."""
         return {} if self.market is None else {"hold": self.market.held(),
-                                               "stash": {d.batch.item_id for d in self.market.chosen("keep")}}
+                                               "stash": {d.batch.item_id for d in self.market.chosen("keep") if not d.extra.get("talk")}}
 
     def _do_signs(self, what: str) -> bool:
         s, level, deaths = self.session, self.session.char.level, self.fighter.deaths
@@ -919,17 +1049,39 @@ class Character:
     def _do_clan(self, what: str) -> bool:
         return self.clan_desk.run(what)
 
+    @contextmanager
+    def _sparing(self):
+        """A stay in a store: a shadow weapon in the hand would run out there."""
+        spared = self.arms is not None and self.arms.spare()
+        try:
+            yield
+        finally:
+            if spared:
+                self.equipment.wear_best()
+
     def _do_market_sell(self) -> bool:
         self.market.plan(write=True)
-        done = self.market.market_sell(stop=self._market_stop)
+        with self._sparing():
+            done = self.market.market_sell(stop=self._market_stop)
         self._sat = self._sat or done
         return done
 
     def _do_market_buy(self) -> bool:
         """A buy store for the goods of the next piece of gear."""
-        done = self.market.market_buy(self.market.buy_items(), stop=self._market_stop)
+        with self._sparing():
+            done = self.market.market_buy(self.market.buy_items(), stop=self._market_stop)
         self._bought_at = time.time()
         return done
+
+    def _do_craft_service(self) -> bool:
+        """A craft store: what others bring the goods for."""
+        with self._sparing():
+            return self.market.serve(stop=self._market_stop)
+
+    def _do_craft_order(self) -> bool:
+        """Have a crafter make something out of the goods it gathered."""
+        plan = self.market.orders.ready()
+        return plan is not None and self.market.order_craft(plan, self.equipment.stock, self._market_stop)
 
     def _shots_of_players(self, shot: int, count: int) -> int:
         # half a minute at the stores: only a monster ends it. The mind orders it too, and it is at the head of a party
@@ -982,7 +1134,7 @@ class Character:
         return town if any(town in self.market.where.known(i, now) for i in shot_kinds(self.equipment._shot_item())) else ""
 
     def shots_looked_for_in(self) -> str:
-        """The town to look for them in without any news of a seller, ``""``: not out of them, or it looked everywhere."""
+        """The town to look for them in without any news of a seller, ``""``: not out of them, or it stands in none it has not looked at."""
         return "" if not self._may_look_for_shots() or self.shots_sold_in() else self._shots_town()
 
     def shot_of_players(self) -> int:
@@ -1031,14 +1183,16 @@ class Character:
         order = planner.order()
         if order is None:
             return False
-        self.market.shop.close()  # the server lets nobody work who sits in a store
+        self.market.close_stores()  # the server lets nobody work who sits in a store
         if self.market.stockroom.fetch(planner.to_fetch(order)):
             order = planner.order() or order  # the warehouse showed what it really holds
         if order.buy:
             self.equipment.stock(order.buy)
         for item_id, lacks in planner.bill(order.recipe, order.runs).lacks.items():
             if item_id in GRADES:
-                for item in planner.scraps(item_id, lacks, frozenset(order.buy)):
+                # what was bought to be broken is broken, however good it is: 2026-12-30 eight of eleven rings went on the finger
+                kept = self.equipment.not_for_sale() - order.buy.keys()
+                for item in (i for i in planner.scraps(item_id, lacks, frozenset(order.buy)) if i["item_id"] not in kept):
                     if self._market_stop():
                         return False
                     self.workshop.crystallize(item)
@@ -1086,6 +1240,15 @@ class Character:
     def _do_gear(self, _level: int) -> bool:
         return self.equipment.buy_upgrades()
 
+    def _do_shadow(self) -> bool:
+        return self.arms.take()
+
+    def _do_guild_arms(self) -> bool:
+        return self.guild_arms.take()
+
+    def _do_weapon(self) -> bool:
+        return self.equipment.buy_far_weapon()
+
     def _do_travel(self, _level: int) -> bool:
         region = self.traveller.region
         return self.traveller.teleport(region.gatekeeper, region.travel_to)
@@ -1105,6 +1268,25 @@ class Character:
         lacks = self._quest_lacks(quest_id)
         return bool(lacks) and not self._affords_for_quest(lacks)
 
+    def _hard_way(self, quest_id: int) -> bool:
+        """Whether the way to the quest's NPCs is too hard yet; who likes risk goes a level earlier, a careful one later."""
+        return self.quests.hard_way(quest_id, bold=round(RISK_LEVELS * (self.persona.risk - 0.5)))
+
+    def _deadly_quest(self, quest_id: int) -> Callable[[], bool]:
+        """Counts the deaths alone at the quest from now on; ``True`` once it is put off for them."""
+        seen, deaths = self.fighter.deaths, LoneDeaths(self.state.quest_deaths)
+
+        def deadly() -> bool:
+            nonlocal seen
+            now, new, seen = time.time(), self.fighter.deaths - seen, self.fighter.deaths
+            if new > 0 and self.hunter.alone:
+                deaths.note(quest_id, new, now)
+                if deaths.put_off(quest_id, now):
+                    log.info("Quest %d: died there alone twice within an hour, put off for %.0f min", quest_id, PUT_OFF_S / 60.0)
+            return deaths.put_off(quest_id, now)
+
+        return deadly
+
     def _bring_for_quest(self, quest_id: int) -> bool:
         """Buy what the quest's NPC waits for; ``False``: too dear, or not to be had."""
         lacks = self._quest_lacks(quest_id)
@@ -1119,9 +1301,11 @@ class Character:
         # what the shop did not mend must not break the hunt off at once: one agent came back to its quest 339 times,
         # for 6 seconds each, with a bag too heavy (2026-12-26)
         pause = (lambda: False) if self._must_shop() else self._must_shop
-        called = self._called_away()
+        called, deadly, lesson = self._called_away(), self._deadly_quest(quest_id), self.trainer.called()
         result = run_generic(self.quests, quest_id, pause=pause,
-                             stop=lambda: self.mind is not None and self.mind.interrupt() or called())
+                             stop=lambda: self.mind is not None and self.mind.interrupt() or called() or deadly()
+                             or lesson())
+        deadly()  # a death of its last steps
         key = str(quest_id)
         if result == "lacks":
             self.state.quest_lacks[key] = {str(i): n for i, n in self.quests.lacks[quest_id].items()}
@@ -1130,8 +1314,12 @@ class Character:
         return result
 
     def _do_quest(self, quest_id: int) -> bool:
+        if self._hard_way(quest_id):
+            log.info("Quest %d is put off: the way to its NPCs is too hard yet", quest_id)
+            return True
         if quest_id in PLANS:
-            result = "done" if run_plan(self.quests, quest_id) else "stuck"
+            deadly = self._deadly_quest(quest_id)
+            result = "done" if run_plan(self.quests, quest_id, stop=deadly) else "paused" if deadly() else "stuck"
         else:
             result = "lacks"
             if self._bring_for_quest(quest_id):

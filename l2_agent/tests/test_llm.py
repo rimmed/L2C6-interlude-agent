@@ -314,7 +314,7 @@ class WordsTest(unittest.TestCase):
             self.assertEqual((words.mend(word), words.odd_word(word)), (word, ""))
 
     def test_mend(self):
-        for wrong, right in (("mp мало, хіпни", "мп мало, хільни"), ("йду в Hot Springs, pm", "йду в Hot Springs, пм"),
+        for wrong, right in (("без сосків, хто тягне?", "без сосок, хто тягне?"), ("mp мало, хіпни", "мп мало, хільни"), ("йду в Hot Springs, pm", "йду в Hot Springs, пм"),
                              ("GG, рушні кончились", "гг, соски закінчились"), ("LFP 28 дд", "LFP 28 дд")):
             self.assertEqual(words.mend(wrong), right)
 

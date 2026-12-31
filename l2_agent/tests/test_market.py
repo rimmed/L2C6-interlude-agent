@@ -400,7 +400,7 @@ class DispositionTest(unittest.TestCase):
         self.assertEqual(d.path, "keep")
 
     def test_a_trader_sits_with_valuable_goods(self):
-        d = self.decide(Batch(1804, 4, 3, "Recipe", "recipe", 0.0), MarketView(True, 0, 120, 100), economy=0.9,
+        d = self.decide(Batch(1804, 4, 3, "Recipe", "recipe", 0.0), MarketView(True, 0, 120, 100, offline=True), economy=0.9,
                         conscientiousness=0.8, stability=0.8, risk=0.9)
         self.assertEqual(d.path, "market_sell")
         self.assertGreater(d.price, PriceBook(self.k).npc_buys(1804))
@@ -410,7 +410,7 @@ class DispositionTest(unittest.TestCase):
         self.assertNotIn("market_sell", d.scores)
 
     def test_people_differ(self):
-        batch, view = Batch(1870, 4, 40, "Coal", "material", 0.1), MarketView(True, 1, 120, 300)
+        batch, view = Batch(1870, 4, 40, "Coal", "recipe", 0.1), MarketView(True, 1, 120, 300, offline=True)
         paths = {self.decide(batch, view, seed=i, economy=e, conscientiousness=c, stability=c, risk=r).path
                  for i, (e, c, r) in enumerate([(0.9, 0.9, 0.9), (0.1, 0.1, 0.9), (0.2, 0.9, 0.05)])}
         self.assertGreaterEqual(len(paths), 2)

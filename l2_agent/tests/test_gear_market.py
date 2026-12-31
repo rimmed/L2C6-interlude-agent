@@ -101,6 +101,12 @@ class Clock:
         return self.now
 
 
+def memory(seen=()):
+    """The part of a store browser that tells which stores were looked into."""
+    looked = set(seen)
+    return {"known": lambda shop, _now=None: shop["object_id"] in looked, "visited": lambda shop: looked.add(shop["object_id"])}
+
+
 class MarketCase(unittest.TestCase):
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory()
@@ -146,6 +152,21 @@ class TownShopsTest(unittest.TestCase):
         self.assertIn(PLATE, shops.gear("Giran"))
 
 
+class TripTest(MarketCase):
+    def test_no_trip_it_could_not_come_back_from(self):
+        """2026-12-29: agents of level 5-12 sat in Gludin with 10 adena, nothing sold and nothing to hunt there."""
+        def gain(level, fare, adena):
+            session = character(town="Gludio", level=level, adena=adena)
+            desk = self.desk(session)
+            desk.traveller = SimpleNamespace(fare=lambda spot: fare)
+            desk.gain, desk.other_market = lambda way: 50_000.0, lambda: "Gludin"
+            return desk.trip_gain()
+        self.assertEqual(gain(45, 3000, 5000), 0.0)
+        self.assertGreater(gain(45, 3000, 6000), 0.0)
+        self.assertGreater(gain(20, 3000, 5000), 0.0, "it can hunt there")
+        self.assertGreater(gain(5, 0, 10), 0.0, "the gatekeepers take it home for nothing")
+
+
 class GearWishTest(MarketCase):
     def test_only_what_is_better_and_fits(self):
         wanted = {w["item_id"] for w in self.desk(character()).wants()}
@@ -166,6 +187,14 @@ class GearWishTest(MarketCase):
     def test_the_shots_stay_affordable(self):
         for adena in (5_000, 15_000, 60_000):
             self.assertLessEqual(self.desk(character(adena=adena)).gear.limit(FINE_PLATE), max(adena - 10_000, 0))
+
+    def test_a_much_stronger_weapon_of_a_player_before_what_it_saves_for(self):
+        def limit(piece, worn):
+            gear = self.desk(character(worn=worn)).gear
+            gear.saved = gear.for_weapon = lambda: 100_000
+            return gear.limit(piece)
+        self.assertGreater(limit(SWORD, (SHIRT,)), 0)
+        self.assertEqual(limit(PLATE, (SHIRT, SWORD)), 0)
 
     def test_the_merchant_gets_it_when_no_player_offers(self):
         desk = self.desk(character(town="Gludio"))
@@ -256,7 +285,7 @@ class StoreTest(MarketCase):
         desk.browser = SimpleNamespace(offers={7: (time.time(), [{"item_id": PLATE, "count": 1, "price": price},
                                                                  {"item_id": FULL, "count": 1, "price": price}])},
                                        buy=self.buy(session),
-                                       shops_near=lambda kind: [{"object_id": 7, "name": "Tetera"}])
+                                       shops_near=lambda kind: [{"object_id": 7, "name": "Tetera"}], known=lambda *_: True)
         return desk, session
 
     @staticmethod
@@ -345,7 +374,7 @@ class DemandTest(MarketCase):
 
 
 class CommonGearTest(MarketCase):
-    """Gear without a grade the merchants sell: every player gets it there."""
+    """Gear without a grade: put up at about its value, and for the merchant once it lay there in vain."""
 
     def paths(self, bag, asked=(), town="Gludin", offline=False):
         session = character(worn=(), bag=bag, town=town)
@@ -358,10 +387,15 @@ class CommonGearTest(MarketCase):
             for d in desk.plan(offline=offline):
                 yield d
 
-    def test_it_goes_to_the_merchant(self):
-        for offline in (False, True):
-            for d in self.paths((NECKLACE, SWORD), offline=offline):
-                self.assertNotIn("market_sell", d.scores)
+    def test_it_goes_to_the_merchant_after_an_hour_in_vain(self):
+        for d in self.paths((NECKLACE, SWORD)):
+            self.assertIn("market_sell", d.scores)
+            self.assertNotIn("keep", d.scores, "nobody stows it away")
+        session = character(worn=(), bag=(NECKLACE, SWORD))
+        desk = self.desk(session, economy=0.7)
+        desk.stock.to_wear = set
+        desk.shelved([{"item_id": i, "price": 1} for i in (NECKLACE, SWORD)], 1.0, set())
+        self.assertEqual({d.path for d in desk.plan()}, {"npc_sell"})
 
     def test_a_grade_or_one_no_merchant_sells_goes_up(self):
         for item in (FINE_PLATE, RARE_BOOTS):
@@ -419,7 +453,7 @@ class BrowseTest(MarketCase):
         desk.wanting = {PLATE: {"item_id": PLATE, "name": "Plate", "most": 20_000, "count": 1, "slot": "chest"}}
         shops = [{"object_id": n, "name": str(n), "title": "WTS plate cheap" if n == 7 else "WTS mats"} for n in range(9)]
         looked, found = [], []
-        desk.browser = SimpleNamespace(looked={}, shops_near=lambda _k=None: shops,
+        desk.browser = SimpleNamespace(**memory(), shops_near=lambda _k=None: shops,
                                        look=lambda oid: looked.append(oid) or {"items": [], "kind": "sell"})
         desk.session.idle, desk.bargains = lambda _s: None, lambda: found
         self.assertEqual((desk.go_round(), looked), (6, [7, 0, 1, 2, 3, 4]))
@@ -438,7 +472,7 @@ class BrowseTest(MarketCase):
         desk = self.desk(character())
         looked = []
         shops = [{"object_id": n, "name": str(n)} for n in range(10)]
-        browser = SimpleNamespace(looked={n: time.time() for n in range(6)}, shops_near=lambda _k=None: shops,
+        browser = SimpleNamespace(**memory(range(6)), shops_near=lambda _k=None: shops,
                                   look=lambda oid: looked.append(oid))  # none opens
         desk.browser, desk.session.idle = browser, lambda _s: None
         self.assertEqual(desk.browse(stop=lambda: True), 0)
@@ -481,18 +515,19 @@ class SellingLikedTest(unittest.TestCase):
     """Goods worth a store win against a middling quest (0.55) and the hunt, whatever they bring."""
 
     def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0,
-                known=True, vain=0.0, sat=False, elsewhere=0.0):
+                known=True, vain=0.0, sat=False, elsewhere=0.0, serves=(), ordered=None):
         desk = SimpleNamespace(
             wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
             vain=lambda: vain, looked_for_nothing=lambda: 0,
             craft=SimpleNamespace(to_learn=lambda: [], order=lambda: order, wares=lambda: wares),
-            stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
+            service=SimpleNamespace(offers=lambda: list(serves), hoped=lambda _offers: 9000.0, vain=lambda: 0.0),
+            orders=SimpleNamespace(ready=lambda: ordered), town="Gludin", stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
             minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
             chosen=lambda way: [1] if way == "market_sell" else [], gain=lambda _way: gain,
             trip_gain=lambda: elsewhere if on_market else gain, buy_items=lambda: list(lacks))
         player = SimpleNamespace(
             market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, handover=None, _must_shop=lambda: False,
-            _bought_at=time.time() - sat_ago, _sat=sat,
+            cfg=SimpleNamespace(craft_service=bool(serves)), _bought_at=time.time() - sat_ago, _sat=sat,
             persona=SimpleNamespace(economy=economy, openness=0.5, conscientiousness=0.5),
             traveller=SimpleNamespace(town=SimpleNamespace(contains=lambda *_: True)))
         return {o.step[0]: o.score for o in Character._market_options(player)}
@@ -540,6 +575,19 @@ class SellingLikedTest(unittest.TestCase):
         self.assertLess(few, 0.6)
         self.assertGreater(full, 0.7)  # over the quests and the work for sale of 2026-12-26
 
+    def test_work_for_others(self):
+        self.assertNotIn("craft_service", self.options())
+        self.assertNotIn("craft_service", self.options(serves=[1], on_market=False))
+        free, stocked = self.options(serves=[1]), self.options(serves=[1], wares=1.0)
+        self.assertGreater(free["craft_service"], 0.6)
+        self.assertGreater(stocked["market_sell"], stocked["craft_service"] + 0.25)  # what it made is sold first
+
+    def test_a_piece_whose_goods_are_all_there(self):
+        self.assertNotIn("craft_order", self.options())
+        plan = SimpleNamespace(use="wear", worth=20_000, cost=8000, crafter=SimpleNamespace(town="Dion"))
+        options = self.options(ordered=plan)
+        self.assertGreater(options["craft_order"], options["market_sell"])
+
     def test_a_crafter_waits_for_what_it_lacks(self):
         lacks = [(1864, 100, 70)]
         self.assertGreater(self.options(lacks=lacks)["market_buy"], 0.55)
@@ -554,7 +602,7 @@ class ShotsFirstTest(unittest.TestCase):
             options = [Option(("shots",), score), Option(("market_sell",), 0.8), Option(("hunt",), 0.75)]
             me = SimpleNamespace(session=SimpleNamespace(journal=mock.Mock()), mind=None, rng=random.Random(1),
                                  mood=SimpleNamespace(noise=0.2, tilt=0.0, boredom=0.0, fatigue=0.0),
-                                 _weighed=lambda options=options: options)
+                                 _weighed=lambda options=options: options, _note_passed=lambda *_: None)
             self.assertEqual({Character._choose(me) for _ in range(60)} == {("shots",)}, only)
 
 

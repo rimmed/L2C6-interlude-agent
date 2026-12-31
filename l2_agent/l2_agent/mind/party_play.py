@@ -47,9 +47,10 @@ from ..density import PACK, most_tough
 from ..knowledge import Point
 from ..navigation import Navigator
 from ..roles import heals, role_of, roots_caster, tanks, taunts
-from ..rooms.keeper import MATE_HP, MIND_MP, RESTED_HP, WORDS, Order
+from ..rooms.keeper import HURT, MATE_HP, MIND_MP, RESTED_HP, WORDS, Order
 from ..session import Session
 from ..sight.verdict import Verdicts
+from ..spells import spell_ready
 from ..tactics import choice as _choice
 from ..tactics import fight as _fight
 from ..tactics import plan as _plan
@@ -58,16 +59,18 @@ from ..tactics import runner as _runner
 from ..tactics import view as _view
 from . import cubics as _cubics
 from . import servitor as _servitor
+from . import strangers as _strangers
 from . import supplies as _supplies
 from . import waiting as _waiting
 from .directives import ASKED_REST
 from .tuning import DEFAULTS
 
 if "PartyPlay" in globals():  # a hot reload of this file takes its parts along
-    for _part in (_waiting, _supplies, _cubics, _servitors, _servitor, _view, _plan, _choice, _fight, _preparation, _runner):
+    for _part in (_waiting, _supplies, _cubics, _servitors, _servitor, _view, _plan, _choice, _fight, _preparation, _runner,
+                  _strangers):
         importlib.reload(_part)
 Cubics, Supplies, Waiting = _cubics.Cubics, _supplies.Supplies, _waiting.Waiting
-ServitorKeeper = _servitor.ServitorKeeper
+ServitorKeeper, Strangers = _servitor.ServitorKeeper, _strangers.Strangers
 PartyFight, Preparation = _fight.PartyFight, _preparation.Preparation
 AGGRESSION, AURA_OF_HATE, MANA_POTION = _fight.AGGRESSION, _fight.AURA_OF_HATE, _preparation.MANA_POTION
 
@@ -193,6 +196,8 @@ class PartyPlay:
         self.waiting = Waiting(self)
         self.supplies = Supplies(self)
         self.preparation = Preparation(self, Cubics(self), ServitorKeeper.of(session))
+        #: the other parties around, and which monsters are theirs
+        self.strangers = Strangers.of(session)
         #: whom to fight: the picture of the fight, the plan and the choice
         self.fight = PartyFight(self, persona)
         self._asked_heal_at = 0.0
@@ -255,6 +260,7 @@ class PartyPlay:
     def listen(self, body: bytes, now: float) -> None:
         """Session listener: who of the party hits which monster, which monster hits whom of the party."""
         self.fight.listen(body, now)
+        self.strangers.listen(body, now)
 
     @property
     def on_party(self) -> dict[int, tuple[int, float]]:
@@ -537,6 +543,7 @@ class PartyPlay:
             self.waiting.went()
             further = False
         self._further_from = (self._further_from or room) if further else 0
+        rooms.told_on = self.waiting.lifts(now)
         order = rooms.decide(now, further=further, skip=self._skip)
         self._say_rooms(now)
         if order.kind == "hit" and order.mob and not self.preparation.ready(now):
@@ -559,11 +566,14 @@ class PartyPlay:
         self.note = f"{order.kind}: {order.why}"
         if order.why == "sits":
             self.note = f"waits for {self._sitter()}"
+        # the HP of another one: the party reads whose
+        hurt = rooms.hurt if order.kind == "rest" and order.why == "hp" and rooms.hurt != "мене" else ""
         if order.kind in ("rest", "leave") and self.say is not None and self.members() and order.why not in ("sits", "fallen") \
-                and now - self._said_room.get(order.kind, -1e9) > SAY_ROOM_S:
-            self._said_room[order.kind] = now
+                and now - self._said_room.get(order.kind + hurt, -1e9) > SAY_ROOM_S:
+            self._said_room[order.kind + hurt] = now
             # often the next monster is there before the line is typed: then nobody rests
-            self.say(WORDS[order.kind], holds=lambda kind=order.kind: rooms.order.kind == kind and not rooms.engaged(time.time()))
+            self.say(HURT.format(hurt) if hurt else WORDS[order.kind],
+                     holds=lambda kind=order.kind: rooms.order.kind == kind and not rooms.engaged(time.time()))
         if order.kind == "leave" and self.auto and len(rooms.near(rooms.mates())) < 2 and now - self._escaped_at > ESCAPE_S \
                 and s.distance(order.spot.x, order.spot.y) < 500 and not self.fighter.attackers(now):
             if s.world.sitting:
@@ -640,13 +650,15 @@ class PartyPlay:
     def _keep_hitting(self, now: float, wanted: set[int]) -> None:
         """
         A target of the fight within reach and no hit on it for a while: strike. Choosing a target stops the blows
-        and the model at times looks from one monster to another for seconds.
+        and the model at times looks from one monster to another for seconds. Not a caster with a spell ready: between two
+        casts it was sent to strike every time, and the server strikes on by itself from then on (2026-12-29: mages of
+        level 15-21 struck about twice a monster in a party, 0.2-0.5 times alone).
         """
         s, world = self.session, self.session.world
         target = world.char.radar.entries.get(world.target_id) if world.target_id in wanted else None
         if target is None or not world.target_alive() or world.sitting or now < world.cast_until \
                 or now - max(getattr(world, "last_hit_at", 0.0), self._struck_at) < STRIKE_AGAIN_S \
-                or s.distance(target["x"], target["y"]) > STRIKE_REACH:
+                or s.distance(target["x"], target["y"]) > STRIKE_REACH or spell_ready(s, now):
             return
         self._struck_at = now
         s.send(packets.build_attack_request(world.target_id, *s.position))
@@ -992,6 +1004,14 @@ class PartyPlay:
         if self.pull == mob:
             self.pull = 0
 
+    def theirs(self, mob: int, now: float) -> bool:
+        """
+        Whether another party hit the monster first: it is left to them. Not in a dungeon, there the keeper says whose
+        the room is; nor one that hits us, or that the mind named.
+        """
+        return not self.in_rooms and mob not in self.on_party and (mob != self._focus[0] or self._focus[1] <= now) \
+            and (self._entry(mob) or {}).get("attacking_me_until", 0.0) <= now and self.strangers.began(mob, now)
+
     def _keep_pull(self, now: float) -> None:
         """The pull stays the target until it dies; it is given up only when it cannot be reached or hurt."""
         if not self.pull:
@@ -1002,6 +1022,11 @@ class PartyPlay:
             return
         entry = s.world.char.radar.entries.get(self.pull, {})
         on_me = entry.get("attacking_me_until", 0.0) > now or self.pull in self.party_hits
+        if self.theirs(self.pull, now):
+            mob = self.pull
+            self._give_up(mob, now, "another party began with it")
+            s.world.ignore_target(mob, HIDE_S, now)
+            return
         if not on_me and self.pull not in self.on_party and self._off_field(self._entry(self.pull), FIELD_EDGE):
             self._give_up(self.pull, now, "it left the field")
             return
@@ -1054,6 +1079,9 @@ class PartyPlay:
         reach = self.reach
         candidates, beyond, refused, raid = [], [], [], raid_spots(s)
         self._too_far = {m: t for m, t in self._too_far.items() if t > now}
+        self.strangers.forget(now)
+        others = self.strangers.hunting(now)
+        us = [s.position[:2], *(p[:2] for o in self.members() if (p := self.where(o)) is not None)]
 
         def refuse(why: str, **numbers) -> None:
             refused.append((far, why))
@@ -1063,8 +1091,9 @@ class PartyPlay:
             npc = s.npcs.get(oid)
             if npc is None or npc.dead or not npc.attackable:
                 continue
-            if e.get("by_other_until", 0.0) > now or by_raid(e, raid):
-                verdicts.refuse(oid, "others" if e.get("by_other_until", 0.0) > now else "raid", "pull", now)
+            taken = e.get("by_other_until", 0.0) > now or self.theirs(oid, now)
+            if taken or by_raid(e, raid):
+                verdicts.refuse(oid, "others" if taken else "raid", "pull", now)
                 continue
             off, far = self._off_field(e), math.hypot(e["x"] - home.x, e["y"] - home.y)
             if self._no_match(e):
@@ -1099,25 +1128,27 @@ class PartyPlay:
                 verdicts.refuse(oid, "long_way", "pull", now, most=round(LONGEST))
                 self._too_far[oid] = now + TOO_FAR_S
                 continue
-            (beyond if off else candidates).append((far > self.radius, way, oid, e))
+            # on the other parties' side only when nothing is left on ours: else we would run after the same ones
+            (beyond if off else candidates).append(
+                (bool(others) and Strangers.nearer(e["x"], e["y"], others, us), far > self.radius, way, oid, e))
         good = []
         for found in (candidates, beyond):
             kept = self._out_of_camps(found, home)
-            refused += [(math.hypot(c[3]["x"] - home.x, c[3]["y"] - home.y), "camp") for c in found if c not in kept]
+            refused += [(math.hypot(c[4]["x"] - home.x, c[4]["y"] - home.y), "camp") for c in found if c not in kept]
             good.append(kept)
         candidates, beyond = good
         if not candidates and beyond:
             candidates = self._field_to(beyond)
-            for _, _, oid, e in beyond:  # those the field reaches now are candidates below
+            for _, _, _, oid, e in beyond:  # those the field reaches now are candidates below
                 verdicts.refuse(oid, "field", "pull", now, n=round(self.field.distance(e["x"], e["y"])), most=round(self.radius))
-            refused += [(math.hypot(c[3]["x"] - home.x, c[3]["y"] - home.y), "field") for c in beyond if c not in candidates]
+            refused += [(math.hypot(c[4]["x"] - home.x, c[4]["y"] - home.y), "field") for c in beyond if c not in candidates]
         self._refuse(refused, now)
-        ranked = [(oid, way) for _, way, oid, _ in sorted(candidates, key=lambda c: c[:3])]
+        ranked = [(oid, way) for _, _, way, oid, _ in sorted(candidates, key=lambda c: c[:4])]
         verdicts.choose("pull", 0, "preparing" if candidates else "nobody", now, ranked, "way")
         if candidates and not self.preparation.ready(now):
             self.refused = [(0.0, "preparing")]
             return
-        for _, way, oid, e in sorted(candidates, key=lambda c: c[:3]):
+        for _, _, way, oid, e in sorted(candidates, key=lambda c: c[:4]):
             if not self.fighter.approach.comes_back(Point(int(e["x"]), int(e["y"]), int(e.get("z", z)))):
                 self._give_up(oid, now, "no way back from it")
                 verdicts.refuse(oid, "no_way_back", "pull", now)
@@ -1154,9 +1185,9 @@ class PartyPlay:
 
     def _field_to(self, beyond: list[tuple]) -> list[tuple]:
         """Nothing is left on the field: it goes to the nearest of the monsters a little past its edge. Those it reaches."""
-        nearest = min(beyond, key=lambda c: c[:3])[3]
+        nearest = min(beyond, key=lambda c: c[:4])[4]
         self._move_field(nearest["x"], nearest["y"])
-        return [c for c in beyond if not self._off_field(c[3], 5.0)]
+        return [c for c in beyond if not self._off_field(c[4], 5.0)]
 
     def _field_to_the_fight(self) -> None:
         """One of the party fights a little past the edge: a player goes on to the next monsters there, so does the field."""
@@ -1188,12 +1219,14 @@ class PartyPlay:
         """
         Without the monsters that stand among more aggressive ones than the party can take (:mod:`..density`): the
         nearest one after the other led a party of three from the edge of the Ol Mahum camp into its middle. Nor those
-        that bring too big a pack. Where the party stands among as many already it goes on, only never to more.
+        that bring too big a pack. Where the party stands among as many already it goes on, only never to more. On the ground
+        an order names (2026-12-28: a player's Bishop beside a tank that saw "no monsters" among eight) the number of
+        aggressive ones was the choice of who gave it; packs and tough ones are left alone there too.
         """
         density = getattr(self.fighter, "density", None)
         if density is None or not candidates:
             return candidates
-        spots = [(home.x, home.y, home.z), *((c[3]["x"], c[3]["y"], c[3].get("z", home.z)) for c in candidates)]
+        spots = [(home.x, home.y, home.z), *((c[4]["x"], c[4]["y"], c[4].get("z", home.z)) for c in candidates)]
         around, packs = density.fierce(spots), density.packs(spots)
         most = max(density.most, around[0])
         pack = max(PACK, packs[0])
@@ -1203,13 +1236,13 @@ class PartyPlay:
             now = time.time()
             for c, fierce, brings, hp in zip(candidates, around[1:], packs[1:], tough[1:]):
                 if fierce > most:
-                    verdicts.refuse(c[2], "fierce", "pull", now, n=fierce, most=most)
+                    verdicts.refuse(c[3], "fierce", "pull", now, n=fierce, most=most)
                 elif brings > pack:
-                    verdicts.refuse(c[2], "pack", "pull", now, n=brings, most=pack)
+                    verdicts.refuse(c[3], "pack", "pull", now, n=brings, most=pack)
                 elif hp > hardest:
-                    verdicts.refuse(c[2], "tough", "pull", now, n=round(hp, 1), most=round(hardest, 1))
+                    verdicts.refuse(c[3], "tough", "pull", now, n=round(hp, 1), most=round(hardest, 1))
         return [c for c, fierce, brings, hp in zip(candidates, around[1:], packs[1:], tough[1:])
-                if fierce <= most and brings <= pack and hp <= hardest]
+                if (fierce <= most or self.field is not None) and brings <= pack and hp <= hardest]
 
     def recovering(self) -> bool:
         """Sitting (or about to) because HP or MP is not back yet."""
@@ -1238,14 +1271,16 @@ class PartyPlay:
                          interrupt=lambda: stop() or bool(self.threats(time.time())))
         return True
 
-    def _engage(self, mob: int, strike: bool = True) -> None:
+    def _engage(self, mob: int, strike: bool | None = None) -> None:
         """
         Take the monster as the target and attack it: the model alone does not walk to a passive one far off. Without
         a clear line only the target: the fight walks round first (``Approach``); one who fights with spells does not
-        ``strike``, it would run up to the monster.
+        ``strike``, it would run up to the monster. Not said: a caster with a spell ready does not.
         """
         s = self.session
         world = s.world
+        if strike is None:
+            strike = not spell_ready(s, time.time())
         self._unhide(mob)
         x, y, z = s.position
         s.send(packets.build_action(mob, x, y, z))

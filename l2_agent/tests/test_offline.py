@@ -106,6 +106,21 @@ class OfflineDecisionTest(unittest.TestCase):
         self.assertEqual(offline.minutes["market_sell"], 0.0)
 
 
+class ShotRecipeTest(unittest.TestCase):
+    """The recipe of a shot is for a dwarf who lacks it, not for the merchant nor the warehouse."""
+
+    def test_it_is_put_up_for_sale(self):
+        for economy in (0.2, 0.8):
+            traits, motives = persona(economy=economy)
+            disposition = LootDisposition(PriceBook(Items()), traits, motives, random.Random(1))
+            got = disposition.decide(Batch(1804, 2, 1, "Recipe: Soulshot", "recipe", 0.05), MarketView(True, 0, 60, 50))
+            self.assertEqual((got.path, set(got.scores) & {"npc_sell", "keep"}), ("market_sell", set()))
+            mine = disposition.decide(Batch(1804, 2, 1, "Recipe: Soulshot", "recipe", 0.7), MarketView(True, 0, 60, 50))
+            self.assertIn("keep", mine.scores)
+            other = disposition.decide(Batch(1868, 2, 1, "Recipe: Boots", "recipe", 0.05), MarketView(True, 0, 60, 50))
+            self.assertNotEqual(other.path, "market_sell")
+
+
 class OfflineShopTest(unittest.TestCase):
     """Leaving with a store, the server keeping the character, coming back."""
 

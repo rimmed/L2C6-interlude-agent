@@ -54,6 +54,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-parties", action="store_true")
     r.add_argument("--no-market", action="store_true")
     r.add_argument("--aims", action="store_true", help="what each player wants of the game steers it (l2_agent.aims)")
+    r.add_argument("--craft-service", action="store_true", help="crafters work for others in a craft store (l2_agent.craft.service)")
     r.add_argument("--clans", action="store_true", help="the agents talk about clans (ads, requests, invitations)")
     r.add_argument("--roads", action="store_true", help="the agents walk along the roads, each to its own taste")
     sub.add_parser("report").add_argument("folder", type=Path, nargs="?")
@@ -73,6 +74,8 @@ def main(argv: list[str] | None = None) -> int:
         p.error(f"the knowledge service does not answer ({exc}): python -m l2_agent.kbservice serve")
     if args.roads:
         os.environ["L2_ROADS"] = "1"  # config.CharacterConfig.roads
+    if args.craft_service:
+        os.environ["L2_CRAFT_SERVICE"] = "1"  # config.CharacterConfig.craft_service
     if args.clans:
         os.environ["L2_CLANS"] = "1"  # the agents it starts take part in clans (config.CharacterConfig.clans)
     if args.aims:

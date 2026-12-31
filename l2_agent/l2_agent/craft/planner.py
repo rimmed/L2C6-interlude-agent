@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import math
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ..gear import grade_of
 from .bill import Bill
 from .circle import CraftCircle, CraftRole, Smith
+from .prospect import Prospect
 from .recipes import Recipe, RecipeBook
 from .shelf import Choice, RecipeShelf
 from .workshop import CRYSTALLIZE, CRYSTALS
@@ -33,6 +35,10 @@ SEEN_SCARCE = 1.25
 BUSY_WARES = 0.1
 #: runs of one recipe kept on the shelf when everybody buys it (soulshots: 156 a run), fewer when few do
 STOCK_RUNS = 20
+#: ... twice as many each time a short stay left the shelf bare, up to so many shelves
+SHELVES_MOST = 3
+#: ... of no less than so many runs of shots
+SOLD_RUNS = 2
 #: ... and pieces of one kind of gear
 GEAR_STOCK = 2
 #: ... and of a material or a part made for sale, which only crafters buy; the chance that one sells (estimates)
@@ -43,12 +49,30 @@ OWN_SHORT = 0.5
 SELLS = 0.7
 #: gear with more crystals in it than this is not asked for: its owner sells it whole for more
 SCRAP_LARGEST = 100
+#: goods the players have may cost it more than their worth when the piece pays for them: it gives this share of what is
+#: over, up to so much. 2026-12-30: 33 dwarves offered 87 % of the reference price, the stores asked 104-110 %, 58 buy
+#: stores got nothing, while the players bought 1040 pieces the dwarves have the recipes for of the merchants
+GIVES_OVER, GOODS_MOST = 0.6, 1.5
+#: a piece whose goods it has or saw for sale within so long comes first: each kind it saw none of takes this much off
+SEEN_S, UNSEEN = 24 * 3600.0, 0.6
 #: materials of this many shelves are held back from a sale
 KEEP_SHELVES = 2
 #: what a crafter pays for a recipe it lacks, in reference prices: no merchant has them
 RECIPE_WORTH = 2.0
 #: at most this share of the adena goes into the materials of one order
 SPENDS = 0.4
+#: ... and this much for what was gone within the hour the last time, and for the first shots when it saw somebody look for them.
+#: Never for a recipe that may fail. 2026-12-30 a Ring of Devotion to break took a purse of 47 000: 5 of 11 dwarves with the recipe made no shot in four hours, 43
+#: agents bought 44 000 of one player meanwhile
+SPENDS_SURE = 0.75
+#: runs of the batch it saves for when it has no adena to work with
+START_RUNS = 5
+#: ... which are to sell with this chance at least: stays that sold nothing take it away
+SEEMS_SURE = 0.5
+#: a recipe it can use within so many levels is kept until then ...
+KEEPS_AHEAD = 5
+#: ... and looked for from so many levels before
+LOOKS_AHEAD = 2
 
 #: crystal -> grade
 GRADES = {crystal: grade for grade, (_, crystal) in CRYSTALS.items()}
@@ -73,13 +97,25 @@ class Order:
         return (self.price - self.cost) * self.recipe.product_count * self.runs
 
 
+@dataclass(frozen=True)
+class Start:
+    """The smallest batch worth beginning with."""
+
+    order: Order
+    #: the adena to have in the purse for it, with the goods at hand
+    purse: int
+    #: ... and with none of them, as the next batches will need it
+    fresh: int
+
+
 class CraftPlanner:
     """The judgement of one crafter. ``own``: what it uses itself and how much of it it wants (item id -> count)."""
 
     def __init__(self, book: RecipeBook, sources: ItemSources, demand: DemandMemory,
                  own: Callable[[], dict[int, int]] = dict, shots: frozenset[int] = frozenset(),
                  stowed: Callable[[int], int] = lambda _item_id: 0,
-                 interest: Callable[[int], float] = lambda _item_id: 1.0, circle: CraftCircle | None = None):
+                 interest: Callable[[int], float] = lambda _item_id: 1.0, circle: CraftCircle | None = None,
+                 goal: Callable[[], int] = lambda: 0):
         self.book = book
         self.session = book.session
         self.sources = sources
@@ -94,8 +130,13 @@ class CraftPlanner:
         #: the other dwarves it works with
         self.circle = circle or CraftCircle()
         self.recipe_worth = RECIPE_WORTH
+        #: the gear of the bag it is to put on: nothing to break
+        self.to_wear: Callable[[], set[int]] = set
         #: which recipes are worth a place in the book
         self.places = RecipeShelf(self)
+        #: the same with the skills it will have soon; ``goal``: the class it goes for
+        self.prospect = Prospect(book.session, goal)
+        self.later, self.soon = RecipeShelf(self, ahead=KEEPS_AHEAD), RecipeShelf(self, ahead=LOOKS_AHEAD)
 
     # -- the bag ---------------------------------------------------------------------------------------------------------
 
@@ -143,8 +184,8 @@ class CraftPlanner:
             need = out[crystal] // KEEP_SHELVES - self.have(crystal)
             for item in self.scraps(crystal, need) if self.breaks(GRADES[crystal]) else ():
                 out[item["item_id"]] = out.get(item["item_id"], 0) + 1
-        for recipe in self.to_learn():
-            out[recipe.item_id] = 1
+        for item_id in {r.item_id for r in self.to_learn()} | self.recipes_for_later(self._bag()):
+            out[item_id] = 1
         return out
 
     def to_learn(self) -> list[Recipe]:
@@ -153,11 +194,11 @@ class CraftPlanner:
 
     def recipe_choice(self) -> Choice:
         """What to do with the recipes in the bag that it does not know yet and could."""
-        return self.places.choose(self._new_recipes(item["item_id"] for item in self.session.char.items))
+        return self.places.choose(self._new_recipes(self._bag()))
 
     def spare_recipes(self) -> set[int]:
         """The recipe items in the bag that are of no use to it, nor to another dwarf of the circle."""
-        return self.recipe_choice().spare - self.recipes_for_others().keys()
+        return self.recipe_choice().spare - self.recipes_for_others().keys() - self.recipes_for_later(self._bag())
 
     def recipes_for_others(self) -> dict[int, str]:
         """The recipe items in the bag it has no place for and another dwarf has (item id -> the account)."""
@@ -165,16 +206,39 @@ class CraftPlanner:
         return {r.item_id: smith.account for r, smith in found if smith is not None}
 
     def stowed_recipes(self, item_ids) -> set[int]:
-        """Those of ``item_ids`` that are recipes it would learn."""
-        return {recipe.item_id for recipe in self.places.choose(self._new_recipes(item_ids)).learn}
+        """Those of ``item_ids`` that are recipes it would learn, now or soon."""
+        item_ids = list(item_ids)
+        return {recipe.item_id for recipe in self.places.choose(self._new_recipes(item_ids)).learn} \
+            | self.recipes_for_later(item_ids)
 
-    def _new_recipes(self, item_ids) -> list[Recipe]:
+    def recipes_for_later(self, item_ids: Iterable[int]) -> set[int]:
+        """Those of ``item_ids`` that are recipes it would learn with the craft skill it will have within a few levels."""
+        if not self.prospect.grows(KEEPS_AHEAD):
+            return set()
+        return {recipe.item_id for recipe in self.later.choose(self._new_recipes(item_ids, KEEPS_AHEAD)).learn}
+
+    def lacking(self) -> dict[int, int]:
+        """The recipes it looks for (recipe item -> the most it pays), shortly before it can use them as well."""
+        now = self.places.lacking()
+        if not self.prospect.grows(LOOKS_AHEAD):
+            return now
+        purse = int(self.session.adena * SPENDS)
+        return {**{i: min(most, purse) for i, most in self.soon.lacking().items() if purse > 0}, **now}
+
+    def refuses(self, recipe: Recipe, ahead: int = 0) -> bool:
+        """It can not learn ``recipe``, nor will within ``ahead`` levels."""
+        return bool(self.book.refusal(recipe)) and not (ahead and self.prospect.makes(recipe, ahead))
+
+    def _bag(self) -> list[int]:
+        return [item["item_id"] for item in self.session.char.items]
+
+    def _new_recipes(self, item_ids: Iterable[int], ahead: int = 0) -> list[Recipe]:
         found = []
         for item_id in dict.fromkeys(item_ids):
             row = self.session.knowledge.item(item_id)
             if row is not None and row["etcitem_type"] == "RECIPE":
                 recipe = self.book.by_item(item_id)
-                if recipe is not None and not self.book.refusal(recipe) and not self.book.knows(recipe):
+                if recipe is not None and not self.refuses(recipe, ahead) and not self.book.knows(recipe):
                     found.append(recipe)
         return found
 
@@ -251,6 +315,23 @@ class CraftPlanner:
             return GEAR_STOCK
         return STOCK_RUNS if recipe.product_id in self.shots else PART_STOCK
 
+    def batch(self, recipe: Recipe) -> int:
+        """The most runs of one order: a full shelf, and more of what was gone at once the last times."""
+        return self.shelf(recipe) * min(2 ** min(self.demand.sold_out(recipe.product_id), 8), SHELVES_MOST)
+
+    def sold_out(self, item_id: int, had: int) -> bool:
+        """Of ``had`` pieces of its work nothing worth a store is left, over its own use. The rest of a batch says nothing."""
+        made = min((r.product_count for r in self.finals() if r.product_id == item_id), default=0)
+        least = made * SOLD_RUNS if item_id in self.shots else made
+        return 0 < least <= had and self.at_hand(item_id) - self.supply().get(item_id, 0) < made
+
+    def spends(self, recipe: Recipe) -> float:
+        """The share of its adena that may go into the goods for one order."""
+        item_id = recipe.product_id
+        sure = self.demand.sold_out(item_id) or item_id in self.shots and self.demand.asked(item_id) \
+            and self.demand.chance(item_id, self.sells_unseen(item_id)) >= SEEMS_SURE
+        return SPENDS_SURE if sure and recipe.success_rate >= 100 else SPENDS
+
     def sells_unseen(self, item_id: int) -> float:
         """The chance that a thing nobody was seen to buy sells: gear by who is about, a part to other crafters only."""
         return SELLS * self.interest(item_id) if item_id in self.shots or self.is_gear(item_id) else PART_SELLS
@@ -314,7 +395,7 @@ class CraftPlanner:
                 continue
             have, need = self.at_hand(product), own.get(product, 0)
             sells = self.demand.chance(product, self.sells_unseen(product))
-            most = self.shelf(recipe)
+            most = self.batch(recipe)
             shelf = round(most * sells)
             # with most of its own there, a batch for sale brings the rest as well: 2026-12-28 two dwarves with 997 and 994
             # of their 1000 shots saw only the work for the last few, which nothing made them do, and made none for sale
@@ -328,18 +409,47 @@ class CraftPlanner:
                     break
         return max(orders, key=lambda o: (o.own, o.gain), default=None)
 
-    def _afford(self, recipe: Recipe, runs: int, own: bool) -> Order | None:
-        """``runs`` or as many as the materials and the adena allow, when it pays."""
-        budget = self.session.adena * SPENDS
-        while runs > 0:
-            bill = self.bill(recipe, runs)
+    def start(self) -> Start | None:
+        """
+        The batch for sale to save for, whatever is in the purse now: of what players look for if it has the recipe, then
+        the one that brings most for the adena it takes. 2026-12-30 two of eleven dwarves saved 102 000 for blessed
+        spiritshots nobody had asked for, with a recipe of soulshots (34 800) that sold.
+        """
+        found = []
+        for recipe in self._worked():
+            if recipe.success_rate < 100 or recipe.mp > (self.session.char.max_mp or 0) or self.book.refusal(recipe):
+                continue
+            order = self._afford(recipe, min(START_RUNS, self.batch(recipe)), False, math.inf)
+            if order is None:
+                continue
+            fresh = self._supply(Bill.of(recipe, order.runs, self._maker, lambda _item_id: 0), scraps=False)
+            gain = order.gain * self.demand.chance(recipe.product_id, self.sells_unseen(recipe.product_id))
+            if fresh is not None and fresh[2] > 0 and gain > 0:
+                now, share = sum((self.sources.merchant(i) or 0.0) * n for i, n in order.buy.items()), self.spends(recipe)
+                found.append((share, gain / fresh[2], recipe.id, Start(order, math.ceil(now / share), math.ceil(fresh[2] / share))))
+        return max(found, default=(0.0, 0.0, 0, None))[3]
+
+    def _afford(self, recipe: Recipe, runs: int, own: bool, budget: float | None = None) -> Order | None:
+        """``runs`` or as many as the materials and the ``budget`` (a share of its adena) allow, when it pays."""
+        budget = self.session.adena * self.spends(recipe) if budget is None else budget
+
+        def supplied(count: int) -> tuple[Bill, tuple[dict[int, int], float, float]] | None:
+            bill = self.bill(recipe, count)
             supply = self._supply(bill)
-            if supply is not None and supply[2] <= budget:
-                break
-            runs //= 2
-        else:
+            return (bill, supply) if supply is not None and supply[2] <= budget else None
+
+        found, over = None, runs + 1
+        while runs > 0 and (found := supplied(runs)) is None:
+            runs, over = runs // 2, runs
+        if found is None:
             return None
-        buy, paid, _ = supply
+        while over - runs > 1:  # not half of what it can pay
+            middle = (runs + over) // 2
+            if (more := supplied(middle)) is not None:
+                runs, found = middle, more
+            else:
+                over = middle
+        bill, (buy, paid, _) = found
         pieces = recipe.product_count * recipe.success_rate / 100.0
         cost = (paid + sum(self.unit(i) * n for i, n in bill.taken.items())) / (pieces * runs)
         product = recipe.product_id
@@ -349,10 +459,10 @@ class CraftPlanner:
             return None
         return Order(recipe, runs, cost, price, buy, own)
 
-    def _supply(self, bill: Bill) -> tuple[dict[int, int], float, float] | None:
+    def _supply(self, bill: Bill, scraps: bool = True) -> tuple[dict[int, int], float, float] | None:
         """
         What to buy at the merchants for ``bill``, what of its price goes into this work and the price itself;
-        ``None``: something is not to be had here.
+        ``None``: something is not to be had here. ``scraps``: the spare gear of the bag is broken for crystals first.
         """
         buy, paid, over = {}, 0.0, 0.0
         for item_id, lacks in bill.lacks.items():
@@ -363,7 +473,8 @@ class CraftPlanner:
                 continue
             if grade is None or not self.breaks(grade):
                 return None
-            lacks -= sum(self.sources.crystals_in(i["item_id"]) for i in self.scraps(item_id, lacks))
+            if scraps:
+                lacks -= sum(self.sources.crystals_in(i["item_id"]) for i in self.scraps(item_id, lacks))
             if lacks <= 0:
                 continue
             piece = self.sources.scrap(grade, lacks)
@@ -385,20 +496,21 @@ class CraftPlanner:
 
     # -- crystals ---------------------------------------------------------------------------------------------------------
 
-    def breaks(self, grade: str) -> bool:
-        """Whether the character can break gear of ``grade``."""
-        have = next((int(k["level"]) for k in self.session.char.skills if k["id"] == CRYSTALLIZE), 0)
-        return have >= CRYSTALS.get(grade, (99, 0))[0]
+    def breaks(self, grade: str, ahead: int = 0) -> bool:
+        """Whether the character can break gear of ``grade``, now or within ``ahead`` levels."""
+        return self.prospect.level(CRYSTALLIZE, ahead) >= CRYSTALS.get(grade, (99, 0))[0]
 
     def scraps(self, crystal: int, lacks: int, bought: frozenset[int] = frozenset()) -> list[dict]:
         """
         The spare gear of the bag to break for ``lacks`` crystals, the smallest first. A big piece stays whole when its
         sale brings more than the crystals: those over the need count only what a merchant gives for them. ``bought``: pieces bought to be broken.
         """
-        prices, out = self.sources.prices, []
+        prices, out, wears = self.sources.prices, [], self.to_wear() - bought
         for item in sorted(self.spare(GRADES[crystal]), key=lambda i: self.sources.crystals_in(i["item_id"])):
             if lacks <= 0:
                 break
+            if item["item_id"] in wears:
+                continue
             inside = self.sources.crystals_in(item["item_id"])
             broken = min(inside, lacks) * self.sources.cost(crystal) + max(inside - lacks, 0) * prices.npc_buys(crystal)
             chance = self.demand.chance(item["item_id"], SELLS)
@@ -442,7 +554,7 @@ class CraftPlanner:
             if most > self.sources.prices.npc_buys(item_id):
                 had = out.get(item_id, (0, 0))
                 out[item_id] = (had[0] + count, max(had[1], most))
-        for item_id, most in self.places.lacking().items():
+        for item_id, most in self.lacking().items():
             out[item_id] = (1, most)
         return out
 
@@ -468,20 +580,33 @@ class CraftPlanner:
             if not self.is_gear(product) or self.book.refusal(recipe) or recipe.mp > (self.session.char.max_mp or 0) \
                     or not self._can_supply(recipe):
                 continue
-            chance = self.demand.chance(product, SELLS)
-            if self.at_hand(product) >= max(round(GEAR_STOCK * chance), 1):
+            # as in :meth:`order`: 2026-12-30 a dwarf would have bought the goods for a necklace it then had no order for
+            chance = self.demand.chance(product, self.sells_unseen(product))
+            if self.at_hand(product) >= round(self.shelf(recipe) * chance):
                 continue
             here = other = floor = 0.0
-            for item_id, count in Bill.of(recipe, 1, self._maker).lacks.items():
+            goods = Bill.of(recipe, 1, self._maker).lacks
+            for item_id, count in goods.items():
                 sold = self.sources.merchant(item_id)
                 here += sold * count if sold is not None else 0.0
                 other += self._worth(item_id) * count if sold is None else 0.0
                 floor += prices.npc_buys(item_id) * count if sold is None else 0.0
             brings = self._brings(product) * recipe.success_rate / 100.0 / GEAR_MARGIN - here
             if brings > floor and other:  # for less than a merchant gives nobody sells it anything
-                found.append((chance * (brings - floor), recipe, min(brings / other, 1.0)))
+                share = brings / other
+                if share > 1.0:
+                    share = min(1.0 + (share - 1.0) * GIVES_OVER, GOODS_MOST)
+                missing = sum(not self._to_be_had(i, n, share) for i, n in goods.items())
+                found.append((chance * (brings - floor) * UNSEEN ** missing, recipe, share))
         best = max(found, key=lambda f: f[0], default=None)
         return best[1:] if best is not None else None
+
+    def _to_be_had(self, item_id: int, count: int, share: float) -> bool:
+        """It has the goods, a merchant here sells them, or a player asked no more than it would pay."""
+        if self.have(item_id) >= count or self.sources.merchant(item_id) is not None:
+            return True
+        prices, most, now = self.sources.prices, self._worth(item_id) * share, self.places.clock()
+        return any(r.kind == "ask" and r.price <= most and now - r.time < SEEN_S for r in prices.seen.get(item_id, ()))
 
     def _worth(self, item_id: int) -> float:
         return self.sources.cost(item_id) if item_id in GRADES else self.sources.prices.value(item_id)
@@ -523,8 +648,8 @@ class CraftPlanner:
         goods.update((i, 1) for i, account in recipes.items() if account == smith.account)
         return {i: n for i, n in goods.items() if n > 0}
 
-    def _can_supply(self, recipe: Recipe) -> bool:
-        return all(self.breaks(GRADES[i]) for i, _ in recipe.ingredients if i in GRADES)
+    def _can_supply(self, recipe: Recipe, ahead: int = 0) -> bool:
+        return all(self.breaks(GRADES[i], ahead) for i, _ in recipe.ingredients if i in GRADES)
 
     def _most(self, recipe: Recipe, crystal: int, count: int) -> int:
         """What a crystal may cost for the work to pay."""

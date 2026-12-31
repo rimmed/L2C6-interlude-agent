@@ -56,6 +56,7 @@ import org.l2jmobius.gameserver.network.serverpackets.SetupGauge;
 import org.l2jmobius.gameserver.network.serverpackets.StatusUpdate;
 import org.l2jmobius.gameserver.network.serverpackets.SystemMessage;
 import org.l2jmobius.gameserver.taskmanagers.GameTimeTaskManager;
+import org.l2jmobius.gameserver.util.PlayerActionLogger;
 
 public class RecipeManager
 {
@@ -96,6 +97,13 @@ public class RecipeManager
 		if (!manufacturer.getDwarvenRecipeBook().contains(recipeList) && !manufacturer.getCommonRecipeBook().contains(recipeList))
 		{
 			PunishmentManager.handleIllegalPlayerAction(player, "Warning!! Character " + player.getName() + " of account " + player.getAccountName() + " sent a false recipe id.", GeneralConfig.DEFAULT_PUNISH);
+			return;
+		}
+		
+		// Only what the store lists can be ordered: any other recipe of the book has no price and would be made for nothing.
+		if (!manufacturer.getManufactureItems().containsKey(recipeListId))
+		{
+			player.sendPacket(ActionFailed.STATIC_PACKET);
 			return;
 		}
 		
@@ -395,7 +403,13 @@ public class RecipeManager
 			_items = listItems(true); // this line actually takes materials from inventory
 			if (_items != null)
 			{
-				if (Rnd.get(100) < _recipeList.getSuccessRate())
+				final boolean success = Rnd.get(100) < _recipeList.getSuccessRate();
+				if (_target != _player)
+				{
+					PlayerActionLogger.logCraftJob(_player, _target, _recipeList, _price, success);
+				}
+				
+				if (success)
 				{
 					rewardPlayer();
 					updateMakeInfo(true);

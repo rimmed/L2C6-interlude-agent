@@ -381,7 +381,7 @@ class DealTest(unittest.TestCase):
         s.knowledge = SimpleNamespace(item_name=str)
         prices = SimpleNamespace(honesty=0.8, see=lambda *a: None, save=lambda: None)
         desk = SimpleNamespace(session=s, prices=prices, rng=random.Random(1), log=None, wear=None, _walk_to=None,
-                               shop=SimpleNamespace(close=lambda: closed.append(s.trade)),
+                               _sold_out=lambda *_: False, close_stores=lambda: closed.append(s.trade),
                                demand=SimpleNamespace(note=lambda *a: None, save=lambda: None))
         result = MarketDesk.deal(desk, FakeSocial(s), "Seliora", {1868: 20}, {57: 2000}, wait_s=5)
         self.assertEqual((result.status, closed), ("done", [None]))

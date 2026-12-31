@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from l2_agent.equipment import arrows_of
 from l2_agent.gear import ARROWS, GearRater
 from l2_agent.hunting import Hunter
-from l2_agent.regions import (BOW, CLASS_TRAITS, DAGGER, DAGGER_MASTERY, DUAL, FAR_TOWNS, FISTS, ONE_HANDED, POLE, TOWNS,
+from l2_agent.regions import (BOW, CLASS_TRAITS, DAGGER, DAGGER_MASTERY, DUAL, FAR_TOWNS, FISTS, ONE_HANDED, POLE, REGIONS, TOWNS,
                               TWO_HANDED, is_mage, race_of, trait_of)
 from l2_agent.travel import Traveller
 from l2_client.constants import NUKERS
@@ -43,7 +43,11 @@ class TownsTest(unittest.TestCase):
         t = traveller(82480, 149087, 30)
         self.assertEqual([a.name for a in Hunter(t.session, t, None, None)._elsewhere()], ["Dion", "Gludio", "Gludin", "Giran"])
         beginner = traveller(82480, 149087, 10)
-        self.assertEqual(Hunter(beginner.session, beginner, None, None)._elsewhere(), [])
+        beyond = Hunter(beginner.session, beginner, None, None)._elsewhere()
+        self.assertEqual(beyond[0].name, "Talking Island", "its own land first: nothing for it in Giran")
+        self.assertEqual({a.name for a in beyond}, {r.area.name for r in REGIONS.values()})
+        at_home = traveller(-84000, 243000, 10)
+        self.assertNotIn("Talking Island", [a.name for a in Hunter(at_home.session, at_home, None, None)._elsewhere()])
 
     def test_there_is_a_place_for_every_level(self):
         for level in range(40, 79):

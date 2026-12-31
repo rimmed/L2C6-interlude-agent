@@ -33,7 +33,6 @@ from ..llm.scheduler import LLMScheduler, Ticket
 from ..llm.words import on_supplies
 from ..mind.backend import parse_answer
 from ..mind.cli import render_event
-from ..mind.directives import CHANNELS
 from ..mind.recorder import MindRecorder
 from .chat_filter import ChatFilter
 
@@ -100,17 +99,16 @@ class LLMPlanner:
         self.kinds = kinds
         #: the leader of a clan plans with the clan's commands as well
         self.leader_kinds = (*kinds, *(k for k in schema.LEADER_KINDS if k not in kinds))
-        #: (leads a clan, in a party) -> the schema of its answers: who has no party cannot speak in it
-        self.schemas: dict[tuple[bool, bool], dict] = {}
+        #: (leads a clan, the chats it has) -> the schema of its answers: who has no party cannot speak in it
+        self.schemas: dict[tuple[bool, tuple[str, ...]], dict] = {}
         #: the reference's tools (:class:`~l2_agent.llm.tools.Tools`), on the plan tick only (events must be quick)
         self.tools = tools
 
-    def schema(self, leads: bool, party: bool) -> dict:
-        if (leads, party) not in self.schemas:
-            channels = tuple(c for c in CHANNELS if party or c != "party")
-            self.schemas[leads, party] = schema.commands_schema(self.leader_kinds if leads else self.kinds, min_items=0,
+    def schema(self, leads: bool, channels: tuple[str, ...]) -> dict:
+        if (leads, channels) not in self.schemas:
+            self.schemas[leads, channels] = schema.commands_schema(self.leader_kinds if leads else self.kinds, min_items=0,
                                                                 channels=channels)
-        return self.schemas[leads, party]
+        return self.schemas[leads, channels]
 
     def _mind(self, agent, now: float) -> _Mind:
         mind = self.minds.get(agent.account)
@@ -175,7 +173,7 @@ class LLMPlanner:
 
             ctx = Context.of(agent.status)
             extra = {"tools": self.tools.schemas(), "runner": lambda name, args: self.tools.call(name, args, ctx)}
-        mind.ticket = self.scheduler.submit(role, messages, agent=agent.name, fmt=self.schema(leads, bool(agent.status.get("party"))), meta=meta, **extra)
+        mind.ticket = self.scheduler.submit(role, messages, agent=agent.name, fmt=self.schema(leads, prompts.channels_of(agent.status)), meta=meta, **extra)
 
     def _answer(self, agent, mind: _Mind) -> list[dict]:
         ticket, mind.ticket = mind.ticket, None
@@ -199,9 +197,9 @@ class LLMPlanner:
                     if time.time() - mind.supplies_said < SUPPLIES_SAID_S:
                         continue  # said lately: nothing is lost
                     mind.supplies_said = time.time()
-                if args.get("channel") == "party" and not agent.status.get("party"):
+                if args.get("channel") not in prompts.channels_of(agent.status):  # 70 of 329 lines of 2026-12-29
                     if not args.get("to"):
-                        errors.append("say: you have no party; whisper to a player or say it in all")
+                        errors.append(f"say: you have no {args.get('channel')}; whisper to a player or say it in all")
                         continue
                     args["channel"] = "whisper"  # meant for one player
                 if args.get("channel") != "whisper":

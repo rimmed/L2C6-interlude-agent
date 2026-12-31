@@ -23,6 +23,10 @@ PARTY_DEATHS = 3
 LOST_S = 90.0
 #: the leader sees no monster for so long: on to where they are
 EMPTY_S = 60.0
+#: ... or waits for them again and again, this share of so long: others hunt here too, or too few come back. 2026-12-30
+#: parties stayed at such a spot for up to forty minutes, as no single wait was as long as EMPTY_S. A gap longer than
+#: LOOK_GAP_S between two looks (a trip, a death) is not counted
+THIN_S, THIN_SHARE, LOOK_GAP_S = 600.0, 0.4, 30.0
 #: another one leads the fight and says that nobody is near: the organizer that stood already or came to stand within
 #: LATE_S believes it. Nothing said, it stands STILL_S without a fight, not farther than STEPS from where it stood
 LATE_S, STILL_S, STEPS = 15.0, 240.0, 300.0
@@ -52,6 +56,8 @@ class PartyLife:
         #: where it stands, and since when without a fight; when a member said that nobody is near; until when it waits
         self._stands = (0.0, 0.0)
         self.still_since = self._word_at = self._waits_until = 0.0
+        #: the last look at whether there is something to fight, how long it has looked and waited (:meth:`thin`)
+        self._looked_at = self._looked_s = self._waited_s = 0.0
 
     def begin(self, now: float) -> None:
         teamplay = float(getattr(self.persona, "teamplay", 0.5))
@@ -113,6 +119,19 @@ class PartyLife:
         self.empty_since = self.empty_since or now
         return now - self.empty_since > EMPTY_S
 
+    def thin(self, status: dict, now: float) -> bool:
+        """The leader fights here, but waits for monsters too much of the time; told once in THIN_S."""
+        gap, self._looked_at = now - self._looked_at, now
+        if not 0.0 < gap <= LOOK_GAP_S:
+            return False
+        self._looked_s += gap
+        if status.get("play") in {REASONS[why][0] for why in NOTHING_LEFT}:
+            self._waited_s += gap
+        if self._looked_s < THIN_S:
+            return False
+        share, self._looked_s, self._waited_s = self._waited_s / self._looked_s, 0.0, 0.0
+        return share >= THIN_SHARE
+
     # -- nobody to fight, as one sees and hears it who does not lead the fight ---------------------------------------
 
     def heard(self, text: str, empty: bool, now: float) -> None:
@@ -146,6 +165,7 @@ class PartyLife:
     def moved_on(self, now: float) -> None:
         """The party goes elsewhere: the clocks start again."""
         self.empty_since = self._word_at = self._waits_until = 0.0
+        self._looked_s = self._waited_s = 0.0
         self.still_since = now
 
     def goes_back(self, now: float) -> None:

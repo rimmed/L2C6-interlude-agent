@@ -355,7 +355,7 @@ class LeaderTest(RunnerCase):
         s, play, _ = self.make(wild=())
         play.tactics.accord.agree(Tactic(Amount(1), Place("corridor", 0.0, 500.0, point=SPOT)), time.time())
         near = []
-        play._engage = lambda mob: near.append(s.distance(play._entry(mob)["x"], play._entry(mob)["y"])) \
+        play._engage = lambda mob, strike: near.append(s.distance(play._entry(mob)["x"], play._entry(mob)["y"])) \
             or play._entry(mob).update(attacking_me_until=time.time() + 5)
         lure = Lure(110, SPOT, False)
         lure.step(play, time.time(), lambda: False)
@@ -368,7 +368,8 @@ class LeaderTest(RunnerCase):
         s, play, _ = self.make(wild=())
         orders = []
 
-        def engage(mob):
+        def engage(mob, strike):
+            self.assertTrue(strike, "a lure is a blow, whoever goes")
             orders.append(s.distance(play._entry(mob)["x"], play._entry(mob)["y"]))
             if len(orders) == 3:
                 play._entry(mob).update(attacking_me_until=time.time() + 5)
