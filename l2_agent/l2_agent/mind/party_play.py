@@ -359,6 +359,7 @@ class PartyPlay:
             fighter.approach.interrupt = None  # it asks this play: left behind, it ended every walk of the lone hunter
             fighter.cfg.others_mob_s = others
             fighter.keeps = 0
+            fighter.plants = False
             fighter.cfg.potion_hp = CombatConfig.potion_hp
             s.encoder.excluded_skills = excluded
             if self.rooms is not None:
@@ -394,6 +395,7 @@ class PartyPlay:
                 self._choose_pull(now)
             if self.pull and self._pull_back(now, stop):
                 return
+        fighter.plants = self._holds_boss()
         self._drink(now)
         wanted = self.wanted(now)
         self.restrict(wanted, now)

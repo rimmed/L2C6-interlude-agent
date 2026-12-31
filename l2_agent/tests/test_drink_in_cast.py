@@ -59,6 +59,7 @@ def fighter(says="used_item", hp=400, potions=95, cast_until=105.0, pet=None, mo
     f.keeps, f._pet_sent = 0, (0, 0.0)
     f.resists = SimpleNamespace(kind=lambda _oid: 0, vain=lambda _skill, _npc: False)
     f.support = SimpleNamespace(update=Mock())
+    fighter.approach = SimpleNamespace(held_off=lambda target: False)
     for quiet in ("leave_raid", "_leave_others_mobs", "_note_approach", "_pick_up", "needs_rest", "_come_closer"):
         setattr(f, quiet, Mock(return_value=False))
     return f, sent

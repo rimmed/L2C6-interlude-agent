@@ -35,6 +35,8 @@ class Mob:
     help: int
     #: what stands against spells
     mdef: int = 0
+    #: how hard it is to hit, 0: not known (the raid bosses only: some evade half of the blows)
+    evasion: int = 0
 
 
 @dataclass(frozen=True)

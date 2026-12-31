@@ -10,6 +10,7 @@ import time
 import unittest
 from types import SimpleNamespace
 
+from l2_agent.approach import Approach
 from l2_agent.combat import by_raid, raid_spots
 from l2_agent.knowledge import Point
 from l2_agent.mind.directives import parse_command
@@ -20,7 +21,10 @@ from l2_agent.raid.book import boss, bosses, kind
 from l2_agent.raid.permit import CURSE, LASTS_S, RaidPermit, forbidden
 from l2_agent.raid.play import CAMP, LEFT_S, READY_S, SEE_S, TRIES
 from l2_agent.raid.prize import RaidPrize, left_of_drop
-from l2_agent.testing.raid_table import forecast
+from l2_agent.raid.forecast import RaidForecast
+from l2_agent.tactics.facts.party import PartyProfile
+from l2_agent.testing.raid_table import WEAPON, forecast
+from l2_agent.testing.tactic_table import seats
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 from l2_client.tools.data import npc_data
@@ -66,6 +70,14 @@ class BookTest(unittest.TestCase):
 
 
 class ForecastTest(unittest.TestCase):
+    def test_the_measured_trip(self):
+        """2026-12-31: 848 s and 22,100 damage to the tank, two of the shooters with daggers."""
+        line = "Human Knight + Cleric + Elven Oracle + Warrior + Warrior + Rogue + Rogue + Assassin + Elven Scout"
+        f = RaidForecast.of(PartyProfile.of(seats(line, 28, WEAPON)), boss(KUTUS))
+        self.assertTrue(f.fits)
+        self.assertTrue(650 <= f.fight_s <= 900, f)
+        self.assertTrue(20000 <= f.damage <= 27000, f)
+
     def test_one_party_takes_most_bosses_of_the_twenties(self):
         """The user, 2026-12-31: one party is enough for most of them."""
         young = [b for b in bosses().values() if 20 <= b.level < 30]
@@ -307,6 +319,20 @@ class FighterTest(Trip):
         self.raid.tick(now + 6)
         self.assertEqual(self.play._focus[0], BOSS)
 
+    def test_rooted_it_strikes_what_is_beside_it(self):
+        now = time.time()
+        self.begun(now, KNIGHT_ID)
+        self.play.fighter.approach.rooted = lambda: True
+        spot = boss(KUTUS).spot
+        self.s.position = (spot.x + 210, spot.y, spot.z)
+        self.raid.tick(now)
+        self.play.listen(attack(ROGUE_ID, G1), now + 4)
+        self.raid.tick(now + 4)
+        self.assertEqual(self.play._focus[0], G2)
+        self.s.position = (spot.x - 500, spot.y, spot.z)
+        self.raid.tick(now + 5)
+        self.assertEqual(self.play._focus[0], BOSS, "nothing beside it")
+
     def test_back_without_the_tank(self):
         now = time.time()
         self.begun(now, KNIGHT_ID)
@@ -427,6 +453,20 @@ class RegroupTest(Trip):
         self.raid.tick(now + LEFT_S + 5)
         self.assertEqual(self.raid.phase, "regroup")
         self.assertTrue(forbidden(self.s, KUTUS))
+
+
+class HoldTest(unittest.TestCase):
+    def test_rooted_out_of_reach(self):
+        s = FakeSession()
+        s.mob(BOSS, 150, 0)
+        s.encoder._equipment = ("SWORD",)
+        s.tracker.position = lambda oid, now: (*(s.char.radar.entries[oid][k] for k in "xyz"),)
+        approach = Approach(s, SimpleNamespace(geomap=None))
+        self.assertFalse(approach.held_off(BOSS))
+        s.char.buffs = [{"skill_id": 4197, "skill_level": 2, "duration": 30}]
+        self.assertTrue(approach.held_off(BOSS))
+        s.char.radar.entries[BOSS]["x"] = 60
+        self.assertFalse(approach.held_off(BOSS), "beside it")
 
 
 class DirectiveTest(unittest.TestCase):

@@ -181,6 +181,9 @@ def _strikes(skill_id: int) -> bool:
 class Fighter:
     """The combat model's decision loop: a fight, the loot and the rest after it, defence and the respawn."""
 
+    #: it does not step about in the fight: the boss it holds would come along, away from those who strike it
+    plants = False
+
     def __init__(self, session: Session, nav: Navigator, cfg: CombatConfig | None = None, seed: int | None = None):
         self.session = session
         self.cfg = cfg or CombatConfig()
@@ -290,6 +293,9 @@ class Fighter:
             executor.drink_buff_potions(now)
         executor.self_heal(now)
         self._note_approach(now)
+        held = self.approach.held_off(world.target_id)
+        if held:
+            executor._engaged_at = now  # not out of reach for good
         engaged = world.target_id
         if executor.drop_stuck_target(now):
             self.verdicts.refuse(engaged, "stuck", "rules", now)
@@ -306,6 +312,8 @@ class Fighter:
         if executor.busy(now):
             self.act_in_cast(now)
             return False
+        if held:  # nothing but a potion is of use
+            return s.char.cur_hp <= self.cfg.potion_hp * max(s.char.max_hp, 1)
         return not self._come_closer(now)
 
     def decide(self, now: float) -> None:
@@ -384,6 +392,8 @@ class Fighter:
         if any(valid[a] for a in ("attacked", "used_skill", "selected_target")):
             if (world.target_alive() or attackers) and now - self._moved_at < MOVE_EVERY_S:
                 # the model at times steps around its target forever instead of hitting it (a mystic of level 20 did)
+                valid["moved"] = False
+            if attackers and self.plants:
                 valid["moved"] = False
             if attackers:
                 valid["picked_up"] = False  # a mystic lost half its HP bending down for herbs between two zombies

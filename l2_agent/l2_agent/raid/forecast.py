@@ -1,23 +1,31 @@
 """
 Whether a party can take a raid boss: how long the fight lasts, what the boss and its guards do to the one in front
 meanwhile, and what the healers, the potions and its own HP hold against it. The blows are the server's formulas
-(:mod:`..tactics.facts.party`); how the time goes is an estimate until trips have been measured.
+(:mod:`..tactics.facts.party`), set right by one measured trip: nine of level 28 against Greyclaw Kutus, 2026-12-31, 848 s,
+22,100 damage to the tank. For other levels and bosses the numbers are still estimates.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..rooms.table import Mob
 from ..tactics.facts.party import Fighter, PartyProfile
 from .book import GUARD_BACK_S, Boss
 
 #: a healing potion gives so much HP a second while it works (Healing Potion, Greater Healing Potion); drunk one after
 #: the other it works this share of the time
 POTION, GREATER_POTION, DRINKS = 24.0, 50.0, 0.8
-#: of the damage of the formula this much is done, of the heals this much reaches
-DEALT, HEALED = 0.9, 0.9
-#: MP a healer gets back a second while it stands (level 25, counted from the server's regeneration)
-MP_BACK = 1.3
+#: of the damage of the formula this much is done; a point of MP heals this much more than the formula says (measured)
+DEALT, HEALED = 0.8, 1.2
+#: the formula's P. Atk. is that of level 46-51 in C grade; below it is less by the level (measured: 0.57 at level 28)
+GEARED = 48.0
+#: accuracy above the level (measured 31-36), what the server makes of it, and the share of hits the formula knows already
+ACCURACY, LEAST_HIT, MOST_HIT, COMMON_HIT = 34.0, 0.2, 0.98, 0.95
+#: ... and of the boss's blows this much comes through a shield (measured)
+BLOCKED = 0.82
+#: MP a healer gets back a second while it stands (measured at level 28)
+MP_BACK = 1.5
 #: the guards die one after the other: on average so much of them hits
 GUARDS_HIT = 0.6
 #: the one in front may lose this share of its HP over the fight
@@ -49,7 +57,7 @@ class RaidForecast:
     @classmethod
     def of(cls, party: PartyProfile, boss: Boss, potion: float = POTION) -> RaidForecast:
         front = tank(party)
-        speed = lambda m: sum(f.single(m)[0] for f in party.fighters) * DEALT
+        speed = lambda m: sum(f.single(m)[0] * _lands(f, m) for f in party.fighters) * DEALT
         rates = [speed(m) for m in (boss.kind, *(g for g, _ in boss.guards))]
         if front is None or min(rates) <= 0:
             return cls(float("inf"), float("inf"), float("inf"), 0.0)
@@ -58,10 +66,19 @@ class RaidForecast:
         waves = 1 + int((guards + alone) // GUARD_BACK_S) if guards else 0
         fight = guards * waves + alone
         me = front.member
-        damage = me.takes(boss.kind) * fight + sum(me.takes(m) * n for m, n in boss.guards) * guards * GUARDS_HIT * waves
+        damage = me.takes(boss.kind) * BLOCKED * fight + sum(me.takes(m) * n for m, n in boss.guards) * guards * GUARDS_HIT * waves
         healers = [f for f in party.fighters if f.healer]
         healed = sum((f.max_mp + MP_BACK * fight) * f.heal[1] for f in healers) * HEALED
         return cls(guards, fight, damage, healed + me.max_hp * OWN_HP + potion * DRINKS * fight)
+
+
+def _lands(f: Fighter, m: Mob) -> float:
+    """What is left of a fighter's damage by its gear and the evasion of the monster; spells do not miss."""
+    if f.casts:
+        return 1.0
+    level = f.member.level
+    hit = 0.8 + 0.02 * (level + ACCURACY - m.evasion) if m.evasion else COMMON_HIT
+    return min(level / GEARED, 1.0) * min(max(hit, LEAST_HIT), MOST_HIT) / COMMON_HIT
 
 
 def tank(party: PartyProfile) -> Fighter | None:

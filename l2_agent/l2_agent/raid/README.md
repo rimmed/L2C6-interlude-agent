@@ -19,4 +19,5 @@ $M do '{"kind":"party_play","args":{"leader":"Name","raid":25001}}' --why "..." 
 
 The members agree by what they see and by lines in the party chat («відходимо», the leader's «відбій»), nothing else. The
 journal gets `raid` (each step, at the end time, deaths, tries) and `raid_forecast`. `python -m l2_agent.testing.raid_table`
-prints the bosses of some levels with the forecast. The forecast is formulas, not measured yet.
+prints the bosses of some levels with the forecast. The forecast is formulas set
+right by one measured trip (2026-12-31); for other bosses and levels it is an estimate.

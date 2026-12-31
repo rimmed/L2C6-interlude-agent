@@ -6,7 +6,7 @@ party window and the eyes tell, so all come to the same without a word.
 
 from __future__ import annotations
 
-from ..approach import SPELL_CLASSES
+from ..approach import SPELL_CLASSES, STALLED_FAR
 from ..roles import heals, role_of
 
 #: the tank is healed from this share of its HP down: the boss hits it all the time
@@ -61,6 +61,10 @@ class RaidRoles:
         me = self.raid.session.char.object_id
         if me == self.main_tank() or not guards:
             return boss
+        if self.rooted():  # what is beside it, whoever hits that
+            by = {o: self.raid.session.distance(e["x"], e["y"]) for o, e in guards.items()}
+            near = min(by, key=by.get)
+            return near if by[near] <= STALLED_FAR else boss
         seen, healers = self.raid.play.fight.seen, self.healers()
         at = self.raid.session.char.radar.entries.get(boss) or {}
 
@@ -73,6 +77,10 @@ class RaidRoles:
             return not on_healer, -len(hitters), e.get("cur_hp", most) / most if most else 1.0, round(far / 1e4), oid
 
         return min(guards, key=rank)
+
+    def rooted(self) -> bool:
+        approach = self.raid.play.fighter.approach
+        return approach.melee and approach.rooted()
 
     def patients(self, alive: list[dict], below: float) -> list[dict]:
         """Whom a healer heals now, the most urgent first: ``alive`` as :meth:`..mind.healer.HealerPlay.people` gives them."""

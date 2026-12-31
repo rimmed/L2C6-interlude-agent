@@ -39,6 +39,9 @@ def bosses() -> dict:
                   for m in re.findall(r"<minions[^>]*>(.*?)</minions>", body, re.S)
                   for g in map(_attrs, re.findall(r"<npc ([^>]*)/>", m))] for b, body in bodies.items()}
     kinds = monsters({*bodies, *(g[0] for gs in guards.values() for g in gs)})
+    for i, k in kinds.items():
+        dex = int(_attrs(re.search(r"<stats ([^>]*)>", templates()[i][1])[1])["dex"])
+        k["evasion"] = round(6 * dex ** 0.5 + k["level"])  # the server leaves the template's own evasion out
     out = {}
     for boss, x, y, z, delay, more, _ in rows:
         boss = int(boss)
