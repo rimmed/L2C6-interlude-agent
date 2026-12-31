@@ -8,9 +8,7 @@ python -m l2_agent --agent aden401 --mind
 keeps in `checkpoints/agent/accounts/aden401.json` (readable by its owner only; the password is in it).
 
 1. **The player first.** The persona is drawn or read before anything else, and nothing here changes it.
-2. **The account** (`account.py`). The login begins with the agent's index, so the database says whose a character is:
-   `a401_kasai55` for `aden401`, `a401_2_dorar69` for its second character. Players never see a login. The rest of it (14
-   signs in all) is a nickname. It and a random password are written down, then
+2. **The account** (`account.py`). A login of up to 14 letters and digits and a random password are written down, then
    used; the login server creates an unknown account (`AgentAutoCreateAccounts`). If the login is somebody else's, the
    agent thinks up another.
 3. **The character** (`taste.py`, `looks.py`). The server sends the starting classes it offers (CharTemplates). The

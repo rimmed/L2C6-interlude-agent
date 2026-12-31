@@ -16,7 +16,7 @@ from l2_agent.config import CharacterConfig, State
 from l2_agent.longrun.launcher import Player, _account
 from l2_agent.longrun.report import character_name
 from l2_agent.newcomer import AccountBook, Newcomer
-from l2_agent.newcomer.account import LOGIN_MOST, PASSWORD_MOST, index_of
+from l2_agent.newcomer.account import LOGIN_MOST, PASSWORD_MOST
 from l2_agent.newcomer.looks import FACES, HAIR_COLORS, HAIR_STYLES
 from l2_agent.newcomer.names import NameMaker
 from l2_agent.newcomer.newcomer import LOGINS, LOGINS_AS_HUMAN, NAME_BAD, NAME_TAKEN, NAMES
@@ -50,19 +50,11 @@ class AccountTest(Folder):
     def test_it_fits_the_login_packet_and_is_kept(self):
         for i in range(200):
             account = AccountBook(self.dir, f"a{i}").account
-            self.assertTrue(4 <= len(account.login) <= LOGIN_MOST, account.login)
-            self.assertRegex(account.login, rf"^a{i}_[a-z]+\d\d$")
+            self.assertTrue(4 <= len(account.login) <= LOGIN_MOST and account.login.isalnum(), account.login)
             self.assertTrue(8 <= len(account.password) <= PASSWORD_MOST and account.password.isalnum())
             self.assertNotIn(account.password, repr(account))
         self.assertEqual(AccountBook(self.dir, "a0").account, AccountBook(self.dir, "a0").account)
         self.assertEqual(stat.S_IMODE((self.dir / "a0.json").stat().st_mode), 0o600)
-
-    def test_the_login_says_whose_it_is(self):
-        for name, index in (("aden401", "a401"), ("aden001_2", "a001_2"), ("aden2000_12", "a2000_12"), ("Morrigan", "morrig"),
-                            ("one_2", "one2"), ("x12345678", "x12345"), ("Ґава", "agent")):
-            self.assertEqual(index_of(name), index)
-            login = AccountBook(self.dir, name).account.login
-            self.assertTrue(login.startswith(index + "_") and len(login) <= LOGIN_MOST, login)
 
     def test_it_is_written_down_before_the_login(self):
         newcomer = self.newcomer()
