@@ -254,6 +254,7 @@ class NeedWatch:
 
     def close(self) -> None:
         """The character leaves the game."""
-        if self.tick in self.character.session.tickers:
-            self.character.session.tickers.remove(self.tick)
+        session = self.character.session
+        if session is not None and self.tick in session.tickers:  # None: it stays behind as an offline store
+            session.tickers.remove(self.tick)
         self.book.save()

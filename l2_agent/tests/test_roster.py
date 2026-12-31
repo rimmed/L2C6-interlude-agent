@@ -417,6 +417,14 @@ class SenseTest(unittest.TestCase):
         watch.close()
         self.assertEqual(c.session.tickers, [])
 
+    def test_the_watch_ends_with_an_offline_store(self):
+        with tempfile.TemporaryDirectory() as folder:
+            c, b = self.character(), NeedBook(Path(folder) / "one.json")
+            watch = NeedWatch(b, c)
+            c.session = None  # the server closed the connection (2026-12-31: the agent crashed here and came back)
+            watch.close()
+            self.assertTrue(b.path.exists())
+
 
 class HelperTest(unittest.TestCase):
     """The healer's window behind a fighter in the hunt."""
