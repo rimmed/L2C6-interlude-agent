@@ -6,9 +6,8 @@ import builtins, collections, ctypes, gc, importlib, importlib.machinery as im, 
 T0 = time.time()
 _fd = os.open("/proc/self/smaps_rollup", os.O_RDONLY)
 def roll():
-    os.lseek(_fd, 0, 0)
     d = {}
-    for l in os.read(_fd, 4096).split(b"\n")[1:]:
+    for l in os.pread(_fd, 4096, 0).split(b"\n")[1:]:
         p = l.split()
         if len(p) >= 2: d[p[0][:-1].decode()] = int(p[1])
     return d
