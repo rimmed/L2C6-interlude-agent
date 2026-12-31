@@ -45,7 +45,7 @@ from .favour import BuffFavour
 from .hot import HotReload
 from .party_play import PartyPlay
 from .port import MindPort, write_json
-from .rally import AT_EXIT, NOBODY, WITH, Rally
+from .rally import AHEAD, AT_EXIT, NOBODY, WITH, Rally
 from .tuning import Tuning
 
 if TYPE_CHECKING:
@@ -1037,7 +1037,7 @@ class Mind:
             return True, f"{WITH} {leader}"
         if rally.needed(place):
             met = rally.meet(place, leader, alone)
-            if met in ("", NOBODY):
+            if met in ("", NOBODY, AHEAD):
                 return False, met or f"did not get to {place['place']}"
             if met == WITH:
                 return True, f"{WITH} {leader}"
@@ -1105,7 +1105,7 @@ class Mind:
             met = rally.meet(place, leader, alone=False, half=True)
             if met in ("", NOBODY):
                 return False, met or f"did not get to {name}"
-            if leader and met != WITH:
+            if met == AHEAD or leader and met != WITH:
                 return False, NOBODY  # who goes first is not here
         if leader:
             return True, f"{WITH} {leader}"

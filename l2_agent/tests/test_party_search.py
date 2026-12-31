@@ -122,7 +122,7 @@ class TalkTest(unittest.TestCase):
         for key, lines in WORDS.items():
             for line in lines:
                 text = line.format(level=25, role="хіл", place="Windy Hill", lack="банки", mate="Kora99", mate_level=27, mate_role="дд",
-                                   leader="Lastviper")
+                                   leader="Lastviper", name="Late")
                 self.assertEqual(talk.asks_for_both(text), (25, "healer", "Kora99", 27, "dps") if key == "ask_both" else None, text)
                 self.assertEqual(talk.joins(text), "Lastviper" if key == "joins" else "", text)
                 self.assertTrue(ukrainian(text), text)
@@ -144,7 +144,7 @@ class TalkTest(unittest.TestCase):
         talk = PartyTalk()
         for lines in WORDS.values():
             for line in lines:
-                text = line.format(level=25, role="хіл", place="Fields", lack="банки", mate="Kora99", mate_level=27, mate_role="дд", leader="Lead")
+                text = line.format(level=25, role="хіл", place="Fields", lack="банки", mate="Kora99", mate_level=27, mate_role="дд", leader="Lead", name="Late")
                 meant = getattr(talk.read(text), "kind", None), talk.is_ready(text), talk.asks_ready(text)
                 for slip in slips(text):
                     got = getattr(talk.read(slip), "kind", None), talk.is_ready(slip), talk.asks_ready(slip)
@@ -501,10 +501,62 @@ class FinderTest(unittest.TestCase):
         self.assertEqual([c["kind"] for c in self.says(self.finder._out)[0].then], ["leave_party"])
         self.assertEqual(self.finder.state, ALONE)
 
+    def test_alone_at_the_gatekeeper_it_asks_to_be_fetched_and_waits(self):
+        """2026-12-31: 65 members came to the exit after their party had gone on, and walked after it by themselves."""
+        from l2_agent.mind.rally import AHEAD
+        from l2_agent.society.party_finder import AT_GATE_S
+        far = [{"name": "Lead", "class_id": 4, "level": 26, "leader": True, "distance": 7000}]
+        for comes in (True, False):
+            self.setUp()
+            self.turn(party=far, party_leader="Lead")
+            f = self.finder
+            f.state, f.place, f._out = PLAYING, PLACES[0]["place"], []
+            f._travel(self.now)
+            f._out = []
+            f.event({"kind": "directive_failed", "id": f.trip.id, "note": AHEAD}, self.now)
+            said = self.says(f._out)
+            self.assertTrue(f.talk_words.asks_to_fetch(said[0].text), said)
+            f._out = []
+            waited = 0.0
+            while f.trip is None and waited < 400:
+                out = self.turn(5.0, party=[{**far[0], "distance": 300}] if comes and waited > 40 else far)
+                self.assertNotIn("go_to", self.kinds(out), "not after them alone")
+                waited += 5.0
+            self.assertEqual(f.trip.what, "travel")
+            self.assertTrue(waited < 60 if comes else waited >= AT_GATE_S)
+            f._out = []
+            f.event({"kind": "directive_failed", "id": f.trip.id, "note": AHEAD}, self.now)
+            self.assertEqual([c["kind"] for c in self.says(f._out)[0].then], ["leave_party"], "not for ever")
+
+    def test_the_leader_goes_back_for_the_one_at_the_gatekeeper(self):
+        from l2_agent.society.party_talk import WORDS
+        party = [{"name": "Late", "class_id": 4, "level": 26, "distance": 7000}, {"name": "Heal", "class_id": 15, "level": 26, "distance": 200}]
+        self.turn(party=party, party_leader="me")
+        f = self.finder
+        f.state, f.place, f.trip = PLAYING, PLACES[0]["place"], None
+        for line in WORDS["at_gate"]:
+            f._out, f.trip, f._fetch_at = [], None, -1e9
+            f._party_line("Late", line, self.now)
+            self.assertEqual((f.trip.what, f.trip.args), ("fetch", {"player": "Late"}))
+        f.trip = None
+        self.assertFalse(f._fetch("Late", self.now + 60), "not again and again")
+        for line in (*WORDS["where"], *WORDS["back_soon"], "заберу дроп"):
+            self.assertFalse(f.talk_words.asks_to_fetch(line), line)
+        self.status["party"] = [{**party[0], "distance": 90000}]
+        self.assertFalse(f._fetch("Late", self.now + 5000), "from another town it comes by itself")
+        f._start("go_to", self.now, "", "fetch", player="Late")
+        f.event({"kind": "directive_done", "id": f.trip.id, "note": ""}, self.now)
+        self.assertEqual(f.trip.what, "travel")
+
     def test_the_leader_without_company_looks_elsewhere(self):
-        from l2_agent.mind.rally import NOBODY, WITH
+        from l2_agent.mind.rally import AHEAD, NOBODY, WITH
         party = [{"name": "Tank", "class_id": 4, "level": 26, "distance": 100}]
-        for note, kind, place in ((NOBODY, "directive_failed", False), (f"{WITH} Tank", "directive_done", True)):
+        self.turn(party=party, party_leader="me")
+        self.finder.state, self.finder.place = PLAYING, PLACES[0]["place"]
+        self.finder._travel(self.now)
+        self.finder.event({"kind": "directive_failed", "id": self.finder.trip.id, "note": NOBODY}, self.now)
+        self.assertEqual((self.finder.place, self.finder.trip.what), (PLACES[0]["place"], "return"), "it calls them once more first")
+        for note, kind, place in ((AHEAD, "directive_failed", False), (f"{WITH} Tank", "directive_done", True)):
             self.setUp()
             self.turn(party=party, party_leader="me")
             self.finder.state, self.finder.place = PLAYING, PLACES[0]["place"]
