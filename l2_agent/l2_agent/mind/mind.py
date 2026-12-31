@@ -174,7 +174,7 @@ class Mind:
     def __init__(self, character: "Character"):
         self.character = character
         s = self.session = character.session
-        self.port = MindPort(character.account)
+        self.port = MindPort(character.home)
         self.book = DirectiveBook()
         self.feed = EventFeed(s)
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
@@ -1412,7 +1412,7 @@ class Mind:
         persona, mood = c.persona, c.mood
         return {
             "buffs": self._buffs(now),
-            "time": now, "account": c.account, "name": s.conn.character_name, "class_id": char.class_id,
+            "time": now, "account": c.account, "agent": c.agent, "name": s.conn.character_name, "class_id": char.class_id,
             "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
             "supplies": self._supplies(now), "places": self._places(),
@@ -1442,7 +1442,7 @@ class Mind:
             "closed": [d.brief() for d in self.book.closed[-5:]],
             "chat": [{"t": round(line["time"]), "ch": line["channel"], "name": line["name"], "text": line["text"],
                       "own": line["own"]} for line in list(s.chat)[-10:]],
-            **({"aims": c.watch.status()} if c.watch is not None else {}),
+            **({"aims": aims} if (aims := c.leanings()) else {}),
             "persona": {**persona.traits, **persona.motives},
             "mood": {"tilt": round(mood.tilt, 2), "boredom": round(mood.boredom, 2), "fatigue": round(mood.fatigue, 2)},
         }

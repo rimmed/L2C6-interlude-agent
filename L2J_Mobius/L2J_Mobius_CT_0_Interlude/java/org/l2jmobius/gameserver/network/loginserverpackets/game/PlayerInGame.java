@@ -20,9 +20,9 @@
  */
 package org.l2jmobius.gameserver.network.loginserverpackets.game;
 
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.List;
+import java.util.Map;
+import java.util.Map.Entry;
 
 import org.l2jmobius.commons.network.base.BaseWritablePacket;
 
@@ -31,7 +31,7 @@ import org.l2jmobius.commons.network.base.BaseWritablePacket;
  * Supports a single player or a list of players.
  * <ul>
  * <li>Opcode: 0x02.</li>
- * <li>Payload: count (short) + N * name (String).</li>
+ * <li>Payload: count (short) + N * (name (String) + agent (boolean)).</li>
  * <li>Depends on {@code BaseWritablePacket.write*} methods.</li>
  * </ul>
  * @author BazookaRpm
@@ -42,24 +42,25 @@ public class PlayerInGame extends BaseWritablePacket
 	private static final int OPCODE = 0x02;
 	
 	// Data.
-	private final List<String> _players;
+	private final Map<String, Boolean> _players;
 	
 	/**
 	 * Single-player constructor.
-	 * @param player player name
+	 * @param player account name
+	 * @param agent whether it plays through the port of the agents
 	 */
-	public PlayerInGame(String player)
+	public PlayerInGame(String player, boolean agent)
 	{
-		this(Arrays.asList((player != null) ? player : ""));
+		this(Map.of((player != null) ? player : "", agent));
 	}
 	
 	/**
 	 * Multi-player constructor.
-	 * @param players list of player names
+	 * @param players account name -> whether it is an agent
 	 */
-	public PlayerInGame(List<String> players)
+	public PlayerInGame(Map<String, Boolean> players)
 	{
-		_players = (players != null) ? players : Collections.emptyList();
+		_players = (players != null) ? players : Collections.emptyMap();
 	}
 	
 	/**
@@ -70,9 +71,10 @@ public class PlayerInGame extends BaseWritablePacket
 	{
 		writeByte(OPCODE);
 		writeShort(_players.size());
-		for (String p : _players)
+		for (Entry<String, Boolean> player : _players.entrySet())
 		{
-			writeString((p != null) ? p : "");
+			writeString(player.getKey());
+			writeBoolean(player.getValue());
 		}
 	}
 }

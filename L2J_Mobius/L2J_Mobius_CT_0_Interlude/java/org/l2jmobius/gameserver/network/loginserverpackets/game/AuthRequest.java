@@ -48,6 +48,8 @@ public class AuthRequest extends BaseWritablePacket
 	private final int _maxPlayers;
 	private final List<String> _subnets;
 	private final List<String> _hosts;
+	private final int _agentPort;
+	private final int _maxAgents;
 	
 	/**
 	 * Auth constructor matching (id, acceptAlternate, hexid, port, reserveHost, maxplayer, subnets, hosts).
@@ -59,8 +61,10 @@ public class AuthRequest extends BaseWritablePacket
 	 * @param maxplayer max players
 	 * @param subnets subnet list
 	 * @param hosts host list
+	 * @param agentPort port of the agents, 0 for none
+	 * @param maxAgents max agents
 	 */
-	public AuthRequest(int id, boolean acceptAlternate, byte[] hexid, int port, boolean reserveHost, int maxplayer, List<String> subnets, List<String> hosts)
+	public AuthRequest(int id, boolean acceptAlternate, byte[] hexid, int port, boolean reserveHost, int maxplayer, List<String> subnets, List<String> hosts, int agentPort, int maxAgents)
 	{
 		_id = id;
 		_acceptAlternate = acceptAlternate;
@@ -70,6 +74,8 @@ public class AuthRequest extends BaseWritablePacket
 		_maxPlayers = maxplayer;
 		_subnets = (subnets != null) ? subnets : Collections.emptyList();
 		_hosts = (hosts != null) ? hosts : Collections.emptyList();
+		_agentPort = agentPort;
+		_maxAgents = maxAgents;
 	}
 	
 	/**
@@ -94,5 +100,8 @@ public class AuthRequest extends BaseWritablePacket
 			writeString((_subnets.get(i) != null) ? _subnets.get(i) : "");
 			writeString((_hosts.get(i) != null) ? _hosts.get(i) : "");
 		}
+		
+		writeShort(_agentPort);
+		writeInt(_maxAgents);
 	}
 }

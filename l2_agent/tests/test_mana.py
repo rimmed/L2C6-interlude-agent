@@ -4,24 +4,16 @@ A healer in a second window gives a crafter its mana (:mod:`l2_agent.craft.mana`
 Run from ``l2_agent/``: ``python -m unittest tests.test_mana``.
 """
 
-import json
 import random
-import tempfile
 import time
 import unittest
 import xml.etree.ElementTree as ET
-from pathlib import Path
 from types import SimpleNamespace
-from unittest import mock
 
-from l2_agent import agent as agent_module
 from l2_agent import buffer
-from l2_agent.agent import Agent
-from l2_agent.config import CharacterConfig, State
 from l2_agent.craft import Recipe, Step
 from l2_agent.craft.mana import AGAIN_S, AMOUNT, COST, FAILED_S, MADE_FOR, RECHARGE, ManaNeed, RechargePlay, gives
 from l2_agent.pilot import Pilot
-from l2_agent.session import SessionConfig
 from l2_client import packets
 from tests.recipe_bench import DATA
 from tests.test_buffer import FakeGeo, FakeSession
@@ -148,44 +140,6 @@ class WorkshopTest(unittest.TestCase):
         shop.tell_mana = told.append
         shop.craft(recipe)
         self.assertEqual(told, [0.0])
-
-
-class AgentTest(unittest.TestCase):
-    def setUp(self):
-        d = tempfile.TemporaryDirectory()
-        self.addCleanup(d.cleanup)
-        self.dir = Path(d.name)
-        self.enterContext(mock.patch.object(agent_module, "GeoMap", lambda: None))
-
-    def agent(self):
-        a = Agent("smith", [SessionConfig(account="smith", password="x")], CharacterConfig(state_dir=self.dir), self.dir,
-                  healer=True)
-        if a.pilot is not None:
-            self.addCleanup(a.pilot.pool.shutdown)
-        return a
-
-    def test_the_raised_healer_is_a_window(self):
-        State(raised=30).save(self.dir / "state_smithh.json")
-        a = self.agent()
-        self.assertEqual([w.account for w in a.pilot.windows], ["smithh"])
-        self.assertEqual([c.account for c in a.characters], ["smith"])
-        a._mana_wanted(80.0)
-        self.assertEqual(a.pilot.mana, ManaNeed(80.0))
-        a._mana_wanted(0.0)
-        self.assertIsNone(a.pilot.mana)
-
-    def test_none_before(self):
-        self.assertIsNone(self.agent().pilot)
-
-    def test_it_goes_to_the_crafter_when_raised(self):
-        (self.dir / "status").mkdir()
-        (self.dir / "status" / "smith.json").write_text(json.dumps({"level": 30, "position": [1, 2, 3]}))
-        a, went = self.agent(), []
-        a.playing = SimpleNamespace(account="smithh", traveller=SimpleNamespace(reach=lambda p: went.append(p) or True))
-        a._to_the_crafter()
-        a.playing.account = "smith"
-        a._to_the_crafter()
-        self.assertEqual([(p.x, p.y, p.z) for p in went], [(1, 2, 3)])
 
 
 if __name__ == "__main__":

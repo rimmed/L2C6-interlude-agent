@@ -4,7 +4,8 @@ A long run of many agents (from the run's folder, whose ``checkpoints/agent`` ho
     python -m l2_agent.longrun run plan.json --online 100 --hours 10 [--limit 30] [--session-scale 1] -- --llm --plan
     python -m l2_agent.longrun report [folder]
 
-``plan.json`` lists the agents (``account``, ``name``) as the load test's does; the characters must exist. More of
+``plan.json`` lists the agents: ``account`` and ``name`` of a character that exists, as the load test's does, or an
+``account`` alone for an agent that makes its account and its character by itself (:mod:`l2_agent.newcomer`). More of
 them than ``--online`` lets who has gone to bed be followed by another. What stands after ``--`` goes to the society.
 """
 

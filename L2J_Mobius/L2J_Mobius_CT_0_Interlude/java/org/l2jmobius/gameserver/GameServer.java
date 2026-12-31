@@ -32,6 +32,8 @@ import java.util.logging.Logger;
 
 import org.l2jmobius.commons.config.InterfaceConfig;
 import org.l2jmobius.commons.database.DatabaseFactory;
+import org.l2jmobius.commons.network.AgentAccess;
+import org.l2jmobius.commons.network.ClientOrigin;
 import org.l2jmobius.commons.network.ConnectionManager;
 import org.l2jmobius.commons.threads.ThreadPool;
 import org.l2jmobius.commons.time.TimeUtil;
@@ -454,7 +456,14 @@ public class GameServer
 		LOGGER.info(StringUtil.concat(getClass().getSimpleName(), ": Maximum number of connected players is ", ServerConfig.MAXIMUM_ONLINE_USERS, "."));
 		LOGGER.info(StringUtil.concat(getClass().getSimpleName(), ": Server loaded in ", ((System.currentTimeMillis() - START_TIME) / 1000), " seconds."));
 		
-		new ConnectionManager<>(new InetSocketAddress(ServerConfig.PORT_GAME), GameClient::new, new GamePacketHandler());
+		new ConnectionManager<>(new InetSocketAddress(ServerConfig.PORT_GAME), connection -> new GameClient(connection, ClientOrigin.HUMAN), new GamePacketHandler());
+		
+		if (ServerConfig.AGENT_PORT_GAME > 0)
+		{
+			final AgentAccess access = new AgentAccess(ServerConfig.AGENT_NETWORKS);
+			new ConnectionManager<GameClient>(new InetSocketAddress(ServerConfig.AGENT_PORT_GAME), access.guard(connection -> new GameClient(connection, ClientOrigin.AGENT)), new GamePacketHandler());
+			LOGGER.info(getClass().getSimpleName() + ": Agents play through port " + ServerConfig.AGENT_PORT_GAME + ", at most " + ServerConfig.AGENT_MAXIMUM_ONLINE_USERS + ", from " + ServerConfig.AGENT_NETWORKS + ".");
+		}
 		
 		LoginServerThread.getInstance().start();
 		

@@ -10,7 +10,9 @@ python -m l2_agent.longrun report                       # the last run again (or
 ```
 
 Run it from the folder whose `checkpoints/agent` holds the agents' state (the load test's `rundir`). `plan.json` is a
-list with `account` and `name`; the characters must exist on the server, nothing here creates or changes them.
+list with `account` and `name` of characters that exist on the server. A row with the `account` alone
+(`{"account": "aden401"}`) is an agent that makes its account and its character by itself at its first login
+(`l2_agent/newcomer`).
 
 * **Who plays** (`supervisor.py`). `--online` seats, filled one login after another. The plan may hold more agents
   than seats: who ends its session is followed by one that has rested. With nobody rested the one longest in bed

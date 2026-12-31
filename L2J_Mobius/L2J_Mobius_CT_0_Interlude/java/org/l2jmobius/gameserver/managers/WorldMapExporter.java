@@ -197,7 +197,7 @@ public class WorldMapExporter
 				}
 				final String account = player.getAccountName();
 				final String group;
-				if ((account != null) && WorldMapConfig.WORLD_MAP_AGENT_ACCOUNT_PATTERN.matcher(account).matches())
+				if (player.isAgent() || ((account != null) && WorldMapConfig.WORLD_MAP_AGENT_ACCOUNT_PATTERN.matcher(account).matches()))
 				{
 					group = "agent";
 				}

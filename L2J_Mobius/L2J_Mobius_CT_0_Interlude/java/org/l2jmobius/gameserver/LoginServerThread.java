@@ -38,6 +38,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -241,7 +242,7 @@ public class LoginServerThread extends Thread
 							// Send encrypted blowfish key and switch to secure communication.
 							sendPacket(new BlowFishKey(blowfishKey, publicKey));
 							_blowfish = new NewCrypt(blowfishKey);
-							sendPacket(new AuthRequest(_requestID, _acceptAlternate, _hexID, _gamePort, _reserveHost, _maxPlayer, _subnets, _hosts));
+							sendPacket(new AuthRequest(_requestID, _acceptAlternate, _hexID, _gamePort, _reserveHost, _maxPlayer, _subnets, _hosts, ServerConfig.AGENT_PORT_GAME, ServerConfig.AGENT_MAXIMUM_ONLINE_USERS));
 							break;
 						}
 						case 0x01: // LoginServerFail - Registration failure.
@@ -295,12 +296,12 @@ public class LoginServerThread extends Thread
 							sendPacket(st);
 							
 							// Send list of currently online players.
-							final List<String> playerList = new ArrayList<>();
+							final Map<String, Boolean> playerList = new HashMap<>();
 							for (Player player : World.getInstance().getPlayers())
 							{
 								if (!player.isInOfflineMode())
 								{
-									playerList.add(player.getAccountName());
+									playerList.put(player.getAccountName(), player.isAgent());
 								}
 							}
 							
@@ -334,7 +335,7 @@ public class LoginServerThread extends Thread
 								if (par.isAuthed())
 								{
 									// Authentication successful - setup client.
-									final PlayerInGame pig = new PlayerInGame(par.getAccount());
+									final PlayerInGame pig = new PlayerInGame(par.getAccount(), wcToRemove.gameClient.isAgent());
 									sendPacket(pig);
 									wcToRemove.gameClient.setConnectionState(ConnectionState.AUTHENTICATED);
 									wcToRemove.gameClient.setSessionId(wcToRemove.sessionKey);
@@ -434,7 +435,7 @@ public class LoginServerThread extends Thread
 			_waitingClients.add(new WaitingClient(accountName, client, key));
 		}
 		
-		sendPacket(new PlayerAuthRequest(accountName, key));
+		sendPacket(new PlayerAuthRequest(accountName, key, client.isAgent()));
 	}
 	
 	/**

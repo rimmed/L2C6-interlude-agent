@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 
 from ..persona import MOTIVES, TRAITS
+from .needs import MARKETS, NeedWorld
 from .player import KINDS
 from .report import SimReport, compare
 from .simulation import Simulation
@@ -31,7 +32,14 @@ def main() -> None:
     args.add_argument("--kind", choices=list(KINDS), default="", help="all players have this kind of character")
     args.add_argument("--level", type=int, nargs=2, default=(15, 36), metavar=("FROM", "TO"))
     args.add_argument("--no-npc-shots", action="store_true", help="the merchants sell no graded shots")
+    args.add_argument("--needs", type=int, default=0, metavar="SESSIONS",
+                      help="instead: who raises another character within so many sessions, in several markets")
     a = args.parse_args()
+    if a.needs:
+        for name, market in MARKETS.items():
+            world = NeedWorld(a.players, a.needs, market, a.seed, dict(a.persona), sum(a.level) // 2, grows=name == "grows")
+            print(f"=== market: {name} ===\n{world.run().text()}")
+        return
     reports = []
     for aims in (False, True):
         sim = Simulation(a.players, a.days, a.seed, aims, not a.no_npc_shots, dict(a.persona), a.kind, tuple(a.level),

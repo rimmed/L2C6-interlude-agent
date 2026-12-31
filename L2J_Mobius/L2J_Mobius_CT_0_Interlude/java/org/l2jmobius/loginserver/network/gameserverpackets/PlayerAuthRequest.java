@@ -21,10 +21,12 @@
 
 package org.l2jmobius.loginserver.network.gameserverpackets;
 
+import org.l2jmobius.commons.network.ClientOrigin;
 import org.l2jmobius.commons.network.base.BaseReadablePacket;
 import org.l2jmobius.loginserver.GameServerThread;
 import org.l2jmobius.loginserver.LoginController;
 import org.l2jmobius.loginserver.SessionKey;
+import org.l2jmobius.loginserver.network.LoginClient;
 import org.l2jmobius.loginserver.network.loginserverpackets.PlayerAuthResponse;
 
 /**
@@ -49,11 +51,14 @@ public class PlayerAuthRequest extends BaseReadablePacket
 		final int playKey2 = readInt();
 		final int loginKey1 = readInt();
 		final int loginKey2 = readInt();
+		final ClientOrigin origin = readBoolean() ? ClientOrigin.AGENT : ClientOrigin.HUMAN;
 		
 		final SessionKey sessionKey = new SessionKey(loginKey1, loginKey2, playKey1, playKey2);
-		final SessionKey storedKey = LoginController.getInstance().getKeyForAccount(account);
+		final LoginClient client = LoginController.getInstance().getAuthedClient(account);
+		final SessionKey storedKey = client != null ? client.getSessionKey() : null;
 		
-		if ((storedKey != null) && storedKey.equals(sessionKey))
+		// Who logged in through one port does not play through the other.
+		if ((storedKey != null) && storedKey.equals(sessionKey) && (client.getOrigin() == origin))
 		{
 			LoginController.getInstance().removeAuthedLoginClient(account);
 			server.sendPacket(new PlayerAuthResponse(account, true));

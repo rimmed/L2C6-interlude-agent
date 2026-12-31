@@ -163,6 +163,7 @@ public class EnterWorld extends ClientPacket
 		
 		LoginServerThread.getInstance().sendClientTracert(player.getAccountName(), adress);
 		client.setClientTracert(_tracert);
+		player.setAgent(client.isAgent());
 		
 		player.sendPacket(new UserInfo(player));
 		

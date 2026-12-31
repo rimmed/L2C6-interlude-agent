@@ -59,6 +59,7 @@ from .shadow import GONE_MIN, ShadowArms
 from .sight.writer import SightWriter
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
+from .steps import HUNTS
 from .trade import Trader
 from .travel import Frozen, Traveller
 from .waytaste import WayTaste
@@ -129,8 +130,6 @@ SHOTS_KNOWN = 0.97
 SOLD_LITTLE = 0.8
 #: a crafter in a town looks once what its warehouse holds: the materials and recipes there decide what it makes
 STOCKROOM_LIKED = 0.75
-#: the steps out among the monsters: what they bring is its income
-HUNTS = frozenset(("hunt", "mind", "quest", "career", "company", "signs"))
 #: ... and to break the gear a merchant would get for half its price, before the visit to one
 CRYSTALLIZE_LIKED = 0.9
 #: ... and to go on with a batch that was broken off, for so long (seconds): its goods are in the bag
@@ -139,6 +138,13 @@ RESUME_LIKED, RESUME_S = 0.85, 3600.0
 ALMOST_DONE = ("зараз доварю партію і віддам, зачекай трохи", "секунду, докрафчу і трейдну", "я крафчу, пару хвилин і підійду")
 #: what it made for the player's other dwarf is brought there before the next order
 HANDOVER_LIKED = 0.8
+#: a player that means to ask for buffs asks in a town, so seldom, when somebody is so near, and waits so long for them
+ASK_BUFFS_LIKED, ASK_BUFFS_S, ASK_BUFFS_FROM, ASK_WAITS_S = 0.75, 1800.0, 1200.0, (20.0, 40.0)
+ASK_BUFFS = ("бафніть, будь ласка", "хтось бафне?", "можна баф, будь ласка?", "бафніть плз")
+#: what it hopes for: Might, Shield, Wind Walk, Acumen, Empower, Haste
+ASKED_FOR = (1068, 1040, 1204, 1085, 1059, 1086)
+#: a player that is careful with its life takes monsters so many levels lower
+CAREFUL_BELOW = 1.5
 #: under this need of a shop nobody goes to one for its own sake
 SHOP_NEEDED = 0.15
 #: a ground is left for another one from this boredom on
@@ -173,12 +179,19 @@ class Character:
     _broken_off = (0, 0.0)
 
     def __init__(self, login: SessionConfig, persona: Persona, mood: Mood, geomap: GeoMap | None,
-                 cfg: CharacterConfig | None = None, agent: str = "", plan=None):
+                 cfg: CharacterConfig | None = None, agent: str = "", plan=None,
+                 needs=None, home: str = ""):
         self.login_cfg = login
         self.persona = persona
         self.mood = mood
         #: what the player wants of the game (``l2_agent.aims.PlayerPlan``), the same for all its characters
         self.plan = plan
+        #: what the player lacks with this character (``l2_agent.roster.NeedBook``), ``None``: it is not the main one
+        self.needs = needs
+        #: the account the player's mind and its supervisor know it by, whichever of its characters it plays
+        self.home = home or login.account
+        #: the name of the files that are this character's alone, where the player's others have theirs beside
+        self.own_files = (agent or login.account) if login.account == self.home else login.account
         self.geomap = geomap
         self.cfg = cfg or CharacterConfig()
         self.agent = agent or login.account
@@ -201,6 +214,7 @@ class Character:
         #: how often in a row it chose the hunt over that quest, and until when the quest does not call for it
         self._quest_passed: tuple[int, float] = (0, 0.0)
         self._shots_trip_at = -1e9
+        self._asked_at = -1e9
         #: a crafter sat in its store since it worked last
         self._sat = False
         #: when a crafter last sat in a buy store
@@ -217,7 +231,8 @@ class Character:
         self.signs: SignsDesk | None = None
         self.clan_desk: ClanDesk | None = None
         self.watch = None
-        #: brings another dwarf of the player what this one made for it (``l2_agent.craft.handover``)
+        self.need_watch = None
+        #: brings another character of the player what it lacks (``l2_agent.roster.supply``)
         self.handover = None
 
     @property
@@ -270,7 +285,7 @@ class Character:
         if self.cfg.market:
             self.market = MarketDesk(s, self.agent, self.persona.traits, self.persona.motives, self.trader,
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
-                                     rng=self.rng)
+                                     rng=self.rng, own=self.own_files)
             self.equipment.wish = self.market.dress(self.equipment.own, self.equipment.wear_best)
             self.equipment.of_players = self.market.before_merchant
             self.equipment.kept_back = self._kept_back
@@ -297,7 +312,8 @@ class Character:
                                    self.talker, self.trader, self.hunter, self.cfg.state_dir, rng=self.rng)
         if self.cfg.clans:
             self.clan_desk = ClanDesk(s, self.agent, self.persona, self.traveller, self.talker, self.trader,
-                                      self.cfg.state_dir, reserve=self.cfg.reserve, rng=self.rng, plan=self.plan)
+                                      self.cfg.state_dir, reserve=self.cfg.reserve, rng=self.rng, plan=self.plan,
+                                      own=self.own_files)
             self.clan_desk.proof = AllianceProof(s, self.quests, self.hunter, self.traveller, self.trader)
             self.clan_desk.ambition = ClanAmbition(s, self.quests, self.hunter, self.traveller)
             if self.market is not None:
@@ -317,6 +333,10 @@ class Character:
             from .aims.watch import PlanWatch  # noqa: PLC0415
 
             self.watch = PlanWatch(self.plan, self)  # before the market tells what the offline store sold
+        if self.needs is not None:
+            from .roster.sense import NeedWatch  # noqa: PLC0415
+
+            self.need_watch = NeedWatch(self.needs, self)
         self.left_offline = False
         if self.market is not None:
             self.market.offline.back()  # an offline store left last time: what it sold
@@ -359,9 +379,11 @@ class Character:
 
     def log_out(self, offline: bool = False) -> None:
         """Leave the game; ``offline``: with an offline store when the character wants one."""
-        if self.session is not None and self.session.world is not None and self.market is not None \
-                and self.market.craft is not None:
-            self._tell_circle()
+        if self.session is not None and self.session.world is not None and self.market is not None:
+            if self.market.craft is not None:
+                self._tell_circle()
+            elif self.handover is not None:
+                self.handover.tell()
         if offline and not self.left_offline and self.wants_offline():
             self.leave_offline()
         if self.left_offline:
@@ -371,6 +393,9 @@ class Character:
         if self.watch is not None:
             self.watch.close()
             self.watch = None
+        if self.need_watch is not None:
+            self.need_watch.close()
+            self.need_watch = None
         if self.mind is not None:
             self.mind.close()
             self.mind = None
@@ -387,6 +412,9 @@ class Character:
                                  account=self.account, profession=second.name, class_id=second.class_id)
             return SecondCareer(s, second, self.quests, self.hunter, self.traveller, self.talker, self.equipment, report,
                                 QuestAdvisor(s) if self.cfg.quest_llm else None)
+        if not self.state.profession and self.login_cfg.newcomer is not None:
+            self.state.profession = self.login_cfg.newcomer.profession  # what it made the character for
+            self._save()
         if not self.state.profession:
             open_to = [p.class_id for p in choices(s.char.class_id)]
             if not open_to:
@@ -421,6 +449,13 @@ class Character:
         tmp = self.status_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(status))
         tmp.replace(self.status_path)
+
+    def leanings(self) -> dict:
+        """What the player's aims and needs add to the wishes the society looks after (a party, a clan, a talk)."""
+        out = self.watch.status() if self.watch is not None else {}
+        if self.need_watch is not None and (party := self.need_watch.lift("party")):
+            out["party"] = round(out.get("party", 0.0) + party, 3)
+        return out
 
     # ------------------------------------------------------------------
     # Playing
@@ -580,6 +615,8 @@ class Character:
                 score += likes.INERTIA
             if self.plan is not None:
                 score += self.plan.lift(option.step[0])
+            if self.need_watch is not None:
+                score += self.need_watch.lift(option.step[0])
             out.append(Option(option.step, clamp(score)))
         return out
 
@@ -728,14 +765,16 @@ class Character:
         if m.bargains():
             out.append(Option(("shop_buy",), WISHED_STORES if wishes else likes.bargain(p)))
         minute = m.view().minute_value
+        if self.handover is not None and m.market_spot() is not None and self.handover.load() is not None:
+            out.append(Option(("handover",), HANDOVER_LIKED))
+        if self._asks_buffs():
+            out.append(Option(("ask_buffs",), ASK_BUFFS_LIKED))
 
         if m.craft is not None:
             if m.craft.to_learn():
                 out.append(Option(("recipe",), 0.85))
             if not m.stockroom.known:
                 out.append(Option(("stockroom",), STOCKROOM_LIKED))
-            if self.handover is not None and m.market_spot() is not None and self.handover.load() is not None:
-                out.append(Option(("handover",), HANDOVER_LIKED))
             if self._to_break():
                 out.append(Option(("crystallize",), CRYSTALLIZE_LIKED))
             piece = m.craft.crystals.piece() if order is None and not self._kept_for_work() else None
@@ -871,6 +910,8 @@ class Character:
         easy = SAVING_BELOW if self._saving() else 0.0
         if self.hunt_check.unshot:  # its blows do half: a softer monster, rather than waiting in town for shots
             easy = max(easy, UNSHOT_BELOW)
+        if self.need_watch is not None and self.need_watch.does("careful"):
+            easy = max(easy, CAREFUL_BELOW)
         result = self.hunter.hunt_ground(
             wanted=level - 1.0 - easy + RISK_LEVELS * (p.risk - 0.5) - 2.0 * mood.tilt * p.stability, keep=mood.boredom < BORED,
             until=lambda: s.char.level > level or self._must_shop() or called()
@@ -1199,6 +1240,27 @@ class Character:
             self.recipes.forget(recipe)
         self._tell_circle()
         return learned > 0
+
+    def _asks_buffs(self) -> bool:
+        """It means to ask strangers for buffs, has none, and somebody is about to ask."""
+        s = self.session
+        if self.need_watch is None or not self.need_watch.does("ask") or time.time() - self._asked_at < ASK_BUFFS_S:
+            return False
+        on = {int(b.get("skill_id", 0)) for b in getattr(s.char, "buffs", []) or []}
+        return not on & set(ASKED_FOR) and any(s.distance(x, y) <= ASK_BUFFS_FROM for x, y in s.players.values())
+
+    def _do_ask_buffs(self) -> bool:
+        """Say it in the open chat and wait a moment for somebody kind."""
+        s, self._asked_at = self.session, time.time()
+        s.send(packets.build_say2(self.rng.choice(ASK_BUFFS), 0))
+
+        def given() -> bool:
+            return bool({int(b.get("skill_id", 0)) for b in getattr(s.char, "buffs", []) or []} & set(ASKED_FOR))
+
+        s.wait_until(lambda: self.in_fight or given(), self.rng.uniform(*ASK_WAITS_S))
+        if given():
+            s.idle(self.rng.uniform(6.0, 12.0))  # the rest of the set
+        return given()
 
     def _do_handover(self) -> bool:
         return self.handover.go()
