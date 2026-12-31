@@ -23,7 +23,6 @@ log = logging.getLogger(__name__)
 ADENA = 57
 
 
-
 def jobs_for(earned: int, fees: list[int]) -> int:
     """
     The fewest jobs that bring ``earned``, up to QUEUE: that many customers and more make the crafter busy all the same. 12 runs for
