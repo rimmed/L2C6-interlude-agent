@@ -169,10 +169,11 @@ class MarketDesk:
         self._context: tuple[float, Context] | None = None
         self.economy = motives.get("economy", 0.5)
         self.risk = traits.get("risk", 0.5)
+        self._sold_by_npc: dict[int, bool] = {}
         # the agent's own memory of prices, nobody else reads it; an orderly one keen on trading remembers better
         memory = 0.6 * traits.get("conscientiousness", 0.5) + 0.4 * motives.get("economy", 0.5)
         self.prices = PriceBook(k, motives.get("economy", 0.5), traits.get("honesty", 0.5),
-                                root / "prices" / f"{agent}.json", sold_by_npc=lambda i: bool(k.sellers_of(i)),
+                                root / "prices" / f"{agent}.json", sold_by_npc=self._merchants_have,
                                 memory=memory, seed=agent, relevance=self._relevance,
                                 importance_mode=importance_mode or os.environ.get("L2_PRICE_IMPORTANCE", "relevance"),
                                 rare=self._rare, gear=self._is_gear, plain=self._at_value,
@@ -583,6 +584,12 @@ class MarketDesk:
                           ADENA_PER_LEVEL_MIN * max(int(getattr(s.char, "level", 1) or 1), 1),
                           frozenset(shop.get("name", "") for shop in buyers), town=self.town, pressed=self._pressed())
 
+    def _merchants_have(self, item_id: int) -> bool:
+        """Whether some merchant sells the thing: asked for every price, so the answer of the service is kept."""
+        if item_id not in self._sold_by_npc:
+            self._sold_by_npc[item_id] = bool(self.session.knowledge.sellers_of(item_id))
+        return self._sold_by_npc[item_id]
+
     def _pressed(self) -> bool:
         """The bag is getting full, or the adena is gone: the loot has to go, for whatever a merchant gives."""
         s, char = self.session, self.session.char
@@ -810,6 +817,8 @@ class MarketDesk:
             ask = p.ask(b.item_id)
             if self.craft is not None and b.kind == "product":  # not under what it cost to make
                 least, ask = max(least, self.craft.least(b.item_id)), self.craft.price(b.item_id)
+                if p.sold_by_npc(b.item_id):  # made already: what it cost does not make it dearer than the merchant's
+                    least = min(least, ask)
             if b.item_id in CRYSTALS:
                 ask = self._crystal_ask(b.item_id)
                 least = max(least, self.craft.crystals.least(b.item_id) if self.craft is not None else 0)

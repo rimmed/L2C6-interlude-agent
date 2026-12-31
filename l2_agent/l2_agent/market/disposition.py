@@ -164,9 +164,11 @@ class LootDisposition:
         if not made and self.asked_for(batch.item_id):
             return Decision(batch, "keep", {"keep": float(value)}, {"keep": float(value)}, {"keep": 0.0}, 0, "", "somebody asked for it",
                             {"value": round(value), "minute": round(minute), "npc": p.npc_buys(batch.item_id) * n, "talk": True, "timeless": "keep"})
-        waits = not view.pressed and batch.kind == "material" and p.cost_of(batch.item_id) is not None
+        costed = batch.kind == "material" and p.cost_of(batch.item_id) is not None
+        waits = not view.pressed and costed
         order = self.gather.order(batch.item_id) if self.gather is not None and not made else None
-        if npc > 0 and not made and not waits and not self._for_crafters(batch) and not self._wanted(batch, order is not None):
+        if npc > 0 and not made and not waits and not self._for_crafters(batch) and \
+                (costed and batch.need < NEEDED or not self._wanted(batch, order is not None)):
             adena["npc_sell"], minutes["npc_sell"] = npc * n, NPC_MIN
 
         bid = p.best_bid(batch.item_id, now)
@@ -209,6 +211,10 @@ class LootDisposition:
             # a low market now: one who waits keeps it for a better day
             best_now = max(adena.get("sell_to_buyshop", 0.0), adena.get("npc_sell", 0.0))
             bonus["keep"] += max(value - best_now, 0.0) * 0.15 * self.patience
+
+        # to keep it in the bag is to sell it later, for what a store brings now at the best
+        if waits and batch.need < NEEDED and "keep" in adena and "market_sell" in adena:
+            adena["keep"], minutes["keep"], bonus["keep"] = LATER * adena["market_sell"], 0.0, 0.0
 
         # made to be sold, or of use to a crafter only: the warehouse is no choice for it
         if (made or self._for_crafters(batch)) and "market_sell" in adena:

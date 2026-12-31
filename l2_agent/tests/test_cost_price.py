@@ -6,10 +6,12 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_cost_price``.
 """
 
 import math
+import random
 import unittest
 
 from l2_agent.knowledge import Cost
 from l2_agent.market.cost_price import MAKER, CostPrice
+from l2_agent.market.demand import DemandMemory
 from l2_agent.market.disposition import LootDisposition, MarketView
 from l2_agent.market.prices import PriceBook
 from l2_agent.market.stock import Batch
@@ -156,6 +158,20 @@ class LootTest(unittest.TestCase):
         self.assertNotIn("npc_sell", waits.adena)
         self.assertTrue(waits.path != "keep" or waits.extra["talk"])  # in the bag, no way to the warehouse
         self.assertTrue(math.isfinite(waits.scores[waits.path]))
+
+    def asked(self, pressed):
+        """A material some player asked for of late."""
+        demand = DemandMemory(lambda _i: "material")
+        demand.asked = lambda _i: True
+        book = PriceBook(Items(), memory=1.0, cost=lambda _i: Cost(200.0, 400.0, "hunt"))
+        return LootDisposition(book, {}, {}, random.Random(1), demand).decide(
+            Batch(ORE, 1, 300, "Ore", "material"), MarketView(on_market=True, pressed=pressed, minute_value=100.0))
+
+    def test_what_somebody_looks_for_goes_on_the_shelf(self):
+        self.assertEqual(self.asked(False).path, "market_sell")
+
+    def test_a_full_bag_parts_with_what_somebody_asked_for_as_well(self):
+        self.assertIn("npc_sell", self.asked(True).adena)
 
 
 if __name__ == "__main__":
