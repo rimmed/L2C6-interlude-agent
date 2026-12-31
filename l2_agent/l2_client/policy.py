@@ -225,6 +225,8 @@ class CombatPolicy:
             characters of one agent process): ``run`` keeps no state, each policy keeps its own
         """
         self.excluded_skills = frozenset(excluded_skills)
+        #: the npc ids of the raid the character has leave to fight (``l2_agent.raid.permit``)
+        self.raid_allowed: frozenset[int] = frozenset()
         self.class_excluded_skills = dict(class_excluded_skills or {})
         self._class_excluded: frozenset[int] = frozenset()
         self.caster_classes = frozenset(caster_classes)
@@ -838,8 +840,8 @@ class CombatPolicy:
         weapon_type = self._equipment[0] if getattr(self, "_equipment", None) else "FIST"
 
         def reachable(oid: int, mob: dict) -> bool:
-            if npc_data.is_raid(mob.get("npc_id", 0)):
-                return False  # raid and grand bosses and their guards are never candidates
+            if npc_data.is_raid(npc_id := mob.get("npc_id", 0)) and npc_id not in self.raid_allowed:
+                return False  # raid and grand bosses and their guards are no candidates without a permit
             # The current target always stays visible: radar positions are spawn positions, so a monster
             # that came down to fight would otherwise vanish mid-fight.
             if self.max_target_dz is None or char_z is None or oid == current_target_id:

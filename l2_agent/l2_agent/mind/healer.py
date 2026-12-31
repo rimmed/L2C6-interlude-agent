@@ -91,7 +91,8 @@ class HealerPlay(PartyPlay):
     def tick(self, now: float, stop: Callable[[], bool] = lambda: False) -> None:
         s, t = self.session, self.tuning
         self._forget(now)
-        if self._withdraws(now, stop) or self.fighter.leave_raid(now, stop):
+        if self._withdraws(now, stop) or self.raid is not None and self.raid.tick(now, stop) \
+                or self.fighter.leave_raid(now, stop):
             return
         if not self._shots_on:
             self._shots_on = True
@@ -106,6 +107,9 @@ class HealerPlay(PartyPlay):
         alive = [p for p in people if not p["dead"]]
         calm = self._calm(alive, now)
         hurt = sorted((p for p in alive if p["hp"] < t["heal_below"] or p["id"] in calm), key=lambda p: p["hp"])
+        raid = self.raid if self.on_raid and self.raid.fights else None
+        if raid is not None:
+            hurt = raid.roles.patients(alive, t["heal_below"])
         # a fight of the tank is no reason to stand: only someone to heal or raise is (a cleric sits through the pulls)
         needed = bool(hurt) or any(p["dead"] for p in people)
         if needed and s.world.sitting:
@@ -113,7 +117,7 @@ class HealerPlay(PartyPlay):
             self._busy_until = now + 1.0
             return
         for p in people:
-            if p["dead"] and not p["me"] and self._cast(RESURRECTION, p, now):
+            if p["dead"] and not p["me"] and not (self.on_raid and p["at"] and not self.raid.may_raise(p["at"])) and self._cast(RESURRECTION, p, now):
                 return
         if not self._knows(RESURRECTION) and self._raise_fallen(now, stop):
             return
@@ -125,7 +129,7 @@ class HealerPlay(PartyPlay):
                 return
         char = s.char
         mp = char.cur_mp / char.max_mp if char.max_mp else 1.0
-        if not needed and not self.fighter.attackers(now):
+        if not needed and not self.fighter.attackers(now) and raid is None:
             if not s.world.sitting and mp < t["healer_sit_mp"]:
                 s.send(packets.build_request_action_use(0))
                 self._busy_until = now + 1.0
@@ -148,13 +152,17 @@ class HealerPlay(PartyPlay):
             if s.world.sitting and mp < t["rest_until"]:
                 self.note = "sits for MP"
                 return
-        if not needed and mp >= t["healer_sit_mp"] and not s.world.sitting:
+        if not needed and mp >= t["healer_sit_mp"] and not s.world.sitting and raid is None:
             for p in [p for p in alive if self._within(p, BUFF_WALK)]:
                 for buff, lasts in BUFFS.items():
                     if buff in p["effects"] or now - self._cast_at.get((buff, p["id"]), 0.0) < lasts - 60.0:
                         continue
                     if self._cast(buff, p, now):
                         return
+            if self.on_raid and self.raid.recovers and mp < RESTS_BELOW and self._by_leader() and not self.fighter.attackers(now):
+                s.send(packets.build_request_action_use(0))  # the buffs are given, the boss waits for its MP
+                self._busy_until = now + 1.0
+                return
         self._follow_leader(now, stop)
 
     def _within(self, person: dict, reach: float) -> bool:
@@ -182,6 +190,9 @@ class HealerPlay(PartyPlay):
         # it waits at the place as the others do (trial of 2026-12-27: it ran after the tank into the room at every lure)
         if self.in_rooms and self.way == "follow" and self.tactics.follow(self, now, lambda: stop() or self._someone_hurt()):
             self.note = self.tactics.note
+            return
+        if self.on_raid and self.raid.stays:
+            self.note = self.raid.note
             return
         spot = self.where(self.member_id(self.leader))
         if spot is None:

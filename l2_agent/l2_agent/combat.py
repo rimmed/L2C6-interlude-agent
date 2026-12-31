@@ -28,6 +28,7 @@ from .density import HIGH, Density
 from .journal import FAILED, INTERRUPTED, OK, recorded
 from .knowledge import Point
 from .navigation import Navigator
+from .raid.permit import forbidden
 from .roles import RESURRECTION, heals
 from .rooms.keeper import RoomKeeper
 from .session import FIT_HP, Session
@@ -160,15 +161,15 @@ class Tally:
 
 
 def raid_spots(session: Session) -> list[tuple[float, float]]:
-    """Where the living raid monsters in sight are, also those kept off the radar."""
+    """Where the living raid monsters in sight are that we have no leave to fight, also those kept off the radar."""
     world, npcs = session.world, session.npcs
     return [(e["x"], e["y"]) for oid, e in [*world.char.radar.entries.items(), *world._ignored_entries.items()]
-            if npc_data.is_raid(e.get("npc_id") or 0) and not getattr(npcs.get(oid), "dead", False)]
+            if forbidden(session, e.get("npc_id")) and not getattr(npcs.get(oid), "dead", False)]
 
 
-def by_raid(entry: dict, spots: list[tuple[float, float]]) -> bool:
+def by_raid(session: Session, entry: dict, spots: list[tuple[float, float]]) -> bool:
     """Whether a monster is of a raid or stands too near one of ``spots`` to be begun with."""
-    return npc_data.is_raid(entry.get("npc_id") or 0) \
+    return forbidden(session, entry.get("npc_id")) \
         or any(math.dist((entry["x"], entry["y"]), spot) < RAID_CLEAR for spot in spots)
 
 
@@ -274,7 +275,7 @@ class Fighter:
         self._leave_others_mobs(now)
         if spots := raid_spots(s):
             for entry in list(world.char.radar.entries.values()):
-                if entry["object_id"] != world.target_id and entry.get("attacking_me_until", 0.0) <= now and by_raid(entry, spots):
+                if entry["object_id"] != world.target_id and entry.get("attacking_me_until", 0.0) <= now and by_raid(s, entry, spots):
                     self.verdicts.refuse(entry["object_id"], "raid", "rules", now)
                     world.ignore_target(entry["object_id"], 5.0, now)
         if monsters is not None:
@@ -683,7 +684,7 @@ class Fighter:
 
     def outclassed(self) -> bool:
         """Something attacks that the character cannot beat: to run on is the better chance."""
-        return any((m.get("level") or 0) - self.session.char.level > TOO_STRONG or npc_data.is_raid(m.get("npc_id") or 0)
+        return any((m.get("level") or 0) - self.session.char.level > TOO_STRONG or forbidden(self.session, m.get("npc_id"))
                    or not self.fights_well(m.get("level") or 0) for m in self.attackers())
 
     def leave_raid(self, now: float, stop: Callable[[], bool] = lambda: False) -> bool:
@@ -693,7 +694,7 @@ class Fighter:
         eighty seconds). ``True`` when it ran.
         """
         s = self.session
-        hit_by = [m for m in self.attackers(now) if npc_data.is_raid(m.get("npc_id") or 0)]
+        hit_by = [m for m in self.attackers(now) if forbidden(s, m.get("npc_id"))]
         if not hit_by or s.world.dead:
             return False
         x, y, z = s.position

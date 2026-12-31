@@ -46,7 +46,10 @@ from ..combat import TOO_STRONG, CombatConfig, Fighter, by_raid, raid_spots
 from ..density import PACK, most_tough
 from ..knowledge import Point
 from ..navigation import Navigator
+from ..raid.permit import forbidden
 from ..roles import heals, role_of, roots_caster, tanks, taunts
+from ..raid import play as _raid
+from ..raid import roles as _raid_roles
 from ..rooms.keeper import HURT, MATE_HP, MIND_MP, RESTED_HP, WORDS, Order
 from ..session import Session
 from ..sight.verdict import Verdicts
@@ -67,7 +70,7 @@ from .tuning import DEFAULTS
 
 if "PartyPlay" in globals():  # a hot reload of this file takes its parts along
     for _part in (_waiting, _supplies, _cubics, _servitors, _servitor, _view, _plan, _choice, _fight, _preparation, _runner,
-                  _strangers):
+                  _strangers, _raid_roles, _raid):
         importlib.reload(_part)
 Cubics, Supplies, Waiting = _cubics.Cubics, _supplies.Supplies, _waiting.Waiting
 ServitorKeeper, Strangers = _servitor.ServitorKeeper, _strangers.Strangers
@@ -136,7 +139,7 @@ class PartyPlay:
 
     def __init__(self, session: Session, fighter: Fighter, nav: Navigator, way: str = "hold", leader: str = "",
                  role: str = "tank", healer: str = "", anchor: Point | None = None, radius: float | None = None,
-                 tuning: dict | None = None, auto: bool = False, persona=None):
+                 tuning: dict | None = None, auto: bool = False, persona=None, raid: int | None = None):
         if way not in ("follow", "lead", "hold"):
             raise ValueError(way)
         self.session = session
@@ -202,6 +205,8 @@ class PartyPlay:
         self.fight = PartyFight(self, persona)
         self._asked_heal_at = 0.0
         self.note = ""
+        #: the trip to a raid boss the directive names
+        self.raid = _raid.RaidPlay.of(self, raid) if raid else None
 
     @property
     def radius(self) -> float:
@@ -261,6 +266,8 @@ class PartyPlay:
         """Session listener: who of the party hits which monster, which monster hits whom of the party."""
         self.fight.listen(body, now)
         self.strangers.listen(body, now)
+        if self.raid is not None:
+            self.raid.listen(body, now)
 
     @property
     def on_party(self) -> dict[int, tuple[int, float]]:
@@ -293,7 +300,7 @@ class PartyPlay:
     def focus(self, mob: int, seconds: float = 30.0) -> bool:
         """The mind names a monster to fight now: take it at once and keep it wanted for ``seconds``."""
         entry = self._unhide(mob)
-        if entry is None or npc_data.is_raid(entry.get("npc_id") or 0) \
+        if entry is None or forbidden(self.session, entry.get("npc_id")) \
                 or self._no_match(entry) and entry.get("attacking_me_until", 0.0) <= time.time() and mob not in self.on_party:
             return False
         self._focus = (mob, time.time() + seconds)
@@ -366,19 +373,22 @@ class PartyPlay:
         self._forget(now)
         if self._withdraws(now, stop):
             return
+        if self.raid is not None and self.raid.tick(now, stop):
+            return
         if fighter.leave_raid(now, stop):
             self.pull, self.note = 0, "runs from a raid boss"
             return
         guarding = self.fight.guard(now)
         fighter.approach.interrupt = lambda: stop() or not guarding and bool(self.threats(time.time()))
-        fighter.cfg.potion_hp = self.tuning["potion_hp_healer"] if self._healer_near() else CombatConfig.potion_hp
+        fighter.cfg.potion_hp = _raid.POTION_HP if self._holds_boss() else self.tuning["potion_hp_healer"] if self._healer_near() \
+            else CombatConfig.potion_hp
         doing = self.preparation.tick(now, self._in_fight(now), calm=not guarding and self._calm(now)) if not guarding else ""
         if doing:
             self.note = doing
             return
         if self.way == "lead" and not self.in_rooms:
             self._field_to_the_fight()
-        if self.way == "lead" and not guarding:
+        if self.way == "lead" and not guarding and not self.on_raid:
             self._keep_pull(now)
             if not self.in_rooms:
                 self._choose_pull(now)
@@ -429,6 +439,8 @@ class PartyPlay:
             return
         if self.bereft:
             self._by_the_fallen(now, stop)
+        elif self.on_raid and self.raid.stays:
+            self.note = self.raid.note
         elif self.way == "follow":
             if self.tactics.follow(self, now, stop):
                 self.note = self.tactics.note
@@ -439,12 +451,22 @@ class PartyPlay:
             self._hold(stop)
         elif self.in_rooms:
             self._by_rooms(now, stop)
+        elif self.on_raid:
+            self.note = self.raid.note
         elif self.waiting.why(now) != "healer_far" or not self._to_healer(stop):
             self.waiting.tick(now, idle=True)
 
     # ------------------------------------------------------------------
     # In a dungeon
     # ------------------------------------------------------------------
+
+    @property
+    def on_raid(self) -> bool:
+        """On the way to a raid boss, before it or in the fight: no other monster is begun with."""
+        return self.raid is not None and self.raid.on
+
+    def _holds_boss(self) -> bool:
+        return self.on_raid and self.raid.fights and self.raid.roles.main_tank() == self.session.char.object_id
 
     def _withdraws(self, now: float, stop: Callable[[], bool]) -> bool:
         """Who leads in a dungeon, and the way out of a fight that goes badly: ``True`` while it lasts."""
@@ -703,7 +725,7 @@ class PartyPlay:
             lain = now - self._fallen_at[oid]
             if healers and lain < HEALER_RAISES_S:
                 continue  # the healer does it
-            if self.in_rooms and self.rooms.wakes(spot[:2]):
+            if self.in_rooms and self.rooms.wakes(spot[:2]) or self.on_raid and not self.raid.may_raise(spot):
                 continue  # beside it stand the monsters that killed it
             living = [o for o in members if o not in dead]
             if lain < RAISE_TURN_S * sum(o < s.char.object_id for o in living) \
@@ -812,6 +834,9 @@ class PartyPlay:
             return  # the keeper of the rooms says when to sit
         s, t = self.session, self.tuning
         cfg = s.executor.cfg
+        if self.on_raid:
+            cfg.rest_mp, cfg.rest_hp, cfg.rest_until = self.raid.rests(fighting)
+            return
         busy = fighting or bool(self.room_monsters(now))
         char = s.char
         if busy:
@@ -1092,7 +1117,7 @@ class PartyPlay:
             if npc is None or npc.dead or not npc.attackable:
                 continue
             taken = e.get("by_other_until", 0.0) > now or self.theirs(oid, now)
-            if taken or by_raid(e, raid):
+            if taken or by_raid(s, e, raid):
                 verdicts.refuse(oid, "others" if taken else "raid", "pull", now)
                 continue
             off, far = self._off_field(e), math.hypot(e["x"] - home.x, e["y"] - home.y)

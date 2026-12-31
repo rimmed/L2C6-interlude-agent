@@ -19,13 +19,15 @@ import itertools
 import time
 from dataclasses import dataclass, field, replace
 
+from ..raid.book import boss as raid_boss
+
 MODES = ("hold", "party_play", "lead", "free")
 BIASES = ("prefer", "avoid")
 #: what the status shows as the play while the character sits because a member asked for a rest
 ASKED_REST = "rests (asked)"
 #: action -> its arguments: name -> (type, required)
 #: arguments the society's own code gives, not shown to a model
-INTERNAL = {("say", "missing")}
+INTERNAL = {("say", "missing"), ("lead", "raid"), ("party_play", "raid")}
 ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "go_to": {"player": (str, False), "x": (int, False), "y": (int, False), "z": (int, False), "town": (bool, False)},
     "invite": {"player": (str, True), "distribution": (int, False)},
@@ -101,9 +103,10 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
 }
 MODE_ARGS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "hold": {"x": (int, False), "y": (int, False), "z": (int, False)},
-    "party_play": {"leader": (str, True), "role": (str, False), "healer": (str, False)},
+    "party_play": {"leader": (str, True), "role": (str, False), "healer": (str, False),
+                   "raid": (int, False)},
     "lead": {"healer": (str, False), "x": (int, False), "y": (int, False), "z": (int, False),
-             "radius": ((int, float), False)},
+             "radius": ((int, float), False), "raid": (int, False)},
     "free": {},
 }
 BIAS_ARGS = {"step": (str, True), "weight": ((int, float), False)}
@@ -208,6 +211,8 @@ def parse_command(command: dict) -> Directive:
         if kind == "party_play":
             if args.get("role") and args["role"] not in ROLES:  # not given: the one of the class
                 raise CommandError(f"party_play: role is one of {ROLES}")
+        if "raid" in args and raid_boss(args["raid"]) is None:
+            raise CommandError(f"{kind}: raid is the npc id of a raid boss")
         if kind in ("hold", "lead") and any(k in args for k in "xyz") and not all(k in args for k in "xy"):
             raise CommandError(f"{kind}: give x and y together")
     elif kind in BIASES:
