@@ -19,7 +19,7 @@ from typing import Callable
 from ..config import STATE_DIR
 from ..market.journal import MARKET_DIR
 from ..mind.port import MIND_DIR
-from .report import OPEN_END_S, _lines
+from .report import OPEN_END_S, _lines, character_name
 
 #: between two heartbeats farther apart than this the agent was not in the game
 GAP_S = 240.0
@@ -92,7 +92,7 @@ class PlayReport:
         for account, name in first["players"]:
             if account not in played:
                 continue
-            a = Agent(name, account)
+            a = Agent(character_name(account, name, mind_root), account)
             r.agents.append(a)
             r._events(a, _lines((mind_root or MIND_DIR) / account / "events.jsonl", since, until), place)
             r._journal(a, _lines((journal_root or STATE_DIR / "journal") / f"{account}.jsonl", since, until))

@@ -36,6 +36,8 @@ import org.l2jmobius.commons.config.DatabaseConfig;
 import org.l2jmobius.commons.config.InterfaceConfig;
 import org.l2jmobius.commons.database.DatabaseBackup;
 import org.l2jmobius.commons.database.DatabaseFactory;
+import org.l2jmobius.commons.network.AgentAccess;
+import org.l2jmobius.commons.network.ClientOrigin;
 import org.l2jmobius.commons.network.ConnectionManager;
 import org.l2jmobius.commons.threads.ThreadPool;
 import org.l2jmobius.loginserver.config.LoginConfig;
@@ -236,8 +238,15 @@ public class LoginServer
 	{
 		try
 		{
-			new ConnectionManager<>(new InetSocketAddress(LoginConfig.LOGIN_BIND_ADDRESS, LoginConfig.PORT_LOGIN), LoginClient::new, new LoginPacketHandler());
+			new ConnectionManager<>(new InetSocketAddress(LoginConfig.LOGIN_BIND_ADDRESS, LoginConfig.PORT_LOGIN), connection -> new LoginClient(connection, ClientOrigin.HUMAN), new LoginPacketHandler());
 			LOGGER.info(getClass().getSimpleName() + ": Login client listener started on " + LoginConfig.LOGIN_BIND_ADDRESS + ":" + LoginConfig.PORT_LOGIN + ".");
+			
+			if (LoginConfig.AGENT_PORT_LOGIN > 0)
+			{
+				final AgentAccess access = new AgentAccess(LoginConfig.AGENT_NETWORKS);
+				new ConnectionManager<LoginClient>(new InetSocketAddress(LoginConfig.LOGIN_BIND_ADDRESS, LoginConfig.AGENT_PORT_LOGIN), access.guard(connection -> new LoginClient(connection, ClientOrigin.AGENT)), new LoginPacketHandler());
+				LOGGER.info(getClass().getSimpleName() + ": Agent listener started on " + LoginConfig.LOGIN_BIND_ADDRESS + ":" + LoginConfig.AGENT_PORT_LOGIN + " for " + LoginConfig.AGENT_NETWORKS + ".");
+			}
 		}
 		catch (IOException e)
 		{

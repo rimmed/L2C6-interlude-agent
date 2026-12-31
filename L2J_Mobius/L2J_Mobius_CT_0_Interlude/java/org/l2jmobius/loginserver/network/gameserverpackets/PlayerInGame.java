@@ -16,6 +16,7 @@
  */
 package org.l2jmobius.loginserver.network.gameserverpackets;
 
+import org.l2jmobius.commons.network.ClientOrigin;
 import org.l2jmobius.commons.network.base.BaseReadablePacket;
 import org.l2jmobius.loginserver.GameServerThread;
 
@@ -33,7 +34,7 @@ public class PlayerInGame extends BaseReadablePacket
 		for (int i = 0; i < size; i++)
 		{
 			final String account = readString();
-			server.addAccountOnGameServer(account);
+			server.addAccountOnGameServer(account, readBoolean() ? ClientOrigin.AGENT : ClientOrigin.HUMAN);
 		}
 	}
 }

@@ -12,6 +12,7 @@ from l2_agent.config import CharacterConfig, State
 from l2_agent.craft.healer_wish import HEALERS, HealerWish
 from l2_agent.craft.mana import RECHARGE
 from l2_agent.knowledge import Point
+from l2_agent.profession import PROFESSIONS
 from l2_agent.session import SessionConfig
 
 
@@ -37,11 +38,19 @@ class HealerWishTest(unittest.TestCase):
     def test_the_healer_is_a_mystic_of_its_own_account(self):
         wish = self.wish()
         login, cfg = wish.login(), wish.cfg(CharacterConfig(mind=True))
-        self.assertEqual((login.account, login.password), ("smithh", "smithhpw"))
-        self.assertIn(login.create["class_id"], HEALERS)
-        self.assertEqual(login.create, wish.login().create)
+        self.assertEqual((login.account, login.create), ("smithh", None))
+        self.assertIs(login.newcomer, wish.login().newcomer)
+        look = login.newcomer.look([])
+        self.assertIn(login.newcomer.choice.profession, HEALERS)
+        self.assertEqual(look["class_id"], PROFESSIONS[login.newcomer.choice.profession].base)
         self.assertEqual((cfg.mind, cfg.goal_level), (False, 30))
-        self.assertEqual(State.load(self.dir / "state_smithh.json").profession, HEALERS[login.create["class_id"]])
+        self.assertEqual(State.load(self.dir / "state_smithh.json").profession,
+                         login.newcomer.choice.profession)
+
+    def test_one_raised_before_keeps_its_account(self):
+        self.raise_to(12)
+        login = self.wish().login()
+        self.assertEqual((login.account, login.password, login.newcomer), ("smithh", "smithhpw", None))
 
     def test_some_sessions_until_it_can_recharge(self):
         wish = self.wish()

@@ -27,11 +27,12 @@ import java.io.OutputStream;
 import java.net.Socket;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
 import org.l2jmobius.commons.crypt.NewCrypt;
+import org.l2jmobius.commons.network.ClientOrigin;
 import org.l2jmobius.commons.network.base.BaseWritablePacket;
 import org.l2jmobius.commons.util.TraceUtil;
 import org.l2jmobius.loginserver.GameServerTable.GameServerInfo;
@@ -67,7 +68,7 @@ public class GameServerThread extends Thread
 	private static final String DEFAULT_BLOWFISH_KEY = "_;v.]05-31!|+-%xT!^[$\00";
 	
 	// Player Account Management.
-	private final Set<String> _accountsOnGameServer = ConcurrentHashMap.newKeySet();
+	private final Map<String, ClientOrigin> _accountsOnGameServer = new ConcurrentHashMap<>();
 	
 	// Network Communication.
 	private final Socket _socket;
@@ -237,16 +238,26 @@ public class GameServerThread extends Thread
 	 */
 	public boolean hasAccountOnGameServer(String accountName)
 	{
-		return _accountsOnGameServer.contains(accountName);
+		return _accountsOnGameServer.containsKey(accountName);
 	}
 	
 	/**
-	 * Returns the current number of players logged into this game server.
+	 * Returns the current number of players of one origin logged into this game server.
+	 * @param origin people or agents
 	 * @return the count of active player accounts on this game server
 	 */
-	public int getPlayerCount()
+	public int getPlayerCount(ClientOrigin origin)
 	{
-		return _accountsOnGameServer.size();
+		int count = 0;
+		for (ClientOrigin other : _accountsOnGameServer.values())
+		{
+			if (other == origin)
+			{
+				count++;
+			}
+		}
+		
+		return count;
 	}
 	
 	/**
@@ -519,9 +530,9 @@ public class GameServerThread extends Thread
 	 * Also removes the account from the login server's authenticated client list to prevent duplicate logins.
 	 * @param accountName the account name to add
 	 */
-	public void addAccountOnGameServer(String accountName)
+	public void addAccountOnGameServer(String accountName, ClientOrigin origin)
 	{
-		_accountsOnGameServer.add(accountName);
+		_accountsOnGameServer.put(accountName, origin);
 		LoginController.getInstance().removeAuthedLoginClient(accountName);
 	}
 	

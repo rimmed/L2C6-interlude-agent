@@ -11,8 +11,8 @@ from ..knowledge import Point
 from .mana import RECHARGE
 from .twink import TwinkWish
 
-#: the mystic to begin with -> the first class that learns Recharge
-HEALERS = {25: 29, 38: 42}
+#: the first classes that learn Recharge
+HEALERS = (29, 42)
 #: the level Recharge is learned at
 RECHARGE_LEVEL = 30
 #: raised, it is so many levels behind the crafter; it is played again when it falls back farther than the second
@@ -27,11 +27,8 @@ class HealerWish(TwinkWish):
 
     SUFFIX = "h"
 
-    def base(self) -> int:
-        return sorted(HEALERS)[self._drawn("race") < 0.5]
-
     def profession(self) -> int:
-        return HEALERS[self.base()]
+        return HEALERS[self._drawn("race") < 0.5]
 
     def reason(self) -> bool:
         """It has sat for MP long enough."""

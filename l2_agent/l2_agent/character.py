@@ -387,6 +387,9 @@ class Character:
                                  account=self.account, profession=second.name, class_id=second.class_id)
             return SecondCareer(s, second, self.quests, self.hunter, self.traveller, self.talker, self.equipment, report,
                                 QuestAdvisor(s) if self.cfg.quest_llm else None)
+        if not self.state.profession and self.login_cfg.newcomer is not None:
+            self.state.profession = self.login_cfg.newcomer.profession  # what it made the character for
+            self._save()
         if not self.state.profession:
             open_to = [p.class_id for p in choices(s.char.class_id)]
             if not open_to:

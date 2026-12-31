@@ -1,7 +1,8 @@
 """
-Run an agent: ``python -m l2_agent --account aiagent01 --password ... --name Aria``.
+Run an agent: ``python -m l2_agent --agent aden401``. At its first login it thinks up a login and a password and makes the
+character that suits its persona (``l2_agent.newcomer``); later it plays that one.
 
-A new account gets a new character (``--class-id``, a Human Fighter by default) named ``--name``; an existing one plays
+Or with an account given from outside: ``python -m l2_agent --account aiagent01 --password ... --name Aria``. A new account gets a new character (``--class-id``, a Human Fighter by default) named ``--name``; an existing one plays
 its character. ``--character account,password,name,class_id`` (repeatable) gives the agent further characters; it plays
 one at a time and changes between them. ``--buffer account,password`` (repeatable) puts more characters online beside
 the first one, in windows of the same process (``l2_agent.pilot``): its buffers.
@@ -25,8 +26,10 @@ JOURNAL_DIR = STATE_DIR / "journal"
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--server-ip", default="192.168.1.200")
-    p.add_argument("--account", required=True)
-    p.add_argument("--password", required=True)
+    p.add_argument("--login-port", type=int, default=0,
+                   help="Default: the agents' port (2107), or 2106 on a server without one")
+    p.add_argument("--account", help="An account given from outside; without it the agent makes its own")
+    p.add_argument("--password")
     p.add_argument("--name", help="Name of the character created when the account has none")
     p.add_argument("--class-id", type=int, default=0, help="Starting class of a new character (0 = Human Fighter)")
     p.add_argument("--female", action="store_true")
@@ -38,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="A crafter that waits long for MP raises a healer of its own on the account <account>h")
     p.add_argument("--smith", action="store_true",
                    help="A crafter whose book is too small raises a second dwarf on the account <account>s")
-    p.add_argument("--agent", help="Name of the agent, whose persona it is (default: the first account)")
+    p.add_argument("--agent", help="Name of the agent, whose persona it is and under which its files are kept (default: the account)")
     p.add_argument("--model", default="checkpoints/agent/combat_policy.onnx")
     p.add_argument("--server-speed", type=float, default=1.0, help="The server's TimeScale")
     p.add_argument("--minutes", type=float, default=0.0, help="Stop after this long (0 = no limit)")
@@ -61,13 +64,18 @@ def main(argv: list[str] | None = None) -> int:
                    help="it walks along the roads and to its own taste (l2_agent.waytaste); on unless --no-roads")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
+    if args.account and not args.password:
+        p.error("--account needs its --password")
+    if not args.account and (not args.agent or args.password or args.name):
+        p.error("without an --account the agent makes its own and its character: give its --agent and no --password, --name")
+    main_account = args.account or args.agent
     from . import logctx  # noqa: PLC0415
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, datefmt="%H:%M:%S",
                         format=logctx.FORMAT if args.buffer else "%(asctime)s %(levelname).1s %(name)s: %(message)s")
     logctx.install()
     if args.buffer:
-        logctx.set_default(args.account)
+        logctx.set_default(main_account)
     for name in filter(None, os.environ.get("L2_DEBUG", "").split(",")):  # e.g. L2_DEBUG=l2_agent.combat
         logging.getLogger(name).setLevel(logging.DEBUG)
     from .memtrace import start_from_env  # noqa: PLC0415
@@ -78,9 +86,17 @@ def main(argv: list[str] | None = None) -> int:
         create = dict(name=name, race=RACES[class_id], female=args.female, class_id=class_id, hair_style=1,
                       hair_color=1, face=0) if name else None
         return SessionConfig(server_ip=args.server_ip, account=account, password=password, create=create,
-                             model=args.model, server_speed=args.server_speed, journal_dir=JOURNAL_DIR)
+                             model=args.model, server_speed=args.server_speed, journal_dir=JOURNAL_DIR,
+                             **({"login_port": args.login_port} if args.login_port else {}))
 
-    logins = [login(args.account, args.password, args.name, args.class_id)]
+    if args.account:
+        logins = [login(args.account, args.password, args.name, args.class_id)]
+    else:
+        from .newcomer import Newcomer  # noqa: PLC0415
+        from .persona import Persona  # noqa: PLC0415
+
+        persona = Persona.load(STATE_DIR / "persona" / f"{args.agent}.json", args.agent)  # the player is there first
+        logins = [Newcomer(args.agent, persona, STATE_DIR).join(login(args.agent, "", None, 0))]
     for text in args.character:
         account, password, name, class_id = text.split(",")
         logins.append(login(account, password, name, int(class_id)))
@@ -96,9 +112,9 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.character:
             p.error("--buffer and --character do not go together: the buffers stand beside one main character")
-        pilot = Pilot([Window(login(*text.split(",")[:2], None, 0), pilot=args.account) for text in args.buffer],
+        pilot = Pilot([Window(login(*text.split(",")[:2], None, 0), pilot=main_account) for text in args.buffer],
                       role=BufferPlay, geo=GeoMap() if GEODATA.exists() else None)
-    agent = Agent(args.agent or args.account, logins, CharacterConfig(
+    agent = Agent(args.agent or main_account, logins, CharacterConfig(
         gm_speed=args.gm_speed, mind=args.mind, second_class=args.second_class, quest_llm=args.quest_llm,
         # who goes for its class keeps no store and plays no Seven Signs meanwhile
         market=not args.second_class, signs=not args.second_class, **({"clans": True} if args.clans else {}),

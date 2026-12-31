@@ -166,13 +166,20 @@ public class LoginController
 		return _loginServerClients.get(account);
 	}
 	
-	public AccountInfo retriveAccountInfo(String clientAddr, String login, String password)
+	public AccountInfo retriveAccountInfo(LoginClient client, String login, String password)
 	{
-		return retriveAccountInfo(clientAddr, login, password, true);
+		return retriveAccountInfo(client, login, password, client.getOrigin().isAgent() ? LoginConfig.AGENT_AUTO_CREATE_ACCOUNTS : LoginConfig.AUTO_CREATE_ACCOUNTS);
 	}
 	
-	private void recordFailedLoginAttemp(String addr)
+	private void recordFailedLoginAttemp(LoginClient client)
 	{
+		// All agents share an address and choose their logins themselves: one that is taken is no attack.
+		if (client.getOrigin().isAgent())
+		{
+			return;
+		}
+		
+		final String addr = client.getIp();
 		// We need to synchronize this!
 		// When multiple connections from the same address fail to login at the same time, unexpected behavior can happen.
 		Integer failedLoginAttemps;
@@ -209,7 +216,7 @@ public class LoginController
 		}
 	}
 	
-	private AccountInfo retriveAccountInfo(String clientAddr, String login, String password, boolean autoCreateIfEnabled)
+	private AccountInfo retriveAccountInfo(LoginClient client, String login, String password, boolean autoCreate)
 	{
 		try
 		{
@@ -230,20 +237,25 @@ public class LoginController
 						if (!info.checkPassHash(hashBase64))
 						{
 							// Wrong password.
-							recordFailedLoginAttemp(clientAddr);
+							recordFailedLoginAttemp(client);
 							return null;
 						}
 						
-						clearFailedLoginAttemps(clientAddr);
+						// An agent does not wipe the count of a person on the same address.
+						if (!client.getOrigin().isAgent())
+						{
+							clearFailedLoginAttemps(client.getIp());
+						}
+						
 						return info;
 					}
 				}
 			}
 			
-			if (!autoCreateIfEnabled || !LoginConfig.AUTO_CREATE_ACCOUNTS)
+			if (!autoCreate)
 			{
 				// Account does not exist and auto create account is not desired.
-				recordFailedLoginAttemp(clientAddr);
+				recordFailedLoginAttemp(client);
 				return null;
 			}
 			
@@ -254,7 +266,7 @@ public class LoginController
 				ps.setString(2, hashBase64);
 				ps.setLong(3, System.currentTimeMillis());
 				ps.setInt(4, 0);
-				ps.setString(5, clientAddr);
+				ps.setString(5, client.getIp());
 				ps.execute();
 			}
 			catch (Exception e)
@@ -264,7 +276,7 @@ public class LoginController
 			}
 			
 			LOGGER.info("Auto created account '" + login + "'.");
-			return retriveAccountInfo(clientAddr, login, password, false);
+			return retriveAccountInfo(client, login, password, false);
 		}
 		catch (Exception e)
 		{

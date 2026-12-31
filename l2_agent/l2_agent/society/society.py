@@ -223,12 +223,14 @@ class Society:
         name = link.status.get("name") or ""
         if name and name != link.name:
             link.name = name
-            persona = Persona.load(self.persona_dir / f"{name}.json", name)
-            link.state = SocialState(name, self.social_dir / f"{name}.json")
+            # the player's files go by the agent; its character has a name of its own
+            who = link.status.get("agent") or name
+            persona = Persona.load(self.persona_dir / f"{who}.json", who)
+            link.state = SocialState(name, self.social_dir / f"{who}.json")
             link.talker = Talker(persona, link.state, rng=self.rng, memory=self.phrases)
             link.finder = PartyFinder(persona, self.rng)
             if self.clans:
-                link.clan_talk = ClanTalk(persona, self.rng, ClanMemory(name, self.clan_dir / f"{name}.heard.json"))
+                link.clan_talk = ClanTalk(persona, self.rng, ClanMemory(name, self.clan_dir / f"{who}.heard.json"))
             link.router = ChatRouter(name)
             if self.sessions:
                 link.session = SessionPlan(persona, self.rng, self.sessions)

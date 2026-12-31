@@ -27,6 +27,7 @@ import java.util.logging.Logger;
 import org.l2jmobius.commons.database.DatabaseFactory;
 import org.l2jmobius.commons.network.Buffer;
 import org.l2jmobius.commons.network.Client;
+import org.l2jmobius.commons.network.ClientOrigin;
 import org.l2jmobius.commons.threads.ThreadPool;
 import org.l2jmobius.commons.util.TraceUtil;
 import org.l2jmobius.gameserver.LoginServerThread;
@@ -55,6 +56,7 @@ public class GameClient extends Client<org.l2jmobius.commons.network.Connection<
 	private static final Logger LOGGER = Logger.getLogger(GameClient.class.getName());
 	private static final Logger LOGGER_ACCOUNTING = Logger.getLogger("accounting");
 	
+	private final ClientOrigin _origin;
 	private final FloodProtectors _floodProtectors = new FloodProtectors(this);
 	private final ReentrantLock _playerLock = new ReentrantLock();
 	private ConnectionState _connectionState = ConnectionState.CONNECTED;
@@ -71,9 +73,10 @@ public class GameClient extends Client<org.l2jmobius.commons.network.Connection<
 	private int _protocolVersion;
 	private int[][] _trace;
 	
-	public GameClient(org.l2jmobius.commons.network.Connection<GameClient> connection)
+	public GameClient(org.l2jmobius.commons.network.Connection<GameClient> connection, ClientOrigin origin)
 	{
 		super(connection);
+		_origin = origin;
 		_ip = connection.getRemoteAddress();
 	}
 	
@@ -179,6 +182,14 @@ public class GameClient extends Client<org.l2jmobius.commons.network.Connection<
 	public boolean isAuthedGG()
 	{
 		return _isAuthedGG;
+	}
+	
+	/**
+	 * @return {@code true} if it came through the port of the agents
+	 */
+	public boolean isAgent()
+	{
+		return _origin.isAgent();
 	}
 	
 	public String getIp()

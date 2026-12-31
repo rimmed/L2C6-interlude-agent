@@ -10,17 +10,25 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import struct
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from l2_actor.executor import ActionExecutor, ExecutorConfig
 from l2_actor.world import WorldState
 from l2_client import packets
-from l2_client.connection import ConnectionFailed, GameConnection, login
+from l2_client.connection import (
+    AGENT_LOGIN_PORT,
+    HUMAN_LOGIN_PORT,
+    ConnectionFailed,
+    GameConnection,
+    LoginTicket,
+    login,
+)
 from l2_client.constants import BASE_MYSTIC_EXCLUDED_SKILLS, BASE_MYSTICS, NUKERS
 from l2_client.packets import GameServerPacket as G
 from l2_client.policy import CombatPolicy
@@ -35,6 +43,9 @@ from .place_report import PlaceReport
 from .selection import PACKETS as SELECTION_PACKETS
 from .selection import Selection
 from .tracking import PACKETS, Track, Tracker
+
+if TYPE_CHECKING:
+    from .newcomer import Newcomer
 
 log = logging.getLogger(__name__)
 
@@ -155,12 +166,16 @@ class SessionConfig:
     """Server, account and model of a session."""
 
     server_ip: str = "192.168.1.200"
-    login_port: int = 2106
+    #: the login server's port, 0: that of the agents, or that of the people on a server without one
+    login_port: int = field(default_factory=lambda: int(os.environ.get("L2_LOGIN_PORT") or 0))
+    #: the key of everything the character keeps in our files; its login too, unless a newcomer thought up another
     account: str = "aiagent01"
     password: str = "aiagent01pw"
     char_slot: int = 0
     #: the character created when the account has none (``packets.build_character_create`` arguments)
     create: dict | None = None
+    #: makes the account and the character by itself and knows the login (:mod:`l2_agent.newcomer`)
+    newcomer: Newcomer | None = None
     model: str = ""
     server_speed: float = 1.0
     device: str = "cpu"
@@ -294,8 +309,7 @@ class Session:
                                     share_session=True)  # the windows of one process: one model
         for attempt in range(LOGIN_TRIES):
             try:
-                ticket = login(cfg.server_ip, cfg.account, cfg.password, port=cfg.login_port)
-                self.conn = GameConnection(ticket, char_slot=cfg.char_slot, create=cfg.create)
+                self.conn = GameConnection(self._log_in(), char_slot=cfg.char_slot, create=cfg.newcomer or cfg.create)
                 self.conn.enter_world()
                 break
             except ConnectionFailed as e:
@@ -319,6 +333,22 @@ class Session:
         char = self.world.char
         log.info("In the world as '%s': level %d, class %d, at %s", self.conn.character_name, char.level,
                  char.class_id, self.world.pos)
+
+    def _log_in(self) -> LoginTicket:
+        """Through the port of the agents, or that of the people when the server has no other."""
+        cfg = self.cfg
+        for port in (cfg.login_port,) if cfg.login_port else (AGENT_LOGIN_PORT, HUMAN_LOGIN_PORT):
+            def enter(account: str, password: str) -> LoginTicket:
+                return login(cfg.server_ip, account, password, port=port)
+
+            try:
+                if cfg.newcomer is not None:
+                    return cfg.newcomer.log_in(enter, as_human=port == HUMAN_LOGIN_PORT)
+                return enter(cfg.account, cfg.password)
+            except ConnectionRefusedError:
+                if cfg.login_port or port == HUMAN_LOGIN_PORT:
+                    raise
+                log.warning("The login server has no port for agents (%d): in as a human", port)
 
     def _journal_context(self) -> dict:
         char = self.world.char

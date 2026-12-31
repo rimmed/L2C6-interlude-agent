@@ -25,9 +25,6 @@ class SmithWish(TwinkWish):
     ECONOMY_LEAST, PATIENCE_LEAST = 0.6, 0.55
     SHARE = (0.3, 0.5)
 
-    def base(self) -> int:
-        return DWARVEN_FIGHTER
-
     def profession(self) -> int:
         return ARTISAN
 

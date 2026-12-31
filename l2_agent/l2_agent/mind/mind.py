@@ -1412,7 +1412,7 @@ class Mind:
         persona, mood = c.persona, c.mood
         return {
             "buffs": self._buffs(now),
-            "time": now, "account": c.account, "name": s.conn.character_name, "class_id": char.class_id,
+            "time": now, "account": c.account, "agent": c.agent, "name": s.conn.character_name, "class_id": char.class_id,
             "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
             "supplies": self._supplies(now), "places": self._places(),

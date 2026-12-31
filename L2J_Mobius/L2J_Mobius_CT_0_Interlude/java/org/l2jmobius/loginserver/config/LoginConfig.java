@@ -56,6 +56,9 @@ public class LoginConfig
 	public static int NORMAL_CONNECTION_TIME;
 	public static int FAST_CONNECTION_TIME;
 	public static int MAX_CONNECTION_PER_IP;
+	public static int AGENT_PORT_LOGIN;
+	public static String AGENT_NETWORKS;
+	public static boolean AGENT_AUTO_CREATE_ACCOUNTS;
 	
 	public static void load()
 	{
@@ -85,5 +88,8 @@ public class LoginConfig
 		NORMAL_CONNECTION_TIME = config.getInt("NormalConnectionTime", 700);
 		FAST_CONNECTION_TIME = config.getInt("FastConnectionTime", 350);
 		MAX_CONNECTION_PER_IP = config.getInt("MaxConnectionPerIP", 50);
+		AGENT_PORT_LOGIN = config.getInt("AgentLoginserverPort", 0);
+		AGENT_NETWORKS = config.getString("AgentNetworks", "127.0.0.0/8");
+		AGENT_AUTO_CREATE_ACCOUNTS = config.getBoolean("AgentAutoCreateAccounts", true);
 	}
 }

@@ -162,7 +162,8 @@ public class CharacterCreate extends ClientPacket
 		 */
 		synchronized (CharInfoTable.getInstance())
 		{
-			if ((CharInfoTable.getInstance().getAccountCharacterCount(client.getAccountName()) >= ServerConfig.MAX_CHARACTERS_NUMBER_PER_ACCOUNT) && (ServerConfig.MAX_CHARACTERS_NUMBER_PER_ACCOUNT != 0))
+			final int mostCharacters = client.isAgent() ? ServerConfig.AGENT_MAX_CHARACTERS_NUMBER_PER_ACCOUNT : ServerConfig.MAX_CHARACTERS_NUMBER_PER_ACCOUNT;
+			if ((mostCharacters != 0) && (CharInfoTable.getInstance().getAccountCharacterCount(client.getAccountName()) >= mostCharacters))
 			{
 				client.sendPacket(new CharCreateFail(CharCreateFail.REASON_TOO_MANY_CHARACTERS));
 				return;

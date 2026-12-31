@@ -234,7 +234,7 @@ class SmithWishTest(Folder):
     def test_a_dwarf_of_its_own_account(self):
         wish = self.wish()
         login, cfg = wish.login(), wish.cfg(CharacterConfig(mind=True))
-        self.assertEqual((login.account, login.create["class_id"]), ("smiths", DWARVEN_FIGHTER))
+        self.assertEqual((login.account, login.newcomer.look([])["class_id"]), ("smiths", DWARVEN_FIGHTER))
         self.assertEqual((cfg.mind, State.load(self.dir / "state_smiths.json").profession), (False, ARTISAN))
 
     def test_grown_it_goes_on_with_a_mind_and_has_its_sessions(self):

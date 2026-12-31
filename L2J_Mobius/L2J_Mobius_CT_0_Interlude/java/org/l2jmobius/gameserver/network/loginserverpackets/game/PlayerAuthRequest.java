@@ -40,19 +40,22 @@ public class PlayerAuthRequest extends BaseWritablePacket
 	// Data.
 	private final String _account;
 	private final SessionKey _key;
+	private final boolean _agent;
 	
 	/**
 	 * @param account account name
 	 * @param key session key (LoginServerThread.SessionKey)
+	 * @param agent whether it came through the port of the agents
 	 */
-	public PlayerAuthRequest(String account, SessionKey key)
+	public PlayerAuthRequest(String account, SessionKey key, boolean agent)
 	{
 		_account = (account != null) ? account : "";
 		_key = key;
+		_agent = agent;
 	}
 	
 	/**
-	 * Serializes opcode, account and the four session integers.
+	 * Serializes opcode, account and the four session integers, then whether it is an agent.
 	 */
 	@Override
 	public void write()
@@ -63,5 +66,6 @@ public class PlayerAuthRequest extends BaseWritablePacket
 		writeInt((_key != null) ? _key.playOkID2 : 0);
 		writeInt((_key != null) ? _key.loginOkID1 : 0);
 		writeInt((_key != null) ? _key.loginOkID2 : 0);
+		writeBoolean(_agent);
 	}
 }

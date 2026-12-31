@@ -27,6 +27,7 @@ import java.util.Map;
 
 import org.l2jmobius.commons.network.Buffer;
 import org.l2jmobius.commons.network.Client;
+import org.l2jmobius.commons.network.ClientOrigin;
 import org.l2jmobius.commons.network.Connection;
 import org.l2jmobius.commons.util.Rnd;
 import org.l2jmobius.loginserver.LoginController;
@@ -55,6 +56,7 @@ public class LoginClient extends Client<Connection<LoginClient>>
 	private static final String DEFAULT_IP = "N/A";
 	private static final int DISCONNECT_GRACE_MS = 1000;
 	
+	private final ClientOrigin _origin;
 	private final LoginEncryption _encryption;
 	private final ScrambledKeyPair _scrambledPair;
 	private final byte[] _blowfishKey;
@@ -73,9 +75,10 @@ public class LoginClient extends Client<Connection<LoginClient>>
 	private Map<Integer, Integer> _charsOnServers;
 	private Map<Integer, long[]> _charsToDelete;
 	
-	public LoginClient(Connection<LoginClient> connection)
+	public LoginClient(Connection<LoginClient> connection, ClientOrigin origin)
 	{
 		super(connection);
+		_origin = origin;
 		
 		_scrambledPair = LoginController.getInstance().getScrambledRSAKeyPair();
 		_blowfishKey = LoginController.getInstance().getBlowfishKey();
@@ -86,7 +89,8 @@ public class LoginClient extends Client<Connection<LoginClient>>
 		_encryption = new LoginEncryption();
 		_encryption.setKey(_blowfishKey);
 		
-		if (LoginController.getInstance().isBannedAddress(_ip))
+		// The port of the agents has its own list of addresses. A person who mistyped a password on the same address must not lock them out.
+		if (!_origin.isAgent() && LoginController.getInstance().isBannedAddress(_ip))
 		{
 			close(LoginFailReason.REASON_NOT_AUTHED);
 		}
@@ -162,6 +166,11 @@ public class LoginClient extends Client<Connection<LoginClient>>
 	public RSAPrivateKey getRSAPrivateKey()
 	{
 		return (RSAPrivateKey) _scrambledPair.getPrivateKey();
+	}
+	
+	public ClientOrigin getOrigin()
+	{
+		return _origin;
 	}
 	
 	public String getIp()

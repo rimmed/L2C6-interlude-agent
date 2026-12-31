@@ -16,7 +16,10 @@ from ..config import STATE_DIR
 
 @dataclass(frozen=True)
 class Player:
-    """One agent of the run: its account and its character's name (its persona's too)."""
+    """
+    One agent of the run: its account in our files and the agent's name, which is its persona's too. Without a password
+    the agent has made its account and its character by itself, or does so at its first login (:mod:`l2_agent.newcomer`).
+    """
 
     account: str
     name: str
@@ -24,8 +27,17 @@ class Player:
 
     @classmethod
     def read(cls, rows: list[dict]) -> list["Player"]:
-        """From a list like the load test's ``plan.json`` (more fields are welcome)."""
-        return [cls(r["account"], r["name"], r.get("password") or r["account"] + "pw") for r in rows]
+        """
+        From a list like the load test's ``plan.json`` (more fields are welcome). A row with a ``name`` is a character
+        that exists; one with the ``account`` alone is an agent that sees to it all by itself.
+        """
+        return [cls(r["account"], r["name"], r.get("password") or r["account"] + "pw") if r.get("name")
+                else cls(r["account"], r["account"]) for r in rows]
+
+    def args(self) -> list[str]:
+        """Of ``python -m l2_agent``."""
+        login = ["--account", self.account, "--password", self.password] if self.password else []
+        return [*login, "--agent", self.name]
 
 
 @dataclass(frozen=True)
@@ -51,8 +63,7 @@ class Launcher:
         self._cpu = _cpu_times()
 
     def agent(self, player: Player) -> subprocess.Popen:
-        return self._start(player.account, ["l2_agent", "--account", player.account, "--password", player.password,
-                                            "--agent", player.name, "--mind", *self.agent_args])
+        return self._start(player.account, ["l2_agent", *player.args(), "--mind", *self.agent_args])
 
     def society(self, players: list[Player]) -> subprocess.Popen:
         return self._start("society", ["l2_agent.society", "run", *(p.account for p in players), *self.society_args])
@@ -89,8 +100,7 @@ class Launcher:
                     continue
             except OSError:
                 continue
-            if "l2_agent.society" in args and accounts & set(args) \
-                    or "--account" in args and args[args.index("--account") + 1] in accounts:
+            if "l2_agent.society" in args and accounts & set(args) or _account(args) in accounts:
                 left.append(int(d.name))
         for how in (signal.SIGTERM, signal.SIGKILL):
             for pid in left:
@@ -102,6 +112,13 @@ class Launcher:
             while time.time() < until and any(Path(f"/proc/{pid}").exists() for pid in left):
                 time.sleep(0.5)
         return left
+
+
+def _account(args: list[str]) -> str:
+    """Whose process it is by its command line, "": not an agent's."""
+    # who made its account by itself has only an --agent
+    flag = "--account" if "--account" in args else "--agent" if "l2_agent" in args else ""
+    return args[args.index(flag) + 1] if flag in args[:-1] else ""
 
 
 def _cpu_times() -> tuple[int, int]:

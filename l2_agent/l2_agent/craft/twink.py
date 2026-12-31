@@ -11,8 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ..config import CharacterConfig, State
-from ..nicks import nick
-from ..regions import RACES
+from ..newcomer import Newcomer
 from ..session import SessionConfig
 
 
@@ -32,12 +31,9 @@ class TwinkWish:
         self.state_dir = state_dir
         self.rng = rng or random.Random()
         self.account = f"{main.account}{self.SUFFIX}"
+        self._newcomer: Newcomer | None = None
 
     # -- what each kind decides ------------------------------------------------------------------------------------------
-
-    def base(self) -> int:
-        """The class it begins with."""
-        raise NotImplementedError
 
     def profession(self) -> int:
         """The first class it goes for."""
@@ -62,11 +58,14 @@ class TwinkWish:
         return self.reason()
 
     def login(self) -> SessionConfig:
-        """Its account; the character is made at the first login."""
-        base = self.base()
-        create = dict(name=nick(self.account), race=RACES[base], female=self._drawn("female") < 0.6, class_id=base,
-                      hair_style=1, hair_color=1, face=0)
-        return replace(self.main, account=self.account, password=f"{self.account}pw", char_slot=0, create=create)
+        """Its account; the player makes it and the character at the first login. The class is what the crafter needs."""
+        if self._state_path(self.account).exists() and not Newcomer.known(self.account, self.state_dir):
+            # raised before players made their accounts by themselves
+            return replace(self.main, account=self.account, password=f"{self.account}pw", char_slot=0, create=None,
+                           newcomer=None)
+        if self._newcomer is None:
+            self._newcomer = Newcomer(self.account, self.persona, self.state_dir, self.profession())
+        return self._newcomer.join(self.main)
 
     def cfg(self, main: CharacterConfig) -> CharacterConfig:
         """How it plays; its first class is set."""

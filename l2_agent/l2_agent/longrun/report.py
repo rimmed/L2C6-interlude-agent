@@ -56,6 +56,15 @@ class PartyRecord:
         return (self.seen - self.since + TICK_S) / 60.0
 
 
+def character_name(account: str, name: str, mind_root: Path | None = None) -> str:
+    """What others know the agent by: a character it made by itself has a name the run's plan does not know."""
+    try:
+        status = json.loads(((mind_root or MIND_DIR) / account / "status.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return name
+    return status.get("name") or name
+
+
 @dataclass
 class RunReport:
     """The numbers of one run; :meth:`read` fills them, :meth:`text` says them."""
@@ -104,7 +113,8 @@ class RunReport:
                 r.rss_mb.append(line["rss_mb"])
                 r.available_mb.append(line["available_mb"])
         played = {line["account"] for line in run if line["kind"] == "started"}
-        names = {account: name for account, name in first["players"] if account in played}
+        names = {account: character_name(account, name, mind_root) for account, name in first["players"]
+                 if account in played}
         r.agents = len(names)
         views: dict[str, list[tuple[float, frozenset]]] = {}
         spans: dict[str, list[tuple[float, float]]] = {}

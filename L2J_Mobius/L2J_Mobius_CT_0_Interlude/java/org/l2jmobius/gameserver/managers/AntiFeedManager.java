@@ -110,7 +110,8 @@ public class AntiFeedManager
 				return !PvpConfig.ANTIFEED_DISCONNECTED_AS_DUALBOX;
 			}
 			
-			return !targetClient.getIp().equals(attackerClient.getIp());
+			// All agents share an address, each is a player of its own.
+			return targetClient.isAgent() || attackerClient.isAgent() || !targetClient.getIp().equals(attackerClient.getIp());
 		}
 		
 		return true;
@@ -159,6 +160,12 @@ public class AntiFeedManager
 			return false; // unable to determine IP address
 		}
 		
+		// Agents are not counted by address.
+		if (client.isAgent())
+		{
+			return true;
+		}
+		
 		final Map<Integer, AtomicInteger> event = _eventIPs.get(eventId);
 		if (event == null)
 		{
@@ -200,6 +207,11 @@ public class AntiFeedManager
 			return false; // unable to determine IP address
 		}
 		
+		if (client.isAgent())
+		{
+			return true;
+		}
+		
 		final Map<Integer, AtomicInteger> event = _eventIPs.get(eventId);
 		if (event == null)
 		{
@@ -224,7 +236,7 @@ public class AntiFeedManager
 	 */
 	public void onDisconnect(GameClient client)
 	{
-		if (client == null)
+		if ((client == null) || client.isAgent())
 		{
 			return;
 		}

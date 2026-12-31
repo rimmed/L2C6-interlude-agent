@@ -62,6 +62,8 @@ public class GameServerAuth extends BaseReadablePacket
 	private final int _maxPlayers;
 	private final byte[] _hexId;
 	private final String[] _hosts;
+	private int _agentPort;
+	private int _maxAgents;
 	
 	/**
 	 * Reads the authentication packet and completes the registration process when valid.<br>
@@ -137,9 +139,12 @@ public class GameServerAuth extends BaseReadablePacket
 		_maxPlayers = maxPlayers;
 		_hexId = hexId;
 		_hosts = hosts;
+		_agentPort = readShort();
+		_maxAgents = readInt();
 		
 		if (handleRegProcess())
 		{
+			_server.getGameServerInfo().setAgents(_agentPort, _maxAgents);
 			_server.sendPacket(new AuthResponse(_server.getGameServerInfo().getId()));
 			_server.setLoginConnectionState(GameServerState.AUTHED);
 		}
