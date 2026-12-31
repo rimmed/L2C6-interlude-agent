@@ -28,6 +28,10 @@ class Loot:
                         {"npc_id": int(npc.id), "level": int(npc.level), "item_id": item_id, "kind": kind,
                          "count": round(count, 5)})
 
+    def rows(self) -> list[dict]:
+        """Everything every monster gives."""
+        return [row for rows in self._by_item.values() for row in rows]
+
     @staticmethod
     def _share(entry: dict, kind: str, times: float) -> float:
         """The chance (0-1) of one line of a list; of a group of drops only one falls."""

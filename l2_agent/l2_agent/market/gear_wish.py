@@ -81,6 +81,8 @@ class GearWish:
             return 0
         great = min(better / GREAT, 1.0)
         most = self.prices.value(item_id) * (1.0 + EAGER * great - THRIFT * self.prices.economy)
+        if self.prices.cost_of(item_id) is not None:  # nobody makes one for less
+            most = max(most, self.prices.most(item_id))
         merchant = self._merchant(item_id)
         if merchant is not None:
             most = min(most, merchant)

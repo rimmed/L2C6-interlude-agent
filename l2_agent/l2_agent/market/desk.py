@@ -24,7 +24,7 @@ from ..craft.crystals import CrystalTrade
 from ..craft.recipes import CREATE_ITEM
 from ..craft.saving import WorkSaving
 from ..craft.shop import CraftShop
-from ..equipment import shots_left
+from ..equipment import BAG_SLOTS, shots_left
 from ..gear import GearRater, _slot, grade_of
 from ..income import ADENA
 from ..knowledge import GRADED_SHOTS, SHOT_RECIPES, Point
@@ -82,6 +82,9 @@ TRADE_MATERIALS = (1864, 1867, 1868, 1869, 1870, 1871, 1872, 1865, 1866)
 TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
 #: a trader pays at most, and sells at least, this share of the value (its margin)
 TRADER_BUYS_TO, TRADER_SELLS_FROM = 0.85, 0.95
+#: with so much of the bag taken, or of the load, or less adena than this a level, materials go to the merchant (estimates; over
+#: half of the load a character regenerates worse)
+FULL_SLOTS, FULL_LOAD, POOR_PER_LEVEL = 0.7, 0.45, 500
 #: at most this share of the adena goes to one purchase from a player
 SPENDS = 0.4
 #: more of a thing it bought already is worth another click when the purse gives at least this share of what it paid before ...
@@ -172,7 +175,8 @@ class MarketDesk:
                                 root / "prices" / f"{agent}.json", sold_by_npc=lambda i: bool(k.sellers_of(i)),
                                 memory=memory, seed=agent, relevance=self._relevance,
                                 importance_mode=importance_mode or os.environ.get("L2_PRICE_IMPORTANCE", "relevance"),
-                                rare=self._rare, gear=self._is_gear, plain=self._at_value)
+                                rare=self._rare, gear=self._is_gear, plain=self._at_value,
+                                cost=getattr(k, "cost_price", None))
         self.stock = StockPolicy(k.item, traits.get("conscientiousness", 0.5), keep, self._craft_level)
         #: what it has seen the players buy, its own as the prices
         self.demand = DemandMemory(self._kind, root / "demand" / f"{agent}.json")
@@ -577,7 +581,15 @@ class MarketDesk:
         unseen = len(self.unseen("buy"))
         return MarketView(self.on_market, unseen, self.minutes_left(),
                           ADENA_PER_LEVEL_MIN * max(int(getattr(s.char, "level", 1) or 1), 1),
-                          frozenset(shop.get("name", "") for shop in buyers), town=self.town)
+                          frozenset(shop.get("name", "") for shop in buyers), town=self.town, pressed=self._pressed())
+
+    def _pressed(self) -> bool:
+        """The bag is getting full, or the adena is gone: the loot has to go, for whatever a merchant gives."""
+        s, char = self.session, self.session.char
+        slots = len(char.items) / (getattr(s, "storage", {}).get("inventory") or BAG_SLOTS)
+        load = float(getattr(char, "cur_load", 0) or 0) / max(float(getattr(char, "max_load", 0) or 0), 1.0)
+        poor = s.adena < POOR_PER_LEVEL * max(int(getattr(char, "level", 1) or 1), 1)
+        return slots >= FULL_SLOTS or load >= FULL_LOAD or poor
 
     def plan(self, write: bool = False, offline: bool = False) -> list[Decision]:
         """
@@ -845,7 +857,7 @@ class MarketDesk:
             elif i in CRYSTALS:  # a summoner cannot make them
                 most = self.sources.crystal_worth(i)
             elif economy >= TRADER_ECONOMY:  # bought to be sold again: with a margin
-                most = min(most, int(p.value(i) * TRADER_BUYS_TO))
+                most = min(most, max(int(p.value(i) * TRADER_BUYS_TO), math.ceil(p.floor(i))))
             bid = p.bid(i)
             if i == shot_item:  # 6 for what costs a crafter 10 and at the merchant 12 ends every talk
                 bid = max(bid, int(most * SHOTS_BID))

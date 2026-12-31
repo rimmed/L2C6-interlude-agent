@@ -17,14 +17,26 @@ from __future__ import annotations
 import logging
 import math
 import os
+import time
 from dataclasses import dataclass
 from difflib import get_close_matches
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 #: The Parquet files lie in the repository root, next to the ``l2_agent`` project.
 DATA_DIR = Path(__file__).resolve().parents[2]
 ADENA = 57
+
+
+class Cost(NamedTuple):
+    """
+    What a thing costs in resources and the time to get them (:mod:`l2_agent.market.cost_price`). ``least``: what a seller has
+    to get for one, ``most``: what a buyer gives at most; ``way``: how it is got cheapest (buy, hunt, craft, break).
+    """
+
+    least: float
+    most: float
+    way: str
 
 
 @dataclass(frozen=True)
@@ -167,6 +179,9 @@ class Knowledge:
             self.kb = client or KbClient(addr)
         self._ref = None
         self._ref_at = -REF_RETRY_S
+        #: item id -> what it costs (:meth:`cost_price`), when it was asked for
+        self._costs: dict[int, list] | None = None
+        self._costs_at = -math.inf
 
     @classmethod
     def shared(cls) -> Knowledge:
@@ -192,8 +207,6 @@ class Knowledge:
     def ref(self):
         """The local reference (:class:`~.kbservice.localref.LocalRef`), ``None`` until it could be had."""
         if self._ref is None:
-            import time  # noqa: PLC0415
-
             now = time.monotonic()
             if now - self._ref_at >= REF_RETRY_S:
                 self._ref_at = now
@@ -367,6 +380,19 @@ class Knowledge:
         if int(item_id) in unsold():
             return []
         return self._ask(list, "sellers_of", item_id=int(item_id), area=area)
+
+    def cost_price(self, item_id: int) -> Cost | None:
+        """
+        What a thing costs in resources and the time to get them; ``None``: nobody can tell (a reward, a rare drop), the service
+        does not know, or ``L2_COST_PRICES=0`` (the prices before 2026-12-31, to compare).
+        """
+        if self._costs is None:
+            if os.environ.get("L2_COST_PRICES", "1") == "0" or time.monotonic() - self._costs_at < REF_RETRY_S:
+                return None
+            self._costs_at = time.monotonic()
+            self._costs = self._ask(dict, "cost_prices", unsold=sorted(unsold())) or None
+        row = self._costs.get(int(item_id)) if self._costs is not None else None
+        return Cost(*row) if row is not None else None
 
     def recipes(self, ids: list[int] | None = None, item_ids: list[int] | None = None,
                 products: list[int] | None = None) -> list[dict]:
