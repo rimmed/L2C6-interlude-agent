@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import secrets
 import string
 from dataclasses import asdict, dataclass, fields
@@ -15,6 +16,19 @@ from ..nicks import nick
 #: what the login packet has room for
 LOGIN_MOST, PASSWORD_MOST = 14, 16
 PASSWORD_LEAST = 10
+#: letters of an agent's name in the login of one that has no number
+NAME_KEPT = 6
+
+
+def index_of(name: str) -> str:
+    """
+    Which agent an account belongs to, as its login and so the server's database say it: ``a401`` for ``aden401``, ``a401_2``
+    for the second character of that one. Players never see a login. An agent without a number has its name there.
+    """
+    m = re.fullmatch(r"(?:.*[^\d_])?(\d{1,5})(_\d{1,2})?", name)
+    if m is not None:
+        return f"a{m[1]}{m[2] or ''}"
+    return re.sub(r"[^a-z0-9]", "", name.lower())[:NAME_KEPT] or "agent"
 
 
 @dataclass
@@ -71,10 +85,10 @@ class AccountBook:
         tmp.replace(self.path)
 
     def _login(self) -> str:
-        """A nickname with a number behind it, as people take them; not the name of the character."""
-        number = str(self.rng.choice((self.rng.randint(10, 99), self.rng.randint(1975, 2012), self.rng.randint(100, 9999))))
+        """The mark of the agent, then a nickname with a number behind it, as people take them; not the character's name."""
+        mark, number = index_of(self.name) + "_", str(self.rng.randint(10, 99))
         word = nick(f"login/{self.name}/{self.rng.random()}").lower().rstrip(string.digits)
-        return word[:LOGIN_MOST - len(number)] + number
+        return mark + word[:LOGIN_MOST - len(mark) - len(number)] + number
 
     @staticmethod
     def _password() -> str:
