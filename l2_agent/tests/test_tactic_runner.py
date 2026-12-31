@@ -28,6 +28,7 @@ from l2_agent.tactics.forecast import Rating, TacticForecast
 from l2_agent.tactics.maneuvers.lure import Lure
 from l2_agent.tactics.tactic import Amount, Pull, Tactic
 from l2_agent.session import Session as GameSession
+from l2_agent.testing.books import books, books_for_module
 from l2_agent.testing.tactic_table import places
 from l2_client import packets
 from tests.test_party_play import FakeFighter, FakeSession, attack
@@ -35,10 +36,15 @@ from tests.test_party_play import FakeFighter, FakeSession, attack
 TANK, DANCER, CRYER = 31, 32, 33
 CLASSES = {TANK: 33, DANCER: 34, CRYER: 52}
 NAMES = {TANK: "Tank", DANCER: "Dancer", CRYER: "Cryer"}
-KINDS = [m for m, _ in places()["Кімната на 4"][0].mobs]
+with books():
+    KINDS = [m for m, _ in places()["Кімната на 4"][0].mobs]
 WILD, CALM = (next(m for m in KINDS if bool(m.aggro) == wild) for wild in (True, False))
 HP = {TANK: 3200, DANCER: 2600, CRYER: 2400}
 SPOT = Point(-600, 0, -5000)
+
+
+def setUpModule():
+    books_for_module()
 
 
 class Floor:

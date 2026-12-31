@@ -21,6 +21,7 @@ from ..tactics.facts.pack import PackProfile
 from ..tactics.facts.party import PartyProfile, Seat
 from ..tactics.facts.place import FieldPlace, RoomPlace
 from ..tactics.facts.situation import Situation
+from .books import open_books
 
 LEVEL = 48
 #: notes/Набори паті.md of the project
@@ -115,6 +116,7 @@ def main() -> None:
     p.add_argument("--why", default="", help="the journal of one set")
     p.add_argument("--out", default="")
     args = p.parse_args()
+    open_books()
     director, rows, took = TacticDirector(), [], []
     where = places()
     for name, line in SETS.items():

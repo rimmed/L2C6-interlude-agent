@@ -105,6 +105,11 @@ class FakeApproach:
         e = world.char.radar.entries.get(mob) or world._ignored_entries.get(mob)
         return None if (e["x"], e["y"]) in self.blocked else self.session.distance(e["x"], e["y"]) + self.around.get(mob, 0)
 
+    melee = True
+
+    def rooted(self):
+        return False
+
     def clear(self, mob):
         return True
 

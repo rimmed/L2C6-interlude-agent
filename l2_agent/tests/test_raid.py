@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 from l2_agent.combat import RAID_CLEAR, TOO_STRONG, Fighter
 from l2_agent.raids import RAID_SPAWNS
+from l2_agent.testing.books import books_for_module
 from l2_client.tools.data import gameref, npc_data
 
 from tests.test_party_play import HEALER, FakeSession, attack, make
@@ -26,6 +27,10 @@ TOTEM, ARCHER, GUARD, FORMOR = 25260, 25261, 25262, 20568
 def mob(s, oid, npc_id, x, y=0, on_me=0.0):
     s.mob(oid, x, y)
     s.char.radar.entries[oid].update(object_id=oid, npc_id=npc_id, attacking_me_until=on_me)
+
+
+def setUpModule():
+    books_for_module()
 
 
 class RaidDataTest(unittest.TestCase):

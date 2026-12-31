@@ -15,6 +15,7 @@ from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 from l2_client.tools.data import npc_data, skill_data
 
+from ..raid.book import kind as raid_kind
 from ..roles import heals, role_of, taunts as turns
 from ..rooms.comfort import Member
 from ..rooms.table import Mob, mob
@@ -332,10 +333,10 @@ def _left(entry: dict) -> float:
 
 
 def _kind(entry: dict, npc) -> Mob:
-    known = mob(entry.get("npc_id") or getattr(npc, "npc_id", 0))
+    npc_id = entry.get("npc_id") or getattr(npc, "npc_id", 0) or 0
+    known = mob(npc_id) or (raid_kind(npc_id) if npc_data.is_raid(npc_id) else None)
     if known is not None:
         return known
-    npc_id = entry.get("npc_id") or getattr(npc, "npc_id", 0) or 0
     kind = npc_data.get_monster_template(npc_id)
     return guess(entry.get("level") or 1, npc_id, kind.max_hp * HP_BY_CON if kind is not None else 0)
 

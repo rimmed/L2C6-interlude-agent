@@ -28,6 +28,7 @@ from l2_agent.rooms.map import PASSAGE, RoomMap
 from l2_agent.rooms.table import dungeon_at, dungeons, mob
 from l2_agent.rooms.watch import RoomWatch
 from l2_agent.talk.phrases import BEGIN, WAITS
+from l2_agent.testing.books import books_for_module
 from l2_client import packets
 from tests.test_party_play import FakeFighter, FakeSession, attack
 
@@ -35,6 +36,10 @@ SPAWNS = Path(__file__).parents[2] / "L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/
 #: the place of the party on 2026-12-24, and the surface over it
 BRANDED = (47357, 176952, -4976)
 STRANGER, TANK = 77, 2
+
+
+def setUpModule():
+    books_for_module()
 
 
 class TableTest(unittest.TestCase):
