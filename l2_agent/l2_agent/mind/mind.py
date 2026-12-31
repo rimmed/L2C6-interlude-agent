@@ -1496,6 +1496,7 @@ class Mind:
                 "crafts": c.market.crafts() if c.cfg.craft_service else [], "craft_open": c.market.craft_shop.is_open,
                 "seeks": c.market.seeks(),
                 "work": c.market.craft is not None and c.market.craft.busy(c.market.on_market),
+                "sought": c.workday is not None and c.workday.calls(),
                 "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy, lacks)}
         return self._market_cache
 

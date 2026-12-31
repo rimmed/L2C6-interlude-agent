@@ -26,6 +26,9 @@ PRODUCT_S = 1.5
 RESTED, STUCK_S = 0.95, 60.0
 #: "While you are engaged in combat, you cannot operate a private store or private workshop": crafting is refused too
 IN_COMBAT_MESSAGE, IN_COMBAT = 1135, "in combat"
+#: the server makes nothing while somebody asks for a trade or a party; the question is over in 15 seconds: it is tried so often
+#: again, after so many seconds. 2026-12-31 40 batches with 1607 runs were given up for one such refusal
+TRIES, TRY_AGAIN_S = 5, 4.0
 #: a monster farther off than this attacks no more
 ATTACK_REACH = 2500.0
 
@@ -112,7 +115,7 @@ class Workshop:
         return made
 
     def _craft(self, recipe: Recipe, made: Made, interrupted: Callable[[], bool]) -> None:
-        s, runs = self.session, made.asked
+        s, runs, refused = self.session, made.asked, 0
         while not made.stopped and made.runs < runs:
             self.tell_mana(recipe.mp * (runs - made.runs) + self._later)
             if interrupted() or s.world.dead:
@@ -129,8 +132,15 @@ class Workshop:
                 asked = time.time()
                 pieces = self._once(recipe)
                 if pieces is None:
-                    made.stopped = IN_COMBAT if self._refused_since(asked) else "no answer"
+                    refused += 1
+                    if self._refused_since(asked):
+                        made.stopped = IN_COMBAT
+                    elif refused >= TRIES:
+                        made.stopped = "no answer"
+                    else:
+                        s.idle(TRY_AGAIN_S)
                 else:
+                    refused = 0
                     made.runs += 1
                     made.pieces += pieces
 

@@ -26,9 +26,10 @@ from .clan.proof import AllianceProof
 from .combat import Fighter
 from .config import CharacterConfig, State
 from .craft import RecipeBook, Workshop
-from .craft.planner import GRADES
 from .craft.patience import WorkPatience
+from .craft.planner import GRADES
 from .craft.saving import WorkSaving
+from .craft.workday import WorkDay
 from .density import HIGH, TOP
 from .dialog import Talker
 from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
@@ -44,16 +45,16 @@ from .market.desk import ROUND, MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
 from .profession import PROFESSIONS, Career, choices
-from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
 from .quest_advisor import QuestAdvisor
+from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
 from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .regions import FISTS
 from .roles import hunts_alone
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
+from .savings import Savings
 from .second_career import SECOND_PROFESSIONS, SecondCareer
 from .second_quests import MARK_QUESTS
-from .savings import Savings
 from .session import Session, SessionConfig
 from .shadow import GONE_MIN, ShadowArms
 from .sight.writer import SightWriter
@@ -61,9 +62,9 @@ from .signs.desk import SignsDesk
 from .skills import SkillTrainer
 from .trade import Trader
 from .travel import Frozen, Traveller
+from .trial_report import TrialReport
 from .waytaste import WayTaste
 from .windowtrip import SCROLL_OF_ESCAPE
-from .trial_report import TrialReport
 
 log = logging.getLogger(__name__)
 
@@ -171,6 +172,8 @@ class Character:
     _in_vain = (0.0, 0.0)
     #: the recipe of the batch that was broken off last, and when
     _broken_off = (0, 0.0)
+    #: a crafter's time for its work (:class:`~.craft.workday.WorkDay`), ``None``: it is none
+    workday: WorkDay | None = None
 
     def __init__(self, login: SessionConfig, persona: Persona, mood: Mood, geomap: GeoMap | None,
                  cfg: CharacterConfig | None = None, agent: str = "", plan=None):
@@ -286,6 +289,7 @@ class Character:
                 work = self.market.saving = WorkSaving(planner, self.income, self.market.disposition.patience,
                                                        lambda: self.savings.besides("work"))
                 self.savings.put("work", work.saved)
+                self.workday = WorkDay(planner)
                 self.equipment.for_weapon = self.market.gear.for_weapon = work.saved
             self.market.gear.saved = self.savings.total
             if self.cfg.craft_service:
@@ -485,6 +489,8 @@ class Character:
             self.mind.feed.emit("step_finished", step=list(step), ok=bool(ok))
         if self.watch is not None:
             self.watch.step_done(step, bool(ok))
+        if self.workday is not None:
+            self.workday.done(step[0], started)
         self._note_result(step, ok)
         self._pace(ok, time.time() - started)
         self.state.deaths += self.fighter.deaths
@@ -546,8 +552,10 @@ class Character:
 
     def _choose(self) -> tuple:
         s, mood = self.session, self.mood
-        options = sorted(self._weighed() if self.mind is None else self.mind.choose_options(self._weighed),
-                         key=lambda o: -o.score)
+        options = self._weighed() if self.mind is None else self.mind.choose_options(self._weighed)
+        if any(o.step[0] in ("craft", "work_trip") for o in options) and self.workday is not None and self.workday.calls():
+            options = [Option(o.step, self.workday.weigh(o.step[0], o.score)) for o in options]
+        options = sorted(options, key=lambda o: -o.score)
         if self.mind is not None:
             self.mind.options = options
         # out of shots it goes for them at once: a seller may be gone when it comes back
@@ -671,6 +679,8 @@ class Character:
             out = [Option(o.step, 0.6 * o.score) if o.step == ("career",) else o for o in out]
         out += self._quest_options()
         out += self._market_options()
+        if self._work_waits():
+            out.append(Option(("work_trip",), likes.TRIP_LIKED))
         if self.signs is not None:
             out += [Option(step, score) for step, score in self.signs.options()
                     if step != ("signs", "hunt") or not self._needs_party()]
@@ -1278,6 +1288,21 @@ class Character:
                               cost=round(order.cost, 1), price=order.price, own=order.own, stopped=made.stopped)
         self._tell_circle()
         return made.runs > 0
+
+    def _work_waits(self) -> bool:
+        """It is away from the markets, with the adena for a batch of what the players look for."""
+        at_market = self.in_town and self.market is not None and self.market.market_spot() is not None
+        return self.workday is not None and not at_market and self.workday.calls() and not self.session.party \
+            and self.market.saving.start() is not None and not self.market.saving.lacks()
+
+    def _do_work_trip(self) -> bool:
+        """To the nearest market, to work there."""
+        if not self.market.go_to():
+            self.workday.nothing_to_do()
+            return False
+        if self.market.craft.order() is None:
+            self.workday.nothing_to_do()
+        return True
 
     def _do_market_trip(self) -> bool:
         return self.market.go_to(self.market.other_market())
