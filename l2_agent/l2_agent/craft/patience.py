@@ -9,8 +9,9 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterable
 
-#: a call waits at most so long (seconds) for the batch to be done; one near, who agreed to no place to meet, does not wait as long
-WAITS_S, NEAR_WAITS_S = 300.0, 60.0
+#: a call waits at most so long (seconds) for the batch to be done; one near, who agreed to no place to meet, does not wait as long.
+#: 60 seconds were two or three runs: 2026-12-31 104 of 135 batches broken off were deals, and four minutes went by before the next
+WAITS_S, NEAR_WAITS_S = 300.0, 180.0
 #: the actions of the mind that can wait: everything else (an invitation, an open trade window) is done at once
 CAN_WAIT = frozenset(("deal", "to_market", "town", "resupply", "shop_browse", "shop_buy", "shop_sell_to", "shop_open", "deposit",
                       "dispose_loot", "clan", "clan_put", "clan_errand", "clan_call"))

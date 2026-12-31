@@ -82,6 +82,8 @@ class PartyWish:
             wish = min(wish, SAYS_YES_FROM - 0.05)
         if (status.get("store") or {}).get("kind"):
             wish = min(wish - STORE_WISH, (LOOKS_FROM + SAYS_YES_FROM) / 2)
+        if (status.get("market") or {}).get("sought"):  # the others wait for the shots it makes
+            wish = min(wish, SAYS_YES_FROM - 0.05)
         if (status.get("market") or {}).get("work"):
             self._works_since = self._works_since or now
             if now - self._works_since < WORK_S:

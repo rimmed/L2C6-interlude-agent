@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from l2_agent.market.commissions import KEPT_S, Commissions
+from l2_agent.market.desk import SHOT_RECIPE_BID
 from l2_agent.society.haggle import item_of, parse_offer
 from l2_agent.society.market_talk import MarketTalk
 from l2_agent.society.router import TRADE, classify
@@ -151,7 +152,7 @@ class DeskTest(CrafterCase):
         entry, = desk.goods()
         self.assertEqual((entry["for"], entry["ask"]), ("Smith", 6000))
         decision, = desk.plan()
-        self.assertEqual((decision.path, decision.extra["talk"]), ("keep", True))
+        self.assertEqual((decision.path, decision.extra["talk"]), ("market_sell", False))  # who asked may never come
         self.assertIn(RECIPE, desk.gather.asked())
 
     def test_not_what_it_wants_itself(self):
@@ -161,6 +162,7 @@ class DeskTest(CrafterCase):
         self.assertIsNone(desk.commissions.of(RECIPE))
         want = next(w for w in desk.wants() if w["item_id"] == RECIPE)
         self.assertTrue(want["recipe"])
+        self.assertGreaterEqual(want["bid"], int(want["most"] * SHOT_RECIPE_BID))
 
 
 if __name__ == "__main__":

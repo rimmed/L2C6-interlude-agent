@@ -538,6 +538,34 @@ class MeetTest(unittest.TestCase):
             dd._meet("Kodane", 600.0, lambda: False, gate, "Dion", None, False, 300)
             self.assertEqual(kept, [], "a buyer keeps none")
 
+    def test_a_crafter_works_while_it_waits(self):
+        """2026-12-31: one stood ten minutes for each of eight buyers who never came."""
+        gate, spans, kept, said = landmark_in("біля гк", "Dion"), [], [], []
+
+        def meet(lasts=True):
+            w = TownWorld(self.GATE, self.SQUARE)
+
+            def work(stop):
+                began = w.now
+                while not stop() and lasts:
+                    w.pump(1.0)
+                spans.append(w.now - began)
+                return w.now > began
+
+            dd = DirectDeal(w, None, 0.8, random.Random(1), lambda to, text: said.append(text), go=w.go,
+                            walk=lambda x, y, _z: w.go(Point(int(x), int(y), 0), lambda: False),
+                            store=lambda open_: kept.append(open_), bench=lambda: work)
+            with mock.patch("l2_agent.market.deal.time", SimpleNamespace(time=lambda: w.now)):
+                return dd._meet("Kodane", 600.0, lambda: False, gate, "Dion", None, True, 300), w.now
+
+        self.assertIsNone(meet()[0])
+        self.assertGreater(sum(spans), 500.0)
+        self.assertEqual(kept, [], "no store beside the bench")
+        self.assertEqual(len(said), 3, "it still asks where the partner is")
+        spans.clear()
+        self.assertIsNone(meet(lasts=False)[0])
+        self.assertTrue(4 < len(spans) < 14, len(spans))  # nothing to work with: it looks now and then
+
     def test_nothing_named_the_town_has_a_place(self):
         w = TownWorld(self.SQUARE, (15631, 142885))
         with mock.patch("l2_agent.market.deal.landmark_for", lambda *_: landmark_in("гк", "Dion")):

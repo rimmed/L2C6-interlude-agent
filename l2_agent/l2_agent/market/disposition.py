@@ -161,7 +161,8 @@ class LootDisposition:
 
         npc = p.npc_buys(batch.item_id)
         made = batch.kind == "product"  # its own work: the merchant pays less than half of what it cost
-        if not made and self.asked_for(batch.item_id):
+        # the recipe of a shot stays in the store as well: who asked may never come. 2026-12-31 eighteen lay in the bags so
+        if not made and not self._for_crafters(batch) and self.asked_for(batch.item_id):
             return Decision(batch, "keep", {"keep": float(value)}, {"keep": float(value)}, {"keep": 0.0}, 0, "", "somebody asked for it",
                             {"value": round(value), "minute": round(minute), "npc": p.npc_buys(batch.item_id) * n, "talk": True, "timeless": "keep"})
         costed = batch.kind == "material" and p.cost_of(batch.item_id) is not None
