@@ -31,6 +31,8 @@ from .clan.state import PACKETS as CLAN_PACKETS
 from .clan.state import ClanState
 from .journal import Journal
 from .knowledge import Knowledge, Point
+from .selection import PACKETS as SELECTION_PACKETS
+from .selection import Selection
 from .tracking import PACKETS, Track, Tracker
 
 log = logging.getLogger(__name__)
@@ -67,7 +69,7 @@ CHANNELS = {packets.CHAT_ALL: "all", packets.CHAT_SHOUT: "shout", packets.CHAT_W
 CHAT_KEPT = 200
 #: incoming packets the session or the world state (l2_actor.world) reads
 HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_DONE),
-                                 int(G.EX_PACKET)} | PACKETS | {0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT} | {
+                                 int(G.EX_PACKET)} | PACKETS | SELECTION_PACKETS | {0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT} | {
                                      0xFE00 | sub for sub in CLAN_EX_PACKETS}
 
 
@@ -200,6 +202,8 @@ class Session:
         self.chat: deque[dict] = deque(maxlen=CHAT_KEPT)
         #: where everybody in sight is now, the character too (:attr:`position`, :attr:`motion`)
         self.tracker = Tracker(self, cfg.tracking)
+        #: keeps ``world.target_id`` to what the server has selected
+        self.selection = Selection(self)
         #: ground height at (x, y) nearest to z, set by the navigator that has the geodata
         self.ground: Callable[[float, float, float], int | None] | None = None
         self.dialog: Dialog | None = None
@@ -317,6 +321,7 @@ class Session:
 
     def send(self, packet: bytes) -> None:
         self.journal.note_sent(packet)
+        self.selection.sent(packet, time.time())
         self.conn.send(packet)
 
     def transact(self, packet: bytes) -> None:
@@ -363,6 +368,7 @@ class Session:
             self.journal.note_received(body, now, HANDLED)
             self.world.handle(body, now)
             self.tracker.handle(body, now)
+            self.selection.handle(body, now)
             self._handle(body, now)
             for listener in self.listeners:
                 listener(body, now)

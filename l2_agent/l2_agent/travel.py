@@ -96,6 +96,8 @@ TOWN = 7000
 
 #: the server answers an Action on an NPC farther than this with a walk to it first
 TALK_DISTANCE = 120
+#: a walk to a spot beside an NPC that ends so far from it was led away; after so many it is left alone
+LED_AWAY, LED_AWAY_TIMES = 600.0, 4
 #: the character clicks an NPC from at most this far: the server's Npc.INTERACTION_DISTANCE (250), a little less
 CLICK_DISTANCE = 200
 #: a spot beside an NPC counts as reached this close
@@ -639,7 +641,7 @@ class Traveller:
             log.warning("%s is on another floor: %s, the character at %s", s.knowledge.npc_name(npc.npc_id),
                         (npc.x, npc.y, npc.z), s.position)
             return False
-        start = math.atan2(y - npc.y, x - npc.x)  # the side facing the agent first
+        start, led_away = math.atan2(y - npc.y, x - npc.x), 0  # the side facing the agent first
         for radius in (80, 160):
             for k in range(8):
                 angle = start + (k + 1) // 2 * (1 if k % 2 else -1) * math.pi / 4
@@ -647,6 +649,12 @@ class Traveller:
                 self.walk(spot, arrive=40, timeout=25)
                 if s.distance(npc.x, npc.y) <= TALK_DISTANCE:
                     return True
+                # 2026-12-31: into a house of Dion the server knew another way than the map, round the whole block, and
+                # each new spot turned the character back half way: 20 walks to and fro in ten minutes
+                led_away += s.distance(npc.x, npc.y) > LED_AWAY
+                if led_away >= LED_AWAY_TIMES:
+                    log.warning("The ways to %s lead away from it", s.knowledge.npc_name(npc.npc_id))
+                    return False
         log.warning("Found no way to %s at %s", s.knowledge.npc_name(npc.npc_id), (npc.x, npc.y, npc.z))
         return False
 

@@ -202,6 +202,7 @@ class BuffRun:
         if s.world.target_id != m["object_id"]:
             px, py, pz = s.position
             s.send(packets.build_action(m["object_id"], int(px), int(py), int(pz)))
+            s.world.target_id = m["object_id"]
             s.idle(self.rng.uniform(0.3, 0.8))
         home = s.world.home  # the fight takes where it stands for its home: the hunt's stays
         result = c.fighter.fight(until=lambda: not c.fighter.attackers() and not any(
