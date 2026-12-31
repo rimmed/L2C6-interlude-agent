@@ -1,6 +1,7 @@
 """
 What the datapack tells of the catacombs and necropolises (``dungeons.json``, written by ``geo.dungeons``) and of the raid
-bosses (``bosses.json``, written by ``geo.raids``). It lies here, once for a machine: with some 2000 agents each megabyte
+bosses (``bosses.json``, written by ``geo.raids``), and what the merchants of the first towns exchange (``exchanges.json``,
+written by ``l2_NN/tools/multisell_xml2json.py``). It lies here, once for a machine: with some 2000 agents each megabyte
 of theirs counts. An agent asks for the kinds it meets and the boss it goes to (:meth:`l2_agent.knowledge.Knowledge.dungeon_kind`
 and the methods beside it).
 
@@ -16,12 +17,13 @@ from pathlib import Path
 
 DUNGEONS = Path(__file__).with_name("dungeons.json")
 BOSSES = Path(__file__).with_name("bosses.json")
+EXCHANGES = Path(__file__).with_name("exchanges.json")
 #: the walls lie this much farther out than the spawn areas, the floor this much above and below their heights
 EDGE, EDGE_Z = 800, 300
 
 
 class Bestiary:
-    """The two books; each is read on first use."""
+    """The books; each is read on first use."""
 
     @cached_property
     def _dungeons(self) -> dict:
@@ -31,13 +33,17 @@ class Bestiary:
     def _raids(self) -> dict:
         return json.loads(BOSSES.read_text())
 
+    @cached_property
+    def _exchanges(self) -> dict:
+        return json.loads(EXCHANGES.read_text())
+
     @staticmethod
     def version() -> str:
         """Changes with the books' content."""
-        return hashlib.sha256(DUNGEONS.read_bytes() + BOSSES.read_bytes()).hexdigest()[:16]
+        return hashlib.sha256(DUNGEONS.read_bytes() + BOSSES.read_bytes() + EXCHANGES.read_bytes()).hexdigest()[:16]
 
     def preload(self) -> None:
-        _ = self._dungeons, self._raids
+        _ = self._dungeons, self._raids, self._exchanges
 
     # -- the dungeons ------------------------------------------------------------------------------------------------
 
@@ -79,3 +85,9 @@ class Bestiary:
         kinds = self._raids["kinds"]
         found = sorted((kinds[i]["level"], int(i)) for i in self._raids["bosses"])
         return [i for level, i in found if least <= level <= most]
+
+    # -- the merchants' exchange -------------------------------------------------------------------------------------
+
+    def gear_exchanges(self) -> dict:
+        """``npcs``: the merchants who take gear of no grade for better; ``offers``: [piece given, adena, piece got]."""
+        return self._exchanges

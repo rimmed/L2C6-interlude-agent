@@ -425,6 +425,10 @@ class Knowledge:
         """The ids of the raid bosses of these levels, the lowest first."""
         return self._look_up(list, "raid_bosses", least=int(least), most=int(most)) or []
 
+    def gear_exchanges(self, make):
+        """What the merchants of the first towns exchange, made by ``make`` of ``npcs`` and ``offers`` ([given, adena, got])."""
+        return self._look_up(make, "gear_exchanges")
+
     # -- trade, quests, skills, teleports ----------------------------------------------------------------------------
 
     def buylists_of(self, npc_id: int) -> list[dict]:
