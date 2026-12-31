@@ -63,6 +63,8 @@ BACK, QUIET_S = 3000.0, 8.0
 TRIES, ENOUGH = 2, 0.75
 #: ... and again only when the boss was below this share of its HP
 HALF = 0.5
+#: what a boss left alone gets back of its HP a second (Princess Molrang: 18 HP every 3 s of 101,000), on the safe side
+HEALS_ITSELF = 1e-4
 #: a member away for so long is no longer waited for
 ABSENT_S = 120.0
 #: on a retreat the tank keeps the boss on itself for at most so long, down to this share of its HP, while another one of us
@@ -80,6 +82,7 @@ LEFT_S = 20.0
 WORD_S = 20.0
 RETREAT = re.compile(r"\b(відходимо|відступаємо|тікаємо|тікайте)\b", re.I)
 OFF = re.compile(r"^\s*відбій\b", re.I)
+GO = re.compile(r"^\s*йдемо на\b", re.I)
 WORDS = {
     "go": "йдемо на {boss}, тримаємось разом", "ready": "стаємо тут: реген, баф, тоді {boss}", "pull": "тягну {boss}",
     "retreat": "відходимо!", "regroup": "збираємось тут, піднімаємо своїх", "absent": "відбій, {boss} нема",
@@ -118,14 +121,17 @@ class RaidPlay:
         self._said: set[tuple] = set()
         #: the HP of the boss was seen, not only taken for whole
         self._hp_told = False
+        self._hp_at = 0.0
         #: member -> since when it is not with us
         self._gone: dict[int, float] = {}
         #: the leader called it off while we ran
         self._called_off = False
-        #: since when it reads a Scroll of Escape and the teleports it had then; when it last began to
         #: what the healers had when the fight began, and the boss
         self._mp_then, self._hp_then = 0.0, 1.0
-        self._reading: tuple[float, int] = (0.0, 0)
+        #: the teleports it had when it ran from the boss: one more, and it is in a town
+        self._teleports = 0
+        #: since when it reads a Scroll of Escape; when it last began to
+        self._reading = 0.0
         self._read_at = 0.0
         self._stances_at = 0.0
 
@@ -189,6 +195,7 @@ class RaidPlay:
                     self.oid = oid
                     if e.get("max_hp"):
                         self._hp_left, self._hp_told = e.get("cur_hp", e["max_hp"]) / e["max_hp"], True
+                        self._hp_at = now
             elif e.get("npc_id") in self.boss.ids and self._alive(oid):
                 guards[oid] = e
         seen = self.play.fight.seen
@@ -247,7 +254,7 @@ class RaidPlay:
         return self.play.fight.seen.on_us.get(self.oid, (0, 0.0))[0]
 
     def _heard(self, now: float) -> str:
-        """``retreat`` or ``off``: a member said so just now («відбій» is for the leader to say)."""
+        """``retreat``, ``off`` or ``go``: a member said so just now (the last two are for the leader to say)."""
         names = {(m.get("name") or "").lower() for m in self.play.members().values()}
         word = ""
         for line in list(getattr(self.session, "chat", ())):
@@ -261,6 +268,8 @@ class RaidPlay:
                 word = word or "retreat"
             elif OFF.search(text) and who == (self.play.leader or "").lower():
                 word = "off"
+            elif GO.search(text) and who == (self.play.leader or "").lower():
+                word = word or "go"
         return word
 
     # -- the steps --------------------------------------------------------------------------------------------------
@@ -502,11 +511,15 @@ class RaidPlay:
         if why != "told":
             self._say("retreat")
         self._leave_fight(now)
-        self._hit_at = now
+        self._hit_at, self._teleports = now, self.session.world.teleports
         self._to("retreat", now, why=why, living=len(self.roles.alive()))
 
     def _retreat(self, now: float, stop, guards, heard) -> bool:
-        """Back along the way we came until nothing follows."""
+        """Back along the way we came until nothing follows, or to the town: there we gather as well."""
+        if self.session.world.teleports > self._teleports:
+            self.permit.end()
+            self._to("regroup", now, why="in town")
+            return False
         far = self._far()
         chased = any(e.get("npc_id") in self.boss.ids for e in self.play.fighter.attackers(now))
         if chased:
@@ -521,9 +534,6 @@ class RaidPlay:
             self.note = "holds the boss while the others get away"
             return False
         self.permit.end()
-        if self._reading[0] and self.session.world.teleports > self._reading[1]:
-            self._over("beaten" if self.leads else "escaped", now)
-            return False
         if self._reads_escape(now):
             self.play.note = self.note = "reads a Scroll of Escape"
             return True
@@ -551,16 +561,13 @@ class RaidPlay:
         return any(at is not None and spot.distance(at[0], at[1]) < COVERS for at in near)
 
     def _reads_escape(self, now: float) -> bool:
-        """
-        Reading a Scroll of Escape, where nothing is on the character: ``True`` while it reads. The town is seen by the
-        teleports it began with.
-        """
+        """Reading a Scroll of Escape, where nothing is on the character: ``True`` while it reads."""
         from ..travel import SCROLL_OF_ESCAPE  # noqa: PLC0415 (it imports the fighter)
 
-        s, (began, _) = self.session, self._reading
+        s, began = self.session, self._reading
         if began and now - began < READS_S and s.cast_broken_at <= began and not self.play.fighter.attackers(now):
             return True
-        self._reading = (0.0, 0)
+        self._reading = 0.0
         scroll = next(iter(s.items_of(SCROLL_OF_ESCAPE)), None)
         if scroll is None or self._far() < READS_FAR or self.play.fighter.attackers(now) or now - self._read_at < READS_S:
             return False
@@ -568,7 +575,7 @@ class RaidPlay:
         self._halt(now)
         s.idle(0.6)  # it is not read on the run
         s.send(packets.build_use_item(scroll["object_id"]))
-        self._reading, self._read_at = (now, s.world.teleports), now
+        self._reading = self._read_at = now
         return True
 
     def _back(self) -> Point:
@@ -583,6 +590,7 @@ class RaidPlay:
         if self._engaged(now, guards) and now - self.since > QUIET_S:
             if any(e.get("npc_id") in self.boss.ids for e in self.play.fighter.attackers(now)):
                 self._hit_at = now
+                self._teleports = self.session.world.teleports
                 self._to("retreat", now, why="followed")
                 return False
         if self._called_off:
@@ -590,7 +598,7 @@ class RaidPlay:
             return False
         self.note = "gathers after the retreat"
         if not self.leads:
-            if not self._fallen and self._far() < BACK * 0.6:
+            if heard == "go" or not self._fallen and self._far() < BACK * 0.6:
                 self._to("go", now)  # the leader goes again
             elif now - self.since > PATIENCE_S:
                 self._over("late", now)  # it lies there still, or went to a town
@@ -645,8 +653,11 @@ class RaidPlay:
 
     @property
     def stays(self) -> bool:
-        """The leader lies near the boss: nobody but who raises it goes there."""
-        return self.phase in ("retreat", "regroup") and self.play.member_id(self.play.leader) in self._fallen
+        """The leader lies near the boss, or we are in a town and it is not: nobody but who raises it goes there."""
+        if self.phase not in ("retreat", "regroup") or self.leads:
+            return False
+        leader = self.play.member_id(self.play.leader)
+        return leader in self._fallen or (self._distances().get(leader) or 0.0) > AWAY
 
     def rests(self, fighting: bool) -> tuple[float, float, float]:
         """Below which share of MP and HP the character sits down, and gets up again."""
@@ -658,7 +669,7 @@ class RaidPlay:
 
     def may_raise(self, spot) -> bool:
         """Whether a fallen one can be raised where it lies: not beside a living boss that attacks whoever comes near."""
-        if self.phase == "retreat" or self.phase == "over" and self.session.distance(spot[0], spot[1]) > AWAY:
+        if self.phase == "retreat" or self.phase in ("over", "regroup") and self.session.distance(spot[0], spot[1]) > AWAY:
             return False  # not on foot from the town back to the boss
         if self.phase == "fight" or not (self.oid and self._alive(self.oid)):
             return True
@@ -671,7 +682,10 @@ class RaidPlay:
         out = self._left_out(time.time())
         seats = [Seat(m.get("class_id") or 0, m.get("level") or 1, o, "", m.get("max_hp") or 0.0, m.get("max_mp") or 0.0)
                  for o, m in self.roles.alive().items() if o not in out]
-        return RaidForecast.of(PartyProfile.of(seats), self.boss, strangers=self.strangers())
+        left = 1.0
+        if self.tries and self._hp_told:  # another try: what the last one took off is gone but for what grew back
+            left = min(self._hp_left + (time.time() - self._hp_at) * HEALS_ITSELF, 1.0)
+        return RaidForecast.of(PartyProfile.of(seats), self.boss, strangers=self.strangers(), left=left)
 
     def strangers(self) -> int:
         """How many other monsters that attack on sight live around the boss."""
