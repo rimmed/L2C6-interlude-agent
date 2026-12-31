@@ -45,7 +45,7 @@ from .favour import BuffFavour
 from .hot import HotReload
 from .party_play import PartyPlay
 from .port import MindPort, write_json
-from .rally import AT_EXIT, NOBODY, WITH, Rally
+from .rally import AHEAD, AT_EXIT, NOBODY, WITH, Rally
 from .tuning import Tuning
 
 if TYPE_CHECKING:
@@ -174,7 +174,7 @@ class Mind:
     def __init__(self, character: "Character"):
         self.character = character
         s = self.session = character.session
-        self.port = MindPort(character.account)
+        self.port = MindPort(character.home)
         self.book = DirectiveBook()
         self.feed = EventFeed(s)
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
@@ -1037,7 +1037,7 @@ class Mind:
             return True, f"{WITH} {leader}"
         if rally.needed(place):
             met = rally.meet(place, leader, alone)
-            if met in ("", NOBODY):
+            if met in ("", NOBODY, AHEAD):
                 return False, met or f"did not get to {place['place']}"
             if met == WITH:
                 return True, f"{WITH} {leader}"
@@ -1105,7 +1105,7 @@ class Mind:
             met = rally.meet(place, leader, alone=False, half=True)
             if met in ("", NOBODY):
                 return False, met or f"did not get to {name}"
-            if leader and met != WITH:
+            if met == AHEAD or leader and met != WITH:
                 return False, NOBODY  # who goes first is not here
         if leader:
             return True, f"{WITH} {leader}"
@@ -1412,7 +1412,7 @@ class Mind:
         persona, mood = c.persona, c.mood
         return {
             "buffs": self._buffs(now),
-            "time": now, "account": c.account, "name": s.conn.character_name, "class_id": char.class_id,
+            "time": now, "account": c.account, "agent": c.agent, "name": s.conn.character_name, "class_id": char.class_id,
             "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
             "supplies": self._supplies(now), "places": self._places(),
@@ -1442,7 +1442,7 @@ class Mind:
             "closed": [d.brief() for d in self.book.closed[-5:]],
             "chat": [{"t": round(line["time"]), "ch": line["channel"], "name": line["name"], "text": line["text"],
                       "own": line["own"]} for line in list(s.chat)[-10:]],
-            **({"aims": c.watch.status()} if c.watch is not None else {}),
+            **({"aims": aims} if (aims := c.leanings()) else {}),
             "persona": {**persona.traits, **persona.motives},
             "mood": {"tilt": round(mood.tilt, 2), "boredom": round(mood.boredom, 2), "fatigue": round(mood.fatigue, 2)},
         }

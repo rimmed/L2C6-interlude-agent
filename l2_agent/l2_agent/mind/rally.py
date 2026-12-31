@@ -40,8 +40,11 @@ HEALER_MP, HEALER_RESTED, MP_REST_S = 0.3, 0.75, 150.0
 HEALER_BEHIND_S = 240.0
 #: the longest way of a party
 MARCH_S = 2700.0
+#: who comes after the others have gone on runs after them by itself past so many aggressive monsters at most
+LATE_WAY = 4
 #: the ends of the wait, for the note of the command
 GOES, WITH, NOBODY = "goes", "goes along with", "nobody to pass the monsters with"
+AHEAD = "the others are past the monsters already"
 
 
 class Rally:
@@ -69,8 +72,10 @@ class Rally:
 
     def meet(self, place: dict, leader: str = "", alone: bool = True, half: bool = False) -> str:
         """
-        To the exit and wait there: :data:`GOES` (on to the place), :data:`WITH` (behind ``leader``, who is here) or
-        :data:`NOBODY`. ``alone``: with everybody else at the place already it goes by itself, not past packs though.
+        To the exit and wait there: :data:`GOES` (on to the place), :data:`WITH` (behind ``leader``, who is here),
+        :data:`NOBODY` came, or :data:`AHEAD`: the others are at the place already and the way is too hard for one.
+        ``alone``: past a few monsters (:data:`LATE_WAY`, no packs) it runs after them. 2026-12-31: at 94 of 380 exits nobody
+        else was, at 65 of them the party was at the place already; who had waited in vain walked on alone all the same.
         ``""``: did not get there. Those who were here and set out are followed at once. ``half``: nobody sets out with
         fewer than half of the others here.
         """
@@ -100,7 +105,9 @@ class Rally:
                 if half and 2 * len(near) < len(spots):
                     return NOBODY
                 if not near:
-                    return GOES if alone and place.get("way_pack", 0) <= PACK else NOBODY
+                    if not there:
+                        return NOBODY
+                    return GOES if alone and place.get("way", 0) <= LATE_WAY and place.get("way_pack", 0) <= PACK else AHEAD
                 return WITH if leader and leader.lower() in self._names(near) else GOES
             s.idle(1.0)
         return "" if s.world.dead else GOES

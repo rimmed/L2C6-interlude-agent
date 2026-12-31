@@ -3949,6 +3949,35 @@ public class Player extends Playable
 		}
 	}
 	
+	/**
+	 * Remembers who plays the character, so that its offline store is known as an agent's after a restart too.
+	 * @param agent {@code true} if it entered the game through the port of the agents
+	 */
+	public void setAgent(boolean agent)
+	{
+		if (agent == isAgent())
+		{
+			return;
+		}
+		
+		if (agent)
+		{
+			getVariables().set(PlayerVariables.AGENT, true);
+		}
+		else
+		{
+			getVariables().remove(PlayerVariables.AGENT);
+		}
+	}
+	
+	/**
+	 * @return {@code true} if an agent played the character last. For the server only: no packet tells the other players.
+	 */
+	public boolean isAgent()
+	{
+		return getVariables().getBoolean(PlayerVariables.AGENT, false);
+	}
+	
 	public String getIPAddress()
 	{
 		return _ip;

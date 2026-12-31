@@ -50,6 +50,7 @@ public class PlayerVariables extends AbstractVariables
 	private static final boolean ASYNC_SAVE_ENABLED = true;
 	
 	// Public variables.
+	public static final String AGENT = "AGENT";
 	public static final String RESTORE_LOCATION = "RESTORE_LOCATION";
 	public static final String NEWBIE_SHOTS_RECEIVED = "NEWBIE_SHOTS_RECEIVED";
 	public static final String AUTO_USE_SETTINGS = "AUTO_USE_SETTINGS";

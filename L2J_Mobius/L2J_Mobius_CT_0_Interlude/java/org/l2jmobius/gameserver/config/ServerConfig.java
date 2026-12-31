@@ -85,6 +85,10 @@ public class ServerConfig
 	public static String CLAN_NAME_TEMPLATE;
 	public static int MAX_CHARACTERS_NUMBER_PER_ACCOUNT;
 	public static int MAXIMUM_ONLINE_USERS;
+	public static int AGENT_PORT_GAME;
+	public static String AGENT_NETWORKS;
+	public static int AGENT_MAX_CHARACTERS_NUMBER_PER_ACCOUNT;
+	public static int AGENT_MAXIMUM_ONLINE_USERS;
 	public static boolean HARDWARE_INFO_ENABLED;
 	public static boolean KICK_MISSING_HWID;
 	public static int MAX_PLAYERS_PER_HWID;
@@ -161,6 +165,10 @@ public class ServerConfig
 		CLAN_NAME_TEMPLATE = config.getString("ClanNameTemplate", ".*");
 		MAX_CHARACTERS_NUMBER_PER_ACCOUNT = config.getInt("CharMaxNumber", 7);
 		MAXIMUM_ONLINE_USERS = config.getInt("MaximumOnlineUsers", 100);
+		AGENT_PORT_GAME = config.getInt("AgentGameserverPort", 0);
+		AGENT_NETWORKS = config.getString("AgentNetworks", "127.0.0.0/8");
+		AGENT_MAX_CHARACTERS_NUMBER_PER_ACCOUNT = config.getInt("AgentCharMaxNumber", 7);
+		AGENT_MAXIMUM_ONLINE_USERS = config.getInt("AgentMaximumOnlineUsers", 2000);
 		HARDWARE_INFO_ENABLED = config.getBoolean("EnableHardwareInfo", false);
 		KICK_MISSING_HWID = config.getBoolean("KickMissingHWID", false);
 		MAX_PLAYERS_PER_HWID = config.getInt("MaxPlayersPerHWID", 0);

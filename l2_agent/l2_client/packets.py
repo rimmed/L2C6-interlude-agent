@@ -1614,6 +1614,19 @@ def parse_quest_list(body: bytes) -> dict:
     return {"quests": quests}
 
 
+def parse_char_templates(body: bytes) -> list[dict]:
+    """CharTemplates (0x17): the starting classes to choose from, {race, class_id, str, dex, con, int, wit, men}."""
+    templates, pos = [], 5
+    for _ in range(struct.unpack_from("<i", body, 1)[0]):
+        if pos + 80 > len(body):
+            break
+        race, class_id, *stats = struct.unpack_from("<20i", body, pos)  # a stat: 0x46, its value, 0x0A
+        templates.append({"race": race, "class_id": class_id,
+                          **dict(zip(("str", "dex", "con", "int", "wit", "men"), stats[1::3]))})
+        pos += 80
+    return templates
+
+
 def parse_char_create_fail(body: bytes) -> dict:
     """CharCreateFail (0x1A): ``reason`` (0 failed, 1 too many characters, 2 name exists, 3 16 chars, 4 bad name)."""
     return {"reason": struct.unpack_from("<i", body, 1)[0] if len(body) >= 5 else -1}

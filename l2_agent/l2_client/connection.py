@@ -18,6 +18,7 @@ import socket
 import struct
 import time
 from dataclasses import dataclass
+from typing import Protocol
 
 from . import crypto, packets
 from .packets import GameServerPacket, LoginServerPacket
@@ -25,12 +26,35 @@ from .packets import GameServerPacket, LoginServerPacket
 log = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = 746
+#: the login server's ports: people come through the first, agents through the second, which skips checks for people
+HUMAN_LOGIN_PORT, AGENT_LOGIN_PORT = 2106, 2107
 #: The client pings the server this often (the server never pings first).
 PING_INTERVAL_S = 5.0
 
 
 class ConnectionFailed(RuntimeError):
     """The server refused or broke the handshake."""
+
+
+class LoginRefused(ConnectionFailed):
+    """LoginFail: ``reason`` 2 is a wrong password (or an unknown login), 7 an account in use."""
+
+    def __init__(self, account: str, reason: int):
+        super().__init__(f"login failed for '{account}' (reason {reason})")
+        self.reason = reason
+
+
+class CharacterMaker(Protocol):
+    """Decides on the character of an empty account while the creation screen is open."""
+
+    def look(self, templates: list[dict]) -> dict:
+        """The arguments of :func:`packets.build_character_create`; ``templates``: the classes the server offers."""
+
+    def refused(self, reason: int) -> dict | None:
+        """The server said no (CharCreateFail): what to try next, ``None`` to give up."""
+
+    def created(self) -> None:
+        """The character is there."""
 
 
 @dataclass(frozen=True)
@@ -46,7 +70,7 @@ class LoginTicket:
     game_port: int
 
 
-def login(server_ip: str, account: str, password: str, *, port: int = 2106, server_index: int = 0,
+def login(server_ip: str, account: str, password: str, *, port: int = HUMAN_LOGIN_PORT, server_index: int = 0,
           timeout: float = 10.0) -> LoginTicket:
     """
     Log in and pick a game server.
@@ -69,7 +93,7 @@ def login(server_ip: str, account: str, password: str, *, port: int = 2106, serv
         crypto.send_encrypted(sock, packets.build_request_auth_login(account, password, session_id, rsa_modulus), key)
         reply = crypto.decrypt_l2_packet(crypto.recv_packet(sock), key)
         if reply[0] == LoginServerPacket.LOGIN_FAIL:
-            raise ConnectionFailed(f"login failed for '{account}' (reason {reply[1]})")
+            raise LoginRefused(account, reply[1])
         if reply[0] != LoginServerPacket.LOGIN_OK:
             raise ConnectionFailed(f"unexpected login packet 0x{reply[0]:02X} instead of LoginOk")
         login_ok1, login_ok2 = struct.unpack_from("<II", reply, 1)
@@ -108,8 +132,11 @@ class GameConnection:
     """A game-server session of one character."""
 
     def __init__(self, ticket: LoginTicket, *, char_slot: int = 0, timeout: float = 30.0,
-                 create: dict | None = None):
-        """``create``: arguments of :func:`packets.build_character_create` for a character made when the slot is empty."""
+                 create: dict | CharacterMaker | None = None):
+        """
+        ``create``: the character made when the slot is empty, as the arguments of
+        :func:`packets.build_character_create` or as somebody who decides on them.
+        """
         self.ticket = ticket
         self.char_slot = char_slot
         self.create = create
@@ -162,16 +189,31 @@ class GameConnection:
 
     def _create_character(self, sock) -> bytes:
         """Create the character of ``self.create`` and return the new CharSelectInfo."""
+        maker = None if isinstance(self.create, dict) else self.create
         crypto.send_raw(sock, packets.build_new_character())
-        crypto.send_raw(sock, packets.build_character_create(**self.create))
+        templates = packets.parse_char_templates(self._answer(sock, GameServerPacket.CHAR_TEMPLATES))
+        look = maker.look(templates) if maker else self.create
+        while look is not None:
+            crypto.send_raw(sock, packets.build_character_create(**look))
+            body = self._answer(sock, GameServerPacket.CHAR_SELECT_INFO, GameServerPacket.CHAR_CREATE_FAIL)
+            if body[0] == GameServerPacket.CHAR_SELECT_INFO:
+                log.info("Created the character '%s'", look["name"])
+                if maker:
+                    maker.created()
+                return body
+            reason = packets.parse_char_create_fail(body)["reason"]
+            look = maker.refused(reason) if maker else None
+        raise ConnectionFailed(f"character creation refused (reason {reason})")
+
+    @staticmethod
+    def _answer(sock, *wanted: int) -> bytes:
+        """The next packet of a kind the creation waits for."""
         for _ in range(50):
             body = crypto.recv_packet(sock)
-            if body[0] == GameServerPacket.CHAR_CREATE_FAIL:
-                raise ConnectionFailed(f"character creation refused: {packets.parse_char_create_fail(body)}")
-            if body[0] == GameServerPacket.CHAR_SELECT_INFO:
-                log.info("Created the character '%s'", self.create["name"])
+            if body[0] in wanted:
                 return body
-        raise ConnectionFailed("no CharSelectInfo after the character creation")
+        raise ConnectionFailed(f"no {' or '.join(packets.PACKET_NAMES.get(w, hex(w)) for w in wanted)} "
+                               "during the character creation")
 
     @staticmethod
     def _slot_name(info: bytes, slot: int) -> str:

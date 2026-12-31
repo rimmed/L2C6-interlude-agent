@@ -112,7 +112,7 @@ public class RequestAuthLogin extends LoginClientPacket
 		
 		final String clientAddr = client.getIp();
 		final LoginController lc = LoginController.getInstance();
-		final AccountInfo info = lc.retriveAccountInfo(clientAddr, user, password);
+		final AccountInfo info = lc.retriveAccountInfo(client, user, password);
 		if (info == null)
 		{
 			// Account or password was wrong.

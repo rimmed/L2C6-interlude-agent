@@ -101,11 +101,11 @@ public class ServerList extends LoginServerPacket
 				_ip[3] = 1;
 			}
 			
-			_port = gsi.getPort();
+			_port = gsi.getPort(client.getOrigin());
 			_pvp = gsi.isPvp();
 			_serverType = gsi.getServerType();
-			_currentPlayers = gsi.getCurrentPlayerCount();
-			_maxPlayers = gsi.getMaxPlayers();
+			_currentPlayers = gsi.getCurrentPlayerCount(client.getOrigin());
+			_maxPlayers = gsi.getMaxPlayers(client.getOrigin());
 			_ageLimit = 0;
 			_brackets = gsi.isShowingBrackets();
 			

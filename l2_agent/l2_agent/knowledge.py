@@ -71,6 +71,9 @@ class Area:
 
 #: an aggressive monster this many levels above the character within DANGER_RADIUS makes a spot dangerous
 DANGER_LEVELS = 1
+#: a way is harsh by which aggressive monsters so many levels above the character stand, at levels under HARSH_YOUNG fewer,
+#: so near to it
+HARSH_LEVELS, HARSH_LEVELS_YOUNG, HARSH_YOUNG, HARSH_REACH = 5, 2, 20, 1000.0
 DANGER_RADIUS = 1200.0
 #: the aggressive monsters around a spot are those this near to it, on its floor, not more than so many levels under the
 #: character's (:mod:`.density`)
@@ -94,6 +97,11 @@ GRADED_SHOTS = frozenset((1463, 1464, 1465, 1466, 1467, 2510, 2511, 2512, 2513, 
 CRYSTAL_IDS = frozenset((1458, 1459, 1460, 1461, 1462))
 #: the recipes of the graded shots, as items
 SHOT_RECIPES = frozenset((1804, 1805, 1806, 1807, 1808, 3032, 3033, 3034, 3035, 3036, 3953, 3954, 3955, 3956, 3957))
+
+
+def too_strong_from(level: int) -> int:
+    """From this level on a monster is far above a character of ``level``."""
+    return level + (HARSH_LEVELS_YOUNG if level < HARSH_YOUNG else HARSH_LEVELS)
 
 
 def unsold() -> frozenset[int]:
@@ -300,6 +308,20 @@ class Knowledge:
             return []
         return self._ask(lambda: [False] * len(points), "dangerous_at",
                          points=[(int(p.x), int(p.y)) for p in points], level=int(level), radius=float(radius))
+
+    def harsh_ways(self, ways: list[tuple[Point, Point]], level: int) -> list[bool]:
+        """Whether aggressive monsters far above ``level`` stand by each straight way; ``False`` while nobody can tell."""
+        if not ways or "harsh_ways" in self._unknown:
+            return [False] * len(ways)
+        from .kbservice.client import KbError  # noqa: PLC0415
+
+        try:
+            return self._ask(lambda: [False] * len(ways), "harsh_ways", level=int(level),
+                             ways=[tuple((int(p.x), int(p.y), int(p.z)) for p in way) for way in ways])
+        except KbError as e:
+            self._unknown.add("harsh_ways")
+            log.warning("The knowledge service does not know the harsh ways: %s", e)
+            return [False] * len(ways)
 
     def fierce_at(self, points: list[Point], level: int) -> list[int] | None:
         """

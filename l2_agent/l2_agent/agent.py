@@ -1,8 +1,8 @@
 """
 The player at the computer: one persona and one mood over all of its characters, each on an account of its own. The
 agent decides which character it plays now, when it takes a break and when it changes to another one; what a character
-does is :class:`character.Character`'s. One character is in the game at a time. A crafter's player may give a session to
-the healer it raises for the crafter (:mod:`l2_agent.craft.healer_wish`).
+does is :class:`character.Character`'s. One character is in the game at a time. What it lacks may make the player raise
+another character, which has some of the sessions (:mod:`l2_agent.roster`).
 """
 
 from __future__ import annotations
@@ -11,19 +11,22 @@ import json
 import logging
 import random
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from .aims import PlayerPlan
 from .character import Character
 from .config import STATE_DIR, CharacterConfig
-from .craft.handover import Handover
-from .craft.healer_wish import HealerWish
-from .craft.mana import ManaNeed, RechargePlay
-from .craft.smith_wish import SmithWish
+from .craft import CraftCircle
+from .craft.mana import ManaNeed
+from .craft.recipes import Recipe
 from .geomap import GeoMap
-from .knowledge import DATA_DIR
+from .knowledge import DATA_DIR, Point
 from .persona import Mood, Persona
 from .pilot import Pilot
+from .roster import MEMBERS, NeedBook, RemedyChoice, Roster, SessionChoice
+from .roster.helper import HelperPlay
+from .roster.supply import Supply
 from .session import SessionConfig
 from .travel import Frozen
 from .window import Window
@@ -47,48 +50,87 @@ class Agent:
     """Plays its characters, one at a time."""
 
     def __init__(self, name: str, logins: list[SessionConfig], cfg: CharacterConfig | None = None,
-                 state_dir: Path = STATE_DIR, pilot=None, geomap: GeoMap | None = None, healer: bool = False,
-                 smith: bool = False):
+                 state_dir: Path = STATE_DIR, pilot=None, geomap: GeoMap | None = None):
         self.name = name
         #: the windows beside the main character (``l2_agent.pilot.Pilot``), served from its pump
         self.pilot = pilot
         self.persona = Persona.load(state_dir / "persona" / f"{name}.json", name)
         self.mood = Mood(self.persona)
         self.rng = random.Random(f"{name}/{time.time()}")
-        #: a crafter's own healer (``healer``: it may raise one): the character of some sessions until it can recharge,
-        #: a window beside the crafter from then on
-        self.wish = HealerWish(logins[0], self.persona, state_dir, self.rng) if healer else None
-        #: a second dwarf (``smith``: it may raise one), which has some of the sessions
-        self.smith = SmithWish(logins[0], self.persona, state_dir, self.rng) if smith else None
-        twink = next((w for w in (self.wish, self.smith) if w is not None and w.plays()), None)
-        #: the player's dwarves, who work for one another
-        self.dwarves = {}
-        if self.smith is not None and self.smith.due():
-            self.dwarves = {login.account: login for login in (logins[0], self.smith.login())}
-        beside = twink is None and self.wish is not None and self.wish.grown()
-        if self.pilot is None and (beside or self.dwarves):
-            windows = [Window(self.wish.login(), pilot=logins[0].account, state_dir=state_dir)] if beside else []
-            self.pilot = pilot = Pilot(windows, role=RechargePlay, geo=GeoMap() if GEODATA.exists() else None)
-        if geomap is None:  # one map for the process: the pilot's windows search on it too (pilot.geo)
-            geomap = pilot.geo if pilot is not None and pilot.geo is not None else (GeoMap() if GEODATA.exists() else None)
+        cfg = cfg or CharacterConfig()
+        self.state_dir = state_dir
         self.plan = None
-        if (cfg or CharacterConfig()).aims:
+        if cfg.aims:
             self.plan = PlayerPlan.load(state_dir / "aims" / f"{name}.json", self.persona, name, self.rng)
             log.info("Aims of %s: %s", name, ", ".join(f"{w.aim} {w.weight:.2f}" for w in self.plan.aims.wanted))
-        self.characters = [Character(login, self.persona, self.mood, geomap, cfg, agent=name, plan=self.plan)
+        #: the account the mind and the supervisor know the player by
+        self.home = logins[0].account
+        #: what it lacks and the characters it has; ``None``: they are set from outside, or it goes for its second class
+        self.needs: NeedBook | None = None
+        self.roster: Roster | None = None
+        plays, beside = logins[0].account, []
+        if len(logins) == 1 and pilot is None and cfg.market and not cfg.second_class and not cfg.goal_level:
+            plays, beside = self._who_plays(logins[0])
+            logins = [self.roster.login(plays)]
+            if beside or self.roster.others:
+                self.pilot = pilot = Pilot([Window(self.roster.login(a), pilot=plays, state_dir=state_dir) for a in beside],
+                                           role=HelperPlay, geo=GeoMap() if GEODATA.exists() else None)
+        if geomap is None:  # one map for the process: the pilot's windows search on it too (pilot.geo)
+            geomap = pilot.geo if pilot is not None and pilot.geo is not None else (GeoMap() if GEODATA.exists() else None)
+        main = self.roster.main if self.roster is not None else ""
+        self.characters = [Character(login, self.persona, self.mood, geomap, self._cfg_of(cfg, login.account), agent=name,
+                                     plan=self.plan, needs=self.needs if login.account == main else None, home=self.home)
                            for login in logins]
-        if twink is not None:
-            log.info("%s plays %s this time", name, twink.account)
-            self.characters = [Character(twink.login(), self.persona, self.mood, geomap,
-                                         twink.cfg(cfg or CharacterConfig()), agent=name, plan=self.plan)]
         self.playing: Character | None = None
         self._since = 0.0
+        self._played_h = 0.0
         log.info("Persona of %s: %s", name, json.dumps({**self.persona.traits, **self.persona.motives}))
+
+    # -- which character -------------------------------------------------------------------------------------------------
+
+    def _who_plays(self, first: SessionConfig) -> tuple[str, list[str]]:
+        """
+        The player sits down: what it lacks, what it does about it, whether that takes one more character. The account it
+        plays this time, and those in a window beside it.
+        """
+        self.needs = NeedBook.load(self.state_dir / "needs" / f"{self.name}.json")
+        self.roster = Roster(self.name, self.persona, first, self.state_dir)
+        self.roster.look()
+        crafters = self.state_dir / "market" / "crafters" / f"{self.name}.json"
+        choice, now = RemedyChoice(self.persona, self.needs), self.roster.situation(_knows_any(crafters))
+        remedies = choice.decide(now)
+        wanted = choice.makes(now, self.rng, self.plan.wants_twink() if self.plan is not None else "") \
+            if self.roster.raising is None else None
+        if wanted is not None:
+            self.roster.add(wanted)
+        self.needs.save()
+        sessions = SessionChoice(self.roster, self.needs, self.rng)
+        plays = sessions.plays()
+        beside = sessions.beside(plays)
+        log.info("%s lacks %s; does %s; plays %s%s", self.name,
+                 ", ".join(f"{n.kind} {n.loss:.1f} h of 10 ({n.sessions})" for n in self.needs.needs()) or "nothing",
+                 ", ".join(f"{k}: {r}" for k, r in remedies.items()) or "nothing about it", plays,
+                 f", beside it {', '.join(beside)}" if beside else "")
+        return plays, beside
+
+    def _cfg_of(self, cfg: CharacterConfig, account: str) -> CharacterConfig:
+        """Without a mind a character still being raised is over for today at its level."""
+        member = self.roster.member(account) if self.roster is not None else None
+        return replace(cfg, goal_level=member.goal) if member is not None and member.raising and not cfg.mind else cfg
+
+    def _session_over(self) -> None:
+        """What came of the session, for the next one."""
+        if self.roster is None or not self._played_h:
+            return
+        self.needs.end_session()
+        self.needs.save()
+        self.roster.played(self.characters[0].account, self._played_h)
 
     def run(self, max_minutes: float = 0.0) -> None:
         """Play until every character has reached its goal or the time is over."""
         end = time.time() + max_minutes * 60 if max_minutes else float("inf")
         over = False  # the session ended as planned: the character may leave an offline store
+        began = time.time()
         try:
             self._play(self.characters[0])
             while time.time() < end:
@@ -102,7 +144,6 @@ class Agent:
                     left = self._others()
                     if not left:
                         over = True
-                        self._to_the_crafter()
                         return
                     self._play(self.rng.choice(left))
                 elif self.playing.traveller.frozen:
@@ -116,8 +157,12 @@ class Agent:
                     self._take_break()
             over = True
         finally:
+            if over:
+                self._to_the_main_one()
             if self.playing is not None:
                 self.playing.log_out(offline=over)
+            self._played_h = (time.time() - began) / 3600.0
+            self._session_over()
             if self.pilot is not None:
                 self.pilot.leave_all()
 
@@ -143,8 +188,8 @@ class Agent:
             character.hunter.between = buff_run.between
             if character.cfg.market:
                 character.workshop.tell_mana = self._mana_wanted
-                if self.dwarves and character.market.craft is not None:
-                    character.handover = Handover(character, character.market.craft.circle, self.pilot, self.dwarves)
+                if self.roster is not None and self.roster.others:
+                    character.handover = self._supply(character)
             if character.clan_desk is not None:
                 character.clan_desk.windows = self.pilot.clanless
             if character.mind is not None:
@@ -160,13 +205,26 @@ class Agent:
     def _mana_wanted(self, mp: float) -> None:
         self.pilot.mana = ManaNeed(mp) if mp > 0.0 else None
 
-    def _to_the_crafter(self) -> None:
-        """The healer is raised: it goes to the crafter, whose window beside it is from the next session on."""
-        if self.wish is None or self.playing is None or self.playing.account != self.wish.account:
+    def _supply(self, character: Character) -> Supply:
+        """What it has for the player's other characters."""
+        craft, s = character.market.craft, character.session
+        circle = craft.circle if craft is not None else CraftCircle(
+            character.account, character.market.root / "circle" / f"{self.name}.json",
+            lambda ids: [Recipe.of(r) for r in s.knowledge.recipes(ids=ids)])
+        accounts = [self.roster.main, *self.roster.others]
+        # who has not been in the game yet has told the circle nothing: nothing is brought there
+        return Supply(character, circle, self.pilot, {a: self.roster.login(a) for a in accounts})
+
+    def _to_the_main_one(self) -> None:
+        """A helper that is raised goes to where the main character left the game: from now on it is a window beside it."""
+        if self.roster is None or self.playing is None or self.playing.session is None or self.playing.left_offline:
             return
-        spot = self.wish.meeting()
-        if spot is not None and not self.playing.traveller.reach(spot):
-            log.warning("The healer did not get to the crafter at %s", spot)
+        member = self.roster.member(self.playing.account)
+        if member is None or not MEMBERS[member.kind].window or self.playing.session.char.level < member.goal:
+            return
+        spot = self.roster.status(self.roster.main).get("position")
+        if spot and not self.playing.traveller.reach(Point(*(int(v) for v in spot))):
+            log.warning("%s did not get to the main character at %s", member.account, spot)
 
     def _others(self) -> list[Character]:
         return [c for c in self.characters if c is not self.playing and not c.done]
@@ -188,3 +246,11 @@ class Agent:
         log.info("A break of %.0f s", away)
         self.playing.pause(away)
         self.mood.break_at = time.time()
+
+
+def _knows_any(path: Path) -> bool:
+    """The file of the crafters a player knows (``market.crafters``) names one."""
+    try:
+        return bool(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return False

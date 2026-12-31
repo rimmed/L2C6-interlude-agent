@@ -1,6 +1,7 @@
 """
-What one dwarf made for another of the same player goes over as between two game windows: the one played goes to where the
-other left the game, opens a window with that one, trades it the goods and closes the window again.
+What one character has for another of the same player (a crafter's work, the materials for it, adena) goes over as between
+two game windows: the one played goes to where the other left the game, opens a window with that one, trades it the goods
+and closes the window again.
 An offline store of the other one ends with that, as whenever its player enters the game.
 """
 
@@ -15,12 +16,15 @@ from ..escort import Escort
 from ..knowledge import Point
 from ..session import SessionConfig
 from ..window import Window
-from .circle import CraftCircle, Smith
+from ..craft.circle import CraftCircle, Smith
 
 log = logging.getLogger(__name__)
 
 #: the other one gets a share of the adena when it has less than one part in so many of what this one has
 POORER, SHARE = 4, 0.3
+#: a character that does not craft tells the crafter of so many shots it would have, and of this many pieces of gear; it
+#: brings the crafter materials from so many on
+SHOTS_WANTED, GEAR_WANTED, MATERIALS_LEAST = 3000, 3, 20
 #: only adena is not worth the way under this
 ADENA_LEAST = 100_000
 #: the window has this long to enter the game; a handover that failed is tried again after this
@@ -38,8 +42,8 @@ class TakePlay(BufferPlay):
         return {**super().describe(), "role": "taker"}
 
 
-class Handover:
-    """Brings the other dwarves of the circle what they lack. ``logins``: the accounts of this player's dwarves."""
+class Supply:
+    """Brings the others of the circle what they lack. ``logins``: the accounts of this player's characters."""
 
     def __init__(self, character, circle: CraftCircle, pilot, logins: dict[str, SessionConfig],
                  clock: Callable[[], float] = time.time):
@@ -58,11 +62,40 @@ class Handover:
         for smith in self.circle.others():
             if smith.account not in self.logins or not smith.position:
                 continue
-            goods = self.character.market.craft.goods_for(smith)
+            goods = self.goods_for(smith)
             adena = int(s.adena * SHARE) if smith.adena * POORER < s.adena else 0
             if goods or adena >= ADENA_LEAST:
                 return smith, goods, adena
         return None
+
+    def goods_for(self, smith: Smith) -> dict[int, int]:
+        """What of the bag ``smith`` needs more than this character: item id -> count."""
+        m, s = self.character.market, self.character.session
+        if m.craft is not None:
+            return m.craft.goods_for(smith)
+        goods = {i: min(n, s.item_count(i)) for i, n in smith.needs.items()}
+        if smith.craft:  # its loot is what the crafter works with; what it gathers for an order of its own stays
+            kept = m._keeps()
+            for i in {int(i["item_id"]) for i in s.char.items if not i.get("equipped")}:
+                spare = s.item_count(i) - kept.get(i, 0)
+                if m._is_material(i) and spare >= MATERIALS_LEAST:
+                    goods[i] = max(goods.get(i, 0), spare)
+        return {i: n for i, n in goods.items() if n > 0}
+
+    def tell(self) -> None:
+        """Write down what this character would have the crafters of its player make: one that crafts tells by itself."""
+        c, s = self.character, self.character.session
+        if c.market.craft is not None:
+            c.market.craft.tell()
+            return
+        shot, needs = c.equipment._shot_item(), {}
+        if shot and (lacks := SHOTS_WANTED - s.item_count(shot)) > 0:
+            needs[shot] = lacks
+        if c.market.gear is not None:
+            made = [w["item_id"] for w in c.market.gear.wishes() if self.circle.maker(w["item_id"]) is not None]
+            needs.update((i, 1) for i in made[:GEAR_WANTED])
+        self.circle.tell(Smith(self.circle.account, s.conn.character_name, s.char.level, adena=s.adena,
+                               position=[int(v) for v in s.position], needs=needs, at=self.clock()))
 
     def go(self) -> bool:
         """Bring it; whether it went over."""
@@ -90,3 +123,4 @@ class Handover:
         self.circle.handed(smith.account, goods, adena)
         log.info("Handed %s to %s, and %d adena", goods, smith.name, adena)
         return True
+

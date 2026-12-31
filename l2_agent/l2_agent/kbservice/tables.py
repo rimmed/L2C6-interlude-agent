@@ -16,8 +16,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ..knowledge import (DANGER_LEVELS, DANGER_RADIUS, DATA_DIR, FIERCE_BELOW, FIERCE_FLOOR, FIERCE_REACH, PACK_BELOW,
-                         PACK_FLOOR, PACK_REACH, Area, Point)
+from ..knowledge import (DANGER_LEVELS, DANGER_RADIUS, DATA_DIR, FIERCE_BELOW, FIERCE_FLOOR, FIERCE_REACH, HARSH_REACH,
+                         PACK_BELOW, PACK_FLOOR, PACK_REACH, Area, Point, too_strong_from)
 from . import mob_clans
 
 #: the way to a place is looked at this often, and so far above and below the straight line
@@ -291,6 +291,20 @@ class KbTables:
             near = ((cx - x) ** 2 + (cy - y) ** 2 <= FIERCE_REACH ** 2) & (np.abs(cz - z) < WAY_FLOOR)
             most = max(most, float(count[near].sum()))
         return round(most)
+
+    def harsh_ways(self, ways: list, level: int) -> list[bool]:
+        """For each straight way ((x, y, z), (x, y, z)): an aggressive monster far above ``level`` stands by it (:func:`..knowledge.too_strong_from`)."""
+        x, y, z, lv, _ = self._fierce_arrays
+        strong = lv >= too_strong_from(level)
+        x, y, z, out = x[strong], y[strong], z[strong], []
+        for a, b in ways:
+            (ax, ay, az), (bx, by, bz) = a, b
+            lo, hi = np.searchsorted(x, (min(ax, bx) - HARSH_REACH, max(ax, bx) + HARSH_REACH))
+            dx, dy = bx - ax, by - ay
+            along = np.clip(((x[lo:hi] - ax) * dx + (y[lo:hi] - ay) * dy) / ((dx * dx + dy * dy) or 1.0), 0.0, 1.0)
+            near = (x[lo:hi] - ax - along * dx) ** 2 + (y[lo:hi] - ay - along * dy) ** 2 <= HARSH_REACH ** 2
+            out.append(bool((near & (np.abs(z[lo:hi] - az - along * (bz - az)) < WAY_FLOOR)).any()))
+        return out
 
     @cached_property
     def _packs(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:

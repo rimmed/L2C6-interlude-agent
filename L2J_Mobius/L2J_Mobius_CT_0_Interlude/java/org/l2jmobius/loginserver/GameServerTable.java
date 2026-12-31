@@ -41,6 +41,7 @@ import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
 
 import org.l2jmobius.commons.database.DatabaseFactory;
+import org.l2jmobius.commons.network.ClientOrigin;
 import org.l2jmobius.commons.util.IXmlReader;
 import org.l2jmobius.commons.util.Rnd;
 import org.l2jmobius.commons.util.Subnet;
@@ -324,6 +325,10 @@ public class GameServerTable implements IXmlReader
 		private boolean _isShowingBrackets;
 		private int _maxPlayers;
 		
+		// The same for the agents, port 0: the game server has none for them.
+		private int _agentPort;
+		private int _maxAgents;
+		
 		/**
 		 * Instantiates a new game server info.
 		 * @param id the id
@@ -482,17 +487,18 @@ public class GameServerTable implements IXmlReader
 		}
 		
 		/**
-		 * Gets the current player count.
+		 * Gets how many of this origin are in the game.
+		 * @param origin people or agents
 		 * @return the current player count
 		 */
-		public int getCurrentPlayerCount()
+		public int getCurrentPlayerCount(ClientOrigin origin)
 		{
 			if (_gst == null)
 			{
 				return 0;
 			}
 			
-			return _gst.getPlayerCount();
+			return _gst.getPlayerCount(origin);
 		}
 		
 		public boolean canLogin(LoginClient client)
@@ -503,8 +509,14 @@ public class GameServerTable implements IXmlReader
 				return false;
 			}
 			
+			// Agents play through a port of their own.
+			if (client.getOrigin().isAgent() && !hasAgentPort())
+			{
+				return false;
+			}
+			
 			// GM_ONLY status or full server only allows superior access levels accounts to login.
-			if ((_status == ServerStatus.STATUS_GM_ONLY) || (getCurrentPlayerCount() >= getMaxPlayers()))
+			if ((_status == ServerStatus.STATUS_GM_ONLY) || (getCurrentPlayerCount(client.getOrigin()) >= getMaxPlayers(client.getOrigin())))
 			{
 				return client.getAccessLevel() > 0;
 			}
@@ -533,11 +545,28 @@ public class GameServerTable implements IXmlReader
 		
 		/**
 		 * Gets the port.
+		 * @param origin people or agents
 		 * @return the port
 		 */
-		public int getPort()
+		public int getPort(ClientOrigin origin)
 		{
-			return _port;
+			return origin.isAgent() ? _agentPort : _port;
+		}
+		
+		public boolean hasAgentPort()
+		{
+			return _agentPort > 0;
+		}
+		
+		/**
+		 * Sets where the agents play and how many of them.
+		 * @param port the port of the agents, 0 for none
+		 * @param maxAgents the most agents at once
+		 */
+		public void setAgents(int port, int maxAgents)
+		{
+			_agentPort = port;
+			_maxAgents = maxAgents;
 		}
 		
 		/**
@@ -560,11 +589,12 @@ public class GameServerTable implements IXmlReader
 		
 		/**
 		 * Gets the max players.
+		 * @param origin people or agents
 		 * @return the max players
 		 */
-		public int getMaxPlayers()
+		public int getMaxPlayers(ClientOrigin origin)
 		{
-			return _maxPlayers;
+			return origin.isAgent() ? _maxAgents : _maxPlayers;
 		}
 		
 		/**
