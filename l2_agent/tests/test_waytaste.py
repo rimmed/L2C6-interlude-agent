@@ -1,5 +1,6 @@
 """Ways to a player's taste: along the road, round the monsters, on a lane of its own, on a made-up flat region."""
 
+import os
 import random
 import tempfile
 import threading
@@ -7,9 +8,11 @@ import unittest
 from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
+from l2_agent.config import CharacterConfig
 from l2_agent.geomap import GeoMap, way_length
 from l2_agent.groundmap import TABLE, GroundMap
 from l2_agent.knowledge import Point
@@ -153,6 +156,17 @@ class TasteTest(unittest.TestCase):
         one = Persona.draw("a")
         self.assertEqual(WayTaste.of(one, "a"), WayTaste.of(one, "a"))
         self.assertNotEqual(WayTaste.of(one, "a").lane, WayTaste.of(one, "b").lane)
+
+
+class SwitchTest(unittest.TestCase):
+    """The ways to a taste are the usual ones (user, 2026-12-31)."""
+
+    def test_on_unless_turned_off(self):
+        for value, on in ((None, True), ("1", True), ("0", False)):
+            with mock.patch.dict(os.environ, {} if value is None else {"L2_ROADS": value}):
+                if value is None:
+                    os.environ.pop("L2_ROADS", None)
+                self.assertEqual(CharacterConfig().roads, on)
 
 
 class JourneyTest(unittest.TestCase):
