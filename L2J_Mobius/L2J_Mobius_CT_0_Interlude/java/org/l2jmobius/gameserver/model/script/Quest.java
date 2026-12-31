@@ -1596,7 +1596,7 @@ public class Quest implements IEventTimerEvent<String>, IEventTimerCancel<String
 	 */
 	public void addKillId(int... npcIds)
 	{
-		setAttackableKillId(kill -> onKill(kill.getTarget(), kill.getAttacker(), kill.isSummon()), npcIds);
+		setAttackableKillId(this::notifyKill, npcIds);
 	}
 	
 	/**
@@ -1605,7 +1605,23 @@ public class Quest implements IEventTimerEvent<String>, IEventTimerCancel<String
 	 */
 	public void addKillId(Collection<Integer> npcIds)
 	{
-		setAttackableKillId(kill -> onKill(kill.getTarget(), kill.getAttacker(), kill.isSummon()), npcIds);
+		setAttackableKillId(this::notifyKill, npcIds);
+	}
+	
+	/**
+	 * Runs {@link #onKill(Npc, Player, boolean)} for a killed monster.<br>
+	 * Quests run it {@link RatesConfig#QUEST_KILL_MULTIPLIER} times, as if so many monsters were killed one after another:<br>
+	 * every run checks the quest state and the item limits again, so a quest never gets more than it asks for.
+	 * @param kill the kill event
+	 */
+	private void notifyKill(OnAttackableKill kill)
+	{
+		// Scripts that are not quests (AI, events) have no positive id.
+		final int runs = (getId() > 0) && !RatesConfig.QUEST_KILL_MULTIPLIER_EXCLUDED_QUESTS.contains(getId()) ? RatesConfig.QUEST_KILL_MULTIPLIER : 1;
+		for (int i = 0; i < runs; i++)
+		{
+			onKill(kill.getTarget(), kill.getAttacker(), kill.isSummon());
+		}
 	}
 	
 	/**
