@@ -237,7 +237,7 @@ class Navigator:
         if self.trip is None:
             return self.geomap.find_path(start, target, danger)
         route = self.geomap.find_path(start, target, danger, self.trip)
-        return route and self._lanes.shape(start, route, self.trip)
+        return route and self._lanes.shape(start, route, self.trip, danger)
 
     def _walk(self, target: Point, arrive: float, timeout: float, interrupt, max_detours: int,
               passed: Callable[[], bool] | None = None) -> bool:

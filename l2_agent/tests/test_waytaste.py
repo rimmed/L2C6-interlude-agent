@@ -125,6 +125,17 @@ class LaneTest(unittest.TestCase):
     def test_not_into_a_wall(self):
         self.assertTrue(all(p.y < ROAD_Y + 32 for p in self.shaped(1.0, wall=True)))
 
+    def test_no_closer_to_the_monsters_the_way_goes_round(self):
+        start, route = Point(3000, 20000, 0), [Point(3500, 20000, 0), Point(4000, 20000, 0)]
+        beside = [(3500, 20400, 0, 380)]  # its sight ends just beside the way, on the right
+        with tempfile.TemporaryDirectory() as tmp:
+            shaper = LaneShaper(flat(Path(tmp)))
+            free, wary = (shaper.shape(start, route, trip(lane=1.0), d) for d in ((), beside))
+            left = shaper.shape(start, route, trip(lane=-1.0), beside)
+        self.assertGreater(free[0].y, 20100)
+        self.assertLess(wary[0].y, 20040)
+        self.assertLess(left[0].y, 19900)
+
     def test_a_short_leg_stays(self):
         with tempfile.TemporaryDirectory() as tmp:
             route = [Point(3150, ROAD_Y, 0), Point(3650, ROAD_Y, 0)]

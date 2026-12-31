@@ -9,7 +9,10 @@ from __future__ import annotations
 import math
 import random
 
-from .geomap import FLOATS, GeoMap
+import numpy as np
+
+from . import pathfinder
+from .geomap import CELL, FLOATS, GeoMap
 from .knowledge import Point
 from .waytaste import Trip
 
@@ -31,24 +34,45 @@ class LaneShaper:
     def __init__(self, geomap: GeoMap):
         self.geomap = geomap
 
-    def shape(self, start: Point, route: list[Point], trip: Trip) -> list[Point]:
+    def shape(self, start: Point, route: list[Point], trip: Trip, danger: list[tuple] = ()) -> list[Point]:
         """
         ``route`` with its turns but the last moved to the trip's lane, each as far as there is a clear walk to it and
         from it on to the next turn: all of it, a part of it, a little to the other side, or not at all. Long legs get turns of their own.
+        ``danger``: the monsters the way keeps away from (:meth:`.geomap.GeoMap.find_path`); no turn moves closer to them.
         """
         out, last = [], start
         route = self._broken(start, route)
+        rows = np.array(danger, np.float64).reshape(-1, 4)
         for turn, after in zip(route, route[1:]):
             leg = min(last.distance(turn.x, turn.y), turn.distance(after.x, after.y))
             if leg >= SHORT_LEG:
+                threats = self._near(rows, last, turn, after)
                 # the same turn sways the same way when the rest of the way is planned again
                 sway = random.Random(f"{trip.seed}/{turn.x}/{turn.y}").uniform(-1.0, 1.0)
                 width, own = (WIDTH, SWAY) if self._on_road(turn) else (FIELD_WIDTH, FIELD_SWAY)
                 side = max(-BEND * leg, min(BEND * leg, trip.lane * width + sway * own))
-                turn = next((p for share in (1.0, 0.6, 0.3, -0.4) if (p := self._aside(last, turn, after, side * share)) is not None), turn)
+                turn = next((p for share in (1.0, 0.6, 0.3, -0.4) if (p := self._aside(last, turn, after, side * share)) is not None
+                             and (not threats.count or self._exposed(threats, last, p, after)
+                                  <= self._exposed(threats, last, turn, after) + 0.5)), turn)
             out.append(turn)
             last = turn
         return [*out, *route[-1:]]
+
+    @staticmethod
+    def _near(rows: np.ndarray, *way: Point) -> pathfinder.Danger:
+        """The monsters (rows of x, y, z, range) that may see somebody on the way over these spots or beside it."""
+        if not len(rows):
+            return pathfinder.NO_DANGER
+        spots, reach = np.array([(p.x, p.y) for p in way], float), rows[:, 3] + FIELD_WIDTH + FIELD_SWAY
+        near = rows[((rows[:, :2] >= spots.min(0) - reach[:, None]) & (rows[:, :2] <= spots.max(0) + reach[:, None])).all(1)]
+        near[:, :2] //= CELL
+        near[:, 3] /= CELL
+        return pathfinder.danger(near)
+
+    def _exposed(self, threats: pathfinder.Danger, *way: Point) -> float:
+        """What the walk over these spots costs in sight of the monsters."""
+        cell = self.geomap.cell
+        return sum(pathfinder.exposure(threats, *cell(a.x, a.y), *cell(b.x, b.y), b.z) for a, b in zip(way, way[1:]))
 
     def _on_road(self, spot: Point) -> bool:
         ground = self.geomap.ground
