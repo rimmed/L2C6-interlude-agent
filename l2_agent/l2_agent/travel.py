@@ -27,7 +27,7 @@ from .dialog import Talker
 from .journal import INTERRUPTED, REFUSED, recorded
 from .knowledge import TALKING_ISLAND, Area, Point
 from .mind.servitor import ServitorKeeper
-from .navigation import FAR_OFF, Navigator, describe_walk, judge_walk, other_level
+from .navigation import FAR_OFF, Frozen, Navigator, describe_walk, judge_walk, other_level
 from .regions import StartRegion, is_mage, region_of, town_areas
 from .session import Dialog, Npc, Session
 from .waytaste import Trip, WayTaste
@@ -188,10 +188,6 @@ def _walk_effort(a: Point, b: Point, levels: bool = True) -> float:
     if realm(a) != realm(b) or a.distance(b.x, b.y) > LONGEST_WALK:
         return float("inf")
     return a.distance(b.x, b.y) * DETOUR + (LEVEL_EFFORT if levels and other_level(a, b) else 0.0)
-
-
-class Frozen(Exception):
-    """The server ignores whatever the character does, walking too: only a new login helps, as it does a player."""
 
 
 class Traveller:

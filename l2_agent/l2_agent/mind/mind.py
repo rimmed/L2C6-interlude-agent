@@ -30,6 +30,7 @@ from ..huntcheck import HUNT_MIN
 from ..knowledge import NO_WAY, Point, find_place
 from ..market.deal import OFF, OK_RANGE, TRADE_RANGE
 from ..market.places import Landmark, landmark_in, nearest_market
+from ..navigation import Frozen
 from ..roles import role_of
 from ..rooms.table import dungeon_at
 from ..social import TOO_FAR, TRADE_REFUSALS, Social
@@ -787,6 +788,9 @@ class Mind:
             self._doing = directive.kind
             try:
                 ok, note = self._act(directive)
+            except Frozen:
+                self.book.finish(directive, False, "the server ignores the character")
+                raise
             except Exception as exc:  # noqa: BLE001 - reported to the mind, the game goes on
                 log.exception("Mind action %s", directive.kind)
                 ok, note = False, f"{type(exc).__name__}: {exc}"

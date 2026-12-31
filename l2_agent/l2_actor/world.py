@@ -211,8 +211,7 @@ class WorldState:
                 char.x, char.y, char.z = self.pos
                 char.radar.entries.clear()
                 self.pending_loot.clear()
-                self.target_id = 0
-                self.sitting = False
+                self.target_id = 0  # it teleports as it is: who sat goes on sitting there, and the server says no word of it
                 self.teleports += 1
                 return ["teleport"]
 
@@ -347,7 +346,6 @@ class WorldState:
             return ["kill"]
         if oid == char.object_id:
             self.dead = True
-            self.sitting = False
             self.dead_since = now
             self.target_id = 0
             self.pending_loot.clear()
