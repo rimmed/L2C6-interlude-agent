@@ -211,6 +211,9 @@ class GearWishTest(MarketCase):
         e = Equipment(session, traveller, SimpleNamespace(price=lambda _n, p: int(p * 1.2)),
                       SimpleNamespace(reserve=1000))
         self.assertEqual(e.best_upgrade()["item"], PLATE)  # no market: the merchant at once
+        traveller.nearest = lambda npcs: None  # the knowledge service went away meanwhile
+        self.assertIsNone(e.best_upgrade())
+        traveller.nearest = min
         e.wish = SimpleNamespace(from_merchant=lambda _item: False)
         self.assertIsNone(e.best_upgrade())
 

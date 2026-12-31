@@ -27,7 +27,7 @@ BIASES = ("prefer", "avoid")
 ASKED_REST = "rests (asked)"
 #: action -> its arguments: name -> (type, required)
 #: arguments the society's own code gives, not shown to a model
-INTERNAL = {("say", "missing"), ("lead", "raid"), ("party_play", "raid")}
+INTERNAL = {("say", "missing"), ("lead", "raid"), ("party_play", "raid"), ("buff_player", "volunteer")}
 ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "go_to": {"player": (str, False), "x": (int, False), "y": (int, False), "z": (int, False), "town": (bool, False)},
     "invite": {"player": (str, True), "distribution": (int, False)},
@@ -49,6 +49,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "gesture": {"name": (str, True)},
     "take_break": {"min": ((int, float), True)},
     "use_item": {"item_id": (int, True)},
+    # a healer's buffs for a player near that is not of the party; volunteer: leaves it to another who is at it already
+    "buff_player": {"player": (str, True), "volunteer": (bool, False)},
     "auto_shots": {},
     "town": {},
     "shop": {},

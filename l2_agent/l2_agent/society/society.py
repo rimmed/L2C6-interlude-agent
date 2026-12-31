@@ -34,6 +34,7 @@ from ..talk.phrases import ASKS_ON
 from ..talk.situation import ChatSituation
 from .buffs import BuffReminder
 from .clan_talk import ClanTalk
+from .favours import Answer, Favours
 from .intents import IntentMapper, Plan, asks_which_buff, near
 from .llm_backend import LLMTalkerBackend
 from .market_talk import MarketTalk, deal_words
@@ -67,7 +68,7 @@ log = logging.getLogger(__name__)
 #: seconds before an agent starts typing an answer (its typing time comes on top, in the agent's chat)
 REACTION_S = (1.0, 4.0)
 #: a chat line heard by several agents is decided once: lines with the same speaker and text this close are one
-SAME_LINE_S = 5.0
+SAME_LINE_S = 20.0
 #: "беру lith shaman": nobody tells that before each monster
 TARGET_TOLD = re.compile(r"^\s*(беру|б'ю|бю|атакую|пулю|тягну)\s+[a-zа-яіїє]{3,}")
 #: an agent's line is noted when it is sent to be typed; the chat brings it again within this long
@@ -97,6 +98,8 @@ PARTY_TIES = {"invite", "accept_invite", "decline_invite", "leave_party", "party
 SESSION_BUSINESS = {"log_out", "offline_shop"}
 #: a line of the party talk that came too soon after another is tried again after this, so many times
 AGAIN_S, TRIES = 1.5, 4
+#: a word to one who asked for buffs does not wait for the open chat's limit, only so long after another line
+FAVOUR_EVERY_S = 3.0
 
 
 def _same_clan(a: "Link", b: "Link", channel: str = "clan") -> bool:
@@ -201,6 +204,7 @@ class Society:
         #: what the agents and the players around them said lately: they hear the same chat
         self.phrases = PhraseMemory()
         self.buffs = BuffReminder(self.rng, hints=buff_hints, memory=self.phrases)
+        self.favours = Favours(self.rng)
         self.backends = {}  # agent -> the backend asked first (manual or llm), its answer polled
         self.decided: dict[tuple, float] = {}
         self.scheduled: list[Scheduled] = []
@@ -246,10 +250,10 @@ class Society:
         log.info("%s <- %s %s", link.name, command["kind"], json.dumps(command.get("args") or {}, ensure_ascii=False))
 
     def _say(self, link: Link, channel: str, text: str, to: str = "", now: float | None = None, why: str = "",
-             missing: dict[str, float] | None = None) -> bool:
-        """``missing``: buffs the line is about; the mind drops it when they are on by the time it is typed."""
+             missing: dict[str, float] | None = None, every: float | None = None) -> bool:
+        """``every``: this often instead of the channel's limit. ``missing``: buffs the line is about; the mind drops it when they are on by the time it is typed."""
         now = time.time() if now is None else now
-        if now - link.said_at.get(channel, 0.0) < CHANNEL_EVERY_S.get(channel, 2.0):
+        if now - link.said_at.get(channel, 0.0) < (CHANNEL_EVERY_S.get(channel, 2.0) if every is None else every):
             return False
         link.said_at[channel] = now
         args = {"channel": channel, "text": text, **({"to": to} if to else {}),
@@ -320,17 +324,19 @@ class Society:
             link.waiting = [w for w in link.waiting if w[1] > now]
             self._when_quiet(link, now)
         self._answers(now)
+        self._favours(self.favours.step(now), now)
         for s in sorted([s for s in self.scheduled if s.due <= now], key=lambda s: s.due):
             self.scheduled.remove(s)
             channel = s.channel
-            if self._say(s.link, channel, s.text, s.to, now, why=f"answer to {s.answering.get('speaker', '')}"):
+            if self._say(s.link, channel, s.text, s.to, now, why=f"answer to {s.answering.get('speaker', '')}",
+                         every=FAVOUR_EVERY_S if s.answering.get("backend") == "favours" else None):
                 self._record({**s.answering, "agent": s.link.name, "answer": s.text})
             elif s.tries > 0:  # a word of the party talk waits for the channel, with what goes with it
                 self.scheduled.append(replace(s, due=now + AGAIN_S, tries=s.tries - 1))
                 continue
             for c in s.then:
                 self._send(s.link, c)
-        self.decided = {k: t for k, t in self.decided.items() if now - t < 60.0}
+        self.decided = {k: d for k, d in self.decided.items() if now - d[0] < 60.0}
         for link in self.links:
             if link.state is not None and self.rng.random() < 0.05:
                 link.state.save()
@@ -356,6 +362,8 @@ class Society:
             for c in commands:
                 self._send(link, c)
             link.waiting = [w for w in link.waiting if w[0] != waited]
+        if kind in ("directive_done", "directive_failed", "directive_replaced", "ack"):
+            self._favours(self.favours.ended(link, e, now), now)
         if kind == "chat":
             self._chat(link, e, now)
         elif kind == "party_invite":
@@ -469,7 +477,10 @@ class Society:
             self.phrases.heard(str(e["name"]), str(e.get("text") or ""), now, OWN_LINE_S if ours else 1.0)
         if e.get("own"):
             self.buffs.said(link.name, str(e.get("text") or ""))
-        channel, fellow = str(e.get("channel") or ""), e.get("name") in {other.name for other in self.links}
+        fellows = {other.name for other in self.links}
+        if self.favours.hears(link, e, fellows, now):
+            return  # each agent decides on it by itself
+        channel, fellow = str(e.get("channel") or ""), e.get("name") in fellows
         # agents trade with each other as with players; without own_talk they say nothing else to each other
         trades = fellow and self.market_chat and not e.get("own") and (
             self.market.concerns(link, str(e.get("name")), str(e.get("text") or ""), now) if channel == "whisper"
@@ -477,9 +488,13 @@ class Society:
         if e.get("own") or fellow and not self.own_talk and not trades:
             return
         key = (str(e.get("name")), channel, str(e.get("text")), link.account if channel == "whisper" else "")
-        if any(k == key and now - t < SAME_LINE_S for k, t in self.decided.items()):
+        # 2026-12-31 two agents told of one line more than 5 s apart, and it was answered twice: a line is new when one
+        # who has told of it tells of it again
+        at, told = self.decided.get(key, (0.0, set()))
+        if now - at < SAME_LINE_S and link.account not in told:
+            told.add(link.account)
             return
-        self.decided[key] = now
+        self.decided[key] = (now, {link.account})
         hearers = []
         for other in self.links:
             if other.router is None or (channel == "whisper" and other is not link):
@@ -590,9 +605,31 @@ class Society:
         if text is None:
             self._record({**record, "plan": plan.answer, "answer": None})
             return
-        out = ("whisper", routed.speaker) if routed.channel == "whisper" else ("party", "")
+        out = self._same_chat(link, routed)
         self._schedule(link, out[0], text, out[1], now,
                        {**record, "plan": reply.key})
+
+    @staticmethod
+    def _same_chat(link: Link, routed: Routed) -> tuple[str, str]:
+        """Where an answer goes: (channel, to). A stranger does not hear the party's chat, who shouted is near."""
+        if routed.channel == "whisper":
+            return "whisper", routed.speaker
+        if routed.channel in ("clan", "alliance"):
+            return routed.channel, ""
+        return ("party" if routed.channel == "party" or routed.speaker in link.party else "all"), ""
+
+    def _favours(self, answers: list[Answer], now: float) -> None:
+        """Buffs for a player outside the party: the commands and the words of :class:`.Favours`."""
+        for a in answers:
+            line = {"speaker": a.routed.speaker, "channel": a.routed.channel, "text": a.routed.text, "kind": COMMAND,
+                    "intent": "buff", "backend": "favours", "plan": a.key or a.command["kind"]}
+            if a.command:
+                self._send(a.link, a.command)
+                self._record({**line, "agent": a.link.name, "answer": None})
+                continue
+            channel, to = self._same_chat(a.link, a.routed)
+            words = a.link.talker.words(a.link.talker.request(a.routed, a.link.status, a.key, now=now))
+            self._schedule(a.link, channel, words, to, now, line, tries=TRIES)
 
     def _told(self, hearers: list[tuple[Link, Routed]], line: dict, now: float) -> None:
         """A member tells how it is with it: what follows for us, and a word of one of us, or none."""

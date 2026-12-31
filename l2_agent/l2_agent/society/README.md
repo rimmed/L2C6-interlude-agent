@@ -16,6 +16,8 @@ python -m l2_agent.society answer Bramwell <id> "..."
 * `router.py` - whom a line is for (`me`, `party`, `all`) and its kind; frequent requests in Ukrainian and in Latin
   letters (follow, come, wait, sit, stand, pull, give shots, town, buff, heal, invite, leave, assist);
 * `intents.py` - a request -> port commands and the key of the answer; only the party and friends are obeyed;
+* `favours.py` - an ask for buffs from outside the party, of a player or another agent: each agent decides by itself
+  whether it does it (`buff_player`, `../mind/favour.py`) and what it says; called by its name it always answers;
 * `talker.py` - whether to answer, template words, answers from the state (level, shots, where), manual backend;
 * `style.py` - the persona's typing (length, small letters, `)))`, typos); no Russian goes out;
 * `memory.py` - `<STATE_DIR>/social/<agent>.json`: last 20 lines per player, attitude -1..1, facts;

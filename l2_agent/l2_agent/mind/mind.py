@@ -28,11 +28,11 @@ from ..density import entries_of, place_for, spots_for
 from ..equipment import shots_in_bag, shots_left
 from ..huntcheck import HUNT_MIN
 from ..knowledge import NO_WAY, Point, find_place
-from ..market.deal import OFF, OK_RANGE
+from ..market.deal import OFF, OK_RANGE, TRADE_RANGE
 from ..market.places import Landmark, landmark_in, nearest_market
 from ..roles import role_of
 from ..rooms.table import dungeon_at
-from ..social import Social
+from ..social import TOO_FAR, TRADE_REFUSALS, Social
 from ..talk.chooser import ReplyChooser
 from . import healer as _healer
 from . import party_play as _party_play
@@ -40,6 +40,7 @@ from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .errand import PartyErrand
 from .events import EventFeed
+from .favour import BuffFavour
 from .hot import HotReload
 from .party_play import PartyPlay
 from .port import MindPort, write_json
@@ -66,7 +67,7 @@ FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "
         "gesture", "choose_room", "clan_invite", "clan_answer", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
         "clan_steer", "clan_call", "clan_put", "clan_errand")
 #: what a dead character cannot do: refused, not put off until it is raised
-LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item")
+LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item", "buff_player")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -112,6 +113,8 @@ SCROLL_OF_ESCAPE = 736
 MODE_KEEP_S = 1800.0
 #: walks to a player it wants to trade with, who may walk on meanwhile
 TRADE_WALKS = 4
+#: how long the other's walk up to this one is waited for, each time
+COMES_S = 4.0
 
 
 #: the modules of the party play loaded again when their file changes, in this order (healer builds on party_play)
@@ -177,6 +180,7 @@ class Mind:
         self.talk = ReplyChooser(s.conn.character_name or "", character.persona)
         self.talk.listen(self.port.past_chat(), time.time())  # what it said before a new login is not said again
         self.social = Social(s)
+        self.favour = BuffFavour(character)
         self.play: PartyPlay | None = None
         #: shots for the others of the party, brought from the players' market
         self.errand = PartyErrand(s)
@@ -803,6 +807,23 @@ class Mind:
                     return oid
         return None
 
+    def _walk_up(self, oid: int) -> bool:
+        """Beside the player, within the reach of a trade; it may walk on meanwhile."""
+        s = self.session
+
+        def near() -> bool:
+            x, y = s.player_at(oid) or s.position[:2]
+            return s.distance(x, y) <= TRADE_RANGE
+
+        for _ in range(TRADE_WALKS):
+            if near():
+                return True
+            x, y = s.players.get(oid, s.position[:2])
+            if s.distance(x, y) > 100:
+                self.character.traveller.walk(Point(int(x), int(y), s.height_of(oid)), arrive=100)
+            s.wait_until(near, COMES_S)  # it is on its way here
+        return near()
+
     def _act(self, d: Directive) -> tuple[bool, str]:
         c, s, social, a = self.character, self.session, self.social, d.args
         k = d.kind
@@ -841,16 +862,13 @@ class Mind:
             oid = self._player(a["player"])
             if oid is None:
                 return False, "player not in sight"
-            for _ in range(TRADE_WALKS):  # it walks on meanwhile
-                x, y = s.players.get(oid, s.position[:2])
-                if math.hypot(x - s.position[0], y - s.position[1]) <= 150:
-                    break
-                c.traveller.walk(Point(int(x), int(y), s.position[2]), arrive=100)
-            else:
-                x, y = s.players.get(oid, s.position[:2])
-                if math.hypot(x - s.position[0], y - s.position[1]) > 150:
-                    return False, "did not get to the player"
-            return social.open_trade(oid), ""
+            if not self._walk_up(oid):
+                return False, "did not get to the player"
+            if social.open_trade(oid):
+                return True, ""
+            # the server had this one elsewhere: it knows now, and goes there
+            again = social.trade_refused == TOO_FAR and self._walk_up(oid) and social.open_trade(oid)
+            return again, "" if again else TRADE_REFUSALS.get(social.trade_refused, "no answer")
         if k == "trade_answer":
             return social.answer_trade(a["accept"]), ""
         if k == "trade_add":
@@ -880,6 +898,8 @@ class Mind:
             return True, ""
         if k == "use_item":
             return self._use(a["item_id"])
+        if k == "buff_player":
+            return self.favour.give(a["player"], self._player(a["player"]), bool(a.get("volunteer")))
         if k == "auto_shots":
             c.equipment.auto_shots()
             self._shots_on_at = time.time()

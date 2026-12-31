@@ -120,6 +120,17 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(self.t.position(ME, 11.0), (900, 0, Z))
         self.assertEqual(self.t.position(ME, 20.0), (800, 0, Z), "stands at the corner, not at the target")
 
+    def test_a_player_on_its_way_is_not_there_yet(self):
+        """2026-12-31: a trade was asked of one still walking up, and refused as too far."""
+        self.t.handle(moves(TANK, (500, 0, Z), (980, 0, Z)), 10.0)
+        self.assertEqual(self.s.players[TANK], (980, 0), "where it goes")
+        self.assertEqual(self.t.position(TANK, 11.0), (620, 0, Z))
+        self.t.sync(20.0)
+        self.assertEqual(self.t.tracks, {}, "it has arrived")
+        self.t.handle(moves(TANK, (980, 0, Z), (0, 0, Z)), 21.0)
+        self.t.handle(stops(TANK, (900, 0, Z)), 22.0)
+        self.assertEqual((self.s.players[TANK], self.t.tracks), ((900, 0), {}))
+
     def test_switched_off_it_is_as_before(self):
         self.t.enabled = False
         self.t.handle(moves(MOB, (0, 0, Z), (400, 0, Z)), 10.0)
