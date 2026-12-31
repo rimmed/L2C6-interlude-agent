@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from l2_agent.craft import RecipeBook, Workshop
+from l2_agent.craft.workshop import TRIES
 from l2_agent.journal import FAILED, INTERRUPTED, OK, REFUSED, Journal
 from l2_agent.testing import craft_test
 from l2_client import packets
@@ -47,6 +48,7 @@ class Server:
         self.recipe_books, self.book = {}, set(known)
         self.fails = self.deaf = False
         self.cheated = 0
+        self.asked = 0
         self.rests = self.sat = 0
 
     def item_count(self, item_id):
@@ -91,7 +93,9 @@ class Server:
             self.add(item["item_id"], -1)
             self.add(CRYSTAL, 9)
         elif op == 0xAF:
-            if self.fighting:
+            if self.asked:  # a trade or a party somebody asks for
+                self.asked -= 1
+            elif self.fighting:
                 self.system_messages.append((time.time(), 1135))
             elif struct.unpack_from("<i", args)[0] not in self.book:
                 self.cheated += 1
@@ -201,6 +205,14 @@ class WorkshopTest(unittest.TestCase):
         _, shop, recipe = hands(s)
         made = shop.craft(recipe, 2)
         self.assertEqual((made.runs, made.stopped, s.item_count(ORE)), (0, "in combat", 30))
+
+    def test_somebody_asks_for_a_trade_meanwhile(self):
+        for asked, runs, why in ((TRIES - 1, 2, ""), (TRIES, 0, "no answer")):
+            s = Server({ORE: 30, CRYSTAL: 10}, known={20})
+            s.asked = asked
+            _, shop, recipe = hands(s)
+            made = shop.craft(recipe, 2)
+            self.assertEqual((made.runs, made.stopped), (runs, why))
 
     def test_a_failed_attempt_costs_the_materials(self):
         s = Server({ORE: 6, CRYSTAL: 2}, known={20})

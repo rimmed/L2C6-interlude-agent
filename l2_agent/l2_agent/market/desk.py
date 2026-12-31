@@ -95,6 +95,9 @@ MORE_FROM = 0.5
 USED_UP = 0.5
 #: it begins to haggle for the shots it needs at this share of the most it pays
 SHOTS_BID = 0.85
+#: ... and for the recipe of a shot. 2026-12-31 crafters who could pay 10 000 bid 2 500 where the stores asked 4 200 to 5 400:
+#: one of nine talks ended in a deal
+SHOT_RECIPE_BID = 0.6
 #: a stay in the store this long without a sale was in vain; after this long half of it is forgotten
 VAIN_FROM_S, VAIN_HALF_S = 600.0, 3600.0
 #: a stay that sold less than this share of the goods: the next one is in another town, and this one left alone so long
@@ -163,6 +166,8 @@ class MarketDesk:
         self._for_nothing: tuple[int, float] = (0, 0.0)
         #: what it would buy from players (:meth:`wants`), by item
         self.wanting: dict[int, dict] = {}
+        #: a crafter's work while it waits for the partner of a deal (:class:`DirectDeal`), given what it has promised
+        self.bench: Callable[[dict[int, int]], Callable[[Callable[[], bool]], bool] | None] = lambda _promised: None
         self.stowed: set[int] = set()
         for e in self.log.read():
             if e.get("kind") == "deposit":
@@ -881,6 +886,8 @@ class MarketDesk:
             bid = p.bid(i)
             if i == shot_item:  # 6 for what costs a crafter 10 and at the merchant 12 ends every talk
                 bid = max(bid, int(most * SHOTS_BID))
+            elif i in SHOT_RECIPES and i in crafts:
+                bid = max(bid, int(most * SHOT_RECIPE_BID))
             craft = {"recipe" if self.stock.kind(i) == "recipe" else "craft": True} if i in crafts or i in CRYSTALS else {}
             out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": n, "bid": min(bid, most),
                         "most": most, "value": round(p.value(i)), **craft})
@@ -905,7 +912,8 @@ class MarketDesk:
         dd = DirectDeal(self.session, social, self.prices.honesty, self.rng, say,
                         lambda x, y, z: self._walk_to(x, y, 80.0, z), self.session.knowledge.item_name, self.log,
                         lambda spot, stop: self._go_meet(spot, stop),
-                        lambda open_: self._sell_beside(give) if open_ else self._close_store())
+                        lambda open_: self._sell_beside(give) if open_ else self._close_store(),
+                        lambda: self.bench(give))
         result = dd.run(player, give, take, wait_s, spoke, off, place, town, heard)
         if result.status == "done":
             adena = take.get(57, 0) or give.get(57, 0)

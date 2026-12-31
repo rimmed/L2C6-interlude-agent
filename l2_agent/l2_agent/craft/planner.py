@@ -350,6 +350,11 @@ class CraftPlanner:
             and self.demand.chance(item_id, self.sells_unseen(item_id)) >= SEEMS_SURE
         return SPENDS_SURE if sure and recipe.success_rate >= 100 else SPENDS
 
+    def sought(self) -> bool:
+        """The players look for shots it can make: they sell out or are asked for."""
+        return any(r.product_id in self.shots and r.mp <= (self.session.char.max_mp or 0) and self.spends(r) == SPENDS_SURE
+                   and not self.book.refusal(r) for r in self.finals())
+
     def sells_unseen(self, item_id: int) -> float:
         """The chance that a thing nobody was seen to buy sells: gear by who is about, a part to other crafters only."""
         return SELLS * self.interest(item_id) if item_id in self.shots or self.is_gear(item_id) else PART_SELLS
