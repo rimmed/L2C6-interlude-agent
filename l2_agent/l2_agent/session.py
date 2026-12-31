@@ -31,6 +31,7 @@ from .clan.state import PACKETS as CLAN_PACKETS
 from .clan.state import ClanState
 from .journal import Journal
 from .knowledge import Knowledge, Point
+from .place_report import PlaceReport
 from .tracking import PACKETS, Track, Tracker
 
 log = logging.getLogger(__name__)
@@ -195,6 +196,10 @@ class Session:
         self.chat: deque[dict] = deque(maxlen=CHAT_KEPT)
         #: where everybody in sight is now, the character too (:attr:`position`, :attr:`motion`)
         self.tracker = Tracker(self, cfg.tracking)
+        #: tells the server where the character is, as the game client does
+        self.place_report = PlaceReport(self.send, cfg.server_speed)
+        #: when the packets were read last: one that comes now has waited since then at most
+        self._read_at = 0.0
         #: ground height at (x, y) nearest to z, set by the navigator that has the geodata
         self.ground: Callable[[float, float, float], int | None] | None = None
         self.dialog: Dialog | None = None
@@ -351,11 +356,15 @@ class Session:
     # ------------------------------------------------------------------
 
     def pump(self, timeout: float = 0.05) -> None:
-        for body in self.conn.poll(timeout):
+        unread_since = self._read_at
+        bodies = self.conn.poll(timeout)
+        self._read_at = time.time()
+        for body in bodies:
             now = time.time()  # after the wait: an answer must not look older than the request it answers
             self.journal.note_received(body, now, HANDLED)
             self.world.handle(body, now)
             self.tracker.handle(body, now)
+            self.place_report.handle(body, self.world.char.object_id, now, unread_since)
             self._handle(body, now)
             for listener in self.listeners:
                 listener(body, now)
