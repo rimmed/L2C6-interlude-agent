@@ -1996,6 +1996,7 @@ def parse_private_store_msg(body: bytes) -> dict:
 
 #: CharInfo between the base class and the title: 12 paperdoll ids, the C6 block of shorts with two augmentation ids
 #: (48 bytes), 14 ints of flags and speeds, 4 doubles, hair style / colour and face
+_CHAR_INFO_TO_FLAGS = 12 * 4 + 48  # the PvP flag, then the karma
 _CHAR_INFO_TO_TITLE = 12 * 4 + 48 + 14 * 4 + 4 * 8 + 3 * 4
 #: after the title: clan, crest, ally, ally crest, relation, then the bytes sitting, running, combat, dead, invisible,
 #: mount and the private store
@@ -2003,12 +2004,18 @@ _CHAR_INFO_TITLE_TO_STORE = 5 * 4 + 6
 
 
 def parse_char_info_store(body: bytes) -> dict:
-    """CharInfo (0x03): the player's ``title``, clan and alliance, whether it ``sits``, its private store (``store``)."""
+    """
+    CharInfo (0x03): the player's ``title``, clan and alliance, whether it ``sits``, its private store (``store``),
+    whether it is flagged for PvP (``pvp``) and its ``karma``.
+    """
     name_end = _read_utf16le_string(body, 21)[1]
+    flags = name_end + 12 + _CHAR_INFO_TO_FLAGS
+    pvp, karma = struct.unpack_from("<ii", body, flags) if flags + 8 <= len(body) else (0, 0)
     pos = name_end + 12 + _CHAR_INFO_TO_TITLE
     title, pos = _read_utf16le_string(body, pos)
     clan_id, _crest, ally_id = struct.unpack_from("<iii", body, pos) if pos + 12 <= len(body) else (0, 0, 0)
     pos += _CHAR_INFO_TITLE_TO_STORE
     if pos >= len(body):
         return {}
-    return {"title": title, "sits": body[pos - 6] == 0, "store": body[pos], "clan_id": clan_id, "ally_id": ally_id}
+    return {"title": title, "sits": body[pos - 6] == 0, "store": body[pos], "clan_id": clan_id, "ally_id": ally_id,
+            "pvp": bool(pvp), "karma": karma}

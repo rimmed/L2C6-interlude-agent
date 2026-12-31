@@ -60,12 +60,12 @@ class Writer:
         return self
 
 
-def char_info(name="Borvik", title="", sitting=True, store=packets.STORE_SELL) -> bytes:
+def char_info(name="Borvik", title="", sitting=True, store=packets.STORE_SELL, pvp=0, karma=0) -> bytes:
     """CharInfo as CharInfo.writeImpl writes it (Interlude)."""
     w = Writer(0x03).i(-80800, 149700, -3040, 0, 268500001).s(name).i(4, 0, 54)
     w.i(*range(12))  # paperdoll
     w.h(0, 0, 0, 0).i(0).h(*[0] * 12).i(0).h(0, 0, 0, 0)
-    w.i(0, 0, 333, 300, 0, 0, 120, 80, 50, 50, 0, 0, 0, 0).f(1.0, 1.0, 9.0, 18.0).i(1, 2, 3).s(title)
+    w.i(pvp, karma, 333, 300, pvp, karma, 120, 80, 50, 50, 0, 0, 0, 0).f(1.0, 1.0, 9.0, 18.0).i(1, 2, 3).s(title)
     w.i(0, 0, 0, 0).i(0).c(0 if sitting else 1, 1, 0, 0, 0, 0, store)
     w.h(0).c(0).i(0).c(0).h(0).i(54).i(500, 500).c(0, 0).i(0).c(0, 0, 0).i(0, 0, 0).i(0xFFFFFF, 0, 0, 0, 0xECF9A2, 0)
     return bytes(w.b)
@@ -148,9 +148,11 @@ class PacketTest(unittest.TestCase):
     def test_char_info_store(self):
         got = packets.parse_char_info_store(char_info(title="Spoiler", store=packets.STORE_BUY))
         self.assertEqual(got, {"title": "Spoiler", "sits": True, "store": packets.STORE_BUY, "clan_id": 0,
-                               "ally_id": 0})
+                               "ally_id": 0, "pvp": False, "karma": 0})
         got = packets.parse_char_info_store(char_info(name="Каврон", sitting=False, store=0))
         self.assertEqual((got["sits"], got["store"]), (False, 0))
+        got = packets.parse_char_info_store(char_info(name="Каврон", pvp=1, karma=240))
+        self.assertEqual((got["pvp"], got["karma"]), (True, 240))
 
     def test_opcodes_do_not_alias(self):
         names = [p.name for p in packets.GameServerPacket] + [p.name for p in packets.GameClientPacket]

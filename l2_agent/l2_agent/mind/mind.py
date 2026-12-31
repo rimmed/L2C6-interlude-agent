@@ -40,6 +40,7 @@ from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .errand import PartyErrand
 from .events import EventFeed
+from .favour import BuffFavour
 from .hot import HotReload
 from .party_play import PartyPlay
 from .port import MindPort, write_json
@@ -66,7 +67,7 @@ FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "
         "gesture", "choose_room", "clan_invite", "clan_answer", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
         "clan_steer", "clan_call", "clan_put", "clan_errand")
 #: what a dead character cannot do: refused, not put off until it is raised
-LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item")
+LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item", "buff_player")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -179,6 +180,7 @@ class Mind:
         self.talk = ReplyChooser(s.conn.character_name or "", character.persona)
         self.talk.listen(self.port.past_chat(), time.time())  # what it said before a new login is not said again
         self.social = Social(s)
+        self.favour = BuffFavour(character)
         self.play: PartyPlay | None = None
         #: shots for the others of the party, brought from the players' market
         self.errand = PartyErrand(s)
@@ -896,6 +898,8 @@ class Mind:
             return True, ""
         if k == "use_item":
             return self._use(a["item_id"])
+        if k == "buff_player":
+            return self.favour.give(a["player"], self._player(a["player"]), bool(a.get("volunteer")))
         if k == "auto_shots":
             c.equipment.auto_shots()
             self._shots_on_at = time.time()
