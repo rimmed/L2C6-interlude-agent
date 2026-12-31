@@ -177,9 +177,10 @@ class SocietyFavourTest(unittest.TestCase):
         self.assertEqual((self.plans("a3", "Sumo"), self.plans("a4", "Sumo")), (0, 0), "they cannot")
         self.assertEqual(self.plans("a1", "Sumo"), 1)
         self.assertTrue(self.sent("a1", "buff_player")[-1]["args"]["volunteer"])
-        self.assertEqual(self.plans("a2", "Sumo"), 0, "another one is at it")
+        self.assertEqual(self.plans("a2", "Sumo"), 1, "it learns of the other's cast in the game, not from here")
+        self.assertTrue(self.sent("a2", "buff_player")[-1]["args"]["volunteer"])
         self.now += 60
-        self.assertEqual((self.plans("a1", "Sumo"), self.plans("a2", "Sumo")), (0, 1), "not the same one so soon")
+        self.assertEqual((self.plans("a1", "Sumo"), self.plans("a2", "Sumo")), (0, 0), "not the same one so soon")
         self.now += 400
         self.assertEqual(self.plans("a1", "Sumo"), 0, "asked long ago")
 
