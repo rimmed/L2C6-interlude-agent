@@ -151,6 +151,25 @@ class KbTables:
         return np.column_stack([rows["cx"], rows["cy"], rows["cz"], kind["aggro_range"], level]).astype(float)
 
     @cached_property
+    def _threats_spread(self) -> np.ndarray:
+        """
+        :attr:`_threats` with the monsters of a territory all over its ground, not at its middle only: they walk there. On 70 ways
+        that ended in a death (2026-12-31) a way round their ground met a quarter fewer of them.
+        """
+        npcs = self.npcs[self.npcs["is_aggressive"] & self.npcs["type"].isin(("Monster", "RaidBoss", "GrandBoss"))]
+        spawns = self.spawns[self.spawns["npc_id"].isin(npcs.index)]
+        rows, known = [], {}
+        for (x, y, z, reach, level), territories, fixed in zip(self._threats.tolist(), spawns["territories"], spawns["x"]):
+            spots = []
+            if fixed != fixed:  # the spawns of one group share the ground
+                key = repr([[list(n) for n in t["nodes"]] for t in territories])
+                if key not in known:
+                    known[key] = _spread(territories)
+                spots = known[key]
+            rows += [(sx, sy, z, reach, level) for sx, sy in spots] or [(x, y, z, reach, level)]
+        return np.unique(np.array(rows, float).reshape(-1, 5), axis=0)
+
+    @cached_property
     def _company(self) -> np.ndarray:
         """
         The spawns of the others that live among aggressive ones, like :attr:`_threats`: they come to the help of their
@@ -167,15 +186,18 @@ class KbTables:
         level = npcs.loc[rows["npc_id"], "level"].to_numpy(float)
         return np.column_stack([spots, np.full(len(spots), COMPANY_RANGE), level])[among]
 
-    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0, company: bool = False) -> list[tuple]:
+    def threats(self, a: Point, b: Point, level: int, margin: float = 4000.0, company: bool = False,
+                spread: bool = False) -> list[tuple]:
         """
         (x, y, z, range) of the aggressive monsters of ``level`` or higher round the way from ``a`` to ``b``;
-        ``company``: and of those that live among them.
+        ``company``: and of those that live among them; ``spread``: those of a territory at spots all over its ground
+        (:attr:`_threats_spread`), each spot once.
         """
-        t = np.vstack([self._threats, self._company]) if company else self._threats
+        t = self._threats_spread if spread else self._threats
+        t = np.vstack([t, self._company]) if company else t
         near = t[(t[:, 0] >= min(a.x, b.x) - margin) & (t[:, 0] <= max(a.x, b.x) + margin)
                  & (t[:, 1] >= min(a.y, b.y) - margin) & (t[:, 1] <= max(a.y, b.y) + margin) & (t[:, 4] >= level)]
-        return [tuple(row[:4]) for row in near]
+        return [tuple(row[:4]) for row in (np.unique(near[:, :4], axis=0) if spread else near)]
 
     def nearest_spawn(self, npc_id: int, x: float, y: float, area: Area | None = None) -> Point | None:
         points = self.spawn_points(npc_id, area)

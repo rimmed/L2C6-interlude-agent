@@ -54,9 +54,9 @@ class CharacterConfig:
     #: the character takes part in clans (:mod:`l2_agent.clan`): founds one, gives to its warehouse, leads it. Off
     #: until it has been tried on the live server; ``--clans`` or ``L2_CLANS=1`` turns it on
     clans: bool = field(default_factory=lambda: os.environ.get("L2_CLANS") == "1")
-    #: long walks go along the roads and to the player's taste (:mod:`l2_agent.waytaste`), not the shortest way. Off until
-    #: it has been tried on the live server; ``--roads`` or ``L2_ROADS=1`` turns it on
-    roads: bool = field(default_factory=lambda: os.environ.get("L2_ROADS") == "1")
+    #: long walks go along the roads and to the player's taste (:mod:`l2_agent.waytaste`), not the shortest way;
+    #: ``--no-roads`` or ``L2_ROADS=0`` turns it off
+    roads: bool = field(default_factory=lambda: os.environ.get("L2_ROADS") != "0")
     #: what the player wants of the game steers what it does (:mod:`l2_agent.aims`). Off until it has been tried on the
     #: live server; ``--aims`` or ``L2_AIMS=1`` turns it on
     aims: bool = field(default_factory=lambda: os.environ.get("L2_AIMS") == "1")

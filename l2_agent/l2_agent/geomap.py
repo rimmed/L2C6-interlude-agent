@@ -260,8 +260,9 @@ class GeoMap:
                 or now < self._no_way.get(quick, 0.0):
             return None
         started = time.time()
-        route = self._back_to_way(start, g, danger) or self._to_taste(start, goal, s, g, danger, trip) \
-            or self._search(start, goal, s, g, danger)
+        shut: set[int] = set()
+        route = self._back_to_way(start, g, danger) or self._to_taste(start, goal, s, g, danger, trip, shut) \
+            or self._search(start, goal, s, g, danger, shut=shut)
         spent = time.time() - started
         if route is not None and spent > LONG_SEARCH_S:
             self._long_way = (g, route, bool(danger))
@@ -283,17 +284,23 @@ class GeoMap:
         return route
 
     def _to_taste(self, start: Point, goal: Point, s: tuple[int, int], g: tuple[int, int], danger: list[tuple],
-                  trip: Trip | None) -> list[Point] | None:
-        """The way this player likes, ``None``: it has no taste, or none was found (there may still be a shortest)."""
+                  trip: Trip | None, shut: set[int]) -> list[Point] | None:
+        """
+        The way this player likes, ``None``: it has no taste, or none was found (there may still be a shortest).
+        ``shut``: as in :meth:`_search`.
+        """
         if trip is None or self.ground is None:
             return None
         longest, shortest = DETOUR * start.distance(goal.x, goal.y), None
         for share in (trip.share, trip.share * LESS_TASTE):
-            route = self._search(start, goal, s, g, danger, trip.weaker(share))
+            route = self._search(start, goal, s, g, danger, trip.weaker(share), shut)
             if route is None:
                 return None
             if way_length(start, route) <= longest:
                 return route
+            if shut:
+                # far round: the plain search has no rough one to lead it and may take seconds there, so no comparison
+                return self._search(start, goal, s, g, danger, trip.weaker(trip.share * LESS_TASTE), shut) or route
             if shortest is None:
                 shortest = self._search(start, goal, s, g, danger)
                 longest = max(longest, DETOUR * way_length(start, shortest or route))
@@ -363,10 +370,15 @@ class GeoMap:
             return {k: list(v) for k, v in self._stats.items()}
 
     def _search(self, start: Point, goal: Point, s: tuple[int, int], g: tuple[int, int],
-                danger: list[tuple], trip: Trip | None = None) -> list[Point] | None:
+                danger: list[tuple], trip: Trip | None = None, shut: set[int] | None = None) -> list[Point] | None:
+        """
+        ``shut``: the :data:`MARGINS` that are known to hold no way, whatever the taste and the monsters: they are left
+        out, and those found so are added.
+        """
+        shut = set() if shut is None else shut
         threats = pathfinder.danger(np.array([(*self.cell(x, y), z, r / CELL) for x, y, z, r in danger], np.float64))
-        # to a taste only the near surroundings: when that fails the plain search looks at them all
-        for margin in MARGINS if trip is None else MARGINS[:1]:
+        status = 0
+        for margin in [m for m in MARGINS if m not in shut]:
             box = (min(s[0], g[0]) - margin, min(s[1], g[1]) - margin,
                    max(s[0], g[0]) + margin + 1, max(s[1], g[1]) + margin + 1)
             regs, water = self._compiled(box[0], box[1], box[2] - 1, box[3] - 1)
@@ -380,9 +392,11 @@ class GeoMap:
                 picks = pathfinder.turns(regs, water, threats, way, MAX_CLIMB, MAX_STEP, LONGEST, *taste) \
                     if len(way) > 1 else [0]
                 return [Point(*self.centre(int(way[i, 0]), int(way[i, 1])), int(way[i, 2])) for i in picks]
+            if status == 0:
+                shut.add(margin)
         if status < 0 and danger and trip is None:
             # the monsters' ground takes so many cells to go round that the table is full before the goal: not "no way"
-            return self._search(start, goal, s, g, [])
+            return self._search(start, goal, s, g, [], shut=shut)
         return None
 
     def _taste(self, box: tuple[int, int, int, int], trip: Trip) -> pathfinder.Taste:
