@@ -36,6 +36,7 @@ from .errands import Errands
 from .geomap import GeoMap
 from .groundmap import GroundMap
 from .guild_arms import GuildArms
+from .heap import HeapKeeper
 from .huntcheck import SHOTS, HuntCheck
 from .hunting import Hunter
 from .income import Income
@@ -307,6 +308,7 @@ class Character:
         s.listeners.append(self._refresh_status)
         s.tickers.append(SightWriter(self).tick)
         s.tickers.append(self.arms.tick)
+        s.tickers.append(HeapKeeper().tick)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
         self.errands.settle(3.0)

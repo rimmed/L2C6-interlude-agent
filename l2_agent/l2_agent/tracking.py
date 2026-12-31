@@ -222,9 +222,9 @@ class Tracker:
         elif oid in self.session.npcs:
             npc = self.session.npcs[oid]
             npc.x, npc.y, npc.z = end
+        elif oid in self.session.players:
+            self.session.players[oid], self.heights[oid] = end[:2], end[2]
         else:
-            if oid in self.session.players:
-                self.session.players[oid], self.heights[oid] = end[:2], end[2]
             return
         self.tracks[oid] = Track(spot, end, now, speed, target)
 
@@ -284,6 +284,11 @@ class Tracker:
             return entry["x"], entry["y"], entry["z"]
         npc = self.session.npcs.get(object_id)
         return (npc.x, npc.y, npc.z) if npc is not None else None
+
+    def walker(self, object_id: int, now: float) -> Spot | None:
+        """Where a player on its way is by now, ``None``: it walks nowhere (``Session.players`` has where its way ends)."""
+        track = self.tracks.get(object_id)
+        return track.position(now) if track is not None and track.moving(now) and object_id in self.session.players else None
 
     def moving(self, object_id: int, now: float) -> bool:
         track = self.tracks.get(object_id)

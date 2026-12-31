@@ -26,6 +26,9 @@ SOFTWARE.
 
 import os
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping, Sequence
+
+from .refpack import Column
 
 # Path to item stats XML files relative to the project root
 DEFAULT_ITEM_XML_PATH = "../L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/game/data/stats/items"
@@ -41,13 +44,13 @@ CRYSTAL_GRADE = {
 _ITEM_TYPE_MAP: dict[str, str] = {}
 
 # Item crystal field -> grade
-_ITEM_GRADE: dict[int, int] = {}
+_ITEM_GRADE: Mapping[int, int] = {}
 
 # Item name
-_ITEM_NAME: dict[int, str] = {}
+_ITEM_NAME: Mapping[int, str] = {}
 
 # Item -> (weapon_type or armor_type, bodypart), e.g. (BOW, lrhand), (LIGHT, chest), ("", lhand) for a shield
-_ITEM_KIND: dict[int, tuple[str, str]] = {}
+_ITEM_KIND: Mapping[int, Sequence[str]] = {}
 
 _loaded = False
 
@@ -58,21 +61,14 @@ def load_item_data(path: str = DEFAULT_ITEM_XML_PATH):
 
     :param path: directory containing item XML files
     """
-    global _loaded, _ITEM_TYPE_MAP, _ITEM_GRADE, _ITEM_NAME
+    global _loaded, _ITEM_GRADE, _ITEM_NAME, _ITEM_KIND
     if _loaded:
         return
     from . import gameref  # noqa: PLC0415
 
     if gameref.source() == "gameref":
-        ref = gameref.load()
-        items = ref.items
-        for item_id, name, grade, kind in zip(items["ids"], items["name"], items["grade"], items["kind"]):
-            _ITEM_NAME[item_id] = name
-            if grade is not None:
-                _ITEM_GRADE[item_id] = grade
-            if kind is not None:
-                _ITEM_KIND[item_id] = (kind[0], kind[1])
-        ref.items = {"ids": items["ids"]}  # copied; the ids stay for the summary
+        items = gameref.load().items
+        _ITEM_NAME, _ITEM_GRADE, _ITEM_KIND = (Column(items, i) for i in range(3))
         _loaded = True
         return
 

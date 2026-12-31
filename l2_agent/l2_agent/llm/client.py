@@ -2,6 +2,8 @@
 One call of the model (standard library only): Ollama's ``/api/chat`` or the OpenAI API of vLLM
 (``/v1/chat/completions``). It never raises: a failure is a reply with ``error``. Both clients take the same
 arguments and give the same :class:`LLMReply`; :func:`make_client` picks one by :attr:`.config.LLMConfig.engine`.
+
+``urllib`` is imported by the calls: with ``ssl`` it takes 2 MB, and an agent whose talk goes through the society makes none.
 """
 
 from __future__ import annotations
@@ -9,8 +11,6 @@ from __future__ import annotations
 import json
 import socket
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 
 NS = 1e9
@@ -66,6 +66,9 @@ class OllamaClient:
             payload["keep_alive"] = keep_alive
         if tools:
             payload["tools"] = tools
+        import urllib.error  # noqa: PLC0415
+        import urllib.request  # noqa: PLC0415
+
         req = urllib.request.Request(self.url + "/api/chat", data=json.dumps(payload).encode(),
                                      headers={"Content-Type": "application/json"})
         t0 = time.time()
@@ -90,6 +93,9 @@ class OllamaClient:
                         error=out.get("error"))
 
     def version(self, timeout: float = 5.0) -> str | None:
+        import urllib.error  # noqa: PLC0415
+        import urllib.request  # noqa: PLC0415
+
         try:
             with urllib.request.urlopen(self.url + "/api/version", timeout=timeout) as r:
                 return json.loads(r.read()).get("version")
@@ -99,6 +105,9 @@ class OllamaClient:
 
 def _post(url: str, payload: dict, timeout: float) -> tuple[dict | None, LLMReply | None, float]:
     """The JSON answer of a POST, or the failure as a reply; and when it was sent."""
+    import urllib.error  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
     t0 = time.time()
     try:
@@ -188,6 +197,9 @@ class OpenAIClient:
                         gen_tokens=int(usage.get("completion_tokens") or 0), wall_s=time.time() - t0)
 
     def version(self, timeout: float = 5.0) -> str | None:
+        import urllib.error  # noqa: PLC0415
+        import urllib.request  # noqa: PLC0415
+
         for path, key in (("/version", "version"), ("/v1/models", None)):
             try:
                 with urllib.request.urlopen(self.url + path, timeout=timeout) as r:

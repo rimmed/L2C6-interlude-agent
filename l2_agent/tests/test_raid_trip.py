@@ -98,6 +98,13 @@ class ForecastTest(unittest.TestCase):
         self.assertLess(forecast(b, parties=2).fight_s, forecast(b).fight_s)
 
 
+    def test_the_second_time_only_what_is_left(self):
+        party, b = PartyProfile.of(seats("Human Knight + Cleric + Elven Oracle + Warrior + Rogue", 28, WEAPON)), boss(KUTUS)
+        whole, rest = RaidForecast.of(party, b), RaidForecast.of(party, b, left=0.25)
+        self.assertLess(rest.fight_s, whole.fight_s / 2)
+        self.assertLess(rest.strain, whole.strain)
+
+
 class PrizeTest(unittest.TestCase):
     ROWS = {69: {"name": "Bastard Sword", "type": "Weapon"}, 956: {"name": "Scroll", "type": "EtcItem"}}
 
@@ -168,7 +175,7 @@ class Trip(unittest.TestCase):
                                "cur_mp": 400, "max_mp": 400} for o, (n, c) in self.MEMBERS.items() if n != name}
         s.players = {o: s.position[:2] for o in s.party.members}
         s.chat, self.said, self.walks = [], [], []
-        s.world.last_hit_at = 0.0
+        s.world.last_hit_at, s.world.teleports = 0.0, 0
         fighter = FakeFighter(s)
         fighter.cfg.potion_hp = 0.7
         nav = SimpleNamespace(geomap=FakeGeo(), move_to=lambda goal, **k: self.walks.append(goal) or True)
@@ -214,6 +221,14 @@ class TankTest(Trip):
         s.players[WARRIOR_ID] = far
         self.assertFalse(self.raid.tick(now))
         self.assertEqual(len(self.walks), 1, "waits for who is behind")
+
+    def test_who_walks_beside_it_is_not_behind(self):
+        """Trial of 2026-12-31: all went to a place 2491 ahead, the leader waited for them 13 minutes."""
+        s, now = self.tank(at=4000), time.time()
+        s.players[WARRIOR_ID] = (s.position[0] + 2491, s.position[1])
+        s.tracker.walker = lambda oid, at: (s.position[0] + 60, s.position[1], s.position[2]) if oid == WARRIOR_ID else None
+        self.assertTrue(self.raid.tick(now))
+        self.assertEqual(len(self.walks), 1)
 
     def test_it_stops_at_the_camp(self):
         """Trial of 2026-12-31: the walk went on at the server, the party camped at 250."""

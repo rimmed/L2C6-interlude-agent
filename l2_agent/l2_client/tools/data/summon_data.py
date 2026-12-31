@@ -89,10 +89,8 @@ def load_summon_data(path: str = DEFAULT_NPC_XML_PATH) -> None:
     from . import gameref  # noqa: PLC0415
 
     if gameref.source() == "gameref":
-        ref = gameref.load()
-        for key, skills in ref.summons.items():
-            _templates[int(key)] = [PetSkill(a, s, lv, bool(o)) for a, s, lv, o in skills]
-        ref.summons = None  # copied
+        for npc_id, skills in gameref.load().summons.items():
+            _templates[npc_id] = [PetSkill(a, s, lv, bool(o)) for a, s, lv, o in skills]
         _loaded = True
         return
     for name in sorted(os.listdir(path)):

@@ -15,9 +15,12 @@ from __future__ import annotations
 
 import json
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+
+from l2_client.tools.data import refpack
 
 FILE = Path(__file__).with_name("menders.json")
 #: what the skill heals: one of them, all of them around
@@ -52,9 +55,17 @@ class Mender:
 
 
 @lru_cache(maxsize=1)
-def _table() -> dict[int, Mender]:
-    return {int(i): Mender(m["heals"], m["every"], m["reach"], m["all"], frozenset(m["leaders"]), frozenset(m["kin"]))
-            for i, m in json.loads(FILE.read_text()).items()}
+def _table() -> Mapping[int, Mender]:
+    return refpack.cached(FILE, f"{__package__}.menders:pack").table("menders", _mender)
+
+
+def pack(file: Path) -> refpack.RefPackBuilder:
+    """The table as the agents of a machine share it (:func:`l2_client.tools.data.refpack.cached` runs it)."""
+    return refpack.RefPackBuilder().table("menders", {int(i): m for i, m in json.loads(file.read_text()).items()})
+
+
+def _mender(m: dict) -> Mender:
+    return Mender(m["heals"], m["every"], m["reach"], m["all"], frozenset(m["leaders"]), frozenset(m["kin"]))
 
 
 def mender(npc_id: int) -> Mender | None:

@@ -226,7 +226,7 @@ def main(argv: list[str] | None = None) -> None:
     with tempfile.TemporaryDirectory() as d:
         server = KbServer(store, unix=Path(d) / "kb.sock", tcp=("127.0.0.1", 0))
         server.start()
-        with mock.patch("l2_agent.kbservice.localref.CACHE_FILE", Path(d) / "ref.json"):
+        with mock.patch("l2_agent.kbservice.localref.CACHE_DIR", Path(d)):
             k = Knowledge(client=KbClient(f"unix://{Path(d) / 'kb.sock'}"))
             par = Parity(k, KbTables())
             rng = random.Random(args.seed)
