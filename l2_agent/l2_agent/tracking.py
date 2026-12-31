@@ -69,6 +69,8 @@ class Tracker:
         self._enabled = enabled
         #: object id -> its movement: of the others only while it lasts, of the character the last one
         self.tracks: dict[int, Track] = {}
+        #: object id of a player -> its way while it walks: the session's ``players`` hold where the ways END
+        self.ways: dict[int, Track] = {}
         #: object id of an NPC -> (run, walk, runs): units per game second, NpcInfo and ChangeMoveType
         self.speeds: dict[int, tuple[float, float, bool]] = {}
         #: where an attack order ends, (start, goal, reach, speed) -> (place, whether it strikes from there):
@@ -143,11 +145,13 @@ class Tracker:
             gone = packets.parse_delete_object(body)
             if gone:
                 self.tracks.pop(gone["object_id"], None)
+                self.ways.pop(gone["object_id"], None)
                 self.speeds.pop(gone["object_id"], None)
         elif pid == G.TELEPORT_TO_LOCATION:
             tp = packets.parse_teleport_to_location(body)
             if tp and tp["object_id"] == self._me:  # new surroundings
                 self.tracks.clear()
+                self.ways.clear()
                 self.speeds.clear()
             elif tp:
                 self._stop(tp["object_id"], (tp["x"], tp["y"], tp["z"]))
@@ -184,6 +188,7 @@ class Tracker:
                 self.tracks[oid] = Track(origin, destination, now, self._speed(oid))
         elif oid in s.players:
             s.players[oid] = destination[:2]
+            self.ways[oid] = Track(origin, destination, now, self._speed(oid))
 
     def _run_at(self, body: bytes, now: float) -> None:
         """
@@ -215,12 +220,14 @@ class Tracker:
         else:
             if oid in self.session.players:
                 self.session.players[oid] = end[:2]
+                self.ways[oid] = Track(spot, end, now, speed, target)
             return
         self.tracks[oid] = Track(spot, end, now, speed, target)
 
     def _stop(self, oid: int, spot: Spot | None) -> None:
         """It stands at ``spot`` now."""
         self.tracks.pop(oid, None)
+        self.ways.pop(oid, None)
         if spot is not None and any(spot):
             self._place(oid, spot)
 
@@ -274,6 +281,16 @@ class Tracker:
             return entry["x"], entry["y"], entry["z"]
         npc = self.session.npcs.get(object_id)
         return (npc.x, npc.y, npc.z) if npc is not None else None
+
+    def walker(self, object_id: int, now: float) -> Spot | None:
+        """Where a player on its way is by now (``None``: none in sight, or it has arrived)."""
+        way = self.ways.get(object_id)
+        if way is None or object_id not in self.session.players:
+            return None
+        if way.arrived(now):
+            del self.ways[object_id]
+            return None
+        return way.position(now)
 
     def moving(self, object_id: int, now: float) -> bool:
         track = self.tracks.get(object_id)

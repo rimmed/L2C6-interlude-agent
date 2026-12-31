@@ -215,6 +215,14 @@ class TankTest(Trip):
         self.assertFalse(self.raid.tick(now))
         self.assertEqual(len(self.walks), 1, "waits for who is behind")
 
+    def test_who_walks_beside_it_is_not_behind(self):
+        """Trial of 2026-12-31: all went to a place 2491 ahead, the leader waited for them 13 minutes."""
+        s, now = self.tank(at=4000), time.time()
+        s.players[WARRIOR_ID] = (s.position[0] + 2491, s.position[1])
+        s.tracker.walker = lambda oid, at: (s.position[0] + 60, s.position[1], s.position[2]) if oid == WARRIOR_ID else None
+        self.assertTrue(self.raid.tick(now))
+        self.assertEqual(len(self.walks), 1)
+
     def test_it_stops_at_the_camp(self):
         """Trial of 2026-12-31: the walk went on at the server, the party camped at 250."""
         s = self.tank(at=CAMP + 300)

@@ -220,8 +220,12 @@ class RaidPlay:
         return self.session.distance(spot.x, spot.y)
 
     def _distances(self) -> dict[int, float | None]:
-        """Member -> how far it is, ``None``: not known."""
-        at = {o: self.play.where(o) for o in self.play.members()}
+        """
+        Member -> how far it is now, ``None``: not known. Who walks is where it has come to, not where it goes: on the way
+        all go to one place ahead, and the leader waited for good for those beside it (2026-12-31).
+        """
+        now = time.time()
+        at = {o: self.session.tracker.walker(o, now) or self.play.where(o) for o in self.play.members()}
         return {o: self.session.distance(p[0], p[1]) if p is not None else None for o, p in at.items()}
 
     def _others_far(self) -> list[float]:

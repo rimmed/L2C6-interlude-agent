@@ -56,6 +56,17 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(track.position(20.0), (100, 0, Z))
         self.assertTrue(track.arrived(20.0))
 
+    def test_a_walking_player_is_not_yet_where_it_goes(self):
+        self.assertIsNone(self.t.walker(TANK, 10.0))
+        self.t.handle(moves(TANK, (500, 0, Z), (3000, 0, Z)), 10.0)
+        x, y, _ = self.t.walker(TANK, 11.0)
+        self.assertTrue(500 < x < 800 and y == 0, x)
+        self.assertEqual(self.s.players[TANK], (3000, 0))
+        self.assertIsNone(self.t.walker(TANK, 100.0), "arrived")
+        self.t.handle(moves(TANK, (3000, 0, Z), (500, 0, Z)), 100.0)
+        self.t.handle(stops(TANK, (2900, 0, Z)), 101.0)
+        self.assertEqual((self.t.walker(TANK, 101.0), self.s.players[TANK]), (None, (2900, 0)))
+
     def test_a_walking_monster_is_on_the_radar_where_it_is_now(self):
         self.t.handle(moves(MOB, (0, 0, Z), (400, 0, Z)), 10.0)
         self.t.sync(11.0)
