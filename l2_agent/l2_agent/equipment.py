@@ -324,6 +324,8 @@ class Equipment:
                         "list": int(row["list_id"]), "npcs": sellers}
         if best is not None:
             best["merchant"] = self.traveller.nearest(best["npcs"])
+            if best["merchant"] is None:  # the knowledge service went away in between: 2026-12-31 eight agents crashed
+                return None
         return best
 
     def far_weapon(self) -> dict | None:
