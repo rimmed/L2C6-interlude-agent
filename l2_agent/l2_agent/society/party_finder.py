@@ -24,7 +24,7 @@ from ..clan.recruit import read_second
 from ..density import CROWD_BASE, CROWD_EACH, HIGH, PACK, fits, most_fierce, most_tough, of_the_level, place_for, stands, worth
 from ..knowledge import NO_WAY
 from ..mind.directives import BIASES, MODES
-from ..mind.rally import NOBODY, WITH
+from ..mind.rally import AHEAD, NOBODY, WITH
 from .ads import GATHERS, SEEKS, Ad, AdMemory, AdReader
 from .party_contract import ROLE_WORDS, PartyContract
 from .party_life import PartyLife
@@ -104,6 +104,12 @@ BAD_PLACE_S = 7200.0
 #: the leader calls its party back to the same place at most this often, and so often without having been there in
 #: between; then it looks for another one
 CALLS_S, CALLS = 180.0, 3
+#: who stands at the gatekeeper's exit alone waits there so long to be fetched and tries again, so many times; a leader goes
+#: back for one so near to it, so often at most
+AT_GATE_S, AT_GATE = 150.0, 1
+FETCH_FAR, FETCH_AGAIN_S = 10000.0, 600.0
+#: ... and goes on with who comes this near
+AT_GATE_NEAR = 1200.0
 #: each aggressive monster on the way over what one alone can take makes a place so much less likely. 2026-12-26: 10 of
 #: the 30 deaths of 48 minutes were four healers and mages who went back alone past the same camp, up to three times each
 WAY_EACH = 0.6
@@ -208,6 +214,8 @@ class PartyFinder:
         self._shopped = 0
         #: it died so often on the way to the place, alone
         self._way_deaths = self._fetched = 0
+        #: it stands at the gatekeeper's exit alone until then, for the so manieth time; when it went back for a member last
+        self._gate_until, self._gates, self._fetch_at = 0.0, 0, -1e9
         self._told_shopping = False
         #: while this party gathers it went to a town to wait there
         self._sheltered = False
@@ -526,6 +534,8 @@ class PartyFinder:
             else:
                 self._start("town", now, "the party meets in the town", "regroup")
             return True
+        if words.asks_to_fetch(text) and self._fetch(name, now):
+            return True
         other = words.joins(text)
         if other and self.state == GATHERING and any(m.get("name") == name and m.get("leader") for m in self._status.get("party") or []):
             self.expected = (other, now + INVITE_S)  # once this party is no more (:meth:`_parted`)
@@ -543,6 +553,17 @@ class PartyFinder:
                 self._travel(now)
             return True
         return False
+
+    def _fetch(self, name: str, now: float) -> bool:
+        """The leader goes back to the gatekeeper's exit for a member that asks for it, the party behind it."""
+        far = next((m.get("distance") for m in self._status.get("party") or [] if m.get("name") == name), None)
+        if self._status.get("party_leader") != "me" or self.state != PLAYING or self.trip is not None or self.for_clan \
+                or self._status.get("dead") or far is None or far > FETCH_FAR or now - self._fetch_at < FETCH_AGAIN_S:
+            return False
+        self._fetch_at = now
+        self._out.append(Say("party", self.talk_words.say("fetch", name=name)))
+        self._start("go_to", now, f"fetches {name}, who does not pass the monsters alone", "fetch", player=name)
+        return True
 
     # -- a turn -----------------------------------------------------------------------------------------------------------
 
@@ -857,7 +878,8 @@ class PartyFinder:
         if self.state not in (GATHERING, PLAYING):
             self.state, self.since, self.talk, self.expected = GATHERING, now, None, ("", 0.0)
             self._ready, self._asked_ready, self._went, self._told_shopping = set(), 0.0, False, False
-            self._shopped = self._way_deaths = self._fetched = 0
+            self._shopped = self._way_deaths = self._fetched = self._gates = 0
+            self._gate_until = 0.0
             self._apart_since = 0.0
             self._sheltered = False
             self._refused = None
@@ -1035,6 +1057,15 @@ class PartyFinder:
             self.life.goes_back(now)
             self._out.append(Say("party", self.talk_words.say("back_soon")))
             self._prepare(now, "return")
+            return
+        if now < self._gate_until:
+            if any((m.get("distance") or 1e9) <= AT_GATE_NEAR for m in status["party"]):  # they have come
+                self._gate_until = now
+            self._mode("hold", now)
+            return
+        if self._gate_until:
+            self._gate_until = 0.0
+            self._travel(now)
             return
         if not leads and self._left_behind(now):
             self._behind_since = 0.0
@@ -1268,6 +1299,8 @@ class PartyFinder:
             self._prepare(now, "return")
         elif trip.what == "return":
             self._travel(now)
+        elif trip.what == "fetch":
+            self._travel(now)
         elif trip.what == "aside":
             if not ok and self._status.get("party_leader") == "me" and not self._status.get("dead"):
                 self._move(now, "busy")
@@ -1284,8 +1317,23 @@ class PartyFinder:
                 self._calls, self._called_at = max(self._calls, 1), now
             elif note.startswith(NO_WAY) and self._status.get("party_leader") == "me" and not self._move(now):
                 self._goodbye("farewell_wait", "no place to go to", now)
-            elif note == NOBODY and not (self._status.get("party_leader") == "me" and self._move(now)):
-                self._goodbye("farewell_lost", "died on the way there, nobody to go with", now)
+            elif note in (NOBODY, AHEAD):
+                self._alone_at_gate(note, now)
+
+    def _alone_at_gate(self, note: str, now: float) -> None:
+        """At the gatekeeper's exit without company, and the way on is too hard for one: nobody walks it alone."""
+        if self._status.get("party_leader") == "me":
+            if note == NOBODY and self._calls < CALLS:  # it calls them once more
+                self._calls, self._called_at = self._calls + 1, now
+                self._out.append(Say("party", self.talk_words.say("go", place=self.place)))
+                self._prepare(now, "return")
+            elif not self._move(now):
+                self._goodbye("farewell_wait", "nobody comes to the place", now)
+        elif self._gates >= AT_GATE or self._way_deaths:
+            self._goodbye("farewell_lost", "nobody to pass the monsters with", now)
+        else:
+            self._gates, self._gate_until = self._gates + 1, now + AT_GATE_S
+            self._out.append(Say("party", self.talk_words.say("at_gate" if note == AHEAD else "where")))
 
     def _mode_now(self) -> dict:
         """The mode of play the status shows."""

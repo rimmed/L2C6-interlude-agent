@@ -13,7 +13,7 @@ from l2_agent.dialog import Talker
 from l2_agent.journal import Journal
 from l2_agent.market.browse import ShopBrowser
 from l2_agent.mind.healer import HealerPlay
-from l2_agent.selection import ANSWER_S, MY_TARGET_SELECTED, TARGET_UNSELECTED, Selection
+from l2_agent.selection import ANSWER_S, MY_TARGET_SELECTED, TARGET_UNSELECTED, Selection, SETTLES_S
 from l2_agent.session import Session
 from l2_agent.travel import LED_AWAY_TIMES, Traveller
 from l2_client import packets
@@ -76,7 +76,8 @@ class SelectionTest(unittest.TestCase):
 
     def test_a_spell_waits_until_the_click_has_taken(self):
         """2026-12-31 11:50:16.733: the server cast Focus on the merchant and took the click after it."""
-        waited = []
+        waited, idle = [], []
+        self.s.idle = idle.append
 
         def wait_until(on, timeout):
             waited.append(on())
@@ -87,6 +88,7 @@ class SelectionTest(unittest.TestCase):
         self.s.wait_until = wait_until
         self.healer._cast(SHIELD, person(ME), 100.0)
         self.assertEqual((waited, self.s.casts, self.s.world.target_id), ([False, (True, 0)], [ME], ME))
+        self.assertEqual(idle, [SETTLES_S], "the word comes a moment before the target")
 
     def test_a_buff_on_itself_after_a_look_into_a_store(self):
         self.healer._cast(SHIELD, person(ME), 100.0)

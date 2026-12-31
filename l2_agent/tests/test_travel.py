@@ -44,7 +44,7 @@ def traveller(adena: int, level: int = 41) -> Traveller:
     s.distance = lambda x, y: HERE.distance(x, y)
     t = Traveller.__new__(Traveller)
     t.session, t.scope, t._dead_ends = s, None, {}
-    t._harsh = frozenset  # no destination is dangerous
+    s.knowledge.harsh_ways = lambda ways, level: [False] * len(ways)  # no destination is dangerous
     t._network = lambda: [(30134, Point(9670, 15537, -4568), [Hop(30134, "The Town of Gludio", 10000, TOWN)])]
     t._towns = t._network
     return t
@@ -61,6 +61,38 @@ class EasiestSpawnTest(unittest.TestCase):
 
     def test_none_without_the_fee(self):
         self.assertIsNone(traveller(5000)._easiest_spawn(1, BEHIND_MOUNTAINS))
+
+
+class HarshTest(unittest.TestCase):
+    """2026-12-31: to the Plains of the Lizardmen 30 000 on foot from Hardin's Academy, the gatekeeper offers the place itself."""
+
+    PLAINS, ACADEMY, GATE = Point(87252, 85514, -3056), Point(105884, 109744, -3170), Point(82992, 53171, -1492)
+
+    def plan(self, goal, harsh, level=34):
+        """``harsh``: (from, to) -> whether that way is."""
+        t = traveller(100000, level)
+        asked = []
+        t.session.knowledge.harsh_ways = lambda ways, level: asked.append(ways) or [harsh(*w) for w in ways]
+        t._network = lambda: [(30177, self.GATE, [Hop(30177, "Plains", 0, self.PLAINS), Hop(30177, "Academy", 0, self.ACADEMY)])]
+        t._towns = t._network
+        hops = [[h.destination for h in t.plan(goal, start=self.GATE)] for _ in range(2)]
+        self.assertEqual(hops[0], hops[1])
+        self.assertLessEqual(len([w for w in asked if len(w) > 1]), 2, "asked once for a goal")
+        return hops[0]
+
+    def test_the_place_itself_whatever_stands_there(self):
+        for harsh in (lambda a, b: b == self.PLAINS, lambda a, b: False):
+            self.assertEqual(self.plan(self.PLAINS, harsh), ["Plains"])
+
+    def test_another_one_when_the_way_on_from_it_is_harsh(self):
+        between = Point(98000, 98500, -3100)
+        self.assertEqual(self.plan(between, lambda a, b: False), ["Academy"])
+        self.assertEqual(self.plan(between, lambda a, b: a == self.ACADEMY and b == between), ["Plains"])
+        self.assertEqual(self.plan(between, lambda a, b: a == b == self.ACADEMY, level=10), ["Plains"], "it stands at the arrival")
+
+    def test_nobody_walks_half_the_world_for_it(self):
+        near = Point(88000, 80000, -3100)
+        self.assertEqual(self.plan(near, lambda a, b: a != self.ACADEMY and b == near), ["Plains"], "5500 past them, not 35 000 around")
 
 
 class JourneyTest(unittest.TestCase):
@@ -226,7 +258,7 @@ class JourneyTest(unittest.TestCase):
     def test_not_among_monsters_far_above_its_level_when_there_is_another_way(self):
         t = self.start(self.GATE)
         self.assertEqual([h.destination for h in t.plan(self.GOAL)], ["Shore"])
-        t.session.knowledge = SimpleNamespace(dangerous_at=lambda points, level, radius: [p == self.SHORE for p in points])
+        t.session.knowledge = SimpleNamespace(harsh_ways=lambda ways, level: [a == b == self.SHORE for a, b in ways])
         self.assertEqual([h.destination for h in t.plan(self.GOAL)], ["Mines"])
 
     def test_into_the_ruins_only_by_their_gatekeeper(self):

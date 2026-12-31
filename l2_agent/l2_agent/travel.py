@@ -72,10 +72,15 @@ DEADLY_START = 5000.0
 REFUSED_S = 1200.0
 #: how far apart a way is looked at for the monsters along it
 FOOTSTEP = 400.0
-#: a destination among monsters far above the character's level counts so many units more: Antharas' Lair at level 40
-HARSH_EFFORT = 40000.0
-#: ... so near: the dragons do not stand at the arrival, but on the way on from it
-HARSH_RADIUS = 4000.0
+#: a teleport to monsters far above the character's level counts so many units more (Antharas' Lair at level 40), unless the
+#: goal is there; one whose walk on from there passes some so many
+HARSH_EFFORT, HARSH_WAY_EFFORT = 40000.0, 12000.0
+#: ... the goal is there within this. 2026-12-31: anything of two levels more within 4000 of the arrival counted, so parties
+#: of level 34 walked 30 000 to the Plains of the Lizardmen instead of the jump there: 13 died on 52 such walks. 1500
+#: journeys of that evening planned anew: 280 with a shorter walk (24 % less in all), 5 with a longer one
+HARSH_THERE = 2000.0
+#: the answers for so many goals are kept
+HARSH_KEPT = 40
 #: its cast begins within this; after the server's word that a cast was broken off (one comes with the jump too) so long
 BEGINS_S, BROKEN_S = 4.0, 1.0
 #: the chat command /unstuck: an escape to the nearest town for nothing, whose cast takes five minutes
@@ -193,8 +198,8 @@ def _walk_effort(a: Point, b: Point, levels: bool = True) -> float:
 class Traveller:
     """Walks and teleports the character, and knows what is around it."""
 
-    #: (level, what :meth:`_harsh` found for it)
-    _harsh_at: tuple[int, frozenset[Point]] = (0, frozenset())
+    #: (level, what :meth:`_harsh` found for it by goal)
+    _harsh_at: tuple[int, Mapping[Point | None, frozenset[Point]]] = (0, MappingProxyType({}))
     #: the last scroll brought no cast; until when none is read
     _ignored, _no_scroll_until = False, 0.0
     #: where the character stood when the server ignored its scrolls
@@ -761,7 +766,7 @@ class Traveller:
         adena = s.adena if adena is None else adena
         start = start or Point(*s.position)
         best: dict[Point, float] = {start: 0.0}
-        free, now, harsh = self._rides_free(), time.time(), self._harsh()
+        free, now, harsh, harsh_on = self._rides_free(), time.time(), self._harsh(), self._harsh(goal)
         queue = [(0.0, 0, start, 0, ())]
 
         def on_from(at: Point) -> float:
@@ -771,7 +776,11 @@ class Traveller:
                         else at.distance(a.x, a.y) < SAME_ARRIVAL and not other_level(at, a))
                    for (a, p), (until, around) in self._dead_ends.items()):
                 return float("inf")
-            return _walk_effort(at, goal)
+            return _walk_effort(at, goal) + (HARSH_WAY_EFFORT if at in harsh_on and at not in harsh else 0.0)
+
+        if on_foot and start.distance(goal.x, goal.y) > HARSH_WAY_EFFORT and s.knowledge is not None \
+                and s.knowledge.harsh_ways([(start, goal)], s.char.level)[0]:
+            harsh_on |= {start}  # a long walk from here is no better than one from a gatekeeper's destination
 
         count, found, found_effort = 0, None, on_from(start) if on_foot else float("inf")
         if found_effort < float("inf"):
@@ -796,7 +805,7 @@ class Traveller:
                         continue
                     hop = replace(hop, fee=0) if free else hop
                     total = effort + walk + TELEPORT_EFFORT + hop.fee * ADENA_EFFORT \
-                        + (HARSH_EFFORT if hop.arrival in harsh else 0.0)
+                        + (HARSH_EFFORT if hop.arrival in harsh and hop.arrival.distance(goal.x, goal.y) > HARSH_THERE else 0.0)
                     if paid + hop.fee <= adena and total < min(best.get(hop.arrival, float("inf")), found_effort):
                         best[hop.arrival] = total
                         count += 1
@@ -805,14 +814,23 @@ class Traveller:
             return self._plan(goal, adena, on_foot, start, daring=True)  # the only way is one the character died on
         return (None, float("inf")) if found is None else (list(found), found_effort)
 
-    def _harsh(self) -> frozenset[Point]:
-        """The gatekeepers' destinations with aggressive monsters far above the character's level around them."""
-        level = self.session.char.level
-        if self._harsh_at[0] != level and self.session.knowledge is not None:
-            arrivals = list({hop.arrival for _, _, hops in self._network() for hop in hops})
-            harsh = self.session.knowledge.dangerous_at(arrivals, level, HARSH_RADIUS)
-            self._harsh_at = (level, frozenset(p for p, bad in zip(arrivals, harsh) if bad))
-        return self._harsh_at[1]
+    def _harsh(self, goal: Point | None = None) -> frozenset[Point]:
+        """
+        The gatekeepers' destinations with aggressive monsters far above the character's level by the straight way on to
+        ``goal`` (the walk there from a farther destination passes its last part just the same), ``None``: at the arrival.
+        """
+        level, knowledge = self.session.char.level, self.session.knowledge
+        if knowledge is None:
+            return frozenset()
+        known = self._harsh_at[1] if self._harsh_at[0] == level else {}
+        if goal not in known:
+            arrivals = [a for a in {hop.arrival for _, _, hops in self._network() for hop in hops}
+                        if goal is None or _walk_effort(a, goal) < float("inf")]
+            harsh = knowledge.harsh_ways([(a, goal or a) for a in arrivals], level)
+            kept = list(known.items())[-HARSH_KEPT:] if len(known) > HARSH_KEPT else known.items()
+            known = {**dict(kept), goal: frozenset(a for a, bad in zip(arrivals, harsh) if bad)}
+            self._harsh_at = (level, known)
+        return known[goal]
 
     def footsteps(self, goal: Point, start: Point | None = None) -> list[Point]:
         """

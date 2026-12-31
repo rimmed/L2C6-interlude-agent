@@ -21,6 +21,9 @@ PACKETS = {MY_TARGET_SELECTED, TARGET_UNSELECTED}
 ANSWER_S = 1.5
 #: a spell waits so long for the server's word that the click before it has taken
 TAKES_S = 0.6
+#: ... and a moment more: the server sends that word a little before it sets the target (``Player.setTarget``: the packet, what
+#: all around are told, then the target). 2026-12-31: ten more buffs on merchants, each in the same millisecond as the word
+SETTLES_S = 0.15
 
 
 def aim(session, oid: int) -> None:
@@ -34,7 +37,8 @@ def aim(session, oid: int) -> None:
     session.send(packets.build_action(oid, *map(int, session.position)))
     session.world.target_id = oid
     if selection is not None:
-        session.wait_until(lambda: selection.taken == oid, TAKES_S)
+        if session.wait_until(lambda: selection.taken == oid, TAKES_S):
+            session.idle(SETTLES_S)
         session.world.target_id = oid
 
 
