@@ -16,7 +16,7 @@ import time
 
 from l2_client import packets
 
-from ..density import HIGH, PACK, most_fierce
+from ..density import PACK, most_fierce
 from ..knowledge import Point
 from ..roles import heals
 
@@ -47,16 +47,20 @@ GOES, WITH, NOBODY = "goes", "goes along with", "nobody to pass the monsters wit
 class Rally:
     """One member's part of it. ``where(object_id)``: where a member is, ``None`` when that is not known."""
 
+    #: the party goes nowhere without its healer
+    healer_first = True
+
     def __init__(self, session, traveller, where):
         self.session, self.traveller, self.where = session, traveller, where
 
     def needed(self, place: dict) -> bool:
         """
-        More aggressive monsters on the way to ``place`` than one alone can take, and the way is still ahead. From level
-        HIGH on one is too many: most of those who died alone there on 2026-12-28 were on their way to their party.
+        A way to ``place`` past more than one aggressive monster (from level HIGH on past any), and it is still ahead: a
+        lone hunter dares two of them, but it hunts among easier ones than a party. 2026-12-31: 77 of the 82 who died on a
+        walk in two hours were members of a party, 59 of them with no other one within 1500; most had not met before.
         """
         s, level = self.session, self.session.char.level
-        most = most_fierce(1, level) - (level >= HIGH)
+        most = most_fierce(1, level) - 1
         if s.party is None or not s.party.members or not place.get("exit") \
                 or place.get("way", 0) <= most and place.get("way_pack", 0) <= PACK:
             return False
@@ -108,11 +112,21 @@ class Rally:
         return [oid for oid, p in spots.items() if p and exit_.distance(p[0], p[1]) > NEAR
                 and THERE < goal.distance(p[0], p[1]) < goal.distance(exit_.x, exit_.y)]
 
-    def march(self, spot: Point, arrive: float = 600.0) -> bool:
+    def beside(self, leader: str) -> bool:
+        """``leader`` stands near, out of any town: the way is walked behind that one."""
+        s = self.session
+        members = s.party.members if s.party is not None else {}
+        at = next((self.where(oid) for oid, m in list(members.items()) if leader and (m.get("name") or "").lower() == leader.lower()
+                   and m.get("cur_hp") != 0), None)
+        return at is not None and s.distance(at[0], at[1]) <= NEAR and not self.traveller.in_a_town(at[0], at[1])
+
+    def march(self, spot: Point, arrive: float = 600.0, healer: bool = True) -> bool:
         """
         On to ``spot`` at the head of the party: who falls behind is waited for, who fell is given the time to be raised, and
-        the healer the time to get its MP back. False: did not get there (a death that ended in a town).
+        the healer the time to get its MP back. False: did not get there (a death that ended in a town). ``healer``: not
+        without one.
         """
+        self.healer_first = healer
         s, t = self.session, self.traveller
         until, teleports, left = time.time() + MARCH_S, s.world.teleports, {}
         while time.time() < until and s.world.teleports == teleports:
@@ -135,7 +149,7 @@ class Rally:
         s, out = self.session, {}
         members = list(s.party.members.items()) if s.party is not None else []
         healers = {oid: at for oid, m in members if heals(m) and m.get("cur_hp") != 0 and (at := self.where(oid)) is not None}
-        if healers and not any(s.distance(at[0], at[1]) <= BEHIND for at in healers.values()):
+        if self.healer_first and healers and not any(s.distance(at[0], at[1]) <= BEHIND for at in healers.values()):
             out[min(healers, key=lambda oid: s.distance(healers[oid][0], healers[oid][1]))] = "healer"
         for oid, m in members:
             at = self.where(oid)

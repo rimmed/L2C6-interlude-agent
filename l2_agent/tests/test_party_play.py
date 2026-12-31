@@ -10,7 +10,7 @@ import unittest
 from types import SimpleNamespace
 
 from l2_agent.knowledge import Point
-from l2_agent.mind.party_play import AGGRESSION, PartyPlay
+from l2_agent.mind.party_play import AGGRESSION, STRAGGLE_AGAIN_S, STRAGGLE_S, PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
 from l2_client.tools.data import skill_data
 from l2_client import packets
@@ -268,6 +268,21 @@ class LeadTest(unittest.TestCase):
         s.unnoticed = set()
         play.tick(time.time())
         self.assertEqual(play.pull, 11)
+
+    def test_nothing_new_while_one_is_on_its_way(self):
+        """2026-12-31: 22 of 82 who died on a walk were on their way after the one in front, thousands behind it."""
+        s, play = make(way="lead")
+        s.mob(11, 500, 0)
+        s.party.members[77] = {"name": "Late", "class_id": 9, "pos": (3000, 0, -5000), "cur_hp": 500, "max_hp": 500}
+        now = time.time()
+        play.tick(now)
+        self.assertEqual((play.pull, play.note), (0, "waits for one on the way"))
+        self.assertEqual(play._straggler(now + STRAGGLE_S + 1), "", "not for ever")
+        self.assertEqual(play._straggler(now + STRAGGLE_S + STRAGGLE_AGAIN_S + 1), "Late")
+        for at, hp, town in (((400, 0, 0), 500, False), ((9000, 0, 0), 500, False), ((3000, 0, 0), 0, False), ((3000, 0, 0), 500, True)):
+            s.party.members[77].update(pos=at, cur_hp=hp)
+            play._late, play.in_a_town = {}, lambda x, y, town=town: town
+            self.assertEqual(play._straggler(now), "", (at, hp, town))
 
     def test_rests_when_the_room_is_clear(self):
         s, play = make(way="lead")

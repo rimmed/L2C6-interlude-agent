@@ -20,7 +20,8 @@ class RallyTest(unittest.TestCase):
             party=SimpleNamespace(members={1: {"name": "Tank"}, 2: {"name": "Heal"}}),
             distance=lambda x, y: ((self.session.position[0] - x) ** 2 + (self.session.position[1] - y) ** 2) ** 0.5)
         fighter = SimpleNamespace(attackers=lambda: self.attackers, defend=self.attackers.clear)
-        self.rally = Rally(self.session, SimpleNamespace(reach=self.reach, fighter=fighter), self.spots.get)
+        self.rally = Rally(self.session, SimpleNamespace(reach=self.reach, fighter=fighter,
+                                                         in_a_town=lambda x, y: x == TOWN[0]), self.spots.get)
         clock = mock.patch.object(rally.time, "time", lambda: self.now)
         clock.start()
         self.addCleanup(clock.stop)
@@ -37,7 +38,8 @@ class RallyTest(unittest.TestCase):
 
     def test_only_for_a_way_too_hard_for_one(self):
         self.assertTrue(self.rally.needed(PLACE))
-        self.assertFalse(self.rally.needed({**PLACE, "way": 2}))
+        self.assertTrue(self.rally.needed({**PLACE, "way": 2}), "a lone hunter's measure, not one for the way to a party")
+        self.assertFalse(self.rally.needed({**PLACE, "way": 1}))
         self.assertFalse(self.rally.needed({k: v for k, v in PLACE.items() if k != "exit"}), "an older service")
         self.session.position = (9000, 0, 0)
         self.assertFalse(self.rally.needed(PLACE), "past them already")
@@ -49,6 +51,14 @@ class RallyTest(unittest.TestCase):
         self.assertEqual(self.rally.meet(PLACE, "Tank"), WITH)
         self.assertEqual(self.now, 1090.0)
         self.assertEqual(self.rally.meet(PLACE), GOES, "who goes first walks on")
+
+    def test_beside_the_leader(self):
+        self.spots.update({1: EXIT})
+        self.session.position = (900, 0, 0)
+        self.assertTrue(self.rally.beside("tank"))
+        self.assertFalse(self.rally.beside("Heal") or self.rally.beside("") or self.rally.beside("Nobody"))
+        self.session.position = self.spots[1] = TOWN
+        self.assertFalse(self.rally.beside("Tank"), "in a town each goes by itself")
 
     def test_not_for_ever(self):
         self.moves = [(20, 1, EXIT)]

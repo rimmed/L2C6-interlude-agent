@@ -5,6 +5,7 @@ of the crowded ones, the leader does not call for ever, one deal at a time, talk
 Run from ``l2_agent/``: ``python -m unittest tests.test_deadly``.
 """
 
+import math
 import random
 import time
 import unittest
@@ -355,8 +356,8 @@ class GroundOfTheLeaderTest(unittest.TestCase):
     def mind(self, at, town=False, way=True):
         place = {"place": "Fortress", "count": 50, "crowd": 4, "exit": [0, 0, 0], "x": 9000, "y": 0, "z": 0}
         m = Mind.__new__(Mind)
-        m.session = SimpleNamespace(char=SimpleNamespace(level=25), position=(0, 0, 0), players={}, player_info={},
-                                    own_windows=set(), knowledge=SimpleNamespace(hunting_places=lambda level: [place]),
+        m.session = SimpleNamespace(char=SimpleNamespace(level=25), position=(-9000, 0, 0), players={}, player_info={},
+                                    distance=lambda x, y: math.hypot(-9000 - x, y), own_windows=set(), knowledge=SimpleNamespace(hunting_places=lambda level: [place]),
                                     party=SimpleNamespace(members={7: {"name": "Lead", "pos": at}}))
         geomap = SimpleNamespace(find_path=lambda a, b: [b] if way or b.x == 9000 else None)
         self.went = []
@@ -375,6 +376,11 @@ class GroundOfTheLeaderTest(unittest.TestCase):
                 self.assertTrue(m._travel("Fortress", 25, "Lead")[0])
                 self.assertEqual(self.went, [goal])
                 self.assertEqual(m._went[1:], goal)
+
+    def test_beside_the_leader_it_walks_behind_that_one(self):
+        m = self.mind((-8800, 0, 0))
+        self.assertEqual(m._travel("Fortress", 25, "Lead"), (True, "goes along with Lead"))
+        self.assertEqual(self.went, [])
 
 
 class SpotsTest(unittest.TestCase):
@@ -397,7 +403,7 @@ class SpotsTest(unittest.TestCase):
                  "spots": [{"x": 3000, **spot}, {"x": 6000, **spot}]}
         m = Mind.__new__(Mind)
         party = SimpleNamespace(members={7: {"name": "Heal", "pos": None}})
-        m.session = SimpleNamespace(char=SimpleNamespace(level=25), position=(0, 0, 0), party=party, players={}, player_info={},
+        m.session = SimpleNamespace(char=SimpleNamespace(level=25), position=(0, 0, 0), party=party, world=SimpleNamespace(teleports=0, dead=False), players={}, player_info={},
                                     conn=SimpleNamespace(character_name="Lead"), own_windows=set(),
                                     distance=lambda x, y: math.hypot(m.session.position[0] - x, m.session.position[1] - y),
                                     knowledge=SimpleNamespace(hunting_places=lambda level: [place] if level == 25 else []))
@@ -407,7 +413,8 @@ class SpotsTest(unittest.TestCase):
             return True
 
         m.character = SimpleNamespace(traveller=SimpleNamespace(
-            nav=SimpleNamespace(geomap=SimpleNamespace(find_path=lambda a, b: [b])), reach=reach, in_a_town=lambda x, y: False),
+            nav=SimpleNamespace(geomap=SimpleNamespace(find_path=lambda a, b: [b])), reach=reach, in_a_town=lambda x, y: False,
+            walk=lambda spot, **_: reach(spot)),
             fighter=SimpleNamespace(nav=None, deadly=deadly(9e6, 0, level=25)))
         m._places_of, m._ways = (0, []), {}
         return m

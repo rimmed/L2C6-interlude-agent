@@ -579,6 +579,8 @@ class MarchTest(unittest.TestCase):
         self.assertFalse(self.rally.march(Point(9000, 0, 0)))
         self.assertLess(self.session.position[0], 2000)
         self.assertGreaterEqual(self.now, 1000 + rally.HEALER_BEHIND_S)
+        self.assertTrue(self.rally.march(Point(9000, 0, 0), healer=False), "a party of the day goes on after a while")
+        self.session.position = (0, 0, 0)
         # a second one beside them is enough
         self.members[2]["class_id"] = 16
         self.members[2].update(cur_mp=90, max_mp=100)
