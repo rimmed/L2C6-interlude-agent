@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from l2_agent.mind import rally
-from l2_agent.mind.rally import GOES, NOBODY, RALLY_S, WITH, Rally
+from l2_agent.mind.rally import AHEAD, GOES, LATE_WAY, NOBODY, RALLY_S, WITH, Rally
 
 PLACE = {"place": "Fortress", "x": 12000, "y": 0, "z": 0, "way": 7, "exit": [0, 0, 0]}
 TOWN, EXIT, CAMP = (-30000, 0, 0), (100, 0, 0), (12000, 0, 0)
@@ -67,9 +67,18 @@ class RallyTest(unittest.TestCase):
 
     def test_the_others_are_there_already(self):
         self.spots.update({1: CAMP, 2: CAMP})
-        self.assertEqual(self.rally.meet(PLACE, "Tank"), GOES)
+        few = {**PLACE, "way": LATE_WAY}
+        self.assertEqual(self.rally.meet(few, "Tank"), GOES)
         self.assertLess(self.now, 1030.0)
-        self.assertEqual(self.rally.meet(PLACE, "Tank", alone=False), NOBODY)
+        self.assertEqual(self.rally.meet(few, "Tank", alone=False), AHEAD)
+        self.assertEqual(self.rally.meet({**few, "way": LATE_WAY + 1}, "Tank"), AHEAD)
+
+    def test_nobody_walks_on_alone_after_a_vain_wait(self):
+        """2026-12-31: a leader at the exit, its party in another town with another order: it walked on and died."""
+        for leader in ("", "Tank"):
+            self.now = 1000.0
+            self.assertEqual(self.rally.meet({**PLACE, "way": 2}, leader), NOBODY)
+            self.assertGreater(self.now, 1000.0 + RALLY_S - 5)
 
     def test_from_level_61_on_nobody_passes_a_single_one_alone(self):
         self.session.char.level = 70
@@ -81,7 +90,7 @@ class RallyTest(unittest.TestCase):
         self.assertTrue(self.rally.needed(packs))
         self.assertFalse(self.rally.needed({**packs, "way_pack": 2}))
         self.spots.update({1: CAMP, 2: CAMP})
-        self.assertEqual(self.rally.meet(packs, "Tank"), NOBODY)
+        self.assertEqual(self.rally.meet(packs, "Tank"), AHEAD)
 
     def test_a_moment_late_it_runs_after_them(self):
         """2026-12-27: two seconds after the others; it waited until they were out of reach and died on the way."""
