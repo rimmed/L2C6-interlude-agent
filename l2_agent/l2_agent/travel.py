@@ -953,6 +953,7 @@ class Traveller:
                 if self.fighter.deaths > deaths and (jumped or began.distance(goal.x, goal.y) > JOURNEY):
                     self._dead_end(arrival if jumped else began, goal, "died on the way", DEADLY_ROUND)
                 if s.world.dead or interrupt is not None and interrupt():
+                    s.journal.hint(INTERRUPTED, "dead" if s.world.dead else "called off")
                     return False
                 if self.fighter.deaths > deaths and s.world.teleports != teleports:
                     s.journal.hint(INTERRUPTED, "died on the way")

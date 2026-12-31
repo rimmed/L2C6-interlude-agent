@@ -150,6 +150,8 @@ class FakeSocial:
         self.trade_asked_by = None
         self.finished = []
 
+    trade_refused = 0
+
     def open_trade(self, oid):
         self.s.opened = None
         self.s.trade = SimpleNamespace(partner_id=oid, own=[], other=[], own_ok=False, other_ok=False)
@@ -182,6 +184,9 @@ class FakeSession:
         self.partner, self.partner_ok, self.look_s = partner, partner_ok, look_s
         self.sent = []
         self.opened = None
+
+    def player_at(self, oid):
+        return self.players[oid][:2] if oid in self.players else None
 
     def settle_bag(self):
         pass
@@ -431,6 +436,9 @@ class TownWorld:
         self.now, self.position, self.partner, self.partner_to = 0.0, at, partner_at, partner_to
         self.player_info = {7: {"name": "Kodane"}}
         self.went = []
+
+    def player_at(self, oid):
+        return self.players.get(oid)
 
     @property
     def players(self):

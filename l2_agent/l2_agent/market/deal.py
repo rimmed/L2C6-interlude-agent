@@ -21,6 +21,7 @@ from typing import Callable
 
 from l2_client import packets
 
+from ..social import TOO_FAR
 from .places import REACH, TOWN_REACH, Landmark, beside, landmark_for
 
 log = logging.getLogger(__name__)
@@ -36,6 +37,8 @@ TRICK_PATIENCE_S = (6.0, 12.0)
 TRADE_RANGE, ARRIVE = 150.0, 80.0
 #: OK pressed farther than 150 from the partner (heights count) makes the server cancel the trade: it is pressed this near
 OK_RANGE = 110.0
+#: seconds from one trade request to the next; after "too far" sooner: one of the two has just learnt where it stands
+ASK_AGAIN_S, TOO_FAR_AGAIN_S = 20.0, 5.0
 #: a partner not beside it for so long is gone; one who does not answer so many requests has something else to do
 GONE_S, ASKS = 45.0, 5
 #: an open window has at least so long, however late it opened
@@ -139,7 +142,7 @@ class DirectDeal:
                      if (info.get("name") or "").lower() == name.lower() and oid in s.players), None)
 
     def _distance(self, oid: int) -> float:
-        x, y = self.session.players[oid][:2]
+        x, y = self.session.player_at(oid)[:2]
         return math.hypot(x - self.session.position[0], y - self.session.position[1])
 
     def _place(self, named: Landmark | None, heard: Landmark | None, town: str, sells: bool, there: float) -> Landmark | None:
@@ -257,7 +260,7 @@ class DirectDeal:
                 self._follow(oid)
                 s.pump(0.5)
                 continue
-            if time.time() - asked_at > 20.0:
+            if time.time() - asked_at > (TOO_FAR_AGAIN_S if self.social.trade_refused == TOO_FAR else ASK_AGAIN_S):
                 if asks >= ASKS:
                     self._why = "the partner does not answer"
                     return False

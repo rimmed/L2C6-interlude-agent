@@ -171,7 +171,7 @@ class PlayersShotsTest(unittest.TestCase):
     def test_in_a_party_it_looks_at_the_stores_too(self):
         """The mind has another mode than ``free`` in a party, which stops the steps of the character itself."""
         stops, trips = [], []
-        where = SimpleNamespace(in_vain=lambda *_: self.fail("it got some"))
+        where = SimpleNamespace(in_vain=lambda *_: self.fail("it got some"), found=lambda _kind: None)
         market = SimpleNamespace(buy_shots=lambda shot, count, stop: stops.append(stop()) or 300, where=where,
                                  go_to=lambda town: trips.append(town) or len(trips) > 1)
         bag = self.bag()

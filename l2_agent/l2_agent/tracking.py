@@ -74,6 +74,8 @@ class Tracker:
         #: where an attack order ends, (start, goal, reach, speed) -> (place, whether it strikes from there):
         #: ``GeoMap.last_free``, set by the navigator that has the geodata
         self.order_end: Callable[..., tuple[Point, bool]] | None = None
+        #: when the server last said where the character stands
+        self.stopped_at = 0.0
 
     @property
     def enabled(self) -> bool:
@@ -105,6 +107,8 @@ class Tracker:
             self._run_at(body, now)
         elif pid in (STOP_MOVE, VALIDATE_LOCATION) and len(body) >= 17:
             oid, x, y, z = struct.unpack_from("<iiii", body, 1)
+            if oid == self._me:
+                self.stopped_at = now
             if self._enabled or oid == self._me:
                 self._stop(oid, (x, y, z))
         elif pid == G.ATTACK:
@@ -184,6 +188,8 @@ class Tracker:
                 self.tracks[oid] = Track(origin, destination, now, self._speed(oid))
         elif oid in s.players:
             s.players[oid] = destination[:2]
+            if self._enabled:  # where it is on its way: a trade was asked of one still walking up, 160 away (2026-12-31)
+                self.tracks[oid] = Track(origin, destination, now, self._speed(oid))
 
     def _run_at(self, body: bytes, now: float) -> None:
         """

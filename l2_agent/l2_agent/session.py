@@ -47,6 +47,8 @@ LEAVE_WAIT_S = 4.0
 DATAPACK = Path(__file__).resolve().parents[2] / "L2J_Mobius" / "L2J_Mobius_CT_0_Interlude" / "dist" / "game" / "data" / "stats"
 #: the server drops a transaction within FloodProtectorTransactionInterval (1 s) of the last one
 TRANSACTION_INTERVAL_S = 1.2
+#: how long the server's word on where the character stands is waited for
+STAND_S = 1.5
 #: the private store packets the session reads
 STORE_PACKETS = (G.PRIVATE_STORE_MSG_SELL, G.PRIVATE_STORE_MSG_BUY, G.PRIVATE_STORE_LIST_SELL, G.PRIVATE_STORE_LIST_BUY,
                  G.PRIVATE_STORE_MANAGE_LIST_SELL, G.PRIVATE_STORE_MANAGE_LIST_BUY, G.RECIPE_SHOP_MSG, G.RECIPE_SHOP_SELL_LIST)
@@ -742,6 +744,30 @@ class Session:
             self.char.x, self.char.y, self.char.z = x, y, z
             return self.world.pos
         return self.world.pos
+
+    def player_at(self, object_id: int) -> tuple[int, int] | None:
+        """Where another player in sight is at this moment: ``players`` has the end of its walk."""
+        if object_id not in self.players:
+            return None
+        track = self.tracker.tracks.get(object_id)
+        return tuple((track.position(time.time()) if track is not None else self.players[object_id])[:2])
+
+    def stand(self) -> float:
+        """
+        Stop, and learn from the server where the character stands; how far that is from where it was thought to be. A walk
+        ordered at the moment the last one ended is told to all and never made there: 2026-12-31 two "stood" on one spot
+        for two minutes, and each trade between them was refused as out of range.
+        """
+        self.wait_until(lambda: self.motion is None or self.motion.arrived(time.time()), 3.0)
+        x, y, z = thought = self.position
+        self.tracker.stopped_at = 0.0
+        self.send(packets.build_move_to_location(x, y, z, x, y, z))
+        if not self.wait_until(lambda: self.tracker.stopped_at > 0.0, STAND_S):
+            return 0.0
+        off = math.dist(thought[:2], self.position[:2])
+        if off > 50.0:
+            log.info("The server has the character at %s, not at %s", self.position, thought)
+        return off
 
     def distance(self, x: float, y: float) -> float:
         px, py, _ = self.position

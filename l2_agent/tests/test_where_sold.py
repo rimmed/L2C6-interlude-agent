@@ -3,7 +3,7 @@
 import unittest
 
 from l2_agent.market.places import MARKETS
-from l2_agent.market.where_sold import EMPTY_S, SOLD_S, WhereSold
+from l2_agent.market.where_sold import EMPTY_S, SOLD_S, TRUST_LEAST_S, TRUST_S, WhereSold
 
 SHOT, NOW = 1463, 1e6
 
@@ -31,7 +31,7 @@ class WhereSoldTest(unittest.TestCase):
     def test_where_somebody_sells_them(self):
         self.where.seen(SHOT, "Dion", NOW - 100)
         self.assertEqual(self.pick(), "Dion")
-        self.where.seen(SHOT, "Gludio", NOW - 900)
+        self.where.seen(SHOT, "Gludio", NOW - 300)
         self.assertEqual(self.pick(), "Gludio")  # nearer
         self.where.in_vain(SHOT, "Gludio", NOW)
         self.assertEqual(self.pick(NOW + 1), "Dion")
@@ -39,6 +39,24 @@ class WhereSoldTest(unittest.TestCase):
         self.assertEqual(self.pick(NOW + 3), "Gludio")
         self.assertEqual(self.where.known(SHOT, NOW + SOLD_S + 10), [])
         self.assertEqual(self.where.known(2510, NOW), [])
+
+    def test_news_of_what_sells_at_once_is_soon_old(self):
+        """2026-12-31: the shots of a store were gone in a minute, and agents came for them for half an hour."""
+        now = NOW
+        for _ in range(4):
+            self.where.seen(SHOT, "Dion", now)
+            self.where.in_vain(SHOT, "Dion", now + 100)
+            now += 200
+        self.assertEqual(self.where.trust(SHOT), TRUST_LEAST_S)
+        self.where.seen(SHOT, "Dion", now)
+        self.assertEqual(self.where.known(SHOT, now + 60), ["Dion"])
+        self.assertEqual(self.where.known(SHOT, now + TRUST_LEAST_S + 1), [])
+        self.assertEqual(self.where.trust(2510), TRUST_S, "of another thing it knows nothing yet")
+        self.where.in_vain(2510, "Gludin", now)
+        self.assertEqual(self.where.trust(2510), TRUST_S, "a look without any news teaches nothing")
+        for _ in range(9):
+            self.where.found(SHOT)
+        self.assertEqual(self.where.trust(SHOT), SOLD_S)
 
     def test_who_sells_them(self):
         self.where.seen(SHOT, "Dion", NOW, "Gnom")

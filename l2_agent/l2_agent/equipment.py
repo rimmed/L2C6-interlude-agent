@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from collections.abc import Callable
 
 from l2_actor.executor import BUFF_POTIONS, HEALING_POTION_IDS
@@ -16,6 +17,7 @@ from . import servitors
 from .config import CharacterConfig
 from .gear import ARROWS, PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of, is_shadow  # noqa: F401
 from .journal import recorded
+from .navigation import STANCE_S
 from .persona import clamp
 from .regions import BOW, RECOMMENDATIONS, is_mage, weapon_kind
 from .roles import SUPPORTS
@@ -251,7 +253,10 @@ class Equipment:
             def on() -> bool:
                 return any(i["object_id"] == oid and i.get("equipped") for i in s.char.items)
 
-            s.idle(0.4)  # right after a purchase the server sends the whole bag once more, as it was before this
+            # right after a purchase the server sends the whole bag once more, as it was before this. While the character
+            # stands up from its store the server puts nothing on and says nothing: 2026-12-31 the shadow weapon stayed in
+            # the bag 726 times of 795, and the next hunt went without it
+            s.idle(max(0.4, getattr(s, "stance_at", 0.0) + STANCE_S - time.time()))
             s.send(packets.build_use_item(oid))
             worn = s.wait_until(on, 2.0)
             if not worn:
