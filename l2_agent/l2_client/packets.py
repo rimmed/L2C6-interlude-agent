@@ -201,6 +201,7 @@ class GameClientPacket(IntEnum):
     REQUEST_ACTION_USE = 0x45
     APPEARING = 0x30
     SAY2 = 0x38
+    VALIDATE_POSITION = 0x48
     REQUEST_QUEST_LIST = 0x63
     REQUEST_ACQUIRE_SKILL_INFO = 0x6B
     REQUEST_ACQUIRE_SKILL = 0x6C
@@ -398,6 +399,11 @@ def build_game_guard_reply() -> bytes:
 def build_move_to_location(tx: int, ty: int, tz: int,
                            ox: int, oy: int, oz: int, mode: int = 1) -> bytes:
     return pack(bytearray([GameClientPacket.MOVE_TO_LOCATION]) + struct.pack("<iiiiiii", tx, ty, tz, ox, oy, oz, mode))
+
+
+def build_validate_position(x: int, y: int, z: int, heading: int = 0) -> bytes:
+    """ValidatePosition (0x48): where the character is by the client's count; the last field is the boat it is on."""
+    return pack(bytearray([GameClientPacket.VALIDATE_POSITION]) + struct.pack("<iiiii", x, y, z, heading, 0))
 
 
 def build_say2(msg: str, chat_type: int = 0, target: str = "") -> bytes:
