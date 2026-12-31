@@ -82,6 +82,8 @@ TRADE_MATERIALS = (1864, 1867, 1868, 1869, 1870, 1871, 1872, 1865, 1866)
 TRADER_ECONOMY, TRADER_WANTS = 0.8, 50
 #: a trader pays at most, and sells at least, this share of the value (its margin)
 TRADER_BUYS_TO, TRADER_SELLS_FROM = 0.85, 0.95
+#: whether merchants sell a thing is asked again after so many seconds, when the answer was no
+ASK_AGAIN_S = 600.0
 #: with so much of the bag taken, or of the load, or less adena than this a level, materials go to the merchant (estimates; over
 #: half of the load a character regenerates worse)
 FULL_SLOTS, FULL_LOAD, POOR_PER_LEVEL = 0.7, 0.45, 500
@@ -169,7 +171,8 @@ class MarketDesk:
         self._context: tuple[float, Context] | None = None
         self.economy = motives.get("economy", 0.5)
         self.risk = traits.get("risk", 0.5)
-        self._sold_by_npc: dict[int, bool] = {}
+        #: item id -> whether merchants sell it, and until when that is taken for true
+        self._sold_by_npc: dict[int, tuple[bool, float]] = {}
         # the agent's own memory of prices, nobody else reads it; an orderly one keen on trading remembers better
         memory = 0.6 * traits.get("conscientiousness", 0.5) + 0.4 * motives.get("economy", 0.5)
         self.prices = PriceBook(k, motives.get("economy", 0.5), traits.get("honesty", 0.5),
@@ -585,10 +588,15 @@ class MarketDesk:
                           frozenset(shop.get("name", "") for shop in buyers), town=self.town, pressed=self._pressed())
 
     def _merchants_have(self, item_id: int) -> bool:
-        """Whether some merchant sells the thing: asked for every price, so the answer of the service is kept."""
-        if item_id not in self._sold_by_npc:
-            self._sold_by_npc[item_id] = bool(self.session.knowledge.sellers_of(item_id))
-        return self._sold_by_npc[item_id]
+        """
+        Whether some merchant sells the thing: asked for every price, so the answer of the service is kept. A no may only mean
+        that the service was away: it is asked again after a while.
+        """
+        sold, until = self._sold_by_npc.get(item_id, (False, 0.0))
+        if time.monotonic() >= until:
+            sold = bool(self.session.knowledge.sellers_of(item_id))
+            self._sold_by_npc[item_id] = sold, math.inf if sold else time.monotonic() + ASK_AGAIN_S
+        return sold
 
     def _pressed(self) -> bool:
         """The bag is getting full, or the adena is gone: the loot has to go, for whatever a merchant gives."""

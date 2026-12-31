@@ -172,6 +172,7 @@ class LootTest(unittest.TestCase):
 
     def test_a_full_bag_parts_with_what_somebody_asked_for_as_well(self):
         self.assertIn("npc_sell", self.asked(True).adena)
+        self.assertNotIn("keep", self.asked(True).adena)
 
 
 if __name__ == "__main__":

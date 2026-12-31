@@ -212,6 +212,9 @@ class LootDisposition:
             best_now = max(adena.get("sell_to_buyshop", 0.0), adena.get("npc_sell", 0.0))
             bonus["keep"] += max(value - best_now, 0.0) * 0.15 * self.patience
 
+        # a full bag or an empty purse has to let go of it: its cost is no reason to stow it away
+        if costed and view.pressed and batch.need < NEEDED and "npc_sell" in adena and "keep" in adena:
+            del adena["keep"], minutes["keep"], bonus["keep"]
         # to keep it in the bag is to sell it later, for what a store brings now at the best
         if waits and batch.need < NEEDED and "keep" in adena and "market_sell" in adena:
             adena["keep"], minutes["keep"], bonus["keep"] = LATER * adena["market_sell"], 0.0, 0.0
