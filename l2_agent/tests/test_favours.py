@@ -162,6 +162,43 @@ class SocietyFavourTest(unittest.TestCase):
         self.run_for(12)
         self.assertEqual(self.sent("a1") + self.sent("a2"), [])
 
+    def plans(self, account, player):
+        link = next(x for x in self.society.links if x.account == account)
+        before = len(self.sent(account, "buff_player"))
+        self.society._planned(link, [{"id": "l1", "kind": "buff_player", "args": {"player": player}, "why": "x"}], self.now)
+        return len(self.sent(account, "buff_player")) - before
+
+    def test_the_model_buffs_only_who_asked(self):
+        """2026-12-31: 680 of 692 orders were the model's, nobody had asked for most of them."""
+        self.assertEqual(self.plans("a1", "Sumo"), 0)
+        self.society.favours.likes_to = lambda link, attitude, named: 0.0
+        self.chat("бафніть, будь ласка")
+        self.run_for(1)
+        self.assertEqual((self.plans("a3", "Sumo"), self.plans("a4", "Sumo")), (0, 0), "they cannot")
+        self.assertEqual(self.plans("a1", "Sumo"), 1)
+        self.assertTrue(self.sent("a1", "buff_player")[-1]["args"]["volunteer"])
+        self.assertEqual(self.plans("a2", "Sumo"), 0, "another one is at it")
+        self.now += 60
+        self.assertEqual((self.plans("a1", "Sumo"), self.plans("a2", "Sumo")), (0, 1), "not the same one so soon")
+        self.now += 400
+        self.assertEqual(self.plans("a1", "Sumo"), 0, "asked long ago")
+
+    def test_the_model_buffs_a_friend_now_and_then_and_nobody_unfit(self):
+        links = {x.account: x for x in self.society.links}
+        links["a1"].state.relations.friends = lambda: {"Sumo", "Kaya", "Far"}
+        self.status("a1", party=[{"name": "Kaya", "class_id": 4, "hp": 100}],
+                    players=[{"name": "Sumo", "distance": 300}, {"name": "Kaya", "distance": 90}, {"name": "Far", "distance": 4000}])
+        self.run_for(1)
+        self.assertEqual((self.plans("a1", "Kaya"), self.plans("a1", "Far"), self.plans("a1", "Gone")), (0, 0, 0))
+        self.status("a1", mp=[60, 700])
+        self.run_for(1)
+        self.assertEqual(self.plans("a1", "Sumo"), 0, "no MP to give")
+        self.status("a1", mp=[700, 700])
+        self.run_for(1)
+        self.assertEqual(self.plans("a1", "Sumo"), 1)
+        self.now += 1000
+        self.assertEqual(self.plans("a1", "Sumo"), 0)
+
     def test_agents_ask_each_other_but_not_all_day(self):
         self.chat("Rika, бафнеш?", name="SteelRider", to=("a1",))
         self.run_for(10)
