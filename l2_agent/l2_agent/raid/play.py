@@ -27,8 +27,8 @@ from .roles import RaidRoles
 
 log = logging.getLogger(__name__)
 
-#: the camp is so far from the boss; one is there within so much more
-CAMP, AT_CAMP = 900.0, 500.0
+#: the camp is so far from the boss; the leader is there within the first more, who follows it within the second
+CAMP, LEADS_TO, AT_CAMP = 900.0, 100.0, 500.0
 #: the leader waits on the way for who is farther behind, and at the camp until all are this near
 BEHIND, TOGETHER = 1200.0, 700.0
 #: who is farther than this is not with us (a town)
@@ -269,7 +269,8 @@ class RaidPlay:
         far = self._far()
         if self.back is None and far <= BACK * 1.2 or far > BACK:
             self.back = Point(*map(int, self.session.position))
-        if far <= CAMP + AT_CAMP:
+        if far <= CAMP + (LEADS_TO if self.leads else AT_CAMP):
+            self._halt(now)
             self._to("ready", now)
             return self._ready(now, stop, guards, heard)
         if not self.leads:
@@ -520,6 +521,15 @@ class RaidPlay:
         seats = [Seat(m.get("class_id") or 0, m.get("level") or 1, o, "", m.get("max_hp") or 0.0, m.get("max_mp") or 0.0)
                  for o, m in self.roles.alive().items()]
         return RaidForecast.of(PartyProfile.of(seats), self.boss)
+
+    def _halt(self, now: float) -> None:
+        """
+        Stops where it is: a walk that is over for us goes on at the server to where it was sent (trial of 2026-12-31: the
+        party camped at 250 from the boss).
+        """
+        s = self.session
+        if s.motion is not None and not s.motion.arrived(now):
+            s.send(packets.build_move_to_location(*s.position, *s.position))
 
     def _stand(self) -> None:
         s = self.session

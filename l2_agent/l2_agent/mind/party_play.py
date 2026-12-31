@@ -388,7 +388,7 @@ class PartyPlay:
             return
         if self.way == "lead" and not self.in_rooms:
             self._field_to_the_fight()
-        if self.way == "lead" and not guarding and not self.on_raid:
+        if self.way == "lead" and not guarding and self.raid is None:
             self._keep_pull(now)
             if not self.in_rooms:
                 self._choose_pull(now)
@@ -451,8 +451,8 @@ class PartyPlay:
             self._hold(stop)
         elif self.in_rooms:
             self._by_rooms(now, stop)
-        elif self.on_raid:
-            self.note = self.raid.note
+        elif self.raid is not None:
+            self.note = self.raid.note  # over: what comes next is for the mind to say
         elif self.waiting.why(now) != "healer_far" or not self._to_healer(stop):
             self.waiting.tick(now, idle=True)
 

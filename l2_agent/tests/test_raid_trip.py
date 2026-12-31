@@ -188,6 +188,25 @@ class TankTest(Trip):
         self.assertFalse(self.raid.tick(now))
         self.assertEqual(len(self.walks), 1, "waits for who is behind")
 
+    def test_it_stops_at_the_camp(self):
+        """Trial of 2026-12-31: the walk went on at the server, the party camped at 250."""
+        s = self.tank(at=CAMP + 300)
+        self.raid.tick(time.time())
+        self.assertEqual(self.raid.phase, "go", "not there yet")
+        s.position = (boss(KUTUS).spot.x - int(CAMP) - 50, *s.position[1:])
+        s.motion = SimpleNamespace(arrived=lambda now: False)
+        self.raid.tick(time.time())
+        self.assertEqual(self.raid.phase, "ready")
+        self.assertIn(packets.build_move_to_location(*s.position, *s.position), s.sent)
+
+    def test_no_other_monster_after_the_trip(self):
+        self.tank()
+        self.play.waiting.why = lambda now: None
+        self.raid._over("killed", time.time())
+        self.s.mob(50, self.s.position[0] + 100, self.s.position[1], self.s.position[2])
+        self.play.tick(time.time())
+        self.assertEqual(self.play.pull, 0)
+
     def test_no_boss_no_fight(self):
         self.tank()
         now = time.time()
@@ -355,6 +374,22 @@ class HealerTest(Trip):
         self.play.tick(now)
         self.assertEqual(self.raid.phase, "ready")
         self.assertIn(packets.build_request_action_use(0), s.sent)
+
+
+    def test_two_healers_share_the_work(self):
+        s = self.make(CLERIC, "Cleric", "healer")
+        s.char.object_id, other = CLERIC_ID, 9
+        s.char.skills = [{"id": 1068}, {"id": 1040}]
+        s.party.members[other] = {**s.party.members[KNIGHT_ID], "name": "Oracle", "class_id": CLERIC, "cur_mp": 400}
+        s.players[other] = s.position[:2]
+        now, people = time.time(), [CLERIC_ID, WARRIOR_ID, ROGUE_ID, KNIGHT_ID, other]
+        others = [self.play._anothers(1068, p, now) for p in people]
+        self.assertEqual({True, False}, set(others))
+        self.assertFalse(any(self.play._anothers(1068, p, now + 60) for p in people), "the other one does not come")
+        roles, hurt = self.raid.roles, [{"id": KNIGHT_ID, "hp": 0.7}, {"id": ROGUE_ID, "hp": 0.6}]
+        self.assertEqual(roles.patients(hurt, 0.75)[0]["id"], KNIGHT_ID)
+        s.char.cur_mp = 0.3 * s.char.max_mp
+        self.assertEqual(roles.patients(hurt, 0.75)[0]["id"], ROGUE_ID, "the one with more MP keeps the tank")
 
 
 class RegroupTest(Trip):

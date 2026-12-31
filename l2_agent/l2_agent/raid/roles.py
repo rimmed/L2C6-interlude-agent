@@ -1,6 +1,6 @@
 """
 Who does what before a raid boss: the main tank holds the boss, the others kill the guards one after the other and then the
-boss, the first healer looks after the tank and the second after the rest. Everybody works it out by itself from what the
+boss, the healer with more MP looks after the tank and the other after the rest. Everybody works it out by itself from what the
 party window and the eyes tell, so all come to the same without a word.
 """
 
@@ -77,7 +77,10 @@ class RaidRoles:
     def patients(self, alive: list[dict], below: float) -> list[dict]:
         """Whom a healer heals now, the most urgent first: ``alive`` as :meth:`..mind.healer.HealerPlay.people` gives them."""
         me, tank, healers = self.raid.session.char.object_id, self.main_tank(), self.healers()
-        keeps_tank = not healers or healers[0] == me
+        # the one with more MP, by quarters: in the trial of 2026-12-31 the first did all the work, the second stood by
+        members = self.everyone()
+        share = lambda o: members[o].get("cur_mp", 0) / members[o]["max_mp"] if members[o].get("max_mp") else 1.0
+        keeps_tank = not healers or min(healers, key=lambda o: (-round(share(o) * 4), o)) == me
         need = [p for p in alive if p["hp"] < (TANK_BELOW if p["id"] == tank and keeps_tank else below)]
 
         def rank(p: dict) -> tuple:

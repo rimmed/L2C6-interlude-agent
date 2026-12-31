@@ -22,8 +22,9 @@ from l2_client import packets
 
 from .. import buffsets
 from ..knowledge import Point
-from ..roles import mp_cost
+from ..roles import heals, mp_cost
 from ..rooms.keeper import RESTED_HP
+from ..tactics.facts.abilities import abilities
 from .party_play import LEADER_AWAY, PartyPlay
 
 log = logging.getLogger(__name__)
@@ -43,6 +44,8 @@ RECAST_S = 1.5
 SAY_SIT_S = 300.0
 #: beside a leader that rests it sits too below this share of MP
 RESTS_BELOW = 0.9
+#: a buff that is for another healer to give is given all the same when it is missing for so long
+OTHERS_BUFF_S = 45.0
 
 
 class HealerPlay(PartyPlay):
@@ -62,6 +65,8 @@ class HealerPlay(PartyPlay):
         #: whom it heals between the fights
         self._mends: set[int] = set()
         self.casts: dict[str, int] = {}
+        #: (buff, person) -> since when it is missing
+        self._lacks: dict[tuple[int, int], float] = {}
 
     # ------------------------------------------------------------------
     # Who needs what
@@ -155,7 +160,12 @@ class HealerPlay(PartyPlay):
         if not needed and mp >= t["healer_sit_mp"] and not s.world.sitting and raid is None:
             for p in [p for p in alive if self._within(p, BUFF_WALK)]:
                 for buff, lasts in BUFFS.items():
-                    if buff in p["effects"] or now - self._cast_at.get((buff, p["id"]), 0.0) < lasts - 60.0:
+                    if buff in p["effects"]:
+                        self._lacks.pop((buff, p["id"]), None)
+                        continue
+                    if now - self._cast_at.get((buff, p["id"]), 0.0) < lasts - 60.0:
+                        continue
+                    if self._anothers(buff, p["id"], now):
                         continue
                     if self._cast(buff, p, now):
                         return
@@ -164,6 +174,21 @@ class HealerPlay(PartyPlay):
                 self._busy_until = now + 1.0
                 return
         self._follow_leader(now, stop)
+
+    def _anothers(self, buff: int, person: int, now: float) -> bool:
+        """
+        Whether another healer near gives this buff: those who know it share the people between them (trial of 2026-12-31:
+        two gave the same ones). One that does not come for a while (never learned) is given all the same.
+        """
+        s, members = self.session, self.members()
+        since = self._lacks.setdefault((buff, person), now)
+        if now - since > OTHERS_BUFF_S:
+            return False
+        able = sorted([s.char.object_id, *(
+            o for o, m in members.items() if heals(m) and m.get("cur_hp", 1) > 0 
+            and any(a.skill == buff for a in abilities(m.get("class_id") or 0, m.get("level") or 1))
+            and (at := self.where(o)) is not None and s.distance(at[0], at[1]) <= BUFF_WALK)])
+        return able[(buff + person) % len(able)] != s.char.object_id
 
     def _within(self, person: dict, reach: float) -> bool:
         at = person["at"]
