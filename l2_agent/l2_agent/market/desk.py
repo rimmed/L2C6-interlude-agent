@@ -20,6 +20,7 @@ from typing import Callable
 from l2_client.packets import STORE_MSG_MAX
 
 from ..craft import CraftCircle, CraftPlanner, CraftService, Recipe, RecipeBook, Stockroom
+from ..craft.crystals import CrystalTrade
 from ..craft.recipes import CREATE_ITEM
 from ..craft.saving import WorkSaving
 from ..craft.shop import CraftShop
@@ -31,6 +32,7 @@ from ..regions import FAR_LEVEL, TOWNS
 from ..roles import SPOIL
 from .browse import ShopBrowser
 from .clientele import Clientele
+from .commissions import Commissions
 from .craft_client import CraftClient
 from .craft_wish import CraftPlan, CraftWish
 from .crafters import KnownCrafters
@@ -45,7 +47,7 @@ from .places import FAR_MARKETS, MARKETS, REACH, TOWN_REACH, nearest_market, tow
 from .prices import DEAR_FROM, WANTED, PriceBook
 from .relevance import Context, Relevance
 from .shop import NO_STORE_HERE, PrivateShop
-from .sources import ItemSources
+from .sources import CRYSTALS, ItemSources
 from .stock import StockPolicy
 from .town_shops import TownShops
 from .where_sold import LOOKED_IN, WhereSold
@@ -194,6 +196,11 @@ class MarketDesk:
         self.saving: WorkSaving | None = None
         self.gather = GatherWish(k, self.prices, self._spoils, lambda: int(session.char.level), self._own_order)
         self.disposition.gather = self.gather
+        #: the recipes other players asked for
+        self.commissions = Commissions(self.root / "commissions" / f"{agent}.json")
+        self.gather.asked = self.commissions.prices
+        self.disposition.asked_for = lambda i: self.stock.kind(i) == "recipe" and self.commissions.of(i) is not None
+        self._recipe_names: dict[int, str] = {}
         self._made_of: dict[int, str] | None = None
         #: all that can be made at all, by name
         self._products: dict[int, str] = {}
@@ -285,6 +292,7 @@ class MarketDesk:
         self.craft.to_wear = lambda: self.stock.to_wear()  # set by :meth:`dress`, before this or after
         self.stock.products, self.stock.held_back = self.craft.products, self._keeps
         self.stock.spare_recipes = self.craft.spare_recipes
+        self.craft.crystals = CrystalTrade(self.craft, lambda i: max(self.session.item_count(i) - self.craft.keeps().get(i, 0), 0))
         return self.craft
 
     def order_out(self, shots: Callable[[], dict[int, int]] = dict) -> CraftWish:
@@ -585,6 +593,8 @@ class MarketDesk:
         for d in self.decisions:
             if self.craft is not None and d.batch.kind == "product" and d.path == "market_sell":
                 d.price = self.craft.price(d.batch.item_id)
+            elif d.batch.item_id in CRYSTALS and d.path == "market_sell":
+                d.price = self._crystal_ask(d.batch.item_id)
         self.decided_at = time.time()
         if write:
             self.clientele.save()
@@ -593,13 +603,24 @@ class MarketDesk:
                                carried=s.adena)
         return self.decisions
 
+    def _crystal_ask(self, crystal: int) -> int:
+        """What it asks for one: a crafter knows what it costs to make."""
+        trade = self.craft.crystals if self.craft is not None else None
+        return trade.ask(crystal) if trade is not None else self.prices.ask(crystal)
+
+    def to_break(self) -> list[dict]:
+        """The gear of the bag that would go to the merchant and brings more as crystals."""
+        if self.craft is None:
+            return []
+        return self.craft.crystals.to_break({d.batch.item_id for d in self.chosen("npc_sell") if d.batch.kind == "gear"})
+
     def hear(self) -> None:
         """
         What the players asked for in the chat since the last time, of the things it has in its bag or could make with
         the recipe, in which town they sell shots, the gear they offer, and who is about.
         """
         # the society knows the market, not the other way
-        from ..society.haggle import parse_offer, side_of  # noqa: PLC0415
+        from ..society.haggle import RECIPE, parse_offer, side_of  # noqa: PLC0415
         from ..society.router import skeleton  # noqa: PLC0415
 
         self.clientele.look(getattr(self.session, "player_info", {}))
@@ -621,19 +642,39 @@ class MarketDesk:
                 words = skeleton(line["text"])
                 called = {**{i: n for i, n in (self._ingredients() | self._makeable()).items() if skeleton(n) in words},
                           **known}
+                if RECIPE.search(line["text"]):
+                    called = self._recipes_by_name()
             for offer in parse_offer(line["text"], called, self.prices.value):
                 if offer.side == "wtb" and offer.item_id in self._ingredients():
                     self.gather.seen(offer.item_id, offer.price, town_in(skeleton(line["text"])), line["time"])
+                if offer.side == "wtb" and offer.item_id in self._recipe_names and called is self._recipe_names:
+                    self._asked_for(offer, line)
                 if offer.side == "wts" and offer.item_id in GRADED_SHOTS:
                     self.where.seen(offer.item_id, town_in(skeleton(line["text"])), line["time"], line["name"])
                 elif offer.side == "wts" and self.gear is not None and self._is_gear(offer.item_id):
                     self._offered_gear(offer.item_id, line["time"], line["name"], town_in(skeleton(line["text"])))
                     if offer.price:
                         self.prices.see(offer.item_id, offer.price, "chat", line["name"], now=line["time"])
-                if offer.side == "wtb" and (offer.item_id in names or offer.item_id in self._makeable()):
+                if offer.side == "wtb" and (offer.item_id in names or offer.item_id in self._makeable()
+                                             or offer.item_id in CRYSTALS):
                     self.demand.note(offer.item_id, "asked", line["name"])
                     if offer.price:
                         self.prices.see(offer.item_id, offer.price, WANTED, line["name"], now=line["time"])
+
+    def _recipes_by_name(self) -> dict[int, str]:
+        """The recipes of the game as items, by name."""
+        if not self._recipe_names:
+            k = self.session.knowledge
+            self._recipe_names = {i: k.item_name(i) for r in k.recipes() if k.item(i := int(r["item_id"])) is not None}
+        return self._recipe_names
+
+    def _asked_for(self, offer, line: dict) -> None:
+        """Somebody asks for a recipe: remembered, unless it wants the same one itself or a merchant pays as much."""
+        from ..society.router import skeleton  # noqa: PLC0415
+
+        price = int(offer.price or self.prices.value(offer.item_id))
+        if price > self.prices.npc_buys(offer.item_id) and not (self.craft is not None and offer.item_id in self.craft.lacking()):
+            self.commissions.heard(offer.item_id, line["name"], price, town_in(skeleton(line["text"])), line["time"])
 
     def _hear_craft(self, line: dict) -> bool:
         """A line about work: who makes what for others, and what somebody would have made. Whether it is one."""
@@ -731,6 +772,7 @@ class MarketDesk:
     def held(self) -> set[int]:
         """Items the merchant must not get: those going to a store or the warehouse."""
         own = (self.craft.products() if self.craft is not None else set()) | set(self._keeps())
+        own |= {i["item_id"] for i in self.to_break()}
         return own | {d.batch.item_id for d in self.decisions if d.path != "npc_sell"}
 
     def gain(self, path: str) -> float:
@@ -756,7 +798,14 @@ class MarketDesk:
             ask = p.ask(b.item_id)
             if self.craft is not None and b.kind == "product":  # not under what it cost to make
                 least, ask = max(least, self.craft.least(b.item_id)), self.craft.price(b.item_id)
+            if b.item_id in CRYSTALS:
+                ask = self._crystal_ask(b.item_id)
+                least = max(least, self.craft.crystals.least(b.item_id) if self.craft is not None else 0)
+            asked = self.commissions.of(b.item_id) if b.kind == "recipe" else None
+            if asked is not None:  # what was offered for it, not what it would ask in a store
+                ask, least = asked.price, min(least, asked.price)
             out.append({"item_id": b.item_id, "name": b.name, "count": b.count, "ask": max(ask, least),
+                        **({"for": asked.buyer, "town": asked.town} if asked is not None else {}),
                         "least": least, "value": round(value),
                         **({"grade": self._grade_of(b.item_id)} if self._is_gear(b.item_id) else {})})
         return out
@@ -793,12 +842,14 @@ class MarketDesk:
                 most = self._most_for_shots(i)
             elif i in crafts:
                 most = crafts[i][1]
+            elif i in CRYSTALS:  # a summoner cannot make them
+                most = self.sources.crystal_worth(i)
             elif economy >= TRADER_ECONOMY:  # bought to be sold again: with a margin
                 most = min(most, int(p.value(i) * TRADER_BUYS_TO))
             bid = p.bid(i)
             if i == shot_item:  # 6 for what costs a crafter 10 and at the merchant 12 ends every talk
                 bid = max(bid, int(most * SHOTS_BID))
-            craft = {"craft": True} if i in crafts and self.stock.kind(i) != "recipe" else {}
+            craft = {"recipe" if self.stock.kind(i) == "recipe" else "craft": True} if i in crafts or i in CRYSTALS else {}
             out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": n, "bid": min(bid, most),
                         "most": most, "value": round(p.value(i)), **craft})
         for wish in wishes:
@@ -828,6 +879,8 @@ class MarketDesk:
             adena = take.get(57, 0) or give.get(57, 0)
             goods = {i: n for i, n in (give if 57 in take else take).items() if i != 57}
             pieces = sum(goods.values())
+            for item_id in goods if 57 in take else ():
+                self.commissions.done(item_id, player)
             self.session.settle_bag()  # what comes next is planned with the true bag
             for item_id, count in goods.items():
                 if pieces and adena:

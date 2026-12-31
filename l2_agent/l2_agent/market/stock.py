@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..knowledge import CRYSTAL_IDS
+
 ADENA = 57
 #: kinds of etc items never parted with
 KEPT_KINDS = ("POTION", "ELIXIR", "SCROLL", "ARROW", "LURE", "PET_COLLAR", "SCRL_ENCHANT_WP", "SCRL_ENCHANT_AM",
@@ -65,7 +67,7 @@ class StockPolicy:
         etc = row.get("etcitem_type")
         if isinstance(etc, str) and etc in KEPT_KINDS:
             return "keep"
-        if etc == "MATERIAL":
+        if etc == "MATERIAL" or item_id in CRYSTAL_IDS:
             return "material"
         if etc == "RECIPE":
             return "recipe"
@@ -79,6 +81,8 @@ class StockPolicy:
     def need(self, item_id: int, kind: str) -> float:
         """How likely the character wants the item itself later."""
         crafter = self.craft_level() >= CRAFTER_FROM
+        if item_id in CRYSTAL_IDS:  # what its work needs is held back, the rest is for summoners
+            return 0.05
         if kind == "material":
             return 0.6 if crafter else 0.1 + 0.2 * self.conscientiousness
         if kind == "recipe":

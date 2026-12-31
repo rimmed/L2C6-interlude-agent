@@ -15,6 +15,8 @@ from typing import Callable
 
 #: an order seen this long ago is over; the chance that the buyer is still there halves in ORDER_HALF_S
 ORDER_S, ORDER_HALF_S = 3 * 3600.0, 3600.0
+#: who asked for a thing by name takes it so often when it comes a day later (an estimate)
+ASKED_MET = 0.5
 #: somebody who looks for its buyer in the first minutes meets it this often (an estimate until the logs tell)
 ORDER_MET = 0.8
 #: a ground whose loot is all ordered is this much more liked, over one without any (estimate)
@@ -49,6 +51,8 @@ class GatherWish:
         self.level = level
         #: what the character needs itself: item id -> what one is worth to it
         self.own = own
+        #: things asked for by name (item id -> price), see :mod:`.commissions`
+        self.asked: Callable[[], dict[int, int]] = dict
         self._own: tuple[float, dict[int, int]] = (-OWN_S, {})
         self.clock = clock
         self.orders: dict[int, Order] = {}
@@ -91,7 +95,7 @@ class GatherWish:
         return self._own[1]
 
     def _lists(self) -> dict[int, list[tuple[int, str, float]]]:
-        wanted = tuple(sorted({i for i in list(self.orders) if self.order(i) is not None} | self._needs().keys()))
+        wanted = tuple(sorted({i for i in list(self.orders) if self.order(i) is not None} | self._needs().keys() | self.asked().keys()))
         if not wanted:
             return {}
         key = (wanted, self.level(), self.spoils())
@@ -107,10 +111,10 @@ class GatherWish:
 
     def worth(self, npc_id: int) -> float:
         """What the orders pay for the loot of one kill, the chance to meet the buyers counted."""
-        out, own = 0.0, self._needs()
+        out, own, asked = 0.0, self._needs(), self.asked()
         for item_id, _, count in self._lists().get(int(npc_id), ()):
             order = self.order(item_id)
-            out += count * max(own.get(item_id, 0), order.price * self.met(order) if order is not None else 0.0)
+            out += count * max(own.get(item_id, 0), asked.get(item_id, 0) * ASKED_MET, order.price * self.met(order) if order is not None else 0.0)
         return out
 
     def liking(self, npc_id: int) -> float:

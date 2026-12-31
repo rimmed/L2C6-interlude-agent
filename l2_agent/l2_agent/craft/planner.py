@@ -18,6 +18,7 @@ from .workshop import CRYSTALLIZE, CRYSTALS
 if TYPE_CHECKING:
     from ..market.demand import DemandMemory
     from ..market.sources import ItemSources
+    from .crystals import CrystalTrade
 
 #: a thing is made to be sold when it brings at least this much more than it costs
 MARGIN = 1.1
@@ -130,6 +131,8 @@ class CraftPlanner:
         #: the other dwarves it works with
         self.circle = circle or CraftCircle()
         self.recipe_worth = RECIPE_WORTH
+        #: crystals to sell (:class:`~.crystals.CrystalTrade`), set by the market desk
+        self.crystals: CrystalTrade | None = None
         #: the gear of the bag it is to put on: nothing to break
         self.to_wear: Callable[[], set[int]] = set
         #: which recipes are worth a place in the book
@@ -184,9 +187,16 @@ class CraftPlanner:
             need = out[crystal] // KEEP_SHELVES - self.have(crystal)
             for item in self.scraps(crystal, need) if self.breaks(GRADES[crystal]) else ():
                 out[item["item_id"]] = out.get(item["item_id"], 0) + 1
+        for crystal in GRADES.keys() & out.keys() if self.crystals is not None else ():
+            out[crystal] = self.crystals.keeps(crystal, out[crystal])
         for item_id in {r.item_id for r in self.to_learn()} | self.recipes_for_later(self._bag()):
             out[item_id] = 1
         return out
+
+    def small_batch(self, item_id: int) -> int:
+        """How many of the thing :data:`START_RUNS` runs of its shots take at most; a Scale Mail alone takes 40 crystals."""
+        return max((n * START_RUNS for r in self.finals() if r.product_id in self.shots
+                    for i, n in r.ingredients if i == item_id), default=0)
 
     def to_learn(self) -> list[Recipe]:
         """The recipes in the bag that are worth a place in the book."""
@@ -660,8 +670,6 @@ class CraftPlanner:
     def wanted_scrap(self) -> dict[int, int]:
         """The small pieces it asks the players for by name, to break them: item id -> the most it pays."""
         wants = self.wants()
-        if not any(i in GRADES for i in wants):
-            return {}
         pieces = {i for i in self.sources.gear() if 0 < self.sources.crystals_in(i) <= SCRAP_LARGEST}
         worth = {i: self.scrap_worth(i, wants) for i in pieces}
         return {i: w for i, w in worth.items() if w > self.sources.prices.npc_buys(i)}
@@ -674,4 +682,5 @@ class CraftPlanner:
             return 0
         crystal, inside = CRYSTALS[grade][1], self.sources.crystals_in(item_id)
         lacks, most = (self.wants() if wants is None else wants).get(crystal, (0, 0))
-        return min(inside, lacks) * most + max(inside - lacks, 0) * self.sources.prices.npc_buys(crystal) if lacks else 0
+        own = min(inside, lacks) * most + max(inside - lacks, 0) * self.sources.prices.npc_buys(crystal) if lacks else 0
+        return max(own, self.crystals.scrap_worth(item_id) if self.crystals is not None else 0)

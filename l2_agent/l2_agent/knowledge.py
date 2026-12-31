@@ -78,7 +78,9 @@ log = logging.getLogger(__name__)
 
 #: the soulshots, spiritshots and blessed spiritshots of the grades D to S: no merchant of the default shops has them
 GRADED_SHOTS = frozenset((1463, 1464, 1465, 1466, 1467, 2510, 2511, 2512, 2513, 2514, 3948, 3949, 3950, 3951, 3952))
-#: ... and the recipes (the items) they are made by
+#: crystals, D to S: no merchant has them, no monster drops them
+CRYSTAL_IDS = frozenset((1458, 1459, 1460, 1461, 1462))
+#: the recipes of the graded shots, as items
 SHOT_RECIPES = frozenset((1804, 1805, 1806, 1807, 1808, 3032, 3033, 3034, 3035, 3036, 3953, 3954, 3955, 3956, 3957))
 
 

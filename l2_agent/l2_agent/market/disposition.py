@@ -13,7 +13,7 @@ import random
 from dataclasses import dataclass, field
 from typing import Callable
 
-from ..knowledge import SHOT_RECIPES
+from ..knowledge import CRYSTAL_IDS, SHOT_RECIPES
 from .demand import DemandMemory
 from .gather_wish import GatherWish
 from .prices import NPC_TAX, PriceBook
@@ -123,6 +123,8 @@ class LootDisposition:
         self.demand = demand
         #: the orders of other players it knows of (:class:`.gather_wish.GatherWish`)
         self.gather: GatherWish | None = None
+        #: whether a player asked for the thing by name: it stays in the bag for that one (:mod:`.commissions`)
+        self.asked_for: Callable[[int], bool] = lambda _item_id: False
         self.rng = rng or random.Random()
         self.economy = motives.get("economy", 0.5)
         #: patience: a steady, orderly player waits for a better price
@@ -157,6 +159,9 @@ class LootDisposition:
 
         npc = p.npc_buys(batch.item_id)
         made = batch.kind == "product"  # its own work: the merchant pays less than half of what it cost
+        if not made and self.asked_for(batch.item_id):
+            return Decision(batch, "keep", {"keep": float(value)}, {"keep": float(value)}, {"keep": 0.0}, 0, "", "somebody asked for it",
+                            {"value": round(value), "minute": round(minute), "npc": p.npc_buys(batch.item_id) * n, "talk": True, "timeless": "keep"})
         order = self.gather.order(batch.item_id) if self.gather is not None and not made else None
         if npc > 0 and not made and not self._for_crafters(batch) and not self._wanted(batch, order is not None):
             adena["npc_sell"], minutes["npc_sell"] = npc * n, NPC_MIN
@@ -230,7 +235,7 @@ class LootDisposition:
         """The chance that a store sells the thing, for who knows nothing about it yet."""
         if batch.kind == "material" and (self._talk(batch) or self.gather is not None and self.gather.order(batch.item_id)):
             return SELLS_WANTED[view.offline]
-        if batch.item_id in SHOT_RECIPES:
+        if batch.item_id in SHOT_RECIPES | CRYSTAL_IDS:
             return SELLS_SHOT_RECIPE[view.offline]
         if batch.kind in SELLS:
             return SELLS[batch.kind][view.offline]
@@ -242,8 +247,11 @@ class LootDisposition:
 
     @staticmethod
     def _for_crafters(batch: Batch) -> bool:
-        """The recipe of a shot it has no use for: a dwarf without it makes the shots all look for."""
-        return batch.item_id in SHOT_RECIPES and batch.need < NEEDED
+        """
+        The recipe of a shot it has no use for: a dwarf without it makes the shots all look for. And crystals, which summoners
+        need as well: no merchant has them, and to one they are worth half.
+        """
+        return batch.item_id in SHOT_RECIPES | CRYSTAL_IDS and batch.need < NEEDED
 
     def _talk(self, batch: Batch) -> bool:
         """Somebody asked for the material of late: it stays in the bag, at hand for a deal in the chat."""
