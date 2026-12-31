@@ -13,9 +13,10 @@ from pathlib import Path
 
 from l2_client.tools.data import item_data
 
-from ..raid.book import Boss, bosses
+from ..raid.book import Boss, boss, bosses
 from ..raid.forecast import GREATER_POTION, POTION, RaidForecast
 from ..tactics.facts.party import PartyProfile
+from .books import open_books
 from .tactic_table import WEAPONS, seats
 
 ABOVE = 5
@@ -40,9 +41,7 @@ def verdict(boss: Boss) -> str:
 
 def table(least: int, most: int, name) -> str:
     out = ["| Рівень | Бос | Сили | Бій, хв | Напруга | Охорона | Дроп (шанс) |", "|---|---|---|---|---|---|---|"]
-    for b in sorted(bosses().values(), key=lambda b: (b.level, b.name)):
-        if not least <= b.level <= most:
-            continue
+    for b in sorted(map(boss, bosses(least, most)), key=lambda b: (b.level, b.name)):
         f = forecast(b)
         drops = sorted(b.drops, key=lambda d: -d.chance)
         falls = ", ".join(f"{name(d.item_id)}{f' x{d.count:.0f}' if d.count > 1 else ''} {d.chance:.0%}" for d in drops)
@@ -58,6 +57,7 @@ def main() -> None:
     p.add_argument("--out", type=Path)
     a = p.parse_args()
     item_data.load_item_data()
+    open_books()
     text = table(a.least, a.most, item_data.get_item_name)
     a.out.write_text(text + "\n") if a.out else print(text)
 

@@ -17,6 +17,7 @@ from l2_agent.kbservice.tables import KbTables
 from l2_agent.knowledge import Knowledge, Point
 from l2_agent.market.places import FAR_MARKETS, MARKETS
 from l2_agent.navigation import Navigator
+from l2_agent.testing.books import books_for_module
 from l2_agent.travel import PASSAGES, REFUSED_S, Frozen, Hop, Traveller, realm
 from l2_client import packets
 
@@ -24,6 +25,10 @@ HERE = Point(12504, 16367, -4584)  # the Dark Elf Village
 BEHIND_MOUNTAINS = Point(42924, -41424, -2188)  # 65 000 away: too far to walk, the gatekeepers ask 36 000
 OVER_A_GATEKEEPER = Point(-12345, 121695, -2984)  # 108 000 away, one teleport for 10 000
 TOWN = Point(-12672, 122776, -3116)
+
+
+def setUpModule():
+    books_for_module()
 
 
 class FakeKnowledge:

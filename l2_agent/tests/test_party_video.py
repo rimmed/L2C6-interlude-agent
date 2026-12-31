@@ -20,6 +20,7 @@ from unittest import mock
 import numpy as np
 
 from l2_agent.rooms.map import PASSAGE, WALL
+from l2_agent.testing.books import books_for_module
 from l2_NN.tools.party_video import __main__ as command
 from l2_NN.tools.party_video import floor as floors
 from l2_NN.tools.party_video.camera import Camera
@@ -47,6 +48,10 @@ def ground(x0=-100, y0=-100, side=400):
     labels = np.full((side, side), PASSAGE, np.uint8)
     n = range(-1 + x0 * 16 // BLOCK, 2 + (x0 + side) * 16 // BLOCK)
     return Area("", (x0, y0), labels, frozenset((x, y, Z // floors.STOREY) for x in n for y in n))
+
+
+def setUpModule():
+    books_for_module()
 
 
 class TrackTest(unittest.TestCase):

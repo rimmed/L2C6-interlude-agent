@@ -20,6 +20,7 @@ from scipy import ndimage
 
 from ..geomap import CELL, GeoMap
 from ..knowledge import Point
+from ..testing.books import open_books
 from .map import PASSAGE, WALL, spaces_of
 from .table import Dungeon, dungeons
 
@@ -91,6 +92,7 @@ def rooms(geomap: GeoMap, dungeon: Dungeon) -> tuple[tuple[int, int], np.ndarray
 
 
 def main(name: str, out: str, geodata: str | None = None) -> None:
+    open_books()
     origin, labels = rooms(GeoMap(geodata) if geodata else GeoMap(), dungeons()[name])
     path = Path(out)
     path.parent.mkdir(parents=True, exist_ok=True)

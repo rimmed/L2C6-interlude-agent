@@ -19,6 +19,7 @@ from l2_agent.mind import servitor
 from l2_agent.mind.servitor import ServitorKeeper
 from l2_agent.rooms.table import dungeons
 from l2_agent.spells import FORGET_S, RESISTED, VAIN_FROM, Resists, reach
+from l2_agent.testing.books import books_for_module
 from l2_client.packets import GameServerPacket as G
 from tests.test_servitors import C, KAI, summoner
 
@@ -35,6 +36,10 @@ def cast(skill, target=MOB, caster=ME):
 def resisted(skill):
     text = "Cave Maiden".encode("utf-16-le") + b"\0\0"
     return bytes([G.SYSTEM_MESSAGE]) + struct.pack("<iii", RESISTED, 2, 0) + text + struct.pack("<iii", 4, skill, 1)
+
+
+def setUpModule():
+    books_for_module()
 
 
 class ResistsTest(unittest.TestCase):

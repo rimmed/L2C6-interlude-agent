@@ -1,7 +1,7 @@
 """
 The table of the raid bosses for ``l2_agent.raid``: where they stand, how strong they and their guards are, what they
-drop. Read from the server's SQL and datapack and written small enough to go along with the agent
-(``l2_agent/raid/bosses.json``).
+drop. Read from the server's SQL and datapack and kept by the knowledge service
+(``l2_agent/kbservice/bosses.json``).
 
     python -m geo.raids
 
@@ -17,7 +17,7 @@ from pathlib import Path
 from .dungeons import DATA, _attrs, monsters, templates
 
 SQL = DATA.parents[1] / "db_installer/sql/game/raidboss_spawnlist.sql"
-OUT = Path(__file__).resolve().parents[1] / "l2_agent/raid/bosses.json"
+OUT = Path(__file__).resolve().parents[1] / "l2_agent/kbservice/bosses.json"
 ROW = re.compile(r"^\((\d+),(-?\d+),(-?\d+),(-?\d+),\d+,(\d+),(\d+),(\d+),", re.M)
 
 

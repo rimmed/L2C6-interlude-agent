@@ -1,0 +1,81 @@
+"""
+What the datapack tells of the catacombs and necropolises (``dungeons.json``, written by ``geo.dungeons``) and of the raid
+bosses (``bosses.json``, written by ``geo.raids``). It lies here, once for a machine: with some 2000 agents each megabyte
+of theirs counts. An agent asks for the kinds it meets and the boss it goes to (:meth:`l2_agent.knowledge.Knowledge.dungeon_kind`
+and the methods beside it).
+
+Plain values only: the agent's side makes its own classes of them.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from functools import cached_property
+from pathlib import Path
+
+DUNGEONS = Path(__file__).with_name("dungeons.json")
+BOSSES = Path(__file__).with_name("bosses.json")
+#: the walls lie this much farther out than the spawn areas, the floor this much above and below their heights
+EDGE, EDGE_Z = 800, 300
+
+
+class Bestiary:
+    """The two books; each is read on first use."""
+
+    @cached_property
+    def _dungeons(self) -> dict:
+        return json.loads(DUNGEONS.read_text())
+
+    @cached_property
+    def _raids(self) -> dict:
+        return json.loads(BOSSES.read_text())
+
+    @staticmethod
+    def version() -> str:
+        """Changes with the books' content."""
+        return hashlib.sha256(DUNGEONS.read_bytes() + BOSSES.read_bytes()).hexdigest()[:16]
+
+    def preload(self) -> None:
+        _ = self._dungeons, self._raids
+
+    # -- the dungeons ------------------------------------------------------------------------------------------------
+
+    def dungeon_places(self) -> list[dict]:
+        """Every dungeon: ``name``, ``inside`` (where the gatekeeper puts a character in), ``box`` (x, x, y, y, z, z)."""
+        out = []
+        for name, d in self._dungeons["dungeons"].items():
+            xs, ys = zip(*(p for s in d["spawns"] for p in s["poly"]))
+            zs = [sum(s["z"]) // 2 for s in d["spawns"]]
+            out.append({"name": name, "inside": d["inside"],
+                        "box": [min(xs) - EDGE, max(xs) + EDGE, min(ys) - EDGE, max(ys) + EDGE, min(zs) - EDGE_Z, max(zs) + EDGE_Z]})
+        return out
+
+    def dungeon_spawns(self, name: str) -> list[dict] | None:
+        """The spawn areas of a dungeon: ``poly``, ``z`` (low, high), ``npcs`` (id, count), ``respawn``."""
+        found = self._dungeons["dungeons"].get(name)
+        return found["spawns"] if found else None
+
+    def dungeon_kind(self, npc_id: int) -> dict | None:
+        """How strong a monster of the dungeons is; ``None``: it is not one of theirs."""
+        return self._dungeons["monsters"].get(str(int(npc_id)))
+
+    # -- the raid bosses ---------------------------------------------------------------------------------------------
+
+    def raid_kind(self, npc_id: int) -> dict | None:
+        """How strong a raid boss or a guard of one is."""
+        return self._raids["kinds"].get(str(int(npc_id)))
+
+    def raid_boss(self, npc_id: int) -> dict | None:
+        """``npc_id``, ``at``, ``respawn``, ``drops`` as in the file, ``kind``, ``guards`` ([id, its kind, how many])."""
+        b = self._raids["bosses"].get(str(int(npc_id)))
+        if b is None:
+            return None
+        return {"npc_id": int(npc_id), "kind": self.raid_kind(npc_id), "at": b["at"], "respawn": b["respawn"], "drops": b["drops"],
+                "guards": [[g, self.raid_kind(g), n] for g, n, _ in b["guards"]]}
+
+    def raid_bosses(self, least: int = 1, most: int = 99) -> list[int]:
+        """The ids of the bosses of these levels, the lowest first."""
+        kinds = self._raids["kinds"]
+        found = sorted((kinds[i]["level"], int(i)) for i in self._raids["bosses"])
+        return [i for level, i in found if least <= level <= most]

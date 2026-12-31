@@ -10,7 +10,7 @@ $M do '{"kind":"party_play","args":{"leader":"Name","raid":25001}}' --why "..." 
 
 | File | What it does |
 |---|---|
-| `bosses.json`, `book.py` | bosses, guards, their numbers, places, drops; written by `python -m geo.raids` from the server's SQL and datapack |
+| `book.py` | bosses, guards, their numbers, places, drops. The knowledge service holds them (`kbservice/bosses.json`, written by `python -m geo.raids` from the server's SQL and datapack); an agent keeps only those it asked for |
 | `forecast.py` | can this party take it: time, damage to the tank against heals, MP and potions |
 | `prize.py` | what the drop is worth to one character (its gear, its prices, the party's level) |
 | `permit.py` | leave to fight one boss; without it raid monsters are no targets anywhere |

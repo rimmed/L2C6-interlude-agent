@@ -165,6 +165,9 @@ class Knowledge:
             self.kb = client or KbClient(addr)
         self._ref = None
         self._ref_at = -REF_RETRY_S
+        #: what was read of the bestiary, and the version of the reference it is of
+        self._read: dict[tuple, Any] = {}
+        self._read_of: str | None = None
 
     @classmethod
     def shared(cls) -> Knowledge:
@@ -344,6 +347,61 @@ class Knowledge:
         ``count`` (pieces a kill, on the average)."""
         return self._ask(list, "givers", item_ids=sorted(int(i) for i in item_ids), level_min=int(level_min),
                          level_max=int(level_max))
+
+    # -- the dungeons' monsters and the raid bosses --------------------------------------------------------------------
+
+    def _look_up(self, make, method: str, **args):
+        """An answer of the bestiary made into the agent's own class by ``make`` and kept; ``None``: there is no such
+        thing, or the service is down (that is not kept)."""
+        self._forget_old()
+        key = (method, *args.values())
+        if key in self._read:
+            return self._read[key]
+        if method in self._unknown:
+            return None
+        from .kbservice.client import KbError  # noqa: PLC0415
+
+        try:
+            raw = self.kb.call(method, **args)
+        except self._unavailable:
+            return None
+        except KbError as e:
+            self._unknown.add(method)
+            log.warning("The knowledge service has no bestiary (%s), it is older than the agent: %s", method, e)
+            return None
+        self._forget_old()  # the answer may be of a newer reference, the first one always is
+        made = self._read[key] = make(raw) if raw is not None else None
+        return made
+
+    def _forget_old(self) -> None:
+        version = getattr(self.kb, "version", None)
+        if version != self._read_of:
+            self._read.clear()
+            self._read_of = version
+
+    def dungeon_places(self, make) -> tuple:
+        """The catacombs and necropolises, each made by ``make`` of its ``name``, ``inside`` and ``box``."""
+        return self._look_up(lambda rows: tuple(make(r) for r in rows), "dungeon_places") or ()
+
+    def dungeon_spawns(self, name: str, make) -> tuple:
+        """The spawn areas of one of them."""
+        return self._look_up(lambda rows: tuple(make(r) for r in rows), "dungeon_spawns", name=name) or ()
+
+    def dungeon_kind(self, npc_id: int, make):
+        """How strong a monster of the dungeons is."""
+        return self._look_up(make, "dungeon_kind", npc_id=int(npc_id))
+
+    def raid_kind(self, npc_id: int, make):
+        """How strong a raid boss or its guard is."""
+        return self._look_up(make, "raid_kind", npc_id=int(npc_id))
+
+    def raid_boss(self, npc_id: int, make):
+        """All about one raid boss."""
+        return self._look_up(make, "raid_boss", npc_id=int(npc_id))
+
+    def raid_bosses(self, least: int = 1, most: int = 99) -> list[int]:
+        """The ids of the raid bosses of these levels, the lowest first."""
+        return self._look_up(list, "raid_bosses", least=int(least), most=int(most)) or []
 
     # -- trade, quests, skills, teleports ----------------------------------------------------------------------------
 

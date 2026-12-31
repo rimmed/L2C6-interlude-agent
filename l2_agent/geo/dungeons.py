@@ -1,6 +1,6 @@
 """
 The table of the catacombs and necropolises for ``l2_agent.rooms``: their spawn areas and monsters, read from the
-datapack and written small enough to go along with the agent (``l2_agent/rooms/dungeons.json``).
+datapack and kept by the knowledge service (``l2_agent/kbservice/dungeons.json``).
 
     python -m geo.dungeons
 
@@ -20,7 +20,7 @@ from l2_agent.signs.catalog import SignsCatalog
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/game/data"
-OUT = Path(__file__).resolve().parents[1] / "l2_agent/rooms/dungeons.json"
+OUT = Path(__file__).resolve().parents[1] / "l2_agent/kbservice/dungeons.json"
 #: passive skill -> the stat it multiplies
 MORE = {4408: "maxHp", 4410: "pAtk", 4412: "pDef"}
 

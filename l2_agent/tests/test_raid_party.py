@@ -15,6 +15,7 @@ from l2_agent.mind.healer import BATTLE_HEAL, HEAL, RESURRECTION, HealerPlay
 from l2_agent.mind.party_play import AGGRESSION, PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
 from l2_agent.raid.book import boss
+from l2_agent.testing.books import books, books_for_module
 from l2_client import packets
 from l2_client.tools.data import npc_data
 
@@ -22,8 +23,13 @@ from tests.test_party_play import FakeApproach, FakeFighter, FakeGeo, FakeSessio
 from tests.test_raid_trip import CLERIC, GUARD, KNIGHT, KUTUS, ROGUE, WARRIOR
 
 STEP, RUN, REACH = 0.5, 130.0, 60.0
-SPOT = boss(KUTUS).spot
+with books():
+    SPOT = boss(KUTUS).spot
 STAND = packets.build_request_action_use(0)
+
+
+def setUpModule():
+    books_for_module()
 
 
 class Fighter(FakeFighter):

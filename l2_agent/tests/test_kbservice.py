@@ -21,6 +21,8 @@ from l2_agent.kbservice.server import KbServer
 from l2_agent.kbservice.store import METHODS, KbStore
 from l2_agent.kbservice.tables import KbTables
 from l2_agent.knowledge import UNAVAILABLE, Area, Knowledge, Point
+from l2_agent.raid.book import boss
+from l2_agent.rooms.table import dungeon_at, dungeons, mob
 from l2_agent.travel import Hop
 from tests.test_kb import world
 
@@ -54,6 +56,9 @@ CALLS = [
     ("quests_starting_in", {"area": AREA, "level": 30}), ("quests_starting_in", {"area": AREA, "level": 10}),
     ("quest", {"quest_id": 7}), ("quest", {"quest_id": 8}),
     ("skill_tree", {"class_id": 54}), ("teleports_of", {"npc_id": 5}), ("gatekeepers", {}),
+    ("dungeon_places", {}), ("dungeon_spawns", {"name": "CatacombOfTheBranded"}), ("dungeon_spawns", {"name": "Nowhere"}),
+    ("dungeon_kind", {"npc_id": 21139}), ("dungeon_kind", {"npc_id": 1}), ("raid_kind", {"npc_id": 25001}),
+    ("raid_boss", {"npc_id": 25001}), ("raid_boss", {"npc_id": 1}), ("raid_bosses", {"least": 20, "most": 29}),
 ]
 
 
@@ -150,6 +155,29 @@ class ServiceTest(unittest.TestCase):
                     self.assertTrue(_same(local, client.call(method, **args)))  # the cached one
             self.assertGreater(client.hits, 0)
             client.close()
+
+    def test_the_bestiary_is_kept_until_the_reference_changes(self):
+        k = Knowledge(client=KbClient(f"unix://{self.sock}"))
+        with mock.patch.object(Knowledge, "_shared", k):
+            kutus = boss(25001)
+            self.assertEqual((kutus.name, kutus.level, kutus.guards[0][0].npc_id in kutus.ids), ("Greyclaw Kutus", 23, True))
+            self.assertIsNone(mob(1))
+            calls = k.kb.calls
+            self.assertIs(boss(25001), kutus)
+            self.assertIsNone(mob(1))
+            self.assertEqual(k.kb.calls, calls, "nothing is asked twice, not even what there is not")
+            k.kb.version = "kb-new"
+            self.assertIsNot(boss(25001), kutus)
+        k.kb.close()
+
+    def test_no_bestiary_no_harm(self):
+        """The service down, or older than the agent."""
+        down = Knowledge("unix:///nonexistent/kb.sock")
+        old = Knowledge(client=mock.Mock(version="kb-old", call=mock.Mock(side_effect=KbError("unknown method"))))
+        for k in (down, old):
+            with mock.patch.object(Knowledge, "_shared", k):
+                self.assertEqual((boss(25001), mob(21139), dungeons(), dungeon_at(0, 0, 0)), (None, None, {}, None))
+        self.assertEqual(old.kb.call.call_count, 3, "an old service is asked once for each")
 
     def test_facade_through_service_equals_in_process(self):
         remote = Knowledge(client=KbClient(f"unix://{self.sock}"))

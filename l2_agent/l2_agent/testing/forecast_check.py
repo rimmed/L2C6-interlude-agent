@@ -24,6 +24,7 @@ from ..tactics.facts.place import Place, RoomPlace
 from ..tactics.facts.situation import Situation
 from ..tactics.forecast import DEALT, HURT, TacticForecast
 from ..tactics.tactic import Amount, Control, Hit, Pull, Tactic
+from .books import open_books
 
 LINE = re.compile(r"^\S+ (\d\d):(\d\d):(\d\d\.\d+) (\S+) ([A-Z]+) ?(.*)")
 ENV = re.compile(r"(\d+)#(\d+) L(\d+) d\d+ hp(\d+) a\d+( me)?(?: by:(\S+))?")
@@ -158,6 +159,7 @@ def main() -> None:
     p.add_argument("--dealt", type=float, default=DEALT)
     p.add_argument("--hurt", type=float, default=HURT)
     args = p.parse_args()
+    open_books()
     clock = lambda t: sum(float(x) * k for x, k in zip(t.split(":"), (3600, 60, 1)))
     book, mid = TacticForecast(args.dealt, args.hurt), statistics.median
     for path in args.logs:

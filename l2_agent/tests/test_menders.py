@@ -13,6 +13,7 @@ from l2_agent.tactics import menders
 from l2_agent.tactics.choice import Target, TargetChoice, play_through
 from l2_agent.tactics.plan import FightPlan
 from l2_agent.tactics.view import Ally, Foe, View, _kind, front_of, guess, taken_for
+from l2_agent.testing.books import books_for_module
 from l2_client.tools.data import gameref, npc_data
 
 CHIEFTAIN, SHAMAN, KEEPER = 20941, 20940, 20943
@@ -43,6 +44,10 @@ def choose(v, held=10, since=0.0):
     c = TargetChoice()
     c.last, c._since = Target(held, "hit") if held else Target(), since
     return c.choose(v, FightPlan.default(v.allies)).object_id
+
+
+def setUpModule():
+    books_for_module()
 
 
 class TableTest(unittest.TestCase):

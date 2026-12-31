@@ -23,6 +23,7 @@ from l2_agent.raid.play import CAMP, LEFT_S, READY_S, SEE_S, TRIES
 from l2_agent.raid.prize import RaidPrize, left_of_drop
 from l2_agent.raid.forecast import RaidForecast
 from l2_agent.tactics.facts.party import PartyProfile
+from l2_agent.testing.books import books_for_module
 from l2_agent.testing.raid_table import WEAPON, forecast
 from l2_agent.testing.tactic_table import seats
 from l2_client import packets
@@ -45,6 +46,10 @@ def cast(caster: int, target: int, skill: int) -> bytes:
         + struct.pack("<iiii", 0, 0, 0, 0)
 
 
+def setUpModule():
+    books_for_module()
+
+
 class BookTest(unittest.TestCase):
     def test_a_boss(self):
         b = boss(KUTUS)
@@ -64,7 +69,7 @@ class BookTest(unittest.TestCase):
 
     def test_every_guard_is_forbidden_too(self):
         npc_data.load_npc_names()
-        for b in bosses().values():
+        for b in map(boss, bosses()):
             for i in b.ids:
                 self.assertTrue(npc_data.is_raid(i), i)
 
@@ -80,7 +85,7 @@ class ForecastTest(unittest.TestCase):
 
     def test_one_party_takes_most_bosses_of_the_twenties(self):
         """The user, 2026-12-31: one party is enough for most of them."""
-        young = [b for b in bosses().values() if 20 <= b.level < 30]
+        young = [boss(i) for i in bosses(20, 29)]
         fit = [b.name for b in young if forecast(b).fits]
         self.assertIn("Greyclaw Kutus", fit)
         self.assertGreater(len(fit), len(young) / 2)
