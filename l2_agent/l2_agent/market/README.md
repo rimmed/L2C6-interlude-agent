@@ -12,10 +12,11 @@ Private stores of players and what a character does with its loot (stages 1-5 of
 | `browse.py` | `ShopBrowser` | the stores around: look (prices go to the PriceBook; a craft store's recipes and fees only to the journal), buy, sell to a buy store |
 | `../craft/shop.py`, `../craft/service.py` | `CraftShop`, `CraftService` | the craft store of a dwarf: open, sit, close, jobs; what it offers and the fee for a run: a share of what the customer saves against the finished piece. Off without `--craft-service` / `L2_CRAFT_SERVICE=1` |
 | `crafters.py`, `craft_wish.py`, `craft_client.py` | `KnownCrafters`, `CraftWish`, `CraftClient` | the customer of a craft store: which crafters it met and what they make; the one piece it gathers for (its goods are held back, the rest is bought, asked for in the chat or hunted), or a thing to sell it has all the goods for; the order, run by run, only for what is on the list at the fee it reckoned with. The same switch |
+| `../society/craft_talk.py` | `CraftTalk` | the chat about work: a crafter's ads, "хто скрафтить …?", the fee agreed on in whispers (then the command `shop_craft` opens the store with that fee) |
 | `desk.py` | `MarketDesk` | all of it for one character: the market spot, the plan, the steps |
 | `journal.py` | `MarketLog` | `checkpoints/agent/market/<agent>.jsonl`: decisions with every score, stores, deals, prices seen |
 | `deal.py` | `DirectDeal` | a deal agreed in the chat, window to window: the partner's side looked into before OK; a short OK is cancelled (twice: a cheat); a sly persona's "forgotten" piece |
-| `offline.py` | `OfflineShop` | the offline store: open a store and leave with Logout (the server keeps it), come back and count from the bag and the adena what sold; what was left: `<market dir>/offline/<agent>.json` |
+| `offline.py` | `OfflineShop` | the offline store: open a store and leave with Logout (the server keeps it), come back and count from the bag and the adena what sold; what was left: `<market dir>/offline/<agent>.json`. A crafter with nothing to sell leaves its craft store |
 
 The package imports neither `mind` nor `society`. The utility AI's steps (`character.py`): `market_sell`,
 `craft_service`, `craft_order`, `sell_to_buyshop`, `browse_shops`, `warehouse_deposit`, `npc_sell` (in a town only). The mind's commands:
