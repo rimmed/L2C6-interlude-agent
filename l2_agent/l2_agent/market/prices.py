@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable, Protocol
 
+from ..knowledge import Cost
 from .relevance import importance
 
 #: a merchant pays half of the reference price
@@ -70,6 +71,9 @@ GEAR_SHELF_H, GEAR_MARKDOWN, GEAR_MARKDOWN_MOST = 1.0, 0.1, 6
 #: what "wanted" lines with a price do to the own ask for gear: it comes down towards this over the best of them (they
 #: begin low), one player's line half of the way, two players' two thirds
 WANTED, WANTED_OVER = "wtb", 1.1
+#: of the room between the least and the most a thing is worth in resources and time a buyer goes this far, a thrifty one less
+#: (estimates)
+GOES_TO, THRIFT_TAKES = 0.75, 0.5
 #: an item this dear (reference price) is rare on the market
 DEAR_FROM = 100_000
 #: kinds of sightings: a sell store asks, a buy store pays, a deal was made, a chat line offered
@@ -100,7 +104,7 @@ class PriceBook:
                  sold_by_npc: Callable[[int], bool] | None = None, memory: float = 0.5, seed: str = "",
                  relevance: Callable[[int, bool], float] | None = None, importance_mode: str = "relevance",
                  rare: Callable[[int], bool] | None = None, gear: Callable[[int], bool] | None = None,
-                 plain: Callable[[int], bool] | None = None):
+                 plain: Callable[[int], bool] | None = None, cost: Callable[[int], Cost | None] | None = None):
         self.knowledge = knowledge
         #: a rare item (dear or of a high grade): it waits longer on the shelf
         self.rare = rare or (lambda item_id: self.knowledge.item_price(item_id) >= DEAR_FROM)
@@ -119,6 +123,8 @@ class PriceBook:
         self.seed = seed or (path.stem if path is not None else "")
         #: whether a merchant sells the item: then nobody pays a player more than the merchant asks
         self.sold_by_npc = sold_by_npc or (lambda _item_id: False)
+        #: what a thing costs in resources and time (:meth:`l2_agent.knowledge.Knowledge.cost_price`)
+        self.cost = cost or (lambda _item_id: None)
         self.economy = economy
         self.honesty = honesty
         self.path = path
@@ -141,6 +147,19 @@ class PriceBook:
     def npc_buys(self, item_id: int) -> int:
         """What a merchant pays for one."""
         return int(self.reference(item_id) * NPC_BUYS_AT)
+
+    def cost_of(self, item_id: int) -> Cost | None:
+        """
+        What it takes to get one: nobody sells it for less, and for more a buyer gets it himself. ``None``: not known, or the
+        merchants have it, whose price is what counts then.
+        """
+        cost = self.cost(int(item_id))
+        return None if cost is None or self.sold_by_npc(int(item_id)) else cost
+
+    def floor(self, item_id: int) -> float:
+        """Under this nobody parts with one: its cost, or what a merchant pays for it."""
+        cost = self.cost_of(item_id)
+        return max(cost.least if cost is not None else 0.0, self.npc_buys(item_id))
 
     def npc_sells(self, item_id: int) -> int:
         """What a merchant asks for one (when it sells it at all)."""
@@ -251,12 +270,13 @@ class PriceBook:
         latest prices when they agree), not far over the deals it knows, less what its own unsold shelf taught it.
         """
         now = time.time() if now is None else now
-        guess = max(self.reference(item_id) * UNSEEN_MARKET, self.npc_buys(item_id))
+        cost, floor = self.cost_of(item_id), self.floor(item_id)
+        guess = floor if cost is not None else max(self.reference(item_id) * UNSEEN_MARKET, floor)
         cut = GEAR_MARKDOWN if self.gear(int(item_id)) else MARKDOWN
         marked = (1.0 - cut) ** self.shelf.get(int(item_id), {}).get("marks", 0)
         seen = self.market(item_id, now=now)
         if seen is None:
-            return max(guess * marked, self.npc_buys(item_id))
+            return max(guess * marked, floor)
         agreed = self.consensus(item_id, now)
         if agreed is not None:
             value = CONSENSUS_TRUST * agreed + (1.0 - CONSENSUS_TRUST) * guess
@@ -264,7 +284,7 @@ class PriceBook:
             trust = self.confidence(item_id, now)
             value = trust * seen + (1.0 - trust) * guess
         value = min(value, self.ceiling(item_id, now))
-        return max(value * marked, self.npc_buys(item_id))
+        return max(value * marked, floor)
 
     def consensus(self, item_id: int, now: float) -> float | None:
         """The mean of the prices of the last CONSENSUS_H hours that agree, when two or more do (asks discounted)."""
@@ -286,6 +306,9 @@ class PriceBook:
         deals = [r for r in rows if r.kind == "deal"]
         last = max(deals, key=lambda r: r.time).price if deals else 0
         bid = max((r.price for r in rows if r.kind == "bid"), default=0)
+        cost = self.cost_of(item_id)
+        if cost is not None:
+            return max(cost.most, last, bid)
         return max(self.reference(item_id), last, bid) * ASK_CEILING
 
     # -- the shelf: what its own store did not sell ------------------------------
@@ -334,11 +357,13 @@ class PriceBook:
         return 0.15 * self.economy + 0.2 * (1.0 - self.honesty)
 
     def ask(self, item_id: int, now: float | None = None) -> int:
-        """The price per piece it puts on its own sell store: never below what a merchant pays."""
+        """The price per piece it puts on its own sell store: never below its cost nor what a merchant pays."""
         over = PLAIN_ASK + PLAIN_GREED * self.greed if self.plain(int(item_id)) else 1.0 + self.greed
         price = self.value(item_id, now) * over
         if self.gear(int(item_id)):
             price = self._towards_wanted(item_id, price, time.time() if now is None else now)
+        if self.cost_of(item_id) is not None:
+            return max(int(round(min(price, self.ceiling(item_id, now)))), math.ceil(self.floor(item_id)), 1)
         return max(int(round(price)), self.npc_buys(item_id) + 1)
 
     def _towards_wanted(self, item_id: int, price: float, now: float) -> float:
@@ -352,15 +377,21 @@ class PriceBook:
     def bid(self, item_id: int, now: float | None = None) -> int:
         """The price per piece it pays in its own buy store: under the value, over what a merchant pays."""
         price = self.value(item_id, now) * (0.85 - self.greed)
+        if self.cost_of(item_id) is not None:
+            return max(int(round(price)), math.ceil(self.floor(item_id)))
         return max(int(round(price)), self.npc_buys(item_id) + 1)
 
     def least(self, item_id: int, now: float | None = None) -> int:
         """The least it takes when it sells to someone's buy store."""
-        return max(int(self.value(item_id, now) * (0.55 + 0.25 * self.economy)), self.npc_buys(item_id))
+        return max(int(self.value(item_id, now) * (0.55 + 0.25 * self.economy)), math.ceil(self.floor(item_id)))
 
     def most(self, item_id: int, now: float | None = None) -> int:
-        """The most it pays in someone's sell store: about the value (a keen trader less), never over the merchant."""
+        """The most it pays in someone's sell store: about the value (a keen trader less), never over the merchant or its own time to get one."""
         most = self.value(item_id, now) * (1.15 - 0.2 * self.economy)
+        cost = self.cost_of(item_id)
+        if cost is not None:
+            willing = cost.least + (cost.most - cost.least) * (GOES_TO - THRIFT_TAKES * self.economy)
+            return math.ceil(min(max(most, willing), self.ceiling(item_id, now)))
         if self.sold_by_npc(item_id):
             most = min(most, self.npc_sells(item_id))
         return int(most)

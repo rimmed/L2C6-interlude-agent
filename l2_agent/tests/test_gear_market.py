@@ -516,7 +516,7 @@ class SellingLikedTest(unittest.TestCase):
 
     def options(self, economy=0.5, on_market=True, gain=2000.0, order=None, lacks=(), sat_ago=1e9, wares=0.0,
                 known=True, vain=0.0, sat=False, elsewhere=0.0, serves=(), ordered=None,
-                breaks=(), piece=None):
+                breaks=(), piece=None, broken_off=(0, 0.0)):
         desk = SimpleNamespace(
             wanting={}, unseen=lambda *_: [], bargains=lambda: [], view=lambda: SimpleNamespace(minute_value=500.0),
             vain=lambda: vain, looked_for_nothing=lambda: 0,
@@ -529,7 +529,7 @@ class SellingLikedTest(unittest.TestCase):
             trip_gain=lambda: elsewhere if on_market else gain, buy_items=lambda: list(lacks))
         player = SimpleNamespace(
             market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, handover=None,
-            _kept_for_work=lambda: False, _to_break=lambda: list(breaks), _must_shop=lambda: False,
+            _kept_for_work=lambda: False, _to_break=lambda: list(breaks), _broken_off=broken_off, _must_shop=lambda: False,
             cfg=SimpleNamespace(craft_service=bool(serves)), _bought_at=time.time() - sat_ago, _sat=sat,
             persona=SimpleNamespace(economy=economy, openness=0.5, conscientiousness=0.5),
             traveller=SimpleNamespace(town=SimpleNamespace(contains=lambda *_: True)))
@@ -566,14 +566,21 @@ class SellingLikedTest(unittest.TestCase):
         self.assertGreater(options["market_sell"], 0.5)
 
     def test_work_for_sale(self):
-        order = SimpleNamespace(own=False, gain=500.0)
+        order = SimpleNamespace(own=False, gain=500.0, recipe=SimpleNamespace(id=20))
         self.assertGreater(self.options(order=order)["craft"], 0.6)
         after = self.options(order=order, sat=True, wares=0.5)  # it sat with half a shelf: now it makes the rest
         self.assertGreater(after["craft"], after["market_sell"])
 
+    def test_a_batch_broken_off_goes_on(self):
+        order = SimpleNamespace(own=False, gain=1.0, recipe=SimpleNamespace(id=20))
+        plain = self.options(order=order, economy=0.2)["craft"]
+        self.assertGreater(self.options(order=order, economy=0.2, broken_off=(20, time.time() - 60.0))["craft"], plain)
+        for other in ((21, time.time()), (20, time.time() - 7200.0)):
+            self.assertEqual(self.options(order=order, economy=0.2, broken_off=other)["craft"], plain)
+
     def test_a_full_shelf_does_not_keep_it_from_work(self):
         """2026-12-27: with 4000 soulshots over it sat twice, sold none, and made nothing in half an hour."""
-        order = SimpleNamespace(own=False, gain=20_000.0)
+        order = SimpleNamespace(own=False, gain=20_000.0, recipe=SimpleNamespace(id=20))
         before, after = (self.options(order=order, wares=1.0, gain=1e6, economy=0.6, sat=sat) for sat in (False, True))
         self.assertGreater(before["market_sell"], before["craft"])
         self.assertGreater(after["craft"], after["market_sell"] + 0.15)

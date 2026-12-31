@@ -81,6 +81,8 @@ class MarketView:
     offline: bool = False
     #: the market town it stands in, "": none
     town: str = ""
+    #: the bag is full or there is no adena for shots and potions: only then a merchant gets a material for half of its price
+    pressed: bool = True
 
 
 @dataclass
@@ -162,8 +164,9 @@ class LootDisposition:
         if not made and self.asked_for(batch.item_id):
             return Decision(batch, "keep", {"keep": float(value)}, {"keep": float(value)}, {"keep": 0.0}, 0, "", "somebody asked for it",
                             {"value": round(value), "minute": round(minute), "npc": p.npc_buys(batch.item_id) * n, "talk": True, "timeless": "keep"})
+        waits = not view.pressed and batch.kind == "material" and p.cost_of(batch.item_id) is not None
         order = self.gather.order(batch.item_id) if self.gather is not None and not made else None
-        if npc > 0 and not made and not self._for_crafters(batch) and not self._wanted(batch, order is not None):
+        if npc > 0 and not made and not waits and not self._for_crafters(batch) and not self._wanted(batch, order is not None):
             adena["npc_sell"], minutes["npc_sell"] = npc * n, NPC_MIN
 
         bid = p.best_bid(batch.item_id, now)
@@ -222,6 +225,7 @@ class LootDisposition:
             timeless[path] = adena[path] + bonus.get(path, 0.0) + noise
             scores[path] = timeless[path] - minutes[path] * minute
         path = max(scores, key=scores.get)
+        talk = self._talk(batch) or waits and path == "keep" and batch.need < NEEDED  # in the bag, not in the warehouse
         if path == "sell_to_buyshop" and bid is not None:
             price = bid.price
         elif path != "market_sell":
@@ -229,7 +233,7 @@ class LootDisposition:
         why = self._why(path, batch, value, adena, minute)
         return Decision(batch, path, scores, adena, minutes, price, target if path == "sell_to_buyshop" else "", why,
                         {"value": round(value), "minute": round(minute), "npc": npc * n,
-                         "talk": self._talk(batch), "timeless": max(timeless, key=timeless.get)})
+                         "talk": talk, "timeless": max(timeless, key=timeless.get)})
 
     def _begins_with(self, batch: Batch, view: MarketView) -> float:
         """The chance that a store sells the thing, for who knows nothing about it yet."""

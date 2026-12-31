@@ -54,6 +54,7 @@ class KbStore:
         self.t = tables or KbTables()
         self.bestiary = Bestiary()
         self._loot = None
+        self._costs: dict[tuple[int, ...], dict] = {}
         self._hunting_places: dict[tuple[int, int], list[dict]] = {}
 
     # -- what the agent keeps locally -------------------------------------------------------------------------------
@@ -181,11 +182,14 @@ class KbStore:
 
     def givers(self, item_ids: list[int], level_min: int = 0, level_max: int = 100) -> list[dict]:
         """The monsters of these levels that give one of the items (:class:`.loot.Loot`)."""
+        return self._all_loot().givers(item_ids, int(level_min), int(level_max))
+
+    def _all_loot(self):
         if self._loot is None:
             from .loot import Loot  # noqa: PLC0415
 
             self._loot = Loot(self.t)
-        return self._loot.givers(item_ids, int(level_min), int(level_max))
+        return self._loot
 
     # -- the dungeons' monsters and the raid bosses (:class:`.bestiary.Bestiary`) ------------------------------------
 
@@ -224,6 +228,45 @@ class KbStore:
 
     def sellers_of(self, item_id: int, area: Area | None = None) -> list[int]:
         return self.t.sellers_of(int(item_id), area)
+
+    def cost_prices(self, unsold: list[int] | None = None) -> dict[int, list]:
+        """
+        Item id -> what it costs in resources and time: the least, the most and the way (:class:`l2_agent.knowledge.Cost`).
+        ``unsold``: what is taken for not sold by any merchant.
+        """
+        key = tuple(sorted(int(i) for i in unsold or ()))
+        if key not in self._costs:
+            self._costs[key] = self._work_out_costs(set(key))
+        return self._costs[key]
+
+    def _work_out_costs(self, unsold: set[int]) -> dict[int, list]:
+        from ..market.cost_price import CostPrice  # noqa: PLC0415
+        from ..market.prices import NPC_BUYS_AT, NPC_TAX  # noqa: PLC0415
+        from ..market.time_cost import ADENA, TimeCost  # noqa: PLC0415
+
+        t = self.t
+        price = {int(i): float(p) for i, p in t.items["price"].items() if p is not None and p == p and p > 0 and int(i) != ADENA}
+        stand = {int(n) for n in t.spawns["npc_id"]}
+        sold: dict[int, float] = {}
+        for row in t.buylists.itertuples():
+            item_id = int(row.item_id)
+            if item_id in unsold or row.count == row.count and row.count or not stand & {int(n) for n in row.npc_ids}:
+                continue  # hidden, a few pieces a day, or a merchant who stands nowhere
+            ask = float(row.price) if row.price == row.price and row.price else price.get(item_id, 0.0)
+            if ask > 0:
+                sold[item_id] = min(sold.get(item_id, math.inf), ask * NPC_TAX)
+        gear = t.items[t.items["type"].isin(["Weapon", "Armor"])] if "crystal_count" in t.items.columns else t.items[:0]
+        crystals = {int(i): (g, int(n)) for i, g, n in zip(gear.index, gear.get("crystal_type", ()), gear.get("crystal_count", ()))
+                    if n is not None and n == n and n > 0}
+
+        kinds = t.items["etcitem_type"] if "etcitem_type" in t.items.columns else {}
+        materials = {int(i) for i, kind in kinds.items() if kind == "MATERIAL"}
+
+        def pays(item_id: int) -> float:
+            return price.get(item_id, 0.0) * NPC_BUYS_AT
+
+        costs = CostPrice(TimeCost(self._all_loot().rows(), pays), sold, self.recipes(), crystals, materials, pays).table(price)
+        return {i: [round(c.least, 3), round(c.most, 3), c.way] for i, c in costs.items()}
 
     def recipes(self, ids: list[int] | None = None, item_ids: list[int] | None = None,
                 products: list[int] | None = None) -> list[dict]:
@@ -308,7 +351,7 @@ METHODS = frozenset({
     "fierce_at", "packs_at", "tough_at",
     "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "givers", "buylists_of", "buylist_rows", "sellers_of",
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
-    "signs_dungeons", "tool", "recipes",
+    "signs_dungeons", "tool", "recipes", "cost_prices",
     "dungeon_places", "dungeon_spawns", "dungeon_kind", "raid_kind", "raid_boss", "raid_bosses",
 })
 #: answers not kept in the server's cache (big ones are built once in the store anyway, or vary)

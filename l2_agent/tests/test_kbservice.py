@@ -51,7 +51,7 @@ CALLS = [
     ("buylists_of", {"npc_id": 4}), ("buylist_rows", {"item_ids": [1463], "npc_ids": [4]}),
     ("buylist_rows", {"item_ids": None, "npc_ids": [5]}),
     ("sellers_of", {"item_id": 1463, "area": None}), ("sellers_of", {"item_id": 1463, "area": Area("far", 9e4, 1e5, 0, 1)}),
-    ("recipes", {"ids": None, "item_ids": None, "products": None}), ("recipes", {"products": [1463]}),
+    ("cost_prices", {"unsold": []}), ("recipes", {"ids": None, "item_ids": None, "products": None}), ("recipes", {"products": [1463]}),
     ("recipes", {"ids": [20], "item_ids": [1804]}), ("recipes", {"item_ids": [1]}),
     ("quests_starting_in", {"area": AREA, "level": 30}), ("quests_starting_in", {"area": AREA, "level": 10}),
     ("quest", {"quest_id": 7}), ("quest", {"quest_id": 8}),
@@ -142,7 +142,7 @@ class ServiceTest(unittest.TestCase):
             self.assertEqual(t.sellers_of(1463), sellers[1:])
 
     def test_facade_has_every_method(self):
-        self.assertEqual({m for m in METHODS if not hasattr(Knowledge, m)}, {"localref"})  # that one is .ref
+        self.assertEqual({m for m in METHODS if not hasattr(Knowledge, m)}, {"localref", "cost_prices"})  # .ref and .cost_price
 
     def test_parity_unix_and_tcp(self):
         for addr in (f"unix://{self.sock}", "tcp://%s:%d" % self.server.tcp):

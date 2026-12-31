@@ -305,7 +305,7 @@ class DoCraftTest(GearCase):
         desk.stockroom.fetch = fetch
         desk.shop.close = lambda: True
         player = SimpleNamespace(
-            _tell_circle=lambda: None, market=desk, session=s, _market_stop=lambda: False,
+            _tell_circle=lambda: None, market=desk, session=s, _market_stop=lambda: False, _work_stop=lambda _p: False, _almost_done=None,
             equipment=SimpleNamespace(stock=lambda buy: [add(i, n) for i, n in buy.items()],
                                       wear_best=lambda: worn.append(1)),
             workshop=SimpleNamespace(waited=0.0, work=lambda steps, _stop: done.extend(steps) or Made(1, 1, 1)))
@@ -317,7 +317,7 @@ class DoCraftTest(GearCase):
     def test_nothing_is_made_when_the_merchant_had_nothing(self):
         desk = self.smith(GOODS)
         desk.shop.close = lambda: True
-        player = SimpleNamespace(market=desk, session=desk.session, _market_stop=lambda: False,
+        player = SimpleNamespace(market=desk, session=desk.session, _market_stop=lambda: False, _work_stop=lambda _p: False, _almost_done=None,
                                  equipment=SimpleNamespace(stock=lambda _buy: {}))
         self.assertFalse(Character._do_craft(player))
 

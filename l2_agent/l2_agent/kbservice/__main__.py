@@ -32,6 +32,7 @@ def _serve(args) -> None:
         store.gatekeepers()
         store.signs_dungeons()
         store.find_all_places()
+        store.cost_prices()
     tcp = None
     if args.tcp:
         host, port = args.tcp.rsplit(":", 1)

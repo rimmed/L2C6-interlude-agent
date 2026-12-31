@@ -66,6 +66,9 @@ SPENDS = 0.4
 #: Never for a recipe that may fail. 2026-12-30 a Ring of Devotion to break took a purse of 47 000: 5 of 11 dwarves with the recipe made no shot in four hours, 43
 #: agents bought 44 000 of one player meanwhile
 SPENDS_SURE = 0.75
+#: minutes a batch takes beside the bench (buying, buyers, the store) and the MP that comes back a minute while it sits, measured
+#: on 2026-12-30 over 31 batches
+AROUND_MIN, MP_A_MIN = 4.0, 105.0
 #: runs of the batch it saves for when it has no adena to work with
 START_RUNS = 5
 #: ... which are to sell with this chance at least: stays that sold nothing take it away
@@ -96,6 +99,11 @@ class Order:
     @property
     def gain(self) -> float:
         return (self.price - self.cost) * self.recipe.product_count * self.runs
+
+    @property
+    def minutes(self) -> float:
+        """What the work and its sale take, about: a big batch wins over a small one."""
+        return AROUND_MIN + self.recipe.mp * self.runs / MP_A_MIN
 
 
 @dataclass(frozen=True)
@@ -260,7 +268,7 @@ class CraftPlanner:
 
     def _cost(self, recipe: Recipe, inside: frozenset[int]) -> float:
         runs = sum(self.unit(i, inside | {recipe.product_id}) * n for i, n in recipe.ingredients)
-        return runs / (recipe.product_count * recipe.success_rate / 100.0)
+        return (runs + self.sources.work(recipe)) / (recipe.product_count * recipe.success_rate / 100.0)
 
     def unit(self, item_id: int, inside: frozenset[int] = frozenset()) -> float:
         """What one of the goods for its work costs: made or got, whichever is less."""
@@ -273,7 +281,7 @@ class CraftPlanner:
         prices = self.sources.prices
         if item_id in GRADES or self.sources.merchant(item_id) is not None:
             return self.sources.cost(item_id)
-        least = prices.npc_buys(item_id)
+        least = prices.floor(item_id)
         return least + self.demand.chance(item_id, SELLS) * max(prices.value(item_id) - least, 0.0)
 
     def _recipe_of(self, item_id: int) -> Recipe | None:
@@ -360,7 +368,7 @@ class CraftPlanner:
         """What it would ask, whatever the thing cost."""
         prices = self.sources.prices
         ask = prices.ask(item_id)
-        if self.is_gear(item_id) and prices.market(item_id) is None:
+        if self.is_gear(item_id) and prices.market(item_id) is None and prices.cost_of(item_id) is None:
             return min(ask, prices.value(item_id) * GEAR_SELLS)
         return ask
 
@@ -417,7 +425,7 @@ class CraftPlanner:
                 if found is not None:
                     orders.append(found)
                     break
-        return max(orders, key=lambda o: (o.own, o.gain), default=None)
+        return max(orders, key=lambda o: (o.own, o.gain / o.minutes), default=None)
 
     def start(self) -> Start | None:
         """
@@ -461,7 +469,8 @@ class CraftPlanner:
                 over = middle
         bill, (buy, paid, _) = found
         pieces = recipe.product_count * recipe.success_rate / 100.0
-        cost = (paid + sum(self.unit(i) * n for i, n in bill.taken.items())) / (pieces * runs)
+        work = sum(self.sources.work(step.recipe) * step.runs for step in bill.steps)
+        cost = (paid + work + sum(self.unit(i) * n for i, n in bill.taken.items())) / (pieces * runs)
         product = recipe.product_id
         # its own: cheaper than bought; for sale: a margin, and at the price the players were seen to pay
         price = self.sources.worth(product) if own else self._seen(product, self.price(product))
@@ -600,9 +609,9 @@ class CraftPlanner:
                 sold = self.sources.merchant(item_id)
                 here += sold * count if sold is not None else 0.0
                 other += self._worth(item_id) * count if sold is None else 0.0
-                floor += prices.npc_buys(item_id) * count if sold is None else 0.0
+                floor += prices.floor(item_id) * count if sold is None else 0.0
             brings = self._brings(product) * recipe.success_rate / 100.0 / GEAR_MARGIN - here
-            if brings > floor and other:  # for less than a merchant gives nobody sells it anything
+            if brings > floor and other:  # for less than its cost or what a merchant gives nobody sells it anything
                 share = brings / other
                 if share > 1.0:
                     share = min(1.0 + (share - 1.0) * GIVES_OVER, GOODS_MOST)
@@ -665,7 +674,10 @@ class CraftPlanner:
         """What a crystal may cost for the work to pay."""
         others = sum(self.unit(i) * n for i, n in recipe.ingredients if i != crystal)
         brings = self.sources.worth(recipe.product_id) * recipe.product_count * recipe.success_rate / 100.0 / MARGIN
-        return max(int(min((brings - others) / count, self.sources.cost(crystal))), 0)
+        cost = self.sources.cost(crystal)
+        if self.sources.scrap(GRADES[crystal], 1) is None:  # no merchant's gear to break instead: as any other buyer
+            cost = max(cost, self.sources.prices.most(crystal))
+        return max(int(min((brings - others) / count, cost)), 0)
 
     def wanted_scrap(self) -> dict[int, int]:
         """The small pieces it asks the players for by name, to break them: item id -> the most it pays."""

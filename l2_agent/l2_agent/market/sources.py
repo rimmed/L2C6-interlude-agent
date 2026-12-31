@@ -11,6 +11,7 @@ from ..knowledge import GRADED_SHOTS
 from .disposition import UNDER_MERCHANT
 from .places import MARKETS
 from .prices import NPC_TAX, PriceBook
+from .time_cost import bench
 from .town_shops import TownShops
 
 #: the crystals and the grades of the gear they come from
@@ -49,7 +50,14 @@ class ItemSources:
 
     def crystal_worth(self, crystal: int) -> int:
         """The most who needs a crystal and cannot break gear pays for it: everybody knows no merchant has them."""
+        cost = self.prices.cost_of(crystal)
+        if cost is not None:
+            return round(cost.most)
         return round(self.knowledge.item_price(crystal) * CRYSTAL_SCARCE)
+
+    def work(self, recipe) -> float:
+        """What the time at the bench costs for one run, where the cost of its product is known."""
+        return bench(recipe.mp) if self.prices.cost(recipe.product_id) is not None else 0.0
 
     def scarce(self, item_id: int) -> bool:
         """Whether it is a shot of a grade that no merchant sells."""
@@ -60,8 +68,11 @@ class ItemSources:
         The most a player pays who needs the thing: a little under the merchant, whether one stands here or it would
         have to be fetched from another town. For shots no merchant has a little over what one would take, and everybody
         knows that price: 2026-12-27 two of seven crafters took it for 9 instead of 10, would not ask over 10 for what
-        costs 11 with the margin, and made none.
+        costs 11 with the margin, and made none. What it takes to get one says how much that is, where that is known.
         """
+        cost = self.prices.cost_of(item_id)
+        if cost is not None:
+            return cost.most
         if self.scarce(item_id):
             return self.knowledge.item_price(item_id) * NPC_TAX * SHOTS_SCARCE
         return (self.merchant(item_id) or self.prices.npc_sells(item_id)) * UNDER_MERCHANT

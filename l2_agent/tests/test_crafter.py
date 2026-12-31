@@ -217,7 +217,7 @@ class OrderTest(CrafterCase):
             add(CRYSTAL, desk.sources.crystals_in(item["item_id"]))
 
         player = SimpleNamespace(
-            _tell_circle=lambda: None, market=desk, session=s, _market_stop=lambda: False,
+            _tell_circle=lambda: None, market=desk, session=s, _market_stop=lambda: False, _work_stop=lambda _p: False, _almost_done=None,
             equipment=SimpleNamespace(stock=lambda buy: [add(i, n) for i, n in buy.items()], not_for_sale=lambda: {BOOTS}),
             workshop=SimpleNamespace(waited=0.0, crystallize=crystallize, work=lambda *_: Made(1, 156, "")))
         self.assertTrue(Character._do_craft(player))
