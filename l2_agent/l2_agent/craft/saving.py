@@ -40,6 +40,10 @@ class WorkSaving:
             self._looked, self._start = self.clock(), self.planner.start()
         return self._start
 
+    def knows(self) -> bool:
+        """Whether it has looked at the goods and their prices since it came into the game."""
+        return self._looked >= 0.0
+
     def lacks(self) -> int:
         """The adena still missing for the batch, 0: it has enough or saves for nothing."""
         start = self.start()

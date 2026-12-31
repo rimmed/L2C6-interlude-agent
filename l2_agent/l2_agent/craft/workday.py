@@ -3,7 +3,8 @@ When a crafter puts its work before the hunt: while the players look for the sho
 knew the Soulshot D, the fighters used eight times what was made, every batch was gone in two minutes, and the twelve spent an
 eighth of their time at the bench and half of it out hunting.
 
-It is still a player: about half of the time goes into the work, in long pieces, the rest is for the hunt and its friends.
+It is still a player, who decides for itself: how much of the time goes into the work is up to its ``economy``, about half for
+the typical one, in long pieces, and next to nothing for who does not care for trade.
 """
 
 from __future__ import annotations
@@ -16,8 +17,9 @@ from .planner import CraftPlanner
 
 #: what counts as work
 WORK_STEPS = frozenset(("craft", "work_trip", "crystallize", "market_sell"))
-#: it works until this share of the time went into it, and again when it has fallen to the other one (estimates)
-WORKS_TO, WORKS_FROM = 0.65, 0.45
+#: a typical player works until this share of the time went into it, and again when it has fallen to the other one (estimates);
+#: it goes with the ``economy`` of the player, up to the last
+WORKS_TO, WORKS_FROM, WORKS_MOST = 0.65, 0.45, 0.9
 #: ... of so many seconds, and of no less than so many at the beginning
 WINDOW_S, LEAST_S = 3 * 3600.0, 1800.0
 #: a market where it found nothing to work with: not again before so many seconds
@@ -32,11 +34,13 @@ FIRST = frozenset(("change", "skills", "books", "shop", "shots", "recipe", "stoc
 
 
 class WorkDay:
-    """The time one crafter gives its work."""
+    """The time one crafter gives its work. ``economy``: how much it cares for trade, 0 to 1."""
 
-    def __init__(self, planner: CraftPlanner, clock: Callable[[], float] = time.time):
+    def __init__(self, planner: CraftPlanner, economy: float = 0.5, clock: Callable[[], float] = time.time):
         self.planner = planner
         self.clock = clock
+        self.works_to = min(WORKS_TO * economy / 0.5, WORKS_MOST)
+        self.works_from = self.works_to * WORKS_FROM / WORKS_TO
         self._since = clock()
         #: (began, ended) of its pieces of work
         self._worked: deque[tuple[float, float]] = deque()
@@ -64,7 +68,7 @@ class WorkDay:
         """The players want what it makes, and it has not worked enough of late."""
         if self.clock() < self._idle_until or not self.planner.sought():
             return False
-        self._at_it = self.share() < (WORKS_TO if self._at_it else WORKS_FROM)
+        self._at_it = self.share() < (self.works_to if self._at_it else self.works_from)
         return self._at_it
 
     def weigh(self, step: str, score: float) -> float:

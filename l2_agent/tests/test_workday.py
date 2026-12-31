@@ -16,7 +16,17 @@ class WorkDayTest(unittest.TestCase):
     def setUp(self):
         self.now, self.sought, self.wares = 1000.0, True, 0.0
         planner = SimpleNamespace(sought=lambda: self.sought, wares=lambda: self.wares)
-        self.day = WorkDay(planner, lambda: self.now)
+        self.day = WorkDay(planner, clock=lambda: self.now)
+
+    def test_who_does_not_care_for_trade_hardly_works(self):
+        for economy, least, most in ((0.0, 0.0, 0.0), (0.2, 0.15, 0.3), (1.0, 0.7, 0.95)):
+            now, worked = 0.0, 0.0
+            day = WorkDay(self.day.planner, economy, lambda: now)  # noqa: B023
+            for _ in range(12 * 20):
+                began, calls = now, day.calls()
+                now, worked = now + 300.0, worked + 300.0 * calls
+                day.done("craft" if calls else "hunt", began)
+            self.assertTrue(least <= worked / (20 * 3600.0) <= most, (economy, worked))
 
     def spend(self, step, seconds):
         began, self.now = self.now, self.now + seconds
@@ -58,17 +68,42 @@ class WorkDayTest(unittest.TestCase):
         self.assertEqual(weigh("market_sell", 1.0), 1.0)  # a full shelf is sold first
 
 
+class BenchTest(unittest.TestCase):
+    """The work while the partner of a deal is on the way."""
+
+    def bench(self, promised, taken=None, ready=True):
+        self.done, self.lines = [], []
+        order = SimpleNamespace(recipe=SimpleNamespace(product_id=1463), cost=5.0, price=9, own=False)
+        bill = SimpleNamespace(taken=taken or {1458: 1}, steps=["step"]) if ready else None
+        made = SimpleNamespace(runs=3, pieces=300, stopped="interrupted")
+        market = SimpleNamespace(craft=SimpleNamespace(order=lambda: order, ready=lambda _order: bill),
+                                 log=SimpleNamespace(write=lambda kind, **line: self.lines.append((kind, line))))
+        return Character._work_beside(SimpleNamespace(
+            market=market, mind=None, in_fight=False, workshop=SimpleNamespace(work=lambda steps, stop: made),
+            workday=SimpleNamespace(done=lambda step, _began: self.done.append(step))), promised)
+
+    def test_it_works_and_that_counts(self):
+        self.assertTrue(self.bench({1463: 500})(lambda: False))
+        self.assertEqual((self.done, self.lines[0][0], self.lines[0][1]["waiting"]), (["craft"], "craft", True))
+
+    def test_not_with_what_it_promised_nor_without_goods(self):
+        self.assertIsNone(self.bench({1458: 20}))
+        self.assertIsNone(self.bench({}, ready=False))
+
+
 class TripTest(unittest.TestCase):
     """From the hunt to the market, to work there."""
 
-    def waits(self, in_town=False, spot=object(), party=False, start=object(), lacks=0, calls=True):
-        market = SimpleNamespace(market_spot=lambda: spot, saving=SimpleNamespace(start=lambda: start, lacks=lambda: lacks))
+    def waits(self, in_town=False, spot=object(), party=False, start=object(), lacks=0, calls=True, knows=True):
+        market = SimpleNamespace(market_spot=lambda: spot, saving=SimpleNamespace(
+            start=lambda: start, lacks=lambda: lacks, knows=lambda: knows))
         return Character._work_waits(SimpleNamespace(
             workday=SimpleNamespace(calls=lambda: calls), market=market, in_town=in_town, session=SimpleNamespace(party=party)))
 
     def test_when(self):
         self.assertTrue(self.waits())
         self.assertTrue(self.waits(in_town=True, spot=None))
+        self.assertTrue(self.waits(start=None, knows=False))  # it came into the game in the field and knows no prices
         for no in ({"in_town": True}, {"party": True}, {"start": None}, {"lacks": 9000}, {"calls": False}):
             self.assertFalse(self.waits(**no), no)
 

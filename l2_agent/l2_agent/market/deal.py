@@ -56,6 +56,8 @@ MEET_S, MEET_MOST_S = 600.0, 1200.0
 UNNAMED_S = 25.0
 #: a seller who waits so long opens its store meanwhile, with what the partner has not asked for
 STORE_AFTER_S = 10.0
+#: with nothing to work with at its bench it looks again only after so long
+BENCH_AGAIN_S = 60.0
 #: nobody there so long after it came: it writes where it stands and asks, again after a while, a few times
 ALONE_S, ALONE_AGAIN_S, ALONE_ASKS = 20.0, 90.0, 3
 #: a way that failed (a fight, a death) is begun anew so often
@@ -110,7 +112,8 @@ class DirectDeal:
                  say: Callable[[str, str], None] | None = None, walk: Callable[[float, float, float], bool] | None = None,
                  item_name: Callable[[int], str] | None = None, log_=None,
                  go: Callable[[object, Callable[[], bool]], bool] | None = None,
-                 store: Callable[[bool], object] | None = None):
+                 store: Callable[[bool], object] | None = None,
+                 bench: Callable[[], Callable[[Callable[[], bool]], bool] | None] | None = None):
         self.session = session
         self.social = social
         self.honesty = honesty
@@ -121,6 +124,8 @@ class DirectDeal:
         self.go = go
         #: opens (True) the own store while it waits, closes it (False)
         self.store = store
+        #: a crafter's work while it waits, ``None``: nothing to do; it ends when its argument says stop, ``False``: nothing made
+        self.bench = bench or (lambda: None)
         self.item_name = item_name or str
         self.log = log_
         #: player -> how often they pressed OK on a short side (a second time is a cheat)
@@ -185,7 +190,7 @@ class DirectDeal:
         s, heard = self.session, heard or (lambda: None)
         started = since = time.time()
         deadline, last = started + wait_s, started + max(wait_s, MEET_MOST_S)
-        at, asks, asked_at, tries = None, 0, 0.0, 0
+        at, asks, asked_at, tries, bench_at = None, 0, 0.0, 0, started + STORE_AFTER_S
         while time.time() < min(deadline, last) and not off():
             oid = self._partner(name)
             if oid is not None:
@@ -218,6 +223,20 @@ class DirectDeal:
                 asks, asked_at = asks + 1, now
                 mark = beside(*s.position[:2])
                 self.say(name, self.rng.choice(ALONE).format(place=mark.beside) if mark else self.rng.choice(ALONE_NOWHERE))
+            work = None
+            if now >= bench_at and now - since > STORE_AFTER_S:
+                work, bench_at = self.bench(), now + BENCH_AGAIN_S
+            if work is not None:
+                # 2026-12-31: a crafter stood ten minutes for each of eight buyers who never came
+                self._keep_store(False)
+                named, until = heard(), min(deadline, last)
+                may_ask = (to is not None or bool(town)) and asks < ALONE_ASKS
+                asks_at = max(since + ALONE_S, asked_at + ALONE_AGAIN_S) if may_ask else until
+                if work(lambda: off() or self._partner(name) is not None or heard() is not named  # noqa: B023
+                        or time.time() > min(until, asks_at)):  # noqa: B023
+                    bench_at = 0.0
+                    continue
+                bench_at = time.time() + BENCH_AGAIN_S
             if sells and town and now - since > STORE_AFTER_S:  # 2026-12-27: two kept their stores shut for 7 and 8
                 self._keep_store(True)  # minutes for one who did not come, and sent others away
             s.pump(0.5)

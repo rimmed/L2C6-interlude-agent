@@ -289,7 +289,8 @@ class Character:
                 work = self.market.saving = WorkSaving(planner, self.income, self.market.disposition.patience,
                                                        lambda: self.savings.besides("work"))
                 self.savings.put("work", work.saved)
-                self.workday = WorkDay(planner)
+                self.workday = WorkDay(planner, self.persona.economy)
+                self.market.bench = self._work_beside
                 self.equipment.for_weapon = self.market.gear.for_weapon = work.saved
             self.market.gear.saved = self.savings.total
             if self.cfg.craft_service:
@@ -741,7 +742,8 @@ class Character:
 
         if m.craft is not None:
             if m.craft.to_learn():
-                out.append(Option(("recipe",), 0.85))
+                # before the work: 2026-12-31 one with a new shot recipe in the bag went on with what it knew
+                out.append(Option(("recipe",), 1.0))
             if not m.stockroom.known:
                 out.append(Option(("stockroom",), STOCKROOM_LIKED))
             if self.handover is not None and m.market_spot() is not None and self.handover.load() is not None:
@@ -1289,11 +1291,35 @@ class Character:
         self._tell_circle()
         return made.runs > 0
 
+    def _work_beside(self, promised: dict[int, int]) -> Callable[[Callable[[], bool]], bool] | None:
+        """
+        The work with what is in the bag while it waits for the partner of a deal, ``None``: there is none. Nothing that
+        takes of what it has ``promised``, and no way to a merchant or the warehouse.
+        """
+        planner, mind = self.market.craft, self.mind
+        order = planner.order()
+        bill = planner.ready(order) if order is not None else None
+        if bill is None or bill.taken.keys() & promised.keys():
+            return None
+
+        def work(stop: Callable[[], bool]) -> bool:
+            began = time.time()
+            made = self.workshop.work(bill.steps, lambda: stop() or self.in_fight or mind is not None and mind.book.mode.kind != "free")
+            self.market.log.write("craft", item_id=order.recipe.product_id, runs=made.runs, count=made.pieces,
+                                  cost=round(order.cost, 1), price=order.price, own=order.own, stopped=made.stopped, waiting=True)
+            self.workday.done("craft", began)
+            return made.runs > 0
+
+        return work
+
     def _work_waits(self) -> bool:
-        """It is away from the markets, with the adena for a batch of what the players look for."""
+        """
+        It is away from the markets, with the adena for a batch of what the players look for; or it has not seen a market
+        since it came into the game: it goes and looks.
+        """
         at_market = self.in_town and self.market is not None and self.market.market_spot() is not None
         return self.workday is not None and not at_market and self.workday.calls() and not self.session.party \
-            and self.market.saving.start() is not None and not self.market.saving.lacks()
+            and (self.market.saving.start() is not None or not self.market.saving.knows()) and not self.market.saving.lacks()
 
     def _do_work_trip(self) -> bool:
         """To the nearest market, to work there."""
