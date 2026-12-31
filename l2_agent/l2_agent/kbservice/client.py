@@ -31,6 +31,8 @@ SLOW_TIMEOUT_S = {"localref": 60.0, "gatekeepers": 60.0, "signs_dungeons": 60.0,
 #: the longest wait before the next try to connect
 RETRY_MAX_S = 30.0
 CACHE_SIZE = 20_000
+#: big answers whose caller keeps them itself
+NOT_KEPT = frozenset({"localref"})
 
 
 class KbUnavailable(RuntimeError):
@@ -139,6 +141,24 @@ class KbClient:
         """Connected, or due to try again."""
         return self._sock is not None or time.monotonic() >= self._retry_at
 
+    def current_version(self) -> str:
+        """The version of the reference the service has (:class:`KbUnavailable`)."""
+        with self.lock:
+            self._ensure_connected("version")
+            return self.version
+
+    def _ensure_connected(self, method: str) -> None:
+        if self._sock is not None:
+            return
+        if time.monotonic() < self._retry_at:
+            raise KbUnavailable(f"{method}: the service is down (next try in {self._retry_at - time.monotonic():.0f} s)")
+        try:
+            self._connect()
+        except (OSError, ValueError, ConnectionError, KbError) as e:
+            self._down(f"connect: {e}")
+            raise KbUnavailable(f"{method}: {e}") from e
+        self._up()
+
     def call(self, method: str, **args) -> Any:
         """The service's answer to ``method(**args)``: from the cache, else asked (:class:`KbUnavailable`)."""
         key = (method, codec.dumps(args).decode())
@@ -148,16 +168,7 @@ class KbClient:
                 self.cache.move_to_end(key)
                 self.hits += 1
                 return self.cache[key]
-            if self._sock is None:
-                if time.monotonic() < self._retry_at:
-                    raise KbUnavailable(f"{method}: the service is down (next try in "
-                                        f"{self._retry_at - time.monotonic():.0f} s)")
-                try:
-                    self._connect()
-                except (OSError, ValueError, ConnectionError, KbError) as e:
-                    self._down(f"connect: {e}")
-                    raise KbUnavailable(f"{method}: {e}") from e
-                self._up()
+            self._ensure_connected(method)
             try:
                 result = self._request(method, args, SLOW_TIMEOUT_S.get(method, self.timeout))
             except KbError:
@@ -165,6 +176,8 @@ class KbClient:
             except (OSError, ConnectionError, ValueError) as e:
                 self._down(f"{method}: {e}")
                 raise KbUnavailable(f"{method}: {e}") from e
+            if method in NOT_KEPT:
+                return result
             self.cache[key] = result
             if len(self.cache) > self.cache_size:
                 self.cache.popitem(last=False)

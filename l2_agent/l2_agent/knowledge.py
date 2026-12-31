@@ -216,7 +216,7 @@ class Knowledge:
                 from .kbservice.localref import LocalRef  # noqa: PLC0415
 
                 if isinstance(self.kb, _InProcess):
-                    self._ref = LocalRef(self.kb.store.localref())
+                    self._ref = LocalRef.of(self.kb.store.localref())
                 else:
                     self._ref = LocalRef.fetch(self.kb)
         return self._ref

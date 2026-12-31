@@ -1,73 +1,85 @@
 """
-What an agent keeps of the reference itself: the item and NPC columns it reads every second (the equipment, the bag,
+What an agent reads of the reference itself: the item and NPC columns it asks every second (the equipment, the bag,
 the monsters around), so that these never wait for the service.
 
-It comes from the service once (:meth:`l2_agent.kbservice.store.KbStore.localref`, about a megabyte of JSON) and is
-kept on disk next to the agent's checkpoints, so an agent started while the service is down still has it.
+They are in a pack (:mod:`l2_client.tools.data.refpack`), one file for all the agents of a machine, which each of them
+maps instead of keeping a copy. The service writes the pack of its version when it starts; an agent that finds none (the
+service runs on another machine) asks for the columns once (:meth:`l2_agent.kbservice.store.KbStore.localref`) and writes
+it. An agent started while the service is down reads the last one on disk.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 import os
 from pathlib import Path
 
-from .fields import ITEM_COUNT, ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT
+from l2_client.tools.data import refpack
+
+from .fields import ITEM_COUNT, ITEM_FLAGS, ITEM_STATS, ITEM_STRINGS, LOCALREF_FORMAT, NPC_COLUMNS
 
 log = logging.getLogger(__name__)
 
-#: where the last copy is kept
-CACHE_FILE = Path(os.environ.get("L2_KB_LOCALREF", Path.home() / ".cache" / "l2kb" / "localref.json"))
+#: where the packs are kept
+CACHE_DIR = Path(os.environ.get("L2_KB_LOCALREF", Path.home() / ".cache" / "l2kb"))
+PREFIX = f"localref-{LOCALREF_FORMAT}.{refpack.FORMAT}-"
 
 
 class LocalRef:
     """Items and NPCs by id: :meth:`item` and :meth:`npc` give a row as a dict (``None``: not in the datapack)."""
 
-    def __init__(self, payload: dict):
-        if payload.get("format") != LOCALREF_FORMAT:
-            raise ValueError(f"local reference format {payload.get('format')}, expected {LOCALREF_FORMAT}")
-        self.version: str = payload["version"]
-        items, npcs = payload["items"], payload["npcs"]
-        self._items = {int(i): n for n, i in enumerate(items["ids"])}
-        self._npcs = {int(i): n for n, i in enumerate(npcs["ids"])}
-        self._i = items
-        self._n = npcs
-        self._item_rows: dict[int, dict] = {}
-        self._npc_rows: dict[int, dict] = {}
+    def __init__(self, pack: refpack.RefPack):
+        self.version: str = pack.meta["version"]
+        self._items = pack.table("items", _item)
+        self._npcs = pack.table("npcs", _npc)
 
     # -- loading --------------------------------------------------------------------------------------------------
 
     @classmethod
-    def fetch(cls, client, cache_file: Path | None = None) -> LocalRef | None:
-        """From the service (kept on disk then), else the copy on disk, else ``None``."""
-        from .client import KbUnavailable  # noqa: PLC0415
-
-        cache_file = cache_file or CACHE_FILE
-        try:
-            payload = client.call("localref")
-        except KbUnavailable as e:
-            ref = cls.load(cache_file)
-            if ref is not None:
-                log.warning("Knowledge service down (%s): the local reference from %s", e, cache_file)
-            return ref
-        ref = cls(payload)
-        try:
-            cache_file.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache_file.with_suffix(f".{os.getpid()}.tmp")
-            tmp.write_text(json.dumps(payload, separators=(",", ":")))
-            tmp.replace(cache_file)
-        except OSError as e:
-            log.warning("Local reference not kept on disk: %s", e)
-        return ref
+    def of(cls, payload: dict) -> LocalRef:
+        """Of the service's answer itself, with no file."""
+        return cls(refpack.RefPack(_pack(payload).to_bytes()))
 
     @classmethod
-    def load(cls, cache_file: Path | None = None) -> LocalRef | None:
-        cache_file = cache_file or CACHE_FILE
+    def fetch(cls, client, folder: Path | None = None) -> LocalRef | None:
+        """The pack of the service's version (written now if there is none); the service down: the last one on disk."""
+        from .client import KbUnavailable  # noqa: PLC0415
+
+        folder = folder or CACHE_DIR
         try:
-            payload = json.loads(cache_file.read_text())
-            return cls(payload)
+            ref = cls._open(_file(folder, client.current_version()))
+            return ref or cls.keep(client.call("localref"), folder)
+        except KbUnavailable as e:
+            ref = cls.load(folder)
+            if ref is not None:
+                log.warning("Knowledge service down (%s): the local reference %s from %s", e, ref.version, folder)
+            return ref
+
+    @classmethod
+    def keep(cls, payload: dict, folder: Path | None = None) -> LocalRef:
+        """Write the pack of the service's answer and read it from there; in memory when the disk does not take it."""
+        path = _file(folder or CACHE_DIR, payload["version"])
+        pack = _pack(payload)
+        try:
+            ref = cls._open(pack.write(path))
+            refpack.drop_old(path, "localref-")
+            if ref is not None:
+                return ref
+        except OSError as e:
+            log.warning("Local reference not kept on disk: %s", e)
+        return cls(refpack.RefPack(pack.to_bytes()))
+
+    @classmethod
+    def load(cls, folder: Path | None = None) -> LocalRef | None:
+        """The newest pack on disk."""
+        packs = sorted((folder or CACHE_DIR).glob(f"{PREFIX}*.pack"), key=_written, reverse=True)
+        return next((ref for ref in map(cls._open, packs) if ref is not None), None)
+
+    @classmethod
+    def _open(cls, path: Path) -> LocalRef | None:
+        try:
+            return cls(refpack.RefPack(path))
         except (OSError, ValueError, KeyError):
             return None
 
@@ -84,48 +96,60 @@ class LocalRef:
         ``name``, ``type``, ``crystal_type`` ... (``None`` when not set), ``price`` (NaN when not set), the yes / no
         columns (``None`` when not set), ``crystal_count`` and ``stats`` (``pAtk``, ``mAtk``, ``pDef``, ``mDef``; ``None`` when none).
         """
-        row = self._item_rows.get(item_id)
-        if row is None:
-            n = self._items.get(item_id)
-            if n is None:
-                return None
-            c = self._i
-            row = {k: c[k][n] for k in ITEM_STRINGS}
-            row["price"] = _float(c["price"][n])
-            row.update({k: c[k][n] for k in ITEM_FLAGS})
-            row["stats"] = {k: _float(c[k][n]) for k in ITEM_STATS} if c["has_stats"][n] else None
-            row[ITEM_COUNT] = c[ITEM_COUNT][n] if ITEM_COUNT in c else None
-            row["item_id"] = item_id
-            self._item_rows[item_id] = row
-        return row
+        return self._items.get(item_id)
 
     def npc(self, npc_id: int) -> dict | None:
         """``name``, ``type``, ``level``, ``is_aggressive``."""
-        row = self._npc_rows.get(npc_id)
-        if row is None:
-            n = self._npcs.get(npc_id)
-            if n is None:
-                return None
-            c = self._n
-            row = {"npc_id": npc_id, "name": c["name"][n], "type": c["type"][n], "level": c["level"][n],
-                   "is_aggressive": c["is_aggressive"][n]}
-            self._npc_rows[npc_id] = row
-        return row
+        return self._npcs.get(npc_id)
 
     def item_ids(self) -> list[int]:
         return list(self._items)
 
     def gear_names(self) -> dict[int, str]:
         """The weapons and the armor of a grade that players trade: item id -> name."""
-        c = self._i
-        return {i: str(c["name"][n]) for i, n in self._items.items()
-                if c["type"][n] in ("Weapon", "Armor") and c["name"][n] and str(c["crystal_type"][n] or "")[:1] in tuple("DCBAS")
-                and c["is_questitem"][n] is not True and c["is_tradable"][n] is not False}
+        return {i: str(row["name"]) for i, row in self._items.items()
+                if row["type"] in ("Weapon", "Armor") and row["name"] and str(row["crystal_type"] or "")[:1] in tuple("DCBAS")
+                and row["is_questitem"] is not True and row["is_tradable"] is not False}
 
     def npc_ids(self) -> list[int]:
         return list(self._npcs)
 
 
+def _file(folder: Path, version: str) -> Path:
+    return folder / f"{PREFIX}{version}.pack"
+
+
+def _written(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:  # removed meanwhile
+        return 0.0
+
+
+def _pack(payload: dict) -> refpack.RefPackBuilder:
+    """The service's columns by row: the values of an item and of an NPC in the order :func:`_item` and :func:`_npc` read."""
+    if payload.get("format") != LOCALREF_FORMAT:
+        raise ValueError(f"local reference format {payload.get('format')}, expected {LOCALREF_FORMAT}")
+    c, npcs = payload["items"], payload["npcs"]
+    counts = c.get(ITEM_COUNT) or [None] * len(c["ids"])
+    stats = [list(values) if has else None for has, *values in zip(c["has_stats"], *(c[k] for k in ITEM_STATS))]
+    items = zip(*(c[k] for k in ITEM_STRINGS), c["price"], *(c[k] for k in ITEM_FLAGS), stats, counts, c["ids"])
+    return refpack.RefPackBuilder({"version": payload["version"]}) \
+        .table("items", {int(row[-1]): row for row in items}) \
+        .table("npcs", {int(row[-1]): row for row in zip(*(npcs[k] for k in NPC_COLUMNS), npcs["ids"])})
+
+
+def _item(record: list) -> dict:
+    row = dict(zip((*ITEM_STRINGS, "price", *ITEM_FLAGS, "stats", ITEM_COUNT, "item_id"), record))
+    row["price"] = _float(row["price"])
+    if row["stats"] is not None:
+        row["stats"] = dict(zip(ITEM_STATS, map(_float, row["stats"])))
+    return row
+
+
+def _npc(record: list) -> dict:
+    return dict(zip((*NPC_COLUMNS, "npc_id"), record))
+
+
 def _float(v) -> float:
     return math.nan if v is None else float(v)
-

@@ -28,24 +28,26 @@ import os
 import re
 import threading
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import skill_data
+from .refpack import Column
 
 # Path to the npc stats XML files relative to the project root
 DEFAULT_NPC_XML_PATH = "../L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/game/data/stats/npcs"
 
-_npc_names: dict[int, str] = {}
-_npc_levels: dict[int, int] = {}
-_npc_hp: dict[int, float] = {}
+_npc_names: Mapping[int, str] = {}
+_npc_levels: Mapping[int, int] = {}
+_npc_hp: Mapping[int, float] = {}
 #: npc template id -> race (``<race>``)
-_npc_race: dict[int, str] = {}
+_npc_race: Mapping[int, str] = {}
 #: npc template id -> type (``Monster``, ``RaidBoss``, ``GrandBoss`` ...)
-_npc_type: dict[int, str] = {}
+_npc_type: Mapping[int, str] = {}
 _loaded = False
 
 
-def load_npc_names(path: str = DEFAULT_NPC_XML_PATH) -> dict[int, str]:
+def load_npc_names(path: str = DEFAULT_NPC_XML_PATH) -> Mapping[int, str]:
     """
     Parse all NPC XML files and return a {npc_id: name} lookup table.
 
@@ -62,18 +64,8 @@ def load_npc_names(path: str = DEFAULT_NPC_XML_PATH) -> dict[int, str]:
     from . import gameref  # noqa: PLC0415
 
     if gameref.source() == "gameref":
-        ref = gameref.load()
-        for key, (name, level, hp, kind_race, kind) in ref.npcs.items():
-            npc_id = int(key)
-            _npc_names[npc_id] = name
-            _npc_levels[npc_id] = level
-            if hp is not None:
-                _npc_hp[npc_id] = hp
-            if kind_race is not None:
-                _npc_race[npc_id] = kind_race
-            if kind is not None:
-                _npc_type[npc_id] = kind
-        ref.npcs = None  # copied
+        npcs = gameref.load().npcs
+        _npc_names, _npc_levels, _npc_hp, _npc_race, _npc_type = (Column(npcs, i) for i in range(5))
         _loaded = True
         load_monster_templates(path)
         return _npc_names
