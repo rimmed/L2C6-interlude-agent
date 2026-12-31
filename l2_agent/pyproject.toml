@@ -27,6 +27,10 @@ dev = [
 video = [
     "skia-python>=144.0",
 ]
+# reading the client's ground textures (geo/ground.py, geo/roads.py), never in an agent
+ground = [
+    "pillow>=13.0.0",
+]
 # the former numba A*, only as the reference of the parity test (l2_agent/testing/astar_parity.py, tests/test_astar.py)
 parity = [
     "numba>=0.68.1",

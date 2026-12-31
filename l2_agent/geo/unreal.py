@@ -464,7 +464,8 @@ def texture_mip0(p: Package, e: Export) -> tuple[int, int, int, bytes]:
     width = struct.unpack_from("<i", props["USize"].raw)[0] if "USize" in props else 0
     height = struct.unpack_from("<i", props["VSize"].raw)[0] if "VSize" in props else 0
     fmt = props["Format"].raw[0] if "Format" in props else 0
-    pos += 4  # Lineage II: an int before the mip array
+    if p.data[pos:pos + 4] == b"\0\0\0\0":
+        pos += 4  # Lineage II: an int before the mip array, in all but a few older packages (t_16_24, t_17_23)
     _mips, pos = read_index(p.data, pos)
     pos += 4  # lazy array: the position after it
     size, pos = read_index(p.data, pos)

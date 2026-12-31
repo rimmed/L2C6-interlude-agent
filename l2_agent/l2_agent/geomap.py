@@ -24,11 +24,16 @@ import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from . import pathfinder
 from .knowledge import DATA_DIR, Point
+
+if TYPE_CHECKING:
+    from .groundmap import GroundMap
+    from .waytaste import Trip
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +71,9 @@ QUICK_NO_WAY_S, QUICK_NO_WAY_CELLS = 120.0, 16
 RUN = 150.0
 #: regions kept mapped
 CACHE = 6
+#: a way to a player's taste may be so many times as long as the straight line, or as the shortest way, but no longer:
+#: with so much of the taste it is tried again, then the shortest one is taken
+DETOUR, LESS_TASTE = 1.35, 0.4
 #: the farthest goal (cells along an axis) a path is searched to; a longer one needs a gatekeeper
 MAX_SIDE = 6000
 #: the regions as .npy files, mapped by every agent (written once by the first that needs one), in a directory per
@@ -79,6 +87,8 @@ class GeoMap:
     node_bits = NODE_BITS
     #: the last way that took long to find: (cell of its goal, its turns, whether it keeps away from monsters)
     _long_way: tuple[tuple[int, int], list[Point], bool] | None = None
+    #: the roads and the monsters' fields, for the ways to a player's taste; ``None``: every way is the shortest one
+    ground: GroundMap | None = None
 
     def __init__(self, path: Path | str = DATA_DIR / "l2jc6_geodata.parquet",
                  zones: Path | str | None = DATA_DIR / "l2jc6_zones.parquet"):
@@ -95,6 +105,8 @@ class GeoMap:
         self._regions: OrderedDict[tuple[int, int], tuple[np.ndarray, np.ndarray, np.ndarray]] = OrderedDict()
         self.water = [_Zone(z["shape"], z["nodes"], z["min_z"], z["max_z"], z["radius"])
                       for z in json.loads(water_file.read_text())]
+        #: the regions as the rough search to a taste sees them
+        self._coarse: dict[tuple[int, int], np.ndarray | None] = {}
         self._views: OrderedDict[tuple[int, int, int, int], tuple] = OrderedDict()
         #: goal cells found out of reach, until when to take that for granted
         self._no_way: dict[tuple, float] = {}
@@ -228,11 +240,13 @@ class GeoMap:
                 nodes.extend(z.nodes)
         return (*lists, grid, gx0, gy0, np.array(zones, np.int64).reshape(-1, 10), np.array(nodes, np.int64).reshape(-1, 2))
 
-    def find_path(self, start: Point, goal: Point, danger: list[tuple] = ()) -> list[Point] | None:
+    def find_path(self, start: Point, goal: Point, danger: list[tuple] = (),
+                  trip: Trip | None = None) -> list[Point] | None:
         """
         Turn points from ``start`` to ``goal`` (to the reachable cell nearest to the goal within ``GOAL_CELLS`` when
         the goal's own cell is out of reach), or ``None`` when there is no way. ``danger``: (x, y, z, range) of the
-        monsters to keep away from where there is another way.
+        monsters to keep away from where there is another way. ``trip``: the journey of a player, who walks to its taste;
+        without one, or where the ground is not known (:attr:`ground`), it is the shortest way.
         """
         if not (self.covers(start.x, start.y) and self.covers(goal.x, goal.y)):
             return None
@@ -246,7 +260,8 @@ class GeoMap:
                 or now < self._no_way.get(quick, 0.0):
             return None
         started = time.time()
-        route = self._back_to_way(start, g, danger) or self._search(start, goal, s, g, danger)
+        route = self._back_to_way(start, g, danger) or self._to_taste(start, goal, s, g, danger, trip) \
+            or self._search(start, goal, s, g, danger)
         spent = time.time() - started
         if route is not None and spent > LONG_SEARCH_S:
             self._long_way = (g, route, bool(danger))
@@ -266,6 +281,25 @@ class GeoMap:
         if route is None:
             log.info("Geodata: no way from %s to %s", start, goal)
         return route
+
+    def _to_taste(self, start: Point, goal: Point, s: tuple[int, int], g: tuple[int, int], danger: list[tuple],
+                  trip: Trip | None) -> list[Point] | None:
+        """The way this player likes, ``None``: it has no taste, or none was found (there may still be a shortest)."""
+        if trip is None or self.ground is None:
+            return None
+        longest, shortest = DETOUR * start.distance(goal.x, goal.y), None
+        for share in (trip.share, trip.share * LESS_TASTE):
+            route = self._search(start, goal, s, g, danger, trip.weaker(share))
+            if route is None:
+                return None
+            if way_length(start, route) <= longest:
+                return route
+            if shortest is None:
+                shortest = self._search(start, goal, s, g, danger)
+                longest = max(longest, DETOUR * way_length(start, shortest or route))
+                if way_length(start, route) <= longest:
+                    return route
+        return shortest
 
     def _back_to_way(self, start: Point, goal: tuple[int, int], danger: list[tuple]) -> list[Point] | None:
         """The rest of the long way to the same goal, when ``start`` is beside it (a fight on the way)."""
@@ -329,24 +363,40 @@ class GeoMap:
             return {k: list(v) for k, v in self._stats.items()}
 
     def _search(self, start: Point, goal: Point, s: tuple[int, int], g: tuple[int, int],
-                danger: list[tuple]) -> list[Point] | None:
+                danger: list[tuple], trip: Trip | None = None) -> list[Point] | None:
         threats = pathfinder.danger(np.array([(*self.cell(x, y), z, r / CELL) for x, y, z, r in danger], np.float64))
-        for margin in MARGINS:
+        # to a taste only the near surroundings: when that fails the plain search looks at them all
+        for margin in MARGINS if trip is None else MARGINS[:1]:
             box = (min(s[0], g[0]) - margin, min(s[1], g[1]) - margin,
                    max(s[0], g[0]) + margin + 1, max(s[1], g[1]) + margin + 1)
             regs, water = self._compiled(box[0], box[1], box[2] - 1, box[3] - 1)
+            taste = () if trip is None else (self._taste(box, trip),)
             for bits in self.node_bits:
                 way, status = pathfinder.search(regs, water, threats, *s, int(start.z), *g, int(goal.z), box, GOAL_CELLS,
-                                                MAX_CLIMB, MAX_STEP, bits)
+                                                MAX_CLIMB, MAX_STEP, bits, *taste)
                 if status >= 0:
                     break
             if status > 0:
-                picks = pathfinder.turns(regs, water, threats, way, MAX_CLIMB, MAX_STEP, LONGEST) if len(way) > 1 else [0]
+                picks = pathfinder.turns(regs, water, threats, way, MAX_CLIMB, MAX_STEP, LONGEST, *taste) \
+                    if len(way) > 1 else [0]
                 return [Point(*self.centre(int(way[i, 0]), int(way[i, 1])), int(way[i, 2])) for i in picks]
-        if status < 0 and danger:
+        if status < 0 and danger and trip is None:
             # the monsters' ground takes so many cells to go round that the table is full before the goal: not "no way"
             return self._search(start, goal, s, g, [])
         return None
+
+    def _taste(self, box: tuple[int, int, int, int], trip: Trip) -> pathfinder.Taste:
+        """The trip's taste for the regions of a box, in the order of :meth:`box_arrays`."""
+        there = [(gx + TILE_ZERO_X, gy + TILE_ZERO_Y) for gx in range(box[0] >> 11, (box[2] - 1 >> 11) + 1)
+                 for gy in range(box[1] >> 11, (box[3] - 1 >> 11) + 1)]
+        there = [r for r in there if r in self.index]
+        return pathfinder.taste(self.ground.maps(there), [self._overview(*r) for r in there], *trip.weights(), trip.seed)
+
+    def _overview(self, rx: int, ry: int) -> np.ndarray | None:
+        with self._lock:
+            if (rx, ry) not in self._coarse:
+                self._coarse[rx, ry] = self.ground.coarse(rx, ry, self.region(rx, ry), self.cache_dir)
+            return self._coarse[rx, ry]
 
     def spread(self, start: Point, radius: int) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
         """The ways from ``start`` to every cell within ``radius`` cells (``pathfinder.spread``)."""
@@ -389,6 +439,10 @@ class GeoMap:
         end = pathfinder.last_free(regs, water, start.x, start.y, int(start.z), start.x + (goal.x - start.x) * share,
                                    start.y + (goal.y - start.y) * share, max(speed / 10, 1.0), MAX_CLIMB, MAX_STEP)
         return (start, False) if end is None else (Point(*end[:3]), end[3])
+
+
+def way_length(start: Point, route: list[Point]) -> float:
+    return sum(a.distance(b.x, b.y) for a, b in zip([start, *route], route))
 
 
 class _Zone:

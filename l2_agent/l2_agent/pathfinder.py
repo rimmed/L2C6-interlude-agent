@@ -52,6 +52,13 @@ class Danger(ctypes.Structure):
     _fields_ = [("rows", ctypes.POINTER(ctypes.c_double)), ("count", _i64)]
 
 
+class Taste(ctypes.Structure):
+    """``Taste`` of ``_astar.c``: what a walker likes."""
+
+    _fields_ = [("maps", ctypes.POINTER(ctypes.c_void_p)), ("coarse", ctypes.POINTER(ctypes.c_void_p)),
+                *((n, ctypes.c_double) for n in ("field", "wild", "slope", "drift", "greed")), ("seed", _i64)]
+
+
 def library_path() -> Path:
     digest = hashlib.sha256(SOURCE.read_bytes() + " ".join(CFLAGS).encode()).hexdigest()[:16]
     return BUILD_DIR / f"astar-{digest}.so"
@@ -74,7 +81,9 @@ def build(force: bool = False) -> Path:
 def _lib() -> ctypes.CDLL:
     # L2_ASTAR_SO: a library built otherwise (the tests' one with AddressSanitizer)
     lib = ctypes.CDLL(os.environ.get("L2_ASTAR_SO") or str(build()))
-    R, W, D = ctypes.POINTER(Regs), ctypes.POINTER(Water), ctypes.POINTER(Danger)
+    R, W, D, T = ctypes.POINTER(Regs), ctypes.POINTER(Water), ctypes.POINTER(Danger), ctypes.POINTER(Taste)
+    lib.astar_price.argtypes = [R, T, _i64, _i64, _i64]
+    lib.astar_price.restype = ctypes.c_double
     lib.astar_nearest.argtypes = [R, _i64, _i64, _i64, _p64, _p64]
     lib.astar_nearest.restype = _i64
     lib.astar_is_wet.argtypes = [W, _i64, _i64, _i64]
@@ -88,10 +97,10 @@ def _lib() -> ctypes.CDLL:
     f64 = ctypes.c_double
     lib.astar_last_free.argtypes = [R, W, f64, f64, _i64, f64, f64, f64, _i64, _i64, _p64]
     lib.astar_last_free.restype = ctypes.c_int
-    lib.astar_search.argtypes = [R, W, D, _i64, _i64, _i64, _i64, _i64, _i64, _p64, _i64, _i64, _i64, _i64,
+    lib.astar_search.argtypes = [R, W, D, T, _i64, _i64, _i64, _i64, _i64, _i64, _p64, _i64, _i64, _i64, _i64,
                                  ctypes.POINTER(ctypes.POINTER(ctypes.c_int32)), _p64]
     lib.astar_search.restype = ctypes.c_int
-    lib.astar_turns.argtypes = [R, W, D, ctypes.POINTER(ctypes.c_int32), _i64, _i64, _i64, _i64, _p64]
+    lib.astar_turns.argtypes = [R, W, D, T, ctypes.POINTER(ctypes.c_int32), _i64, _i64, _i64, _i64, _p64]
     lib.astar_turns.restype = _i64
     lib.astar_spread.argtypes = [R, W, _i64, _i64, _i64, _i64, _i64, _i64, ctypes.c_void_p, ctypes.c_void_p,
                                  ctypes.c_void_p]
@@ -143,6 +152,37 @@ NO_DANGER = danger(np.zeros((0, 4)))
 
 # -- the calls ----------------------------------------------------------------------------------------------------
 
+def taste(maps: list[np.ndarray | None], coarse: list[np.ndarray | None], field: float, wild: float, slope: float,
+          drift: float, greed: float, seed: int) -> Taste:
+    """
+    For each entry of the lists of :func:`regions` the ground, rows = y, ``None``: not known. ``maps``: uint8
+    [1024, 1024, 2], 255 off the road, 255 where monsters stand thick; ``coarse``: int16 [256, 256, 5], the same two, the
+    share (0-255) of cells not open on all sides, the height (-32768: no ground) and that of the painted ground.
+    """
+    fine, rough = _pointers(maps, np.uint8, (1024, 1024, 2)), _pointers(coarse, np.dtype("<i2"), (256, 256, 5))
+    t = Taste(fine[0], rough[0], field, wild, slope, drift, greed, seed)
+    t._keep = (fine, rough)
+    return t
+
+
+def _pointers(arrays: list[np.ndarray | None], dtype, shape: tuple[int, ...]) -> tuple:
+    """The C array of the arrays' addresses (NULL for ``None``), and what it points into."""
+    keep = [None if a is None else np.ascontiguousarray(a) for a in arrays]
+    if any(a is not None and (a.dtype != dtype or a.shape != shape) for a in keep):
+        raise TypeError(f"ground maps must be {dtype} {shape}")
+    ptrs = (ctypes.c_void_p * max(len(keep), 1))(*[None if a is None else a.ctypes.data for a in keep])
+    return ctypes.cast(ptrs, ctypes.POINTER(ctypes.c_void_p)), ptrs, keep
+
+
+def _ref(t: Taste | None):
+    return None if t is None else ctypes.byref(t)
+
+
+def price(regs: Regs, t: Taste, cx: int, cy: int, z: int) -> float:
+    """What a cell of the way costs the walker at the spot (1: a road)."""
+    return float(_lib().astar_price(ctypes.byref(regs), ctypes.byref(t), cx, cy, z))
+
+
 def nearest(regs: Regs, cx: int, cy: int, z: int) -> tuple[int, int, int]:
     """(layer, height, nswe) of the layer of the cell nearest to ``z``; layer -1 off the map."""
     h, n = _i64(), _i64()
@@ -180,15 +220,15 @@ def last_free(regs: Regs, w: Water, ax: float, ay: float, az: int, bx: float, by
 
 def search(regs: Regs, w: Water, d: Danger, sx: int, sy: int, sz: int, gx: int, gy: int, gz: int,
            box: tuple[int, int, int, int], goal_cells: int, max_climb: int, max_drop: int,
-           bits: int) -> tuple[np.ndarray, int]:
+           bits: int, t: Taste | None = None) -> tuple[np.ndarray, int]:
     """
     The cells of the way, an array (n, 3) of cell x, cell y, height, and a status: 1 found, 0 no way, -1 the table of
-    nodes (``2**bits``) is too small. ``box``: (x0, y0, x1, y1), the cells the search may use.
+    nodes (``2**bits``) is too small. ``box``: (x0, y0, x1, y1), the cells the search may use. ``t``: the walker's :func:`taste`.
     """
     lib = _lib()
     box_c = (ctypes.c_int64 * 4)(*box)
     out, n = ctypes.POINTER(ctypes.c_int32)(), _i64()
-    status = lib.astar_search(ctypes.byref(regs), ctypes.byref(w), ctypes.byref(d), sx, sy, sz, gx, gy, gz, box_c,
+    status = lib.astar_search(ctypes.byref(regs), ctypes.byref(w), ctypes.byref(d), _ref(t), sx, sy, sz, gx, gy, gz, box_c,
                               goal_cells, max_climb, max_drop, bits, ctypes.byref(out), ctypes.byref(n))
     if status == -2:
         raise MemoryError("A*: out of memory")
@@ -201,11 +241,12 @@ def search(regs: Regs, w: Water, d: Danger, sx: int, sy: int, sz: int, gx: int, 
     return way, 1
 
 
-def turns(regs: Regs, w: Water, d: Danger, way: np.ndarray, max_climb: int, max_drop: int, longest: int) -> list[int]:
+def turns(regs: Regs, w: Water, d: Danger, way: np.ndarray, max_climb: int, max_drop: int, longest: int,
+          t: Taste | None = None) -> list[int]:
     """Indices into ``way`` of the turn points: each is in a straight walk of the one before (``longest`` cells)."""
     way = np.ascontiguousarray(way, np.int32)
     out = np.empty(max(len(way), 1), np.int64)
-    count = _lib().astar_turns(ctypes.byref(regs), ctypes.byref(w), ctypes.byref(d),
+    count = _lib().astar_turns(ctypes.byref(regs), ctypes.byref(w), ctypes.byref(d), _ref(t),
                                way.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)), len(way), max_climb, max_drop,
                                longest, out.ctypes.data_as(_p64))
     if count < 0:

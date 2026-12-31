@@ -33,6 +33,7 @@ from .dialog import Talker
 from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
 from .errands import Errands
 from .geomap import GeoMap
+from .groundmap import GroundMap
 from .guild_arms import GuildArms
 from .huntcheck import SHOTS, HuntCheck
 from .hunting import Hunter
@@ -58,6 +59,7 @@ from .signs.desk import SignsDesk
 from .skills import SkillTrainer
 from .trade import Trader
 from .travel import Frozen, Traveller
+from .waytaste import WayTaste
 from .windowtrip import SCROLL_OF_ESCAPE
 from .trial_report import TrialReport
 
@@ -237,6 +239,10 @@ class Character:
         self.fighter.rooms.comfort = Comfort(self.persona.risk)
         known = getattr(self, "traveller", None)  # of the last login
         self.traveller = Traveller(s, nav, self.talker, self.fighter)
+        if self.cfg.roads and self.geomap is not None:
+            if self.geomap.ground is None:
+                self.geomap.ground = GroundMap()
+            self.traveller.taste = WayTaste.of(self.persona, self.agent)
         self.traveller._dead_ends.update(known._dead_ends if known is not None else {})
         self.hunter = Hunter(s, self.traveller, self.fighter, self.cfg)
         self.trader = Trader(s, self.traveller, self.talker)

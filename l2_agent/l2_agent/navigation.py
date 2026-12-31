@@ -19,7 +19,9 @@ from .density import HIGH
 from .geomap import GeoMap
 from .journal import FAILED, INTERRUPTED, OK
 from .knowledge import Point
+from .lane import LaneShaper
 from .session import Session
+from .waytaste import Trip
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +116,10 @@ class Navigator:
         self.trail: list[Point] = []
         #: a long walk keeps away from the aggressive monsters down to so many levels below the character
         self.wary = WARY
+        #: the journey under way, walked to the player's taste (:class:`.travel.Traveller` sets it for its long walks);
+        #: ``None``: the shortest way
+        self.trip: Trip | None = None
+        self._lanes = LaneShaper(geomap) if geomap is not None else None
         self._teleports = session.world.teleports if session.world is not None else 0
         self._leg_at = 0.0
         #: the walk under way: its turns and its end, empty: none (:mod:`.sight`)
@@ -228,7 +234,10 @@ class Navigator:
         wary = max(self.wary, HIGH_WARY) if s.char.level >= HIGH else self.wary
         danger = s.knowledge.threats(start, target, s.char.level - wary, company=wary > WARY) \
             if start.distance(target.x, target.y) > DANGER_MIN else ()
-        return self.geomap.find_path(start, target, danger)
+        if self.trip is None:
+            return self.geomap.find_path(start, target, danger)
+        route = self.geomap.find_path(start, target, danger, self.trip)
+        return route and self._lanes.shape(start, route, self.trip)
 
     def _walk(self, target: Point, arrive: float, timeout: float, interrupt, max_detours: int,
               passed: Callable[[], bool] | None = None) -> bool:
