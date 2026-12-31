@@ -289,6 +289,7 @@ class Character:
                 self.equipment.for_weapon = self.market.gear.for_weapon = work.saved
             self.market.gear.saved = self.savings.total
             if self.cfg.craft_service:
+                self.market.offline.crafts = True
                 self.market.order_out(self._own_shots)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
         if self.cfg.signs:
@@ -757,6 +758,8 @@ class Character:
             out.append(Option(("craft_order",), likes.order(p, plan.use, plan.worth - plan.cost, minute, plan.crafter.town == m.town)))
         decisions = m.plan()
         if not decisions:
+            if m.minutes_left() < OFFLINE_WHEN_MIN and m.market_spot() is not None and m.offline.serves():
+                out.append(Option(("offline_shop",), likes.offline_shop(p)))
             return out
         if m.minutes_left() < OFFLINE_WHEN_MIN and m.market_spot() is not None:
             goods = m.plan(offline=True)

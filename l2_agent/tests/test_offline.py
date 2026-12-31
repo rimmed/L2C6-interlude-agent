@@ -10,9 +10,10 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from l2_agent.craft.service import QUEUE
 from l2_agent.market.disposition import LootDisposition, MarketView
 from l2_agent.market.journal import MarketLog
-from l2_agent.market.offline import OfflineShop
+from l2_agent.market.offline import OfflineShop, jobs_for
 from l2_agent.market.prices import PriceBook
 from l2_agent.market.stock import Batch
 from l2_agent.mind.directives import parse_command
@@ -177,6 +178,40 @@ class OfflineShopTest(unittest.TestCase):
         self.assertFalse(shop.wanted())
         self.assertFalse(shop.leave())
         self.assertIsNone(shop.left)
+
+    def test_a_crafter_with_nothing_to_sell_works_for_others(self):
+        desk = FakeDesk(FakeSession({57: 1000}), self.root, goods=[])
+        stays = []
+        desk.craft_shop = FakeShop()
+        desk.service = SimpleNamespace(offers=lambda: [1], stayed=lambda seconds, jobs: stays.append(len(jobs)))
+
+        def open_service():
+            desk.craft_shop.listed = [{"recipe_id": 31, "item_id": 40, "price": 500}, {"recipe_id": 20, "item_id": 1463, "price": 300}]
+            return True
+
+        desk.open_service = open_service
+        shop = OfflineShop(desk, self.path)
+        self.assertFalse(shop.wanted())  # not without the switch
+        shop.crafts = True
+        self.assertTrue(shop.wanted())
+        self.assertTrue(shop.leave())
+        self.assertEqual(shop.left["kind"], "craft")
+        desk.session = FakeSession({57: 1800})
+        got = shop.back()
+        self.assertEqual((got["store"], got["adena"], got["deals"], stays), ("craft", 800, [], [2]))
+        desk.goods = [(1868, 10, 120)]
+        self.assertTrue(shop.leave())
+        self.assertEqual(shop.left["kind"], "sell")  # its goods come first
+
+
+class JobsTest(unittest.TestCase):
+    """How many worked with a crafter while it was away, by the fees."""
+
+    def test_the_fewest_jobs_that_bring_the_adena(self):
+        fees = [12_000, 4000, 250, 900]
+        for earned, jobs in ((0, 0), (-5, 0), (250, 1), (12_000, 1), (1150, 2), (3000, QUEUE), (750, QUEUE)):
+            self.assertEqual(jobs_for(earned, fees), jobs, earned)
+        self.assertEqual(jobs_for(3000, [250]), QUEUE)  # one recipe on the list, many customers
 
 
 class OfflineCommandTest(unittest.TestCase):
