@@ -73,6 +73,8 @@ class Window:
         self.logins = 0
         self.lost = 0
         self._status_at = 0.0
+        #: what is still true of the character once it has left the game: the player's next session starts from it
+        self._last = self._read_last()
         self._thread: threading.Thread | None = None
 
     @property
@@ -156,6 +158,17 @@ class Window:
             if now - self._status_at >= STATUS_EVERY_S:
                 self._status(now)
 
+    @property
+    def status_path(self) -> Path:
+        return self.state_dir / "status" / f"{self.account}.json"
+
+    def _read_last(self) -> dict:
+        try:
+            kept = json.loads(self.status_path.read_text(encoding="utf-8"))
+            return {k: kept[k] for k in ("name", "class_id", "level", "position") if k in kept}
+        except (OSError, ValueError, TypeError):
+            return {}
+
     def _status(self, now: float) -> None:
         self._status_at = now
         status = {"account": self.account, "pilot": self.pilot, "window": self.state, "time": now,
@@ -163,12 +176,15 @@ class Window:
         s = self.session
         if s is not None and s.world is not None and s.conn is not None:
             char = s.char
-            status.update(name=s.conn.character_name, class_id=char.class_id, level=char.level,
-                          hp=[round(char.cur_hp), char.max_hp], mp=[round(char.cur_mp), char.max_mp], position=list(s.position),
+            if char.level:  # the character is there, not only the connection
+                self._last = {"name": s.conn.character_name, "class_id": char.class_id, "level": char.level,
+                              "position": list(s.position)}
+            status.update(hp=[round(char.cur_hp), char.max_hp], mp=[round(char.cur_mp), char.max_mp],
                           party=bool(s.party), dead=bool(s.world.dead))
+        status.update(self._last)
         if self.role is not None and hasattr(self.role, "describe"):
             status.update(self.role.describe())
-        path = self.state_dir / "status" / f"{self.account}.json"
+        path = self.status_path
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(status))

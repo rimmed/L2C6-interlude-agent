@@ -30,6 +30,8 @@ POTIONS_LOW, POTIONS_TOP, POTIONS_KEEP = 5, 15, 10
 HEALING = (1539, 1061, 1060)
 #: ... while the main character keeps this much for itself
 ADENA_KEEP, SCROLLS_KEEP = 50_000, 2
+#: less adena than this to spare is not worth the walk: a hunter just over what it keeps brought its healer 1000 after every kill
+ADENA_LEAST = 20_000
 #: a buffer this close is gone to for the trade, from this close it is traded with; the trade's answers take this long
 SUPPLY_FROM, TRADE_FROM, TRADE_S = 3000.0, 150.0, 20.0
 #: after a jump the buffers are waited for this long at most
@@ -97,7 +99,8 @@ class Escort:
         s, w = self.session, window.session
         adena = ADENA_TOP - w.adena if w.adena < ADENA_LOW else 0
         scrolls = SCROLLS_TOP - w.item_count(SCROLL_OF_ESCAPE) if w.item_count(SCROLL_OF_ESCAPE) < SCROLLS_LOW else 0
-        adena = max(0, min(adena, s.adena - ADENA_KEEP))
+        adena = min(adena, s.adena - ADENA_KEEP)
+        adena = adena if adena >= ADENA_LEAST else 0
         scrolls = max(0, min(scrolls, s.item_count(SCROLL_OF_ESCAPE) - SCROLLS_KEEP))
         return adena, scrolls
 

@@ -194,6 +194,8 @@ class TradeTest(Fixture):
         e = escort.Escort(SimpleNamespace(session=self.main), self.pilot, random.Random(1))
         self.main.items.update({57: 120_000, windowtrip.SCROLL_OF_ESCAPE: 6})
         self.assertEqual(e.needs(self.win), (70_000, 4))
+        self.main.items[57] = 51_000  # no walk for a thousand
+        self.assertEqual(e.needs(self.win), (0, 4))
         self.me.items.update({57: 60_000, windowtrip.SCROLL_OF_ESCAPE: 5})
         self.assertEqual(e.needs(self.win), (0, 0))
         self.me.items[windowtrip.SCROLL_OF_ESCAPE] = 1
