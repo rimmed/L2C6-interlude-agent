@@ -114,6 +114,29 @@ class DensityTest(unittest.TestCase):
             self.assertEqual((outside, fixed), (0, 3))
             self.assertEqual(t.fierce_along((-9000, 0, -3000), (9000, 0, -3000), 49), middle)
 
+    def test_a_way_is_harsh_by_who_stands_near_it(self):
+        """2026-12-31: a jump was dear for a monster 4000 away and two levels higher, whatever the height."""
+        square = [[(x, y) for x, y in ((-3000, -3000), (3000, -3000), (3000, 3000), (-3000, 3000))]]
+        with tempfile.TemporaryDirectory() as folder:
+            world(Path(folder))
+            t = KbTables(folder, prefix="t_")
+            t.__dict__["_aggressive"] = pd.DataFrame({
+                "cx": [0.0, 20000.0], "cy": [0.0, 0.0], "cz": [-3000.0, -3000.0], "level": [40, 12], "count": [16, 1],
+                "territories": [[{"nodes": n, "min_z": -3700, "max_z": -2300} for n in square], None], "x": [math.nan, 20000.0]})
+
+            def harsh(a, b, level):
+                return t.harsh_ways([(a, b)], level)[0]
+
+            corner, off = (3000, 3000, -3000), (7000, 0, -3000)
+            self.assertTrue(harsh(corner, corner, 34), "they live all over their ground, not at its middle only")
+            self.assertFalse(harsh(off, off, 34), "nobody near: 4000 to the ground")
+            self.assertTrue(harsh(off, (-7000, 0, -3000), 34), "on the way on from it")
+            self.assertFalse(harsh(off, (-7000, 0, -3000), 36), "four levels more are no more than the place itself has")
+            self.assertFalse(harsh((3000, 3000, 0), (3000, 3000, 0), 34), "in the caves below")
+            self.assertTrue(harsh((20000, 500, -3000), (24000, 500, -3000), 10), "the werewolves of level 12 that killed level 10")
+            self.assertFalse(harsh((20000, 500, -3000), (24000, 500, -3000), 11))
+            self.assertEqual(t.harsh_ways([], 34), [])
+
     def test_the_tables_count_who_comes_when_one_is_hit(self):
         clans = {2: (300, frozenset({"GOBLIN"})), 1: (300, frozenset({"GOBLIN"})), 3: (300, frozenset({"ORC"}))}
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(mob_clans, "load", lambda: clans):
