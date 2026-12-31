@@ -17,6 +17,7 @@ import random
 import re
 import time
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Callable
 
 from l2_client import packets
@@ -191,6 +192,21 @@ class DirectDeal:
         started = since = time.time()
         deadline, last = started + wait_s, started + max(wait_s, MEET_MOST_S)
         at, asks, asked_at, tries, bench_at = None, 0, 0.0, 0, started + STORE_AFTER_S
+
+        def ask() -> None:
+            """Where the partner is, a few times."""
+            nonlocal asks, asked_at
+            now = time.time()
+            if (to is not None or town) and asks < ALONE_ASKS and now - since > ALONE_S and now - asked_at > ALONE_AGAIN_S:
+                asks, asked_at = asks + 1, now
+                mark = beside(*s.position[:2])
+                self.say(name, self.rng.choice(ALONE).format(place=mark.beside) if mark else self.rng.choice(ALONE_NOWHERE))
+
+        def met(named: Landmark | None) -> bool:
+            """The work ends; it asks where the partner is without a pause: 2026-12-31 14 of 46 pieces of work ended so with nothing made."""
+            ask()
+            return off() or self._partner(name) is not None or heard() is not named or time.time() > min(deadline, last)
+
         while time.time() < min(deadline, last) and not off():
             oid = self._partner(name)
             if oid is not None:
@@ -219,21 +235,14 @@ class DirectDeal:
                 else:
                     s.pump(0.5)
                 continue
-            if (to is not None or town) and asks < ALONE_ASKS and now - since > ALONE_S and now - asked_at > ALONE_AGAIN_S:
-                asks, asked_at = asks + 1, now
-                mark = beside(*s.position[:2])
-                self.say(name, self.rng.choice(ALONE).format(place=mark.beside) if mark else self.rng.choice(ALONE_NOWHERE))
+            ask()
             work = None
             if now >= bench_at and now - since > STORE_AFTER_S:
                 work, bench_at = self.bench(), now + BENCH_AGAIN_S
             if work is not None:
                 # 2026-12-31: a crafter stood ten minutes for each of eight buyers who never came
                 self._keep_store(False)
-                named, until = heard(), min(deadline, last)
-                may_ask = (to is not None or bool(town)) and asks < ALONE_ASKS
-                asks_at = max(since + ALONE_S, asked_at + ALONE_AGAIN_S) if may_ask else until
-                if work(lambda: off() or self._partner(name) is not None or heard() is not named  # noqa: B023
-                        or time.time() > min(until, asks_at)):  # noqa: B023
+                if work(partial(met, heard())):
                     bench_at = 0.0
                     continue
                 bench_at = time.time() + BENCH_AGAIN_S

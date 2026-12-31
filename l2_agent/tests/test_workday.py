@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from l2_agent.character import Character
 from l2_agent.craft.workday import LEAST_S, NO_WORK_S, WINDOW_S, WORKS_FROM, WORKS_TO, WorkDay
+from l2_agent.market.desk import MarketDesk
 from l2_agent.society.party_wish import SAYS_YES_FROM, WORK_S, PartyWish
 
 
@@ -98,7 +99,8 @@ class TripTest(unittest.TestCase):
         market = SimpleNamespace(market_spot=lambda: spot, saving=SimpleNamespace(
             start=lambda: start, lacks=lambda: lacks, knows=lambda: knows))
         return Character._work_waits(SimpleNamespace(
-            workday=SimpleNamespace(calls=lambda: calls), market=market, in_town=in_town, session=SimpleNamespace(party=party)))
+            workday=SimpleNamespace(calls=lambda: calls), market=market, session=SimpleNamespace(party=party),
+            _at_market=lambda: in_town and spot is not None))
 
     def test_when(self):
         self.assertTrue(self.waits())
@@ -108,12 +110,23 @@ class TripTest(unittest.TestCase):
             self.assertFalse(self.waits(**no), no)
 
     def test_no_work_there(self):
-        for order, idle in ((None, 1), (object(), 0)):
+        # 2026-12-31 one stood on a market that is none of its level's, set out for it and was there, for 43 minutes
+        for order, there, idle in ((None, True, 1), (object(), True, 0), (object(), False, 1)):
             told = []
             player = SimpleNamespace(market=SimpleNamespace(go_to=lambda: True, craft=SimpleNamespace(order=lambda o=order: o)),
+                                     _at_market=lambda t=there: t,
                                      workday=SimpleNamespace(nothing_to_do=lambda t=told: t.append(1)))
             self.assertTrue(Character._do_work_trip(player))
             self.assertEqual(len(told), idle)
+
+
+class NextMarketTest(unittest.TestCase):
+    """Where the way to work ends."""
+
+    def test_a_market_of_its_level(self):
+        for level, town in ((30, "Gludio"), (45, "Rune")):
+            desk = SimpleNamespace(session=SimpleNamespace(position=(43700, -48900, 0), char=SimpleNamespace(level=level)))
+            self.assertEqual(MarketDesk._next_market(desk), town)
 
 
 class PartyTest(unittest.TestCase):
