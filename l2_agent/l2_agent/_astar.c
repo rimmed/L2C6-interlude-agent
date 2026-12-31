@@ -17,6 +17,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define EAST 1
 #define WEST 2
@@ -60,10 +61,17 @@ typedef struct {
     const int64_t *nodes;
 } Water;
 
-/* Aggressive monsters: rows of (cell x, cell y, height, range in cells). */
+/*
+ * Aggressive monsters: rows of (cell x, cell y, height, range in cells). The ground they see is cut into gw x gh squares
+ * of 2**SQUARE cells from (x0, y0) on; ``near[from[k]]`` to ``near[from[k + 1]]`` are the rows whose sight reaches square k.
+ */
+#define SQUARE 5
 typedef struct {
     const double *rows;
     int64_t count;
+    const int64_t *from;
+    const int32_t *near;
+    int64_t x0, y0, gw, gh;
 } Danger;
 
 /* What a walker likes: per region (the entries of Regs) an array [1024][1024][2] of (off the road, among monsters), 0-255,
@@ -158,11 +166,45 @@ static int64_t step(const Regs *g, int64_t cx, int64_t cy, int64_t z, int64_t ns
     return layer;
 }
 
+/* The square of a coordinate, counted from the first one. */
+static inline int64_t square(double c, int64_t first) { return (int64_t)floor(c - (double)first) >> SQUARE; }
+
+/*
+ * Fills ``from`` (gw * gh + 1) and, when there is one, ``near`` of a Danger: how many entries ``near`` needs. The first
+ * call counts them (near NULL), the second writes them.
+ */
+int64_t astar_squares(const Danger *d, int64_t *from, int32_t *near) {
+    int64_t cells = d->gw * d->gh;
+    memset(from, 0, (size_t)(cells + 1) * sizeof(int64_t));
+    for (int pass = 0; pass < (near ? 2 : 1); pass++) {
+        for (int64_t i = 0; i < d->count; i++) {
+            const double *q = d->rows + i * 4;
+            int64_t ax = square(q[0] - q[3], d->x0), bx = square(q[0] + q[3], d->x0);
+            int64_t ay = square(q[1] - q[3], d->y0), by = square(q[1] + q[3], d->y0);
+            for (int64_t y = ay; y <= by; y++)
+                for (int64_t x = ax; x <= bx; x++) {
+                    if (pass) near[from[y * d->gw + x]++] = (int32_t)i;
+                    else from[y * d->gw + x + 1]++;
+                }
+        }
+        if (!pass)
+            for (int64_t k = 0; k < cells; k++) from[k + 1] += from[k];
+    }
+    if (near) { /* each start has moved on to its end */
+        for (int64_t k = cells; k > 0; k--) from[k] = from[k - 1];
+        from[0] = 0;
+    }
+    return from[cells];
+}
+
 /* Extra cost of a spot in sight of aggressive monsters. */
 double astar_peril(const Danger *d, double cx, double cy, double z) {
     double out = 0.0;
-    for (int64_t i = 0; i < d->count; i++) {
-        const double *q = d->rows + i * 4;
+    if (d->count == 0) return out;
+    int64_t x = square(cx, d->x0), y = square(cy, d->y0);
+    if (x < 0 || y < 0 || x >= d->gw || y >= d->gh) return out;
+    for (int64_t k = d->from[y * d->gw + x], end = d->from[y * d->gw + x + 1]; k < end; k++) {
+        const double *q = d->rows + (int64_t)d->near[k] * 4;
         double dx = cx - q[0], dy = cy - q[1], r = q[3];
         double dd = dx * dx + dy * dy;
         if (dd < r * r && fabs(z - q[2]) < 300) {

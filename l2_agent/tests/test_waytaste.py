@@ -1,5 +1,6 @@
 """Ways to a player's taste: along the road, round the monsters, on a lane of its own, on a made-up flat region."""
 
+import os
 import random
 import tempfile
 import threading
@@ -7,9 +8,11 @@ import unittest
 from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
+from l2_agent.config import CharacterConfig
 from l2_agent.geomap import GeoMap, way_length
 from l2_agent.groundmap import TABLE, GroundMap
 from l2_agent.knowledge import Point
@@ -122,6 +125,17 @@ class LaneTest(unittest.TestCase):
     def test_not_into_a_wall(self):
         self.assertTrue(all(p.y < ROAD_Y + 32 for p in self.shaped(1.0, wall=True)))
 
+    def test_no_closer_to_the_monsters_the_way_goes_round(self):
+        start, route = Point(3000, 20000, 0), [Point(3500, 20000, 0), Point(4000, 20000, 0)]
+        beside = [(3500, 20400, 0, 380)]  # its sight ends just beside the way, on the right
+        with tempfile.TemporaryDirectory() as tmp:
+            shaper = LaneShaper(flat(Path(tmp)))
+            free, wary = (shaper.shape(start, route, trip(lane=1.0), d) for d in ((), beside))
+            left = shaper.shape(start, route, trip(lane=-1.0), beside)
+        self.assertGreater(free[0].y, 20100)
+        self.assertLess(wary[0].y, 20040)
+        self.assertLess(left[0].y, 19900)
+
     def test_a_short_leg_stays(self):
         with tempfile.TemporaryDirectory() as tmp:
             route = [Point(3150, ROAD_Y, 0), Point(3650, ROAD_Y, 0)]
@@ -153,6 +167,17 @@ class TasteTest(unittest.TestCase):
         one = Persona.draw("a")
         self.assertEqual(WayTaste.of(one, "a"), WayTaste.of(one, "a"))
         self.assertNotEqual(WayTaste.of(one, "a").lane, WayTaste.of(one, "b").lane)
+
+
+class SwitchTest(unittest.TestCase):
+    """The ways to a taste are the usual ones (user, 2026-12-31)."""
+
+    def test_on_unless_turned_off(self):
+        for value, on in ((None, True), ("1", True), ("0", False)):
+            with mock.patch.dict(os.environ, {} if value is None else {"L2_ROADS": value}):
+                if value is None:
+                    os.environ.pop("L2_ROADS", None)
+                self.assertEqual(CharacterConfig().roads, on)
 
 
 class JourneyTest(unittest.TestCase):
