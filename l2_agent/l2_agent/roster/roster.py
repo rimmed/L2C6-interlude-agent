@@ -158,6 +158,8 @@ class Roster:
         for m in self.members:
             now = self.status(m.account)
             has = int(now.get("level") or 0)
+            if not has and m.grown:
+                continue  # nothing is known of it: no reason to raise it again
             if MEMBERS[m.kind].window and m.grown and min(level, LAST_LEVEL + BEHIND) - has > TOO_FAR:
                 m.grown, m.goal, m.idle = False, min(level - BEHIND, LAST_LEVEL), 0
                 log.info("%s has outgrown %s: on to level %d", self.main, m.account, m.goal)

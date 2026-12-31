@@ -29,6 +29,7 @@ from l2_agent.roster.remedy import HEALER_CLASSES, SMITH, professions_of
 from l2_agent.roster.roster import GIVEN_UP, MOST
 from l2_agent.roster.sense import BuffsSense, HealingSense, ManaSense, NeedWatch, ShotsSense
 from l2_agent.session import SessionConfig
+from l2_agent.window import Window
 from l2_client import packets
 from tests.test_buffer import FakeGeo, FakeSession
 
@@ -223,6 +224,34 @@ class RosterTest(Folder):
         self.assertEqual((m.given_up, r.raising), (True, None))
         r.played("one_2", 3.0)
         self.assertFalse(m.given_up)
+
+    def test_the_window_beside_leaves_what_is_known_of_the_helper(self):
+        r = self.roster()
+        r.add(self.wanted()).grown = True
+        self.status("one", level=25, position=[0, 0, 0])
+        self.status("one_2", level=20, class_id=15, position=[5, 5, 0])
+        me = FakeSession(100, 0)
+        me.char.level, me.char.class_id = 21, 15
+        me.leave = lambda: None
+        window = Window(SessionConfig(account="one_2"), state_dir=self.dir)
+        window._status(1.0)  # not in the game yet
+        self.assertEqual(r.status("one_2")["level"], 20)
+        window.session = me
+        window._status(2.0)
+        window.leave()
+        now = r.status("one_2")
+        self.assertEqual((now["level"], now["class_id"], now["position"], now["window"]), (21, 15, [100, 0, 0], "left"))
+        r.look()
+        self.assertTrue(r.members[0].grown)
+        self.assertEqual(SessionChoice(r, NeedBook(), random.Random(1)).beside("one"), ["one_2"])
+
+    def test_no_word_of_a_helper_is_no_reason_to_raise_it_again(self):
+        r = self.roster()
+        r.add(self.wanted()).grown = True
+        self.status("one", level=25)
+        self.status("one_2", window="left")
+        r.look()
+        self.assertTrue(r.members[0].grown)
 
     def test_one_it_likes_better_becomes_the_main_one(self):
         r = self.roster()
