@@ -81,6 +81,9 @@ class FakeSession:
     def distance(self, x: float, y: float) -> float:
         return ((self.position[0] - x) ** 2 + (self.position[1] - y) ** 2) ** 0.5
 
+    def items_of(self, item_id):
+        return []
+
     def mob(self, oid: int, x: int, y: int, z: int = -5000, name: str = "Mob", hidden: bool = False) -> None:
         self.npcs[oid] = SimpleNamespace(dead=False, attackable=True)
         entry = {"x": x, "y": y, "z": z, "name": name, "level": 45}
@@ -140,6 +143,9 @@ class FakeFighter:
 
 
 class FakeGeo:
+    def height_near(self, x, y, z):
+        return None
+
     def find_path(self, start, goal, danger=()):
         return [goal]
 

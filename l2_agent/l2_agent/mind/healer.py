@@ -19,6 +19,7 @@ import logging
 from typing import Callable
 
 from l2_client import packets
+from l2_client.packets import GameServerPacket as G
 
 from .. import buffsets
 from ..knowledge import Point
@@ -46,6 +47,8 @@ SAY_SIT_S = 300.0
 RESTS_BELOW = 0.9
 #: a buff that is for another healer to give is given all the same when it is missing for so long
 OTHERS_BUFF_S = 45.0
+#: ... and what another one just cast on somebody takes so long to show
+SAME_BUFF_S = 10.0
 
 
 class HealerPlay(PartyPlay):
@@ -67,6 +70,18 @@ class HealerPlay(PartyPlay):
         self.casts: dict[str, int] = {}
         #: (buff, person) -> since when it is missing
         self._lacks: dict[tuple[int, int], float] = {}
+        #: (buff, person) -> when another healer began to cast it, and when one of them last cast any
+        self._others_cast: dict[tuple[int, int], float] = {}
+        self._others_buff_at = -1e9
+
+    def listen(self, body: bytes, now: float) -> None:
+        super().listen(body, now)
+        if body[0] != G.MAGIC_SKILL_USE:
+            return
+        cast = packets.parse_magic_skill_use(body)
+        if cast and cast["skill_id"] in BUFFS and cast["caster_id"] != self.session.char.object_id \
+                and heals(self.members().get(cast["caster_id"]) or {}):
+            self._others_cast[cast["skill_id"], cast["target_id"]] = self._others_buff_at = now
 
     # ------------------------------------------------------------------
     # Who needs what
@@ -122,7 +137,7 @@ class HealerPlay(PartyPlay):
             self._busy_until = now + 1.0
             return
         for p in people:
-            if p["dead"] and not p["me"] and not (self.on_raid and p["at"] and not self.raid.may_raise(p["at"])) and self._cast(RESURRECTION, p, now):
+            if p["dead"] and not p["me"] and not (self.raid is not None and p["at"] and not self.raid.may_raise(p["at"])) and self._cast(RESURRECTION, p, now):
                 return
         if not self._knows(RESURRECTION) and self._raise_fallen(now, stop):
             return
@@ -181,8 +196,10 @@ class HealerPlay(PartyPlay):
         two gave the same ones). One that does not come for a while (never learned) is given all the same.
         """
         s, members = self.session, self.members()
+        if now - self._others_cast.get((buff, person), -1e9) < SAME_BUFF_S:
+            return True  # it is on its way
         since = self._lacks.setdefault((buff, person), now)
-        if now - since > OTHERS_BUFF_S:
+        if now - max(since, self._others_buff_at) > OTHERS_BUFF_S:
             return False
         able = sorted([s.char.object_id, *(
             o for o, m in members.items() if heals(m) and m.get("cur_hp", 1) > 0 

@@ -16,6 +16,7 @@ from l2_agent.mind.party_play import AGGRESSION, PartyPlay
 from l2_agent.mind.tuning import DEFAULTS
 from l2_agent.raid.book import boss
 from l2_agent.testing.books import books, books_for_module
+from l2_agent.travel import SCROLL_OF_ESCAPE
 from l2_client import packets
 from l2_client.tools.data import npc_data
 
@@ -23,8 +24,13 @@ from tests.test_party_play import FakeApproach, FakeFighter, FakeGeo, FakeSessio
 from tests.test_raid_trip import CLERIC, GUARD, KNIGHT, KUTUS, ROGUE, WARRIOR
 
 STEP, RUN, REACH = 0.5, 130.0, 60.0
+#: a raid boss is faster than any of us and lets nobody go nearer than this (AttackableAI, NPC.ini)
+CHASE, LETS_GO = 190.0, 6000.0
+#: a Scroll of Escape takes so long
+ESCAPE_S = 20.0
 with books():
     SPOT = boss(KUTUS).spot
+SCROLL = 7360
 STAND = packets.build_request_action_use(0)
 
 
@@ -66,6 +72,7 @@ class One(FakeSession):
     def __init__(self, arena, oid, name, class_id):
         super().__init__()
         self.arena, self.name, self.chat = arena, name, []
+        self.read_at, self.read_from, self.cast_broken_at, self.world.teleports = 0.0, None, 0.0, 0
         self.char.object_id, self.char.name, self.char.class_id, self.char.level = oid, name, class_id, 28
         self.char.skills = [{"id": i} for i in {KNIGHT: (AGGRESSION,), CLERIC: (HEAL, BATTLE_HEAL, RESURRECTION)}.get(class_id, ())]
         self.char.cur_mp = self.char.max_mp = 1500 if class_id == CLERIC else 400
@@ -77,6 +84,8 @@ class One(FakeSession):
         super().send(data)
         if data == STAND:
             self.world.sitting = not self.world.sitting
+        elif data == packets.build_use_item(SCROLL):
+            self.read_at, self.read_from = self.arena.now, self.position
         elif data == packets.build_use_skill(AGGRESSION):
             self.arena.hate(self)
         elif data in (packets.build_use_skill(HEAL), packets.build_use_skill(BATTLE_HEAL)):
@@ -85,7 +94,18 @@ class One(FakeSession):
             self.arena.heal(self, 200, dead=True)
 
     def items_of(self, item_id):
-        return []
+        return [{"object_id": SCROLL}] if item_id == SCROLL_OF_ESCAPE and self.arena.scrolls else []
+
+    def idle(self, seconds):
+        pass
+
+    def reads(self):
+        """The cast of the scroll goes on, or a blow or a step broke it."""
+        if self.read_at and (self.cast_broken_at > self.read_at or self.position != self.read_from):
+            self.read_at = 0.0
+        if self.read_at and self.arena.now - self.read_at >= ESCAPE_S:
+            self.read_at, self.position = 0.0, (SPOT.x + 50000, SPOT.y, SPOT.z)
+            self.world.teleports += 1
 
     def walk(self, goal, arrive=0.0, timeout=5.0, interrupt=None):
         far = self.distance(goal.x, goal.y)
@@ -99,7 +119,8 @@ class One(FakeSession):
 class Arena:
     """The server: monsters, who hates whom, what everybody is told."""
 
-    def __init__(self, blow=60, line=(KNIGHT, CLERIC, CLERIC, WARRIOR, WARRIOR, ROGUE, ROGUE, WARRIOR, ROGUE)):
+    def __init__(self, blow=60, scrolls=False, line=(KNIGHT, CLERIC, CLERIC, WARRIOR, WARRIOR, ROGUE, ROGUE, WARRIOR, ROGUE)):
+        self.scrolls = scrolls
         self.now, self.blow, self.loot, self.said, self.bad = 1e9, blow, [], [], []
         self.mobs = {1000: {"npc": KUTUS, "hp": 20000, "max": 20000, "hate": {}, "at": (SPOT.x, SPOT.y)},
                      **{1000 + n: {"npc": GUARD, "hp": 2500, "max": 2500, "hate": {}, "at": (SPOT.x + 60 * n, SPOT.y)} for n in (1, 2, 3)}}
@@ -158,20 +179,25 @@ class Arena:
                     self.loot.append({"object_id": 5000, "dropper_id": oid, "x": 0, "y": 0})
         kutus = self.mobs.get(1000)
         for oid, m in self.mobs.items():
-            m["hate"] = {s: h for s, h in m["hate"].items() if s.char.cur_hp > 0 and math.dist(s.position[:2], m["at"]) < 2500}
+            m["hate"] = {s: h for s, h in m["hate"].items() if s.char.cur_hp > 0 and math.dist(s.position[:2], m["at"]) < LETS_GO}
             if not m["hate"] and kutus and kutus["hate"]:
                 m["hate"][max(kutus["hate"], key=kutus["hate"].get)] = 1
             if not m["hate"]:
                 m["at"] = (SPOT.x, SPOT.y)  # nobody left: home
             else:
                 victim = max(m["hate"], key=m["hate"].get)
-                m["at"] = victim.position[:2]
-                victim.char.cur_hp -= self.blow * STEP * (1 if m["npc"] == KUTUS else 0.3)
-                self.tell(oid, victim.char.object_id)
+                far = math.dist(victim.position[:2], m["at"])
+                way = min(CHASE * STEP / far, 1.0) if far else 1.0
+                m["at"] = tuple(round(a + (b - a) * way) for a, b in zip(m["at"], victim.position))
                 m["victim"] = victim
+                if far <= CHASE * STEP + REACH:
+                    victim.char.cur_hp -= self.blow * STEP * (1 if m["npc"] == KUTUS else 0.3)
+                    victim.cast_broken_at = self.now
+                    self.tell(oid, victim.char.object_id)
         for s in self.us:
             self.shows(s)
         for s, play in zip(self.us, self.plays):
+            s.reads()
             s.world.dead = s.char.cur_hp <= 0
             if not s.world.dead:
                 s.char.cur_mp = min(s.char.cur_mp + (8 if s.world.sitting else 1), s.char.max_mp)
@@ -234,10 +260,16 @@ class PartyTest(unittest.TestCase):
         a.run(1500)
         self.assertIn(1000, a.mobs)
         living = [s for s in a.us if s.char.cur_hp > 0]
-        self.assertGreater(len(living), 3)
-        self.assertGreater(min(math.dist(s.position[:2], (SPOT.x, SPOT.y)) for s in living), 1500)
+        self.assertEqual(len(living), 9, "the tank held the boss, the others got away and raised it")
+        self.assertEqual(max(p.raid.deaths for p in a.plays), 1)
         self.assertEqual({p.raid.on for p, s in zip(a.plays, a.us) if s.char.cur_hp > 0}, {False})
         self.assertLessEqual(sum("відходимо" in text for _, text in a.said), 3)
+
+    def test_by_scroll_to_the_town(self):
+        a = Arena(blow=450, scrolls=True).run(300)
+        self.assertEqual({p.raid.why for p in a.plays[1:]}, {"escaped"})
+        self.assertGreater(min(math.dist(s.position[:2], (SPOT.x, SPOT.y)) for s in a.us[1:]), 10000, "nobody walks back")
+        self.assertTrue(all(s.char.cur_hp > 0 for s in a.us[1:]))
 
 
 if __name__ == "__main__":

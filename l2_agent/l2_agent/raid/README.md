@@ -21,3 +21,14 @@ The members agree by what they see and by lines in the party chat («відхо�
 journal gets `raid` (each step, at the end time, deaths, tries) and `raid_forecast`. `python -m l2_agent.testing.raid_table`
 prints the bosses of some levels with the forecast. The forecast is formulas set
 right by one measured trip (2026-12-31); for other bosses and levels it is an estimate.
+
+What the lost trial of 2026-12-31 (Zombie Lord Crowl, all nine dead) taught:
+
+- Other monsters around the boss that attack on sight count in the forecast (each is back after 30 s), and the party kills
+  those that join in before the guards.
+- A raid boss is faster than we are and follows without end (`AggroDistanceCheck` is off for raids). On a retreat the tank
+  keeps it for up to 30 s, the others run and read a Scroll of Escape where nothing hits them. Without scrolls they run.
+- The party goes back while the tank is whole when the healers' MP will end long before the boss does, and tries again only
+  when the boss had less than half of its HP left.
+- Archers switch off the stances that eat MP, and keep their MP for the shots.
+

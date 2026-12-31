@@ -33,6 +33,7 @@ import random
 import time
 from typing import Callable
 
+from l2_actor.executor import drains_mana
 from l2_client import packets
 from l2_client.constants import NUKERS
 from l2_client.packets import GameServerPacket as G
@@ -105,6 +106,8 @@ REFUSED_S = 20.0
 EMERGENCY_SKILLS = frozenset({92, 110})  # Shield Stun, Ultimate Defense
 #: back to "free" only this far above the limit, so the tier does not flicker
 MP_HYSTERESIS = 0.05
+#: an archer before a raid boss uses skills only above this share of its MP
+ARCHER_FREE = 0.6
 #: the spoiler: Spoil, the system messages that it took, Sweeper; casts of Spoil at one monster at most, the seconds
 #: the fight waits after a cast, a spoiled corpse is swept this many times at most this often
 SPOIL, SPOILED, SWEEPER = 254, (612, 357), 42
@@ -468,7 +471,7 @@ class PartyPlay:
         return self.raid is not None and self.raid.on
 
     def _holds_boss(self) -> bool:
-        return self.on_raid and self.raid.fights and self.raid.roles.main_tank() == self.session.char.object_id
+        return self.on_raid and self.raid.holds
 
     def _withdraws(self, now: float, stop: Callable[[], bool]) -> bool:
         """Who leads in a dungeon, and the way out of a fight that goes badly: ``True`` while it lasts."""
@@ -727,7 +730,7 @@ class PartyPlay:
             lain = now - self._fallen_at[oid]
             if healers and lain < HEALER_RAISES_S:
                 continue  # the healer does it
-            if self.in_rooms and self.rooms.wakes(spot[:2]) or self.on_raid and not self.raid.may_raise(spot):
+            if self.in_rooms and self.rooms.wakes(spot[:2]) or self.raid is not None and not self.raid.may_raise(spot):
                 continue  # beside it stand the monsters that killed it
             living = [o for o in members if o not in dead]
             if lain < RAISE_TURN_S * sum(o < s.char.object_id for o in living) \
@@ -885,6 +888,10 @@ class PartyPlay:
             hp = [char.cur_hp / char.max_hp if char.max_hp else 1.0]
             hp += [m["cur_hp"] / m["max_hp"] for m in self.members().values() if m.get("max_hp")]
             tier = "emergency" if min(hp) < self.tuning["emergency_hp"] else "saving"
+        shoots = self.on_raid and self.raid.fights and not self.fighter.approach.melee and not self.fighter.approach.spells
+        if shoots:
+            # a shot costs MP too: 2026-12-31 the archers' stances and skills ate it in ninety seconds of a long fight
+            tier = "archer" if share > ARCHER_FREE + (0.0 if self._budget == "archer" else MP_HYSTERESIS) else "archer saving"
         if self._role_only:
             # hate is the guard's to cast at any time; a stance that roots its caster only when it is about to die
             tier = "tank" if share > self.tuning["tank_mp_reserve"] + (0.0 if self._budget == "tank" else MP_HYSTERESIS) \
@@ -902,7 +909,7 @@ class PartyPlay:
         if tier == self._budget:
             return
         known = set(getattr(encoder, "_known_skills", ()))
-        allowed = known if tier == "free" else EMERGENCY_SKILLS if tier == "emergency" else set()
+        allowed = known if tier in ("free", "archer") else EMERGENCY_SKILLS if tier == "emergency" else set()
         if tier in ("tank", "tank emergency"):
             # the hate is the guard's alone: the model cast Aura of Hate with the monsters 500 away
             allowed = {k for k in known if tanks(k) and not taunts(k) and k not in on
@@ -910,6 +917,8 @@ class PartyPlay:
         # the dances and songs are kept by self.preparation: the model would cast them whenever it has the MP
         masked = frozenset(known - set(allowed)) | ((buffsets.DANCES | buffsets.SONGS) & known)
         masked |= {k for k in known if cubic_skills.summons(k) or k in _servitors.OWN}  # kept out by self.preparation
+        if shoots:
+            masked |= {k for k in known if drains_mana(k)}
         if self.role == "dps":
             # the monsters stay on the tank, and nobody rooted for half a minute follows them
             masked |= {k for k in known if taunts(k) or roots_caster(k)}
