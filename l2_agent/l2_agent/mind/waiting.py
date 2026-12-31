@@ -52,6 +52,7 @@ REASONS = {
     "no_way": ("no way to the monsters", "до тих мобів звідси не дійти"),
     "strong": ("the monsters are too strong", "ті моби нам зависокі"),
     "preparing": ("gets ready", "секунду, готуюсь"),
+    "straggler": ("waits for one on the way", "чекаю, поки всі дійдуть"),
 }
 #: ... those with nothing to fight where the character stands
 NOTHING_LEFT = ("nobody", "camp", "field", "far", "floor", "no_way", "strong")

@@ -459,6 +459,7 @@ class RoleTest(unittest.TestCase):
         m.errand = None
         m.session = SimpleNamespace(char=SimpleNamespace(class_id=class_id), position=(0, 0, 0))
         m.character = SimpleNamespace(persona=None, equipment=SimpleNamespace(_shot_item=lambda: None),
+                                      traveller=SimpleNamespace(in_a_town=None),
                                       fighter=SimpleNamespace(nav=None, rooms=SimpleNamespace(asked_rest=0.0)))
         m.hot_reload = lambda: []
         with mock.patch.object(module, "_reload_party_play", lambda: False), \

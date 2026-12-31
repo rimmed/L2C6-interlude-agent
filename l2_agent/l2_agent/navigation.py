@@ -58,6 +58,16 @@ WARY = 5
 HIGH_WARY = 10
 #: plans of one walk without progress before it fails
 REPLANS = 3
+#: walks that ended this near one another ended on one spot ...
+HELD = 10.0
+#: ... and so many of them in a row, over so many seconds, ask whether the server lets the character do anything at all
+HELD_WALKS, HELD_S = 4, 40.0
+#: ... which is asked again there after this long
+HELD_AGAIN_S = 600.0
+
+
+class Frozen(Exception):
+    """The server ignores whatever the character does, walking too: only a new login helps, as it does a player."""
 
 
 def other_level(a: Point, b: Point) -> bool:
@@ -126,6 +136,9 @@ class Navigator:
         self.going: list[Point] = []
         #: the last walk was stopped on purpose (by its ``interrupt`` or a respawn far away), not by the ground
         self.interrupted = False
+        #: where the walks ended one after another, since when, how many; until when it is not asked there again
+        self._held: tuple[tuple[int, int, int], float, int] | None = None
+        self._held_quiet = 0.0
         #: the last :meth:`move_to` had the character take a step at all: without a way on the map it does not
         self.stepped = False
 
@@ -280,6 +293,7 @@ class Navigator:
                 if detours >= max_detours:
                     self.stuck_spots.append(s.position)
                     log.warning("Stuck at %s on the way to %s (%.0f left)", s.position, target, dist)
+                    self._note_held()
                     return False
                 detours += 1
                 # Odd tries go back along the trail (the server finds no path out of some spots its geodata gets
@@ -292,6 +306,41 @@ class Navigator:
         log.log(logging.INFO if timeout < SHORT_WALK_S else logging.WARNING, "Timeout on the way to %s (%.0f left)", target,
                 s.distance(target.x, target.y))
         return False
+
+    def _note_held(self) -> None:
+        """
+        Another walk ended without a step. After some of them on one spot the character sits down and stands up, as a
+        player tries whether the game still hears it: one that stands at a wall does, for one the server holds nothing
+        happens, and a new login frees it. 2026-12-31: aden021 stood for 48 minutes where a gatekeeper had put it, every
+        step, scroll and /unstuck refused.
+        """
+        s, now = self.session, time.time()
+        spot, since, walks = self._held or (s.position, now, 0)
+        if math.dist(spot[:2], s.position[:2]) > HELD:
+            spot, since, walks = s.position, now, 0
+        self._held = spot, since, walks + 1
+        if walks + 1 < HELD_WALKS or now - since < HELD_S or now < self._held_quiet:
+            return
+        self._held, self._held_quiet = None, now + HELD_AGAIN_S
+        if not self._answers():
+            raise Frozen(f"neither step nor seat at {s.position}")
+
+    def _answers(self) -> bool:
+        """Whether the server takes any stance of the character; it stands afterwards."""
+        s = self.session
+        s.send(packets.build_appearing())  # had it missed the first one, the character would hang in its teleport
+        self._wait_stance()
+        for _ in range(2):  # a stun or a blow may be in the way of one
+            if s.world.dead:
+                return True
+            asked = s.stance_at
+            s.send(packets.build_request_action_use(0))
+            s.wait_until(lambda asked=asked: s.world.dead or s.stance_at > asked, 3.0)
+            if s.stance_at > asked:
+                log.info("Held at %s: %s", s.position, "it stands at a wall" if s.world.sitting else "it sat")
+                self.stand_up()
+                return True
+        return s.world.dead
 
     def _note_trail(self) -> None:
         x, y, z = self.session.position

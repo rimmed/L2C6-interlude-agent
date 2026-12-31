@@ -92,6 +92,9 @@ HOLD_TRIES = 2
 #: a leader farther than this went to a town (a scroll, a death): the follower waits at its spot instead of walking after
 LEADER_AWAY = 4000.0
 HOLD_FAR = 3000.0
+#: the one in front pulls nothing new while one of the party is on its way to it (from so far to so far off, out of any town),
+#: for so long, and not again for that one so soon. 2026-12-31: 22 of 82 deaths on walks were on the way after it
+STRAGGLES, STRAGGLE_S, STRAGGLE_AGAIN_S = (1500.0, 8000.0), 60.0, 240.0
 #: a pulled monster that hits nobody is followed so far past the edge of the directive's ground
 FIELD_EDGE = 400.0
 #: ... and the ground goes along with the party to monsters so little past its edge, one such step at a time, until its middle
@@ -193,6 +196,9 @@ class PartyPlay:
         #: says a line in the party chat (set by the mind), e.g. when it sits down for MP
         self.say: Callable[..., None] | None = None  # (text, holds=None): not said when it does not hold once typed
         self._sat_for_leader = False
+        #: whether a spot lies in a town (set by the mind); who is waited for on its way to us, since when
+        self.in_a_town: Callable[[float, float], bool] = lambda _x, _y: False
+        self._late: dict[int, float] = {}
         #: dead member -> when this character last read a scroll for it
         self._raised_at: dict[int, float] = {}
         self._fallen_at: dict[int, float] = {}  # a dead member -> when it was first seen with no fight on
@@ -249,6 +255,22 @@ class PartyPlay:
             return x, y, s.position[2]
         pos = self.members().get(object_id, {}).get("pos")
         return tuple(pos) if pos else None
+
+    def _straggler(self, now: float) -> str:
+        """Who of the party is on its way to us and is waited for; "": nobody."""
+        for oid, m in self.members().items():
+            at = self.where(oid)
+            far = self.session.distance(at[0], at[1]) if at is not None else 0.0
+            since = self._late.get(oid)
+            if m.get("cur_hp") == 0 or not STRAGGLES[0] < far < STRAGGLES[1] or self.in_a_town(at[0], at[1]):
+                if since is not None and now - since > STRAGGLE_S + STRAGGLE_AGAIN_S or since is not None and far <= STRAGGLES[0]:
+                    del self._late[oid]
+                continue
+            if since is None or now - since > STRAGGLE_S + STRAGGLE_AGAIN_S:
+                since = self._late[oid] = now
+            if now - since <= STRAGGLE_S:
+                return m.get("name") or "a member"
+        return ""
 
     def healer_id(self) -> int | None:
         oid = self.member_id(self.healer)
@@ -1183,6 +1205,9 @@ class PartyPlay:
         verdicts.choose("pull", 0, "preparing" if candidates else "nobody", now, ranked, "way")
         if candidates and not self.preparation.ready(now):
             self.refused = [(0.0, "preparing")]
+            return
+        if candidates and self._straggler(now):
+            self.refused = [(0.0, "straggler")]
             return
         for _, _, way, oid, e in sorted(candidates, key=lambda c: c[:4]):
             if not self.fighter.approach.comes_back(Point(int(e["x"]), int(e["y"]), int(e.get("z", z)))):

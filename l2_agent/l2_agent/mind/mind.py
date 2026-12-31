@@ -30,6 +30,7 @@ from ..huntcheck import HUNT_MIN
 from ..knowledge import NO_WAY, Point, find_place
 from ..market.deal import OFF, OK_RANGE, TRADE_RANGE
 from ..market.places import Landmark, landmark_in, nearest_market
+from ..navigation import Frozen
 from ..roles import role_of
 from ..rooms.table import dungeon_at
 from ..social import TOO_FAR, TRADE_REFUSALS, Social
@@ -720,6 +721,7 @@ class Mind:
                 c.fighter.rooms.asked_rest = 0.0  # another word since
             self._play_for = mode.id
             self.play.say = lambda text, holds=None: self._tell(text, mode.id, holds)
+            self.play.in_a_town = self.character.traveller.in_a_town
             self.play.supplies.deal = lambda player, give, take: self._take(
                 {"kind": "deal", "why": "shots within the party", "ttl": 60, "args": {
                     "player": player, "wait_s": 40, **{k: [{"item_id": i, "count": n} for i, n in items.items()]
@@ -787,6 +789,9 @@ class Mind:
             self._doing = directive.kind
             try:
                 ok, note = self._act(directive)
+            except Frozen:
+                self.book.finish(directive, False, "the server ignores the character")
+                raise
             except Exception as exc:  # noqa: BLE001 - reported to the mind, the game goes on
                 log.exception("Mind action %s", directive.kind)
                 ok, note = False, f"{type(exc).__name__}: {exc}"
@@ -1028,14 +1033,26 @@ class Mind:
         self._went = (place["place"], place["x"], place["y"])
         c = self.character
         rally = Rally(self.session, c.traveller, lambda oid: PartyPlay(self.session, c.fighter, c.fighter.nav).where(oid))
+        if leader and rally.beside(leader):  # from one ground to the next on foot, each by itself, they died in sight of each other
+            return True, f"{WITH} {leader}"
         if rally.needed(place):
             met = rally.meet(place, leader, alone)
             if met in ("", NOBODY):
                 return False, met or f"did not get to {place['place']}"
             if met == WITH:
                 return True, f"{WITH} {leader}"
-        ok = self.character.traveller.reach(spot, arrive=600)
+        ok = self._go_first(rally, place, spot) if members > 1 and not leader else self.character.traveller.reach(spot, arrive=600)
         return bool(ok), f"{'at' if ok else 'did not get to'} {place['place']}"
+
+    def _go_first(self, rally: Rally, place: dict, spot: Point) -> bool:
+        """The party's first: by the gatekeeper to the exit, from there on foot no faster than the others come along."""
+        exit_ = Point(*map(int, place["exit"])) if place.get("exit") else None
+        if exit_ is None:
+            return self.character.traveller.reach(spot, arrive=600)
+        if self.session.distance(spot.x, spot.y) > exit_.distance(spot.x, spot.y) + AT_EXIT \
+                and not self.character.traveller.reach(exit_, arrive=AT_EXIT):
+            return False
+        return rally.march(spot, healer=False)
 
     def _leave_the_spot(self) -> None:
         """Remember that where it stands is no spot for its party now."""

@@ -684,6 +684,11 @@ class Society:
             if self.parties and (command["kind"] in PARTY_TIES
                                  or link.finder.busy and command["kind"] in PARTY_BUSINESS):
                 continue
+            if command["kind"] == "buff_player":
+                player = str(command["args"].get("player") or "")
+                if self.favours.planned(link, player, {o.name for o in self.links if o is not link and _same_clan(o, link)}, now):
+                    self._send(link, {**command, "ttl": 60, "args": {"player": player, "volunteer": True}})
+                continue
             if command["kind"] == "say":
                 a = command["args"]
                 if a["channel"] == "whisper" and self.market.speaks(link, a.get("to", ""), a["text"], now):
