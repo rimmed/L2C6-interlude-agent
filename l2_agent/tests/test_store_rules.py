@@ -83,7 +83,8 @@ class BeforeTheMerchantTest(MarketCase):
         self.assertFalse(desk.before_merchant(FINE_PLATE, 48_000), "neither is as good")
 
     def test_the_equipment_asks_first(self):
-        paid, best = [], {"item": NECKLACE, "price": 9600, "merchant": 103, "list": 1}
+        paid, best = [], {"item": NECKLACE, "price": 9600, "cost": 9600, "purse": 20_000, "merchant": 103,
+                           "list": 1, "exchange": None}
         for sold in (True, False):
             equipment = SimpleNamespace(of_players=lambda i, p, sold=sold: sold and (i, p) == (NECKLACE, 9600), trader=SimpleNamespace(
                 buy=lambda merchant, order, _list: paid.append(merchant) or order))

@@ -212,6 +212,9 @@ class KbStore:
     def raid_bosses(self, least: int = 1, most: int = 99) -> list[int]:
         return self.bestiary.raid_bosses(int(least), int(most))
 
+    def gear_exchanges(self) -> dict:
+        return self.bestiary.gear_exchanges()
+
     # -- trade -----------------------------------------------------------------------------------------------------
 
     def buylists_of(self, npc_id: int) -> list[dict]:
@@ -354,7 +357,7 @@ METHODS = frozenset({
     "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "givers", "buylists_of", "buylist_rows", "sellers_of",
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
     "signs_dungeons", "tool", "recipes", "cost_prices",
-    "dungeon_places", "dungeon_spawns", "dungeon_kind", "raid_kind", "raid_boss", "raid_bosses",
+    "dungeon_places", "dungeon_spawns", "dungeon_kind", "raid_kind", "raid_boss", "raid_bosses", "gear_exchanges",
 })
 #: answers not kept in the server's cache (big ones are built once in the store anyway, or vary)
 UNCACHED = frozenset({"localref", "tool"})
