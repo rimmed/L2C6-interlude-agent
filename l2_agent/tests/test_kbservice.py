@@ -182,7 +182,7 @@ class ServiceTest(unittest.TestCase):
     def test_facade_through_service_equals_in_process(self):
         remote = Knowledge(client=KbClient(f"unix://{self.sock}"))
         local = Knowledge(store=self.store)
-        with mock.patch("l2_agent.kbservice.localref.CACHE_FILE", Path(self.dir.name) / "ref.json"):
+        with mock.patch("l2_agent.kbservice.localref.CACHE_DIR", Path(self.dir.name)):
             for k in (remote, local):
                 k.ref  # noqa: B018
         for item_id in (57, 10, 11, 12, 1463, 999):
@@ -202,12 +202,40 @@ class ServiceTest(unittest.TestCase):
         self.assertIsInstance(gk[0][2][0], Hop)
 
     def test_localref_kept_on_disk(self):
-        path = Path(self.dir.name) / "kept.json"
-        ref = LocalRef.fetch(KbClient(f"unix://{self.sock}"), path)
-        again = LocalRef.load(path)
+        folder = Path(self.dir.name) / "kept"
+        client = KbClient(f"unix://{self.sock}")
+        ref = LocalRef.fetch(client, folder)
+        again = LocalRef.load(folder)
+        whole = LocalRef.of(self.store.localref())
+        self.assertEqual((ref.version, again.version), (client.version, client.version))
+        self.assertTrue(ref.item_ids())
         for item_id in ref.item_ids():
             self.assertTrue(_same(ref.item(item_id), again.item(item_id)))
+            self.assertTrue(_same(ref.item(item_id), whole.item(item_id)))
         self.assertEqual(ref.npc(1), again.npc(1))
+        self.assertEqual(ref.gear_names(), whole.gear_names())
+        self.assertFalse(client.cache, "the columns are not kept a second time in the client")
+
+    def test_localref_of_the_service_is_not_asked_for(self):
+        """The service on this machine has written it."""
+        folder = Path(self.dir.name) / "written"
+        LocalRef.keep(self.store.localref(), folder)
+        client = KbClient(f"unix://{self.sock}")
+        with mock.patch.object(client, "call", side_effect=AssertionError("asked")):
+            self.assertEqual(LocalRef.fetch(client, folder).npc(1)["name"], "Goblin")
+
+    def test_localref_broken_file_or_disk(self):
+        folder = Path(self.dir.name) / "broken"
+        client = KbClient(f"unix://{self.sock}")
+        LocalRef.fetch(client, folder)
+        [file] = folder.glob("*.pack")
+        file.write_bytes(b"torn")
+        self.assertIsNone(LocalRef.load(folder))
+        self.assertEqual(LocalRef.fetch(client, folder).npc(1)["name"], "Goblin")
+        self.assertEqual(LocalRef.load(folder).npc(1)["name"], "Goblin", "written anew")
+        plain = Path(self.dir.name) / "a_file"
+        plain.write_text("")
+        self.assertEqual(LocalRef.fetch(client, plain / "sub").npc(1)["name"], "Goblin", "nowhere to write: from memory")
 
     def test_bad_requests(self):
         client = KbClient(f"unix://{self.sock}")
@@ -227,7 +255,7 @@ class OutageTest(unittest.TestCase):
 
     def test_down_then_up(self):
         with tempfile.TemporaryDirectory() as d, \
-                mock.patch("l2_agent.kbservice.localref.CACHE_FILE", Path(d) / "ref.json"):
+                mock.patch("l2_agent.kbservice.localref.CACHE_DIR", Path(d)):
             world(Path(d))
             sock = Path(d) / "kb.sock"
             client = KbClient(f"unix://{sock}", timeout=0.5)
@@ -235,6 +263,7 @@ class OutageTest(unittest.TestCase):
             started = time.perf_counter()
             self.assertEqual(k.spawn_points(1), [])
             self.assertIsNone(k.nearest_spawn(1, 0, 0))
+            self.assertIsNone(k.nearest_spawn(None, 0, 0))  # what a search during the outage came to
             self.assertFalse(k.dangerous(0, 0, 1))
             self.assertEqual(k.gatekeepers(), [])
             self.assertEqual(k.tool("item_info", {"name": "x"}), UNAVAILABLE)

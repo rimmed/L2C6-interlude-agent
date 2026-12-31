@@ -36,6 +36,7 @@ from .errands import Errands
 from .geomap import GeoMap
 from .groundmap import GroundMap
 from .guild_arms import GuildArms
+from .heap import HeapKeeper
 from .huntcheck import SHOTS, HuntCheck
 from .hunting import Hunter
 from .income import Income
@@ -308,6 +309,7 @@ class Character:
         s.listeners.append(self._refresh_status)
         s.tickers.append(SightWriter(self).tick)
         s.tickers.append(self.arms.tick)
+        s.tickers.append(HeapKeeper().tick)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
         self.errands.settle(3.0)
@@ -1138,9 +1140,13 @@ class Character:
             return False  # no way there from here: from the next place perhaps
         self._shots_trip_at = time.time()
         count = self.hunt_check.norms()[SHOTS].full - shots_left(self.session, shot)
-        if count > 0 and not self._shots_of_players(shot, count) and not self.in_fight and not self._deal_waits():
+        if count > 0:
+            got = self._shots_of_players(shot, count)
             for kind in shot_kinds(shot):
-                self.market.where.in_vain(kind, town, time.time())
+                if got:
+                    self.market.where.found(kind)
+                elif not self.in_fight and not self._deal_waits():
+                    self.market.where.in_vain(kind, town, time.time())
         self._shots_for_the_party()
         return True
 

@@ -19,6 +19,9 @@ Where the data comes from (:func:`source`): ``L2_DATA_SOURCE=xml`` or ``gameref`
 when it exists (``L2_GAMEREF`` names another), the XML otherwise. A model stores :func:`current_hash` of the
 reference it was trained with (``features.gameref`` of its meta); :class:`l2_client.policy.CombatPolicy` refuses a
 reference with another hash.
+
+An agent does not read the file itself but a pack of it (:mod:`refpack`), which all the processes of a machine share;
+the pack holds the same records and the same hash.
 """
 
 from __future__ import annotations
@@ -28,10 +31,13 @@ import io
 import json
 import os
 import sys
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+
+from . import refpack
 
 #: the layout of the file; a reader refuses another one
 FORMAT = 1
@@ -66,19 +72,48 @@ def source() -> str:
 # ---------------------------------------------------------------------------
 
 
+#: the numeric columns, as they are called in the file
+ARRAYS = ("skill_ids", "skill_first", "skill_rows", "skill_cat", "skill_tgt", "skill_magic", "skill_f", "mon_ids", "mon_f",
+          "mon_flags", "mon_race", "mon_traits")
+#: a skill's record: its fields in this order (the values of its levels are rows of the ``skill_*`` arrays)
+SKILL_FIELDS = ("name", "levels", "reuse", "learnable", "learn", "attrs", "stat_mul", "traits")
+
+
 class GameRef:
-    """The loaded reference: numeric columns as numpy arrays, the rest as small Python structures."""
+    """
+    The loaded reference: numeric columns as numpy arrays, the records of ``skills`` (:data:`SKILL_FIELDS`), ``npcs``
+    (name, level, HP, race, type), ``items`` (name, grade, kind) and ``summons`` as mappings by id.
+    """
 
     def __init__(self, npz_path: Path):
+        """All of it out of the file itself (the builder of the pack, the checks); :meth:`packed` for playing."""
         with np.load(npz_path, allow_pickle=False) as z:
             arrays = {k: z[k] for k in z.files}
         meta = json.loads(bytes(arrays.pop("meta")).decode())
         if meta.get("format") != FORMAT:
             raise ValueError(f"{npz_path}: gameref format {meta.get('format')}, this code reads {FORMAT}")
+        doc = json.loads(bytes(arrays.pop("doc")).decode())
+        items = doc["items"]
+        self._fill(npz_path, meta, {k: doc[k] for k in ("categories", "targets", "races", "trait_names")}, arrays, {
+            "skills": {int(i): [s[f] for f in SKILL_FIELDS] for i, s in doc["skills"].items()},
+            "npcs": {int(i): v for i, v in doc["npcs"].items()},
+            "items": {i: list(v) for i, *v in zip(items["ids"], items["name"], items["grade"], items["kind"])},
+            "summons": {int(i): v for i, v in doc["summons"].items()}})
+
+    @classmethod
+    def packed(cls, npz_path: Path) -> GameRef:
+        """The same from the machine's pack of the file: nothing is copied into this process but what it looks up."""
+        pack = refpack.cached(npz_path, f"{__package__}.gameref:pack")
+        ref = cls.__new__(cls)
+        ref._fill(npz_path, pack.meta["ref"], pack.meta["names"], {k: pack.array(k) for k in ARRAYS},
+                  {k: pack.table(k) for k in ("skills", "npcs", "items", "summons")})
+        return ref
+
+    def _fill(self, npz_path: Path, meta: dict, names: dict, arrays: dict[str, np.ndarray], records: dict) -> None:
         self.path = npz_path
         self.meta: dict = meta
         self.hash: str = meta["hash"]
-        doc = json.loads(bytes(arrays.pop("doc")).decode())
+        self.names, self.arrays = names, {k: arrays[k] for k in ARRAYS}
         # skills: one row per (skill, level); a skill's rows start at skill_first[i]
         self.skill_ids: np.ndarray = arrays["skill_ids"]
         self.skill_first: np.ndarray = arrays["skill_first"]
@@ -87,21 +122,21 @@ class GameRef:
         self.skill_tgt: np.ndarray = arrays["skill_tgt"]
         self.skill_magic: np.ndarray = arrays["skill_magic"]
         self.skill_f: np.ndarray = arrays["skill_f"]
-        self.categories: list[str] = doc["categories"]
-        self.targets: list[str] = doc["targets"]
-        self.skills: dict = doc["skills"]
+        self.categories: list[str] = names["categories"]
+        self.targets: list[str] = names["targets"]
+        self.skills: Mapping[int, list] = records["skills"]
         # monsters
         self.mon_ids: np.ndarray = arrays["mon_ids"]
         self.mon_f: np.ndarray = arrays["mon_f"]
         self.mon_flags: np.ndarray = arrays["mon_flags"]
         self.mon_race: np.ndarray = arrays["mon_race"]
-        self.races: list[str] = doc["races"]
+        self.races: list[str] = names["races"]
         #: monster x trait values, NaN where the template has no such trait
-        self.trait_names: list[str] = doc["trait_names"]
+        self.trait_names: list[str] = names["trait_names"]
         self.mon_traits: np.ndarray = arrays["mon_traits"]
-        self.npcs: dict = doc["npcs"]
-        self.items: dict = doc["items"]
-        self.summons: dict = doc["summons"]
+        self.npcs: Mapping[int, list] = records["npcs"]
+        self.items: Mapping[int, list] = records["items"]
+        self.summons: Mapping[int, list] = records["summons"]
 
     def skill_row(self, skill_id: int, level: int) -> int | None:
         """Row of ``skill_id`` at ``level`` (clamped to its levels, as ``get_skill_info`` does), ``None`` if unknown."""
@@ -121,10 +156,19 @@ class GameRef:
 @lru_cache(maxsize=1)
 def load() -> GameRef:
     """The reference of :func:`path`, read once per process."""
-    ref = GameRef(path())
+    ref = GameRef.packed(path())
     print(f"[GAMEREF] {ref.path} ({ref.hash[:12]}): {len(ref.skill_ids)} skills, {len(ref.mon_ids)} monsters, "
-          f"{len(ref.items['name'])} items")
+          f"{len(ref.items)} items")
     return ref
+
+
+def pack(npz_path: Path) -> refpack.RefPackBuilder:
+    """The pack of a reference file (:func:`refpack.cached` runs it)."""
+    ref = GameRef(npz_path)
+    out = refpack.RefPackBuilder({"ref": ref.meta, "names": ref.names})
+    for name, values in ref.arrays.items():
+        out.array(name, values)
+    return out.table("skills", ref.skills).table("npcs", ref.npcs).table("items", ref.items).table("summons", ref.summons)
 
 
 def current_hash() -> str:
@@ -310,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
     fresh = ref.meta["fingerprint"] == fingerprint(Path(args.stats)) if Path(args.stats).is_dir() else None
     print(f"{ref.path}: {ref.path.stat().st_size / 1e6:.2f} MB, format {ref.meta['format']}, hash {ref.hash}")
     print(f"  {len(ref.skill_ids)} skills ({len(ref.skill_cat)} levels), {len(ref.mon_ids)} monsters, "
-          f"{len(ref.npcs)} npcs, {len(ref.items['ids'])} items, {len(ref.summons)} summons")
+          f"{len(ref.npcs)} npcs, {len(ref.items)} items, {len(ref.summons)} summons")
     print("  matches the datapack" if fresh else "  !! STALE: the datapack changed, rebuild" if fresh is False
           else "  (no datapack here to compare)")
     return 0 if fresh is not False else 1

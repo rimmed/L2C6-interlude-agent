@@ -22,8 +22,10 @@ package org.l2jmobius.gameserver.config;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Logger;
 
 import org.l2jmobius.commons.util.ConfigReader;
@@ -50,6 +52,8 @@ public class RatesConfig
 	public static float RATE_EXTRACTABLE;
 	public static int RATE_DROP_MANOR;
 	public static float QUEST_ITEM_DROP_AMOUNT_MULTIPLIER;
+	public static int QUEST_KILL_MULTIPLIER = 1;
+	public static Set<Integer> QUEST_KILL_MULTIPLIER_EXCLUDED_QUESTS = Set.of();
 	public static float RATE_QUEST_REWARD;
 	public static float RATE_QUEST_REWARD_XP;
 	public static float RATE_QUEST_REWARD_SP;
@@ -118,6 +122,25 @@ public class RatesConfig
 		RATE_EXTRACTABLE = config.getFloat("RateExtractable", 1);
 		RATE_DROP_MANOR = config.getInt("RateDropManor", 1);
 		QUEST_ITEM_DROP_AMOUNT_MULTIPLIER = config.getFloat("QuestItemDropAmountMultiplier", 1);
+		QUEST_KILL_MULTIPLIER = Math.max(1, config.getInt("QuestKillMultiplier", 1));
+		final Set<Integer> excludedQuests = new HashSet<>();
+		for (String id : config.getString("QuestKillMultiplierExcludedQuests", "").split(","))
+		{
+			if (id.isBlank())
+			{
+				continue;
+			}
+			
+			try
+			{
+				excludedQuests.add(Integer.parseInt(id.trim()));
+			}
+			catch (NumberFormatException e)
+			{
+				LOGGER.warning("QuestKillMultiplierExcludedQuests: invalid quest id " + id.trim());
+			}
+		}
+		QUEST_KILL_MULTIPLIER_EXCLUDED_QUESTS = excludedQuests;
 		RATE_QUEST_REWARD = config.getFloat("RateQuestReward", 1);
 		RATE_QUEST_REWARD_XP = config.getFloat("RateQuestRewardXP", 1);
 		RATE_QUEST_REWARD_SP = config.getFloat("RateQuestRewardSP", 1);

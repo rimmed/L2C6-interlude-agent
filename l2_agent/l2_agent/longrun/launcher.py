@@ -61,7 +61,8 @@ class Launcher:
         self.logs.mkdir(parents=True, exist_ok=True)
         with open(self.logs / f"{name}.log", "ab") as log:
             # a session of its own: Ctrl-C in the terminal is for the supervisor, which lets the agents log out
-            return subprocess.Popen([sys.executable, "-W", "ignore", "-m", *module], stdout=log,
+            # -OO: without the docstrings, about 2 MB of every process
+            return subprocess.Popen([sys.executable, "-OO", "-W", "ignore", "-m", *module], stdout=log,
                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
 
     def machine(self, pids: list[int]) -> Machine:

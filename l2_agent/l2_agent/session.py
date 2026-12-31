@@ -32,6 +32,8 @@ from .clan.state import ClanState
 from .journal import Journal
 from .knowledge import Knowledge, Point
 from .place_report import PlaceReport
+from .selection import PACKETS as SELECTION_PACKETS
+from .selection import Selection
 from .tracking import PACKETS, Track, Tracker
 
 log = logging.getLogger(__name__)
@@ -48,6 +50,8 @@ LEAVE_WAIT_S = 4.0
 DATAPACK = Path(__file__).resolve().parents[2] / "L2J_Mobius" / "L2J_Mobius_CT_0_Interlude" / "dist" / "game" / "data" / "stats"
 #: the server drops a transaction within FloodProtectorTransactionInterval (1 s) of the last one
 TRANSACTION_INTERVAL_S = 1.2
+#: how long the server's word on where the character stands is waited for
+STAND_S = 1.5
 #: the private store packets the session reads
 STORE_PACKETS = (G.PRIVATE_STORE_MSG_SELL, G.PRIVATE_STORE_MSG_BUY, G.PRIVATE_STORE_LIST_SELL, G.PRIVATE_STORE_LIST_BUY,
                  G.PRIVATE_STORE_MANAGE_LIST_SELL, G.PRIVATE_STORE_MANAGE_LIST_BUY, G.RECIPE_SHOP_MSG, G.RECIPE_SHOP_SELL_LIST)
@@ -66,7 +70,7 @@ CHANNELS = {packets.CHAT_ALL: "all", packets.CHAT_SHOUT: "shout", packets.CHAT_W
 CHAT_KEPT = 200
 #: incoming packets the session or the world state (l2_actor.world) reads
 HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_DONE),
-                                 int(G.EX_PACKET)} | PACKETS | {0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT} | {
+                                 int(G.EX_PACKET)} | PACKETS | SELECTION_PACKETS | {0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT} | {
                                      0xFE00 | sub for sub in CLAN_EX_PACKETS}
 
 
@@ -199,6 +203,8 @@ class Session:
         self.chat: deque[dict] = deque(maxlen=CHAT_KEPT)
         #: where everybody in sight is now, the character too (:attr:`position`, :attr:`motion`)
         self.tracker = Tracker(self, cfg.tracking)
+        #: keeps ``world.target_id`` to what the server has selected
+        self.selection = Selection(self)
         #: tells the server where the character is, as the game client does
         self.place_report = PlaceReport(self.send, cfg.server_speed)
         #: when the packets were read last: one that comes now has waited since then at most
@@ -320,6 +326,7 @@ class Session:
 
     def send(self, packet: bytes) -> None:
         self.journal.note_sent(packet)
+        self.selection.sent(packet, time.time())
         self.conn.send(packet)
 
     def transact(self, packet: bytes) -> None:
@@ -369,6 +376,7 @@ class Session:
             self.journal.note_received(body, now, HANDLED)
             self.world.handle(body, now)
             self.tracker.handle(body, now)
+            self.selection.handle(body, now)
             self.place_report.handle(body, self.world.char.object_id, now, unread_since)
             self._handle(body, now)
             for listener in self.listeners:
@@ -485,14 +493,15 @@ class Session:
                 if npc_data.is_summon(self.npcs[npc["object_id"]].npc_id) and npc["title"]:
                     self.servitors[npc["object_id"]] = npc["title"]
         elif pid == G.CHAR_INFO and len(body) >= 21:
-            x, y, _z, _vehicle, oid = struct.unpack_from("<iiiii", body, 1)
+            x, y, z, _vehicle, oid = struct.unpack_from("<iiiii", body, 1)
             if oid != char.object_id:
+                self.tracker.heights[oid] = z
                 self.players[oid] = (x, y)
                 try:
                     info = packets.parse_char_info_head(body)
                     self.player_info[oid] = {k: info[k] for k in ("name", "race", "female", "base_class", "weapon")}
                     more = packets.parse_char_info_store(body)
-                    self.player_info[oid]["clan_id"] = more.get("clan_id", 0)
+                    self.player_info[oid].update({k: more.get(k, 0) for k in ("clan_id", "pvp", "karma")})
                     self._note_store(oid, info["name"], x, y, more, now)
                 except (struct.error, KeyError, IndexError):
                     pass
@@ -751,6 +760,34 @@ class Session:
             self.char.x, self.char.y, self.char.z = x, y, z
             return self.world.pos
         return self.world.pos
+
+    def player_at(self, object_id: int) -> tuple[int, int] | None:
+        """Where another player in sight is at this moment: ``players`` has the end of its walk."""
+        if object_id not in self.players:
+            return None
+        track = self.tracker.tracks.get(object_id)
+        return tuple((track.position(time.time()) if track is not None else self.players[object_id])[:2])
+
+    def height_of(self, object_id: int) -> int:
+        """The height another player was last seen at (where its walk ends), else the character's own."""
+        return self.tracker.heights.get(object_id, self.position[2])
+
+    def stand(self) -> float:
+        """
+        Stop, and learn from the server where the character stands; how far that is from where it was thought to be. A walk
+        ordered at the moment the last one ended is told to all and never made there: 2026-12-31 two "stood" on one spot
+        for two minutes, and each trade between them was refused as out of range.
+        """
+        self.wait_until(lambda: self.motion is None or self.motion.arrived(time.time()), 3.0)
+        x, y, z = thought = self.position
+        self.tracker.stopped_at = 0.0
+        self.send(packets.build_move_to_location(x, y, z, x, y, z))
+        if not self.wait_until(lambda: self.tracker.stopped_at > 0.0, STAND_S):
+            return 0.0
+        off = math.dist(thought[:2], self.position[:2])
+        if off > 50.0:
+            log.info("The server has the character at %s, not at %s", self.position, thought)
+        return off
 
     def distance(self, x: float, y: float) -> float:
         px, py, _ = self.position

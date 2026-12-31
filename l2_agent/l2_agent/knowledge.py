@@ -216,7 +216,7 @@ class Knowledge:
                 from .kbservice.localref import LocalRef  # noqa: PLC0415
 
                 if isinstance(self.kb, _InProcess):
-                    self._ref = LocalRef(self.kb.store.localref())
+                    self._ref = LocalRef.of(self.kb.store.localref())
                 else:
                     self._ref = LocalRef.fetch(self.kb)
         return self._ref
@@ -264,7 +264,9 @@ class Knowledge:
             return [Point(*p) for p in OF_SCRIPTS[npc_id] if area is None or area.contains(*p[:2])]
         return self._ask(list, "spawn_points", npc_id=int(npc_id), area=area)
 
-    def nearest_spawn(self, npc_id: int, x: float, y: float, area: Area | None = None) -> Point | None:
+    def nearest_spawn(self, npc_id: int | None, x: float, y: float, area: Area | None = None) -> Point | None:
+        if npc_id is None:  # the caller's own search found no NPC, as while the service is away
+            return None
         if npc_id in OF_SCRIPTS:
             return min(self.spawn_points(npc_id, area), key=lambda p: p.distance(x, y), default=None)
         return self._ask(None, "nearest_spawn", npc_id=int(npc_id), x=float(x), y=float(y), area=area)

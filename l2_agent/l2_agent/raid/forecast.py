@@ -34,7 +34,8 @@ GUARDS_HIT = 0.6
 STRANGER_BACK_S, STRANGER_HP = 30.0, 0.4
 #: the one in front may lose this share of its HP over the fight
 OWN_HP = 0.5
-#: a trip is counted on only when the damage is at most this share of what we hold
+#: a trip is counted on only when the damage is at most this share of what we hold (2026-12-31: won at 0.85; at 0.99
+#: Princess Molrang had 22 % of her HP left when the healers were dry: such a one takes a second try)
 SAFE = 1.0
 
 
@@ -59,15 +60,16 @@ class RaidForecast:
         return self.fight_s < float("inf") and self.strain <= SAFE
 
     @classmethod
-    def of(cls, party: PartyProfile, boss: Boss, potion: float = POTION, strangers: int = 0) -> RaidForecast:
-        """``strangers``: so many other monsters around the boss attack on sight."""
+    def of(cls, party: PartyProfile, boss: Boss, potion: float = POTION, strangers: int = 0,
+           left: float = 1.0) -> RaidForecast:
+        """``strangers``: so many other monsters around the boss attack on sight; ``left``: of the HP of the boss."""
         front = tank(party)
         speed = lambda m: sum(f.single(m)[0] * _lands(f, m) for f in party.fighters) * DEALT
         rates = [speed(m) for m in (boss.kind, *(g for g, _ in boss.guards))]
         if front is None or min(rates) <= 0:
             return cls(float("inf"), float("inf"), float("inf"), 0.0)
         guards = sum(m.hp * n / speed(m) for m, n in boss.guards)
-        alone = boss.kind.hp / speed(boss.kind)
+        alone = boss.kind.hp * left / speed(boss.kind)
         waves = 1 + int((guards + alone) // GUARD_BACK_S) if guards else 0
         fight = guards * waves + alone
         me = front.member

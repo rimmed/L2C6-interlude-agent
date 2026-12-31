@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from ..mind.chat import latin
 
@@ -143,6 +144,63 @@ RAW_TRADE = r"^\s*(wts|wtb|wtt|selling|buying)\b|\b(wts|wtb)\b"
 QUESTION_WORDS = r"^(de|kudi|hto|sho|so|ak|iak|comu|nasho|koli|skilki|ci|where|what|how|why|when|who)\b"
 
 
+#: the forms of "to buff" a request takes, on the skeleton ("баффни", "підбафуй", "бафніть", "бафнеш", "бафнути")
+_VERB = r"(re|pid|za|po)?baf(n?i|nite?|ani|anite?|n?a?ite?|n?ai|ui|uite?)"
+_WOULD = r"(re|pid|za|po)?baf(ne|nesh|nete|nut|nuti|ati|iti|it|aesh|aete|uesh|ue|ae)"
+_NOUN = r"(re)?baf(i|u|a|iv|ik|ika|iki|ikiv|cik|cika|ciki)?"
+_PLEASE = r"(pls|plz|plis|pliz|please|pliz|bud laska|pozaluista|pz|pzh)"
+#: a line of somebody who wants buffs, on the skeleton
+ASKS_BUFF = (
+    rf"\b{_VERB}\b",
+    rf"\b(hto|htos|htoc|mozesh|mozete|mozet|zmozesh|zmozete|mozna|mozhe|moze|mozhesh|mozhete|mozhna|proshu|dasi|dasish)\b.*\b({_WOULD}|{_NOUN})\b",
+    rf"\b(re|pid)?baf(nesh|nete)\b.*\?", rf"\b{_WOULD} (hto|htos)\b",
+    rf"\b(dai|daite|dasi|daste|kin|kinte|nakin|nakinte|potriben|potribni|treba|hocu|need)\b.*\b{_NOUN}\b",
+    rf"\b(e|ie|mae|maesh|maete)\b.*\b{_NOUN}\b.*\?",
+    rf"\b{_NOUN}\b.*\b{_PLEASE}\b", rf"\b{_PLEASE}\b.*\b{_NOUN}\b",
+    rf"^([a-z0-9]+ )?{_NOUN}\b ?(me|mene|meni)?\W*$", r"\bbaf me\b")
+#: ... and of somebody who offers them, thanks for them, goes for them or tells about them
+TELLS_BUFF = (rf"\b(komu|hoce|hocesh|hocete|daku|dakui|dakuu|spasibi|spasibo|daks|za|sam|sama) .*\b({_NOUN}|{_WOULD}|{_VERB})\b",
+              rf"\b(treba|potriben|potribni)\b.*\b{_NOUN}\b.*\?",
+              rf"\b(idu|idemo|idem|ide|poidu|cekau|cekaemo|lovi|trimai|bez|nema|ne)\b.*\b({_NOUN}|bafnut|bafnuti)\b",
+              rf"\b(ia|a) .*\b{_NOUN}\b.*\b(dam|dau|kinu)\b")
+#: what a slip of the keys may have been meant for
+MEANT = ("bafni", "bafnit", "bafnite", "bafnuti", "bafnesh", "rebaf")
+
+
+def _slip(word: str) -> str:
+    """The word, or the request for a buff it misses by one key: "блафні", "бфани", "бавни"."""
+    if word in MEANT or len(word) < 4 or not re.search(r"[fvp]", word) or word[0] not in "br":
+        return word
+    for meant in MEANT:
+        a, b = (word, meant) if len(word) >= len(meant) else (meant, word)
+        if len(a) == len(b) + 1 and "f" in word and any(a[:i] + a[i + 1:] == b for i in range(len(a))):
+            return meant
+        if len(a) == len(b) and ("f" in word and any(
+                a[:i] + a[i + 1] + a[i] + a[i + 2:] == b for i in range(len(a) - 1)) or re.sub("[vp]", "f", word) == meant):
+            return meant
+    return word
+
+
+@lru_cache(maxsize=512)  # three hundred hear the same line
+def asks_buff(text: str) -> bool:
+    """Whether the line asks for buffs, also with a slip of the keys in it or as a question ("хтось бафне?")."""
+    for sentence in re.findall(r"[^.!;?]+\??", text):
+        words = re.findall(r"[a-z0-9]+|\?", skeleton(sentence))
+        s = " ".join(_slip("baf" + w[3:] if w.startswith("buf") else w) for w in words)
+        if any(re.search(p, s) for p in ASKS_BUFF) and not any(re.search(p, s) for p in TELLS_BUFF):
+            return True
+    return False
+
+
+def called(text: str, me: str, others: set[str]) -> str | None:
+    """Which of these players the line names (whole, or by its first letters); ``None``: nobody."""
+    words = set(re.findall(r"[a-z0-9]+", skeleton(text)))
+    names = {name: skeleton(name) for name in (me, *sorted(others - {me})) if name}
+    whole = next((name for name, low in names.items() if low in words), None)
+    return whole or next((name for name, low in names.items()
+                          if any(len(w) >= 4 and low.startswith(w) for w in words)), None)
+
+
 class ChatRouter:
     """Routes the chat lines of one character: its own name, its party (names) and its friends (names)."""
 
@@ -231,6 +289,8 @@ def classify(text: str) -> tuple[str, Intent | None]:
     intent = intent_of(text)
     if intent is not None:
         return COMMAND, intent
+    if asks_buff(text):
+        return COMMAND, Intent("buff")
     if asks_something(text):
         return COMMAND, Intent("unknown")  # a request the rules do not know: asked again, not "ну" / "хз"
     if "?" in text or re.search(QUESTION_WORDS, s) and len(s.split()) > 1:

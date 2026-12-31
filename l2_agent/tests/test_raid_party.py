@@ -267,9 +267,45 @@ class PartyTest(unittest.TestCase):
 
     def test_by_scroll_to_the_town(self):
         a = Arena(blow=450, scrolls=True).run(300)
-        self.assertEqual({p.raid.why for p in a.plays[1:]}, {"escaped"})
+        self.assertEqual({p.raid.phase for p in a.plays[1:]}, {"regroup"})
         self.assertGreater(min(math.dist(s.position[:2], (SPOT.x, SPOT.y)) for s in a.us[1:]), 10000, "nobody walks back")
         self.assertTrue(all(s.char.cur_hp > 0 for s in a.us[1:]))
+
+    def _flees_at(self, hp) -> Arena:
+        """The boss at ``hp`` strikes too hard; two minutes later all are in the town, by scroll or as the fallen are."""
+        a = Arena(scrolls=True)
+        with mock.patch.object(time, "time", lambda: a.now):
+            a.begin()
+            fled = 0.0
+            for _ in range(int(900 / STEP)):
+                a.step()
+                if a.mobs[1000]["hp"] <= hp and not fled:
+                    a.blow = 900
+                    if all(p.raid.phase == "retreat" for p, s in zip(a.plays, a.us) if s.char.cur_hp > 0):
+                        a.blow, fled = 60, a.now
+                if fled and a.now - fled > 120:
+                    break
+            for s in a.us:
+                if s.char.cur_hp <= 0:
+                    s.char.cur_hp, s.position = 600, (SPOT.x + 50000, SPOT.y, SPOT.z)
+                    s.world.teleports += 1
+            self.assertGreater(min(math.dist(s.position[:2], (SPOT.x, SPOT.y)) for s in a.us), 40000, "nobody goes back alone")
+        return a
+
+    def test_again_from_the_town(self):
+        """Trial of 2026-12-31: Princess Molrang had 22 % left, six took the trip for ended, three waited for them."""
+        a = self._flees_at(7000)
+        with mock.patch.object(a, "begin"):
+            a.run(1500)
+        self.assertEqual({(p.raid.why, p.raid.tries) for p in a.plays}, {("killed", 1)}, a.said)
+
+    def test_not_again_when_little_was_done(self):
+        """The leader calls it off, all of them hear it in the town."""
+        a = self._flees_at(15000)
+        with mock.patch.object(a, "begin"):
+            a.run(200)
+        self.assertEqual({p.raid.phase for p in a.plays}, {"over"}, a.said)
+        self.assertEqual(a.plays[0].raid.why, "beaten")
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ from .client import DEFAULT_SOCKET, KbClient  # noqa: E402
 
 
 def _serve(args) -> None:
+    from .localref import LocalRef  # noqa: PLC0415
     from .server import KbServer  # noqa: PLC0415
     from .store import KbStore  # noqa: PLC0415
 
@@ -39,7 +40,7 @@ def _serve(args) -> None:
         tcp = (host, int(port))
     server = KbServer(store, unix=None if args.unix == "-" else args.unix, tcp=tcp)
     if not args.lazy:
-        server.answer(b'{"id":0,"m":"localref","a":{}}')  # built once now
+        LocalRef.keep(store.localref())  # the file this machine's agents read
     server.start()
     logging.info("Knowledge service %s ready in %.1f s", store.version, time.perf_counter() - started)
     done = threading.Event()

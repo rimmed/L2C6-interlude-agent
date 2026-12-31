@@ -69,11 +69,15 @@ class Tracker:
         self._enabled = enabled
         #: object id -> its movement: of the others only while it lasts, of the character the last one
         self.tracks: dict[int, Track] = {}
+        #: the heights of the other players, where their walks end (``Session.players`` has x and y)
+        self.heights: dict[int, int] = {}
         #: object id of an NPC -> (run, walk, runs): units per game second, NpcInfo and ChangeMoveType
         self.speeds: dict[int, tuple[float, float, bool]] = {}
         #: where an attack order ends, (start, goal, reach, speed) -> (place, whether it strikes from there):
         #: ``GeoMap.last_free``, set by the navigator that has the geodata
         self.order_end: Callable[..., tuple[Point, bool]] | None = None
+        #: when the server last said where the character stands
+        self.stopped_at = 0.0
 
     @property
     def enabled(self) -> bool:
@@ -105,6 +109,8 @@ class Tracker:
             self._run_at(body, now)
         elif pid in (STOP_MOVE, VALIDATE_LOCATION) and len(body) >= 17:
             oid, x, y, z = struct.unpack_from("<iiii", body, 1)
+            if oid == self._me:
+                self.stopped_at = now
             if self._enabled or oid == self._me:
                 self._stop(oid, (x, y, z))
         elif pid == G.ATTACK:
@@ -143,11 +149,13 @@ class Tracker:
             gone = packets.parse_delete_object(body)
             if gone:
                 self.tracks.pop(gone["object_id"], None)
+                self.heights.pop(gone["object_id"], None)
                 self.speeds.pop(gone["object_id"], None)
         elif pid == G.TELEPORT_TO_LOCATION:
             tp = packets.parse_teleport_to_location(body)
             if tp and tp["object_id"] == self._me:  # new surroundings
                 self.tracks.clear()
+                self.heights.clear()
                 self.speeds.clear()
             elif tp:
                 self._stop(tp["object_id"], (tp["x"], tp["y"], tp["z"]))
@@ -183,7 +191,9 @@ class Tracker:
             if self._enabled:
                 self.tracks[oid] = Track(origin, destination, now, self._speed(oid))
         elif oid in s.players:
-            s.players[oid] = destination[:2]
+            s.players[oid], self.heights[oid] = destination[:2], destination[2]
+            if self._enabled:  # where it is on its way: a trade was asked of one still walking up, 160 away (2026-12-31)
+                self.tracks[oid] = Track(origin, destination, now, self._speed(oid))
 
     def _run_at(self, body: bytes, now: float) -> None:
         """
@@ -212,9 +222,9 @@ class Tracker:
         elif oid in self.session.npcs:
             npc = self.session.npcs[oid]
             npc.x, npc.y, npc.z = end
+        elif oid in self.session.players:
+            self.session.players[oid], self.heights[oid] = end[:2], end[2]
         else:
-            if oid in self.session.players:
-                self.session.players[oid] = end[:2]
             return
         self.tracks[oid] = Track(spot, end, now, speed, target)
 
@@ -242,7 +252,7 @@ class Tracker:
         if npc is not None:
             npc.x, npc.y, npc.z = spot
         elif oid in s.players:
-            s.players[oid] = spot[:2]
+            s.players[oid], self.heights[oid] = spot[:2], spot[2]
 
     def _entry(self, oid: int) -> dict | None:
         world = self.session.world
@@ -274,6 +284,11 @@ class Tracker:
             return entry["x"], entry["y"], entry["z"]
         npc = self.session.npcs.get(object_id)
         return (npc.x, npc.y, npc.z) if npc is not None else None
+
+    def walker(self, object_id: int, now: float) -> Spot | None:
+        """Where a player on its way is by now, ``None``: it walks nowhere (``Session.players`` has where its way ends)."""
+        track = self.tracks.get(object_id)
+        return track.position(now) if track is not None and track.moving(now) and object_id in self.session.players else None
 
     def moving(self, object_id: int, now: float) -> bool:
         track = self.tracks.get(object_id)

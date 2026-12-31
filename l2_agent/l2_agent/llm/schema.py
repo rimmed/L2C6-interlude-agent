@@ -44,6 +44,7 @@ _EXTRA = {
     ("party_play", "leader"): {"minLength": 1},
     ("invite", "player"): {"minLength": 1},
     ("trade_open", "player"): {"minLength": 1},
+    ("buff_player", "player"): {"minLength": 1},
     ("take_break", "min"): {"minimum": 1, "maximum": 120},
     ("shop_open", "kind"): {"enum": list(D.SHOP_KINDS)},
     ("shop_browse", "kind"): {"enum": list(D.SHOP_KINDS)},

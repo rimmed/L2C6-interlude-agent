@@ -21,6 +21,7 @@ from typing import Callable
 
 from l2_client import packets
 
+from ..social import TOO_FAR
 from .places import REACH, TOWN_REACH, Landmark, beside, landmark_for
 
 log = logging.getLogger(__name__)
@@ -36,6 +37,10 @@ TRICK_PATIENCE_S = (6.0, 12.0)
 TRADE_RANGE, ARRIVE = 150.0, 80.0
 #: OK pressed farther than 150 from the partner (heights count) makes the server cancel the trade: it is pressed this near
 OK_RANGE = 110.0
+#: seconds from one trade request to the next; after "too far" sooner: one of the two has just learnt where it stands
+ASK_AGAIN_S, TOO_FAR_AGAIN_S = 20.0, 5.0
+#: how long it stands after a walk to the partner that found no way: 2026-12-31 one tried 3899 times in four minutes
+NO_WAY_S = 2.0
 #: a partner not beside it for so long is gone; one who does not answer so many requests has something else to do
 GONE_S, ASKS = 45.0, 5
 #: an open window has at least so long, however late it opened
@@ -60,7 +65,7 @@ SELLER_MOVES_S = 90.0
 #: what it writes then ({place}: "біля складу, Randolf"), and what it says of a place not worth the way
 ALONE = ("я {place}, а ти де?", "стою {place}, не бачу тебе. ти де?", "я вже {place}, де ти?")
 ALONE_NOWHERE = ("ти де? не бачу тебе", "де ти стоїш?")
-TOO_FAR = ("ой, це далеко, відбій", "сорі, відбій, туди не поїду")
+NOT_THERE = ("ой, це далеко, відбій", "сорі, відбій, туди не поїду")
 #: for less it does not go to another town
 TRIP_WORTH = 5000
 #: the partner's word that a deal agreed on is off: it has agreed with somebody else, or the goods are gone
@@ -102,7 +107,7 @@ class DirectDeal:
     """The window-to-window deals of one character."""
 
     def __init__(self, session, social, honesty: float = 0.5, rng: random.Random | None = None,
-                 say: Callable[[str, str], None] | None = None, walk: Callable[[float, float], bool] | None = None,
+                 say: Callable[[str, str], None] | None = None, walk: Callable[[float, float, float], bool] | None = None,
                  item_name: Callable[[int], str] | None = None, log_=None,
                  go: Callable[[object, Callable[[], bool]], bool] | None = None,
                  store: Callable[[bool], object] | None = None):
@@ -139,7 +144,7 @@ class DirectDeal:
                      if (info.get("name") or "").lower() == name.lower() and oid in s.players), None)
 
     def _distance(self, oid: int) -> float:
-        x, y = self.session.players[oid][:2]
+        x, y = self.session.player_at(oid)[:2]
         return math.hypot(x - self.session.position[0], y - self.session.position[1])
 
     def _place(self, named: Landmark | None, heard: Landmark | None, town: str, sells: bool, there: float) -> Landmark | None:
@@ -186,8 +191,7 @@ class DirectDeal:
             if oid is not None:
                 self._keep_store(False)
                 if self._distance(oid) > TRADE_RANGE and self.walk is not None:
-                    x, y = s.players[oid][:2]
-                    self.walk(x, y)
+                    self._walk_up(oid)
                 if oid in s.players and self._distance(oid) <= TRADE_RANGE * 2:  # they may have left meanwhile
                     return oid
                 s.pump(0.5)
@@ -196,7 +200,7 @@ class DirectDeal:
             to = self._place(place, heard(), town, sells, now - since) if self.go is not None else None
             if to is not None and to is not at:
                 if self._way(to) > REACH and worth < TRIP_WORTH and to is not place:
-                    self.say(name, self.rng.choice(TOO_FAR))
+                    self.say(name, self.rng.choice(NOT_THERE))
                     self._why = "too far"
                     return None
                 self._keep_store(False)
@@ -225,7 +229,15 @@ class DirectDeal:
     def _follow(self, oid: int) -> None:
         """After the partner, who walked on (it fights, it has to go)."""
         if self.walk is not None and self._beside(oid, TRADE_RANGE * 10):
-            self.walk(*self.session.players[oid][:2])
+            self._walk_up(oid)
+
+    def _walk_up(self, oid: int) -> None:
+        s = self.session
+        if not self.walk(*s.players[oid][:2], s.height_of(oid)):
+            until = time.time() + NO_WAY_S
+            # a pump ends with the first packet; the partner's own request ends the wait
+            while time.time() < until and s.trade is None and getattr(self.social, "trade_asked_by", 0) != oid:
+                s.pump(0.5)
 
     def _open(self, oid: int, deadline: float) -> bool:
         """
@@ -257,7 +269,7 @@ class DirectDeal:
                 self._follow(oid)
                 s.pump(0.5)
                 continue
-            if time.time() - asked_at > 20.0:
+            if time.time() - asked_at > (TOO_FAR_AGAIN_S if self.social.trade_refused == TOO_FAR else ASK_AGAIN_S):
                 if asks >= ASKS:
                     self._why = "the partner does not answer"
                     return False

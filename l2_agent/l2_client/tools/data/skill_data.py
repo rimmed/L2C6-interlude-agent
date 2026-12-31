@@ -26,30 +26,32 @@ SOFTWARE.
 
 import os
 import xml.etree.ElementTree as ET
-from collections.abc import Iterable
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass
 from typing import NamedTuple
+
+from .refpack import Column
 
 # Path to skill XML files relative to the project root.
 DEFAULT_SKILL_XML_PATH = "../L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/game/data/stats/skills"
 
 # Maps skill ID -> name.
-_SKILL_NAME: dict[int, str] = {}
+_SKILL_NAME: Mapping[int, str] = {}
 
 # Maps skill ID -> max level count.
-_SKILL_LEVELS: dict[int, int] = {}
+_SKILL_LEVELS: Mapping[int, int] = {}
 
 # Maps skill ID -> reuse delay in milliseconds (level 1 value for per-level tables).
-_SKILL_REUSE_MS: dict[int, int] = {}
+_SKILL_REUSE_MS: Mapping[int, int] = {}
 
 # Maps skill ID -> raw definition used by the combat catalog (see :func:`get_skill_info`).
 _SKILL_RAW: dict[int, dict] = {}
 
 # Skill ids that appear in a player skill tree, i.e. skills a character can learn. Item skills
 # (herbs, potions, keys) are not in any tree, which is how they are kept off the skill panel.
-_LEARNABLE: set[int] = set()
+_LEARNABLE: Container[int] = set()
 #: skill id -> {skill level: lowest character level (``getLevel``) at which any class tree teaches it}
-_LEARN_LEVEL: dict[int, dict[int, int]] = {}
+_LEARN_LEVEL: Mapping[int, dict[int, int]] = {}
 
 
 class SkillAttrs(NamedTuple):
@@ -73,12 +75,12 @@ class SkillAttrs(NamedTuple):
 
 
 #: skill id -> its attributes, from either source
-_ATTRS: dict[int, SkillAttrs] = {}
+_ATTRS: Mapping[int, SkillAttrs] = {}
 #: read from :mod:`gameref` (the XML tables in ``_SKILL_RAW`` are then empty): the loaded reference
 _REF = None
 #: gameref: skill id -> {stat: value or per-level values} of a passive's multipliers / of its defence traits
-_STAT_MUL: dict[int, dict[str, float | list[float]]] = {}
-_TRAITS: dict[int, dict[str, float | list[float]]] = {}
+_STAT_MUL: Mapping[int, dict[str, float | list[float]]] = {}
+_TRAITS: Mapping[int, dict[str, float | list[float]]] = {}
 
 # ---------------------------------------------------------------------------
 # Combat catalog
@@ -224,28 +226,24 @@ def load_skill_data(path: str = DEFAULT_SKILL_XML_PATH) -> None:
 
 
 def _load_gameref(ref) -> None:
-    """Fill the lookups from the offline reference (:mod:`gameref`) instead of the XML."""
-    global _REF
+    """Let the lookups read the offline reference (:mod:`gameref`) instead of the XML."""
+    from .gameref import SKILL_FIELDS  # noqa: PLC0415
+
+    global _REF, _SKILL_NAME, _SKILL_LEVELS, _SKILL_REUSE_MS, _LEARNABLE, _LEARN_LEVEL, _ATTRS, _STAT_MUL, _TRAITS
     if ref.meta.get("legacy_panels") != LEGACY_PANELS:
         raise ValueError(f"{ref.path} was built with L2_LEGACY_PANELS={ref.meta.get('legacy_panels')}, "
                          f"this process runs with {LEGACY_PANELS}: use L2_DATA_SOURCE=xml or rebuild it")
-    for key, s in ref.skills.items():
-        sid = int(key)
-        _SKILL_NAME[sid] = s["name"]
-        _SKILL_LEVELS[sid] = s["levels"]
-        if s["reuse"] is not None:
-            _SKILL_REUSE_MS[sid] = s["reuse"]
-        if s["learnable"]:
-            _LEARNABLE.add(sid)
-        if s["learn"]:
-            _LEARN_LEVEL[sid] = {int(k): v for k, v in s["learn"].items()}
-        _ATTRS[sid] = SkillAttrs.from_json(s["attrs"])
-        if s["stat_mul"]:
-            _STAT_MUL[sid] = s["stat_mul"]
-        if s["traits"]:
-            _TRAITS[sid] = s["traits"]
-    ref.skills = None  # copied: the JSON form is not kept twice
+    skills = ref.skills.decoded(_gameref_skill)
+    _SKILL_NAME, _SKILL_LEVELS, _SKILL_REUSE_MS, _LEARNABLE, _LEARN_LEVEL, _ATTRS, _STAT_MUL, _TRAITS = \
+        (Column(skills, i) for i in range(len(SKILL_FIELDS)))
     _REF = ref
+
+
+def _gameref_skill(record: list) -> tuple:
+    """A skill's record (:data:`gameref.SKILL_FIELDS`) as the lookups give it; ``None``: it has no such thing."""
+    name, levels, reuse, learnable, learn, attrs, stat_mul, traits = record
+    return (name, levels, reuse, learnable or None, {int(k): v for k, v in learn.items()} or None,
+            SkillAttrs.from_json(attrs), stat_mul or None, traits or None)
 
 
 def _pick(value: float | list[float], level: int) -> float:
