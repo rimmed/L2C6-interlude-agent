@@ -9,6 +9,7 @@ import struct
 import time
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from l2_agent.approach import Approach
 from l2_agent.combat import by_raid, raid_spots
@@ -28,7 +29,7 @@ from l2_agent.testing.raid_table import WEAPON, forecast
 from l2_agent.testing.tactic_table import seats
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
-from l2_client.tools.data import npc_data
+from l2_client.tools.data import npc_data, skill_data
 
 from tests.test_party_play import ME, FakeFighter, FakeSession, FakeGeo, attack
 from tests.test_raid import SPAWN_SQL
@@ -136,6 +137,15 @@ class PermitTest(unittest.TestCase):
         permit.give(boss(KUTUS), time.time() - LASTS_S - 1)
         self.assertTrue(forbidden(s, KUTUS))
         self.assertEqual(s.encoder.raid_allowed, frozenset())
+
+    def test_the_neighbours_count(self):
+        """Zombie Lord Crowl stands among six Veelan Bugbear Warriors, back after 30 s: too much for one party."""
+        party = PartyProfile.of(seats("Human Knight + Cleric + Elven Oracle + Warrior + Warrior + Rogue + Rogue + Assassin + Elven Scout",
+                                      29, WEAPON))
+        alone, among = (RaidForecast.of(party, boss(25149), strangers=n) for n in (0, 6))
+        self.assertTrue(alone.fits)
+        self.assertFalse(among.fits)
+        self.assertGreater(among.fight_s, alone.fight_s)
 
     def test_not_under_the_curse(self):
         self.s.char.level = 23 + CURSE + 1
@@ -338,6 +348,53 @@ class FighterTest(Trip):
         self.raid.tick(now + 5)
         self.assertEqual(self.play._focus[0], BOSS, "nothing beside it")
 
+    def test_the_strangers_first(self):
+        """Trial of 2026-12-31: six monsters of the neighbourhood hit the tank for two minutes, nobody hit them."""
+        now = time.time()
+        self.begun(now, KNIGHT_ID)
+        self.raid.tick(now)
+        self.stands(60, 20402, 300)
+        self.raid.tick(now + 4)
+        self.assertEqual(self.play._focus[0], G1, "that one leaves us alone")
+        self.play.listen(attack(60, KNIGHT_ID), now + 5)
+        self.raid.tick(now + 5)
+        self.assertEqual(self.play._focus[0], 60)
+
+    def test_an_archer_keeps_its_mp_for_the_shots(self):
+        skill_data.load_skill_data("")
+        now, approach = time.time(), self.play.fighter.approach
+        approach.melee, approach.spells = False, False
+        self.s.char.buffs = [{"skill_id": 256}, {"skill_id": 1068}]
+        self.begun(now, KNIGHT_ID)
+        self.raid.tick(now)
+        self.raid.tick(now + 4)
+        self.assertEqual(self.s.sent.count(packets.build_use_skill(256)), 1, "Accuracy goes off, once")
+        self.assertNotIn(packets.build_use_skill(1068), self.s.sent)
+
+    def test_back_before_the_mp_is_gone(self):
+        now = time.time()
+        self.begun(now, KNIGHT_ID)
+        entry = self.s.char.radar.entries[BOSS]
+        entry.update(cur_hp=1000, max_hp=1000)
+        self.raid.tick(now)
+        healer = self.s.party.members[CLERIC_ID]
+        for t, mp, hp, phase in ((30, 250, 990, "fight"), (60, 160, 980, "fight"), (80, 100, 970, "retreat")):
+            healer["cur_mp"], entry["cur_hp"] = mp, hp
+            self.play.listen(attack(BOSS, KNIGHT_ID), now + t)
+            self.raid.tick(now + t)
+            self.assertEqual(self.raid.phase, phase, t)
+
+    def test_on_with_little_mp_when_the_boss_is_nearly_down(self):
+        now = time.time()
+        self.begun(now, KNIGHT_ID)
+        self.s.char.radar.entries[BOSS].update(cur_hp=1000, max_hp=1000)
+        self.raid.tick(now)
+        self.s.party.members[CLERIC_ID]["cur_mp"] = 100
+        self.s.char.radar.entries[BOSS]["cur_hp"] = 200
+        self.play.listen(attack(BOSS, KNIGHT_ID), now + 300)
+        self.raid.tick(now + 300)
+        self.assertEqual(self.raid.phase, "fight")
+
     def test_back_without_the_tank(self):
         now = time.time()
         self.begun(now, KNIGHT_ID)
@@ -421,6 +478,40 @@ class HealerTest(Trip):
         self.assertEqual(roles.patients(hurt, 0.75)[0]["id"], KNIGHT_ID)
         s.char.cur_mp = 0.3 * s.char.max_mp
         self.assertEqual(roles.patients(hurt, 0.75)[0]["id"], ROGUE_ID, "the one with more MP keeps the tank")
+
+
+    def test_a_buff_on_its_way_is_not_given_again(self):
+        s, now = self.make(CLERIC, "Cleric", "healer"), time.time()
+        s.char.object_id, other = CLERIC_ID, 9
+        s.party.members[other] = {**s.party.members[KNIGHT_ID], "name": "Oracle", "class_id": CLERIC}
+        s.players[other] = s.position[:2]
+        mine = next(p for p in (WARRIOR_ID, ROGUE_ID, KNIGHT_ID) if not self.play._anothers(1068, p, now))
+        with mock.patch.object(packets, "parse_magic_skill_use", lambda body: {"caster_id": other, "target_id": mine, "skill_id": 1068}):
+            self.play.listen(bytes([G.MAGIC_SKILL_USE]), now + 1)
+        self.assertTrue(self.play._anothers(1068, mine, now + 2))
+        self.assertFalse(self.play._anothers(1068, mine, now + 12))
+
+
+class CampTest(Trip):
+    def test_not_for_ever_for_one(self):
+        s, now = self.make(KNIGHT, "Knight", "tank", way="lead"), time.time()
+        self.raid_there()
+        self.raid.tick(now)
+        s.players[ROGUE_ID] = (s.position[0] - 9000, s.position[1])
+        self.raid.tick(now + 1)
+        self.assertFalse(self.raid._all_ready(now + 60))
+        self.raid.tick(now + 130)
+        self.assertEqual(self.raid._left_out(now + 130), {ROGUE_ID})
+        self.assertTrue(self.raid._all_ready(now + 130))
+
+    def test_not_again_when_the_boss_lost_little(self):
+        s, now = self.make(KNIGHT, "Knight", "tank", way="lead"), time.time()
+        self.raid_there()
+        s.char.radar.entries[BOSS].update(cur_hp=900, max_hp=1000)
+        self.raid.tick(now)
+        self.raid._to("regroup", now)
+        self.raid.tick(now + 1)
+        self.assertEqual(self.raid.why, "beaten")
 
 
 class RegroupTest(Trip):

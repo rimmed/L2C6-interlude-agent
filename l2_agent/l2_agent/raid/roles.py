@@ -53,12 +53,14 @@ class RaidRoles:
                  if self.role(o, m) in ("dps", "spoiler") and m.get("class_id") not in SPELL_CLASSES]
         return min(found)[1] if found else 0
 
-    def target(self, boss: int, guards: dict[int, dict]) -> int:
+    def target(self, boss: int, guards: dict[int, dict], strangers: dict[int, dict] | None = None) -> int:
         """
-        Whom the character hits: ``guards`` are the living ones, id -> what the radar knows. The guard on a healer first,
-        then the one the others hit.
+        Whom the character hits: ``guards`` are the living ones, id -> what the radar knows, ``strangers`` the other monsters
+        that joined in. What is on a healer first, then the strangers (they die fast; in the trial of 2026-12-31 nobody hit
+        them, and six did a third of the damage), then the one the others hit.
         """
-        me = self.raid.session.char.object_id
+        me, strangers = self.raid.session.char.object_id, strangers or {}
+        guards = {**guards, **strangers}
         if me == self.main_tank() or not guards:
             return boss
         if self.rooted():  # what is beside it, whoever hits that
@@ -74,7 +76,7 @@ class RaidRoles:
             most = e.get("max_hp") or 0
             far = (e["x"] - at.get("x", e["x"])) ** 2 + (e["y"] - at.get("y", e["y"])) ** 2
             on_healer = seen.on_us.get(oid, (0, 0.0))[0] in healers
-            return not on_healer, -len(hitters), e.get("cur_hp", most) / most if most else 1.0, round(far / 1e4), oid
+            return not on_healer, oid not in strangers, -len(hitters), e.get("cur_hp", most) / most if most else 1.0, round(far / 1e4), oid
 
         return min(guards, key=rank)
 
