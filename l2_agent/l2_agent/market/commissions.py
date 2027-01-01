@@ -5,11 +5,11 @@ thing for a day, and once it drops, offers it to who asked instead of selling it
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from pathlib import Path
+
+from ..store import Record
 
 #: an order not heard again for so long is over, and how many it remembers, those heard last
 KEPT_S, KEPT = 24 * 3600.0, 40
@@ -29,11 +29,11 @@ class Commission:
 class Commissions:
     """What one character was asked for."""
 
-    def __init__(self, path: Path | None = None, clock: Callable[[], float] = time.time):
-        self.path = path
+    def __init__(self, record: Record | None = None, clock: Callable[[], float] = time.time):
+        self.record = record
         self.clock = clock
         self.orders: dict[tuple[int, str], Commission] = {}
-        if path is not None and path.exists():
+        if record is not None:
             self._load()
 
     def heard(self, item_id: int, buyer: str, price: int, town: str, at: float | None = None) -> None:
@@ -60,16 +60,12 @@ class Commissions:
         return self.clock() - order.at < KEPT_S
 
     def _save(self) -> None:
-        if self.path is None:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        new = self.path.with_suffix(".new")
-        new.write_text(json.dumps([asdict(o) for o in self.orders.values()]), encoding="utf-8")
-        new.replace(self.path)
+        if self.record is not None:
+            self.record.save([asdict(o) for o in self.orders.values()])
 
     def _load(self) -> None:
         try:
-            for row in json.loads(self.path.read_text(encoding="utf-8")):
+            for row in self.record.load() or []:
                 order = Commission(**row)
                 self.orders[(order.item_id, order.buyer)] = order
         except (OSError, ValueError, TypeError):

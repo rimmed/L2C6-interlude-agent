@@ -34,6 +34,7 @@ from l2_client import packets
 from ..craft import RecipeBook, Workshop
 from ..equipment import SCROLL_OF_ESCAPE, shots_left
 from ..session import Session, SessionConfig
+from ..store import FileStore
 from . import server
 from .gm import MASTER, command
 
@@ -216,11 +217,11 @@ def town(account: str, _shot: str, _runs: int, model: str) -> dict:
 def _character(account: str, model: str):
     from ..agent import GEODATA  # noqa: PLC0415
     from ..character import Character  # noqa: PLC0415
-    from ..config import STATE_DIR, CharacterConfig  # noqa: PLC0415
+    from ..config import CharacterConfig  # noqa: PLC0415
     from ..geomap import GeoMap  # noqa: PLC0415
     from ..persona import Mood, Persona  # noqa: PLC0415
 
-    persona = Persona.load(STATE_DIR / "persona" / f"{account}.json", account)
+    persona = Persona.load(FileStore().record("persona", account), account)
     c = Character(SessionConfig(account=account, password=account + "pw", model=model), persona, Mood(persona),
                   GeoMap() if GEODATA.exists() else None, CharacterConfig(), agent=account)
     c.log_in()

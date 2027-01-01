@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 
 from ..newcomer import Newcomer
 from ..profession import PROFESSIONS
 from ..session import SessionConfig
+from ..store import AgentStore, CharacterStore, Store
 from .book import SESSION_H
 from .remedy import BEHIND, LAST_LEVEL, MEMBERS, Situation, Wanted, professions_of
 
@@ -56,43 +55,44 @@ class Member:
 class Roster:
     """``first``: the login of the character the player began with."""
 
-    def __init__(self, agent: str, persona, first: SessionConfig, state_dir: Path, clock=time.time):
+    def __init__(self, agent: str, persona, first: SessionConfig, store: Store, clock=time.time):
         self.agent = agent
         self.persona = persona
         self.first = first
-        self.state_dir = state_dir
+        self.store = store
         self.clock = clock
-        self.path = state_dir / "roster" / f"{agent}.json"
+        self.record = AgentStore(store, agent).roster
         #: the account it plays most
         self.main = first.account
         self.members: list[Member] = []
         self._logins: dict[str, SessionConfig] = {first.account: first}
         self._load()
 
-    # -- the file --------------------------------------------------------------------------------------------------------
+    # -- kept between runs ---------------------------------------------------------------------------------------------
 
     def _load(self) -> None:
         try:
-            kept = json.loads(self.path.read_text(encoding="utf-8"))
+            kept = self.record.load()
+            if kept is None:
+                self._find_old_ones()
+                return
             self.members = [Member(**{**m, "professions": {int(c): float(v) for c, v in m["professions"].items()}})
                             for m in kept["members"] if m["kind"] in MEMBERS]
             if any(m.account == kept["main"] for m in self.members):
                 self.main = kept["main"]
-        except FileNotFoundError:
-            for letter, kind in OLD_ONES.items():
-                account = f"{self.first.account}{letter}"
-                if (self.state_dir / f"state_{account}.json").exists():
-                    self.members.append(Member(account, kind, made=self.clock()))
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             # the accounts are in the newcomer's files: nothing is lost but what they were for
-            log.warning("%s is damaged: %s plays its first character alone", self.path, self.agent)
+            log.warning("%s: damaged, %s plays its first character alone", self.record, self.agent)
+
+    def _find_old_ones(self) -> None:
+        """The characters it had before there was a roster."""
+        for letter, kind in OLD_ONES.items():
+            account = f"{self.first.account}{letter}"
+            if CharacterStore(self.store, account).state.exists():
+                self.members.append(Member(account, kind, made=self.clock()))
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        new = self.path.with_suffix(".tmp")
-        new.write_text(json.dumps({"main": self.main, "members": [asdict(m) for m in self.members]}, indent=1),
-                       encoding="utf-8")
-        new.replace(self.path)
+        self.record.commit({"main": self.main, "members": [asdict(m) for m in self.members]})
 
     # -- who there is ----------------------------------------------------------------------------------------------------
 
@@ -114,8 +114,8 @@ class Roster:
         """Of any of them; the player makes the account and the character at the first login."""
         if account not in self._logins:
             member = self.member(account)
-            if member.professions or Newcomer.known(account, self.state_dir):
-                self._logins[account] = Newcomer(account, self.persona, self.state_dir, member.professions).join(self.first)
+            if member.professions or Newcomer.known(account, self.store):
+                self._logins[account] = Newcomer(account, self.persona, self.store, member.professions).join(self.first)
             else:  # raised before players made their accounts by themselves
                 from dataclasses import replace  # noqa: PLC0415
 
@@ -126,7 +126,7 @@ class Roster:
     def status(self, account: str) -> dict:
         """What the character wrote of itself last."""
         try:
-            return json.loads((self.state_dir / "status" / f"{account}.json").read_text(encoding="utf-8"))
+            return CharacterStore(self.store, account).status.load() or {}
         except (OSError, ValueError):
             return {}
 

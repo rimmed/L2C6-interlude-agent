@@ -7,6 +7,7 @@ from unittest import mock
 
 from l2_agent.market import prices as P
 from l2_agent.market.prices import PriceBook
+from l2_agent.store import file_record
 
 H = 3600.0
 COAL, GLOVES = 1870, 2486
@@ -176,12 +177,12 @@ class Shelf(unittest.TestCase):
     def test_kept_between_runs(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "a.json"
-            b = PriceBook(Items(), memory=1.0, path=path)
+            b = PriceBook(Items(), memory=1.0, record=file_record(path))
             b.see(COAL, 200, "deal")
             b.on_shelf(COAL, 30.0, sold=False)
             b.on_shelf(COAL, 5.0, sold=False)
             b.save()
-            again = PriceBook(Items(), memory=1.0, path=path)
+            again = PriceBook(Items(), memory=1.0, record=file_record(path))
             self.assertEqual(again.shelf[COAL], {"hours": 5.0, "marks": 1})
             self.assertIn(COAL, again.seen)
 

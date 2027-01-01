@@ -18,6 +18,7 @@ from collections import Counter
 from pathlib import Path
 
 from ..config import STATE_DIR
+from ..store.rawjournal import RawJournal
 from .port import mind_dir
 
 #: a gap between two MP budget notes longer than this is a pause, not time in the tier
@@ -34,10 +35,6 @@ def _lines(path: Path) -> list[dict]:
         except json.JSONDecodeError:
             continue
     return out
-
-
-def _day(t: float, date: str) -> bool:
-    return time.strftime("%Y-%m-%d", time.localtime(t)) == date
 
 
 def _gains(beats: list[dict], key: str) -> float:
@@ -69,8 +66,10 @@ def _spent(beats: list[dict], key: str) -> float:
 
 
 def summary(account: str, date: str, dataset: Path = Path("dataset/mind")) -> dict:
-    events = [e for e in _lines(mind_dir(account) / "events.jsonl") if _day(e.get("time", 0), date)]
-    journal = [j for j in _lines(STATE_DIR / "journal" / f"{account}.jsonl") if _day(j.get("time", 0), date)]
+    since = time.mktime(time.strptime(date, "%Y-%m-%d"))
+    until = since + 24 * 3600.0
+    events = list(RawJournal(mind_dir(account) / "events.jsonl").lines(since, until))
+    journal = list(RawJournal(STATE_DIR / "journal" / f"{account}.jsonl").lines(since, until))
     decisions = _lines(dataset / date / account / "decisions.jsonl")
     looks = _lines(dataset / date / account / "obs.jsonl")
 

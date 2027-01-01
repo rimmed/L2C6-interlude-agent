@@ -8,14 +8,13 @@ this morning, the other knows only what the merchant pays.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import time
 from dataclasses import asdict, dataclass
-from pathlib import Path
 from typing import Callable, Protocol
 
 from ..knowledge import Cost
+from ..store import Record
 from .relevance import importance
 
 #: a merchant pays half of the reference price
@@ -100,7 +99,7 @@ class Seen:
 class PriceBook:
     """Prices one character knows."""
 
-    def __init__(self, knowledge: Knows, economy: float = 0.5, honesty: float = 0.5, path: Path | None = None,
+    def __init__(self, knowledge: Knows, economy: float = 0.5, honesty: float = 0.5, record: Record | None = None,
                  sold_by_npc: Callable[[int], bool] | None = None, memory: float = 0.5, seed: str = "",
                  relevance: Callable[[int, bool], float] | None = None, importance_mode: str = "relevance",
                  rare: Callable[[int], bool] | None = None, gear: Callable[[int], bool] | None = None,
@@ -120,17 +119,17 @@ class PriceBook:
         self.importance_mode = importance_mode
         #: 0-1: how well the character remembers prices (the persona: orderly and keen on trading remember better)
         self.memory = memory
-        self.seed = seed or (path.stem if path is not None else "")
+        self.seed = seed or (record.key if record is not None else "")
         #: whether a merchant sells the item: then nobody pays a player more than the merchant asks
         self.sold_by_npc = sold_by_npc or (lambda _item_id: False)
         #: what a thing costs in resources and time (:meth:`l2_agent.knowledge.Knowledge.cost_price`)
         self.cost = cost or (lambda _item_id: None)
         self.economy = economy
         self.honesty = honesty
-        self.path = path
+        self.record = record
         #: item id -> sightings, newest last
         self.seen: dict[int, list[Seen]] = {}
-        if path is not None and path.exists():
+        if record is not None:
             self._load()
 
     # -- the floor -----------------------------------------------------------
@@ -399,21 +398,20 @@ class PriceBook:
     # -- kept between runs ----------------------------------------------------
 
     def save(self) -> None:
-        if self.path is None:
+        if self.record is None:
             return
         self.forget()
         data = {str(i): [asdict(r) for r in rows] for i, rows in self.seen.items()}
         if self.shelf:
             data["shelf"] = {str(i): c for i, c in self.shelf.items()}
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data))
-        tmp.replace(self.path)
+        self.record.save(data)
 
     def _load(self) -> None:
         try:
-            data = json.loads(self.path.read_text())
+            data = self.record.load()
         except (OSError, ValueError):
+            return
+        if data is None:
             return
         self.shelf = {int(i): c for i, c in data.pop("shelf", {}).items()}
         self.seen = {int(i): [Seen(**r) for r in rows] for i, rows in data.items()}

@@ -18,6 +18,7 @@ from l2_agent.craft.recipes import Recipe
 from l2_agent.market.craft_client import CraftClient
 from l2_agent.market.craft_wish import STUCK_S, CraftWish
 from l2_agent.market.crafters import KNOWN_S, SITS_S, KnownCrafters
+from l2_agent.store import file_record
 from l2_client import packets
 from tests.test_craft_shop import BOOTS_RECIPE, Workshops
 from tests.test_crafter import BOOTS, SKIN, CrafterCase
@@ -47,16 +48,16 @@ def wish_of(bag, better=None, risk=0.5, adena=100_000, merchant=(), path=None, c
     better = {BOOTS: 0.1} if better is None else better
     known = KnownCrafters(clock=clock)
     return CraftWish(s, known, lambda i: better.get(i, 0.0), sources, SimpleNamespace(chance=lambda _i, _base: sells),
-                     lambda i: bag.get(i, 0), risk, path=path, clock=clock, **kw)
+                     lambda i: bag.get(i, 0), risk, record=path and file_record(path), clock=clock, **kw)
 
 
 class CraftersTest(unittest.TestCase):
     def test_they_are_remembered(self):
         with tempfile.TemporaryDirectory() as d:
             clock, path = Clock(), Path(d) / "c.json"
-            known = KnownCrafters(path, clock)
+            known = KnownCrafters(file_record(path), clock)
             known.seen("Ann", "Giran", {31: 5000}, 200)
-            known = KnownCrafters(path, clock)
+            known = KnownCrafters(file_record(path), clock)
             ann, = known.all()
             self.assertEqual((ann.name, ann.town, ann.fees, known.recipes()), ("Ann", "Giran", {31: 5000}, {31}))
             self.assertTrue(known.sits(ann))

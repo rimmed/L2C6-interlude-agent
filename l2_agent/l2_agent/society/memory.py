@@ -8,13 +8,11 @@ What an agent remembers of other players, kept over restarts in ``<STATE_DIR>/so
 
 from __future__ import annotations
 
-import json
-import os
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from ..config import STATE_DIR
+from ..store import FileStore, Record
 
 SOCIAL_DIR = STATE_DIR / "social"
 #: lines kept per player, facts kept per player
@@ -44,14 +42,14 @@ class Person:
 
 
 class SocialState:
-    """The memory of one agent: people by name; :meth:`save` writes it atomically."""
+    """The memory of one agent: people by name."""
 
-    def __init__(self, agent: str, path: Path | None = None):
+    def __init__(self, agent: str, record: Record | None = None):
         self.agent = agent
-        self.path = path or SOCIAL_DIR / f"{agent}.json"
+        self.record = record or FileStore().record("social", agent)
         self.people: dict[str, Person] = {}
-        if self.path.exists():
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+        data = self.record.load()
+        if data is not None:
             self.people = {k: Person(**v) for k, v in data.get("people", {}).items()}
         self.conversations = ConversationMemory(self)
         self.relations = Relations(self)
@@ -63,11 +61,7 @@ class SocialState:
         return p
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        data = {"agent": self.agent, "people": {k: vars(v) for k, v in self.people.items()}}
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.path)
+        self.record.save({"agent": self.agent, "people": {k: vars(v) for k, v in self.people.items()}})
 
 
 class ConversationMemory:

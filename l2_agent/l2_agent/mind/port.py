@@ -7,7 +7,8 @@ The files between the agent and its mind, in ``<STATE_DIR>/mind/<account>/``:
   from where it stopped; what was there before the agent started is old and skipped;
 * ``agent.json`` - which process runs the agent and since when.
 
-Only the agent writes the first two and only the mind the third, so no file is written from two sides.
+Only the agent writes the first two and only the mind the third, so no file is written from two sides. The two of lines
+are put away once a day (:mod:`l2_agent.store.logkeeper`).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import time
 from pathlib import Path
 
 from ..config import STATE_DIR
+from ..store.rawjournal import Follower, RawJournal
 
 log = logging.getLogger(__name__)
 
@@ -51,37 +53,20 @@ class MindPort:
         self.dir = mind_dir(account, root)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.events = self.dir / "events.jsonl"
+        self.raw = RawJournal(self.events)
         self.status = self.dir / "status.json"
         self.commands = self.dir / "commands.jsonl"
         self.commands.touch()
-        self._offset = self.commands.stat().st_size  # older commands were for an agent that is gone
+        self._commands = Follower.at_end(self.commands)  # older commands were for an agent that is gone
         self._status_at = 0.0
         write_json(self.dir / "agent.json", {"account": account, "pid": os.getpid(), "started": time.time()})
 
     def write_events(self, lines: list[dict]) -> None:
-        if not lines:
-            return
-        with open(self.events, "a", encoding="utf-8") as f:
-            for line in lines:
-                f.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
+        self.raw.append(*lines)
 
     def past_chat(self) -> list[dict]:
         """The chat lines among the last events of the logins before."""
-        try:
-            with open(self.events, "rb") as f:
-                f.seek(max(0, self.events.stat().st_size - PAST_BYTES))
-                raw = f.read().decode("utf-8", errors="ignore").splitlines()
-        except OSError:
-            return []
-        out = []
-        for text in raw:
-            try:
-                line = json.loads(text)
-            except ValueError:
-                continue  # the first one is cut
-            if isinstance(line, dict) and line.get("kind") == "chat":
-                out.append(line)
-        return out
+        return [line for line in self.raw.tail(PAST_BYTES) if line.get("kind") == "chat"]
 
     def status_due(self, now: float) -> bool:
         return now - self._status_at >= STATUS_EVERY_S
@@ -92,20 +77,8 @@ class MindPort:
 
     def read_commands(self) -> list[dict | str]:
         """The new whole lines of ``commands.jsonl``: each a command, or the text of a line that is no JSON."""
-        size = self.commands.stat().st_size
-        if size < self._offset:  # the file was started anew
-            self._offset = 0
-        if size == self._offset:
-            return []
-        with open(self.commands, "rb") as f:
-            f.seek(self._offset)
-            data = f.read(size - self._offset)
-        end = data.rfind(b"\n")
-        if end < 0:
-            return []  # a line still being written
-        self._offset += end + 1
         out: list[dict | str] = []
-        for raw in data[:end].decode("utf-8", "replace").splitlines():
+        for raw in self._commands.read().decode("utf-8", "replace").splitlines():
             if not raw.strip():
                 continue
             try:

@@ -9,7 +9,6 @@ window plays on meanwhile; a window that lost its connection enters again later,
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import time
@@ -19,6 +18,7 @@ from typing import Callable, Protocol
 from . import logctx
 from .config import STATE_DIR
 from .session import Session, SessionConfig
+from .store import CharacterStore, FileStore
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ class Window:
         self.login = login
         self.make_role = role
         self.role: Role | None = None
-        self.state_dir = state_dir
+        self.record = CharacterStore(FileStore(state_dir), login.account).status
         self.connect = connect
         #: the main window's account: whose window this is
         self.pilot = pilot
@@ -158,13 +158,9 @@ class Window:
             if now - self._status_at >= STATUS_EVERY_S:
                 self._status(now)
 
-    @property
-    def status_path(self) -> Path:
-        return self.state_dir / "status" / f"{self.account}.json"
-
     def _read_last(self) -> dict:
         try:
-            kept = json.loads(self.status_path.read_text(encoding="utf-8"))
+            kept = self.record.load() or {}
             return {k: kept[k] for k in ("name", "class_id", "level", "position") if k in kept}
         except (OSError, ValueError, TypeError):
             return {}
@@ -184,8 +180,4 @@ class Window:
         status.update(self._last)
         if self.role is not None and hasattr(self.role, "describe"):
             status.update(self.role.describe())
-        path = self.status_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(status))
-        tmp.replace(path)
+        self.record.save(status)

@@ -17,7 +17,6 @@ cause can be read without running it again. Packets the client has no handler fo
 from __future__ import annotations
 
 import functools
-import json
 import logging
 import struct
 import time
@@ -28,6 +27,8 @@ from typing import Callable
 
 from l2_client import packets
 from l2_client.packets import GameClientPacket, GameServerPacket as G
+
+from .store.rawjournal import RawJournal
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +71,7 @@ class Journal:
 
     def __init__(self, path: Path | None = None):
         self.path = path
+        self.raw = RawJournal(path) if path is not None else None
         self.ring: deque[tuple[float, str, int, int, str]] = deque(maxlen=RING)
         #: incoming opcodes without a handler -> times seen
         self.unknown: Counter = Counter()
@@ -79,8 +81,6 @@ class Journal:
         self._stack: list[Action] = []
         #: adds level, position, ... to each line (set by the session)
         self.context: Callable[[], dict] = dict
-        if path is not None:
-            path.parent.mkdir(parents=True, exist_ok=True)
 
     # ------------------------------------------------------------------
     # Packets
@@ -163,8 +163,7 @@ class Journal:
             return
         try:
             line = {"time": round(time.time(), 2), **self.context(), **line}
-            with open(self.path, "a") as f:
-                f.write(json.dumps(line, default=str) + "\n")
+            self.raw.append(line)
         except OSError as exc:  # a full disk must not end the agent
             log.warning("Journal: %s", exc)
 

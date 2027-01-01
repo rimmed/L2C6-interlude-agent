@@ -4,7 +4,6 @@ Long party sessions: a raise is taken, the dead wait for the party's cleric, the
 Run from ``l2_agent/``: ``python -m unittest tests.test_party_life``.
 """
 
-import json
 import math
 import struct
 import tempfile
@@ -17,6 +16,7 @@ from l2_agent import combat
 from l2_agent.mind.directives import DirectiveBook, parse_command
 from l2_agent.mind.mind import Mind
 from l2_agent.session import RESURRECTION_ASKED, Session
+from l2_agent.store import CharacterStore, FileStore
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
@@ -110,7 +110,8 @@ class ModeKeptTest(unittest.TestCase):
     def _mind(self, folder: Path, account: str = "main"):
         m = Mind.__new__(Mind)
         m.character = SimpleNamespace(account=account, home="main")
-        m.port = SimpleNamespace(dir=folder)
+        m.port = SimpleNamespace(dir=folder / "main")
+        m.store = CharacterStore(FileStore(mind=folder), "main")
         m.book = DirectiveBook()
         m.events = []
         m.feed = SimpleNamespace(emit=lambda kind, **kw: m.events.append(kind))
@@ -140,9 +141,8 @@ class ModeKeptTest(unittest.TestCase):
 
     def test_an_old_mode_is_not_taken(self):
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "mode.json").write_text(json.dumps({"kind": "lead", "args": {}, "why": "x",
-                                                             "time": time.time() - 4000}))
             m = self._mind(Path(tmp))
+            m.store.mode.save({"kind": "lead", "args": {}, "why": "x", "time": time.time() - 4000})
             m._restore_mode()
             self.assertEqual(m.book.mode.kind, "hold")
 

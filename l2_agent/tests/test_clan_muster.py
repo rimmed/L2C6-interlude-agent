@@ -26,6 +26,7 @@ from l2_agent.mind.rally import Rally
 from l2_agent.society.clan_talk import ClanTalk
 from l2_agent.society.party_finder import CLAN_AGAIN_S, GATHERING, PLAYING, PartyFinder, Say
 from l2_agent.society.party_talk import WORDS, PartyTalk
+from l2_agent.store import file_record
 from tests.party_world import World
 from tests.test_clan_proof import LOYAL, persona
 
@@ -206,7 +207,7 @@ class TalkTest(unittest.TestCase):
     def talk(self, name):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        return ClanTalk(persona(**LOYAL), random.Random(3), ClanMemory(name, Path(folder.name) / f"{name}.json"))
+        return ClanTalk(persona(**LOYAL), random.Random(3), ClanMemory(name, file_record(Path(folder.name) / f"{name}.json")))
 
     @staticmethod
     def status(name, me, level=70, at=NOW):

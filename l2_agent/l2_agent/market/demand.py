@@ -10,10 +10,10 @@ the sightings of the item, and less so of its kind (a D-grade chest piece, a mat
 
 from __future__ import annotations
 
-import json
 import time
-from pathlib import Path
 from typing import Callable
+
+from ..store import Record
 
 #: how much a sighting says: its own sale, somebody asking for it in the chat, a buy store with it
 SAYS = {"sold": 2.0, "sold out": 2.0, "asked": 1.0, "bid": 1.0}
@@ -43,14 +43,14 @@ SAME_WISH_S = 1800.0
 class DemandMemory:
     """The demand one character has seen."""
 
-    def __init__(self, kind_of: Callable[[int], str], path: Path | None = None, clock: Callable[[], float] = time.time):
+    def __init__(self, kind_of: Callable[[int], str], record: Record | None = None, clock: Callable[[], float] = time.time):
         #: the kind of an item: things a buyer takes for one another
         self.kind_of = kind_of
-        self.path = path
+        self.record = record
         self.clock = clock
         #: (when, item id, what, weight, who)
         self.seen: list[tuple[float, int, str, float, str]] = []
-        if path is not None and path.exists():
+        if record is not None:
             self._load()
 
     def note(self, item_id: int, what: str, who: str = "", hours: float = 0.0) -> None:
@@ -110,16 +110,12 @@ class DemandMemory:
     # -- kept between runs ---------------------------------------------------------
 
     def save(self) -> None:
-        if self.path is None:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        new = self.path.with_suffix(".tmp")
-        new.write_text(json.dumps(self.seen), encoding="utf-8")
-        new.replace(self.path)
+        if self.record is not None:
+            self.record.save(self.seen)
 
     def _load(self) -> None:
         try:
-            rows = json.loads(self.path.read_text(encoding="utf-8"))
+            rows = self.record.load() or []
             self.seen = [(float(at), int(i), str(w), float(n), str(p)) for at, i, w, n, p in rows]
         except (OSError, ValueError, TypeError):
             self.seen = []

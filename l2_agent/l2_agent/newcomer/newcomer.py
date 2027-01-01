@@ -11,13 +11,13 @@ import logging
 import random
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, replace
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from l2_client.connection import LoginRefused, LoginTicket
 
 from ..profession import PROFESSIONS
 from ..regions import RACES
+from ..store import CharacterStore, Store
 from .account import AccountBook
 from .choice import CharacterChoice
 from .looks import Looks
@@ -43,25 +43,21 @@ NAME_TAKEN, NAME_TOO_LONG, NAME_BAD = 2, 3, 4
 class Newcomer:
     """The account ``name`` of an agent (its number in our files, not its login) and the character on it."""
 
-    def __init__(self, name: str, persona: Persona, state_dir: Path, wanted: Mapping[int, float] | None = None):
+    def __init__(self, name: str, persona: Persona, store: Store, wanted: Mapping[int, float] | None = None):
         """``wanted``: the first classes that will do, each with its weight (a player that needs a healer); else any."""
         self.name = name
         self.persona = persona
         self.rng = random.Random(f"newcomer/{name}")  # a crash before the character is there changes no choice
-        self.book = AccountBook(self.folder(state_dir), name)
+        self.book = AccountBook(CharacterStore(store, name).login, name)
         self.names = NameMaker(name, self.rng)
         self.taste = CharacterTaste(persona)
         self.choice: CharacterChoice | None = None
         self._wanted = wanted
 
     @staticmethod
-    def folder(state_dir: Path) -> Path:
-        return state_dir / "accounts"
-
-    @classmethod
-    def known(cls, name: str, state_dir: Path) -> bool:
+    def known(name: str, store: Store) -> bool:
         """It has an account of its own making."""
-        return (cls.folder(state_dir) / f"{name}.json").exists()
+        return CharacterStore(store, name).login.exists()
 
     def join(self, cfg: SessionConfig) -> SessionConfig:
         """The session of this account. The account is in the book from now on."""

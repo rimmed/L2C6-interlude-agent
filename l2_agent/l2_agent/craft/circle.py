@@ -5,13 +5,12 @@ make and what it lacks; one does not learn what the other makes already, and mak
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 
+from ..store import Record
 from .recipes import Recipe
 
 log = logging.getLogger(__name__)
@@ -67,16 +66,16 @@ class Smith:
 
 
 class CraftCircle:
-    """The circle as one of its dwarves, ``account``, sees it. Without ``path`` it is alone."""
+    """The circle as one of its dwarves, ``account``, sees it. Without ``record`` it is alone."""
 
-    def __init__(self, account: str = "", path: Path | None = None,
+    def __init__(self, account: str = "", record: Record | None = None,
                  recipes: Callable[[list[int]], list[Recipe]] = lambda _ids: [],
                  clock: Callable[[], float] = time.time):
         self.account = account
-        self.path = path
+        self.record = record
         self.recipes = recipes
         self.clock = clock
-        self._read_at: int | None = None
+        self._read_at = None
         self._smiths: dict[str, Smith] = {}
         #: product -> the recipe one of the others makes it by
         self._made: dict[int, Recipe] | None = None
@@ -126,31 +125,26 @@ class CraftCircle:
             smith.adena += adena
             self._write(smith)
 
-    # -- the file --------------------------------------------------------------------------------------------------------
+    # -- kept between runs ---------------------------------------------------------------------------------------------
 
     def _read(self) -> None:
-        if self.path is None:
+        if self.record is None:
             return
         try:
-            changed = self.path.stat().st_mtime_ns
-            if changed == self._read_at:
+            changed = self.record.version()
+            if changed is None or changed == self._read_at:
                 return
-            rows = json.loads(self.path.read_text(encoding="utf-8"))
+            rows = self.record.load() or []
             self._smiths = {r["account"]: Smith(**{**r, "needs": {int(i): int(n) for i, n in r["needs"].items()}})
                             for r in rows}
             self._read_at, self._made = changed, None
-        except FileNotFoundError:
-            pass
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
-            log.warning("%s is damaged: the dwarf counts on nobody", self.path)
+            log.warning("%s: damaged, the dwarf counts on nobody", self.record)
 
     def _write(self, smith: Smith) -> None:
-        if self.path is None:
+        if self.record is None:
             return
         self._read()
         self._smiths[smith.account], self._made = smith, None
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        new = self.path.with_suffix(".tmp")
-        new.write_text(json.dumps([asdict(s) for s in self._smiths.values()]), encoding="utf-8")
-        new.replace(self.path)
-        self._read_at = self.path.stat().st_mtime_ns
+        self.record.save([asdict(s) for s in self._smiths.values()])
+        self._read_at = self.record.version()

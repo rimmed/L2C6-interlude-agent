@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import median
 
 from ..market.journal import MARKET_DIR
 from ..mind.port import MIND_DIR
+from ..store.rawjournal import RawJournal, journals
 
 ADENA = 57
 #: the parties are looked at this often (s)
@@ -26,19 +26,6 @@ TICK_S = 60.0
 SAME_DEAL_S = 60.0
 #: a run cut short has no end in its log: after its last line the agents count for so long
 OPEN_END_S = 120.0
-
-
-def _lines(path: Path, since: float, until: float) -> Iterator[dict]:
-    if not path.exists():
-        return
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for raw in f:
-            try:
-                line = json.loads(raw)
-            except json.JSONDecodeError:
-                continue  # cut off by a crash
-            if since <= float(line.get("time") or 0.0) <= until:
-                yield line
 
 
 @dataclass
@@ -102,7 +89,7 @@ class RunReport:
     @classmethod
     def read(cls, folder: Path, mind_root: Path | None = None, market_root: Path | None = None) -> "RunReport":
         r = cls()
-        run = list(_lines(folder / "run.jsonl", 0.0, float("inf")))
+        run = list(RawJournal(folder / "run.jsonl").lines())
         first = next(line for line in run if line["kind"] == "run")
         r.since = first["time"]
         r.until = run[-1]["time"] + (0.0 if run[-1]["kind"] == "run_over" else OPEN_END_S)
@@ -128,7 +115,7 @@ class RunReport:
     def _agent(self, name: str, path: Path) -> tuple[list, list]:
         """One agent's events: what its party was from when on, and when it was in the game."""
         views, spans, members, begun, last, kills = [], [], set(), None, 0.0, 0
-        for e in _lines(path, self.since, self.until):
+        for e in RawJournal(path).lines(self.since, self.until):
             kind, at = e.get("kind"), float(e["time"])
             if begun is None or kind == "agent_started":
                 if begun is not None:  # it crashed: nobody wrote its end
@@ -215,10 +202,10 @@ class RunReport:
         self.party_s = min(self.party_s, self.online_s)
 
     def _market(self, root: Path, names: set[str]) -> None:
-        for path in sorted(root.glob("*.jsonl")) if root.exists() else []:
-            if path.stem not in names:
+        for log in journals(root):
+            if log.path.stem not in names:
                 continue
-            for line in _lines(path, self.since, self.until):
+            for line in log.lines(self.since, self.until):
                 kind = line.get("kind")
                 if kind == "store_open":
                     self.stores[str(line.get("store"))] += 1
@@ -227,11 +214,11 @@ class RunReport:
                 elif kind == "store_deal" or kind == "deal" and "side" in line:
                     self.store_deals += 1
                     self.store_adena += int(line.get("count") or 0) * int(line.get("price") or 0)
-                    self.in_store.add(path.stem)
+                    self.in_store.add(log.path.stem)
                 elif kind == "offline_back":
                     for deal in line.get("deals") or []:
                         self.offline_adena += int(deal["count"]) * int(deal["price"])
-                        self.in_store.add(path.stem)
+                        self.in_store.add(log.path.stem)
 
     # ------------------------------------------------------------------
 

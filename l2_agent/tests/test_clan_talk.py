@@ -21,6 +21,7 @@ from l2_agent.society.clan_talk import ClanTalk
 from l2_agent.society.party_finder import Say
 from l2_agent.society.society import Society, _same_clan
 from l2_agent.society.style import ukrainian
+from l2_agent.store import file_record
 from l2_client import packets
 
 NOW = 1.7e9
@@ -111,7 +112,7 @@ class TalkTest(unittest.TestCase):
 
     def talk(self, name: str, who: dict, seed: int = 1) -> ClanTalk:
         talk = ClanTalk(persona(**who), random.Random(seed),
-                        ClanMemory(name, Path(self.folder.name) / f"{name}.heard.json"))
+                        ClanMemory(name, file_record(Path(self.folder.name) / f"{name}.heard.json")))
         talk.persona_name = name
         self.attitudes[name] = {}
         return talk

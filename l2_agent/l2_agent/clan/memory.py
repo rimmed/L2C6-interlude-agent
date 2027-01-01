@@ -8,15 +8,12 @@ The opinion of a clan is -1 (never again) to 1; it starts at 0 and moves by what
 
 from __future__ import annotations
 
-import json
 import os
 import time
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 
-from ..config import STATE_DIR
+from ..store import FileStore, Record
 
-CLAN_DIR = STATE_DIR / "clan"
 #: how much an event moves the opinion of a clan
 NUDGES = {"ad": 0.01, "invited": 0.05, "friend_inside": 0.15, "good_party": 0.05, "helped": 0.1, "refused_me": -0.15,
           "expelled_me": -0.5, "left_quiet": -0.2, "left_angry": -0.5, "graduated": 0.4, "rude": -0.2, "gift": 0.1}
@@ -50,11 +47,11 @@ class KnownClan:
 
 
 class ClanMemory:
-    """The clan memory of one agent; :meth:`save` writes it atomically."""
+    """The clan memory of one agent."""
 
-    def __init__(self, agent: str, path: Path | None = None):
+    def __init__(self, agent: str, record: Record | None = None):
         self.agent = agent
-        self.path = path or CLAN_DIR / f"{agent}.json"
+        self.record = record or FileStore().record("clan", agent)
         self.clans: dict[str, KnownClan] = {}
         #: the clans it was in: {clan, joined, left, why}
         self.history: list[dict] = []
@@ -70,21 +67,18 @@ class ClanMemory:
         self.members_seen: dict[str, float] = {}
         #: ... and who came for the clan's quest, those that brought their symbol first: only they find herbs later
         self.helpers: list[str] = []
-        if self.path.exists():
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+        data = self.record.load()
+        if data is not None:
             self.clans = {k: KnownClan(**v) for k, v in data.get("clans", {}).items()}
             for key in ("history", "current", "join_after", "create_after", "quiet_since", "charter", "members_seen", "helpers"):
                 if key in data:
                     setattr(self, key, data[key])
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        data = {"agent": self.agent, "clans": {k: asdict(v) for k, v in self.clans.items()}, "history": self.history,
-                "current": self.current, "join_after": self.join_after, "create_after": self.create_after,
-                "quiet_since": self.quiet_since, "charter": self.charter, "members_seen": self.members_seen, "helpers": self.helpers}
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.path)
+        self.record.save({"agent": self.agent, "clans": {k: asdict(v) for k, v in self.clans.items()},
+                          "history": self.history, "current": self.current, "join_after": self.join_after,
+                          "create_after": self.create_after, "quiet_since": self.quiet_since, "charter": self.charter,
+                          "members_seen": self.members_seen, "helpers": self.helpers})
 
     # ------------------------------------------------------------------
 

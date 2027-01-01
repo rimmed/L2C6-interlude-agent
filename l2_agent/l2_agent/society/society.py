@@ -21,7 +21,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ..clan.memory import ClanMemory
-from ..config import STATE_DIR
 from ..mind.cli import Cursor
 from ..mind.directives import ASKED_REST
 from ..mind.port import append_line, mind_dir
@@ -29,6 +28,7 @@ from ..mind.waiting import stops
 from ..persona import Persona
 from ..roles import party_role
 from ..social import REQUEST_S
+from ..store import AgentStore, FileStore
 from ..talk.memory import PhraseMemory
 from ..talk.phrases import ASKS_ON
 from ..talk.situation import ChatSituation
@@ -190,7 +190,6 @@ class Society:
         self.parties = parties
         #: the agents talk about clans by themselves: ads, requests, invitations, ranks (:mod:`.clan_talk`)
         self.clans = clans
-        self.clan_dir = clan_dir or STATE_DIR / "clan"
         #: > 0: its agents end their sessions by themselves (:mod:`.session_plan`), this long against their stamina
         self.sessions = sessions
         self.guard = TalkGuard(self.rng)
@@ -198,7 +197,7 @@ class Society:
         self.market_chat = market_chat
         self.market = MarketTalk(self.rng)
         self.social_dir = social_dir or SOCIAL_DIR
-        self.persona_dir = persona_dir or STATE_DIR / "persona"
+        self.store = FileStore(social=social_dir, persona=persona_dir, clan=clan_dir)
         self.links = [Link(a, mind_dir(a, root), Cursor(mind_dir(a, root), "society")) for a in accounts]
         self.mapper = IntentMapper()
         #: what the agents and the players around them said lately: they hear the same chat
@@ -225,12 +224,13 @@ class Society:
             link.name = name
             # the player's files go by the agent; its character has a name of its own
             who = link.status.get("agent") or name
-            persona = Persona.load(self.persona_dir / f"{who}.json", who)
-            link.state = SocialState(name, self.social_dir / f"{who}.json")
+            files = AgentStore(self.store, who)
+            persona = Persona.load(files.persona, who)
+            link.state = SocialState(name, files.social)
             link.talker = Talker(persona, link.state, rng=self.rng, memory=self.phrases)
             link.finder = PartyFinder(persona, self.rng)
             if self.clans:
-                link.clan_talk = ClanTalk(persona, self.rng, ClanMemory(name, self.clan_dir / f"{who}.heard.json"))
+                link.clan_talk = ClanTalk(persona, self.rng, ClanMemory(name, files.clan_heard))
             link.router = ChatRouter(name)
             if self.sessions:
                 link.session = SessionPlan(persona, self.rng, self.sessions)

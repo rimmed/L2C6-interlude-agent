@@ -28,6 +28,7 @@ from .roster import MEMBERS, NeedBook, RemedyChoice, Roster, SessionChoice
 from .roster.helper import HelperPlay
 from .roster.supply import Supply
 from .session import SessionConfig
+from .store import AgentStore, FileStore, Record
 from .travel import Frozen
 from .window import Window
 
@@ -54,14 +55,14 @@ class Agent:
         self.name = name
         #: the windows beside the main character (``l2_agent.pilot.Pilot``), served from its pump
         self.pilot = pilot
-        self.persona = Persona.load(state_dir / "persona" / f"{name}.json", name)
+        self.store = AgentStore(FileStore(state_dir), name)
+        self.persona = Persona.load(self.store.persona, name)
         self.mood = Mood(self.persona)
         self.rng = random.Random(f"{name}/{time.time()}")
         cfg = cfg or CharacterConfig()
-        self.state_dir = state_dir
         self.plan = None
         if cfg.aims:
-            self.plan = PlayerPlan.load(state_dir / "aims" / f"{name}.json", self.persona, name, self.rng)
+            self.plan = PlayerPlan.load(self.store.aims, self.persona, name, self.rng)
             log.info("Aims of %s: %s", name, ", ".join(f"{w.aim} {w.weight:.2f}" for w in self.plan.aims.wanted))
         #: the account the mind and the supervisor know the player by
         self.home = logins[0].account
@@ -93,11 +94,10 @@ class Agent:
         The player sits down: what it lacks, what it does about it, whether that takes one more character. The account it
         plays this time, and those in a window beside it.
         """
-        self.needs = NeedBook.load(self.state_dir / "needs" / f"{self.name}.json")
-        self.roster = Roster(self.name, self.persona, first, self.state_dir)
+        self.needs = NeedBook.load(self.store.needs)
+        self.roster = Roster(self.name, self.persona, first, self.store.store)
         self.roster.look()
-        crafters = self.state_dir / "market" / "crafters" / f"{self.name}.json"
-        choice, now = RemedyChoice(self.persona, self.needs), self.roster.situation(_knows_any(crafters))
+        choice, now = RemedyChoice(self.persona, self.needs), self.roster.situation(_knows_any(self.store.crafters))
         remedies = choice.decide(now)
         wanted = choice.makes(now, self.rng, self.plan.wants_twink() if self.plan is not None else "") \
             if self.roster.raising is None else None
@@ -211,7 +211,7 @@ class Agent:
         """What it has for the player's other characters."""
         craft, s = character.market.craft, character.session
         circle = craft.circle if craft is not None else CraftCircle(
-            character.account, character.market.root / "circle" / f"{self.name}.json",
+            character.account, self.store.circle,
             lambda ids: [Recipe.of(r) for r in s.knowledge.recipes(ids=ids)])
         accounts = [self.roster.main, *self.roster.others]
         # who has not been in the game yet has told the circle nothing: nothing is brought there
@@ -250,9 +250,9 @@ class Agent:
         self.mood.break_at = time.time()
 
 
-def _knows_any(path: Path) -> bool:
-    """The file of the crafters a player knows (``market.crafters``) names one."""
+def _knows_any(crafters: Record) -> bool:
+    """The player knows a crafter (``market.crafters``)."""
     try:
-        return bool(json.loads(path.read_text(encoding="utf-8")))
+        return bool(crafters.load())
     except (OSError, ValueError):
         return False

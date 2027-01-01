@@ -13,6 +13,7 @@ from pathlib import Path
 
 from l2_agent.craft.shelf import SPARE
 from l2_agent.market.clientele import KEPT, SEEN_S, Clientele
+from l2_agent.store import file_record
 from tests.recipe_bench import GRADES, Bench
 from tests.test_crafter import _row
 from tests.test_gear_craft import DEVOTION, ENCHANTED, RECIPES
@@ -27,7 +28,7 @@ ITEMS = {i: _row(i, name, kind, price=price, grade=grade) for i, name, kind, pri
 
 class ClienteleTest(unittest.TestCase):
     def crowd(self, *weapons, path=None, clock=time.time):
-        c = Clientele(ITEMS.get, lambda i: ITEMS[i]["price"], path, clock)
+        c = Clientele(ITEMS.get, lambda i: ITEMS[i]["price"], path and file_record(path), clock)
         c.look({n: {"name": f"P{n}", "weapon": w} for n, w in enumerate(weapons)})
         return c
 
@@ -56,7 +57,7 @@ class ClienteleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             c = self.crowd(SWORD, DAGGER, path=Path(d) / "a" / "x.json", clock=lambda: now[0])
             c.save()
-            again = Clientele(ITEMS.get, lambda i: 0, c.path, c.clock)
+            again = Clientele(ITEMS.get, lambda i: 0, c.record, c.clock)
             self.assertEqual(again.seen, c.seen)
         now[0] += SEEN_S
         c.look({n: {"name": f"N{n}", "weapon": SWORD} for n in range(KEPT + 9)})

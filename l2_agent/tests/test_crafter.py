@@ -200,6 +200,14 @@ class OrderTest(CrafterCase):
         desk.deposit({SKIN})
         self.assertEqual(asked, [{RECIPE}])
         self.assertIn("withdraw", [line["kind"] for line in desk.log.read()])
+        self.assertEqual(desk.own_files.stowed.load(), [SKIN])
+        desk.log.path.unlink()  # the log is not kept for ever
+        self.assertEqual(desk._stowed_before(), {SKIN})
+        desk.own_files.stowed.remove()  # an agent of the time before the record
+        desk.log.write("deposit", item_id=RECIPE)
+        desk.log.write("deposit", item_id=SKIN)
+        desk.log.write("withdraw", item_id=RECIPE)
+        self.assertEqual(desk._stowed_before(), {SKIN})
 
     def test_a_piece_bought_to_be_broken_is_broken(self):
         """Also one that is better than the worn; such a piece of the bag is no crystals for the order."""

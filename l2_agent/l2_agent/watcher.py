@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import STATE_DIR
+from .store.rawjournal import Follower, parse
 
 JOURNAL_DIR = STATE_DIR / "journal"
 INCIDENTS = STATE_DIR / "incidents"
@@ -73,7 +74,7 @@ class Incident:
 class Character:
     """What the watcher remembers of one character."""
 
-    offset: int = 0
+    log: Follower
     last: float = 0.0
     finished: bool = False
     exp: int = -1
@@ -107,18 +108,14 @@ class Watcher:
         for path in sorted(p for pre in self.prefix.split(",") for p in self.dir.glob(f"{pre}*.jsonl")):
             char = self.characters.get(path.stem)
             if char is None:
-                char = self.characters[path.stem] = Character(offset=0 if self.from_start else path.stat().st_size)
+                log = Follower(path) if self.from_start else Follower.at_end(path)
+                char = self.characters[path.stem] = Character(log=log)
                 char.finished = not self.from_start and _finished(path)  # before the watcher came
-            with open(path, "rb") as f:
-                f.seek(char.offset)
-                for raw in f:
-                    if not raw.endswith(b"\n"):
-                        break  # still being written
-                    char.offset += len(raw)
-                    try:
-                        found += self.take(path.stem, char, json.loads(raw))
-                    except (ValueError, KeyError):
-                        continue
+            for line in parse(char.log.read()):
+                try:
+                    found += self.take(path.stem, char, line)
+                except (ValueError, KeyError):
+                    continue
         known = self.known()
         return [i for i in found if i.signature not in known]
 

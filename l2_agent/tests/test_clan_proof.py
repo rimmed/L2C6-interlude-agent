@@ -21,6 +21,7 @@ from l2_agent.clan.recruit import Recruiter, read_quest
 from l2_agent.persona import MOTIVES, TRAITS, Persona
 from l2_agent.society.clan_talk import ClanTalk
 from l2_agent.society.party_finder import Say
+from l2_agent.store import file_record
 
 NOW = 1.7e9
 
@@ -311,7 +312,7 @@ class TalkTest(unittest.TestCase):
 
     def talk(self, name: str, seed: int = 1) -> ClanTalk:
         talk = ClanTalk(persona(**LOYAL), random.Random(seed),
-                        ClanMemory(name, Path(self.folder.name) / f"{name}.heard.json"))
+                        ClanMemory(name, file_record(Path(self.folder.name) / f"{name}.heard.json")))
         talk.persona_name = name
         return talk
 

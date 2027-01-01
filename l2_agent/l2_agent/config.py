@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-import json
 import os
 import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .knowledge import TALKING_ISLAND, Area
+
+if TYPE_CHECKING:
+    from .store import Record
 
 #: everything an agent writes: states, personas, journals, status files
 STATE_DIR = Path("checkpoints/agent")
@@ -101,12 +104,10 @@ class State:
     raised: int = 0
 
     @classmethod
-    def load(cls, path: Path) -> "State":
-        if not path.exists():
-            return cls()
+    def load(cls, record: Record) -> "State":
+        kept = record.load()
         known = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in json.loads(path.read_text()).items() if k in known})
+        return cls(**{k: v for k, v in (kept or {}).items() if k in known})
 
-    def save(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(asdict(self), indent=1))
+    def save(self, record: Record) -> None:
+        record.save(asdict(self))

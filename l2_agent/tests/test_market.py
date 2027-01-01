@@ -23,6 +23,7 @@ from l2_agent.market.shop import PrivateShop
 from l2_agent.market.prices import PriceBook
 from l2_agent.market.stock import Batch, StockPolicy
 from l2_agent.mind.directives import CommandError, parse_command
+from l2_agent.store import file_record
 from l2_client import packets
 
 
@@ -303,10 +304,10 @@ class PriceBookTest(unittest.TestCase):
     def test_saved(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "p.json"
-            book = PriceBook(self.k, path=path)
+            book = PriceBook(self.k, record=file_record(path))
             book.see(1870, 300, "deal", "X")
             book.save()
-            self.assertEqual(PriceBook(self.k, path=path).seen[1870][0].price, 300)
+            self.assertEqual(PriceBook(self.k, record=file_record(path)).seen[1870][0].price, 300)
 
     def test_npc_cap(self):
         book = PriceBook(self.k, sold_by_npc=lambda i: i == 1060)

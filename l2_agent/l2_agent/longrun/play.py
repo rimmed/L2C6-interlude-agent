@@ -8,7 +8,6 @@ events, the journals, the market logs); beside the text it writes ``agents.csv``
 from __future__ import annotations
 
 import csv
-import json
 import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -19,7 +18,8 @@ from typing import Callable
 from ..config import STATE_DIR
 from ..market.journal import MARKET_DIR
 from ..mind.port import MIND_DIR
-from .report import OPEN_END_S, _lines, character_name
+from ..store.rawjournal import RawJournal
+from .report import OPEN_END_S, character_name
 
 #: between two heartbeats farther apart than this the agent was not in the game
 GAP_S = 240.0
@@ -83,7 +83,7 @@ class PlayReport:
     def read(cls, folder: Path, mind_root: Path | None = None, market_root: Path | None = None,
              journal_root: Path | None = None, place: Callable[[float, float], str] | None = None) -> "PlayReport":
         r = cls()
-        run = list(_lines(folder / "run.jsonl", 0.0, float("inf")))
+        run = list(RawJournal(folder / "run.jsonl").lines())
         first = next(line for line in run if line["kind"] == "run")
         since = first["time"]
         until = run[-1]["time"] + (0.0 if run[-1]["kind"] == "run_over" else OPEN_END_S)
@@ -94,9 +94,9 @@ class PlayReport:
                 continue
             a = Agent(character_name(account, name, mind_root), account)
             r.agents.append(a)
-            r._events(a, _lines((mind_root or MIND_DIR) / account / "events.jsonl", since, until), place)
-            r._journal(a, _lines((journal_root or STATE_DIR / "journal") / f"{account}.jsonl", since, until))
-            for line in _lines((market_root or MARKET_DIR) / f"{name}.jsonl", since, until):
+            r._events(a, RawJournal((mind_root or MIND_DIR) / account / "events.jsonl").lines(since, until), place)
+            r._journal(a, RawJournal((journal_root or STATE_DIR / "journal") / f"{account}.jsonl").lines(since, until))
+            for line in RawJournal((market_root or MARKET_DIR) / f"{name}.jsonl").lines(since, until):
                 if line.get("kind") == "npc_sell":
                     a.npc_adena += int(line.get("adena") or 0)
         return r

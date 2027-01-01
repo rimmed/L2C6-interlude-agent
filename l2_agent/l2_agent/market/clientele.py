@@ -6,12 +6,11 @@ only it can make, before it has asked anybody.
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable
-from pathlib import Path
 
 from ..gear import grade_of
+from ..store import Record
 
 #: a thing this share of the players would wear and pay for sells as well as a thing can
 COMMON = 0.3
@@ -27,15 +26,15 @@ SEEN_S, KEPT = 3 * 24 * 3600.0, 400
 class Clientele:
     """The players one character has seen, by the weapon in hand."""
 
-    def __init__(self, item: Callable[[int], dict | None], price: Callable[[int], float], path: Path | None = None,
+    def __init__(self, item: Callable[[int], dict | None], price: Callable[[int], float], record: Record | None = None,
                  clock: Callable[[], float] = time.time):
         self.item = item
         self.price = price
-        self.path = path
+        self.record = record
         self.clock = clock
         #: name -> (when, the weapon)
         self.seen: dict[str, tuple[float, int]] = {}
-        if path is not None and path.exists():
+        if record is not None:
             self._load()
 
     def look(self, players: dict[int, dict]) -> None:
@@ -77,16 +76,12 @@ class Clientele:
     # -- kept between runs ---------------------------------------------------------------------------------------------
 
     def save(self) -> None:
-        if self.path is None:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        new = self.path.with_suffix(".tmp")
-        new.write_text(json.dumps(self.seen), encoding="utf-8")
-        new.replace(self.path)
+        if self.record is not None:
+            self.record.save(self.seen)
 
     def _load(self) -> None:
         try:
-            rows = json.loads(self.path.read_text(encoding="utf-8"))
+            rows = self.record.load() or {}
             self.seen = {str(name): (float(at), int(weapon)) for name, (at, weapon) in rows.items()}
         except (OSError, ValueError, TypeError, AttributeError):
             self.seen = {}

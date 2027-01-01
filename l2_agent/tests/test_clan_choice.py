@@ -18,6 +18,7 @@ from l2_agent.clan.leaning import OPEN, SEEKER, SOLO, ClanLeaning
 from l2_agent.clan.memory import CREATE_WAIT_S, JOIN_WAIT_S, ClanMemory
 from l2_agent.clan.state import ClanMember, ClanState
 from l2_agent.persona import MOTIVES, TRAITS, Persona
+from l2_agent.store import file_record
 from l2_client import packets
 
 DAY = 86400.0
@@ -29,7 +30,7 @@ def persona(**values) -> Persona:
 
 
 def memory(folder: str, agent: str = "Aldric") -> ClanMemory:
-    return ClanMemory(agent, Path(folder) / f"{agent}.json")
+    return ClanMemory(agent, file_record(Path(folder) / f"{agent}.json"))
 
 
 def clan(level=1, members=(), units=()) -> ClanState:

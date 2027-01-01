@@ -26,6 +26,7 @@ from ..mind.port import append_line
 from ..mind.supplies import ASK
 from ..society.buffs import AGAIN_S, LONGER, LONGEST_S, SHORT_EVERY_S, THANKS, THANKS_CHANCE
 from ..society.society import TARGET_TOLD, Society
+from ..store.rawjournal import RawJournal
 from ..talk.memory import plain
 from ..talk.phrases import phrase_of
 
@@ -69,12 +70,8 @@ def chat_of(folder: Path, names: set[str]) -> list[tuple[float, str, str, str]]:
     """Every line of ``names``, once however many heard it."""
     lines: list[tuple[float, str, str, str]] = []
     seen: set[tuple[str, str, int]] = set()
-    for path in sorted(folder.glob("*/events.jsonl")):
-        for raw in open(path, encoding="utf-8"):
-            try:
-                r = json.loads(raw)
-            except ValueError:
-                continue
+    for home in sorted(folder.glob("*/")):
+        for r in RawJournal(home / "events.jsonl").lines():
             if r.get("kind") != "chat" or r.get("name") not in names:
                 continue
             k = round(r["time"] / 3)

@@ -9,7 +9,6 @@ every day. How a thing is done is in the classes of the tasks; the fighting is t
 
 from __future__ import annotations
 
-import json
 import logging
 import random
 import time
@@ -61,6 +60,7 @@ from .sight.writer import SightWriter
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
 from .steps import HUNTS
+from .store import AgentStore, FileStore
 from .trade import Trader
 from .travel import Frozen, Traveller
 from .trial_report import TrialReport
@@ -193,15 +193,14 @@ class Character:
         self.needs = needs
         #: the account the player's mind and its supervisor know it by, whichever of its characters it plays
         self.home = home or login.account
-        #: the name of the files that are this character's alone, where the player's others have theirs beside
-        self.own_files = (agent or login.account) if login.account == self.home else login.account
         self.geomap = geomap
         self.cfg = cfg or CharacterConfig()
         self.agent = agent or login.account
         self.rng = random.Random(f"{login.account}/{time.time()}")
-        self.state_path = self.cfg.state_dir / f"state_{login.account}.json"
-        self.status_path = self.cfg.state_dir / "status" / f"{login.account}.json"
-        self.state = State.load(self.state_path)
+        #: what the player keeps, and what is this character's alone
+        self.agent_store = AgentStore(FileStore(self.cfg.state_dir), self.agent)
+        self.store = self.agent_store.character(login.account, self.home)
+        self.state = State.load(self.store.state)
         self.done = False
         #: the level its gear was put on for
         self._dressed_at = 0
@@ -289,7 +288,7 @@ class Character:
         if self.cfg.market:
             self.market = MarketDesk(s, self.agent, self.persona.traits, self.persona.motives, self.trader,
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
-                                     rng=self.rng, own=self.own_files)
+                                     rng=self.rng, files=(self.agent_store, self.store))
             self.equipment.wish = self.market.dress(self.equipment.own, self.equipment.wear_best)
             self.equipment.of_players = self.market.before_merchant
             self.equipment.kept_back = self._kept_back
@@ -315,11 +314,10 @@ class Character:
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
-                                   self.talker, self.trader, self.hunter, self.cfg.state_dir, rng=self.rng)
+                                   self.talker, self.trader, self.hunter, self.store.signs, rng=self.rng)
         if self.cfg.clans:
             self.clan_desk = ClanDesk(s, self.agent, self.persona, self.traveller, self.talker, self.trader,
-                                      self.cfg.state_dir, reserve=self.cfg.reserve, rng=self.rng, plan=self.plan,
-                                      own=self.own_files)
+                                      self.store.clan, reserve=self.cfg.reserve, rng=self.rng, plan=self.plan)
             self.clan_desk.proof = AllianceProof(s, self.quests, self.hunter, self.traveller, self.trader)
             self.clan_desk.ambition = ClanAmbition(s, self.quests, self.hunter, self.traveller)
             if self.market is not None:
@@ -436,7 +434,7 @@ class Character:
 
     def _save(self) -> None:
         self.state.no_warehouse = sorted(self.trader.no_warehouse)
-        self.state.save(self.state_path)
+        self.state.save(self.store.state)
 
     def _refresh_status(self, _body: bytes, now: float) -> None:
         self._died_in_company()
@@ -452,10 +450,7 @@ class Character:
                   "position": list(s.position), "step": list(step), "result": result,
                   "deaths": self.state.deaths + self.fighter.deaths, "done_quests": self.state.done_quests,
                   "skills": len(s.char.skills), "time": time.time(), "started": self.state.started}
-        self.status_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.status_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(status))
-        tmp.replace(self.status_path)
+        self.store.status.save(status)
 
     def leanings(self) -> dict:
         """What the player's aims and needs add to the wishes the society looks after (a party, a clan, a talk)."""

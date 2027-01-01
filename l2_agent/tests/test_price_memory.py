@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from l2_agent.market.prices import PriceBook
+from l2_agent.store import file_record
 from tests.test_market import Items
 
 H = 3600.0
@@ -78,11 +79,11 @@ class PriceMemoryTest(unittest.TestCase):
     def test_saved_without_the_forgotten(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "A.json"
-            book, now = PriceBook(self.k, memory=0.5, path=path), time.time()
+            book, now = PriceBook(self.k, memory=0.5, record=file_record(path)), time.time()
             book.see(1870, 300, "ask", "X", now=now - 30 * 24 * H)
             book.see(1868, 120, "deal", "X", now=now)
             book.save()
-            again = PriceBook(self.k, memory=0.5, path=path)
+            again = PriceBook(self.k, memory=0.5, record=file_record(path))
             self.assertEqual(set(again.seen), {1868})
 
 

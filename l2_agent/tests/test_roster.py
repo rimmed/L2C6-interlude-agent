@@ -31,6 +31,7 @@ from l2_agent.roster.remedy import HEALER_CLASSES, SMITH, professions_of
 from l2_agent.roster.roster import GIVEN_UP, MOST
 from l2_agent.roster.sense import BuffsSense, HealingSense, ManaSense, NeedWatch, ShotsSense
 from l2_agent.session import SessionConfig
+from l2_agent.store import FileStore, file_record
 from l2_agent.window import Window
 from l2_client import packets
 from tests.test_buffer import FakeGeo, FakeSession
@@ -49,7 +50,7 @@ PATIENT, HASTY = {"conscientiousness": 0.9, "economy": 0.9}, {"conscientiousness
 
 def book(losses: dict[str, float], sessions: int = 5, path: Path | None = None) -> NeedBook:
     """Who has lost so many hours of ten in each of its sessions."""
-    b = NeedBook(path)
+    b = NeedBook(path and file_record(path))
     for _ in range(sessions):
         b.played(5.0, {k: v / 2.0 for k, v in losses.items()})
         b.end_session()
@@ -77,7 +78,7 @@ class Folder(unittest.TestCase):
         (self.dir / "status" / f"{account}.json").write_text(json.dumps(values))
 
     def roster(self, **traits) -> Roster:
-        return Roster("a", persona(**traits), SessionConfig(account="one", password="x"), self.dir)
+        return Roster("a", persona(**traits), SessionConfig(account="one", password="x"), FileStore(self.dir))
 
 
 class BookTest(Folder):
@@ -138,7 +139,7 @@ class BookTest(Folder):
         kept = json.loads(path.read_text())
         del kept["judged"]
         path.write_text(json.dumps(kept))
-        old = NeedBook.load(path)
+        old = NeedBook.load(file_record(path))
         self.assertEqual((old.known, old.loss(GEAR)), ({}, b.loss(GEAR)))
 
     def test_the_file(self):
@@ -146,9 +147,9 @@ class BookTest(Folder):
         b = book({GEAR: 3.0}, path=path)
         b.take(GEAR, "buy")
         b.save()
-        self.assertEqual(NeedBook.load(path), b)
+        self.assertEqual(NeedBook.load(file_record(path)), b)
         path.write_text("{")
-        self.assertEqual(NeedBook.load(path).needs(), [])
+        self.assertEqual(NeedBook.load(file_record(path)).needs(), [])
 
 
 class ChoiceTest(unittest.TestCase):
@@ -290,7 +291,7 @@ class RosterTest(Folder):
         self.assertEqual((r.main, r.others, self.roster().main), ("one_2", ["one"], "one_2"))
 
     def test_those_raised_before_stay(self):
-        State(raised=30).save(self.dir / "state_oneh.json")
+        State(raised=30).save(FileStore(self.dir).record("state", "oneh"))
         r = self.roster()
         self.assertEqual([(m.account, m.kind) for m in r.members], [("oneh", "healer")])
         self.assertEqual((r.login("oneh").password, r.login("oneh").newcomer), ("oneh" + "pw", None))
@@ -399,7 +400,7 @@ class AgentTest(Folder):
         a.characters, a._play = [player], lambda c: setattr(a, "playing", player)
         with self.assertRaises(AttributeError):
             a.run()
-        self.assertEqual(NeedBook.load(self.dir / "needs" / "a.json").troubles[GEAR].sessions, 1)
+        self.assertEqual(NeedBook.load(FileStore(self.dir).record("needs", "a")).troubles[GEAR].sessions, 1)
 
     def test_who_goes_for_a_goal_has_no_needs(self):
         self.assertIsNone(self.agent(goal_level=20).roster)

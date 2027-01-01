@@ -17,6 +17,7 @@ from l2_agent.market.offline import OfflineShop, jobs_for
 from l2_agent.market.prices import PriceBook
 from l2_agent.market.stock import Batch
 from l2_agent.mind.directives import parse_command
+from l2_agent.store import file_record
 from tests.test_market import Items, persona
 
 
@@ -136,7 +137,7 @@ class OfflineShopTest(unittest.TestCase):
     def test_leave_and_come_back(self):
         s = FakeSession({57: 1000, 1868: 16})
         desk = FakeDesk(s, self.root)
-        shop = OfflineShop(desk, self.path)
+        shop = OfflineShop(desk, file_record(self.path))
         self.assertTrue(shop.wanted())
         self.assertTrue(desk.planned_offline)
         self.assertTrue(shop.leave())
@@ -158,7 +159,7 @@ class OfflineShopTest(unittest.TestCase):
     def test_buy_store_counts_what_came(self):
         s = FakeSession({57: 5000, 1870: 0})
         desk = FakeDesk(s, self.root)
-        shop = OfflineShop(desk, self.path)
+        shop = OfflineShop(desk, file_record(self.path))
         self.assertTrue(shop.leave("buy", [(1870, 20, 150)]))
         desk.session = FakeSession({57: 5000 - 30 * 150, 1870: 30})  # more than asked: counted up to the order
         got = shop.back()
@@ -167,14 +168,14 @@ class OfflineShopTest(unittest.TestCase):
     def test_kept_in_the_game(self):
         s = FakeSession({57: 1000, 1868: 16}, let_go=False)
         desk = FakeDesk(s, self.root)
-        shop = OfflineShop(desk, self.path)
+        shop = OfflineShop(desk, file_record(self.path))
         self.assertFalse(shop.leave())
         self.assertTrue(desk.shop.closed)
         self.assertIsNone(shop.left)
 
     def test_nothing_to_put_up(self):
         desk = FakeDesk(FakeSession({57: 10}), self.root, goods=[])
-        shop = OfflineShop(desk, self.path)
+        shop = OfflineShop(desk, file_record(self.path))
         self.assertFalse(shop.wanted())
         self.assertFalse(shop.leave())
         self.assertIsNone(shop.left)
@@ -190,7 +191,7 @@ class OfflineShopTest(unittest.TestCase):
             return True
 
         desk.open_service = open_service
-        shop = OfflineShop(desk, self.path)
+        shop = OfflineShop(desk, file_record(self.path))
         self.assertFalse(shop.wanted())  # not without the switch
         shop.crafts = True
         self.assertTrue(shop.wanted())
