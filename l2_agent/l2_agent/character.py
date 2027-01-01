@@ -572,6 +572,8 @@ class Character:
         windows are served). A monster at it ends the pause and is fought: 2026-12-26 a character without a way anywhere
         chose the shop 900 times in two minutes while one hit it.
         """
+        if self.left_offline:  # out of the game: 2027-01-01 one waited here on the closed connection and crashed
+            return
         if took >= (QUICK_FAIL_S if not ok else QUICK_STEP_S):
             self._quick_fails = 0
             return

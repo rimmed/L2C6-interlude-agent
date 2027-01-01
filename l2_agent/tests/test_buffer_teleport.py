@@ -386,7 +386,7 @@ class PaceTest(unittest.TestCase):
     def test_who_is_hit_fights_back(self):
         """2026-12-26: no way anywhere and a monster at it: 900 choices in two minutes, none to fight."""
         done, runs = [], False
-        c = SimpleNamespace(_quick_fails=3, rng=random.Random(1), in_fight=True,
+        c = SimpleNamespace(left_offline=False, _quick_fails=3, rng=random.Random(1), in_fight=True,
                             fighter=SimpleNamespace(defend=lambda timeout, or_run: done.append("defend"),
                                                     runs_on=lambda: runs, shake_off=lambda: done.append("runs off")),
                             session=SimpleNamespace(wait_until=lambda cond, t: None, idle=lambda t: done.append(t),
@@ -397,9 +397,13 @@ class PaceTest(unittest.TestCase):
         Character._pace(c, False, 0.0)
         self.assertEqual(done, ["defend", "runs off", 1.0])
 
+    def test_no_pause_for_one_that_left_an_offline_store(self):
+        c = SimpleNamespace(left_offline=True, _quick_fails=3, session=None)
+        Character._pace(c, True, 0.0)
+
     def test_pauses_grow(self):
         waits = []
-        c = SimpleNamespace(_quick_fails=0, rng=random.Random(1), in_fight=False,
+        c = SimpleNamespace(left_offline=False, _quick_fails=0, rng=random.Random(1), in_fight=False,
                             session=SimpleNamespace(wait_until=lambda cond, t: waits.append(t)))
         for _ in range(8):
             Character._pace(c, False, 0.1)
