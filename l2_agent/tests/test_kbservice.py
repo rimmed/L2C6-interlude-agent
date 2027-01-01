@@ -61,6 +61,7 @@ CALLS = [
     ("dungeon_kind", {"npc_id": 21139}), ("dungeon_kind", {"npc_id": 1}), ("raid_kind", {"npc_id": 25001}),
     ("raid_boss", {"npc_id": 25001}), ("raid_boss", {"npc_id": 1}), ("raid_bosses", {"least": 20, "most": 29}),
     ("gear_exchanges", {}),
+    ("scroll_sources", {}),
 ]
 
 
