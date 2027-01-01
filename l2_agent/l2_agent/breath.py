@@ -50,6 +50,7 @@ class Breath:
         self._dry_since = 0.0
         self._next = self._shore_again = 0.0
         self._told = False
+        session.tickers.append(self.tick)
 
     def hurts(self, now: float) -> bool:
         """It loses HP for want of air."""

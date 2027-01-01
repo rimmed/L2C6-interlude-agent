@@ -29,7 +29,7 @@ def lake() -> GeoMap:
 class BreathTest(unittest.TestCase):
 
     def setUp(self):
-        self.s = SimpleNamespace(position=FIELD, system_messages=[], diving=False, trade=None, short_of_breath=False,
+        self.s = SimpleNamespace(position=FIELD, system_messages=[], diving=False, trade=None, short_of_breath=False, tickers=[],
                                  char=SimpleNamespace(cur_hp=900, max_hp=1000))
         self.s.world = SimpleNamespace(dead=False, char=self.s.char)
         self.fights, self.now = False, 10_000.0
@@ -51,6 +51,9 @@ class BreathTest(unittest.TestCase):
                 self.raised = why
                 return n
         return None
+
+    def test_the_session_calls_it(self):
+        self.assertEqual(self.s.tickers, [self.breath.tick])
 
     def test_the_bar_goes_on_over_land(self):
         self.gauge(60000)
