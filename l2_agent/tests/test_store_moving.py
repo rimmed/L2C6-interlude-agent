@@ -112,12 +112,20 @@ class MovingTest(unittest.TestCase):
         self.assertEqual(self.mover().bring(again=True).left_out, [])
         self.assertTrue(self.mover().compare().good)
 
+    def test_what_is_gone_from_the_files_goes_from_the_tables(self):
+        self.mover().bring()
+        self.files.remove("offline", AGENT)
+        self.assertEqual(dict(self.mover().compare().different), {"offline (only in the tables)": [ACCOUNT]})
+        self.mover().bring(again=True)
+        self.assertTrue(self.mover().compare().good)
+
     def test_what_is_wrong_is_told(self):
         self.files.path("aims", AGENT).write_text("{")
         self.files.save("commissions", AGENT, [{"item_id": 1}])
         for done in (self.mover().look(), self.mover().bring()):
             self.assertEqual(done.damaged, [f"aims of {AGENT}"])
             self.assertEqual([r.split(" (")[0] for r in done.refused], [f"commissions of {ACCOUNT}"])
+        self.assertEqual(self.mover().compare().refused, [f"commissions of {ACCOUNT} (KeyError)"])
 
 
 if __name__ == "__main__":

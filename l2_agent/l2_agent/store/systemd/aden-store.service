@@ -1,0 +1,13 @@
+[Unit]
+Description=The agents' store: between the agents and MariaDB (python -m l2_agent.store serve)
+
+[Service]
+WorkingDirectory=%h/workspace/aden/l2_agent
+ExecStart=%h/workspace/aden/l2_agent/.venv/bin/python -m l2_agent.store serve
+Restart=always
+RestartSec=3
+# it writes what waits
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

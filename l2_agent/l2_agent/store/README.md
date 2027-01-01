@@ -106,3 +106,17 @@ lost). Then the service runs and the agents start with `L2_STORE`. Who starts wi
 
 What stays in files whatever is set: the raw logs, and what the agent and its mind tell each other (`mind/<account>/status.json`,
 `commands.jsonl`). `l2_agent.fleet` and `l2_agent.monitor` read `status/` and see only agents with files.
+
+### Every day, and when the database is lost
+
+    python -m l2_agent.store nightly                keep + backup, for a timer (`systemd/`)
+    python -m l2_agent.store backup [--to DIR]      ~/backup/aden-agents/aden-<day>.sql.gz
+    python -m l2_agent.store restore FILE           into the empty tables of `migrate`, all of it or nothing
+
+Kept are the copies of the last 7 days and the first of each of the last 4 weeks. Each is read back before it counts. Left
+out are the `event` rows. The folder has to be on another disk than the database, and `passwords.key` is not in the copy:
+without that file the passwords of the accounts are lost.
+
+`systemd/` has the units of a user: the service (`aden-store.service`) and the timer of the night. Copy them to
+`~/.config/systemd/user/`, set the folder of the code in them, then `systemctl --user enable --now aden-store.service
+aden-store-nightly.timer`; `loginctl enable-linger` keeps them without a login.

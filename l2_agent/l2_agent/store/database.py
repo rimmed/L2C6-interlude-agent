@@ -18,7 +18,7 @@ from typing import Any
 
 import pymysql
 from pymysql.constants import CLIENT
-from pymysql.cursors import DictCursor
+from pymysql.cursors import DictCursor, SSDictCursor
 
 from .base import StoreUnavailable
 
@@ -53,6 +53,13 @@ class Transaction:
         with self.connection.cursor() as c:
             c.execute(sql, args)
             return list(c.fetchall())
+
+    def stream(self, sql: str, size: int) -> Iterator[list[dict]]:
+        """So many rows at a time, for more of them than the memory holds. Nothing else may be asked meanwhile."""
+        with self.connection.cursor(SSDictCursor) as c:
+            c.execute(sql)
+            while part := c.fetchmany(size):
+                yield list(part)
 
     def row(self, sql: str, args: Sequence | None = None) -> dict | None:
         return next(iter(self.rows(sql, args)), None)

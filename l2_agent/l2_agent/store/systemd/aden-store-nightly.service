@@ -1,0 +1,8 @@
+[Unit]
+Description=The agents' store: forget the old history, copy the tables (python -m l2_agent.store nightly)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/workspace/aden/l2_agent
+ExecStart=%h/workspace/aden/l2_agent/.venv/bin/python -m l2_agent.store nightly
+Nice=19

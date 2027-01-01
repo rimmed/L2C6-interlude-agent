@@ -54,6 +54,36 @@ def _keep(args) -> None:
     database.close()
 
 
+def _backup(args) -> None:
+    from .backup import Backup  # noqa: PLC0415
+    from .database import OPTIONS, Database  # noqa: PLC0415
+
+    database = Database(args.options or OPTIONS / "backup.cnf", size=1)
+    backup = Backup(database, args.to)
+    path, rows = backup.make()
+    logging.info("%s: %d rows of %d tables, %d MB", path, sum(rows.values()), len(rows), path.stat().st_size >> 20)
+    for old in backup.tidy():
+        logging.info("%s deleted", old.name)
+    database.close()
+
+
+def _restore(args) -> None:
+    from .backup import Backup  # noqa: PLC0415
+
+    database = _admin(args)
+    rows = Backup(database, args.file.parent).restore(args.file)
+    logging.info("%d rows of %d tables are back", sum(rows.values()), len(rows))
+    database.close()
+
+
+def _nightly(args) -> None:
+    """The copy even when the forgetting fails, and a bad end when either does."""
+    try:
+        _keep(args)
+    finally:
+        _backup(args)
+
+
 def _key(args) -> None:
     from .vault import PasswordVault  # noqa: PLC0415
 
@@ -128,7 +158,15 @@ def main(argv: list[str] | None = None) -> None:
     m.add_argument("--report", default="", help="user@host that may read all but the passwords")
     k = sub.add_parser("keep", help="make the next days of the history, drop the old ones")
     k.add_argument("--keep", type=int, default=14, help="days the history is kept")
-    for q in (m, k):
+    b = sub.add_parser("backup", help="a copy of the tables into a file, and delete the old copies")
+    r = sub.add_parser("restore", help="a copy back into empty tables")
+    r.add_argument("file", type=Path)
+    n = sub.add_parser("nightly", help="keep and backup, for a timer")
+    n.add_argument("--keep", type=int, default=14, help="days the history is kept")
+    for q in (b, n):
+        q.add_argument("--to", type=Path, default=Path.home() / "backup" / "aden-agents", help="folder of the copies")
+        q.add_argument("--options", type=Path, default=None, help="option file, default ~/.config/aden-db/backup.cnf")
+    for q in (m, k, r, n):
         q.add_argument("--admin", type=Path, default=None, help="option file, default ~/.config/aden-db/admin.cnf")
     q = sub.add_parser("key", help="make a key for the passwords")
     q.add_argument("--file", type=Path, default=None, help="default ~/.config/aden-db/passwords.key")
@@ -150,7 +188,8 @@ def main(argv: list[str] | None = None) -> None:
             q.add_argument("--key", type=Path, default=None, help="default ~/.config/aden-db/passwords.key")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    {"tidy": _tidy, "migrate": _migrate, "keep": _keep, "key": _key, "serve": _serve,
+    {"tidy": _tidy, "migrate": _migrate, "keep": _keep, "key": _key, "backup": _backup, "restore": _restore,
+     "nightly": _nightly, "serve": _serve,
      **dict.fromkeys(("look", "import", "compare", "export"), _move)}[args.cmd](args)
 
 
