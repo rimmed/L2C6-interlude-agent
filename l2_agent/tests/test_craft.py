@@ -200,6 +200,21 @@ class WorkshopTest(unittest.TestCase):
             self.assertEqual((made.runs, kept[:2], len(kept) % 2), (5, [True, False], 0), made.stopped)
             self.assertEqual(s.sat > 0, sold_out)  # it sits down for the rest of the rest
 
+    def test_the_store_closes_when_its_goods_are_promised(self):
+        s = Server({ORE: 30, CRYSTAL: 10}, known={20}, mp=50)
+        _, shop, recipe = hands(s)
+        kept = []
+
+        def stall(open_):
+            kept.append(open_)
+            s.char.private_store_type, s.world.sitting = int(open_), open_
+            return open_
+
+        shop.stall, shop.stall_over = stall, lambda: s.rests >= 2
+        self.assertEqual(shop.craft(recipe, 5).runs, 5)
+        self.assertEqual(kept[:2], [True, False])
+        self.assertGreater(s.sat, 0)  # the rest of the rest without one
+
     def test_an_attack_ends_the_rest(self):
         s = Server({ORE: 30, CRYSTAL: 10}, known={20}, mp=50)
         _, shop, recipe = hands(s)

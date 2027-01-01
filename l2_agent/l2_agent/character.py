@@ -310,6 +310,8 @@ class Character:
                 self.savings.put("work", work.saved)
                 self.workday = WorkDay(planner, self.persona.economy)
                 self.market.bench = self._work_beside
+                self.workshop.stall_over = self.market.owes_of_store
+                self.market.owed = lambda: self.mind.owed() if self.mind is not None else {}
                 self.workshop.stall = lambda open_: self.market.stall(open_, self._promised)
                 self.equipment.for_weapon = self.market.gear.for_weapon = work.saved
             self.market.gear.saved = self.savings.total

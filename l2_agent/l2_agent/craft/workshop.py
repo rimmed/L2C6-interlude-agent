@@ -70,6 +70,8 @@ class Workshop:
         #: store as well, and nine tenths of the time at the bench are rest: 2027-01-01 the ads of crafters without a store sent 53 of
         #: 59 buyers on a vain way in three hours
         self.stall: Callable[[bool], bool] = lambda _open: False
+        #: whether that store has to close: something of it is promised since
+        self.stall_over: Callable[[], bool] = lambda: False
         #: the MP of the steps after the one it is at
         self._later = 0.0
 
@@ -223,6 +225,8 @@ class Workshop:
         s, char = self.session, self.session.char
         best, since = char.cur_mp, time.time()
         while char.cur_mp < goal:
+            if sells and self.stall_over():
+                sells = self.stall(False)
             # the server closes a store that is sold out
             if not s.world.sitting and not (sells and getattr(char, "private_store_type", 0)):
                 s.send(packets.build_request_action_use(0))

@@ -31,9 +31,9 @@ from ..knowledge import NO_WAY, Point, find_place
 from ..market.deal import OFF, OK_RANGE, TRADE_RANGE
 from ..market.places import Landmark, landmark_in, nearest_market
 from ..navigation import Frozen
+from ..regions import is_mage
 from ..roles import role_of
 from ..rooms.table import dungeon_at
-from ..regions import is_mage
 from ..social import TOO_FAR, TRADE_REFUSALS, Social
 from ..store import CharacterStore, FileStore
 from ..talk.chooser import ReplyChooser
@@ -771,6 +771,14 @@ class Mind:
     def interrupt(self) -> bool:
         """For the utility AI's long steps in ``free`` mode: stop for a new command."""
         return bool(self.book.actions) or self.book.mode.kind != "free"
+
+    def owed(self) -> dict[int, int]:
+        """What it has agreed to give in the deals that wait for their turn (item id -> count)."""
+        out: dict[int, int] = {}
+        for d in self.book.actions:
+            for i in (d.args.get("give") or []) if d.kind == "deal" else ():
+                out[int(i["item_id"])] = out.get(int(i["item_id"]), 0) + int(i["count"])
+        return out
 
     def look_at_market(self) -> None:
         """What the society knows of its trade is old: told anew with the next status."""

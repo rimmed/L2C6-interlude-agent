@@ -131,8 +131,14 @@ NO_STORE = ((81446, 143530, 81635, 147720), (77080, 148525, 81780, 148720), (814
             (146841, 26541, 148071, 27425), (147222, 27368, 147703, 27805))
 
 
+#: the server refuses a few steps beside them as well
+NO_STORE_MARGIN = 40
+
+
 def no_store_zone(x: float, y: float) -> bool:
-    return any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in NO_STORE)
+    """Whether the server lets nobody open a store at (x, y)."""
+    m = NO_STORE_MARGIN
+    return any(x0 - m <= x <= x1 + m and y0 - m <= y <= y1 + m for x0, y0, x1, y1 in NO_STORE)
 
 
 def nearest_market(x: float, y: float) -> tuple[str, Point, float]:

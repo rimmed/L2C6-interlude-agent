@@ -346,6 +346,10 @@ class MarketTest(CrafterCase):
 
     def test_another_place_when_one_is_out_of_reach(self):
         desk, walked = self.crafter({}), []
+        self.assertTrue(desk._go_to_place())
+        self.assertEqual(walked, [])  # there is room where it stands
+        here, room = tuple(desk.session.position[:2]), desk._room_at
+        desk._room_at = lambda x, y, margin=0.0: (walked or (x, y) != here) and room(x, y, margin)
         desk._walk_to = lambda x, y, arrive=60.0: walked.append((x, y)) or len(walked) == 2
         self.assertTrue(desk._go_to_place())
         self.assertEqual(len(set(walked)), 2)
