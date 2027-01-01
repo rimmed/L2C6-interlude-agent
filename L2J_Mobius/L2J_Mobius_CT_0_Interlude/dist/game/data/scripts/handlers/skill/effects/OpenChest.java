@@ -36,9 +36,13 @@ import org.l2jmobius.gameserver.model.skill.Skill;
  */
 public class OpenChest extends AbstractEffect
 {
+	private final int _maxChestLevel;
+	
 	public OpenChest(Condition attachCond, Condition applyCond, StatSet set, StatSet params)
 	{
 		super(attachCond, applyCond, set, params);
+		
+		_maxChestLevel = params.getInt("maxChestLevel", Integer.MAX_VALUE);
 	}
 	
 	@Override
@@ -62,6 +66,13 @@ public class OpenChest extends AbstractEffect
 			return;
 		}
 
+		// too high for this level of the skill: the chest (or the mimic) stays as it was
+		if (chest.getLevel() > _maxChestLevel)
+		{
+			player.sendMessage("This chest is beyond your skill.");
+			return;
+		}
+		
 		chest.setInteracted();
 
 		// a mimic cannot be unlocked: trying to open it makes it turn hostile
