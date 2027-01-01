@@ -3,19 +3,18 @@ The offline store: at the end of a session the character puts up a store and lea
 server: ``OfflineTradeEnable``, ``RestoreOffliners``, also over a restart). When the character comes back the server
 lets the store go (the new login kicks it); the character counts what went and for how much.
 
-What was left is kept in ``<market dir>/offline/<agent>.json`` until the character is back: the server says nothing
+What was left is kept (``CharacterStore.offline``) until the character is back: the server says nothing
 to a player who is not there, so the bag and the adena before and after tell what sold.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from itertools import combinations_with_replacement
-from pathlib import Path
 
 from ..craft.service import QUEUE
+from ..store import Record
 
 log = logging.getLogger(__name__)
 
@@ -37,9 +36,9 @@ def jobs_for(earned: int, fees: list[int]) -> int:
 class OfflineShop:
     """The offline store of one character, over the market desk's store."""
 
-    def __init__(self, desk, path: Path):
+    def __init__(self, desk, record: Record):
         self.desk = desk
-        self.path = path
+        self.record = record
         #: what the last return found (the mind's status shows it)
         self.returned: dict | None = None
         #: a crafter with nothing to sell leaves a craft store
@@ -50,21 +49,16 @@ class OfflineShop:
     @property
     def left(self) -> dict | None:
         """The store left in the game, while the character is away."""
-        if not self.path.exists():
-            return None
         try:
-            return json.loads(self.path.read_text())
+            return self.record.load()
         except (OSError, ValueError):
             return None
 
     def _keep(self, state: dict | None) -> None:
         if state is None:
-            self.path.unlink(missing_ok=True)
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, ensure_ascii=False))
-        tmp.replace(self.path)
+            self.record.remove()
+        else:
+            self.record.commit(state)
 
     # -- leaving ------------------------------------------------------------
 

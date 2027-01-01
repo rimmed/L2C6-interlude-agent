@@ -8,13 +8,13 @@ the same player over restarts and in all of its characters.
 
 from __future__ import annotations
 
-import json
 import math
 import random
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
-from pathlib import Path
+
+from .store import Record
 
 TRAITS = ("extraversion", "agreeableness", "conscientiousness", "stability", "openness", "honesty", "risk")
 #: a dialog (an invitation, a trade, a raise) is seen, read and clicked in about this many of the player's reactions;
@@ -76,13 +76,13 @@ class Persona:
                    round(clamp(rng.gauss(5, 1.5), 2, 10), 1))
 
     @classmethod
-    def load(cls, path: Path, seed: str) -> "Persona":
-        if path.exists():
+    def load(cls, record: Record, seed: str) -> "Persona":
+        kept = record.load()
+        if kept is not None:
             known = {f.name for f in fields(cls)}
-            return cls(**{k: v for k, v in json.loads(path.read_text()).items() if k in known})
+            return cls(**{k: v for k, v in kept.items() if k in known})
         persona = cls.draw(seed)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(asdict(persona), indent=1))
+        record.commit(asdict(persona))
         return persona
 
 

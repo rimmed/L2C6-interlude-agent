@@ -5,7 +5,6 @@ Two dwarves of one player: what each of them makes, what they make and bring one
 Run from ``l2_agent/``: ``python -m unittest tests.test_two_dwarves``.
 """
 
-import json
 import random
 import tempfile
 import unittest
@@ -18,6 +17,7 @@ from l2_agent.craft.recipes import Recipe
 from l2_agent.pilot import Pilot
 from l2_agent.roster.supply import AGAIN_S, Supply, TakePlay
 from l2_agent.session import SessionConfig
+from l2_agent.store import file_record
 from tests.recipe_bench import Bench
 from tests.test_gear_craft import CHAIN, COKES, HEMP, MOLD, PARTS, RECIPES, SILVER, GearCase
 from tests.test_recipe_shelf import Shop
@@ -33,7 +33,7 @@ class Folder(unittest.TestCase):
         self.now = NOW
 
     def circle(self, account, path="one.json"):
-        return CraftCircle(account, self.dir / "circle" / path, lambda ids: [Recipe.of(RECIPES[i]) for i in ids],
+        return CraftCircle(account, file_record(self.dir / "circle" / path), lambda ids: [Recipe.of(RECIPES[i]) for i in ids],
                            lambda: self.now)
 
 
@@ -64,7 +64,7 @@ class CircleTest(Folder):
         a, b = self.circle("a"), self.circle("b")
         b.tell(Smith("b", adena=10, needs={HEMP: 15, MOLD: 1}, at=self.now))
         a.handed("b", {HEMP: 5, MOLD: 1}, 100)
-        self.assertEqual((b.path == a.path, a.needs(), a.others()[0].adena), (True, {HEMP: 10}, 110))
+        self.assertEqual((b.record == a.record, a.needs(), a.others()[0].adena), (True, {HEMP: 10}, 110))
 
     def test_one_not_played_for_long_is_not_counted_on(self):
         a, b = self.circle("a"), self.circle("b")
@@ -74,10 +74,11 @@ class CircleTest(Folder):
 
     def test_a_damaged_file(self):
         a = self.circle("a")
-        a.path.parent.mkdir()
-        a.path.write_text("[{")
+        file = self.dir / "circle" / "one.json"
+        file.parent.mkdir()
+        file.write_text("[{")
         self.assertEqual(a.others(), [])
-        a.path.write_text('[{"account": "b", "needs": {}, "unknown": 1}]')
+        file.write_text('[{"account": "b", "needs": {}, "unknown": 1}]')
         self.assertEqual(a.others(), [])
 
 
@@ -91,8 +92,7 @@ class Pair(GearCase):
 
     def pair(self, bag, book, room=2, **smith):
         desk = self.dwarf(bag, book)
-        path = desk.root / "circle" / "Test.json"
-        CraftCircle("other", path).tell(Smith("other", name="Other", craft=3, room=room, position=[1, 2, 3],
+        CraftCircle("other", desk.files.circle).tell(Smith("other", name="Other", craft=3, room=room, position=[1, 2, 3],
                                               at=desk.craft.circle.clock(), **smith))
         return desk
 
@@ -113,7 +113,7 @@ class PartsTest(Pair):
         self.assertIn(MOLD, alone.craft.gear_goods())
         self.assertNotIn(MOLD, two.craft.gear_goods())
         two.craft.tell()
-        told = json.loads(two.craft.circle.path.read_text())
+        told = two.craft.circle.record.load()
         mine = next(r for r in told if r["account"] != "other")
         self.assertEqual((mine["recipes"], mine["needs"]), ([44], {str(MOLD): 1, str(HEMP): 15}))
 
@@ -161,7 +161,7 @@ class HandoverTest(Pair):
         s = desk.session
         s.cfg = SimpleNamespace(account="mine")
         s.wait_until = lambda cond, _s: cond()
-        c = SimpleNamespace(session=s, market=desk, rng=random.Random(1), cfg=SimpleNamespace(state_dir=desk.root),
+        c = SimpleNamespace(session=s, market=desk, rng=random.Random(1), cfg=SimpleNamespace(state_dir=desk.files.store.root),
                             traveller=SimpleNamespace(reach=mock.Mock(return_value=reach)))
         self.pilot = Pilot([])
         self.windows = []

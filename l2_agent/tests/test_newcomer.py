@@ -25,6 +25,7 @@ from l2_agent.persona import MOTIVES, TRAITS, Persona
 from l2_agent.profession import PROFESSIONS
 from l2_agent.regions import RACES
 from l2_agent.session import Session, SessionConfig
+from l2_agent.store import CharacterStore, FileStore
 from l2_client import connection, packets
 from l2_client.connection import ConnectionFailed, GameConnection, LoginRefused
 from l2_client.packets import GameServerPacket as G
@@ -43,24 +44,25 @@ class Folder(unittest.TestCase):
         self.dir = Path(d.name)
 
     def newcomer(self, name="aden401", profession=0, **values):
-        return Newcomer(name, persona(**values), self.dir, {profession: 1.0} if profession else None)
+        return Newcomer(name, persona(**values), FileStore(self.dir), {profession: 1.0} if profession else None)
 
 
 class AccountTest(Folder):
     def test_it_fits_the_login_packet_and_is_kept(self):
         for i in range(200):
-            account = AccountBook(self.dir, f"a{i}").account
+            account = AccountBook(FileStore(self.dir).record("account", f"a{i}"), f"a{i}").account
             self.assertTrue(4 <= len(account.login) <= LOGIN_MOST and account.login.isalnum(), account.login)
             self.assertTrue(8 <= len(account.password) <= PASSWORD_MOST and account.password.isalnum())
             self.assertNotIn(account.password, repr(account))
-        self.assertEqual(AccountBook(self.dir, "a0").account, AccountBook(self.dir, "a0").account)
-        self.assertEqual(stat.S_IMODE((self.dir / "a0.json").stat().st_mode), 0o600)
+        a0 = FileStore(self.dir).record("account", "a0"), "a0"
+        self.assertEqual(AccountBook(*a0).account, AccountBook(*a0).account)
+        self.assertEqual(stat.S_IMODE((self.dir / "accounts" / "a0.json").stat().st_mode), 0o600)
 
     def test_it_is_written_down_before_the_login(self):
         newcomer = self.newcomer()
         cfg = newcomer.join(SessionConfig(account="x", password="y"))
         self.assertEqual((cfg.account, cfg.password, cfg.newcomer), ("aden401", "", newcomer))
-        self.assertTrue(Newcomer.known("aden401", self.dir))
+        self.assertTrue(Newcomer.known("aden401", FileStore(self.dir)))
 
     def test_a_login_that_is_taken(self):
         newcomer, tried = self.newcomer(), []
@@ -95,7 +97,7 @@ class AccountTest(Folder):
 class ChoiceTest(Folder):
     def test_everything_is_within_what_the_server_takes(self):
         for i in range(500):
-            n = Newcomer(f"aden{i}", Persona.draw(f"aden{i}"), self.dir)
+            n = Newcomer(f"aden{i}", Persona.draw(f"aden{i}"), FileStore(self.dir))
             look = n.look(STARTS)
             self.assertEqual(RACES[look["class_id"]], look["race"])
             self.assertEqual(PROFESSIONS[n.choice.profession].base, look["class_id"])
@@ -130,7 +132,7 @@ class ChoiceTest(Folder):
     def test_players_differ(self):
         races = Counter()
         for i in range(400):
-            races[Newcomer(f"n{i}", Persona.draw(f"n{i}"), self.dir).look(STARTS)["race"]] += 1
+            races[Newcomer(f"n{i}", Persona.draw(f"n{i}"), FileStore(self.dir)).look(STARTS)["race"]] += 1
         self.assertEqual(set(races), {0, 1, 2, 3, 4})
 
     def test_the_choice_is_kept(self):
@@ -146,13 +148,13 @@ class ChoiceTest(Folder):
         n.look([])
         n.created()
         c = Character.__new__(Character)
-        c.cfg, c.state, c.state_path = CharacterConfig(state_dir=self.dir), State(), self.dir / "state_aden401.json"
+        c.cfg, c.state, c.store = CharacterConfig(state_dir=self.dir), State(), CharacterStore(FileStore(self.dir), "aden401")
         c.session = mock.Mock(**{"char.class_id": 53})
         c.trader = mock.Mock(no_warehouse=set())
         c.quests = c.hunter = c.traveller = c.talker = c.equipment = None
         c.login_cfg = n.join(SessionConfig())
         self.assertEqual(c._choose_career().profession.name, "Artisan")
-        self.assertEqual(State.load(c.state_path).profession, 56)
+        self.assertEqual(State.load(c.store.state).profession, 56)
 
 
 class NameTest(Folder):

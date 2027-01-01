@@ -19,6 +19,7 @@ from l2_agent.clan.recruit import Recruiter, read_need, read_quest
 from l2_agent.knowledge import Point
 from l2_agent.society.clan_talk import ClanTalk
 from l2_agent.society.party_finder import Say
+from l2_agent.store import file_record
 from l2_client import packets
 from tests.test_clan_proof import LOYAL, persona
 
@@ -221,7 +222,7 @@ class CompanyTest(unittest.TestCase):
         self.folder = Path(folder.name)
 
     def talk(self, name: str) -> ClanTalk:
-        talk = ClanTalk(persona(**LOYAL), random.Random(1), ClanMemory(name, self.folder / f"{name}.json"))
+        talk = ClanTalk(persona(**LOYAL), random.Random(1), ClanMemory(name, file_record(self.folder / f"{name}.json")))
         talk.persona_name = name
         return talk
 

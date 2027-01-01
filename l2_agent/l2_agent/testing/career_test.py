@@ -19,6 +19,7 @@ from ..config import STATE_DIR, State
 from ..nicks import nick
 from ..regions import RACES
 from ..session import Session, SessionConfig
+from ..store import FileStore
 from . import server
 from .gm import MASTER, command
 
@@ -55,7 +56,7 @@ def prepare(accounts: list[str]) -> None:
         x, y, z = DWARVEN_VILLAGE if base(class_id) == 53 else GLUDIN
         server.set_position(name, x + 40 * i, y, z, access_level=0)
         server.sql(f"UPDATE characters SET level={LEVEL}, exp={EXP}, sp={SP} WHERE char_name='{name}' AND online=0")
-        State(profession=class_id).save(STATE_DIR / f"state_{account}.json")
+        State(profession=class_id).save(FileStore().record("state", account))
 
 
 def run(accounts: list[str]) -> None:

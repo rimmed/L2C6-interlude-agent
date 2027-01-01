@@ -27,6 +27,7 @@ from unittest import mock
 from l2_agent.craft import CraftCircle, Recipe
 from l2_agent.craft.circle import ANY
 from l2_agent.gear import _slot
+from l2_agent.store import file_record
 from tests.test_crafter import CrafterCase, _row
 
 DATA = Path(__file__).parents[2] / "L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/game/data"
@@ -362,7 +363,7 @@ class Bench(CrafterCase):
             desk = self.dwarf(level)
             self.hear_all(desk, crowd)
             desk.session.conn = SimpleNamespace(character_name=f"Dwarf{n}")
-            desk.craft.circle = CraftCircle(f"d{n}", path, desk.craft.circle.recipes)
+            desk.craft.circle = CraftCircle(f"d{n}", file_record(path), desk.craft.circle.recipes)
             desks.append(desk)
             heaps.append(self.heap(desk, things, seed))
 

@@ -11,13 +11,12 @@ A lift is small beside a score: what must be done (a dead weapon, a due quest st
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 import random
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 
+from ..store import Record
 from . import skills
 from .aim import AIMS, Aims, Wanted
 from .contentment import Contentment
@@ -76,21 +75,23 @@ class PlayerPlan:
     places: list[str] = field(default_factory=list)
     made: list[int] = field(default_factory=list)
     bought: list[int] = field(default_factory=list)
-    path: Path | None = None
+    record: Record | None = None
     rng: random.Random = field(default_factory=random.Random)
 
-    # -- the file --------------------------------------------------------------------------------------------------------
+    # -- kept between runs ---------------------------------------------------------------------------------------------
 
     @classmethod
-    def new(cls, persona, seed: str, path: Path | None = None, rng: random.Random | None = None) -> "PlayerPlan":
+    def new(cls, persona, seed: str, record: Record | None = None, rng: random.Random | None = None) -> "PlayerPlan":
         known = skills.draw(seed)
-        return cls(persona, seed, Aims.of(persona, known), known, path=path, rng=rng or random.Random())
+        return cls(persona, seed, Aims.of(persona, known), known, record=record, rng=rng or random.Random())
 
     @classmethod
-    def load(cls, path: Path, persona, seed: str, rng: random.Random | None = None) -> "PlayerPlan":
-        plan = cls.new(persona, seed, path, rng)
+    def load(cls, record: Record, persona, seed: str, rng: random.Random | None = None) -> "PlayerPlan":
+        plan = cls.new(persona, seed, record, rng)
         try:
-            kept = json.loads(path.read_text(encoding="utf-8"))
+            kept = record.load()
+            if kept is None:
+                return plan
             wanted = [Wanted(**w) for w in kept["aims"] if w["aim"] in AIMS]
             plan.aims = Aims(wanted) if wanted else plan.aims
             plan.skills.update(kept["skills"])
@@ -102,25 +103,19 @@ class PlayerPlan:
             plan.faded, plan.tally = kept["faded"], Tally(**kept["tally"])
             plan.met, plan.places = kept.get("met", {}), kept.get("places", [])
             plan.made, plan.bought = kept.get("made", []), kept.get("bought", [])
-        except FileNotFoundError:
-            pass
         except (OSError, ValueError, TypeError, KeyError):
-            log.warning("%s is damaged: the player starts with new plans", path)
-            return cls.new(persona, seed, path, rng)
+            log.warning("%s: damaged, the player starts with new plans", record)
+            return cls.new(persona, seed, record, rng)
         return plan
 
     def save(self) -> None:
-        if self.path is None:
+        if self.record is None:
             return
-        kept = {"aims": [asdict(w) for w in self.aims.wanted], "skills": self.skills, "content": asdict(self.content),
+        self.record.save({"aims": [asdict(w) for w in self.aims.wanted], "skills": self.skills, "content": asdict(self.content),
                 "goal": asdict(self.goal) if self.goal else None, "ways": self.ways, "tonight": self.tonight,
                 "hours": round(self.hours, 3), "way_since": round(self.way_since, 3), "faded": self.faded,
                 "tally": asdict(self.tally),
-                "met": self.met, "places": self.places, "made": self.made, "bought": self.bought}
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(self.path)
+                "met": self.met, "places": self.places, "made": self.made, "bought": self.bought})
 
     # -- what the rest of the agent asks -----------------------------------------------------------------------------------
 

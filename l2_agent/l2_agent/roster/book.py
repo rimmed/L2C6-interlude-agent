@@ -5,11 +5,10 @@ what it does about it, and how often that has helped. Old experience fades, so a
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 
+from ..store import Record
 from .need import KINDS, Need
 
 log = logging.getLogger(__name__)
@@ -59,7 +58,7 @@ class Tries:
 class NeedBook:
     """The needs of one player, felt with the character it plays most."""
 
-    path: Path | None = None
+    record: Record | None = None
     hours: float = 0.0
     session: float = 0.0
     troubles: dict[str, Trouble] = field(default_factory=dict)
@@ -67,27 +66,23 @@ class NeedBook:
     known: dict[str, Tries] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, path: Path) -> "NeedBook":
+    def load(cls, record: Record) -> "NeedBook":
         try:
-            kept = json.loads(path.read_text(encoding="utf-8"))
-            return cls(path, kept["hours"], kept["session"],
+            kept = record.load()
+            if kept is None:
+                return cls(record)
+            return cls(record, kept["hours"], kept["session"],
                        {k: Trouble(**v) for k, v in kept["troubles"].items() if k in KINDS},
                        {k: Tries(**v) for k, v in kept["known"].items()} if kept.get("judged") == JUDGED else {})
-        except FileNotFoundError:
-            pass
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
-            log.warning("%s is damaged: the player has forgotten what it lacks", path)
-        return cls(path)
+            log.warning("%s: damaged, the player has forgotten what it lacks", record)
+            return cls(record)
 
     def save(self) -> None:
-        if self.path is None:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        new = self.path.with_suffix(".tmp")
-        new.write_text(json.dumps({"judged": JUDGED, "hours": self.hours, "session": self.session,
-                                   "troubles": {k: asdict(t) for k, t in self.troubles.items()},
-                                   "known": {k: asdict(t) for k, t in self.known.items()}}, indent=1), encoding="utf-8")
-        new.replace(self.path)
+        if self.record is not None:
+            self.record.save({"judged": JUDGED, "hours": self.hours, "session": self.session,
+                              "troubles": {k: asdict(t) for k, t in self.troubles.items()},
+                              "known": {k: asdict(t) for k, t in self.known.items()}})
 
     # -- while it plays --------------------------------------------------------------------------------------------------
 

@@ -21,6 +21,7 @@ from l2_agent.society.router import intent_of, ALL, COMMAND, ME, NOBODY, PARTY, 
 from l2_agent.society.society import Society
 from l2_agent.society.style import ChatStyle, ukrainian
 from l2_agent.society.talker import TemplateBackend
+from l2_agent.store import file_record
 
 
 class RouterTest(unittest.TestCase):
@@ -251,14 +252,14 @@ class MemoryTest(unittest.TestCase):
 
     def test_relations_and_lines_survive(self):
         with tempfile.TemporaryDirectory() as d:
-            state = SocialState("Bramwell", Path(d) / "Bramwell.json")
+            state = SocialState("Bramwell", file_record(Path(d) / "Bramwell.json"))
             for i in range(30):
                 state.conversations.add("Seliora", "Seliora", f"line {i}")
             state.relations.note("Seliora", "gift", "дала шоти")
             state.relations.note("Seliora", "gift")
             state.relations.note("Troll", "insult")
             state.save()
-            again = SocialState("Bramwell", Path(d) / "Bramwell.json")
+            again = SocialState("Bramwell", file_record(Path(d) / "Bramwell.json"))
             self.assertEqual(len(again.conversations.last("Seliora")), 20)
             self.assertEqual(again.relations.attitude("Seliora"), 0.3)
             self.assertEqual(again.relations.friends(), {"Seliora"})

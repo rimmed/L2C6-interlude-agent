@@ -14,6 +14,7 @@ from l2_agent.market.desk import SHOT_RECIPE_BID
 from l2_agent.society.haggle import item_of, parse_offer
 from l2_agent.society.market_talk import MarketTalk
 from l2_agent.society.router import TRADE, classify
+from l2_agent.store import file_record
 from tests.test_crafter import RECIPE, SHOT, SOULSHOT, CrafterCase, World
 
 NAMES = {1: "Recipe: Soulshot: D-Grade", 2: "Recipe: Blessed Spiritshot D", 3: "Recipe: Great Sword", 4: "Recipe: Great Sword (60%)",
@@ -38,10 +39,10 @@ class CommissionsTest(unittest.TestCase):
     def test_the_best_price_for_a_day_and_over_a_restart(self):
         with tempfile.TemporaryDirectory() as d:
             now, path = [1000.0], Path(d) / "a" / "x.json"
-            c = Commissions(path, lambda: now[0])
+            c = Commissions(file_record(path), lambda: now[0])
             c.heard(1, "Ann", 5000, "Dion")
             c.heard(1, "Bob", 9000, "Gludin")
-            again = Commissions(path, lambda: now[0])
+            again = Commissions(file_record(path), lambda: now[0])
             self.assertEqual((again.of(1).buyer, again.prices()), ("Bob", {1: 9000}))
             again.done(1, "Bob")
             self.assertEqual(again.of(1).buyer, "Ann")

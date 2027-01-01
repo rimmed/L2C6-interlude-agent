@@ -17,6 +17,7 @@ from l2_agent.craft import Bill, Recipe, Step, Stockroom, Workshop
 from l2_agent.craft.planner import GOODS_MOST
 from l2_agent.craft.workshop import Made
 from l2_agent.society.market_talk import MarketTalk
+from l2_agent.store import file_record
 from tests import test_crafter
 from tests.test_crafter import CRYSTAL, RECIPE, SOULSHOT, CrafterCase, World, _row
 
@@ -245,14 +246,14 @@ class StockroomTest(GearCase):
     def test_remembers(self):
         with tempfile.TemporaryDirectory() as d:
             path, trader = Path(d) / "a.json", SimpleNamespace()
-            room = Stockroom(trader, None, path)
+            room = Stockroom(trader, None, file_record(path))
             self.assertIs(trader.stockroom, room)
             room.moved(STEM, 100)
             room.moved(STEM, -30)
             room.moved(COAL, -5)
-            self.assertEqual(Stockroom(None, None, path).counts, {STEM: 70})
+            self.assertEqual(Stockroom(None, None, file_record(path)).counts, {STEM: 70})
             room.seen([{"item_id": COAL, "count": 3}])
-            self.assertEqual(Stockroom(None, None, path).counts, {COAL: 3})
+            self.assertEqual(Stockroom(None, None, file_record(path)).counts, {COAL: 3})
 
     def test_a_look_into_the_warehouse(self):
         with tempfile.TemporaryDirectory() as d:
@@ -260,11 +261,11 @@ class StockroomTest(GearCase):
             trader = SimpleNamespace(no_warehouse=set())
             trader.withdraw = lambda _npc, ids: trader.stockroom.seen([{"item_id": STEM, "count": 35}]) or sorted(ids)
             keeper = SimpleNamespace(nearest_type=lambda _, exclude: 1)
-            room = Stockroom(trader, keeper, path)
+            room = Stockroom(trader, keeper, file_record(path))
             room.moved(COAL, 4)
-            self.assertFalse(Stockroom(None, None, path).known)  # what was there before the deposit is not
+            self.assertFalse(Stockroom(None, None, file_record(path)).known)  # what was there before the deposit is not
             self.assertTrue(room.look())
-            kept = Stockroom(None, None, path)
+            kept = Stockroom(None, None, file_record(path))
             self.assertEqual((kept.known, kept.counts), (True, {STEM: 35}))
             trader.withdraw = lambda *_: []  # an empty one shows no list
             self.assertTrue(Stockroom(trader, keeper).look())

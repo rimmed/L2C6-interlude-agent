@@ -25,6 +25,7 @@ from l2_agent.llm.prompts import plan_system
 from l2_agent.persona import MOTIVES, TRAITS, Persona
 from l2_agent.society.clan_talk import ClanTalk
 from l2_agent.society.party_wish import PartyWish
+from l2_agent.store import file_record
 
 USUAL = {"trade": 0.3, "craft": 0.3, "talk": 0.3, "team": 0.3, "fight": 0.3}
 
@@ -34,7 +35,7 @@ def persona(**values) -> Persona:
 
 
 def plan_of(seed: int = 1, path: Path | None = None, **values) -> PlayerPlan:
-    return PlayerPlan.new(persona(**values), f"p{seed}", path, random.Random(seed))
+    return PlayerPlan.new(persona(**values), f"p{seed}", path and file_record(path), random.Random(seed))
 
 
 class AimTest(unittest.TestCase):
@@ -136,14 +137,14 @@ class PlanTest(unittest.TestCase):
             plan.met["Ann"] = 2
             plan.played(1.0, PlayerView(level=20))
             plan.save()
-            again = PlayerPlan.load(path, plan.persona, "p6")
+            again = PlayerPlan.load(file_record(path), plan.persona, "p6")
             self.assertEqual((again.aims, again.ways, again.goal, again.met, again.content),
                              (plan.aims, plan.ways, plan.goal, plan.met, plan.content))
             kept = json.loads(path.read_text(encoding="utf-8"))
             path.write_text(json.dumps({**kept, "aims": [{"aim": "gone", "weight": 1.0}]}), encoding="utf-8")
-            self.assertTrue(PlayerPlan.load(path, plan.persona, "p6").aims.wanted)
+            self.assertTrue(PlayerPlan.load(file_record(path), plan.persona, "p6").aims.wanted)
             path.write_text("{", encoding="utf-8")
-            self.assertTrue(PlayerPlan.load(path, plan.persona, "p6").aims.wanted)
+            self.assertTrue(PlayerPlan.load(file_record(path), plan.persona, "p6").aims.wanted)
 
 
 class WishTest(unittest.TestCase):

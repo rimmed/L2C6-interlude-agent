@@ -25,6 +25,7 @@ from l2_agent.market.prices import NPC_TAX, PriceBook
 from l2_agent.market.stock import Batch
 from l2_agent.market.town_shops import TownShops
 from l2_agent.society.market_talk import MarketTalk
+from l2_agent.store import file_record
 from l2_client import packets
 
 WARRIOR, CLERIC = 1, 15
@@ -317,7 +318,7 @@ class DemandTest(MarketCase):
     def memory(self):
         clock = Clock()
         kind = lambda i: f"{ITEMS[i]['bodypart']}/{ITEMS[i]['crystal_type']}"
-        return DemandMemory(kind, Path(self._dir.name) / "d.json", clock), clock
+        return DemandMemory(kind, file_record(Path(self._dir.name) / "d.json"), clock), clock
 
     def test_the_unsold_and_the_asked_for(self):
         memory, clock = self.memory()

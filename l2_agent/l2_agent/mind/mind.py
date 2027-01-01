@@ -34,6 +34,7 @@ from ..navigation import Frozen
 from ..roles import role_of
 from ..rooms.table import dungeon_at
 from ..social import TOO_FAR, TRADE_REFUSALS, Social
+from ..store import CharacterStore, FileStore
 from ..talk.chooser import ReplyChooser
 from . import healer as _healer
 from . import party_play as _party_play
@@ -44,7 +45,7 @@ from .events import EventFeed
 from .favour import BuffFavour
 from .hot import HotReload
 from .party_play import PartyPlay
-from .port import MindPort, write_json
+from .port import MindPort
 from .rally import AHEAD, AT_EXIT, NOBODY, WITH, Rally
 from .tuning import Tuning
 
@@ -113,7 +114,7 @@ NO_WAY_BACK_Z = -7000
 #: the potions the status counts one by one: haste (attack speed, then run speed), healing, mana
 POTIONS_SHOWN = (1375, 735, 1374, 734, 1539, 1061, 1060, 728, 726)
 SCROLL_OF_ESCAPE = 736
-#: the mode is kept in mode.json; after a new login within this long the character goes on with it
+#: the mode is kept (``CharacterStore.mode``); after a new login within this long the character goes on with it
 MODE_KEEP_S = 1800.0
 #: walks to a player it wants to trade with, who may walk on meanwhile
 TRADE_WALKS = 4
@@ -178,6 +179,7 @@ class Mind:
         self.character = character
         s = self.session = character.session
         self.port = MindPort(character.home)
+        self.store = CharacterStore(FileStore(mind=self.port.dir.parent), character.home)
         self.book = DirectiveBook()
         self.feed = EventFeed(s)
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)
@@ -200,7 +202,7 @@ class Mind:
         if character.market is not None and character.market.offline.returned:
             self.feed.emit("offline_back", **character.market.offline.returned)  # what the offline store did
         self.options: list = []
-        self.tuning = Tuning(self.port.dir / "tuning.json")
+        self.tuning = Tuning(self.store.tuning)
         self.tuning.reload()
         self._tuning_at = 0.0
         self._mind_at = time.time()  # when the mind last sent a command
@@ -253,8 +255,10 @@ class Mind:
     def _restore_mode(self) -> None:
         """A new login soon after the last one (a crash, a restart): go on with the mode the mind had set."""
         try:
-            saved = json.loads((self.port.dir / "mode.json").read_text())
+            saved = self.store.mode.load()
         except (OSError, ValueError):
+            return
+        if saved is None:
             return
         if time.time() - float(saved.get("time", 0)) > MODE_KEEP_S or saved.get("kind") in (None, "hold"):
             return
@@ -262,19 +266,19 @@ class Mind:
             directive = parse_command({"kind": saved["kind"], "args": saved.get("args") or {},
                                        "why": f"after a new login: {saved.get('why', '')}"[:300]})
         except CommandError as exc:
-            log.warning("mode.json: %s", exc)
+            log.warning("The mode of before: %s", exc)
             return
         self.book.add(directive)
         self.feed.emit("mode_restored", what=directive.kind, args=directive.args)
         log.info("Goes on with %s %s", directive.kind, directive.args)
 
     def _save_mode(self, now: float) -> None:
-        """mode.json: the mode in force, written when it changes and once a minute (its time says it is recent)."""
+        """The mode in force, written when it changes and once a minute (its time says it is recent)."""
         mode = self.book.mode
         if self._mode_saved[0] == mode.id and now - self._mode_saved[1] < 60.0:
             return
         self._mode_saved = (mode.id, now)
-        write_json(self.port.dir / "mode.json", {"kind": mode.kind, "args": mode.args, "why": mode.why, "time": now})
+        self.store.mode.save({"kind": mode.kind, "args": json.loads(json.dumps(mode.args, default=str)), "why": mode.why, "time": now})
 
     def _tell(self, text: str, directive: str = "", holds=None, now: float | None = None) -> None:
         """A plain line of the play for the party, in words not said lately, or left out (:mod:`..talk.phrases`)."""

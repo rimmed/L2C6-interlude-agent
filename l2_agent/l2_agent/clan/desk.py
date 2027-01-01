@@ -13,7 +13,6 @@ from __future__ import annotations
 import logging
 import random
 import time
-from pathlib import Path
 
 from l2_client import packets
 
@@ -21,6 +20,7 @@ from ..dialog import Talker
 from ..session import Session
 from ..trade import Trader
 from ..travel import Traveller
+from ..store import Record
 from .ambition import CLAN_LEVEL as AMBITION_LEVEL
 from .ambition import PART_MONSTERS
 from .ambition import QUEST as AMBITION_QUEST
@@ -106,7 +106,7 @@ class ClanDesk:
     """One character's clan business."""
 
     def __init__(self, session: Session, agent: str, persona, traveller: Traveller, talker: Talker, trader: Trader,
-                 state_dir: Path, reserve: int = 0, rng: random.Random | None = None, plan=None, own: str = ""):
+                 record: Record, reserve: int = 0, rng: random.Random | None = None, plan=None):
         self.session = session
         self.persona = persona
         self.rng = rng or random.Random()
@@ -116,7 +116,7 @@ class ClanDesk:
         self.leaning = ClanLeaning.of(persona)
         if plan is not None:  # what the player wants tonight (``l2_agent.aims``)
             self.leaning = self.leaning.lifted(plan.lift("clan"), plan.lift("lead"))
-        self.memory = ClanMemory(agent, Path(state_dir) / "clan" / f"{own or agent}.json")
+        self.memory = ClanMemory(agent, record)
         self.choice = ClanChoice(self.leaning, self.memory, self.rng)
         self.leader = ClanLeader(self.leaning, self.memory, rng=self.rng)
         self.calendar = ClanCalendar(self.leaning)

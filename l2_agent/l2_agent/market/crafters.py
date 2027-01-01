@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+
+from ..store import Record
 
 #: a store seen this long ago may stand there still: it is worth the way; a crafter not met for so long is forgotten
 SITS_S, KNOWN_S = 1800.0, 3 * 24 * 3600.0
@@ -32,11 +32,11 @@ class Crafter:
 class KnownCrafters:
     """The memory of one player."""
 
-    def __init__(self, path: Path | None = None, clock: Callable[[], float] = time.time):
-        self.path = path
+    def __init__(self, record: Record | None = None, clock: Callable[[], float] = time.time):
+        self.record = record
         self.clock = clock
         self.met: dict[str, Crafter] = {}
-        if path is not None and path.exists():
+        if record is not None:
             self._load()
 
     def seen(self, name: str, town: str, fees: dict[int, int], max_mp: int = 0) -> None:
@@ -82,16 +82,12 @@ class KnownCrafters:
         return now - crafter.at < SITS_S and now >= crafter.off_until
 
     def _save(self) -> None:
-        if self.path is None:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        new = self.path.with_suffix(".tmp")
-        new.write_text(json.dumps([asdict(c) for c in self.met.values()]), encoding="utf-8")
-        new.replace(self.path)
+        if self.record is not None:
+            self.record.save([asdict(c) for c in self.met.values()])
 
     def _load(self) -> None:
         try:
-            for row in json.loads(self.path.read_text(encoding="utf-8")):
+            for row in self.record.load() or []:
                 self.met[row["name"]] = Crafter(**{**row, "fees": {int(i): int(f) for i, f in row["fees"].items()}})
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             self.met = {}

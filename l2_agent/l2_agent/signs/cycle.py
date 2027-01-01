@@ -6,16 +6,15 @@ period and who won. It is kept between runs: the client has no way to ask the se
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import time
-from pathlib import Path
 
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
 from ..dialog import html_text
+from ..store import Record
 from .catalog import AVARICE, COMPETITION, DAWN, DUSK, GNOSIS, NULL, PERIODS, RECRUITING, RESULTS, STRIFE, VALIDATION
 
 log = logging.getLogger(__name__)
@@ -38,9 +37,9 @@ STALE_S = 6 * 3600.0
 class SignsCycle:
     """The period, the winner, the seals and the character's own side and seal."""
 
-    def __init__(self, session, path: Path):
+    def __init__(self, session, record: Record):
         self.session = session
-        self.path = path
+        self.record = record
         self.period: int | None = None
         #: the side that won the last competition (in the results and validation periods), NULL: a tie
         self.winner: int | None = None
@@ -62,11 +61,11 @@ class SignsCycle:
     # -- persistence -----------------------------------------------------------------------------------------------
 
     def _load(self) -> None:
-        if not self.path.exists():
-            return
         try:
-            d = json.loads(self.path.read_text())
+            d = self.record.load()
         except (OSError, ValueError):
+            return
+        if d is None:
             return
         self.period, self.winner = d.get("period"), d.get("winner")
         self.seals = {int(k): v for k, v in (d.get("seals") or {}).items()}
@@ -75,13 +74,9 @@ class SignsCycle:
         self.contributed, self.rewarded = d.get("contributed", 0), d.get("rewarded", False)
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"period": self.period, "winner": self.winner, "seals": self.seals,
-                                   "cabal": self.cabal, "seal": self.seal, "seen_at": self.seen_at,
-                                   "cabal_at": self.cabal_at, "contributed": self.contributed,
-                                   "rewarded": self.rewarded}))
-        tmp.replace(self.path)
+        self.record.save({"period": self.period, "winner": self.winner, "seals": self.seals,
+                          "cabal": self.cabal, "seal": self.seal, "seen_at": self.seen_at,
+                          "cabal_at": self.cabal_at, "contributed": self.contributed, "rewarded": self.rewarded})
 
     # -- what it knows ---------------------------------------------------------------------------------------------
 

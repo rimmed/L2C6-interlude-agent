@@ -5,9 +5,9 @@ mind's folder, read again whenever it changes, or the ``tune`` command (the agen
 
 from __future__ import annotations
 
-import json
 import logging
-from pathlib import Path
+
+from ..store import Record
 
 log = logging.getLogger(__name__)
 
@@ -112,23 +112,20 @@ def check(values: dict) -> dict[str, float]:
 class Tuning(dict):
     """The current numbers: the defaults with ``tuning.json`` on top."""
 
-    def __init__(self, path: Path):
+    def __init__(self, record: Record):
         super().__init__(DEFAULTS)
-        self.path = path
-        self._mtime = -1.0
+        self.record = record
+        self._read_at = None
 
     def reload(self) -> bool:
-        """Read the file again if it changed; whether something changed."""
-        try:
-            mtime = self.path.stat().st_mtime
-        except FileNotFoundError:
+        """Read them again if they changed; whether something changed."""
+        version = self.record.version()
+        if version is None or version == self._read_at:
             return False
-        if mtime == self._mtime:
-            return False
-        self._mtime = mtime
+        self._read_at = version
         try:
-            values = check(json.loads(self.path.read_text() or "{}"))
-        except (ValueError, json.JSONDecodeError) as exc:
+            values = check(self.record.load() or {})
+        except ValueError as exc:
             log.warning("tuning.json ignored: %s", exc)
             return False
         self.clear()
@@ -138,14 +135,11 @@ class Tuning(dict):
         return True
 
     def save(self, values: dict) -> None:
-        """Merge ``values`` into the file (and into the numbers at once)."""
+        """Merge ``values`` into the kept ones (and into the numbers at once)."""
         values = check(values)
         try:
-            old = json.loads(self.path.read_text()) if self.path.exists() else {}
-        except json.JSONDecodeError:
+            old = self.record.load() or {}
+        except ValueError:
             old = {}
-        old.update(values)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(old, indent=1))
-        tmp.replace(self.path)
+        self.record.save({**old, **values})
         self.reload()

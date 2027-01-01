@@ -19,6 +19,7 @@ from .agent import Agent
 from .config import STATE_DIR, CharacterConfig
 from .regions import RACES
 from .session import SessionConfig
+from .store import FileStore
 
 JOURNAL_DIR = STATE_DIR / "journal"
 
@@ -91,8 +92,8 @@ def main(argv: list[str] | None = None) -> int:
         from .newcomer import Newcomer  # noqa: PLC0415
         from .persona import Persona  # noqa: PLC0415
 
-        persona = Persona.load(STATE_DIR / "persona" / f"{args.agent}.json", args.agent)  # the player is there first
-        logins = [Newcomer(args.agent, persona, STATE_DIR).join(login(args.agent, "", None, 0))]
+        persona = Persona.load(FileStore().record("persona", args.agent), args.agent)  # the player is there first
+        logins = [Newcomer(args.agent, persona, FileStore()).join(login(args.agent, "", None, 0))]
     for text in args.character:
         account, password, name, class_id = text.split(",")
         logins.append(login(account, password, name, int(class_id)))

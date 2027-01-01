@@ -28,6 +28,7 @@ from l2_agent.dialog import Talker
 from l2_agent.mind import directives
 from l2_agent.persona import MOTIVES, TRAITS, Persona
 from l2_agent.session import Dialog, parse_buttons, parse_fields, parse_links
+from l2_agent.store import file_record
 from l2_client import packets
 
 DATA = Path(__file__).resolve().parents[2] / "L2J_Mobius" / "L2J_Mobius_CT_0_Interlude" / "dist" / "game" / "data"
@@ -526,8 +527,8 @@ class DeskTest(unittest.TestCase):
     def desk(self, s: FakeSession, who: Persona = BOSS, server=None, stored: int = 0, things=None) -> ClanDesk:
         master = Master(s, server)
         self.trader = FakeTrader(s, stored, things=things)
-        desk = ClanDesk(s, "agent1", who, Walk(village_master()), master, self.trader, Path(self.folder.name),
-                        reserve=50000, rng=random.Random(2))
+        desk = ClanDesk(s, "agent1", who, Walk(village_master()), master, self.trader,
+                        file_record(Path(self.folder.name) / "agent1.json"), reserve=50000, rng=random.Random(2))
         desk.master = master
         return desk
 
@@ -646,7 +647,7 @@ class DeskTest(unittest.TestCase):
             in_clan(s, leader="Aldric")
             s.clan.members["mira"] = ClanMember("Mira", 40, 0, packets.PLEDGE_ACADEMY, True)
             member = self.desk(s)
-            member.memory = ClanMemory("Mira", Path(self.folder.name) / f"{why}.json")
+            member.memory = ClanMemory("Mira", file_record(Path(self.folder.name) / f"{why}.json"))
             member.watch()
             name = s.clan.name
             s.clan = ClanState()
@@ -669,7 +670,7 @@ class DeskTest(unittest.TestCase):
         boss.watch(now + 3601)
         self.assertFalse(boss.memory.takes_new(now + 86399.0))
         self.assertTrue(boss.memory.takes_new(now + 86401.0))
-        self.assertFalse(ClanMemory(boss.memory.agent, boss.memory.path).takes_new(now + 2))  # kept over a restart
+        self.assertFalse(ClanMemory(boss.memory.agent, boss.memory.record).takes_new(now + 2))  # kept over a restart
 
     def test_a_call_heard_before_the_member_list(self):
         """The leader calls the moment somebody joins: the list of members comes later, and nobody was thrown out."""
@@ -1163,7 +1164,7 @@ class MindTest(unittest.TestCase):
         mind = Mind.__new__(Mind)
         mind.session = s
         mind.character = SimpleNamespace(clan_desk=ClanDesk(s, "agent1", BOSS, Walk(None), Master(s), FakeTrader(s),
-                                                            Path(folder.name)))
+                                                            file_record(Path(folder.name) / "agent1.json")))
         return mind
 
     def test_invite_needs_the_player_in_sight_the_right_and_room(self):

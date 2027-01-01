@@ -24,7 +24,6 @@ from __future__ import annotations
 import logging
 import random
 import time
-from pathlib import Path
 
 from l2_client import packets
 
@@ -32,6 +31,7 @@ from ..dialog import Talker, html_text
 from ..hunting import Hunter
 from ..trade import Trader
 from ..travel import Traveller
+from ..store import Record
 from .catalog import (
     ANCIENT_ADENA,
     ANCIENT_SCROLL,
@@ -81,7 +81,7 @@ class SignsDesk:
     """What one character does about the Seven Signs and how."""
 
     def __init__(self, session, agent: str, traits: dict, motives: dict, traveller: Traveller, talker: Talker,
-                 trader: Trader, hunter: Hunter, state_dir: Path, rng: random.Random | None = None):
+                 trader: Trader, hunter: Hunter, record: Record, rng: random.Random | None = None):
         self.session = session
         self.agent = agent
         self.traits = traits
@@ -92,7 +92,7 @@ class SignsDesk:
         self.rng = rng or random.Random()
         self.catalog = SignsCatalog(session.knowledge)
         self.journal = SignsLog(agent)
-        self.cycle = SignsCycle(session, Path(state_dir) / "signs" / f"{session.cfg.account}.json")
+        self.cycle = SignsCycle(session, record)
         self.priest = SignsPriest(session, traveller, talker, self.catalog, self.cycle, self.journal)
         self.dungeons = Dungeons(session, traveller, talker, self.catalog, self.cycle, self.journal)
         self.seeker = MammonSeeker(session, traveller, self.dungeons, self.catalog, self.journal)

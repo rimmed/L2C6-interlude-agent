@@ -15,6 +15,7 @@ from l2_agent.session import parse_buttons, parse_fields, parse_links
 from l2_agent.signs.catalog import AVARICE, COMPETITION, DAWN, DUSK, GNOSIS, NULL, RECRUITING, VALIDATION
 from l2_agent.signs.cycle import SignsCycle
 from l2_agent.signs.desk import SignsDesk
+from l2_agent.store import file_record
 
 HTML = Path(__file__).resolve().parents[2] / "L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/game/data/html/seven_signs"
 
@@ -24,7 +25,7 @@ def page(name: str) -> str:
 
 
 def cycle(tmp: str) -> SignsCycle:
-    return SignsCycle(SimpleNamespace(listeners=[]), Path(tmp) / "cycle.json")
+    return SignsCycle(SimpleNamespace(listeners=[]), file_record(Path(tmp) / "cycle.json"))
 
 
 @unittest.skipUnless(HTML.exists(), "the datapack's html is not next to the agent")

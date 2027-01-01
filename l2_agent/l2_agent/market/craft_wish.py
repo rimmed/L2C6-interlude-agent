@@ -10,17 +10,16 @@ never make a piece.
 
 from __future__ import annotations
 
-import json
 import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
 from ..craft.bill import Bill
 from ..craft.recipes import Recipe
 from ..income import HOUR_PER_LEVEL
 from ..knowledge import GRADED_SHOTS
+from ..store import Record
 from .crafters import Crafter, KnownCrafters
 from .journal import MarketLog
 
@@ -87,7 +86,7 @@ class CraftWish:
     def __init__(self, session, known: KnownCrafters, better: Callable[[int], float], sources, demand,
                  have: Callable[[int], int], risk: float = 0.5, shots: Callable[[], dict[int, int]] = dict,
                  makes: Callable[[int], bool] = lambda _item_id: False, saved: Callable[[], int] = lambda: 0,
-                 path: Path | None = None, log: MarketLog | None = None, clock: Callable[[], float] = time.time):
+                 record: Record | None = None, log: MarketLog | None = None, clock: Callable[[], float] = time.time):
         self.session = session
         self.known = known
         #: how much better than the worn a piece is, 0: it does not want it (``GearWish.better``)
@@ -103,7 +102,7 @@ class CraftWish:
         self.makes = makes
         #: adena that is not to be spent
         self.saved = saved
-        self.path = path
+        self.record = record
         self.log = log
         self.clock = clock
         #: the chosen recipe, how much of its goods was there at most and when that was; recipe -> left alone until then
@@ -111,7 +110,7 @@ class CraftWish:
         self.left: dict[int, float] = {}
         self._recipes: tuple[frozenset[int], dict[int, Recipe]] = (frozenset(), {})
         self._looked: tuple[float, CraftPlan | None] = (-LOOKED_S, None)
-        if path is not None and path.exists():
+        if record is not None:
             self._load()
 
     # -- the chosen one --------------------------------------------------------------------------------------------------
@@ -293,17 +292,14 @@ class CraftWish:
     # -- kept between runs -----------------------------------------------------------------------------------------------
 
     def _save(self) -> None:
-        if self.path is None:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        new = self.path.with_suffix(".tmp")
-        new.write_text(json.dumps({"chosen": self.chosen, "best": self.best, "best_at": self.best_at, "left": self.left}),
-                       encoding="utf-8")
-        new.replace(self.path)
+        if self.record is not None:
+            self.record.save({"chosen": self.chosen, "best": self.best, "best_at": self.best_at, "left": self.left})
 
     def _load(self) -> None:
         try:
-            kept = json.loads(self.path.read_text(encoding="utf-8"))
+            kept = self.record.load()
+            if kept is None:
+                return
             self.chosen, self.best, self.best_at = int(kept["chosen"]), float(kept["best"]), float(kept["best_at"])
             self.left = {int(i): float(at) for i, at in kept["left"].items()}
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
