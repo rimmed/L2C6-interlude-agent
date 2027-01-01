@@ -26,6 +26,9 @@ SESSION_H = 0.5
 HELPED = 0.5
 #: how much of the experience with a remedy is left after each session it is not tried in
 FADES = 0.93
+#: what was learned of the remedies by another measure is not read: before 2, a remedy taken up in the middle of a session was
+#: blamed for all of it (the night to 2027-01-01: 260 tries, none had helped)
+JUDGED = 2
 
 
 @dataclass
@@ -39,6 +42,9 @@ class Trouble:
     #: what the player does about it, and what the need cost when it took that up
     remedy: str = ""
     before: float = 0.0
+    #: what it had cost in this session, and the session's hours, when the player took that up: only what came after counts
+    lost_before: float = 0.0
+    from_h: float = 0.0
 
 
 @dataclass
@@ -66,7 +72,7 @@ class NeedBook:
             kept = json.loads(path.read_text(encoding="utf-8"))
             return cls(path, kept["hours"], kept["session"],
                        {k: Trouble(**v) for k, v in kept["troubles"].items() if k in KINDS},
-                       {k: Tries(**v) for k, v in kept["known"].items()})
+                       {k: Tries(**v) for k, v in kept["known"].items()} if kept.get("judged") == JUDGED else {})
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
@@ -78,7 +84,7 @@ class NeedBook:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         new = self.path.with_suffix(".tmp")
-        new.write_text(json.dumps({"hours": self.hours, "session": self.session,
+        new.write_text(json.dumps({"judged": JUDGED, "hours": self.hours, "session": self.session,
                                    "troubles": {k: asdict(t) for k, t in self.troubles.items()},
                                    "known": {k: asdict(t) for k, t in self.known.items()}}, indent=1), encoding="utf-8")
         new.replace(self.path)
@@ -119,12 +125,14 @@ class NeedBook:
             tries.helped *= FADES
         for kind, trouble in self.troubles.items():
             cost = 10.0 * trouble.now / self.session
-            if trouble.remedy:
+            tried_h = self.session - trouble.from_h
+            if trouble.remedy and tried_h >= SESSION_H:
+                since = 10.0 * max(trouble.now - trouble.lost_before, 0.0) / tried_h
                 tries = self.known.setdefault(f"{kind}/{trouble.remedy}", Tries())
                 tries.tries += 1.0
-                tries.helped += cost <= HELPED * trouble.before
+                tries.helped += since <= HELPED * trouble.before
             trouble.sessions = trouble.sessions + 1 if cost >= FELT else 0
-            trouble.now = 0.0
+            trouble.now = trouble.lost_before = trouble.from_h = 0.0
         self.session = 0.0
         return True
 
@@ -133,6 +141,7 @@ class NeedBook:
         trouble = self.troubles.get(kind)
         if trouble is not None and trouble.remedy != remedy:
             trouble.remedy, trouble.before = remedy, self.loss(kind)
+            trouble.lost_before, trouble.from_h = trouble.now, self.session
 
     def remedies(self) -> dict[str, str]:
         """Need -> what it does about it."""

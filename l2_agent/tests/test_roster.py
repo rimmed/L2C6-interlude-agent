@@ -113,6 +113,32 @@ class BookTest(Folder):
         b.end_session()
         self.assertGreater(b.chance(GEAR, "buy", 0.6), 0.6)
 
+    def test_a_remedy_answers_only_for_the_time_after_it_was_taken_up(self):
+        b = book({GEAR: 3.0})
+        b.played(4.0, {GEAR: 2.0})  # the session before a crash; the player starts again and decides now
+        b.take(GEAR, "buy")
+        b.played(2.0, {GEAR: 0.0})
+        b.end_session()
+        self.assertEqual((b.known["gear/buy"].tries, b.known["gear/buy"].helped), (1.0, 1))
+
+    def test_a_few_minutes_judge_no_remedy(self):
+        b = book({GEAR: 3.0})
+        b.played(4.0, {GEAR: 2.0})
+        b.take(GEAR, "buy")
+        b.played(0.1, {GEAR: 0.05})
+        self.assertTrue(b.end_session())
+        self.assertEqual(b.known, {})
+
+    def test_what_was_judged_by_the_old_measure_is_forgotten(self):
+        path = self.dir / "needs" / "a.json"
+        b = vain(book({GEAR: 3.0}, path=path), GEAR, "buy")
+        b.save()
+        kept = json.loads(path.read_text())
+        del kept["judged"]
+        path.write_text(json.dumps(kept))
+        old = NeedBook.load(path)
+        self.assertEqual((old.known, old.loss(GEAR)), ({}, b.loss(GEAR)))
+
     def test_the_file(self):
         path = self.dir / "needs" / "a.json"
         b = book({GEAR: 3.0}, path=path)
@@ -155,7 +181,7 @@ class ChoiceTest(unittest.TestCase):
     def test_the_next_one_is_dearer(self):
         b = vain(book({HEALING: 3.0, BUFFS: 1.5}), HEALING, "careful")
         choice = RemedyChoice(persona(teamplay=0.0, social=0.0, **PATIENT), b)
-        gains = [w.gain if (w := choice.character(Situation(25, 1, others=n))) else 0.0 for n in range(5)]
+        gains = [w.gain if (w := choice.character(Situation(25, 1, others=n))) else 0.0 for n in range(8)]
         self.assertEqual(gains, sorted(gains, reverse=True))
         self.assertEqual(gains[-1], 0.0)
 
@@ -362,6 +388,17 @@ class AgentTest(Folder):
         a._to_the_main_one()
         self.assertEqual(went, [(1, 2, 3)])
 
+    def test_a_session_that_ends_badly_counts_as_well(self):
+        a = self.agent()
+        a.needs.played(2.0, {GEAR: 1.0})
+        player = mock.Mock(account="one", left_offline=True)
+        player.play_round.return_value = False
+        player.log_out.side_effect = AttributeError("on the way out")
+        a.characters, a._play = [player], lambda c: setattr(a, "playing", player)
+        with self.assertRaises(AttributeError):
+            a.run()
+        self.assertEqual(NeedBook.load(self.dir / "needs" / "a.json").troubles[GEAR].sessions, 1)
+
     def test_who_goes_for_a_goal_has_no_needs(self):
         self.assertIsNone(self.agent(goal_level=20).roster)
 
@@ -414,8 +451,9 @@ class SenseTest(unittest.TestCase):
                 watch.tick()
         self.assertAlmostEqual(b.session, 5 / 60)
         self.assertGreater(b.troubles[BUFFS].now, 0.0)
+        session, c.session = c.session, None  # it left an offline store behind: the server closed the connection
         watch.close()
-        self.assertEqual(c.session.tickers, [])
+        self.assertEqual(session.tickers, [])
 
 
 class HelperTest(unittest.TestCase):
@@ -488,7 +526,7 @@ class SimulatorTest(unittest.TestCase):
         self.assertEqual(NeedWorld(60, 25, EMPTY, traits=HASTY).run().share("crafter"), 0.0)
 
     def test_loners_raise_a_healer_sooner(self):
-        shy, kind = (NeedWorld(200, 25, traits={"teamplay": v, "social": v}).run().share("healer") for v in (0.1, 0.9))
+        shy, kind = (NeedWorld(200, 25, traits={"teamplay": v, "social": v, **PATIENT}).run().share("healer") for v in (0.1, 0.9))
         self.assertGreater(shy, kind + 0.05)
 
 
