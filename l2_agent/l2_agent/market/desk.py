@@ -293,6 +293,8 @@ class MarketDesk:
             clan[ADENA] = 1
         if self.orders is not None:  # and the goods for what a crafter is to make for it
             clan = {**{i: most for i, (_, most) in self.orders.lacking().items()}, **clan}
+        if self.scrolls is not None:  # the scrolls it would read: the monsters that give them
+            clan = {**self.scrolls.hopes(), **clan}
         if self.craft is None:
             return clan
         return {**{i: price for i, (_, price) in self.craft.gear_goods().items()}, **self.craft.lacking(),
