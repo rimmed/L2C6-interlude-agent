@@ -27,6 +27,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass, field
 
+from ..knowledge import find_place
 from ..llm import prompts, schema
 from ..llm.log import LLMLog
 from ..llm.scheduler import LLMScheduler, Ticket
@@ -76,6 +77,7 @@ class _Mind:
     tries: int = 0
     retry_of: str | None = None
     recorder: MindRecorder | None = None
+    account: str = ""  # the character in the game: the player may have several behind one mind
 
 
 class LLMPlanner:
@@ -125,6 +127,12 @@ class LLMPlanner:
         if kind in QUIET:
             return
         mind = self._mind(agent, now)
+        if kind == "agent_started" and e.get("account"):
+            if mind.account != e["account"] and (mind.account or e["account"] != agent.account):
+                # another character: what the last one saw and planned is not its own (a dwarf of level 1 looked for a party in Dion)
+                mind.events.clear()
+                mind.wanted, mind.review, mind.ticket, mind.supplies_said = None, "", None, -1e9
+            mind.account = e["account"]
         mind.events.append(e)
         if kind in REVIEW_ON or (kind == "step_finished" and set(map(str, e.get("step") or [])) & TOWN_STEPS):
             mind.review = kind if kind != "step_finished" else "back in town"
@@ -186,7 +194,14 @@ class LLMPlanner:
         parsed = parse_answer(reply.text)
         commands, errors = [], list(parsed.errors)
         say_filter = ChatFilter(name=agent.name)
+        nowhere = _not_for_it(parsed.commands, agent.status)
+        errors += [f"travel: '{place}' is no hunting place for your level, so do not call others there either" for place in nowhere]
         for command in parsed.commands:
+            args = command.get("args") or {}
+            if command.get("kind") == "travel" and args.get("place") in nowhere:
+                continue
+            if command.get("kind") == "say" and any(p.lower() in str(args.get("text") or "").lower() for p in nowhere):
+                continue
             if command.get("kind") == "say":
                 args = dict(command.get("args") or {})
                 checked = say_filter.check(str(args.get("text") or ""))
@@ -227,3 +242,14 @@ class LLMPlanner:
     def _log(self, ticket: Ticket, check: dict, used, mind: _Mind) -> None:
         if self.log is not None:
             self.log.write(ticket, check=check, used=used, retry_of=mind.retry_of)
+
+
+def _not_for_it(commands: list[dict], status: dict) -> list[str]:
+    """
+    The places the answer travels to that are none for the character's level. 2027-01-01: one of level 4 heard somebody of level 32
+    look for a party, and called everybody to the same place.
+    """
+    known = status.get("places") or []
+    wanted = [str(c["args"]["place"]) for c in commands
+              if c.get("kind") == "travel" and (c.get("args") or {}).get("place") and not c["args"].get("level")]
+    return [place for place in wanted if known and find_place(place, known) is None]

@@ -258,6 +258,8 @@ class Mind:
             return
         if time.time() - float(saved.get("time", 0)) > MODE_KEEP_S or saved.get("kind") in (None, "hold"):
             return
+        if saved.get("account", self.character.home) != self.character.account:
+            return  # of another character of the player: a young one went to hunt with the party of the main one
         try:
             directive = parse_command({"kind": saved["kind"], "args": saved.get("args") or {},
                                        "why": f"after a new login: {saved.get('why', '')}"[:300]})
@@ -274,7 +276,8 @@ class Mind:
         if self._mode_saved[0] == mode.id and now - self._mode_saved[1] < 60.0:
             return
         self._mode_saved = (mode.id, now)
-        write_json(self.port.dir / "mode.json", {"kind": mode.kind, "args": mode.args, "why": mode.why, "time": now})
+        write_json(self.port.dir / "mode.json", {"kind": mode.kind, "args": mode.args, "why": mode.why, "time": now,
+                                                    "account": self.character.account})
 
     def _tell(self, text: str, directive: str = "", holds=None, now: float | None = None) -> None:
         """A plain line of the play for the party, in words not said lately, or left out (:mod:`..talk.phrases`)."""
@@ -1180,6 +1183,11 @@ class Mind:
                  "distance": round(math.hypot(p["x"] - x, p["y"] - y)),
                  **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}),
                  **({"taken": True} if all(map(self._is_taken, (p, *(p.get("spots") or ())))) else {}), **ordered(p)} for p in found]
+
+    def activity(self) -> str:
+        """The mode, where and with whom: a player that goes on to another place or another party has something new."""
+        mode, went = self.book.mode, self._went
+        return f"{mode.kind} {went[0] if went is not None else ''} {(mode.args or {}).get('leader') or ''}".strip()
 
     def _went_to(self) -> dict | None:
         """The place of the last journey and how far its middle is, for the status."""
