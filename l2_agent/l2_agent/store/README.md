@@ -38,7 +38,9 @@ with a store that has a `history` (the service) the chosen ones to the database 
 | `milestone` | level, class, death and who did it, clan, raid boss | for ever |
 | `play_session` | begin, end, level, experience and adena at both; told every five minutes, `lost`: nobody told how it ended | for ever |
 
-Not in it: each hunt, walk and target. `python -m l2_agent.testing.history_count` tells how many rows real logs make.
+Not in it: each hunt, walk and target. `python -m l2_agent.testing.history_count` tells how many rows real logs make: on
+2027-01-01, for a day of play, about 290 events, 34 deals (without those with merchants, which the logs did not name yet), 19
+milestones and 250 updates of a session.
 
 Nothing an agent must know may be kept in a raw log alone: after a week it is gone. What lies in the warehouse was read
 from the market log until 2027-01-01 and has a record of its own now (`market/stowed/`).

@@ -57,7 +57,7 @@ def tables(source, **line):
 
 class ChoiceTest(unittest.TestCase):
     def test_what_is_too_much_stays_in_the_raw_log(self):
-        for kind in ("hunt", "walk", "step", "buy"):
+        for kind in ("hunt", "walk", "step", "buy", "link"):
             self.assertEqual(tables("journal", kind=kind, status="ok"), [], kind)
         self.assertEqual(tables("journal", kind="tactic", status="note"), [])
         self.assertEqual(tables("journal", kind="quest_log", status="note", has={1: 2}), [])

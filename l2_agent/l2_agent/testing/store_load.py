@@ -166,7 +166,7 @@ def main() -> None:
     p.add_argument("--agents", type=int, default=2000)
     p.add_argument("--seconds", type=float, default=60.0)
     p.add_argument("--saves", type=float, default=2.3, help="pieces an agent saves in a minute")
-    p.add_argument("--events", type=float, default=0.9, help="rows of the history of an agent in a minute")
+    p.add_argument("--events", type=float, default=0.9, help="rows of the history of an agent in a minute (2027-01-01 measured: 0.4 and the sales to merchants)")
     p.add_argument("--lines", type=float, default=20.0, help="lines of talk in a second, all agents together")
     p.add_argument("--processes", type=int, default=4)
     p.add_argument("--pid", type=int, nargs="*", default=[], help="processes to measure: the service, the database")
