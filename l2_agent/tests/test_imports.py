@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 #: never in an agent (the A* is plain C through ctypes: no numba, llvmlite or scipy either)
-FORBIDDEN = ("pandas", "pyarrow", "duckdb", "sklearn", "matplotlib", "torch", "numba", "llvmlite", "scipy", "skia")
+FORBIDDEN = ("pandas", "pyarrow", "duckdb", "sklearn", "matplotlib", "torch", "numba", "llvmlite", "scipy", "skia", "pymysql")
 #: what an agent imports at the start and while it plays (lazily)
 AGENT_MODULES = ("l2_agent.__main__", "l2_agent.mind", "l2_agent.mind.mind", "l2_agent.kbservice.client",
                  "l2_agent.kbservice.localref", "l2_agent.memtrace", "l2_agent.geomap",

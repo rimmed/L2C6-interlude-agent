@@ -31,4 +31,21 @@ The supervisor of a long run starts the keeper at its beginning and after every 
 Nothing an agent must know may be kept in a raw log alone: after a week it is gone. What lies in the warehouse was read
 from the market log until 2027-01-01 and has a record of its own now (`market/stowed/`).
 
-Next: a `Store` behind a service that keeps the memory in MariaDB.
+## The database
+
+The schema `aden_agents` beside the game server's in MariaDB. **No agent uses it yet**; the service between the two comes
+next. Nothing of it may be imported by an agent (`tests/test_imports.py`).
+
+| Class | What it is |
+|---|---|
+| `Migrations` (`migrations.py`) | applies the numbered files of `sql/`, each once; an applied file is never changed again |
+| `Database`, `Transaction` (`database.py`) | the pool of connections; `StoreUnavailable` when the server is away |
+| `PasswordVault` (`vault.py`) | encrypts the accounts' passwords; the key is in a file, not in the database |
+| `Keeper` (`keeper.py`) | `event`, `chat_line`, `price_seen`, `demand_seen` are cut into days: makes new ones, drops those older than 14 |
+
+    python -m l2_agent.store migrate --report 'aden_report@192.168.1.%'
+    python -m l2_agent.store keep      # once a day
+    python -m l2_agent.store key       # once; then copy ~/.config/aden-db/passwords.key elsewhere
+
+The first two read `~/.config/aden-db/admin.cnf`. `tests/test_store_db.py` starts a MariaDB of its own where one is
+installed (`mariadbd`) and is skipped elsewhere.
