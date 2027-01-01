@@ -943,20 +943,27 @@ class Fighter:
             and not any(line["name"] == member.get("name") and line["time"] >= s.world.dead_since and says_no_raise(line["text"])
                         for line in getattr(s, "chat", ()))
 
+    def _tell_death(self, now: float) -> None:
+        world = self.session.world
+        if not world.lived:
+            log.info("It lay dead already when it came in")
+            return
+        self.deaths += 1
+        party = getattr(self.session, "party", None)
+        self.deadly.died(*self.session.position[:2], self.session.char.level, now,
+                         alone=party is None or not party.members,
+                         by=[int(m["level"]) for m in self.attackers(now) if m.get("level")])
+        log.warning("Died at %s", world.pos)
+        by = self.session.journal.killer(now)
+        self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did), "by": by,
+                                    "by_player": by in {i.get("name") for i in self.session.player_info.values()},
+                                    "attackers": [m.get("name") for m in self.attackers(now)]})
+
     def _on_dead(self, now: float) -> None:
         world = self.session.world
         if world.dead_since != self._death_at:
             self._death_at = world.dead_since
-            self.deaths += 1
-            party = getattr(self.session, "party", None)
-            self.deadly.died(*self.session.position[:2], self.session.char.level, now,
-                             alone=party is None or not party.members,
-                             by=[int(m["level"]) for m in self.attackers(now) if m.get("level")])
-            log.warning("Died at %s", world.pos)
-            by = self.session.journal.killer(now)
-            self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did), "by": by,
-                                        "by_player": by in {i.get("name") for i in self.session.player_info.values()},
-                                        "attackers": [m.get("name") for m in self.attackers(now)]})
+            self._tell_death(now)
         wait = self._raise_wait()
         if getattr(self.session, "raise_due", 0.0):
             return  # somebody raises it: about to click

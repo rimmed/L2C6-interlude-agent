@@ -10,10 +10,13 @@ import random
 import time
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import pandas as pd
 
-from l2_agent.combat import HuntResult
+from l2_actor.world import WorldState
+from l2_client.packets import GameServerPacket
+from l2_agent.combat import Fighter, HuntResult
 from l2_agent.deadly import DEATHS, DEATHS_S, GROWN, HUMBLE_S, LAST_S, WEAKEST, DeadlyPlaces
 from l2_agent.hunting import Hunter
 from l2_agent.density import spots_for
@@ -36,6 +39,34 @@ def deadly(x, y, times=DEATHS, level=25, at=None):
     for _ in range(times):
         out.died(x, y, level, time.time() if at is None else at)
     return out
+
+
+class DeathTest(unittest.TestCase):
+    """A death is told once, also when it leaves the game dead and comes back so (run of 2027-01-01)."""
+
+    def die(self, hp):
+        world = WorldState(None, None)
+        user = {"object_id": 7, "x": 0, "y": 0, "z": 0, "cur_hp": hp, "max_hp": 100}
+        with mock.patch("l2_actor.world.packets.parse_user_info", return_value=user), \
+                mock.patch("l2_actor.world.packets.parse_die", return_value={"object_id": 7}):
+            for pid in (GameServerPacket.USER_INFO, GameServerPacket.DIE):
+                world._handle(bytes((pid,)), 100.0)
+        told = []
+        fighter = Fighter.__new__(Fighter)
+        fighter.session = SimpleNamespace(world=world, position=(0, 0, 0), char=SimpleNamespace(level=20), player_info={},
+                                          journal=SimpleNamespace(killer=lambda now: "", write=told.append), raise_due=1.0)
+        fighter._death_at, fighter.deaths, fighter.did, fighter.deadly = 0.0, 0, [], DeadlyPlaces()
+        fighter.attackers, fighter._raise_wait = lambda now: [], lambda: 0.0
+        fighter._on_dead(100.0)
+        fighter._on_dead(101.0)
+        self.assertTrue(world.dead)
+        return fighter.deaths, len(told)
+
+    def test_once(self):
+        self.assertEqual(self.die(80), (1, 1))
+
+    def test_not_again_at_the_login(self):
+        self.assertEqual(self.die(0), (0, 0))
 
 
 class DeadlyTest(unittest.TestCase):

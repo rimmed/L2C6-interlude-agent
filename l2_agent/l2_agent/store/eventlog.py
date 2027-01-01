@@ -34,7 +34,8 @@ JOURNAL = frozenset(("class_change", "class_quest", "craft", "crystallize", "dea
                      "quest_abort", "quest_log", "raid", "raise_accepted", "raise_scroll", "recipe", "revive"))
 MIND = frozenset(("ally_invite", "clan_invite", "clan_joined", "clan_left", "clan_level_up", "directive_failed", "party_joined",
                   "party_left"))
-MARKET = frozenset(("craft", "craft_order", "craft_service", "crystals", "deal", "offline_back", "offline_leave",
+#: no "craft" of the market: the journal tells each
+MARKET = frozenset(("craft_order", "craft_service", "crystals", "deal", "offline_back", "offline_leave",
                     "store_close", "store_open", "store_refused"))
 SIGNS = frozenset(("aa_to_adena", "contributed", "dive", "dive_failed", "entered", "hunted", "join", "join_failed", "joined", "left",
                    "mammon_bought", "mammon_found", "mammon_not_bought", "refused", "reward", "stones_exchanged", "yoke"))
