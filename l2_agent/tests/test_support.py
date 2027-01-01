@@ -60,6 +60,14 @@ class SupportAloneTest(unittest.TestCase):
         self.assertEqual((s.encoder.caster_classes, s.executor.cfg.caster_classes), ({10},) * 2)
         self.assertEqual(sup.approach.reach, REACH)
 
+    def test_alone_in_a_party_too(self):
+        """Night of 2027-01-01: on the way to the others a cleric hit a Wyrm with its staff until it was dead."""
+        s = Session(CLERIC)
+        s.party.members[7] = {"pos": (9000, 0, 0)}
+        self.assertTrue(support(s).on)
+        s.party.members[7] = {"pos": (900, 0, 0)}
+        self.assertFalse(support(s).on)
+
     def test_the_model_does_not_put_its_only_enemy_to_sleep(self):
         s = Session(CLERIC, skills=(DRYAD_ROOT, SLEEP, DISRUPT_UNDEAD))
         sup = support(s)

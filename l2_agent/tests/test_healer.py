@@ -53,6 +53,22 @@ class HealerTest(unittest.TestCase):
         play.tick(time.time())
         self.assertIn(cast(h.BATTLE_HEAL), s.sent)
 
+    def test_alone_under_blows_it_runs_off(self):
+        """2027-01-01: one healed itself under the blows of an orc until its MP was gone."""
+        s, play, _ = make()
+        runs = []
+        play.fighter.attackers = lambda now=None: [{"level": 40}]
+        play.fighter.runs_on = lambda: True
+        play.fighter.shake_off = lambda stop=None: runs.append(1)
+        play.tick(time.time())
+        self.assertEqual(runs, [], "the leader stands beside it")
+        play.where = lambda oid: (s.position[0] + 9000, s.position[1], s.position[2])
+        play.tick(time.time() + 5)
+        self.assertEqual(runs, [1])
+        play.fighter.runs_on = lambda: False
+        play.tick(time.time() + 10)
+        self.assertEqual(runs, [1], "a weak one")
+
     def test_nobody_far_away_is_walked_to_for_a_buff(self):
         s, play, walks = make()
         s.party.members[LEADER].update(effects=[])

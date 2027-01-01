@@ -51,6 +51,9 @@ SAME_GOAL, SAME_TRIP_S = 500.0, 900.0
 SCROLL_OF_ESCAPE = 736
 #: a walk longer than this is worth a Scroll of Escape; how long its cast may take
 ESCAPE_FROM, ESCAPE_CAST_S = 14000.0, 26.0
+#: ... and a shorter one when the gatekeepers of the nearest town leave so much less of it to walk. Night of 2027-01-01: 234 members
+#: of a party died on the way by themselves, 78 of them on a walk begun in the field with an exit 5000 nearer to its goal
+SCROLL_SAVES = 7000.0
 #: it is read so many times when blows break the cast
 ESCAPE_TRIES = 3
 #: no cast after so long: the server ignores the scroll (it takes an old cast for unfinished); after two such tries it
@@ -126,6 +129,8 @@ OUT_OF_AREA = 45000.0
 
 #: so many fights of a walk within so many units: it runs on for a while, as long as its share of HP is above
 STUCK_FIGHTING, RUN_S, RUN_HP = (4, 900.0), 25.0, 0.4
+#: who ran from a monster and has had no blow for so long sits down below this share of HP
+SHAKEN_OFF_S, SHAKEN_HP = 6.0, 0.7
 #: ... and one fight on the way that lasts so long (s): in the Ant Nest the next one comes before the last is dead
 LONG_FIGHT_S = 45.0
 
@@ -224,6 +229,8 @@ class Traveller:
         #: where the last fights on the way were; until when the character runs past the monsters
         self._fights: deque[Point] = deque(maxlen=8)
         self._run_until = 0.0
+        #: when it last ran on with a monster behind it, 0: not since it last sat down
+        self._fled_at = 0.0
         #: told of the character's jumps and asked before them (``l2_agent.escort.Escort``: the windows beside it)
         self.observer = None
         #: when a way from here was not found, and from where (a square of ``HOLE_CELL``); when it last got out
@@ -459,8 +466,8 @@ class Traveller:
         """
         s = self.session
         for _ in range(UNSTUCK_TRIES):
-            if self.fighter.attackers() and not self.fighter.outclassed():
-                self.fighter.defend(timeout=UNSTUCK_FIGHT_S)
+            if self.fighter.attackers():
+                self._clear_to_read(UNSTUCK_FIGHT_S)
             if s.world.dead:
                 break
             self.nav.stand_up()
@@ -498,9 +505,15 @@ class Traveller:
             return True
         if time.time() < self._run_until and s.char.cur_hp > RUN_HP * max(s.char.max_hp, 1):
             return False
-        if not self.fighter.attackers() and not (is_mage(s.char.class_id) and self.fighter.threat_ahead()):
-            return False
-        if self.fighter.outclassed():
+        now = time.time()
+        if not self.fighter.attackers() and not (is_mage(s.char.class_id) and self.fighter.threat_ahead()) \
+                and self.fighter.mate_attacked(now) is None:
+            return self._shaken_off(now)
+        if self.fighter.runs_on():
+            if now - self._fled_at > SHAKEN_OFF_S:
+                log.info("Runs on past %s", [m.get("name") for m in self.fighter.attackers()])
+            self._fled_at = now
+            self.fighter.sip(now)
             return False  # a player runs for it
         x, y, _ = s.position
         spot = [p for p in self._fights if p.distance(x, y) < STUCK_FIGHTING[1]]
@@ -509,6 +522,16 @@ class Traveller:
             log.info("%d fights on this spot: running on", len(spot))
             self._fights.clear()
             self._run_until = time.time() + RUN_S
+            return False
+        return True
+
+    def _shaken_off(self, now: float) -> bool:
+        """It ran from a monster, that one is gone, and it is hurt: time to sit down before the next one."""
+        if not self._fled_at or now - self._fled_at < SHAKEN_OFF_S:
+            return False
+        char = self.session.char
+        if char.cur_hp > SHAKEN_HP * max(char.max_hp, 1):
+            self._fled_at = 0.0
             return False
         return True
 
@@ -522,7 +545,10 @@ class Traveller:
                 self._fights.append(spot)
                 if time.time() - began >= LONG_FIGHT_S and fighter.attackers():
                     self._fights.extend([spot] * STUCK_FIGHTING[0])  # they do not come to an end
-            elif fighter.strike_first():
+            elif self._shaken_off(time.time()):
+                self._fled_at = 0.0
+                fighter.recover()
+            elif fighter.strike_first() or fighter.help_mate():
                 self._fights.append(spot)
             if not s.world.dead and not fighter.attackers():
                 ServitorKeeper.of(s).bring(self.nav.stand_up)  # it may have fallen in the fight: not on without it
@@ -866,6 +892,19 @@ class Traveller:
                 hops = self.plan(goal, start=min(towns, key=lambda p: p.distance(x, y)))
         return hops
 
+    def _scroll_saves(self, goal: Point, hops: list[Hop], walk: float) -> bool:
+        """Whether a scroll to the nearest town and its gatekeeper leave :data:`SCROLL_SAVES` less to walk than the way from here."""
+        rest = hops[-1].arrival.distance(goal.x, goal.y) if hops else 0.0
+        if walk + rest < SCROLL_SAVES:
+            return False
+        x, y, _ = self.session.position
+        town = min((stands for _, stands, _ in self._towns()), key=lambda p: p.distance(x, y), default=None)
+        there = self.plan(goal, start=town) if town is not None else None
+        if there is None:
+            return False
+        after = (there[-1].arrival if there else town).distance(goal.x, goal.y)
+        return walk + rest - after >= SCROLL_SAVES
+
     def _stand(self, npc_id: int) -> Point:
         """Where the gatekeeper stands."""
         return next(p for n, p, _ in self._network() if n == npc_id)
@@ -880,8 +919,8 @@ class Traveller:
         for _ in range(ESCAPE_TRIES):
             if s.world.dead:
                 return False
-            if self.fighter.attackers() and not self.fighter.outclassed():
-                self.fighter.defend()
+            if self.fighter.attackers():
+                self._clear_to_read()
             if self._read_escape():
                 return True
             if self._ignored and ignored:
@@ -892,6 +931,13 @@ class Traveller:
             if s.world.dead or not self.fighter.attackers() and not ignored:
                 return False
         return False
+
+    def _clear_to_read(self, timeout: float = 180.0) -> None:
+        """What attacks breaks the cast of a scroll: it is fought, or run from."""
+        if self.fighter.runs_on():
+            self.fighter.shake_off()
+        else:
+            self.fighter.defend(timeout=timeout)
 
     def _read_escape(self) -> bool:
         s = self.session
@@ -959,8 +1005,8 @@ class Traveller:
             # not from where a gatekeeper has just sent it: the long walk from there was the plan
             # out of a tower or ruins nobody fights his way back to the entrance
             out = realm(Point(*s.position)) not in ABOVE and realm(goal) in ABOVE
-            if (walk > ESCAPE_FROM or hops is None or out) and not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) \
-                    and time.time() >= self._no_scroll_until and self.escape():
+            if not in_town and not jumped and may_jump and s.item_count(SCROLL_OF_ESCAPE) and time.time() >= self._no_scroll_until \
+                    and (walk > ESCAPE_FROM or hops is None or out or self._scroll_saves(goal, hops, walk)) and self.escape():
                 continue
             if hops is None and not in_town and not jumped and may_jump and not s.item_count(SCROLL_OF_ESCAPE) \
                     and self._unstuck():

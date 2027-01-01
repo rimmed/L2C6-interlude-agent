@@ -50,6 +50,8 @@ RESTS_BELOW = 0.9
 OTHERS_BUFF_S = 45.0
 #: ... and what another one just cast on somebody takes so long to show
 SAME_BUFF_S = 10.0
+#: with a mate this close it stays and heals, whatever hits it
+MATE_NEAR = 1500.0
 
 
 class HealerPlay(PartyPlay):
@@ -113,7 +115,7 @@ class HealerPlay(PartyPlay):
         s, t = self.session, self.tuning
         self._forget(now)
         if self._withdraws(now, stop) or self.raid is not None and self.raid.tick(now, stop) \
-                or self.fighter.leave_raid(now, stop):
+                or self.fighter.leave_raid(now, stop) or self._runs_off(now, stop):
             return
         if not self._shots_on:
             self._shots_on = True
@@ -190,6 +192,19 @@ class HealerPlay(PartyPlay):
                 self._busy_until = now + 1.0
                 return
         self._follow_leader(now, stop)
+
+    def _runs_off(self, now: float, stop: Callable[[], bool]) -> bool:
+        """
+        Hit by what it does not beat with nobody of its own near. 2027-01-01, live: a cleric of 32 told to wait healed itself for
+        two minutes under the blows of one orc, until its MP was gone, with 31 potions in the bag.
+        """
+        if not self.fighter.attackers(now) or self.raid is not None or self.in_rooms \
+                or any(not p["me"] and not p["dead"] and (p["at"] is None or self._within(p, MATE_NEAR)) for p in self.people()) \
+                or not self.fighter.runs_on():
+            return False
+        self.note = "runs off"
+        self.fighter.shake_off(stop)
+        return True
 
     def _anothers(self, buff: int, person: int, now: float) -> bool:
         """
