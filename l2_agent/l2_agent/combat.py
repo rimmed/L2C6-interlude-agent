@@ -108,7 +108,7 @@ TOO_STRONG = 6
 #: ... nor one this far over what its spells are for (:func:`.spells.reach`): half of the casts fail there
 SPELL_SPARE = 5
 #: a support that does not hunt alone any more stands up on the way to what is at least so many levels below it. In the night of
-#: 2027-01-01 one in twenty of those fights was its death, of those against its own level nearly every second, mates near or not
+#: 2027-01-01 one in fifteen of those fights was its death, of those against its own level nearly every second, mates near or not
 SUPPORT_BEATS = 5
 #: who runs from a monster drinks a potion no oftener than this
 SIP_S = 10.0
