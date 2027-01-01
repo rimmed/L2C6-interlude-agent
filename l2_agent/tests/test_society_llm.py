@@ -283,6 +283,31 @@ class PlannerTest(unittest.TestCase):
         self.assertIn("Russian", self.fake.calls[1]["messages"][-1]["content"])
         self.assertEqual([x["check"]["ok"] for x in self.logged()], [False, True])
 
+    def test_nobody_is_called_to_a_place_for_others(self):
+        status = {**STATUS, "places": [{"place": "Cruma Marshlands"}]}
+        (self.mind / "kn" / "status.json").write_text(json.dumps(status))
+        there = [{"kind": "say", "args": {"channel": "shout", "text": "го в Plains of the Lizardmen!"}, "why": "x"},
+                 {"kind": "travel", "args": {"place": "Plains of the Lizardmen"}, "why": "x"}]
+        self.fake.answer = lambda payload: (_plan(*there, SIT), 0.0)
+        self.event("trade_request", player="Kavron")
+        self.run_for(self.start + 1, until=lambda: self.commands())
+        self.assertEqual([c["kind"] for c in self.commands()], ["sit"])
+        self.assertIn("no hunting place", self.fake.calls[1]["messages"][-1]["content"])
+
+    def test_another_character_does_not_go_on_with_the_events_of_the_last(self):
+        self.fake.answer = lambda payload: (_plan(SIT), 0.0)
+        self.event("agent_started", account="kn")
+        self.event("chat", channel="shout", name="Nevo", text="хтось в Dion?")
+        self.run_for(self.start + 1, until=lambda: self.commands())
+        mind = self.planner.minds["kn"]
+        self.assertIn("chat", [e["kind"] for e in mind.events])
+        self.event("agent_started", account="kn")  # the same one again: it remembers
+        self.run_for(self.start + 2, seconds=0.2)
+        self.assertIn("chat", [e["kind"] for e in mind.events])
+        self.event("agent_started", account="kn_2")
+        self.run_for(self.start + 3, seconds=0.2)
+        self.assertEqual([e["kind"] for e in mind.events], ["agent_started"])
+
     def test_a_line_about_mp_once_in_a_while(self):
         """2026-12-28: 825 of 2949 lines told the party what it sees on the bars."""
         self.fake.answer = lambda payload: (_plan({"kind": "say", "args": {"channel": "party", "text": "мп мало"}, "why": "x"}, SIT), 0.0)
