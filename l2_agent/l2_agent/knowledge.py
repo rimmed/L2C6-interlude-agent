@@ -455,6 +455,10 @@ class Knowledge:
         """The quests whose tokens are traded for scrolls, made by ``make`` of the table."""
         return self._look_up(make, "scroll_sources")
 
+    def chests(self, make):
+        """The treasure chests in the fields and what they hold, made by ``make``."""
+        return self._look_up(make, "chests")
+
     # -- trade, quests, skills, teleports ----------------------------------------------------------------------------
 
     def buylists_of(self, npc_id: int) -> list[dict]:

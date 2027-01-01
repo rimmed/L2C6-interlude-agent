@@ -106,6 +106,8 @@ class Hunter:
         self.rng = random.Random()
         #: called between two monsters, out of a fight (``BuffRun.between``: the buffers of the process)
         self.between: Callable[[float], None] | None = None
+        #: ... and the treasure chests in sight (:class:`~.enchant.chests.ChestVisit`)
+        self.chests: Callable[[float, bool], bool] | None = None
         #: what players buy of the loot (:class:`~.market.gather_wish.GatherWish`): such grounds are liked more
         self.gather: GatherWish | None = None
         #: the hunting ground the character keeps to at the moment: its spawn row
@@ -500,6 +502,9 @@ class Hunter:
                     and not world.target_alive() and not fighter.loot_near():
                 self.between(now)  # out of a fight: the buffers (l2_agent.buffrun)
                 now = time.time()
+            if self.chests is not None and not world.dead and not world.sitting and not fighter.attackers(now) \
+                    and not world.target_alive() and not fighter.loot_near() and self.chests(now, self.alone):
+                continue
             if not world.dead and self._calls_servitor(now):
                 continue
             rooms = fighter.rooms

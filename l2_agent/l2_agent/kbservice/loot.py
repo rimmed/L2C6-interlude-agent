@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from .tables import KbTables
 
+#: the chests in the fields, and those a key opens: every other is a mimic (``Chest.java``)
+TREASURE, BOXES = "Treasure Chest", range(18265, 18287)
+
 
 class Loot:
     """The lists turned round: from an item to the monsters that give it."""
@@ -18,6 +21,16 @@ class Loot:
         npcs = tables.npcs
         if "drop_list" not in npcs.columns:
             return
+        #: treasure chests: npc id -> [level, whether a key opens it, [[item id, pieces an opening], ...]]
+        self.chests: dict[int, list] = {}
+        for npc in npcs[(npcs["type"] == "Chest") & npcs["id"].isin(spawned)].itertuples():
+            gives = []
+            for entry in npc.drop_list if npc.drop_list is not None else ():
+                chance, amount = rates.multipliers("drop", False, int(entry["item_id"]))
+                gives.append([int(entry["item_id"]), round(
+                    self._share(entry, "drop", chance) * amount * (float(entry["min"]) + float(entry["max"])) / 2.0, 5)])
+            if npc.name == TREASURE:
+                self.chests[int(npc.id)] = [int(npc.level), int(npc.id) in BOXES, gives]
         for npc in npcs[(npcs["type"] == "Monster") & npcs["id"].isin(spawned)].itertuples():
             for kind, entries in (("drop", npc.drop_list), ("spoil", npc.spoil_list)):
                 for entry in entries if entries is not None else ():

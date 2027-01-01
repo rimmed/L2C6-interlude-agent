@@ -74,7 +74,7 @@ class ScrollSources:
 
     # -- what it is worth --------------------------------------------------------------------------------------------
 
-    def _item(self, item_id: int) -> float:
+    def item_worth(self, item_id: int) -> float:
         """One of the item, to this player: a scroll it would read is worth what it does for it."""
         if item_id == ADENA:
             return 1.0
@@ -90,7 +90,7 @@ class ScrollSources:
         for chance, got in trade.out:
             for item_id, count in got.items():
                 rare = chance < RARE and item_id in rules.SCROLLS
-                total += chance * count * self._item(item_id) * (dream if rare else 1.0)
+                total += chance * count * self.item_worth(item_id) * (dream if rare else 1.0)
         return total
 
     def _a_token(self, trade: Trade) -> float:

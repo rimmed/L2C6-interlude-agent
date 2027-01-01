@@ -25,7 +25,7 @@ from ..craft.crystals import CrystalTrade
 from ..craft.recipes import CREATE_ITEM
 from ..craft.saving import WorkSaving
 from ..craft.shop import CraftShop
-from ..enchant.wish import ScrollWish
+from ..enchant.wish import ScrollWish, Wishes
 from ..enchant.worth import paid as paid_for
 from ..equipment import BAG_SLOTS, shots_left
 from ..gear import GearRater, _slot, grade_of
@@ -155,7 +155,7 @@ class MarketDesk:
     #: what it keeps in the warehouse for its work
     stockroom: Stockroom | None = None
     #: the enchant scrolls it would buy (:meth:`take_scrolls`); ``None``: it buys and sells none
-    scrolls: ScrollWish | None = None
+    scrolls: ScrollWish | Wishes | None = None
 
     def __init__(self, session, agent: str, traits: dict[str, float], motives: dict[str, float],
                  trader=None, traveller=None, keep: set[int] | frozenset = frozenset(), root: Path | None = None,
@@ -273,7 +273,7 @@ class MarketDesk:
         self.stock.to_wear = rater.to_wear
         return self.gear
 
-    def take_scrolls(self, wish: ScrollWish) -> None:
+    def take_scrolls(self, wish: ScrollWish | Wishes) -> None:
         """Let it deal in enchant scrolls and ask for the pluses of a piece: ``wish`` tells which scrolls are its own."""
         self.scrolls = wish
         self.stock.scrolls_kept = wish.keeps
@@ -885,6 +885,7 @@ class MarketDesk:
     def held(self) -> set[int]:
         """Items the merchant must not get: those going to a store or the warehouse."""
         own = (self.craft.products() if self.craft is not None else set()) | set(self._keeps())
+        own |= set(self.stock.scrolls_kept()) if self.stock.scrolls_kept is not None else set()
         own |= {i["item_id"] for i in self.to_break()}
         return own | {d.batch.item_id for d in self.decisions if d.path != "npc_sell"}
 

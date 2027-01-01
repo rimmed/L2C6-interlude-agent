@@ -32,12 +32,14 @@ from .craft.workday import WorkDay
 from .craft.workshop import STALL_MP
 from .density import HIGH, TOP
 from .dialog import Talker
+from .enchant.chests import ChestVisit
 from .enchant.choice import EnchantChoice
 from .enchant.desk import EnchantDesk
 from .enchant.enchanter import Enchanter
+from .enchant.keys import THIEF_KEY, KeyRing
 from .enchant.sources import ScrollSources
 from .enchant.taste import RiskTaste
-from .enchant.wish import ScrollWish
+from .enchant.wish import ScrollWish, Wishes
 from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
 from .errands import Errands
 from .geomap import GeoMap
@@ -191,6 +193,8 @@ class Character:
     workday: WorkDay | None = None
     #: what it does about enchanting (``cfg.enchant``)
     enchant: EnchantDesk | None = None
+    #: ... and about treasure chests
+    keys: KeyRing | None = None
 
     def __init__(self, login: SessionConfig, persona: Persona, mood: Mood, geomap: GeoMap | None,
                  cfg: CharacterConfig | None = None, agent: str = "", plan=None,
@@ -377,11 +381,14 @@ class Character:
     def _enchanting(self) -> EnchantDesk:
         s, market = self.session, self.market
         choice = EnchantChoice(s, self.equipment.own, RiskTaste(self.persona, self.mood, self.store.enchant, seed=self.agent), market.prices.value)
-        wish = ScrollWish(choice)
-        market.take_scrolls(wish)
+        wish, sources = ScrollWish(choice), ScrollSources(s, self.quests, choice)
+        self.keys = KeyRing(s, self.persona, sources.item_worth, lambda i: 0.7 * market.prices.value(i))
+        market.take_scrolls(Wishes(wish, self.keys))
+        market.prices.reckons = self.keys.key_worth
+        self.hunter.chests = ChestVisit(s, self.traveller, self.fighter, self.keys, self.rng)
         return EnchantDesk(s, choice, Enchanter(s, self.rng), wish, self.equipment.wear_best,
                            lambda text: self.mind.chatter.say("all", text) if self.mind is not None else None, self.rng,
-                           ScrollSources(s, self.quests, choice))
+                           sources)
 
     def wants_offline(self) -> bool:
         """
@@ -1144,6 +1151,8 @@ class Character:
         before, need = self._belongings(), self.equipment.need_of_shop(self.persona.conscientiousness)
         done = self.equipment.supply(self.persona.conscientiousness, gear=not self._saving(), **self.supply_market())
         self.equipment.stock(self.hunt_check.order(dungeon=self._to_dungeon()))
+        if self.keys is not None and (order := self.keys.order()) and self.equipment.has_merchant(THIEF_KEY):
+            self.equipment.stock(order)
         # nothing changed hands: something else then, not the same shop again (2026-12-27: ptlr401 reached no merchant 18
         # times; a bag half full of what is not for the merchant sent ptyllm18 to the same grocer 69 times in an hour)
         return done and (self._belongings() != before or self.in_town and need <= SHOP_NEEDED)
