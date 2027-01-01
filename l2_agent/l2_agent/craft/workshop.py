@@ -22,6 +22,8 @@ CRYSTALS = {"D": (1, 1458), "C": (2, 1459), "B": (3, 1460), "A": (4, 1461), "S":
 CLICK_S = 0.7
 #: how long after the materials are gone the product may take to show up in the bag (none: the attempt failed)
 PRODUCT_S = 1.5
+#: a rest for this part of the bar or more is worth a store: it takes minutes
+STALL_MP = 0.3
 #: MP to rest up to, of the full bar, and how long it may stand still before the rest is given up
 RESTED, STUCK_S = 0.95, 60.0
 #: "While you are engaged in combat, you cannot operate a private store or private workshop": crafting is refused too
@@ -64,6 +66,10 @@ class Workshop:
         self.waited = 0.0
         #: told of the MP the work under way still takes, 0: it is over (a healer in another window: :mod:`.mana`)
         self.tell_mana: Callable[[float], None] = lambda _mp: None
+        #: the own store while it rests: opens it (``True``; whether it sits in one then), closes it (``False``). The MP comes back in a
+        #: store as well, and nine tenths of the time at the bench are rest: 2027-01-01 the ads of crafters without a store sent 53 of
+        #: 59 buyers on a vain way in three hours
+        self.stall: Callable[[bool], bool] = lambda _open: False
         #: the MP of the steps after the one it is at
         self._later = 0.0
 
@@ -203,10 +209,24 @@ class Workshop:
         """
         s, char = self.session, self.session.char
         goal = max(least, min(wanted, char.max_mp * RESTED))
+        sells = False
+        if goal - char.cur_mp >= char.max_mp * STALL_MP:
+            self._stand()
+            sells = self.stall(True)
+        try:
+            return self._sit_until(goal, sells, interrupted)
+        finally:
+            if sells:
+                self.stall(False)
+
+    def _sit_until(self, goal: float, sells: bool, interrupted: Callable[[], bool]) -> str:
+        s, char = self.session, self.session.char
         best, since = char.cur_mp, time.time()
-        if not s.world.sitting:
-            s.send(packets.build_request_action_use(0))
         while char.cur_mp < goal:
+            # the server closes a store that is sold out
+            if not s.world.sitting and not (sells and getattr(char, "private_store_type", 0)):
+                s.send(packets.build_request_action_use(0))
+                s.wait_until(lambda: s.world.sitting, 3.0)
             if interrupted() or s.world.dead:
                 return "interrupted"
             if self._attacked():

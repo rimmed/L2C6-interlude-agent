@@ -775,10 +775,10 @@ class Society:
     def _market_shout(self, link: Link, now: float) -> None:
         if not self.market_chat or link.status.get("party") or link.session is not None and link.session.ending or link.status.get("time", 0) < now - 30.0:
             return
-        news = self.market.news(link, now)
-        if news is not None:
-            buyer, line = news
-            self._schedule(link, "whisper", link.talker.finish(line, cut=False), buyer, now, {"speaker": buyer, "kind": "commission"})
+        for told, kind in ((self.market.news(link, now), "commission"), (self.market.asks_seller(link, now), "shots")):
+            if told is not None:
+                player, line = told
+                self._schedule(link, "whisper", link.talker.finish(line, cut=False), player, now, {"speaker": player, "kind": kind})
         text = link.talker.finish(self.market.shout(link, now), cut=False)
         if text:  # the server lets the trade chat to level 20 on; under it the character says it around
             channel = "trade" if int(link.status.get("level") or 0) >= TRADE_CHAT_LEVEL else "all"

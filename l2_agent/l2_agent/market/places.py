@@ -123,6 +123,18 @@ def landmark_in(text: str, town: str = "") -> Landmark | None:
     return next((m for m in LANDMARKS if m.town == town and re.search(KIND_WORDS[m.kind], low)), None)
 
 
+#: where the server lets nobody open a store (``zones/custom_no_store.xml``; x and y of two corners), those near a market.
+#: 2027-01-01 it refused 296 stores in three hours, nearly all in Giran
+NO_STORE = ((81446, 143530, 81635, 147720), (77080, 148525, 81780, 148720), (81435, 149530, 81640, 152920), (80930, 147680, 82940, 147875),
+            (80930, 147680, 81115, 149540), (80925, 149340, 82940, 149535), (82735, 147000, 84320, 149780), (81985, 147450, 82205, 147710),
+            (81865, 149530, 82030, 149680), (81205, 149520, 81510, 149830), (83743, 147964, 85810, 149247),
+            (146841, 26541, 148071, 27425), (147222, 27368, 147703, 27805))
+
+
+def no_store_zone(x: float, y: float) -> bool:
+    return any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in NO_STORE)
+
+
 def nearest_market(x: float, y: float) -> tuple[str, Point, float]:
     """The name, the spot and the distance of the nearest market."""
     name = min(MARKETS, key=lambda n: math.hypot(MARKETS[n].x - x, MARKETS[n].y - y))

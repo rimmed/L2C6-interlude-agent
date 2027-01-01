@@ -33,6 +33,7 @@ from ..market.places import Landmark, landmark_in, nearest_market
 from ..navigation import Frozen
 from ..roles import role_of
 from ..rooms.table import dungeon_at
+from ..regions import is_mage
 from ..social import TOO_FAR, TRADE_REFUSALS, Social
 from ..talk.chooser import ReplyChooser
 from . import healer as _healer
@@ -767,6 +768,10 @@ class Mind:
         """For the utility AI's long steps in ``free`` mode: stop for a new command."""
         return bool(self.book.actions) or self.book.mode.kind != "free"
 
+    def look_at_market(self) -> None:
+        """What the society knows of its trade is old: told anew with the next status."""
+        self._market_at = 0.0
+
     def deal_waits(self) -> bool:
         """A deal agreed on in the chat is to be done: the partner is on its way or waits."""
         return any(d.kind == "deal" for d in self.book.actions)
@@ -1346,7 +1351,8 @@ class Mind:
         if len(self._unshot_hits) < SHOTS_UNSHOT_HITS or now - self._shots_on_at < SHOTS_AGAIN_S:
             return
         shot = self.character.equipment._shot_item()
-        if not shot or self.session.item_count(shot) < SHOTS_A_HIT:
+        # a mage's hits never carry a soulshot: 2027-01-01 105 of them turned the shots on 1508 times in three hours
+        if not shot or is_mage(self.session.char.class_id) or self.session.item_count(shot) < SHOTS_A_HIT:
             return
         self._shots_on_at = now
         self._unshot_hits.clear()
@@ -1505,7 +1511,7 @@ class Mind:
                 "town": c.market.town, "on_market": c.market.on_market,
                 "goods": c.market.goods(), "wares": round(c.market.craft.wares(), 2) if c.market.craft is not None else 0.0,
                 "crafts": c.market.crafts() if c.cfg.craft_service else [], "craft_open": c.market.craft_shop.is_open,
-                "seeks": c.market.seeks(),
+                "seeks": c.market.seeks(), "missed": c.market.missed,
                 "work": c.market.craft is not None and c.market.craft.busy(c.market.on_market),
                 "sought": c.workday is not None and c.workday.calls(),
                 "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy, lacks)}

@@ -16,6 +16,8 @@ SOLD_S, EMPTY_S = 1800.0, 2700.0
 #: that finds the thing doubles it, up to ``SOLD_S``. 2026-12-31: a store with shots of grade D was empty after a minute,
 #: its news held for half an hour: 2291 of 2339 trips in vain, 71 hours of the agents
 TRUST_S, TRUST_LEAST_S = 600.0, 120.0
+#: who told of it this long ago may still have some
+HEARD_S = 900.0
 
 
 class WhereSold:
@@ -57,6 +59,11 @@ class WhereSold:
     def sellers(self, item_id: int, now: float) -> set[str]:
         """The players that sell it as far as the player knows."""
         return {name for (i, name), at in self._sellers.items() if i == item_id and now - at < SOLD_S}
+
+    def heard(self, item_id: int, now: float) -> list[str]:
+        """Who told of it or sold it of late, the latest first."""
+        found = [(at, name) for (i, name), at in self._sellers.items() if i == item_id and now - at < HEARD_S]
+        return [name for _, name in sorted(found, reverse=True)]
 
     def pick(self, item_id: int, x: float, y: float, now: float) -> str:
         """

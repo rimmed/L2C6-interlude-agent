@@ -134,11 +134,11 @@ class ShotsOnTest(unittest.TestCase):
     """The automatic shots after hits without one."""
 
     def test_not_for_the_last_odd_one(self):
-        for left, on in ((1, 0), (500, 1)):
+        for left, fighter, on in ((1, 1, 0), (500, 1, 1), (500, 11, 0)):  # a mage's hits never carry one
             told = []
             equipment = SimpleNamespace(_shot_item=lambda: 1463, auto_shots=lambda t=told: t.append(1))
             mind = SimpleNamespace(_shots_listening=True, _unshot_hits=[1000.0] * 50, _shots_on_at=0.0,
-                                   session=SimpleNamespace(item_count=lambda _i, n=left: n),
+                                   session=SimpleNamespace(item_count=lambda _i, n=left: n, char=SimpleNamespace(class_id=fighter)),
                                    character=SimpleNamespace(equipment=equipment), feed=SimpleNamespace(emit=lambda *_, **__: None))
             Mind._watch_shots(mind, 1000.0)
             self.assertEqual(len(told), on, left)

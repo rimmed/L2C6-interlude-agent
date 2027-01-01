@@ -30,6 +30,8 @@ SHOUT_EVERY_S = (900.0, 1800.0)
 SHOUT_WORTH = 1000
 #: shots for sale are told of again after so long, or when there are so many more; a handful is not worth anybody's way
 SHOTS_EVERY_S, SHOTS_MORE, SHOTS_LEAST = (600.0, 1200.0), 1000, 200
+#: shots not found in the stores are asked for in whispers for so long, one seller after the other
+MISSED_S, NEXT_SELLER_S = 180.0, 30.0
 #: whispers answer an ad for so long
 AD_S = 900.0
 #: a deal agreed on is the only one until it is done or called off, or so long (the way there and the wait)
@@ -114,6 +116,9 @@ class MarketTalk:
         self.recipes = RecipeTalk(self._called, self.rng)
         self.talks: dict[tuple[str, str], Talk] = {}
         self.shout_at: dict[str, float] = {}
+        #: (agent, seller) -> when it asked for shots no store had, and when it may ask the next one
+        self._asked_sellers: dict[tuple[str, str], float] = {}
+        self._asked_seller_at: dict[str, float] = {}
         #: agent -> shots it told of: item id -> (when to tell again, how many there were)
         self.shots_told: dict[str, dict[int, tuple[float, int]]] = {}
         #: agent -> when it may ask for shots again
@@ -544,6 +549,26 @@ class MarketTalk:
             (product, percent), shot = recipe_product(name), item_of(recipe_product(name)[0], {})
             return "рецепт " + (shot in GRADED_SHOTS and UA_NAMES.get(shot) or product) + (f" {percent}%" if percent < 100 else "")
         return UA_NAMES.get(item_id) or name.split(":")[-1].strip()
+
+    def asks_seller(self, link, now: float) -> tuple[str, str] | None:
+        """
+        It came for shots and found them in no store: who told of them in the chat is asked, one after the other. The seller and
+        the whisper that begins the haggling.
+        """
+        missed = self._market(link).get("missed") or {}
+        if not missed or self.partner(link, now) or link.status.get("party") or now - missed["at"] >= MISSED_S \
+                or now < self._asked_seller_at.get(link.name, 0.0):
+            return None
+        for seller in missed["sellers"]:
+            if now - self._asked_sellers.get((link.name, seller), -AD_S) < AD_S or self.active(link.name, seller, now) is not None:
+                continue
+            line = self.start(link, seller, "wts", int(missed["item_id"]), None, None, now, str(self._market(link).get("town") or ""))
+            if line is None:  # it wants none any more
+                return None
+            self._asked_sellers[link.name, seller] = now
+            self._asked_seller_at[link.name] = now + NEXT_SELLER_S
+            return seller, line
+        return None
 
     def news(self, link, now: float) -> tuple[str, str] | None:
         """The agent has a thing somebody asked for: the buyer and the whisper that begins the haggling."""
