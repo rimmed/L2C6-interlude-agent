@@ -953,7 +953,9 @@ class Fighter:
                              alone=party is None or not party.members,
                              by=[int(m["level"]) for m in self.attackers(now) if m.get("level")])
             log.warning("Died at %s", world.pos)
-            self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did),
+            by = self.session.journal.killer(now)
+            self.session.journal.write({"kind": "death", "status": "note", "did": list(self.did), "by": by,
+                                        "by_player": by in {i.get("name") for i in self.session.player_info.values()},
                                         "attackers": [m.get("name") for m in self.attackers(now)]})
         wait = self._raise_wait()
         if getattr(self.session, "raise_due", 0.0):

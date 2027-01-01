@@ -4,7 +4,7 @@ How the store service bears many agents (:mod:`l2_agent.store.server`), with a d
 ``python -m l2_agent.testing.store_load UNIX_SOCKET --agents 2000 --seconds 60 [--pid SERVER]``. Each agent first reads its
 memory, as at a login, then saves at the rate measured on 2026-12-31 with 410 agents (2.3 pieces a minute for each, here
 ``--saves``). What the pieces hold is made up, of about the size of real ones. One more connection is the society, which
-saves the people of all. Prints how long the answers took and what the service used.
+saves the people of all. Now and then a part of the history goes with a save (``--events``). Prints how long the answers took and what the service used.
 """
 
 from __future__ import annotations
@@ -85,7 +85,18 @@ class Line:
         return answer["r"], time.perf_counter() - started
 
 
-def _agents(path: str, numbers: range, people: int, saves: float, go, over, out) -> None:
+def _happened(a: Agent) -> list:
+    now, rng = time.time(), a.rng
+    if rng.random() < 0.1:
+        return ["deal", {"at": now, "side": "sold", "item_id": rng.randrange(9000), "count": 1, "price": rng.randrange(10**5),
+                         "person": a._who(), "channel": "store"}]
+    if rng.random() < 0.15:
+        return ["session", {"at": now, "state": "on", "level": 20, "exp": rng.randrange(10**9), "adena": 5}]
+    return ["event", {"at": now, "source": "journal", "kind": "walk", "status": "failed", "reason": "no way", "seconds": 1.5,
+                      "level": 20, "person": a._who(), "data": {"at": [1, 2, 3], "within": ["step", "journey"]}}]
+
+
+def _agents(path: str, numbers: range, people: int, saves: float, events: float, go, over, out) -> None:
     rng = random.Random(numbers.start)
     agents = [(Agent(n, rng, people)) for n in numbers]
     lines, logins, took = [], [], []
@@ -100,13 +111,17 @@ def _agents(path: str, numbers: range, people: int, saves: float, go, over, out)
             line.ask(m="save", kind=kind, key=a.code, agent=a.code, data=a.piece(kind))
     out.put(("login", logins))
     go.wait()
-    each = 60.0 / saves / len(agents)
+    each, part = 60.0 / saves / len(agents), 0
     due = time.perf_counter()
     while not over.is_set():
         due += rng.expovariate(1.0) * each
         time.sleep(max(0.0, due - time.perf_counter()))
         i = rng.randrange(len(agents))
         kind = rng.choices(list(OFTEN), OFTEN.values())[0]
+        if rng.random() < events / saves:
+            part += 1
+            lines[i].ask(m="append", key=agents[i].code, agent=agents[i].code, data=[_happened(agents[i])],
+                         part=[f"load{numbers.start}", part])
         took.append(lines[i].ask(m="save", kind=kind, key=agents[i].code, agent=agents[i].code, data=agents[i].piece(kind))[1])
     out.put(("save", took))
 
@@ -151,6 +166,7 @@ def main() -> None:
     p.add_argument("--agents", type=int, default=2000)
     p.add_argument("--seconds", type=float, default=60.0)
     p.add_argument("--saves", type=float, default=2.3, help="pieces an agent saves in a minute")
+    p.add_argument("--events", type=float, default=0.9, help="rows of the history of an agent in a minute")
     p.add_argument("--lines", type=float, default=20.0, help="lines of talk in a second, all agents together")
     p.add_argument("--processes", type=int, default=4)
     p.add_argument("--pid", type=int, nargs="*", default=[], help="processes to measure: the service, the database")
@@ -158,7 +174,7 @@ def main() -> None:
     go, over, out = multiprocessing.Event(), multiprocessing.Event(), multiprocessing.Queue()
     step = -(-args.agents // args.processes)
     work = [multiprocessing.Process(target=_agents, daemon=True, args=(
-        args.socket, range(i, min(i + step, args.agents)), args.agents, args.saves, go, over, out))
+        args.socket, range(i, min(i + step, args.agents)), args.agents, args.saves, args.events, go, over, out))
         for i in range(0, args.agents, step)]
     work.append(multiprocessing.Process(target=_society, args=(args.socket, args.agents, args.lines, go, over, out), daemon=True))
     started = time.perf_counter()
@@ -184,8 +200,8 @@ def main() -> None:
         took.setdefault(what, []).extend(times)
     for what, times in took.items():
         _say(what, times)
-    n = {k: after[k] - before[k] for k in ("saves", "written", "flushes", "seconds", "refused")}
-    print(f"{n['saves'] / args.seconds:.0f} pieces a second saved, {n['written'] / args.seconds:.0f} written in {n['flushes']} "
+    n = {k: after[k] - before[k] for k in ("saves", "written", "history", "flushes", "seconds", "refused")}
+    print(f"{n['saves'] / args.seconds:.0f} pieces a second saved, {n['written'] / args.seconds:.0f} written, and {n['history'] / args.seconds:.0f} rows of the history, in {n['flushes']} "
           f"rounds of {1000 * n['seconds'] / max(n['flushes'], 1):.0f} ms; {n['refused']} refused, {after['waiting']} wait")
 
 

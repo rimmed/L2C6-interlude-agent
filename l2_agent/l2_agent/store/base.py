@@ -42,6 +42,12 @@ class Store(ABC):
     def version(self, kind: str, key: str) -> Any | None:
         """Differs when the data were written anew, by anybody; ``None``: there are none."""
 
+    #: whether :meth:`append` goes anywhere
+    history = False
+
+    def append(self, account: str, rows: list) -> None:
+        """What happened to a character (:mod:`.eventlog`): only written, never read back. Files have the raw logs for it."""
+
     def record(self, kind: str, key: str) -> Record:
         return Record(self, kind, key)
 

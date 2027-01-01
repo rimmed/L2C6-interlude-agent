@@ -188,7 +188,7 @@ class ReadersTest(Case):
                    {"time": NOON - 5, "kind": "started", "account": "a", "name": "Ann"},
                    {"time": NOON + 2 * DAY_S, "kind": "run_over"})
         market = MarketLog("a", self.root / "market")
-        market.raw.append({"time": NOON, "kind": "store_open", "store": "sell"})
+        market.events.raw.append({"time": NOON, "kind": "store_open", "store": "sell"})
         os.utime(market.path, (NOON, NOON))
         self.midnight()
         report = RunReport.read(self.root / "run", self.root / "mind", self.root / "market")

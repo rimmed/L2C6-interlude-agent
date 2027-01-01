@@ -80,6 +80,10 @@ class CharacterStore:
         self.own = own or account
         store.same(self.own, account)
 
+    def append(self, rows: list) -> None:
+        """What happened to it, for the history."""
+        self.store.append(self.account, rows)
+
     @property
     def login(self) -> Record:
         """Its account on the login server, with the password."""

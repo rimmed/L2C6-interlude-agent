@@ -26,9 +26,10 @@ from pathlib import Path
 from typing import Callable
 
 from l2_client import packets
-from l2_client.packets import GameClientPacket, GameServerPacket as G
+from l2_client.packets import GameClientPacket
+from l2_client.packets import GameServerPacket as G
 
-from .store.rawjournal import RawJournal
+from .store.eventlog import EventLog
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +47,9 @@ IGNORABLE = {0x74: "TradeUpdate", 0x44: "ShortCutRegister", 0x8B: "AcquireSkillI
              0xE4: "HennaInfo", 0xE7: "SendMacroList", 0xF8: "SignsSky", 0x02: "NpcSay", 0x4B: "EquipUpdate",
              0xEC: "ClientSetTime", 0xFA: "FriendList", 0xF4: "ShortBuffStatusUpdate",
              0xFE12: "ExAutoSoulShot", 0xFE1A: "ExShowQuestMark"}
+
+#: "$s1 hit you for $s2 damage", and how old the last of them may be at a death
+HIT_YOU, KILLER_S = (36, 37), 30.0
 
 OK, REFUSED, INTERRUPTED, FAILED = "ok", "refused", "interrupted", "failed"
 
@@ -71,7 +75,7 @@ class Journal:
 
     def __init__(self, path: Path | None = None):
         self.path = path
-        self.raw = RawJournal(path) if path is not None else None
+        self.events = EventLog("journal", path) if path is not None else None
         self.ring: deque[tuple[float, str, int, int, str]] = deque(maxlen=RING)
         #: incoming opcodes without a handler -> times seen
         self.unknown: Counter = Counter()
@@ -147,6 +151,15 @@ class Journal:
         if self._stack:
             self._stack[-1].hinted = (status, reason)
 
+    def tell(self, **details) -> None:
+        """More about the action under way, for its line."""
+        if self._stack:
+            self._stack[-1].details.update(details)
+
+    def killer(self, now: float, within_s: float = KILLER_S) -> str | None:
+        """Who hit the character last, a monster or a player: the server names it with each hit."""
+        return next((str(p[0]) for t, m, p in reversed(self.messages) if m in HIT_YOU and p and now - t <= within_s), None)
+
     def _finish(self, action: Action, started: float) -> None:
         now = time.time()
         line = {"kind": action.kind, "status": action.status, "reason": action.reason, "seconds": round(now - started, 2),
@@ -163,7 +176,7 @@ class Journal:
             return
         try:
             line = {"time": round(time.time(), 2), **self.context(), **line}
-            self.raw.append(line)
+            self.events.write(line)
         except OSError as exc:  # a full disk must not end the agent
             log.warning("Journal: %s", exc)
 

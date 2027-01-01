@@ -28,13 +28,25 @@ The supervisor of a long run starts the keeper at its beginning and after every 
 
     python -m l2_agent.store tidy [--state DIR] [--keep DAYS]
 
+`Journal`, `MarketLog`, `SignsLog` and `MindPort` write through an `EventLog` (`eventlog.py`): every line to the raw log, and
+with a store that has a `history` (the service) the chosen ones to the database too:
+
+| Table | What goes in | Kept |
+|---|---|---|
+| `event` | deaths, quests, parties, clans, stores, crafts, raids, Seven Signs, and every failed action with its reason; the same failure once in ten minutes, with `times` | 14 days |
+| `deal` | each thing bought or sold: `store`, `trade`, `offline`, `npc`. No price: it was part of an exchange | for ever |
+| `milestone` | level, class, death and who did it, clan, raid boss | for ever |
+| `play_session` | begin, end, level, experience and adena at both; told every five minutes, `lost`: nobody told how it ended | for ever |
+
+Not in it: each hunt, walk and target. `python -m l2_agent.testing.history_count` tells how many rows real logs make.
+
 Nothing an agent must know may be kept in a raw log alone: after a week it is gone. What lies in the warehouse was read
 from the market log until 2027-01-01 and has a record of its own now (`market/stowed/`).
 
 ## The database
 
 The schema `aden_agents` beside the game server's in MariaDB. **No agent uses it yet.** Of what follows an agent may
-import only `client.py` (`tests/test_imports.py`).
+import only `client.py` and `eventlog.py` (`tests/test_imports.py`).
 
 | Class | What it is |
 |---|---|
@@ -54,6 +66,7 @@ Between the agents and the tables stands one service on each machine with agents
 | `StoreServer` (`server.py`) | answers the agents, JSON lines; encrypts the passwords |
 | `WriteQueue` (`writequeue.py`) | once a second writes the rows that changed, of all agents in one transaction |
 | `PIECES`, `TABLES` (`tablemap.py`) | which piece of the memory goes into which tables, and back |
+| `History` (`history.py`) | writes what the `EventLog` chose; nobody reads it back for the play |
 | `NameBook` (`namebook.py`) | the numbers of agents, characters, players and clans |
 | `Spool` (`spool.py`) | pieces on the disk while the database is away; `refused/` has those it would not take |
 | `LeaseDesk` (`lease.py`) | nobody plays an agent twice |

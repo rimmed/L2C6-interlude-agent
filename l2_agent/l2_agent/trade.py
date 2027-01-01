@@ -116,6 +116,7 @@ class Trader:
         bought = {i: s.item_count(i) - before[i] for i, _ in order}
         log.info("Bought from %s: %s", s.knowledge.npc_name(npc_id),
                  {s.knowledge.item_name(i): c for i, c in bought.items()})
+        s.journal.tell(bought=[[i, c, prices[i]] for i, c in bought.items() if c > 0])
         if not any(bought.values()):  # what the server said instead (weight, slots, ...)
             log.warning("Nothing bought from %s; system messages %s", s.knowledge.npc_name(npc_id),
                         [m for t, m in s.system_messages if t >= asked])
@@ -145,6 +146,8 @@ class Trader:
             s.wait_until(lambda: not any(i.get("object_id") in sold for i in s.char.items), SOLD_GONE_S)
         log.info("Sold to %s: %s for %d adena", s.knowledge.npc_name(npc_id),
                  [s.knowledge.item_name(i) for _, i, _ in order], s.adena - before)
+        if s.adena > before:
+            s.journal.tell(sold=[[i["item_id"], i["count"], i["price"]] for i in shop["items"] if i["object_id"] in sold])
         return s.adena - before
 
 

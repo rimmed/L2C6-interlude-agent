@@ -74,7 +74,7 @@ def _serve(args) -> None:
 
     database = Database(args.options or OPTIONS / "store.cnf")
     host, _, port = args.tcp.rpartition(":")
-    server = StoreServer(WriteQueue(database, Spool(args.spool or FOLDER)), PasswordVault.read(args.key or KEY_FILE),
+    server = StoreServer(WriteQueue(database, Spool(args.spool or FOLDER), host=socket.gethostname()), PasswordVault.read(args.key or KEY_FILE),
                          LeaseDesk(database, socket.gethostname()), args.unix or SOCKET,
                          (host, int(port)) if args.tcp else None)
     for sig in (signal.SIGINT, signal.SIGTERM):

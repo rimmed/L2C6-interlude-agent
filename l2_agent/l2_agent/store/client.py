@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import secrets
 import socket
 import threading
 import time
@@ -27,6 +28,8 @@ ANSWER_S, AGAIN_S, AGAIN_MOST_S = 30.0, 0.5, 15.0
 COMMIT_S = 10.0
 #: at the end of the process: to send what is left
 LAST_S = 20.0
+#: rows of the history that wait while the service is away; then the oldest events go, never a deal or a milestone
+HISTORY = 5000
 
 
 class AgentTaken(RuntimeError):
@@ -46,6 +49,11 @@ class StoreClient(Store):
         #: pieces to send, in the order they were saved first
         self._outbox: dict[tuple[str, str], Any] = {}
         self._versions: dict[tuple[str, str], Any] = {}
+        #: what happened: (account, row)
+        self._told: list[tuple[str, Any]] = []
+        #: the rows under way with their number, so that the service takes none twice: (number, account, rows)
+        self._telling: tuple[int, str, list] | None = None
+        self._parts, self._name = 0, secrets.token_hex(8)
         self._same: dict[str, str] = {}
         self._lock = threading.Lock()
         #: one request at a time on the connection
@@ -108,6 +116,22 @@ class StoreClient(Store):
             self._outbox[kind, self._key(kind, key)] = None
         self._wake.set()
 
+    history = True
+
+    def append(self, account: str, rows: list) -> None:
+        with self._lock:
+            self._told += [(account, row) for row in rows]
+            if len(self._told) > HISTORY:
+                spare = len(self._told) - HISTORY * 9 // 10
+                kept = []
+                for account_row in self._told:
+                    if spare > 0 and account_row[1][0] == "event":
+                        spare -= 1
+                    else:
+                        kept.append(account_row)
+                self._told = kept
+        self._wake.set()
+
     def version(self, kind: str, key: str) -> Any | None:
         """While the service is away: as it was last, so nobody reads anew what cannot be read."""
         record = kind, self._key(kind, key)
@@ -144,11 +168,33 @@ class StoreClient(Store):
         except Refused as exc:
             log.error("%s of %s was not taken: %s", kind, key, exc)
 
+    def _tell(self) -> None:
+        """Send the history that waits, each time of one character."""
+        while True:
+            with self._line:
+                with self._lock:
+                    if self._telling is None:
+                        if not self._told:
+                            return
+                        account = self._told[0][0]
+                        self._parts += 1
+                        self._telling = self._parts, account, [row for a, row in self._told if a == account]
+                        self._told = [(a, row) for a, row in self._told if a != account]
+                number, account, rows = self._telling
+                try:
+                    self._ask("append", key=account, agent=self.agent or account, data=rows, part=[self._name, number])
+                except Refused as exc:
+                    log.error("The history of %s was not taken: %s", account, exc)
+                self._telling = None
+
+    def _waiting(self) -> bool:
+        return bool(self._outbox or self._told or self._telling)
+
     def _send_all(self) -> None:
         while not self._closed.is_set():
             self._wake.wait()
             self._wake.clear()
-            while self._outbox and not self._closed.is_set():
+            while self._waiting() and not self._closed.is_set():
                 try:
                     self._send_some()
                 except ConnectionError as exc:
@@ -164,13 +210,14 @@ class StoreClient(Store):
         for record in records:
             with self._line:
                 self._send_one(record)
+        self._tell()
 
     def close(self, last_s: float = LAST_S) -> bool:
         """Send what is left; whether all of it went."""
         until = time.monotonic() + last_s
         self._closed.set()
         self._wake.set()
-        while self._outbox and time.monotonic() < until:
+        while self._waiting() and time.monotonic() < until:
             try:
                 self._send_some()
             except ConnectionError:
@@ -178,9 +225,12 @@ class StoreClient(Store):
                 self._retry_at = 0.0
         if self._outbox:
             log.error("The store is away: the last changes of %s are lost", ", ".join(f"{k} of {w}" for k, w in self._outbox))
+        if self._told or self._telling:
+            log.error("The store is away: %d rows of the history are lost",
+                      len(self._told) + len(self._telling[2] if self._telling else ()))
         with self._line:
             self._hang_up()
-        return not self._outbox
+        return not self._waiting()
 
     # -- the connection ------------------------------------------------------------------------------------------------------
 

@@ -10,6 +10,7 @@ load     the piece, ``null``: none
 save     answered at once, written within a second
 commit   answered when it is safe
 remove   the same for nothing instead of the piece
+append   what happened to the character ``key``; ``part``: [who, number], a part that came already is not taken again
 version  changes with every save, ``null``: no such piece
 stats    numbers for who looks after it
 ======== ======================================================================================
@@ -38,6 +39,8 @@ log = logging.getLogger(__name__)
 SOCKET = Path.home() / ".cache" / "l2store" / "store.sock"
 #: the longest request: the social memory of an agent is the biggest piece
 LINE = 64 << 20
+#: so many processes are remembered
+PARTS = 20000
 
 
 class StoreServer:
@@ -54,6 +57,8 @@ class StoreServer:
         self._life = secrets.token_hex(4)
         #: negative: it was removed
         self._versions: dict[tuple[str, str], int] = {}
+        #: process -> the number of its last part of the history; who was heard of last stands last
+        self._parts: dict[str, int] = {}
         self._pool = ThreadPoolExecutor(4, "asks")
         self._connections: set[asyncio.StreamWriter] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -73,6 +78,8 @@ class StoreServer:
         if method == "stats":
             return {**self.queue.counts, "waiting": len(self.queue.waiting), "calls": self.calls,
                     "connections": len(self._connections), "up_s": round(time.time() - self.started)}
+        if method == "append":
+            return self._append(request)
         kind, key = request["kind"], request["key"]
         if kind not in PIECES or not isinstance(key, str) or not key:
             raise ValueError(f"no such piece: {kind!r}")
@@ -95,6 +102,18 @@ class StoreServer:
             self._versions[kind, key] = -number
             return None
         return f"{self._life}.{number}"
+
+    def _append(self, request: dict) -> None:
+        key, rows, (who, number) = request["key"], request["data"], request["part"]
+        if not isinstance(key, str) or not key or not isinstance(rows, list):
+            raise ValueError("no history")
+        if number <= self._parts.pop(who, 0):
+            self._parts[who] = number
+            return
+        self.queue.append(key, request.get("agent") or "", rows)
+        self._parts[who] = number
+        if len(self._parts) > PARTS:
+            del self._parts[next(iter(self._parts))]
 
     async def _aside(self, call, *args):
         """In a thread: the database takes its time, the others do not wait."""
