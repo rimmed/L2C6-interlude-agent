@@ -169,8 +169,13 @@ class Mover:
             if p.name in there and not again:
                 done.left_out.append(p.name)
                 continue
+            written = set()
             for kind, key, data in pieces(self.files, p, done):
+                written.add((kind, key))
                 queue.save(kind, key, p.name, self._hide(kind, key, data))
+            if p.name in there:  # an offline store it has come back from since the last time
+                for kind, key in _may_go(p) - written:
+                    queue.save(kind, key, p.name, None)
             if n % PART == PART - 1:
                 self._flush(queue)
         self._flush(queue)
@@ -207,8 +212,14 @@ class Mover:
         for p in players(self.root, prefix):
             if p.name in skip:
                 continue
+            found = set()
             for kind, key, data in pieces(self.files, p, done):
-                mine = self._rows(kind, data)
+                found.add((kind, key))
+                try:
+                    mine = self._rows(kind, data)
+                except Exception as exc:  # noqa: BLE001 - told, not stopped by
+                    done.refused.append(f"{kind} of {key} ({type(exc).__name__})")
+                    continue
                 got = self._show(kind, key, queue.load(kind, key))
                 if got is None:
                     if any(mine.values()):
@@ -221,6 +232,9 @@ class Mover:
                 for table in sorted(set(mine) | set(theirs)):
                     if _plain(table, mine.get(table, {})) != _plain(table, theirs.get(table, {})):
                         done.different[f"{kind} ({table})"].append(key)
+            for kind, key in sorted(_may_go(p) - found):
+                if queue.load(kind, key) is not None:
+                    done.different[f"{kind} (only in the tables)"].append(key)
         return done
 
     @staticmethod
@@ -253,6 +267,12 @@ class Mover:
                     for name in {p.name if key == p.home and kind in OWN else key, *([key] if kind == "stockroom" else [])}:
                         self.files.save(kind, name, data)
         return done
+
+
+def _may_go(player: Player) -> set[tuple[str, str]]:
+    """The pieces that may be there today and gone tomorrow."""
+    return {(kind, key) for kind, piece in PIECES.items() if all(TABLES[t].way in ("own", "bag") for t in piece.tables)
+            for key in (player.accounts if kind in OF_CHARACTER else (player.name,))}
 
 
 def rows(kind: str, data: Any) -> dict[str, dict]:
