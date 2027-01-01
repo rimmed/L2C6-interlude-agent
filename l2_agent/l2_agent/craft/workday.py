@@ -26,8 +26,6 @@ WINDOW_S, LEAST_S = 3 * 3600.0, 1800.0
 NO_WORK_S = 1800.0
 #: how much it likes the work then, and the rest of what it could do beside it
 WORK_LIKED, REST_LIKED = 0.97, 0.6
-#: a shelf this full is sold first
-WARES = 0.5
 #: what does not wait for the work: its class, skills, supplies, what makes the work possible, and others who count on it
 FIRST = frozenset(("change", "skills", "books", "shop", "shots", "recipe", "stockroom", "handover", "crystallize", "clan", "mind",
                    "craft_order", "offline_shop"))
@@ -72,9 +70,12 @@ class WorkDay:
         return self._at_it
 
     def weigh(self, step: str, score: float) -> float:
-        """The score of a step while there is work to do."""
+        """
+        The score of a step while there is work to do. Its goods are sold beside the bench: 2027-01-01 crafters sat in a store
+        without shots for 334 minutes of three hours, and sold things for 36 000 adena.
+        """
         if step in ("craft", "work_trip"):
             return max(score, WORK_LIKED)
-        if step in FIRST or step == "market_sell" and self.planner.wares() >= WARES:
+        if step in FIRST:
             return score
         return score * REST_LIKED

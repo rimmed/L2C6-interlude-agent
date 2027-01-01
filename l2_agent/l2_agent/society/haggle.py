@@ -77,6 +77,10 @@ YES = r"^(ok\w*|oki|okei|\+|go|davai|beru|vizmu|domovilis|zoden\w*|zodna|tak|aho
 NO = r"^(ni|ne|no|nope|nea)\b|\bdoroho\b"
 #: the player is done with it
 END = r"\b(zabud\w*|ne treba|ne hocu|pas|vidbi\w*|otmena|cancel|nevazno)\b"
+#: the other has no time for it, or takes leave. 2027-01-01 "пиши за 10 хв" was read as a price and "давай, бувай" as a yes: three of
+#: five buyers believed they had a deal
+BUSY = r"\bz inshim\b|\bpi[sz]hi (za|cerez) \d+ (hv|min)|\bpiznishe\b"
+GOODBYE = r"\b(buvai\w*|do zustrici|meni cas|pohovorimo|spishemos\w*)\b"
 CHEAPER = r"\b(skin\w*|desev\w*|znizk\w*|mens\w*|torh\w*|ustup\w*)\b"
 ASK_PRICE = r"\b(pocim|po cim|skilki|cina|cinu|price|prais|hm)\b"
 #: a number of the line: digits, a decimal part, k / kk (к / кк, m)
@@ -84,6 +88,8 @@ NUMBER = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(kk|кк|k|к|m|м)?(?![a-z
 COUNT_BEFORE = re.compile(r"[xх×*]\s*(\d+)")
 COUNT_AFTER = re.compile(r"(\d+)\s*(шт|pcs|pc|штук|штуки|шт\.)")
 EACH = re.compile(r"(?:по|@|each|за шт|/шт|за 1|за штуку)\s*(\d+(?:[.,]\d+)?)\s*(kk|кк|k|к|m|м)?")
+#: no count and no price: "за 10 хв"
+MINUTES = re.compile(r"\d+\s*(?:хв\w*|мин\w*|год\w*|min\w*|сек\w*)")
 #: the same with the number first: "273 за шт"
 EACH_BEFORE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kk|кк|k|к|m|м)?\s*(?:за шт|/шт|за 1\b|each)")
 #: the other's price said back and refused: "150? ні, 273"
@@ -191,7 +197,7 @@ def item_of(text: str, names: dict[int, str] | None = None) -> int | None:
 
 def numbers(text: str, value: float | None = None) -> tuple[int | None, int | None, int | None]:
     """(count, price per piece, price for all) of the text; ``value``: what one piece is worth, to tell them apart."""
-    low = ECHO.sub("", text.lower())
+    low = MINUTES.sub(" ", ECHO.sub("", text.lower()))
     count = price = total = None
     m = COUNT_BEFORE.search(low) or COUNT_AFTER.search(low)
     if m:
@@ -337,6 +343,10 @@ class Haggle:
             return None
         s = skeleton(text)
         count, price, _ = numbers(text, self.value or None)
+        if re.search(BUSY, s) or price is None and re.search(GOODBYE, s):
+            self.status = "failed"
+            return ""
+        price = price or None  # nothing is given away
         if count:
             self.count, self.told = min(count, self.have), True
             if not self.sells:

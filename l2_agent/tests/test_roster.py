@@ -313,6 +313,16 @@ class RosterTest(Folder):
         m.grown = True
         self.assertEqual(self.played(r, book({HEALING: 3.0})), 0.0)
 
+    def test_sought_work_keeps_a_trader_with_the_main_character(self):
+        r, b = self.roster(), book({HEALING: 3.0})
+        r.add(self.wanted())
+        r.persona.motives["economy"] = 1.0
+        before = self.played(r, b)
+        self.status("one", level=25, sought=True)
+        self.assertLess(self.played(r, b), before / 3)
+        r.persona.motives["economy"] = 0.0
+        self.assertAlmostEqual(self.played(r, b), before, delta=0.05)
+
     def test_the_helper_stands_beside_when_it_is_near(self):
         r, b = self.roster(), book({HEALING: 3.0})
         r.add(self.wanted()).grown = True

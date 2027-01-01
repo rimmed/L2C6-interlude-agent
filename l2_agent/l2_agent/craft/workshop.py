@@ -31,6 +31,8 @@ IN_COMBAT_MESSAGE, IN_COMBAT = 1135, "in combat"
 #: the server makes nothing while somebody asks for a trade or a party; the question is over in 15 seconds: it is tried so often
 #: again, after so many seconds. 2026-12-31 40 batches with 1607 runs were given up for one such refusal
 TRIES, TRY_AGAIN_S = 5, 4.0
+#: a trade window somebody opened has so long to come to an end before it is cancelled: nothing is made beside it
+WINDOW_S = 20.0
 #: a monster farther off than this attacks no more
 ATTACK_REACH = 2500.0
 
@@ -145,6 +147,10 @@ class Workshop:
                         made.stopped = IN_COMBAT
                     elif refused >= TRIES:
                         made.stopped = "no answer"
+                    elif getattr(s, "trade", None) is not None:
+                        if not s.wait_until(lambda: s.trade is None or interrupted(), WINDOW_S):
+                            s.transact(packets.build_trade_done(False))
+                            s.wait_until(lambda: s.trade is None, TRY_AGAIN_S)
                     else:
                         s.idle(TRY_AGAIN_S)
                 else:
@@ -226,7 +232,8 @@ class Workshop:
         best, since = char.cur_mp, time.time()
         while char.cur_mp < goal:
             if sells and self.stall_over():
-                sells = self.stall(False)
+                self.stall(False)
+                sells = self.stall(True)  # with what is left
             # the server closes a store that is sold out
             if not s.world.sitting and not (sells and getattr(char, "private_store_type", 0)):
                 s.send(packets.build_request_action_use(0))
