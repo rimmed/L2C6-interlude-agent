@@ -12,6 +12,7 @@ import time
 from .. import buffsets
 from ..steps import HUNTS
 from ..gear import GRADE_LEVEL, GRADES, grade_of, is_shadow
+from ..market.stock import CRAFTER_FROM
 from ..roles import heals, role_of
 from . import need as n
 from .book import NeedBook
@@ -102,17 +103,35 @@ class ShotsSense(NeedSense):
 
 
 class MaterialsSense(SlowSense):
-    """What it has in mind to make, or to have made, waits for the goods."""
+    """
+    What it has in mind to make, or to have made, waits for the goods. A crafter always plans the next piece, so that alone is
+    no loss: its work stands still when for ``STILL_H`` of play it got none of what the piece lacks.
+    """
 
     kind = n.MATERIALS
-    OWN_WORK, ORDER = 0.15, 0.05
+    OWN_WORK, ORDER, STILL_H = 0.15, 0.05, 1.0
+
+    def __init__(self, clock=time.time):
+        super().__init__(clock)
+        #: what it lacked at the last look, and the hours it got none of it
+        self._lacks: dict[int, int] = {}
+        self._still = 0.0
+
+    def lost(self, c, hours: float) -> float:
+        self._still += hours
+        return super().lost(c, hours)
 
     def share(self, c) -> float:
         m = c.market
         if m is None:
             return 0.0
-        if m.craft is not None:
-            return self.OWN_WORK if m.craft.gear_goods() else 0.0
+        if m.craft is not None and m.craft.book.skill() >= CRAFTER_FROM:
+            lacks = {i: count for i, (count, _) in m.craft.gear_goods().items()}
+            # another piece with other goods is a change of mind, not goods that came in
+            if not lacks or lacks != self._lacks and all(count <= self._lacks.get(i, 0) for i, count in lacks.items()):
+                self._still = 0.0
+            self._lacks = lacks
+            return self.OWN_WORK if self._still >= self.STILL_H else 0.0
         plan = m.orders.plan() if m.orders is not None else None
         return self.ORDER if plan is not None and plan.there < 1.0 else 0.0
 
