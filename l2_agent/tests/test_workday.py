@@ -16,8 +16,8 @@ class WorkDayTest(unittest.TestCase):
     """How long it works, and what for."""
 
     def setUp(self):
-        self.now, self.sought, self.wares = 1000.0, True, 0.0
-        planner = SimpleNamespace(sought=lambda: self.sought, wares=lambda: self.wares)
+        self.now, self.sought = 1000.0, True
+        planner = SimpleNamespace(sought=lambda: self.sought)
         self.day = WorkDay(planner, clock=lambda: self.now)
 
     def test_who_does_not_care_for_trade_hardly_works(self):
@@ -66,8 +66,7 @@ class WorkDayTest(unittest.TestCase):
         self.assertGreater(weigh("craft", 0.7), weigh("hunt", 1.0))
         self.assertGreater(weigh("craft", 0.7), weigh("market_sell", 1.0))
         self.assertEqual(weigh("change", 0.97), 0.97)
-        self.wares = 1.0
-        self.assertEqual(weigh("market_sell", 1.0), 1.0)  # a full shelf is sold first
+        self.assertGreater(weigh("craft", 0.7), weigh("market_sell", 1.0))  # beside the bench
 
 
 class BenchTest(unittest.TestCase):

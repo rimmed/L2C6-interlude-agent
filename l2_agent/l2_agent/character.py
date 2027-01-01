@@ -459,7 +459,7 @@ class Character:
                   "sp": getattr(s.char, "sp", 0), "adena": s.adena, "area": self.traveller.here.name,
                   "position": list(s.position), "step": list(step), "result": result,
                   "deaths": self.state.deaths + self.fighter.deaths, "done_quests": self.state.done_quests,
-                  "skills": len(s.char.skills), "time": time.time(), "started": self.state.started}
+                  "skills": len(s.char.skills), "sought": self.workday is not None and self.workday.planner.sought(), "time": time.time(), "started": self.state.started}
         self.store.status.save(status)
 
     def leanings(self) -> dict:
