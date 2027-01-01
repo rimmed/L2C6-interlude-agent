@@ -33,8 +33,8 @@ from the market log until 2027-01-01 and has a record of its own now (`market/st
 
 ## The database
 
-The schema `aden_agents` beside the game server's in MariaDB. **No agent uses it yet**; the service between the two comes
-next. Nothing of it may be imported by an agent (`tests/test_imports.py`).
+The schema `aden_agents` beside the game server's in MariaDB. **No agent uses it yet.** Of what follows an agent may
+import only `client.py` (`tests/test_imports.py`).
 
 | Class | What it is |
 |---|---|
@@ -43,8 +43,33 @@ next. Nothing of it may be imported by an agent (`tests/test_imports.py`).
 | `PasswordVault` (`vault.py`) | encrypts the accounts' passwords; the key is in a file, not in the database |
 | `Keeper` (`keeper.py`) | `event`, `chat_line`, `price_seen`, `demand_seen` are cut into days: makes new ones, drops those older than 14 |
 
+
+Between the agents and the tables stands one service on each machine with agents:
+
+    agent -> StoreClient -> socket -> StoreServer -> WriteQueue -> Database -> MariaDB
+
+| Class | What it is |
+|---|---|
+| `StoreClient` (`client.py`) | a `Store`: saves go out by a thread, loads wait until the service answers |
+| `StoreServer` (`server.py`) | answers the agents, JSON lines; encrypts the passwords |
+| `WriteQueue` (`writequeue.py`) | once a second writes the rows that changed, of all agents in one transaction |
+| `PIECES`, `TABLES` (`tablemap.py`) | which piece of the memory goes into which tables, and back |
+| `NameBook` (`namebook.py`) | the numbers of agents, characters, players and clans |
+| `Spool` (`spool.py`) | pieces on the disk while the database is away; `refused/` has those it would not take |
+| `LeaseDesk` (`lease.py`) | nobody plays an agent twice |
+
+Who adds a field to a class that is saved gives it a column: `_rest` in `tablemap.py` logs an error for a field without one,
+and `tests/store_samples.py` fails until the sample has it.
+
+While the database or the service is away the agents play on and their changes wait. Only who has to read its memory (at a
+login) waits. An opinion of a player or a clan is written as a change, since an agent and its talk both move it.
+
+Measured 2027-01-01 with `l2_agent.testing.store_load` and a local MariaDB, 2000 made-up agents, 96 saves a second: the
+service took 22 % of a core and 644 MB, the database 5 % of a core; a save was answered in 0.5 ms (median).
+
     python -m l2_agent.store migrate --report 'aden_report@192.168.1.%'
     python -m l2_agent.store keep      # once a day
+    python -m l2_agent.store serve     # as aden_store
     python -m l2_agent.store key       # once; then copy ~/.config/aden-db/passwords.key elsewhere
 
 The first two read `~/.config/aden-db/admin.cnf`. `tests/test_store_db.py` starts a MariaDB of its own where one is

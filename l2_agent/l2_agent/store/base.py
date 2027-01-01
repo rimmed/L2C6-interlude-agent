@@ -45,6 +45,9 @@ class Store(ABC):
     def record(self, kind: str, key: str) -> Record:
         return Record(self, kind, key)
 
+    def same(self, name: str, account: str) -> None:
+        """Pieces of a character kept under the player's ``name`` are those of its ``account``."""
+
 
 class Record:
     """One piece of data of a store: what a class of the play gets to read and write itself."""
