@@ -94,6 +94,8 @@ class WorldState:
 
         self.dead = False
         self.dead_since = 0.0
+        #: it was seen alive since the login: a death before that is one of the last session
+        self.lived = False
         #: the character sits (ChangeWaitType); it regenerates faster and cannot act until it stands up
         self.sitting = False
         #: real time until which our own cast is still running
@@ -172,11 +174,13 @@ class WorldState:
             char.apply_user_info(packets.parse_user_info(body))
             self.pos = (char.x, char.y, char.z)
             self.has_user_info = True
+            self.lived |= char.cur_hp > 0
 
         elif pid == GameServerPacket.STATUS_UPDATE:
             su = packets.parse_status_update(body)
             char.radar.update_from_status(su)
             CombatPolicy.update_self_status(char, su)
+            self.lived |= self.has_user_info and char.cur_hp > 0
 
         elif pid == GameServerPacket.NPC_INFO:
             npc = packets.parse_npc_info(body)

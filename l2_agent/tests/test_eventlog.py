@@ -63,7 +63,7 @@ class ChoiceTest(unittest.TestCase):
         self.assertEqual(tables("journal", kind="quest_log", status="note", has={1: 2}), [])
         for kind in ("chat", "player_near", "step_started"):
             self.assertEqual(tables("mind", kind=kind, name="A"), [], kind)
-        for kind in ("store_seen", "decision", "craft_wish"):
+        for kind in ("store_seen", "decision", "craft_wish", "craft"):  # the journal tells what it crafted
             self.assertEqual(tables("market", kind=kind), [], kind)
 
     def test_a_failure_with_its_reason_and_without_its_packets(self):
