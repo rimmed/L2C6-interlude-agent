@@ -112,7 +112,7 @@ SPELL_SPARE = 5
 SUPPORT_BEATS = 5
 #: who runs from a monster drinks a potion no oftener than this
 SIP_S = 10.0
-#: ... and so many legs of RAID_FLEE at most before it reads a scroll
+#: ... and so many legs of RAID_FLEE at most, when it was not on its way
 SHAKE_LEGS = 4
 #: a mate hit by a monster is helped this close, if the character has this share of its own HP; for so long at a time, and a
 #: blow is remembered so long
@@ -785,19 +785,19 @@ class Fighter:
         self._leg_away(hit_by, stop)
         return True
 
-    def shake_off(self) -> bool:
+    def shake_off(self, stop: Callable[[], bool] = lambda: False) -> bool:
         """
-        Standing where it means to read a scroll, and hit by what it does not stand up to: it runs off from it first, a few
-        legs, and drinks. ``True`` when nothing is after it any more.
+        Standing, and hit by what it does not stand up to: it runs off from it, a few legs, and drinks.
+        ``True`` when nothing is after it any more.
         """
         s, legs = self.session, 0
-        while (foes := self.attackers()) and not s.world.dead and legs < SHAKE_LEGS:
+        while (foes := self.attackers()) and not s.world.dead and not stop() and legs < SHAKE_LEGS:
             if not legs:
                 log.info("Runs off from %s", ", ".join(sorted({str(m.get("name")) for m in foes})))
             legs += 1
             self.sip(time.time())
             self.nav.stand_up()
-            self._leg_away(foes, lambda: s.world.dead)
+            self._leg_away(foes, lambda: s.world.dead or stop())
         return not s.world.dead and not self.attackers()
 
     def _leg_away(self, hit_by: list[dict], stop: Callable[[], bool]) -> None:
