@@ -781,10 +781,21 @@ class MarketDesk:
             return False
         return True
 
+    def to_the_square(self) -> None:
+        """The crafter works where its store can stand: 2027-01-01 half of the work was done beside the merchant of the ore."""
+        spot = self.market_spot()
+        if spot is not None and not self.on_market and self.session.distance(spot.x, spot.y) <= TOWN_REACH:
+            self.go_to(self.town)
+
     def owes_of_store(self) -> bool:
         """Something of its open store is promised since."""
-        owed = self.owed()
-        return any(int(i["item_id"]) in owed for i in self.shop.listed)
+        owed, sold = self.owed(), {}
+        for d in self.shop.sales(self.shop.opened_at) if owed else ():
+            sold[d["item_id"]] = sold.get(d["item_id"], 0) + d["count"]
+        listed: dict[int, int] = {}
+        for i in self.shop.listed:
+            listed[int(i["item_id"])] = listed.get(int(i["item_id"]), 0) + int(i["count"])
+        return any(self.session.item_count(i) - (n - sold.get(i, 0)) < owed[i] for i, n in listed.items() if i in owed and n > sold.get(i, 0))
 
     def missed_shots(self, kinds: tuple[int, ...]) -> bool:
         """It found none of ``kinds`` in the stores: whom it heard of sells them it asks in the chat (:attr:`missed`)."""

@@ -197,6 +197,14 @@ class DeskTest(CrafterCase):
         desk.owed = lambda: {RECIPE: 9}
         self.assertEqual([i for i, _, _ in desk.sell_items() if i == RECIPE], [])
 
+    def test_the_store_closes_only_for_what_it_cannot_spare(self):
+        desk = self.crafter({RECIPE: 5}, known=False, level=0)
+        desk.shop.listed = [{"item_id": RECIPE, "count": 2, "price": 9}]
+        desk.shop.sales = lambda _since=0.0: []
+        for owed, over in (({}, False), ({RECIPE: 3}, False), ({RECIPE: 4}, True)):
+            desk.owed = lambda o=owed: o
+            self.assertEqual(desk.owes_of_store(), over, owed)
+
     def test_not_what_it_wants_itself(self):
         desk = self.crafter({}, known=False)
         self.assertIn(RECIPE, desk.craft.lacking())

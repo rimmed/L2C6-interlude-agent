@@ -473,6 +473,25 @@ class TownWorld:
         return False
 
 
+class NoDealTest(unittest.TestCase):
+    """2027-01-01: three of five buyers believed they had a deal with who had sent them away."""
+
+    def test_busy_or_taking_leave(self):
+        for text in ("сорі, вже з іншим домовився, пиши за 10 хв", "зараз трейджусь з іншим, напиши трохи пізніше", "давай, бувай",
+                     "добре, мушу бігти, бувай", "ок, потім ще поговоримо"):
+            h = Haggle(False, 1463, "сс д", 1000, 10, 16, {}, random.Random(1), 13.0, 1000)
+            self.assertEqual((h.hear(text), h.status), ("", "failed"), text)
+
+    def test_minutes_are_no_price(self):
+        self.assertEqual(numbers("пиши за 10 хв", 13.0), (None, None, None))
+        self.assertEqual(numbers("1000 шт по 12", 13.0)[:2], (1000, 12))
+
+    def test_nothing_for_nothing(self):
+        h = Haggle(False, 1463, "сс д", 1000, 10, 16, {}, random.Random(1), 13.0, 1000)
+        h.hear("1000 шт по 0")
+        self.assertNotEqual(h.status, "agreed")
+
+
 class MeetTest(unittest.TestCase):
     """2026-12-26: a deal "in Dion": one at the gatekeeper, one on the market, 4,100 apart, until both had enough."""
 
