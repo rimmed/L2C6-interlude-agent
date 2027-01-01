@@ -98,6 +98,9 @@ RAID_FLOOR = 1000.0
 class Hunter:
     """Picks the hunting ground and hunts there."""
 
+    #: called between two fights: the treasure chests in sight (:class:`~.enchant.chests.ChestVisit`)
+    chests: Callable[[float, bool], bool] | None = None
+
     def __init__(self, session: Session, traveller: Traveller, fighter: Fighter, cfg: CharacterConfig):
         self.session = session
         self.traveller = traveller
@@ -106,8 +109,6 @@ class Hunter:
         self.rng = random.Random()
         #: called between two monsters, out of a fight (``BuffRun.between``: the buffers of the process)
         self.between: Callable[[float], None] | None = None
-        #: ... and the treasure chests in sight (:class:`~.enchant.chests.ChestVisit`)
-        self.chests: Callable[[float, bool], bool] | None = None
         #: what players buy of the loot (:class:`~.market.gather_wish.GatherWish`): such grounds are liked more
         self.gather: GatherWish | None = None
         #: the hunting ground the character keeps to at the moment: its spawn row
