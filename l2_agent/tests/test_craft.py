@@ -178,6 +178,28 @@ class WorkshopTest(unittest.TestCase):
         _, shop, recipe = hands(s)
         self.assertEqual(shop.craft(recipe, 2, lambda: False).runs, 2)  # as Character._do_craft gives it
 
+    def test_a_store_while_it_rests(self):
+        for sold_out in (False, True):
+            s = Server({ORE: 30, CRYSTAL: 10}, known={20}, mp=50)
+            _, shop, recipe = hands(s)
+            kept, server_idle = [], s.idle
+            s.char.private_store_type = 0
+
+            def stall(open_, s=s, kept=kept):
+                kept.append(open_)
+                s.char.private_store_type, s.world.sitting = int(open_), open_
+                return open_
+
+            def idle(seconds, s=s, server_idle=server_idle, sold_out=sold_out):
+                server_idle(seconds)
+                if sold_out and s.char.private_store_type:  # the server closes it and the character stands up
+                    s.char.private_store_type, s.world.sitting = 0, False
+
+            shop.stall, s.idle = stall, idle
+            made = shop.craft(recipe, 5)
+            self.assertEqual((made.runs, kept[:2], len(kept) % 2), (5, [True, False], 0), made.stopped)
+            self.assertEqual(s.sat > 0, sold_out)  # it sits down for the rest of the rest
+
     def test_an_attack_ends_the_rest(self):
         s = Server({ORE: 30, CRYSTAL: 10}, known={20}, mp=50)
         _, shop, recipe = hands(s)

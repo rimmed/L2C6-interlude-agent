@@ -11,6 +11,8 @@ from types import SimpleNamespace
 
 from l2_agent.market.commissions import KEPT_S, Commissions
 from l2_agent.market.desk import SHOT_RECIPE_BID
+from l2_agent.market.places import no_store_zone
+from l2_agent.market.where_sold import WhereSold
 from l2_agent.society.haggle import item_of, parse_offer
 from l2_agent.society.market_talk import MarketTalk
 from l2_agent.society.router import TRADE, classify
@@ -128,6 +130,33 @@ class TalkTest(unittest.TestCase):
                 now += 2
             self.assertIsNotNone(sold, seed)
             self.assertIsNotNone(bought, seed)
+
+
+class MissedShotsTest(unittest.TestCase):
+    """2027-01-01: 53 of 59 buyers who followed an ad for shots found no store of who had written it."""
+
+    def test_the_sellers_are_asked_one_after_the_other(self):
+        want = {"item_id": SHOT, "name": "Soulshot: D-grade", "count": 1000, "bid": 12, "most": 16, "value": 13}
+        buyer = link("Fighter", wants=[want], missed={"item_id": SHOT, "sellers": ["Smith", "Other"], "at": 100.0})
+        talk = MarketTalk(random.Random(1))
+        to, line = talk.asks_seller(buyer, 101.0)
+        self.assertEqual(to, "Smith")
+        self.assertTrue(line)
+        self.assertIsNone(talk.asks_seller(buyer, 102.0))
+        self.assertEqual(talk.asks_seller(buyer, 140.0)[0], "Other")
+        self.assertIsNone(talk.asks_seller(buyer, 180.0))
+        self.assertIsNone(MarketTalk(random.Random(1)).asks_seller(buyer, 400.0), "long ago")
+
+    def test_who_told_of_them_last(self):
+        where = WhereSold()
+        for name, at in (("Old", 0.0), ("Smith", 1000.0), ("Other", 1100.0)):
+            where.seen(SHOT, "Dion", at, name)
+        self.assertEqual(where.heard(SHOT, 1200.0), ["Other", "Smith"])
+
+    def test_no_store_in_the_ways_of_giran(self):
+        self.assertTrue(no_store_zone(82400, 149400))
+        self.assertTrue(no_store_zone(82800, 149000))
+        self.assertFalse(no_store_zone(82300, 148600))
 
 
 class DeskTest(CrafterCase):

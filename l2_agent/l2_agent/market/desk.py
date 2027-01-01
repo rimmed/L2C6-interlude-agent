@@ -44,7 +44,7 @@ from .gather_wish import GatherWish
 from .gear_wish import GearWish, market_fare
 from .journal import MARKET_DIR, MarketLog
 from .offline import OfflineShop
-from .places import FAR_MARKETS, MARKETS, REACH, TOWN_REACH, nearest_market, town_in
+from .places import FAR_MARKETS, MARKETS, REACH, TOWN_REACH, nearest_market, no_store_zone, town_in
 from .prices import DEAR_FROM, WANTED, PriceBook
 from .relevance import Context, Relevance
 from .shop import NO_STORE_HERE, PrivateShop
@@ -64,6 +64,10 @@ OPENED_AT = 3
 #: a store is put at least this far from the spot's centre, and this far from a sitting player / an NPC (the server's
 #: limits ShopMinRangeFromPlayer 50, ShopMinRangeFromNpc 100, with a margin)
 SPREAD = 80.0
+#: a store beside the bench that did not open is tried again after so long
+STALL_AGAIN_S = 300.0
+#: shots that were in no store are asked for in the chat for so long
+MISSED_S = 180.0
 FROM_PLAYER, FROM_NPC = 70.0, 130.0
 #: the square is full (a hundred offline stores stand there after a night): so far from its centre then, step by step
 SPREAD_FULL, PLACES_LOOKED = (400.0, 650.0, 1000.0), 12
@@ -96,6 +100,8 @@ MORE_FROM = 0.5
 USED_UP = 0.5
 #: it begins to haggle for the shots it needs at this share of the most it pays
 SHOTS_BID = 0.85
+#: so many shots in a store are bought before the next one is looked into: 2027-01-01 one went on looking and another bought them all
+SHOTS_AT_ONCE = 200
 #: ... and for the recipe of a shot. 2026-12-31 crafters who could pay 10 000 bid 2 500 where the stores asked 4 200 to 5 400:
 #: one of nine talks ended in a deal
 SHOT_RECIPE_BID = 0.6
@@ -235,6 +241,9 @@ class MarketDesk:
         #: when it last looked around before it paid a merchant
         self._looked_around = 0.0
         #: where the server let it open no store
+        #: no store beside the bench before this time; the shots it found in no store, and who told of them
+        self._stall_from = 0.0
+        self.missed: dict = {}
         self._no_store: deque[tuple[float, float]] = deque(maxlen=20)
         self.browser = ShopBrowser(session, self._walk_to, self.prices, self.log)
         #: thing -> (paid to the stores for it, how many it had then), until most of them are used up
@@ -577,6 +586,8 @@ class MarketDesk:
         busy = [(shop["x"], shop["y"]) for shop in s.shops.values() if "x" in shop]
         busy += [s.players[o] for o in s.players_sitting | s.players_seated if o in s.players]
         busy += self._no_store
+        if no_store_zone(x, y):
+            return False
         return all(math.hypot(x - a, y - b) >= FROM_PLAYER + margin for a, b in busy) \
             and all(math.hypot(x - n.x, y - n.y) >= FROM_NPC + margin for n in s.npcs.values())
 
@@ -754,6 +765,26 @@ class MarketDesk:
         return [{"item_id": o.recipe.product_id, "name": name(o.recipe.product_id), "fee": o.fee, "rate": o.recipe.success_rate}
                 for o in (self.service.offers() if self.service is not None else [])]
 
+    def stall(self, open_: bool, promised: dict[int, int] | None = None) -> bool:
+        """A crafter's store while it rests for MP on the market, without what it has ``promised``; whether it sits in one."""
+        if not open_:
+            self._close_store()
+            return False
+        if time.time() < self._stall_from or not self.on_market:
+            return False
+        if not self._sell_beside(promised or {}):  # nothing to sell, or no room: not before every rest
+            self._stall_from = time.time() + STALL_AGAIN_S
+            return False
+        return True
+
+    def missed_shots(self, kinds: tuple[int, ...]) -> bool:
+        """It found none of ``kinds`` in the stores: whom it heard of sells them it asks in the chat (:attr:`missed`)."""
+        now = time.time()
+        sellers = {i: self.where.heard(i, now) for i in kinds}
+        item_id = next((i for i in kinds if sellers[i]), 0)
+        self.missed = {"item_id": item_id, "sellers": sellers[item_id], "at": now} if item_id else {}
+        return bool(item_id)
+
     def seeks(self) -> dict | None:
         """
         What it would have made: the piece it gathers for, or, knowing no crafter for any, one it would wear and somebody might
@@ -867,6 +898,10 @@ class MarketDesk:
         shots = shots_left(s, shot_item) if shot_item else 0
         if shot_item and shots < shot_target / 2:
             wanted[shot_item] = shot_target - shots
+        # the other spiritshot of the grade, when somebody was heard to have only that one
+        asked = {shot_item, self.missed.get("item_id", 0) if shot_item in wanted and time.time() - self.missed.get("at", 0.0) < MISSED_S else 0} - {0}
+        for item_id in asked - wanted.keys() if shot_item in wanted else ():
+            wanted[item_id] = wanted[shot_item]
         wanted = {i: may for i, n in wanted.items() if (may := self.may_buy(i, n)) > 0}
         if economy >= TRADER_ECONOMY:
             for item_id in TRADE_MATERIALS:
@@ -883,7 +918,7 @@ class MarketDesk:
         out = []
         for i, n in wanted.items():
             most = p.most(i)
-            if i == shot_item:
+            if i in asked:
                 most = self._most_for_shots(i)
             elif i in crafts:
                 most = crafts[i][1]
@@ -892,7 +927,7 @@ class MarketDesk:
             elif economy >= TRADER_ECONOMY:  # bought to be sold again: with a margin
                 most = min(most, max(int(p.value(i) * TRADER_BUYS_TO), math.ceil(p.floor(i))))
             bid = p.bid(i)
-            if i == shot_item:  # 6 for what costs a crafter 10 and at the merchant 12 ends every talk
+            if i in asked:  # 6 for what costs a crafter 10 and at the merchant 12 ends every talk
                 bid = max(bid, int(most * SHOTS_BID))
             elif i in SHOT_RECIPES and i in crafts:
                 bid = max(bid, int(most * SHOT_RECIPE_BID))
@@ -1352,14 +1387,20 @@ class MarketDesk:
                 return 0
         most, bought = self._most_for_shots(shot), 0
         # 2026-12-27: three stood in the town of a seller and left without shots, its store was not among the nearest six
-        self.browse("sell", SHOTS_LOOKS, lambda: stop is not None and stop() or self._offered(shot, most) >= count,
-                    lambda: self.hear() or self.where.sellers(shot, time.time()))
-        # only now: while it looks around the list of its wants is made anew, without the shots it still has enough of
-        self.wanting[shot] = {"item_id": shot, "count": count, "most": most}
-        for seller, item_id, pieces, price in self.bargains():
-            pieces = min(pieces, count - bought, self.purse_for(shot) // max(price, 1)) if item_id == shot else 0
-            if pieces > 0 and not (stop is not None and stop()):
-                bought += self.buy_from(seller, shot, pieces, price)
+        for _ in range(SHOTS_LOOKS):
+            looked = self.browse("sell", SHOTS_LOOKS, lambda: stop is not None and stop()
+                                 or self._offered(shot, most) >= min(count - bought, SHOTS_AT_ONCE),  # noqa: B023
+                                 lambda: self.hear() or self.where.sellers(shot, time.time()))
+            # only now: while it looks around the list of its wants is made anew, without the shots it still has enough of
+            self.wanting[shot] = {"item_id": shot, "count": count - bought, "most": most}
+            got = 0
+            for seller, item_id, pieces, price in self.bargains():
+                pieces = min(pieces, count - bought - got, self.purse_for(shot) // max(price, 1)) if item_id == shot else 0
+                if pieces > 0 and not (stop is not None and stop()):
+                    got += self.buy_from(seller, shot, pieces, price)
+            bought += got
+            if bought >= count or not looked or not got or stop is not None and stop():
+                break
         if bought >= count:
             self.wanting.pop(shot, None)
         elif shot in self.wanting:

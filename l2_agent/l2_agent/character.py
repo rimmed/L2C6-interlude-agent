@@ -125,6 +125,8 @@ BUY_LIKED, BUY_AGAIN_S = 0.45, 1200.0
 UNSHOT_BELOW = 1.0
 #: a trip to a market for shots no merchant has: with this much adena, at most this often
 SHOTS_TRIP_ADENA, SHOTS_TRIP_S = 10_000, 600.0
+#: with the shots in no store it stays on the market so long for the answer of whom it asks for them
+ANSWERED_S = 60.0
 #: how much it wants to go where they are sold: before the store with its own goods
 SHOTS_KNOWN = 0.97
 #: with little sold here and a better market in reach the store here is liked this much of the way there
@@ -219,6 +221,8 @@ class Character:
         self._asked_at = -1e9
         #: a crafter sat in its store since it worked last
         self._sat = False
+        #: what the partner of a deal it waits for is to get: not for the store beside the bench
+        self._promised: dict[int, int] = {}
         #: when a crafter last sat in a buy store
         self._bought_at = -1e9
         #: the step under way and when the status file was written last: a long step (a hunt, a walk) rewrites it
@@ -306,6 +310,7 @@ class Character:
                 self.savings.put("work", work.saved)
                 self.workday = WorkDay(planner, self.persona.economy)
                 self.market.bench = self._work_beside
+                self.workshop.stall = lambda open_: self.market.stall(open_, self._promised)
                 self.equipment.for_weapon = self.market.gear.for_weapon = work.saved
             self.market.gear.saved = self.savings.total
             if self.cfg.craft_service:
@@ -1210,6 +1215,10 @@ class Character:
                     self.market.where.found(kind)
                 elif not self.in_fight and not self._deal_waits():
                     self.market.where.in_vain(kind, town, time.time())
+            # a crafter has them at hand without a store: it is asked, and waits for the answer here
+            if not got and not self.in_fight and not self._deal_waits() and self.market.missed_shots(shot_kinds(shot)) and self.mind is not None:
+                self.mind.look_at_market()
+                self.session.wait_until(lambda: self._deal_waits() or self.in_fight, ANSWERED_S)
         self._shots_for_the_party()
         return True
 
@@ -1375,8 +1384,11 @@ class Character:
             return None
 
         def work(stop: Callable[[], bool]) -> bool:
-            began = time.time()
-            made = self.workshop.work(bill.steps, lambda: stop() or self.in_fight or mind is not None and mind.book.mode.kind != "free")
+            began, self._promised = time.time(), promised
+            try:
+                made = self.workshop.work(bill.steps, lambda: stop() or self.in_fight or mind is not None and mind.book.mode.kind != "free")
+            finally:
+                self._promised = {}
             self.market.log.write("craft", item_id=order.recipe.product_id, runs=made.runs, count=made.pieces,
                                   cost=round(order.cost, 1), price=order.price, own=order.own, stopped=made.stopped, waiting=True)
             self.workday.done("craft", began)
