@@ -10,10 +10,12 @@ from unittest import mock
 import numpy as np
 
 from l2_agent.agent import Agent
-from l2_agent.breath import (BESIDE, BESIDE_S, DRY_S, LOGIN_GAP_S, LOGINS, LOGINS_WITHIN_S, NO_AIR, SHORE_CELLS, Breath, Drowning)
+from l2_agent.breath import (BESIDE, BESIDE_S, DRY_S, LOGIN_GAP_S, LOGINS, LOGINS_WITHIN_S, NO_AIR, SHORE_CELLS, Breath, Drowning,
+                             DrownsAshore)
 from l2_agent.character import Character
 from l2_agent.geomap import GeoMap, _Zone
 from l2_agent.knowledge import Point
+from l2_agent.mind.mind import Mind
 from l2_agent.navigation import Frozen
 from l2_agent.session import SETUP_GAUGE, Session
 
@@ -39,7 +41,7 @@ class BreathTest(unittest.TestCase):
     def gauge(self, left: int, colour: int = 2) -> None:
         Session._handle(self.s, bytes([SETUP_GAUGE]) + struct.pack("<iii", colour, left, left), self.now)
 
-    def live(self, seconds: float, hurts: bool = False) -> float | None:
+    def live(self, seconds: float, hurts: bool = False, caught: bool = True) -> float | None:
         """Seconds until something is raised (``None``: nothing was); what is in ``self.raised``."""
         for n in range(int(seconds)):
             self.now += 1.0
@@ -49,6 +51,8 @@ class BreathTest(unittest.TestCase):
                 self.breath.tick(self.now)
             except Frozen as why:
                 self.raised = why
+                if caught and isinstance(why, DrownsAshore):
+                    self.breath.logins.append(self.now)  # as Character.play_round does
                 return n
         return None
 
@@ -121,6 +125,24 @@ class BreathTest(unittest.TestCase):
         self.now += LOGINS_WITHIN_S
         self.assertIsNotNone(self.live(60))
 
+    def test_one_that_was_swallowed_is_no_login(self):
+        self.gauge(60000)
+        self.assertIsNotNone(self.live(60, caught=False))
+        for _ in range(2 * LOGINS):
+            self.assertEqual(self.live(60, caught=False), 0)
+        self.assertEqual(self.breath.logins, [])
+
+    def test_the_mind_lets_it_through(self):
+        mind = Mind.__new__(Mind)
+        for what, passes in ((DrownsAshore("dry"), True), (Drowning("wet"), True), (ValueError("bad"), False)):
+            mind.feed = SimpleNamespace(poll=mock.Mock(side_effect=what))
+            if passes:
+                with self.assertRaises(type(what)):
+                    mind.tick(1.0)
+            else:
+                with self.assertLogs("l2_agent.mind.mind", "ERROR"):
+                    mind.tick(1.0)
+
     def test_drowns_in_the_water(self):
         self.s.position = LAKE
         self.assertIsNone(self.live(30, hurts=True))  # enough HP to go on
@@ -172,10 +194,13 @@ class RoundTest(unittest.TestCase):
     def test_dry_land_is_for_the_agent(self):
         c = Character.__new__(Character)
         c.breath = SimpleNamespace(watching=False)
-        c._play_round = mock.Mock(side_effect=Frozen("dry"))
-        with self.assertRaises(Frozen):
-            c.play_round()
-        self.assertFalse(c.breath.watching)
+        c._breath_logins = []
+        for why, logins in ((Frozen("held"), 0), (DrownsAshore("dry"), 1)):
+            c._play_round = mock.Mock(side_effect=why)
+            with self.assertRaises(Frozen):
+                c.play_round()
+            self.assertFalse(c.breath.watching)
+            self.assertEqual(len(c._breath_logins), logins)
 
 
 class LogInAgainTest(unittest.TestCase):

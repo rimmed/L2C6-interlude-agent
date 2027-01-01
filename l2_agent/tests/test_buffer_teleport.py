@@ -281,7 +281,7 @@ class HoleTest(unittest.TestCase):
         t.frozen, t.observer = False, None
         t.nav = SimpleNamespace(stand_up=lambda: state.stood.append(state.now))
 
-        def defend(timeout):
+        def defend(timeout, or_run=False):
             state.fights, state.attackers = state.fights + 1, []
 
         t.fighter = SimpleNamespace(attackers=lambda: state.attackers, outclassed=lambda: False, runs_on=lambda: False, defend=defend)
@@ -385,13 +385,17 @@ class PaceTest(unittest.TestCase):
 
     def test_who_is_hit_fights_back(self):
         """2026-12-26: no way anywhere and a monster at it: 900 choices in two minutes, none to fight."""
-        done = []
+        done, runs = [], False
         c = SimpleNamespace(_quick_fails=3, rng=random.Random(1), in_fight=True,
-                            fighter=SimpleNamespace(defend=lambda timeout: done.append("defend")),
+                            fighter=SimpleNamespace(defend=lambda timeout, or_run: done.append("defend"),
+                                                    runs_on=lambda: runs, shake_off=lambda: done.append("runs off")),
                             session=SimpleNamespace(wait_until=lambda cond, t: None, idle=lambda t: done.append(t),
                                                     world=SimpleNamespace(dead=False)))
         Character._pace(c, False, 0.0)
         self.assertEqual(done, ["defend", 1.0])
+        done[:], runs = [], True  # one it does not stand up to
+        Character._pace(c, False, 0.0)
+        self.assertEqual(done, ["defend", "runs off", 1.0])
 
     def test_pauses_grow(self):
         waits = []

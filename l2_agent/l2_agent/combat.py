@@ -878,12 +878,16 @@ class Fighter:
             s.idle(2.0)  # the new surroundings arrive
         return not s.world.dead
 
-    def defend(self, timeout: float = 180.0) -> HuntResult:
-        """Fight back the monsters attacking the character (as a player does on the way), rest if it took much, then go on."""
+    def defend(self, timeout: float = 180.0, or_run: bool = False) -> HuntResult:
+        """
+        Fight back the monsters attacking the character (as a player does on the way), rest if it took much, then go on.
+        ``or_run``: no longer than until one it does not stand up to is among them; what then is up to the caller.
+        """
         s = self.session
         log.info("Attacked on the way by %s", [m.get("name") for m in self.attackers()])
         with self._careful():
-            return self.fight(until=lambda: not self.attackers() and not s.world.target_alive() and not self.loot_near()
+            return self.fight(until=lambda: or_run and self.runs_on()
+                              or not self.attackers() and not s.world.target_alive() and not self.loot_near()
                               and not self.needs_rest(),
                               timeout=timeout)
 

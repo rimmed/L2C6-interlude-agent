@@ -39,6 +39,10 @@ class Drowning(Frozen):
     """In the water and out of breath: what the character does is over, it has to get out."""
 
 
+class DrownsAshore(Frozen):
+    """Out of breath on dry land: only a new login ends it."""
+
+
 class Breath:
     """Watches the breath of one character; a ticker of the session that raises what has to be done about it."""
 
@@ -70,24 +74,25 @@ class Breath:
         if off == 0:
             self._dry_since = 0.0
             if hurts and weak and not s.diving and now >= self._shore_again and not self.fights():
-                self._shore_again = now + SHORE_AGAIN_S
                 raise Drowning(f"out of breath in the water at {s.position}")
             return
         self._dry_since = self._dry_since or now
         patience = DRY_S if off >= BESIDE or (hurts and weak) else BESIDE_S
         if now - self._dry_since < patience or self.fights() or s.trade is not None:
             return
-        lately = [at for at in self.logins if now - at < LOGINS_WITHIN_S]
+        lately = self.logins[:] = [at for at in self.logins if now - at < LOGINS_WITHIN_S]
         if len(lately) >= LOGINS or (lately and now - lately[-1] < LOGIN_GAP_S):
             if not self._told:
                 log.warning("Short of breath on dry land at %s, and new logins did not end it", s.position)
             self._told = True
             return
-        self.logins[:] = [*lately, now]
-        raise Frozen(f"it drowns on dry land at {s.position}")
+        # counted where it is caught for good (Character.play_round): whoever waits in between may swallow it, and then it is
+        # raised again a second later
+        raise DrownsAshore(f"it drowns on dry land at {s.position}")
 
     def shore(self) -> Point | None:
         """The dry place nearest to swim to."""
+        self._shore_again = time.time() + SHORE_AGAIN_S
         here = Point(*map(int, self.session.position))
         if self.geomap is None or not self.geomap.covers(here.x, here.y):
             return None

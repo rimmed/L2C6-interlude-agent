@@ -94,7 +94,7 @@ class RoadCompanyTest(unittest.TestCase):
         self.f.nav = SimpleNamespace(move_to=move_to, stand_up=lambda: None)
         self.assertTrue(self.f.shake_off())
         self.assertEqual(goals, [-1500, -3000], "away from it")
-        self.f.defend, self.f.shake_off = lambda timeout: goals.append("fights"), lambda: goals.append("runs")
+        self.f.defend, self.f.shake_off = lambda timeout, or_run: goals.append("fights"), lambda: goals.append("runs")
         self.attackers = [self.wolf]
         self.t._clear_to_read()
         self.s.char.class_id = CLERIC

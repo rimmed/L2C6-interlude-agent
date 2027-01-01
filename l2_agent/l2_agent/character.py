@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from l2_client import packets
 
 from . import likes
-from .breath import Breath, Drowning
+from .breath import Breath, Drowning, DrownsAshore
 from .clan.ambition import ClanAmbition
 from .clan.desk import ClanDesk
 from .clan.proof import AllianceProof
@@ -498,6 +498,9 @@ class Character:
             if shore is not None:
                 self.traveller.nav.move_to(shore, arrive=10.0, timeout=60.0)
             return True
+        except DrownsAshore:
+            self._breath_logins.append(time.time())
+            raise
         finally:
             breath.watching = False
 
@@ -580,7 +583,9 @@ class Character:
             log.info("%d quick steps in a row: a pause of %.0f s", self._quick_fails, pause)
         self.session.wait_until(lambda: self.in_fight, pause)
         if self.in_fight and not self.session.world.dead:
-            self.fighter.defend(timeout=DEFEND_S)
+            self.fighter.defend(timeout=DEFEND_S, or_run=True)
+            if self.in_fight and self.fighter.runs_on():
+                self.fighter.shake_off()
             self.session.idle(1.0)  # one out of reach is not fought: no spin then either
 
     def pause(self, seconds: float, until=lambda: False) -> None:
