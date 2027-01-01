@@ -24,7 +24,7 @@ All of these must hold (`RemedyChoice.character`, `makes`):
 2. What it could do about the need with the character it has was tried (`TRIED`). As long as the market is alive that helps,
    and the need goes away.
 3. `horizon / 10 * loss * help * steadiness - best other remedy - cost of raising >= 1 h`.
-   The horizon is 10 to 60 hours by conscientiousness and economy, the cost grows with every character it has.
+   The horizon is 20 to 180 hours by conscientiousness and economy, the cost grows with every character it has.
 4. It gets round to it (`ACTS`, one session in four), and is raising no other one.
 
 Company costs who has little teamplay and social; so a loner rather raises its own healer than it looks for a party.
@@ -36,5 +36,6 @@ is given its windows (`--buffer`).
 ## Try the numbers
 
 `python -m l2_agent.playsim --needs 40` puts 300 players through 40 sessions in a live market, an empty one, one without
-parties and one that the crafters bring to life. The decisions are the agent's own classes; losses and luck are guesses, so
-it shows who is moved by what, not how many there will be. All hours in this package are estimates until measured.
+parties and one that the crafters bring to life. The decisions are the agent's own classes. What the players
+lose is as measured in the night to 2027-01-01 (400 agents, levels 30-37; `MEASURED` in `playsim/needs.py`); how often a
+remedy helps is a guess, so it shows who is moved by what, not how many there will be. Costs are estimates.

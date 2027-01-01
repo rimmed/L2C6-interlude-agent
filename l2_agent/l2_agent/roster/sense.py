@@ -215,11 +215,13 @@ class NeedWatch:
     def __init__(self, book: NeedBook, character, clock=time.time):
         self.book = book
         self.character = character
+        #: kept: a character that stays in the world as an offline store has no session any more when this closes
+        self._session = character.session
         self.clock = clock
         self.senses = [sense() for sense in SENSES]
         self._failed: set[str] = set()
         self._looked = self._saved = clock()
-        character.session.tickers.append(self.tick)
+        self._session.tickers.append(self.tick)
 
     def tick(self, _now: float = 0.0) -> None:
         now = self.clock()
@@ -254,7 +256,6 @@ class NeedWatch:
 
     def close(self) -> None:
         """The character leaves the game."""
-        session = self.character.session
-        if session is not None and self.tick in session.tickers:  # None: it stays behind as an offline store
-            session.tickers.remove(self.tick)
+        if self.tick in self._session.tickers:
+            self._session.tickers.remove(self.tick)
         self.book.save()

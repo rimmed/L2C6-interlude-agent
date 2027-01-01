@@ -16,8 +16,10 @@ from ..profession import PROFESSIONS
 from .book import NeedBook
 from .need import BUFFS, GEAR, HEALING, MANA, MATERIALS, NOVELTY, RECIPES, ROLE, SHOTS
 
-#: hours ahead an impatient player looks, and a patient one that is careful with money
-HORIZON_H = (10.0, 60.0)
+#: hours ahead an impatient player looks, and a patient one that is careful with money: some days, and a good month of evenings.
+#: With 60 for the patient nobody of 410 agents would have raised a character (2027-01-01): what they lacked cost them 1-3 hours
+#: of ten, half of what was guessed before
+HORIZON_H = (20.0, 180.0)
 #: hours of play to level 20 and how they grow with the level (2026-12-29: the first hundred had 20.8 after 8 hours)
 TO_20_H, STEEPER = 8.0, 2.5
 #: raising a character is play as well: so much of it is time lost to the main one

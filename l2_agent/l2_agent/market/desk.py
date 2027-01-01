@@ -415,9 +415,17 @@ class MarketDesk:
         name, _, distance = nearest_market(*self.session.position[:2])
         return name if distance < REACH else ""
 
+    def _next_market(self) -> str:
+        """
+        The nearest market of its level. 2026-12-31 a crafter of level 30 in Rune, no town of its own, was "there" at once and set
+        out again for 43 minutes.
+        """
+        x, y = self.session.position[:2]
+        return min((t for t in MARKETS if self.session.char.level >= FAR_LEVEL or t not in FAR_MARKETS), key=lambda t: MARKETS[t].distance(x, y))
+
     def go_to(self, town: str = "") -> bool:
         """To the market of ``town`` (the nearest one without it), over the gatekeepers when it is far."""
-        spot = MARKETS.get(town) or nearest_market(*self.session.position[:2])[1]
+        spot = MARKETS.get(town) or MARKETS[self._next_market()]
         if self.traveller is None:
             return False
         return self.session.distance(spot.x, spot.y) <= MARKET_RADIUS or bool(self.traveller.reach(spot, arrive=400.0))
@@ -431,7 +439,7 @@ class MarketDesk:
         if self.market_spot() is not None and not town or self.traveller is None:
             return 0.0
         gain = self.gain("market_sell")
-        spot = MARKETS[town] if town else nearest_market(*self.session.position[:2])[1]
+        spot = MARKETS[town or self._next_market()]
         fare = self.traveller.fare(spot) if gain > 0 else None
         if fare is None:
             return 0.0

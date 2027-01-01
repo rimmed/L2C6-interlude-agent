@@ -74,6 +74,9 @@ HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
 #: automatic shots on again, at most every SHOTS_AGAIN_S
 SHOTS_UNSHOT_HITS, SHOTS_WINDOW_S, SHOTS_AGAIN_S = 3, 10.0, 30.0
+#: what the hungriest weapon (a bow) takes for one hit: with fewer there is nothing to turn on. 2027-01-01 74 agents with a
+#: single shot in the bag turned them on 3516 times in three hours
+SHOTS_A_HIT = 6
 #: tuning.json is looked at this often
 TUNING_EVERY_S = 2.0
 #: a whisper the mind leaves this long without an answer, in a talk that has gone back and forth, gets a goodbye (once in
@@ -1335,7 +1338,7 @@ class Mind:
         if len(self._unshot_hits) < SHOTS_UNSHOT_HITS or now - self._shots_on_at < SHOTS_AGAIN_S:
             return
         shot = self.character.equipment._shot_item()
-        if not shot or not self.session.item_count(shot):
+        if not shot or self.session.item_count(shot) < SHOTS_A_HIT:
             return
         self._shots_on_at = now
         self._unshot_hits.clear()
