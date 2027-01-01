@@ -157,14 +157,16 @@ class Agent:
                     self._take_break()
             over = True
         finally:
-            if over:
-                self._to_the_main_one()
-            if self.playing is not None:
-                self.playing.log_out(offline=over)
-            self._played_h = (time.time() - began) / 3600.0
-            self._session_over()
-            if self.pilot is not None:
-                self.pilot.leave_all()
+            try:
+                if over:
+                    self._to_the_main_one()
+                if self.playing is not None:
+                    self.playing.log_out(offline=over)
+            finally:  # whatever went wrong on the way out, the session counts
+                self._played_h = (time.time() - began) / 3600.0
+                self._session_over()
+                if self.pilot is not None:
+                    self.pilot.leave_all()
 
     def _play(self, character: Character) -> None:
         """Leave the game with the character played so far and enter it with ``character``."""

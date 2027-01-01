@@ -1,10 +1,11 @@
 """
 The needs of the simulated players (:mod:`l2_agent.roster`): the decisions are the agent's own classes, what a session
-loses and whether a remedy helps is guessed here. ``Market``: does anybody sell, does anybody craft.
+loses was measured, whether a remedy helps is guessed here. ``Market``: does anybody sell, does anybody craft.
 """
 
 from __future__ import annotations
 
+import math
 import random
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -31,6 +32,9 @@ class Market:
 
 LIVE, EMPTY = Market(0.75, 0.6, 0.4), Market(0.05, 0.03, 0.1)
 MARKETS = {"live": LIVE, "empty": EMPTY, "no parties": replace(LIVE, party=0.05, ask=0.05), "grows": EMPTY}
+#: need -> hours of ten it cost the median player, and how far the others are from that (400 agents of level 30-37 in the night
+#: to 2027-01-01; the spread is read off how many lost more than 0.3, and the highest)
+MEASURED = {GEAR: (1.3, 0.35), SHOTS: (0.32, 0.65), HEALING: (0.14, 0.8), BUFFS: (0.45, 0.35), NOVELTY: (0.2, 0.6)}
 #: in a market that grows it is as good as :data:`LIVE` once so many of the players craft
 ENOUGH = 0.12
 
@@ -47,8 +51,8 @@ class NeedPlayer:
     persona: Persona
     rng: random.Random
     level: int
-    #: how much it dies and sits alone, the hours of ten
-    frail: float
+    #: need -> what it costs this player when nothing is done about it, hours of ten (:data:`MEASURED`)
+    usual: dict[str, float]
     book: NeedBook = field(default_factory=NeedBook)
     #: kind of character -> hours still to raise it, and the session it was made in
     raising: dict[str, float] = field(default_factory=dict)
@@ -60,9 +64,9 @@ class NeedPlayer:
 
     def losses(self) -> dict[str, float]:
         """Hours of ten when nothing is done about them."""
-        bored = 0.6 * (0.4 + 1.2 * self.persona.openness) * min(self.hours / 60.0, 1.0)
-        return {GEAR: 2.5 if self.level >= 20 else 0.0, SHOTS: 1.8 if self.level >= 20 else 0.8, HEALING: self.frail,
-                BUFFS: 1.1, NOVELTY: bored}
+        grown = 1.0 if self.level >= 20 else 0.0
+        bored = (0.4 + 1.2 * self.persona.openness) * min(self.hours / 60.0, 1.0)
+        return {**self.usual, GEAR: self.usual[GEAR] * grown, NOVELTY: self.usual[NOVELTY] * bored}
 
     def session(self, number: int, market: Market) -> None:
         choice, now = RemedyChoice(self.persona, self.book), Situation(self.level, 1, market.order > 0.1, len(self.made))
@@ -105,7 +109,8 @@ class NeedWorld:
             for group in (persona.traits, persona.motives):
                 group.update({k: v for k, v in (traits or {}).items() if k in group})
             rng = random.Random(f"needs/{seed}/{i}")
-            self.players.append(NeedPlayer(persona, rng, level, rng.uniform(0.3, 2.5)))
+            self.players.append(NeedPlayer(persona, rng, level, {
+                k: rng.lognormvariate(math.log(middle), spread) for k, (middle, spread) in MEASURED.items()}))
         self.sessions, self.market, self.grows = sessions, market, grows
 
     def run(self) -> "NeedWorld":
