@@ -168,6 +168,8 @@ class SignsDesk:
     def _aa_kept(self) -> int:
         """The Ancient Adena the character keeps for the Merchant of Mammon."""
         s = self.session
+        if self.shop.wish is not None:
+            return self.shop.wish.saves()
         wants = s.item_count(BLANK_SCROLL) > 0 or self.motives.get("economy", 0.5) > 0.55
         return MAMMON_KEEP if wants else 0
 
@@ -236,10 +238,7 @@ class SignsDesk:
         # a sociable player tells the others where it stands
         if self.rng.random() < 0.1 + 0.35 * self.traits.get("extraversion", 0.5) + 0.25 * self.motives.get("social", 0.5):
             self.seeker.tell(MAMMON_MERCHANT, self.rng)
-        bought = 0
-        for item_id in self.shop.wanted():
-            bought += self.shop.buy(item_id)
-        return bought > 0
+        return self.shop.buy_all() > 0
 
     def do_hunt(self, until, timeout: float) -> bool:
         s = self.session
