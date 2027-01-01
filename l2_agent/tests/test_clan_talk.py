@@ -130,6 +130,17 @@ class TalkTest(unittest.TestCase):
         commands = [o for o in out if not isinstance(o, Say)] + [c for s in says for c in s.then]
         return says, commands
 
+    def test_another_character_of_the_player_does_not_greet_the_clan(self):
+        """2027-01-01: two characters a minute old said hello in the clan of the main one."""
+        for name, greets in (("Mira", True), ("Neri", False)):
+            said = []
+            for seed in range(30):
+                talk = self.talk("Mira", JOINER, seed)
+                self.tell(talk, status("Mira", 25, WOLVES, {"leader": False}))
+                talk.event({"kind": "agent_started", "account": "x", "name": name}, NOW)
+                said += [s for s in self.split(talk.step(NOW + 60.0))[0] if s.channel == "clan"]
+            self.assertEqual(bool(said), greets, name)
+
     def test_ad_request_promise_invitation(self):
         """The whole way in: an ad, a whisper, "беремо", the invitation when they meet, the yes."""
         boss, seeker = self.talk("Aldric", BOSS), self.talk("Mira", JOINER)

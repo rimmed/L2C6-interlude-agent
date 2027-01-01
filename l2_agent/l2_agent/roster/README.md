@@ -25,7 +25,9 @@ All of these must hold (`RemedyChoice.character`, `makes`):
    and the need goes away.
 3. `horizon / 10 * loss * help * steadiness - best other remedy - cost of raising >= 1 h`.
    The horizon is 20 to 180 hours by conscientiousness and economy, the cost grows with every character it has.
-4. It gets round to it (`ACTS`, one session in four), and is raising no other one.
+4. It gets round to it (`ACTS`, one session in four; not when it only comes back after a crash), and is raising no other one.
+5. Neither the main character nor one it has already is of that trade. A crafter is raised to the level that makes the grade
+   the main one wears (`SMITH_LEVEL`: D from 20, C from 36), which costs more the higher it is.
 
 Company costs who has little teamplay and social; so a loner rather raises its own healer than it looks for a party.
 The player's aims (`--aims`) make the kind they want weigh half as much again. No quotas, no ties to race or class.

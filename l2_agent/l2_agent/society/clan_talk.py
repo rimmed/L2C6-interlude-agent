@@ -320,7 +320,7 @@ class ClanTalk:
                           self._command("trade_confirm", "handed to the leader")]
         elif kind == "clan_level_up" and self.me.get("leader"):
             self._say("clan", self.words.line("level_up", level=e.get("level")))
-        elif kind == "agent_started" and self.clan and self.rng.random() < 0.3 + 0.5 * self._trait("extraversion"):
+        elif kind == "agent_started" and self.clan and e.get("name") in (None, "", self.name) and self.rng.random() < 0.3 + 0.5 * self._trait("extraversion"):
             self._say("clan", self.words.line("online"))
         return False
 

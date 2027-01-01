@@ -9,7 +9,7 @@ import logging
 from dataclasses import asdict, dataclass, field
 
 from ..store import Record
-from .need import KINDS, Need
+from .need import KINDS, MATERIALS, Need
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +27,9 @@ HELPED = 0.5
 FADES = 0.93
 #: what was learned of the remedies by another measure is not read: before 2, a remedy taken up in the middle of a session was
 #: blamed for all of it (the night to 2027-01-01: 260 tries, none had helped)
-JUDGED = 2
+#: before 3, the goods of a crafter were missed as long as it planned anything, so nothing could help (46 tries, none had):
+#: of an older book only that need is forgotten
+JUDGED, GOODS_JUDGED = 3, 2
 
 
 @dataclass
@@ -71,9 +73,12 @@ class NeedBook:
             kept = record.load()
             if kept is None:
                 return cls(record)
+            judged = kept.get("judged") or 0
+            kinds = KINDS if judged >= JUDGED else [k for k in KINDS if k != MATERIALS]
+            known = kept["known"] if judged >= GOODS_JUDGED else {}
             return cls(record, kept["hours"], kept["session"],
-                       {k: Trouble(**v) for k, v in kept["troubles"].items() if k in KINDS},
-                       {k: Tries(**v) for k, v in kept["known"].items()} if kept.get("judged") == JUDGED else {})
+                       {k: Trouble(**v) for k, v in kept["troubles"].items() if k in kinds},
+                       {k: Tries(**v) for k, v in known.items() if k.split("/")[0] in kinds})
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             log.warning("%s: damaged, the player has forgotten what it lacks", record)
             return cls(record)
