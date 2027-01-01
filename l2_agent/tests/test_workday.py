@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from l2_agent.character import Character
 from l2_agent.craft.workday import LEAST_S, NO_WORK_S, WINDOW_S, WORKS_FROM, WORKS_TO, WorkDay
 from l2_agent.market.desk import MarketDesk
+from l2_agent.mind.mind import Mind
 from l2_agent.society.party_wish import SAYS_YES_FROM, WORK_S, PartyWish
 
 
@@ -127,6 +128,20 @@ class NextMarketTest(unittest.TestCase):
         for level, town in ((30, "Gludio"), (45, "Rune")):
             desk = SimpleNamespace(session=SimpleNamespace(position=(43700, -48900, 0), char=SimpleNamespace(level=level)))
             self.assertEqual(MarketDesk._next_market(desk), town)
+
+
+class ShotsOnTest(unittest.TestCase):
+    """The automatic shots after hits without one."""
+
+    def test_not_for_the_last_odd_one(self):
+        for left, on in ((1, 0), (500, 1)):
+            told = []
+            equipment = SimpleNamespace(_shot_item=lambda: 1463, auto_shots=lambda t=told: t.append(1))
+            mind = SimpleNamespace(_shots_listening=True, _unshot_hits=[1000.0] * 50, _shots_on_at=0.0,
+                                   session=SimpleNamespace(item_count=lambda _i, n=left: n),
+                                   character=SimpleNamespace(equipment=equipment), feed=SimpleNamespace(emit=lambda *_, **__: None))
+            Mind._watch_shots(mind, 1000.0)
+            self.assertEqual(len(told), on, left)
 
 
 class PartyTest(unittest.TestCase):
