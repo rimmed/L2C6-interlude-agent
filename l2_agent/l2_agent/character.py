@@ -30,6 +30,7 @@ from .craft.patience import WorkPatience
 from .craft.planner import GRADES
 from .craft.saving import WorkSaving
 from .craft.workday import WorkDay
+from .craft.workshop import STALL_MP
 from .density import HIGH, TOP
 from .dialog import Talker
 from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
@@ -464,7 +465,7 @@ class Character:
                   "sp": getattr(s.char, "sp", 0), "adena": s.adena, "area": self.traveller.here.name,
                   "position": list(s.position), "step": list(step), "result": result,
                   "deaths": self.state.deaths + self.fighter.deaths, "done_quests": self.state.done_quests,
-                  "skills": len(s.char.skills), "time": time.time(), "started": self.state.started}
+                  "skills": len(s.char.skills), "sought": self.workday is not None and self.workday.planner.sought(), "time": time.time(), "started": self.state.started}
         self.store.status.save(status)
 
     def leanings(self) -> dict:
@@ -1384,6 +1385,8 @@ class Character:
         if bill is None:
             log.info("Not all goods for %s are there", order.recipe.name)
             return False
+        if not order.own and bill.mp >= STALL_MP * (s.char.max_mp or 0):
+            self.market.to_the_square()
         waited, self._sat = self.workshop.waited, False
         made = self.workshop.work(bill.steps, stop)
         self._broken_off = (order.recipe.id, time.time()) if made.stopped == "interrupted" else (0, 0.0)

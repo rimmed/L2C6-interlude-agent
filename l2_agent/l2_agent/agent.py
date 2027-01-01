@@ -97,10 +97,14 @@ class Agent:
         self.needs = NeedBook.load(self.store.needs)
         self.roster = Roster(self.name, self.persona, first, self.store.store)
         self.roster.look()
-        choice, now = RemedyChoice(self.persona, self.needs), self.roster.situation(_knows_any(self.store.crafters))
+        choice, knows = RemedyChoice(self.persona, self.needs), _knows_any(self.store.crafters)
+        leaning = self.plan.wants_twink() if self.plan is not None else ""
+        self.roster.reconsider(lambda then: choice.character(then, leaning), knows)
+        now = self.roster.situation(knows)
         remedies = choice.decide(now)
-        wanted = choice.makes(now, self.rng, self.plan.wants_twink() if self.plan is not None else "") \
-            if self.roster.raising is None else None
+        # a new evening only: who comes back after a crash or a restart has thought about it already
+        wanted = choice.makes(now, self.rng, leaning) \
+            if self.roster.raising is None and not self.needs.session else None
         if wanted is not None:
             self.roster.add(wanted)
         self.needs.save()

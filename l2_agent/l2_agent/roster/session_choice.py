@@ -16,6 +16,9 @@ log = logging.getLogger(__name__)
 #: the part of the sessions a character has while it is raised (the need is mild, it is bad), once it is raised and is to
 #: work, and when nobody needs it any more
 RAISED, WORKS, KEPT = (0.3, 0.65), (0.15, 0.4), 0.05
+#: while the players look for what the main character makes, its work holds a player who lives for trade (``economy`` 1) back from
+#: the others by this much. 2027-01-01 four of 22 crafters stayed away for three hours, with 13 500 shots in their bags
+WORK_HOLDS = 0.9
 #: hours of ten from which on a need is as bad as can be
 BAD = 3.0
 #: a character that is there for its own sake
@@ -46,6 +49,10 @@ class SessionChoice:
 
     def share(self, member: Member) -> float:
         """The part of the sessions that are this one's."""
+        held = WORK_HOLDS * self.roster.persona.economy if self.roster.status(self.roster.main).get("sought") else 0.0
+        return self._share(member) * (1.0 - held)
+
+    def _share(self, member: Member) -> float:
         if member.given_up or member.account == self.roster.main:
             return 0.0
         if member.kind == "fresh":

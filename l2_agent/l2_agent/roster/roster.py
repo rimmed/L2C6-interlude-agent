@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 from ..newcomer import Newcomer
@@ -132,7 +133,8 @@ class Roster:
 
     def situation(self, knows_crafter: bool = False) -> Situation:
         now = self.status(self.main)
-        return Situation(int(now.get("level") or 1), int(now.get("class_id") or 0), knows_crafter, len(self.others))
+        return Situation(int(now.get("level") or 1), int(now.get("class_id") or 0), knows_crafter, len(self.others),
+                         frozenset(m.kind for m in self.members if not m.given_up and m.account != self.main))
 
     # -- what changes ----------------------------------------------------------------------------------------------------
 
@@ -151,6 +153,20 @@ class Roster:
         log.info("%s raises a %s to level %d for its %s: worth %.0f hours more than it costs", self.agent, member.kind,
                  member.goal, ", ".join(member.needs), wanted.gain)
         return member
+
+    def reconsider(self, character: Callable[[Situation], Wanted | None], knows_crafter: bool = False) -> None:
+        """The one it has in mind but has not made yet: does it still pay? ``character``: what it would raise now."""
+        member = self.raising
+        if member is None or member.hours or self.status(member.account) or Newcomer.known(member.account, self.store):
+            return
+        self.members.remove(member)
+        wanted = character(self.situation(knows_crafter))
+        if wanted is not None and wanted.kind.name == member.kind:
+            member.goal, member.needs = wanted.level, list(wanted.needs)
+            self.members.append(member)
+        else:
+            log.info("%s has thought better of raising a %s", self.agent, member.kind)
+        self.save()
 
     def look(self) -> None:
         """How the members have come on."""

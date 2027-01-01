@@ -64,6 +64,10 @@ class DirectivesTest(unittest.TestCase):
         book = DirectiveBook()
         book.add(parse_command({"kind": "prefer", "args": {"step": "hunt"}, "why": "x"}))
         book.add(parse_command({"kind": "avoid", "args": {"step": "shop"}, "why": "x"}))
+        # the quest of its class stays before the hunt, unless the character itself would rather hunt
+        for own, first in ((0.57, "career"), (0.8, "hunt")):
+            options = book.bias([Opt(("hunt",), own), Opt(("career",), 0.74)])
+            self.assertEqual(max(options, key=lambda o: o.score).step[0], first)
         hunt, shop, quest = book.bias([Opt(("hunt",), 0.4), Opt(("shop", 3), 0.8), Opt(("quest", 1), 0.5)])
         self.assertGreater(hunt.score, 0.4)
         self.assertLess(shop.score, 0.8)

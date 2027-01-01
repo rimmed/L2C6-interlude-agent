@@ -11,8 +11,10 @@ import math
 import random
 from dataclasses import dataclass, field
 
+from ..gear import GRADE_LEVEL
 from ..persona import clamp
 from ..profession import PROFESSIONS
+from ..second_career import SECOND_PROFESSIONS
 from .book import NeedBook
 from .need import BUFFS, GEAR, HEALING, MANA, MATERIALS, NOVELTY, RECIPES, ROLE, SHOTS
 
@@ -28,6 +30,8 @@ TOIL = 0.6
 CROWD = 0.5
 #: a need felt in fewer sessions than this is bad luck, no reason for a character
 LASTING = 3
+#: gear and shots are made for the level the main one has when the crafter is raised, this much over its own now
+AHEAD = 4
 #: nobody makes a character the evening it would pay: so likely in each session. Else a whole server raised crafters in the
 #: same week, and the market was full before the first of them could sell
 ACTS = 0.25
@@ -49,6 +53,8 @@ class Situation:
     knows_crafter: bool = False
     #: characters beside the main one
     others: int = 0
+    #: ... and the kinds of those it still plays (:data:`MEMBERS`)
+    kinds: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -99,15 +105,19 @@ class MemberKind:
     levels: dict[str, int] = field(default_factory=dict)
     #: it stands in a second window beside the main character
     window: bool = False
+    #: what it is for hangs on the grade the main character wears (:data:`SMITH_LEVEL`)
+    makes: frozenset[str] = frozenset()
 
 
 HEALER_CLASSES, SMITH = (15, 29, 42), 56
 #: the level Recharge is learned at; the helper in the window is raised to so many levels under the main character, and not over
 #: the last level before its second class
 RECHARGE_LEVEL, BEHIND, LAST_LEVEL = 30, 4, 39
+#: the level a crafter learns the Create Item at that makes gear and shots of the grade (a few pieces of it at first)
+SMITH_LEVEL = {"": 20, "D": 20, "C": 36, "B": 49, "A": 55, "S": 70}
 
 MEMBERS = {m.name: m for m in (
-    MemberKind("crafter", (SMITH,), {GEAR: 0.6, SHOTS: 0.9, RECIPES: 0.8}, care=0.5),
+    MemberKind("crafter", (SMITH,), {GEAR: 0.6, SHOTS: 0.9, RECIPES: 0.8}, care=0.5, makes=frozenset((GEAR, SHOTS))),
     MemberKind("gatherer", (54,), {MATERIALS: 0.7, GEAR: 0.2}, care=0.5),
     MemberKind("healer", HEALER_CLASSES, {HEALING: 0.75, BUFFS: 0.8, MANA: 0.8, ROLE: 0.6}, care=0.3,
                levels={MANA: RECHARGE_LEVEL}, window=True),
@@ -186,13 +196,13 @@ class RemedyChoice:
         (:meth:`PlayerPlan.wants_twink <l2_agent.aims.PlayerPlan.wants_twink>`), whose needs weigh half as much again.
         """
         needs = [n for n in self.book.needs() if n.sessions >= LASTING]
-        found = [w for m in MEMBERS.values() if (w := self._weigh(m, needs, now, 1.5 if m.name == leaning else 1.0)) is not None]
+        found = [w for m in MEMBERS.values() if m.name not in now.kinds and not _is_one(now.class_id, m)
+                 and (w := self._weigh(m, needs, now, 1.5 if m.name == leaning else 1.0)) is not None]
         best = max(found, key=lambda w: w.gain, default=None)
         return best if best is not None and best.gain >= WORTH_IT_H else None
 
     def _weigh(self, member: MemberKind, needs, now: Situation, more: float) -> Wanted | None:
         steady = RAISES[0] + (RAISES[1] - RAISES[0]) * float(self.persona.conscientiousness)
-        crowd = 1.0 + CROWD * now.others
         gains = []
         for need in needs:
             if need.kind not in member.helps:
@@ -201,17 +211,28 @@ class RemedyChoice:
             if remedy is not None and self.book.tried(need.kind, remedy.name) < TRIED:
                 continue
             brings = self.horizon / 10.0 * need.loss * more * member.helps[need.kind] * steady
-            gains.append((brings - worth, need.kind))
-        gains = [g for g in gains if g[0] > 0.0]
-        if not gains:
-            return None
-        level = max([member.level, *(member.levels.get(k, 0) for _, k in gains)])
+            if brings > worth:
+                gains.append((brings - worth, need.kind, self._level(member, need.kind, now)))
+        # raised as far as it pays: further on it does for more of the needs, and costs more
+        raised = [self._raised(member, [g for g in gains if g[2] <= level], level, now) for level in {g[2] for g in gains}]
+        return max(raised, key=lambda w: w.gain, default=None)
+
+    def _level(self, member: MemberKind, kind: str, now: Situation) -> int:
+        """The level ``member`` is of use from for this need."""
+        level = max(member.level, member.levels.get(kind, 0))
+        if kind in member.makes:
+            grade = max((g for g, at in GRADE_LEVEL.items() if at <= now.level + AHEAD), key=GRADE_LEVEL.get)
+            level = max(level, SMITH_LEVEL[grade])
         if member.window:  # what it casts must do for the main character as that one is
             level = max(level, min(now.level - BEHIND, LAST_LEVEL))
+        return level
+
+    def _raised(self, member: MemberKind, gains: list[tuple[float, str, int]], level: int, now: Situation) -> Wanted:
+        crowd = 1.0 + CROWD * now.others
         cost = crowd * (TOIL * hours_to(level) + member.care * self.horizon / 10.0)
         if member.name == "fresh":
             cost *= 0.5  # half of the raising is the fun of it
-        return Wanted(member, tuple(k for _, k in sorted(gains, reverse=True)), level, math.fsum(g for g, _ in gains) - cost)
+        return Wanted(member, tuple(k for _, k, _ in sorted(gains, reverse=True)), level, math.fsum(g for g, _, _ in gains) - cost)
 
 
 def professions_of(kind: MemberKind, persona, but: int = 0) -> dict[int, float]:
@@ -222,6 +243,12 @@ def professions_of(kind: MemberKind, persona, but: int = 0) -> dict[int, float]:
     fit = {c: odds[c] for c in kind.professions or odds if kind.professions or not _line_of(but, c)}
     whole = sum(fit.values())
     return {c: v / whole for c, v in fit.items()}
+
+
+def _is_one(class_id: int, kind: MemberKind) -> bool:
+    """The main character is of this trade itself, or can still take it up: another one could do no more."""
+    second = SECOND_PROFESSIONS.get(class_id)
+    return any(_line_of(second.base if second is not None else class_id, c) for c in kind.professions)
 
 
 def _line_of(class_id: int, first_class: int) -> bool:

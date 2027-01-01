@@ -212,8 +212,7 @@ class WorkshopTest(unittest.TestCase):
 
         shop.stall, shop.stall_over = stall, lambda: s.rests >= 2
         self.assertEqual(shop.craft(recipe, 5).runs, 5)
-        self.assertEqual(kept[:2], [True, False])
-        self.assertGreater(s.sat, 0)  # the rest of the rest without one
+        self.assertEqual(kept[:3], [True, False, True])  # with what is left
 
     def test_an_attack_ends_the_rest(self):
         s = Server({ORE: 30, CRYSTAL: 10}, known={20}, mp=50)

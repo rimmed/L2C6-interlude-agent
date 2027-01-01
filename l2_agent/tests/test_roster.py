@@ -6,6 +6,7 @@ Run from ``l2_agent/``: ``python -m unittest tests.test_roster``.
 
 import json
 import random
+import shutil
 import tempfile
 import time
 import unittest
@@ -26,10 +27,10 @@ from l2_agent.playsim.needs import EMPTY, LIVE, NeedWorld
 from l2_agent.roster import MEMBERS, NeedBook, RemedyChoice, Roster, SessionChoice, Situation
 from l2_agent.roster.book import Tries
 from l2_agent.roster.helper import BATTLE_HEAL, HEAL, HelperPlay
-from l2_agent.roster.need import BUFFS, GEAR, HEALING, MANA, NOVELTY, SHOTS
-from l2_agent.roster.remedy import HEALER_CLASSES, SMITH, professions_of
+from l2_agent.roster.need import BUFFS, GEAR, HEALING, MANA, MATERIALS, NOVELTY, SHOTS
+from l2_agent.roster.remedy import HEALER_CLASSES, SMITH, Wanted, professions_of
 from l2_agent.roster.roster import GIVEN_UP, MOST
-from l2_agent.roster.sense import BuffsSense, HealingSense, ManaSense, NeedWatch, ShotsSense
+from l2_agent.roster.sense import BuffsSense, HealingSense, ManaSense, MaterialsSense, NeedWatch, ShotsSense
 from l2_agent.session import SessionConfig
 from l2_agent.store import FileStore, file_record
 from l2_agent.window import Window
@@ -142,6 +143,14 @@ class BookTest(Folder):
         old = NeedBook.load(file_record(path))
         self.assertEqual((old.known, old.loss(GEAR)), ({}, b.loss(GEAR)))
 
+    def test_of_the_measure_before_only_the_goods_are_forgotten(self):
+        path = self.dir / "needs" / "a.json"
+        b = vain(vain(book({GEAR: 3.0, MATERIALS: 1.5}, path=path), GEAR, "buy"), MATERIALS, "buy")
+        b.save()
+        path.write_text(json.dumps({**json.loads(path.read_text()), "judged": 2}))
+        old = NeedBook.load(file_record(path))
+        self.assertEqual((list(old.known), old.loss(GEAR), old.loss(MATERIALS)), (["gear/buy"], b.loss(GEAR), 0.0))
+
     def test_the_file(self):
         path = self.dir / "needs" / "a.json"
         b = book({GEAR: 3.0}, path=path)
@@ -194,6 +203,26 @@ class ChoiceTest(unittest.TestCase):
         choice = RemedyChoice(persona(teamplay=0.0, social=0.0, **PATIENT), b)
         self.assertEqual(choice.character(Situation(20)).level, 30)
         self.assertEqual(choice.character(Situation(38)).level, 34)
+
+    def test_a_crafter_for_the_grade_of_the_main_one(self):
+        """2027-01-01: three players of level 40 raised one to level 20, who can make nothing of C."""
+        losses = {GEAR: 3.0, SHOTS: 2.0}
+        empty = vain(vain(book(losses), GEAR, "buy", "order", "swap", "gather"), SHOTS, "buy", "order")
+        choice = RemedyChoice(persona(**PATIENT), empty)
+        near, far = choice.character(Situation(30, 1)), choice.character(Situation(38, 1))
+        self.assertEqual((near.kind.name, near.level), ("crafter", 20))
+        self.assertTrue(far is None or far.level == 36 and far.gain < near.gain)
+        self.assertIsNone(choice.character(Situation(55, 2)))
+
+    def test_no_second_one_of_the_same_trade(self):
+        """2027-01-01: two Scavengers raised a Scavenger."""
+        empty = vain(vain(book({GEAR: 3.0, SHOTS: 2.0}), GEAR, "buy", "order", "swap", "gather"), SHOTS, "buy", "order")
+        self.assertEqual(self.wants(empty, PATIENT), "crafter")
+        for now in (Situation(25, SMITH), Situation(25, 57), Situation(25, 1, others=1, kinds=frozenset({"crafter"}))):
+            self.assertNotEqual(self.wants(empty, PATIENT, now), "crafter")
+        goods = vain(book({MATERIALS: 5.0}), MATERIALS, "buy", "swap", "gather")
+        self.assertEqual(self.wants(goods, PATIENT, Situation(30, SMITH)), "gatherer")
+        self.assertEqual(self.wants(goods, PATIENT, Situation(30, 54)), "")
 
     def test_it_puts_it_off_now_and_then(self):
         choice = RemedyChoice(persona(teamplay=0.0, social=0.0, **PATIENT), vain(book({HEALING: 5.0}), HEALING, "careful"))
@@ -313,6 +342,16 @@ class RosterTest(Folder):
         m.grown = True
         self.assertEqual(self.played(r, book({HEALING: 3.0})), 0.0)
 
+    def test_sought_work_keeps_a_trader_with_the_main_character(self):
+        r, b = self.roster(), book({HEALING: 3.0})
+        r.add(self.wanted())
+        r.persona.motives["economy"] = 1.0
+        before = self.played(r, b)
+        self.status("one", level=25, sought=True)
+        self.assertLess(self.played(r, b), before / 3)
+        r.persona.motives["economy"] = 0.0
+        self.assertAlmostEqual(self.played(r, b), before, delta=0.05)
+
     def test_the_helper_stands_beside_when_it_is_near(self):
         r, b = self.roster(), book({HEALING: 3.0})
         r.add(self.wanted()).grown = True
@@ -362,6 +401,29 @@ class AgentTest(Folder):
         self.assertEqual((c.account, a.roster.members[0].kind, a.home), ("one_2", "healer", "one"))
         self.assertEqual((c.cfg.goal_level, c.needs), (21, None))
         self.assertEqual([c.account for c in self.agent(0.99).characters], ["one"])
+
+    def test_it_thinks_again_until_the_character_is_made(self):
+        def planned():  # it has made up its mind, and played the main one that evening
+            shutil.rmtree(self.dir / "roster", ignore_errors=True)
+            r = Roster("a", persona(), SessionConfig(account="one"), FileStore(self.dir))
+            r.add(Wanted(MEMBERS["healer"], (HEALING,), 30, 5.0))
+
+        self.lacks(healing=5.0)
+        planned()
+        self.assertEqual([(m.kind, m.goal) for m in self.agent(0.99).roster.members], [("healer", 21)])
+        planned()
+        self.status("one", level=25, class_id=15)  # it can heal itself
+        self.assertEqual(self.agent(0.99).roster.members, [])
+        planned()
+        self.status("one_2", level=3, class_id=10)
+        self.assertEqual([m.kind for m in self.agent(0.99).roster.members], ["healer"])
+
+    def test_who_comes_back_after_a_crash_does_not_think_of_another(self):
+        self.lacks(healing=5.0)
+        b = NeedBook.load(FileStore(self.dir).record("needs", "a"))
+        b.played(0.2, {HEALING: 0.1})
+        b.save()
+        self.assertEqual(self.agent().roster.members, [])
 
     def test_with_a_mind_it_goes_on_at_the_level(self):
         self.lacks(healing=5.0)
@@ -437,6 +499,27 @@ class SenseTest(unittest.TestCase):
         self.assertGreater(ShotsSense().lost(c, 1.0), 0.0)
         c._step = ("market_sell",)
         self.assertEqual((ShotsSense().lost(c, 1.0), BuffsSense().lost(c, 1.0)), (0.0, 0.0))
+
+    def test_the_goods_are_missed_while_none_come_in(self):
+        now, goods, skill = [0.0], {1: (10, 5), 2: (4, 9)}, [2]
+        craft = SimpleNamespace(gear_goods=lambda: goods, book=SimpleNamespace(skill=lambda: skill[0]))
+        c, sense = self.character(), MaterialsSense(clock=lambda: now[0])
+        c.market = SimpleNamespace(craft=craft, orders=None)
+
+        def play(hours):
+            lost = 0.0
+            for _ in range(round(hours * 10)):
+                now[0] += 360.0
+                lost += sense.lost(c, 0.1)
+            return lost
+
+        self.assertEqual(play(0.9), 0.0)  # a plan alone is no loss
+        self.assertGreater(play(1.0), 0.1)
+        goods[1] = (6, 5)  # some came in
+        self.assertEqual(play(0.9), 0.0)
+        self.assertGreater(play(1.0), 0.1)
+        skill[0] = 1  # a Scavenger makes hardly a thing
+        self.assertEqual(play(1.0), 0.0)
 
     def test_waiting_for_mana(self):
         c, sense = self.character(), ManaSense()
