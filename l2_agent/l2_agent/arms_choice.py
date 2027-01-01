@@ -8,7 +8,7 @@ from __future__ import annotations
 from l2_client.tools.data import skill_data
 
 from .equipment import ARROWS_BUY, SOULSHOTS, SPIRITSHOTS, shots_left
-from .gear import ARROWS, _strength, grade_of
+from .gear import ARROWS, _strength, grade_of, plus_of
 from .regions import BOW, ONE_HANDED, TWO_HANDED, weapon_kind
 
 #: a blow or a spell with a shot does twice what it does without
@@ -39,7 +39,7 @@ class ArmsChoice:
             rank = (self._skills(row), _strength(row, mage), same)
             if best is None or rank > best[0]:
                 best = rank, item_id, row
-        if best is None or self._hits(best[2]) <= gain * (self._hits(used_to) if used_to is not None else 0.0):
+        if best is None or self._hits(best[2]) <= gain * (self._hits(used_to, plus_of(reserve)) if used_to is not None else 0.0):
             return None
         return best[1]
 
@@ -79,8 +79,8 @@ class ArmsChoice:
         shield = row["bodypart"] == "rhand"
         return sum(skill_data.usable_with(int(sk["id"]), row["weapon_type"], "", shield) for sk in self.session.char.skills)
 
-    def _hits(self, row) -> float:
+    def _hits(self, row, plus: int = 0) -> float:
         """How hard it hits with the weapon and the shots it has for it."""
         mage = self.equipment.gear.mage
         shots = shots_left(self.session, (SPIRITSHOTS if mage else SOULSHOTS)[grade_of(row)])
-        return self.equipment.gear.strength(row) * (SHOT if shots >= 100 else 1.0)
+        return self.equipment.gear.strength(row, plus) * (SHOT if shots >= 100 else 1.0)

@@ -106,6 +106,8 @@ class GameServerPacket(IntEnum):
     CREATURE_SAY = 0x4A
     SKILL_LIST = 0x58
     SYSTEM_MESSAGE = 0x64
+    CHOOSE_INVENTORY_ITEM = 0x6F  # the scroll just used wants a piece to enchant
+    ENCHANT_RESULT = 0x81
     ABNORMAL_STATUS_UPDATE = 0x7F
     QUEST_LIST = 0x80
     TUTORIAL_SHOW_HTML = 0xA0
@@ -226,6 +228,7 @@ class GameClientPacket(IntEnum):
     REQUEST_WITHDRAWAL_PARTY = 0x2B
     REQUEST_TARGET_CANCEL = 0x37
     ANSWER_TRADE_REQUEST = 0x44
+    REQUEST_ENCHANT_ITEM = 0x58
     REQUEST_DESTROY_ITEM = 0x59
     REQUEST_QUEST_ABORT = 0x64
     REQUEST_CRYSTALLIZE_ITEM = 0x72
@@ -641,6 +644,11 @@ def build_drop_item(object_id: int, count: int, x: int, y: int, z: int) -> bytes
 def build_crystallize_item(object_id: int, count: int = 1) -> bytes:
     """RequestCrystallizeItem (0x72): break an item into crystals (needs the Crystallize skill)."""
     return pack(bytearray([GameClientPacket.REQUEST_CRYSTALLIZE_ITEM]) + struct.pack("<ii", object_id, count))
+
+
+def build_enchant_item(object_id: int) -> bytes:
+    """RequestEnchantItem (0x58): the piece for the scroll used before (ChooseInventoryItem asks for it); -1 cancels."""
+    return pack(bytearray([GameClientPacket.REQUEST_ENCHANT_ITEM]) + struct.pack("<i", object_id))
 
 
 def build_recipe_book_open(dwarven: bool = True) -> bytes:

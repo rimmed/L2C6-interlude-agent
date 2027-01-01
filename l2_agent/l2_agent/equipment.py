@@ -15,7 +15,7 @@ from l2_client import packets
 
 from . import servitors
 from .config import CharacterConfig
-from .gear import ARROWS, PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of, is_shadow  # noqa: F401
+from .gear import ARROWS, PAIRS, SHIELD_MASTERY, GearRater, _fits, _slot, _strength, better, grade_of, is_shadow, plus_of  # noqa: F401
 from .gear_exchange import GearExchange
 from .journal import recorded
 from .navigation import STANCE_S
@@ -222,7 +222,7 @@ class Equipment:
                              and _slot(row) == slot]
                 if len(worn_here) >= 2:
                     rows = {i["object_id"]: k.item(i["item_id"]) for i in worn_here}
-                    self._take_off(min(worn_here, key=lambda i: _strength(rows[i["object_id"]], mage)))
+                    self._take_off(min(worn_here, key=lambda i: _strength(rows[i["object_id"]], mage, plus_of(i))))
             self.wear(item, slot)
 
     def follow_level(self) -> None:
@@ -357,7 +357,7 @@ class Equipment:
             return self._far
         self._far_key, self._far = key, None
         worn, budget = self._worn(), s.adena - self.kept - self.saved() - max(self.cfg.reserve, 10000)
-        if not kind or any(weapon_kind(row) == kind and self.own.suits(row) and self.own.strength(row) >= worn.get("weapon", 0.0)
+        if not kind or any(weapon_kind(row) == kind and self.own.suits(row) and self.own.strength(row, plus_of(i)) >= worn.get("weapon", 0.0)
                            for i in self.own.bag() if (row := k.item(i["item_id"])) is not None and row["type"] == "Weapon"):
             return None
         if self._far_offers is None or self._far_offers[0] != kind:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 
 from . import buffsets
+from .enchant import rules
 from .regions import BOW, FISTS, ONE_HANDED, TWO_HANDED, trait_of, weapon_kind
 
 #: a weapon of another kind is worth this share of its strength to a class with a kind of its own: its skills want that
@@ -35,6 +36,11 @@ ARROWS = {"": 17, "D": 1341, "C": 1342, "B": 1343, "A": 1344, "S": 1345}
 def is_shadow(entry) -> bool:
     """Whether an inventory entry is a shadow item: it has a time left (minutes worn), any other item says -1."""
     return int(entry.get("mana", -1)) >= 0
+
+
+def plus_of(entry) -> int:
+    """How far an inventory entry is enchanted."""
+    return int(entry.get("enchant") or 0)
 
 
 def grade_of(item) -> str:
@@ -69,7 +75,8 @@ class GearRater:
         """
         char = self.session.char
         state = (getattr(char, "level", None), char.class_id, len(char.skills), self.favourite,
-                 tuple((i["item_id"], i.get("object_id"), bool(i.get("equipped")), is_shadow(i)) for i in char.items))
+                 tuple((i["item_id"], i.get("object_id"), bool(i.get("equipped")), is_shadow(i), plus_of(i))
+                       for i in char.items))
         found = self._found.get(name)
         if found is None or found[0] != state:
             found = self._found[name] = state, find()
@@ -101,9 +108,9 @@ class GearRater:
         either = own == (ONE_HANDED,) and self.session.char.class_id in EARLY and SHIELD_MASTERY not in learnt
         return (*own, TWO_HANDED) if either else own
 
-    def strength(self, item) -> float:
-        """:func:`_strength` to this character: a weapon not of its own kind counts for :data:`FOREIGN` of it."""
-        strength = _strength(item, self.mage)
+    def strength(self, item, plus: int = 0) -> float:
+        """:func:`_strength` to this character, at ``plus``: a weapon not of its own kind counts for :data:`FOREIGN` of it."""
+        strength = _strength(item, self.mage, plus)
         if item["type"] == "Weapon" and not self.mage and weapon_kind(item) not in self.own_weapons():
             strength *= FOREIGN
         return strength
@@ -148,13 +155,13 @@ class GearRater:
         slot = _slot(item)
         return STOPGAP[slot == "weapon"] * adena if slot in self.waiting() else None
 
-    def gain(self, item, worn: dict[str, float] | None = None) -> float:
-        """How much stronger ``item`` is than what it would replace (:func:`_strength`)."""
+    def gain(self, item, worn: dict[str, float] | None = None, plus: int = 0) -> float:
+        """How much stronger ``item`` (at ``plus``) is than what it would replace (:func:`_strength`)."""
         worn = self.worn() if worn is None else worn
         now = worn.get(_slot(item), 0.0)
         if item["bodypart"] == "onepiece" and not self._one_piece_worn():
             now += worn.get("legs", 0.0)  # it takes the gaiters off as well
-        return self.strength(item) - now
+        return self.strength(item, plus) - now
 
     def better(self, item, worn: dict[str, float] | None = None) -> float:
         """:func:`better` over the worn piece; 0 for what it would not wear or what is not stronger."""
@@ -172,10 +179,11 @@ class GearRater:
             row = k.item(item["item_id"]) if not item.get("equipped") else None
             if row is None or not self.suits(row):
                 continue
-            slot, strength = _slot(row), self.strength(row)
+            slot, plus = _slot(row), plus_of(item)
+            strength = self.strength(row, plus)
             # armor of one piece takes the gaiters off as well (2026-12-28: a Maestro put the leather it had made for sale
             # on in the place of its breastplate and its gaiters)
-            if self.gain(row, worn) > 0 and strength > best.get(slot, (0.0, None))[0]:
+            if self.gain(row, worn, plus) > 0 and strength > best.get(slot, (0.0, None))[0]:
                 best[slot] = (strength, item)
         return {slot: item for slot, (_, item) in best.items()}
 
@@ -256,9 +264,9 @@ class GearRater:
             # A worn piece the agent would not choose (a bow without arrows) counts as an empty slot.
             row = k.item(i["item_id"]) if i.get("equipped") else None
             if row is not None and self.suits(row):
-                worn.setdefault(_slot(row), []).append(self.strength(row))
+                worn.setdefault(_slot(row), []).append(self.strength(row, plus_of(i)))
                 if row["bodypart"] == "onepiece":  # covers the legs too: gaiters would take it off
-                    worn.setdefault("legs", []).append(self.strength(row))
+                    worn.setdefault("legs", []).append(self.strength(row, plus_of(i)))
         return {slot: 0.0 if slot in PAIRS and len(all_) < 2 else min(all_) for slot, all_ in worn.items()}
 
 
@@ -297,7 +305,7 @@ class LastingRater(GearRater):
         """The strongest weapon of its own in the bag, worn or not; ``None``: it has none it would use."""
         self._looks_at = [i for i in self.session.char.items if not is_shadow(i)]
         try:
-            rows = [(self.strength(row), i) for i in self._looks_at
+            rows = [(self.strength(row, plus_of(i)), i) for i in self._looks_at
                     if (row := self.session.knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon" and self.suits(row)]
         finally:
             self._looks_at = None
@@ -325,13 +333,14 @@ def _fits(item, mage: bool) -> bool:
     return item["type"] == "Armor" and item["bodypart"] not in ("hair", "hairall", "underwear", "back", "alldress")
 
 
-def _strength(item, mage: bool) -> float:
+def _strength(item, mage: bool, plus: int = 0) -> float:
+    """``plus``: how far the piece is enchanted."""
     stats = item["stats"] if isinstance(item["stats"], dict) else {}
     if item["type"] == "Weapon":
-        return float(stats.get("mAtk" if mage else "pAtk", 0.0) or 0.0)
+        return float(stats.get("mAtk" if mage else "pAtk", 0.0) or 0.0) + rules.added(item, plus, mage)
     if item["bodypart"] == "lhand" and item["price"] == item["price"]:
         return float(item["price"] or 0.0) / 2000.0  # the knowledge has no shield defence: the dearer the better
-    return float((stats.get("pDef", 0.0) or 0.0) + (stats.get("mDef", 0.0) or 0.0))
+    return float((stats.get("pDef", 0.0) or 0.0) + (stats.get("mDef", 0.0) or 0.0)) + rules.added(item, plus, mage)
 
 
 def better(item, gain: float, worn: dict[str, float]) -> float:
