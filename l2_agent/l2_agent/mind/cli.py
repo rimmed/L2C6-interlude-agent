@@ -26,8 +26,10 @@ import os
 import sys
 import time
 import uuid
+from collections import deque
 from pathlib import Path
 
+from ..store.rawjournal import Follower, RawJournal, parse
 from .port import append_line, mind_dir
 from .recorder import MindRecorder
 
@@ -133,46 +135,28 @@ class Cursor:
     """Where this reader stopped in ``events.jsonl``."""
 
     def __init__(self, folder: Path, reader: str):
-        self.events = folder / "events.jsonl"
         self.path = folder / f"cursor.{reader}"
+        place = [int(n) for n in self.path.read_text().split()] if self.path.exists() else []
+        self.events = Follower(folder / "events.jsonl", *place[:2])
 
     def read(self) -> list[dict]:
-        if not self.events.exists():
-            return []
-        offset = int(self.path.read_text()) if self.path.exists() else 0
-        size = self.events.stat().st_size
-        if size < offset:
-            offset = 0
-        with open(self.events, "rb") as f:
-            f.seek(offset)
-            data = f.read()
-        end = data.rfind(b"\n")
-        if end < 0:
-            return []
-        self.path.write_text(str(offset + end + 1))
-        return [json.loads(raw) for raw in data[:end].decode("utf-8", "replace").splitlines() if raw.strip()]
+        data = self.events.read()
+        if data:
+            self.path.write_text(f"{self.events.offset} {self.events.head}")
+        return parse(data)
 
 
 def send(folder: Path, command: dict) -> dict | None:
     """Append a command and wait for the agent's ack; the ack or ``None``."""
     command.setdefault("id", f"c{int(time.time())}-{uuid.uuid4().hex[:6]}")
-    events = folder / "events.jsonl"
-    start = events.stat().st_size if events.exists() else 0
+    events = Follower.at_end(folder / "events.jsonl")
     append_line(folder / "commands.jsonl", command)
     deadline = time.time() + ACK_WAIT_S
     while time.time() < deadline:
         time.sleep(0.2)
-        if not events.exists():
-            continue
-        with open(events, "rb") as f:
-            f.seek(start)
-            for raw in f.read().decode("utf-8", "replace").splitlines():
-                try:
-                    e = json.loads(raw)
-                except json.JSONDecodeError:
-                    continue
-                if e.get("kind") == "ack" and e.get("command_id") == command["id"]:
-                    return e
+        for e in parse(events.read()):
+            if e.get("kind") == "ack" and e.get("command_id") == command["id"]:
+                return e
     return None
 
 
@@ -276,10 +260,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(ack, ensure_ascii=False) if ack else "no answer from the agent (is it running?)")
         return 0 if ack and ack.get("ok") else 1
     elif args.cmd == "history":
-        events = folder / "events.jsonl"
-        lines = events.read_text(encoding="utf-8").splitlines()[-args.n:] if events.exists() else []
-        for raw in lines:
-            print(render_event(json.loads(raw)))
+        for e in deque(RawJournal(folder / "events.jsonl").lines(), maxlen=args.n):
+            print(render_event(e))
     return 0
 
 

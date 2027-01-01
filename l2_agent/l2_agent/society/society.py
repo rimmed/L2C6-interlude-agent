@@ -28,10 +28,10 @@ from ..mind.waiting import stops
 from ..persona import Persona
 from ..roles import party_role
 from ..social import REQUEST_S
+from ..store import AgentStore, FileStore
 from ..talk.memory import PhraseMemory
 from ..talk.phrases import ASKS_ON
 from ..talk.situation import ChatSituation
-from ..store import AgentStore, FileStore
 from .buffs import BuffReminder
 from .clan_talk import ClanTalk
 from .favours import Answer, Favours

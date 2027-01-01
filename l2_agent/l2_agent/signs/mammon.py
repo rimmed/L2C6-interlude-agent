@@ -91,7 +91,7 @@ class MammonSeeker:
         self.seen: dict[int, tuple[Point, float]] = {}
         #: place -> when it was found empty (the journal keeps it over a new login)
         self.empty: dict[Point, float] = {}
-        for e in journal.read():
+        for e in journal.read(time.time() - EMPTY_S):
             if e.get("kind") == "mammon_not_there" and e.get("spot") and time.time() - e["time"] < EMPTY_S:
                 self.empty[Point(*e["spot"])] = e["time"]
         session.listeners.append(self._on_packet)

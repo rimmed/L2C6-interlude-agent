@@ -28,6 +28,7 @@ FILES = {
     "orders": "market/orders/{}.json",
     "commissions": "market/commissions/{}.json",
     "offline": "market/offline/{}.json",
+    "stowed": "market/stowed/{}.json",
     "stockroom": "market/stockroom/{}.json",
     "state": "state_{}.json",
     "status": "status/{}.json",

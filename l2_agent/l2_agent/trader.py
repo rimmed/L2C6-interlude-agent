@@ -25,9 +25,9 @@ from .character import Character
 from .config import CharacterConfig
 from .geomap import GeoMap
 from .persona import Mood, Persona
-from .store import FileStore
 from .regions import RACES
 from .session import SessionConfig
+from .store import FileStore
 
 log = logging.getLogger(__name__)
 

@@ -29,9 +29,9 @@ from l2_client import packets
 
 from ..dialog import Talker, html_text
 from ..hunting import Hunter
+from ..store import Record
 from ..trade import Trader
 from ..travel import Traveller
-from ..store import Record
 from .catalog import (
     ANCIENT_ADENA,
     ANCIENT_SCROLL,

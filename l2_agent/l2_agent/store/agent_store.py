@@ -108,6 +108,11 @@ class CharacterStore:
         return self.store.record("stockroom", self.own)
 
     @property
+    def stowed(self) -> Record:
+        """The items it put into the warehouse because it could not sell them."""
+        return self.store.record("stowed", self.own)
+
+    @property
     def tuning(self) -> Record:
         return self.store.record("tuning", self.account)
 

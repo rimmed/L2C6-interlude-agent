@@ -9,7 +9,6 @@ with ``--server``, the server's ``STORE`` lines; for the person watching the mar
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import subprocess
 import time
@@ -17,22 +16,16 @@ from collections import defaultdict
 
 from ..knowledge import DATA_DIR
 from ..market.journal import MARKET_DIR
+from ..store.rawjournal import journals
 
 STORE_DEAL = re.compile(r"^(\S+ \S+) (\S+) STORE deal (bought|sold) (.+?)\[(\d+)\] x(\d+) @(\d+) with (\S+)")
 
 
 def journal_rows(agents: list[str] | None, since: float) -> list[dict]:
     rows = []
-    for path in sorted(MARKET_DIR.glob("*.jsonl")):
-        if agents and path.stem not in agents:
-            continue
-        for line in path.read_text(encoding="utf-8").splitlines():
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if row.get("time", 0) >= since:
-                rows.append(row)
+    for log in journals(MARKET_DIR):
+        if not agents or log.path.stem in agents:
+            rows += log.lines(since)
     return sorted(rows, key=lambda r: r["time"])
 
 

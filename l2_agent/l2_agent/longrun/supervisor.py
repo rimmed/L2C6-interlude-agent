@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..mind.port import append_line, mind_dir
+from ..store.rawjournal import day_of
 from .launcher import Launcher, Player
 from .ramp import Ramp
 
@@ -39,6 +40,8 @@ LEAST_MEMORY_MB, LEAST_DISK_MB = 2048, 2048
 SHED_MB = 3500
 #: the machine is looked at this often
 SAMPLE_S = 60.0
+#: the logs of the day before are put away after midnight; when that went wrong, again after so long
+TIDY_AGAIN_S = 3600.0
 #: at the end: for the agents to log out, then for a signal to work
 LOGOUT_S, SIGNAL_S = 90.0, 15.0
 
@@ -81,6 +84,9 @@ class RunSupervisor:
         self._society_after = 0.0
         self._next_start = self._next_sample = 0.0
         self._short = ""
+        self.tidying = None
+        #: the day the logs were put away last, and when it may be tried again
+        self._tidied, self._tidy_after = "", 0.0
         self.note("run", now, online=self.most, pool=len(players), players=[[p.account, p.name] for p in players])
 
     def note(self, kind: str, now: float | None = None, **fields) -> None:
@@ -104,6 +110,7 @@ class RunSupervisor:
 
     def step(self, now: float) -> None:
         self._keep_society(now)
+        self._keep_logs(now)
         for seat in self.playing:
             self._look_at(seat, now)
         if now >= self._next_sample:
@@ -148,6 +155,20 @@ class RunSupervisor:
         if now >= self._society_after:
             self.society = self.launcher.society([s.player for s in self.seats])
             self.note("society_started", now)
+
+    def _keep_logs(self, now: float) -> None:
+        """Once at the start and once after every midnight."""
+        if self.tidying is not None:
+            code = self.tidying.poll()
+            if code is None:
+                return
+            self.tidying = None
+            if code:
+                self._tidied, self._tidy_after = "", now + TIDY_AGAIN_S
+                self.note("logs_not_tidied", now, code=code)
+        today = day_of(now)
+        if today != self._tidied and now >= self._tidy_after:
+            self._tidied, self.tidying = today, self.launcher.tidy()
 
     def _kept(self, now: float) -> int:
         """Seats kept for those who crashed and come back in a moment: their party waits for them."""

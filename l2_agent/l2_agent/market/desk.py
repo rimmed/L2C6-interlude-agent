@@ -172,12 +172,8 @@ class MarketDesk:
         self.wanting: dict[int, dict] = {}
         #: a crafter's work while it waits for the partner of a deal (:class:`DirectDeal`), given what it has promised
         self.bench: Callable[[dict[int, int]], Callable[[Callable[[], bool]], bool] | None] = lambda _promised: None
-        self.stowed: set[int] = set()
-        for e in self.log.read():
-            if e.get("kind") == "deposit":
-                self.stowed.add(int(e["item_id"]))
-            elif e.get("kind") == "withdraw":
-                self.stowed.discard(int(e["item_id"]))
+        #: the items it put into the warehouse
+        self.stowed: set[int] = self._stowed_before()
         self.hunt_at: tuple[float, float] | None = None
         self._spot: tuple[tuple[int, int], set[int]] | None = None
         self._context: tuple[float, Context] | None = None
@@ -1380,6 +1376,25 @@ class MarketDesk:
         least = {item_id: min_price} if min_price else None
         return self.browser.sell_to(owner, {item_id: count}, least).get(item_id, 0)
 
+    def _stowed_before(self) -> set[int]:
+        """From the record; an agent of the time before there was one finds it in its log, and writes it down."""
+        try:
+            known = self.own_files.stowed.load()
+        except (OSError, ValueError) as exc:
+            log.warning("What lies in the warehouse is not readable: %s", exc)
+            known = None
+        if known is not None:
+            return {int(i) for i in known}
+        stowed: set[int] = set()
+        for e in self.log.read():
+            if e.get("kind") == "deposit":
+                stowed.add(int(e["item_id"]))
+            elif e.get("kind") == "withdraw":
+                stowed.discard(int(e["item_id"]))
+        if stowed:
+            self.own_files.stowed.save(sorted(stowed))
+        return stowed
+
     def deposit(self, item_ids: set[int] | None = None) -> list[int]:
         """Stow the batches decided for the warehouse (or ``item_ids``) in the nearest private warehouse."""
         if self.trader is None or self.traveller is None:
@@ -1396,6 +1411,8 @@ class MarketDesk:
                 for item_id in stored:
                     self.log.write("deposit", item_id=item_id, npc=warehouse)
                     self.stowed.add(int(item_id))
+                if stored:
+                    self.own_files.stowed.save(sorted(self.stowed))
                 self._take_shot_recipes(warehouse)
                 return stored
         return []
@@ -1409,6 +1426,7 @@ class MarketDesk:
             self.stowed -= there
             for item_id in self.trader.withdraw(warehouse, there):
                 self.log.write("withdraw", item_id=item_id, npc=warehouse)
+            self.own_files.stowed.save(sorted(self.stowed))
 
     def npc_sell(self, keep: set[int]) -> int:
         """Sell the batches decided for the merchant (and nothing in ``keep``) to the nearest grocer."""

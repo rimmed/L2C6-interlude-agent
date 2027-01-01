@@ -48,7 +48,7 @@ class Fake:
     """The launcher of such processes."""
 
     def __init__(self):
-        self.running, self.societies, self.left = {}, [], Machine(50_000, 50_000, 1.0, 900)
+        self.running, self.societies, self.tidied, self.left = {}, [], [], Machine(50_000, 50_000, 1.0, 900)
 
     def agent(self, player):
         self.running[player.account] = Process(len(self.running) + 100)
@@ -60,6 +60,10 @@ class Fake:
 
     def machine(self, pids):
         return self.left
+
+    def tidy(self):
+        self.tidied.append(Process(len(self.tidied) + 500))
+        return self.tidied[-1]
 
 
 class RampTest(unittest.TestCase):
@@ -178,6 +182,23 @@ class SupervisorTest(unittest.TestCase):
     def lines(self, kind):
         rows = map(json.loads, (self.folder / "run.jsonl").read_text().splitlines())
         return [r for r in rows if r["kind"] == kind]
+
+    def test_the_logs_are_put_away_once_a_day(self):
+        self.steps(20)
+        self.assertEqual(len(self.fake.tidied), 1)
+        self.fake.tidied[0].code = 1
+        self.steps(4)
+        self.assertEqual(len(self.lines("logs_not_tidied")), 1)
+        with mock.patch("l2_agent.longrun.supervisor.day_of", lambda _t: "a day"):
+            self.now += 3600.0
+            self.steps(4)
+            self.assertEqual(len(self.fake.tidied), 2)
+            self.fake.tidied[1].code = 0
+            self.steps(20)
+            self.assertEqual(len(self.fake.tidied), 2)
+        with mock.patch("l2_agent.longrun.supervisor.day_of", lambda _t: "the next"):
+            self.steps(4)
+        self.assertEqual(len(self.fake.tidied), 3)
 
     def test_a_ramp_and_a_number_by_hand(self):
         self.run_.ramp = Ramp([2, 4], hold_s=120.0)

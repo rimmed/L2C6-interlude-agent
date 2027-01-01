@@ -68,6 +68,10 @@ class Launcher:
     def society(self, players: list[Player]) -> subprocess.Popen:
         return self._start("society", ["l2_agent.society", "run", *(p.account for p in players), *self.society_args])
 
+    def tidy(self) -> subprocess.Popen:
+        """Puts the logs of the days before away (:mod:`l2_agent.store.logkeeper`)."""
+        return self._start("tidy", ["l2_agent.store", "tidy"])
+
     def _start(self, name: str, module: list[str]) -> subprocess.Popen:
         self.logs.mkdir(parents=True, exist_ok=True)
         with open(self.logs / f"{name}.log", "ab") as log:
