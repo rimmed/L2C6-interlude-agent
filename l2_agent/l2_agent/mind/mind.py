@@ -1184,6 +1184,11 @@ class Mind:
                  **({"deadly": True} if deadly.avoids(p["x"], p["y"], level, now) else {}),
                  **({"taken": True} if all(map(self._is_taken, (p, *(p.get("spots") or ())))) else {}), **ordered(p)} for p in found]
 
+    def activity(self) -> str:
+        """The mode, where and with whom: a player that goes on to another place or another party has something new."""
+        mode, went = self.book.mode, self._went
+        return f"{mode.kind} {went[0] if went is not None else ''} {(mode.args or {}).get('leader') or ''}".strip()
+
     def _went_to(self) -> dict | None:
         """The place of the last journey and how far its middle is, for the status."""
         if self._went is None:
