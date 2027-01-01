@@ -20,8 +20,9 @@ from typing import Any
 
 from .base import StoreUnavailable
 from .database import Database, Transaction, may_repeat, name
+from .history import History, Told
 from .namebook import NameBook, Unknown
-from .spool import Spool
+from .spool import BAD, Spool
 from .tablemap import OTHERS_OF, PIECES, TABLES, Rows, Who
 
 log = logging.getLogger(__name__)
@@ -163,13 +164,17 @@ class Batch:
 class WriteQueue:
     """``start`` the thread, or call :meth:`flush` by hand (tests)."""
 
-    def __init__(self, database: Database, spool: Spool, names: NameBook | None = None):
+    def __init__(self, database: Database, spool: Spool, names: NameBook | None = None, host: str = ""):
         self.database = database
         self.spool = spool
         self.names = names or NameBook(lambda: datetime.now(UTC))
+        self.history = History(self.names, host)
         self.known: dict[tuple[str, str], Known] = {}
         self.waiting: dict[tuple[str, str], Waiting] = {}
-        self.counts = {"saves": 0, "written": 0, "flushes": 0, "refused": 0, "seconds": 0.0, "slowest": 0.0}
+        #: what happened, in the order it was told
+        self.told: list[Told] = []
+        self._put_by = bool(spool.history())
+        self.counts = {"history": 0, "saves": 0, "written": 0, "flushes": 0, "refused": 0, "seconds": 0.0, "slowest": 0.0}
         self._lock = threading.Lock()
         #: one at a time at the tables
         self._at_work = threading.RLock()
@@ -203,6 +208,11 @@ class WriteQueue:
             before = self.waiting.get((kind, key))
             self.waiting[kind, key] = Waiting(agent, data, [*(before.commits if before else []), *([done] if done else [])])
             self.counts["saves"] += 1
+
+    def append(self, account: str, agent: str, rows: list) -> None:
+        """What happened to a character."""
+        with self._lock:
+            self.told.append((account, agent, rows))
 
     def load(self, kind: str, key: str) -> Any | None:
         """The piece as it was saved last; :class:`StoreUnavailable` when the database is away."""
@@ -273,7 +283,8 @@ class WriteQueue:
         with self._at_work:
             with self._lock:
                 todo, self.waiting = self.waiting, {}
-            if not todo:
+                told, self.told = self.told, []
+            if not (todo or told or self._put_by):
                 return True
             started = time.perf_counter()
             items = list(todo.items())
@@ -281,14 +292,56 @@ class WriteQueue:
                 try:
                     self._batch(dict(items[at:at + BATCH]))
                 except StoreUnavailable as exc:
-                    self._away(dict(items[at:]), exc)
+                    self._away(dict(items[at:]), exc, told)
                     return False
+            try:
+                self._tell(told)
+            except StoreUnavailable as exc:
+                self._away({}, exc, told)
+                return False
             self._away_until = 0.0
             took = time.perf_counter() - started
             self.counts["flushes"] += 1
             self.counts["seconds"] += took
             self.counts["slowest"] = max(self.counts["slowest"], took)
             return True
+
+    def _tell(self, told: list[Told]) -> None:
+        """First what was put by, file by file, then ``told``, from which goes what is written."""
+        for path in self.spool.history() if self._put_by else ():
+            self._happened(self.spool.read(path))
+            path.unlink(missing_ok=True)
+        self._put_by = False
+        while told:
+            self._happened(told[:BATCH])
+            del told[:BATCH]
+
+    def _happened(self, told: list[Told]) -> None:
+        for _ in range(3):
+            try:
+                with self.database.transaction() as t:
+                    done = self.history.write(t, told)
+            except StoreUnavailable:
+                self.names.forget()
+                self.history.forget()
+                raise
+            except Exception as exc:  # noqa: BLE001 - one bad row must not keep the others out
+                self.names.forget()
+                self.history.forget()
+                if may_repeat(exc):
+                    continue
+                if len(told) > 1:
+                    for one in told:
+                        self._happened([one])
+                    return
+                log.error("The history of %s was refused: %s", told[0][0] if told else "", type(exc).__name__)
+                self.counts["refused"] += 1
+                self.spool.put_by(told, BAD)
+                return
+            self.names.learned()
+            self.counts["history"] += done
+            return
+        raise StoreUnavailable("other writers hold the tables")
 
     def _batch(self, part: dict[tuple[str, str], Waiting]) -> None:
         for _ in range(3):
@@ -329,7 +382,13 @@ class WriteQueue:
         for done in w.commits:
             done.set_exception(ValueError(f"{kind} of {key} was refused: {type(exc).__name__}"))
 
-    def _away(self, part: dict[tuple[str, str], Waiting], exc: Exception) -> None:
+    def _away(self, part: dict[tuple[str, str], Waiting], exc: Exception, told: list[Told] = ()) -> None:
+        if told:
+            try:
+                self.spool.put_by(told)
+                self._put_by = True
+            except OSError as broken:
+                log.error("The spool takes nothing: %s", broken)
         if not self._away_until:
             log.warning("%s: %d pieces wait", exc, len(part))
         self._away_until = time.monotonic() + AWAY_S

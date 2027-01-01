@@ -442,7 +442,7 @@ CREATE TABLE deal (
   side         VARCHAR(8) NOT NULL COMMENT 'bought, sold',
   item_id      INT UNSIGNED NOT NULL,
   count        BIGINT NOT NULL,
-  price        BIGINT NOT NULL COMMENT 'for one',
+  price        BIGINT NULL COMMENT 'for one; NULL: part of an exchange',
   person_id    INT UNSIGNED NULL,
   channel      VARCHAR(16) NOT NULL COMMENT 'store, trade, offline, npc',
   town         VARCHAR(96) NULL,

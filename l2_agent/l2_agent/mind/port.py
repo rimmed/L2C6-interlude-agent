@@ -20,7 +20,8 @@ import time
 from pathlib import Path
 
 from ..config import STATE_DIR
-from ..store.rawjournal import Follower, RawJournal
+from ..store.eventlog import EventLog
+from ..store.rawjournal import Follower
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ class MindPort:
         self.dir = mind_dir(account, root)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.events = self.dir / "events.jsonl"
-        self.raw = RawJournal(self.events)
+        self.log = EventLog("mind", self.events)
         self.status = self.dir / "status.json"
         self.commands = self.dir / "commands.jsonl"
         self.commands.touch()
@@ -62,11 +63,11 @@ class MindPort:
         write_json(self.dir / "agent.json", {"account": account, "pid": os.getpid(), "started": time.time()})
 
     def write_events(self, lines: list[dict]) -> None:
-        self.raw.append(*lines)
+        self.log.write(*lines)
 
     def past_chat(self) -> list[dict]:
         """The chat lines among the last events of the logins before."""
-        return [line for line in self.raw.tail(PAST_BYTES) if line.get("kind") == "chat"]
+        return [line for line in self.log.raw.tail(PAST_BYTES) if line.get("kind") == "chat"]
 
     def status_due(self, now: float) -> bool:
         return now - self._status_at >= STATUS_EVERY_S
