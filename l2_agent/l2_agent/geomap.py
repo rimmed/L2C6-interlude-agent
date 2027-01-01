@@ -198,6 +198,25 @@ class GeoMap:
             self._wet[key] = wet
         return wet
 
+    def wet_cells(self, cx: np.ndarray, cy: np.ndarray, height: np.ndarray) -> np.ndarray:
+        """:meth:`wet` for many cells at once."""
+        x, y = cx * CELL + CELL // 2, cy * CELL + CELL // 2
+        wet = np.zeros(x.shape, bool)
+        if not x.size:
+            return wet
+        box = x.min(), x.max(), y.min(), y.max()
+        for zone in self.water:
+            x0, x1, y0, y1 = zone.box
+            if x0 <= box[1] and x1 >= box[0] and y0 <= box[3] and y1 >= box[2]:
+                wet |= zone.contains_many(x, y) & (height >= zone.min_z) & (height <= zone.max_z)
+        return wet
+
+    def off_water(self, x: float, y: float, z: float, far: int) -> int:
+        """How far a place is from the water zones: 0 in one, ``far`` when none is that near, else something between."""
+        near = [q for q in self.water if z <= q.max_z + far and q.box[0] - far < x < q.box[1] + far
+                and q.box[2] - far < y < q.box[3] + far]
+        return 0 if any(q.contains(x, y, z) for q in near) else far // 2 if near else far
+
     # ------------------------------------------------------------------
     # Paths
     # ------------------------------------------------------------------

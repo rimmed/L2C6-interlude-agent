@@ -61,8 +61,6 @@ ESCAPE_TRIES = 3
 MUTE_S = 300.0
 #: a walk after them that got no farther than this: the character does not walk either
 FROZEN = 60.0
-#: the message of a second without breath, and it is looked for in the last so many seconds
-DROWNS, DROWNS_S = 297, 10
 #: a destination no way leads on from, or that the character died on the way from, is not taken for so long
 DEAD_END_S = 3600.0
 #: ... nor one from which the walk was lost so many times
@@ -387,16 +385,6 @@ class Traveller:
         trip = last[0] if same else Trip.new(self.taste, self.rng)
         self._trip = (trip, target, now)
         return trip
-
-    def drowns_ashore(self) -> bool:
-        """
-        In a town, and still short of breath: the server began the drowning twice (``Player.startWaterTask``) and ends it
-        once, so it goes on wherever the character is, past its deaths too (2026-12-27: thirty of them in two hours).
-        """
-        s, now = self.session, time.time()
-        x, y, _ = s.position
-        return sum(1 for at, message, _ in s.journal.messages if message == DROWNS and now - at < DROWNS_S) >= DROWNS_S // 2 \
-            and any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._towns())
 
     def _shut_in(self) -> bool:
         """The character is in a hole: nowhere around it is there a way to a spot a little farther off."""

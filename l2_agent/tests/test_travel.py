@@ -408,16 +408,6 @@ class JourneyTest(unittest.TestCase):
             s.char.cur_hp = 30
             self.assertTrue(t._disturbed())  # no longer: too little HP
 
-    def test_drowns_in_a_town(self):
-        t, now = self.start(self.GATE), time.time()
-        t.session.journal = SimpleNamespace(messages=[(now - n, 297, []) for n in range(9)])
-        self.assertTrue(t.drowns_ashore())
-        t.session.journal.messages = [(now - 30 - n, 297, []) for n in range(9)]
-        self.assertFalse(t.drowns_ashore())  # out of the water since
-        t = self.start(self.GOAL)
-        t.session.journal = SimpleNamespace(messages=[(now - n, 297, []) for n in range(9)])
-        self.assertFalse(t.drowns_ashore())  # perhaps a lake
-
     def test_the_whole_island(self):
         self.assertEqual(realm(Point(-118618, 224000, 0)), "island")
 

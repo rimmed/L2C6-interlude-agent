@@ -30,8 +30,9 @@ from .journal import FAILED, INTERRUPTED, OK, recorded
 from .knowledge import Point
 from .navigation import Navigator
 from .raid.permit import forbidden
-from .roles import RESURRECTION, heals, hunts_alone
+from .roles import RESURRECTION, heals, hunts_alone, mp_cost
 from .rooms.keeper import RoomKeeper
+from .selection import aim
 from .session import FIT_HP, Session
 from .sight.verdict import Verdicts
 from .spells import Resists, count_as_caster, reach
@@ -114,6 +115,11 @@ SUPPORT_BEATS = 5
 SIP_S = 10.0
 #: ... and so many legs of RAID_FLEE at most, when it was not on its way
 SHAKE_LEGS = 4
+#: Dryad Root holds a monster for 30 s for a cast of 2.5 s: on no more than so many of them, from so near, with this share of
+#: the HP left for the blows meanwhile; the server begins it within so long, and it takes so long at most
+ROOT, ROOT_FOES, ROOT_RANGE, ROOT_HP, ROOT_BEGINS_S, ROOT_CAST_S = 1201, 2, 600.0, 0.3, 1.5, 4.0
+#: who runs off looks so far around its way for other monsters, and turns to a mate no farther than this
+OTHERS_NEAR, TO_MATE = 500.0, 4000.0
 #: a mate hit by a monster is helped this close, if the character has this share of its own HP; for so long at a time, and a
 #: blow is remembered so long
 HELP_RANGE, HELP_HP, HELP_S, HELP_FOR_S = 1000.0, 0.5, 45.0, 5.0
@@ -736,6 +742,11 @@ class Fighter:
         if attack and any(h[0] in party.members for h in attack["hits"]):
             self._on_mates[attack["attacker_id"]] = now
 
+    def mates_hit(self) -> bool:
+        """Something hits a mate beside the character, whether it could help or not."""
+        now = time.time()
+        return any(now - at <= HELP_FOR_S for at in self._on_mates.values())
+
     def mate_attacked(self, now: float | None = None) -> dict | None:
         """The nearest monster that hits a mate beside the character and that it can take on, healthy as it is."""
         now, s = time.time() if now is None else now, self.session
@@ -787,8 +798,10 @@ class Fighter:
 
     def shake_off(self, stop: Callable[[], bool] = lambda: False) -> bool:
         """
-        Standing, and hit by what it does not stand up to: it runs off from it, a few legs, and drinks.
-        ``True`` when nothing is after it any more.
+        Standing, and hit by what it does not stand up to: it roots it if it can, runs off from it, a few legs, and drinks.
+        ``True`` when nothing is after it any more. 2027-01-01, 39 of them on the server's log: one monster at the start and
+        HP nearly full, 22 dead; the monster kept pace, and those who died had met two more on the way, the others none. On the
+        same places of a private server a cleric died 24 times of 40 straight on, 12 of 37 with the spell and the wary way.
         """
         s, legs = self.session, 0
         while (foes := self.attackers()) and not s.world.dead and not stop() and legs < SHAKE_LEGS:
@@ -797,15 +810,57 @@ class Fighter:
             legs += 1
             self.sip(time.time())
             self.nav.stand_up()
-            self._leg_away(foes, lambda: s.world.dead or stop())
+            self.root(foes)
+            self._leg_away(foes, lambda: s.world.dead or stop(), wary=True)
         return not s.world.dead and not self.attackers()
 
-    def _leg_away(self, hit_by: list[dict], stop: Callable[[], bool]) -> None:
+    def root(self, foes: list[dict]) -> bool:
+        """Hold the nearest of a few attackers where it stands; whether the spell was cast (it may still be resisted)."""
+        s, now = self.session, time.time()
+        char = s.char
+        level = next((sk.get("level", 1) for sk in char.skills if sk.get("id", sk.get("skill_id")) == ROOT), 0)
+        near = [m for m in foes if s.distance(m["x"], m["y"]) <= ROOT_RANGE]
+        if not level or not near or len(foes) > ROOT_FOES or char.cur_mp < mp_cost(ROOT, level) \
+                or char.cur_hp < ROOT_HP * max(char.max_hp, 1) or s.encoder._cooldown_until.get(ROOT, 0.0) > now:
+            return False
+        foe = min(near, key=lambda m: s.distance(m["x"], m["y"]))
+        aim(s, foe["object_id"])
+        s.send(packets.build_use_skill(ROOT))
+        if not s.wait_until(lambda: s.world.dead or s.world.cast_until > time.time(), ROOT_BEGINS_S):
+            return False
+        s.wait_until(lambda: s.world.dead or time.time() >= s.world.cast_until, ROOT_CAST_S)
+        log.info("Roots %s", foe.get("name"))
+        return True
+
+    def _ways_off(self, away: float, turns: tuple[float, ...], hit_by: list[dict]) -> list[float]:
+        """The turns from the way straight off: to a mate near enough first, then past the fewest other monsters."""
+        s = self.session
+        x, y, _ = s.position
+        after = {m["object_id"] for m in hit_by}
+        others = [(m["x"], m["y"]) for oid, m in s.world.char.radar.entries.items() if oid not in after]
+        party = getattr(s, "party", None)
+        mates = [p for oid, m in (party.members.items() if party is not None else ())
+                 if m.get("cur_hp", 1) > 0 and (p := s._place_of(oid)) is not None and 0 < s.distance(*p) <= TO_MATE]
+
+        def met(turn: float) -> int:
+            dx, dy = math.cos(away + turn), math.sin(away + turn)
+            along = [((mx - x) * dx + (my - y) * dy, abs((my - y) * dx - (mx - x) * dy)) for mx, my in others]
+            return sum(1 for far, beside in along if 0 < far < RAID_FLEE + OTHERS_NEAR and beside < OTHERS_NEAR)
+
+        order = sorted(turns, key=met)  # of equals the one straightest away
+        if mates:
+            mx, my = min(mates, key=lambda p: s.distance(*p))
+            order.insert(0, math.atan2(my - y, mx - x) - away)
+        return order
+
+    def _leg_away(self, hit_by: list[dict], stop: Callable[[], bool], wary: bool = False) -> None:
+        """One leg away from them; ``wary``: to where others of the party are, or past as few monsters as it can."""
         s = self.session
         x, y, z = s.position
         away = math.atan2(y - sum(m["y"] for m in hit_by) / len(hit_by), x - sum(m["x"] for m in hit_by) / len(hit_by))
         s.world.target_id = 0
-        for turn in (0.0, 0.8, -0.8, 1.6, -1.6):  # straight away first, then to either side if that leads nowhere
+        turns = (0.0, 0.8, -0.8, 1.6, -1.6)  # straight away first, then to either side if that leads nowhere
+        for turn in self._ways_off(away, turns, hit_by) if wary else turns:
             goal = Point(int(x + RAID_FLEE * math.cos(away + turn)), int(y + RAID_FLEE * math.sin(away + turn)), int(z))
             self.nav.move_to(goal, arrive=150.0, timeout=RAID_FLEE_S, interrupt=stop)
             if s.world.dead or stop() or s.distance(x, y) > RAID_FLEE / 3:

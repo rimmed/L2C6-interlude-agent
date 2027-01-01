@@ -200,6 +200,9 @@ class Agent:
 
     def _log_in_again(self) -> None:
         character = self.playing
+        if self.pilot is not None:  # its windows have to get to know the new session
+            self._play(character)
+            return
         character.log_out()
         time.sleep(AGAIN_S)
         character.log_in()
