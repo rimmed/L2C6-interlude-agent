@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from l2_agent import logctx, pilot, window
+from l2_agent.journal import Journal
 from l2_agent.pilot import Pilot
 from l2_agent.session import SessionConfig
 from l2_agent.window import DOWN, LEFT, UP, Window
@@ -24,6 +25,7 @@ class FakeSession:
     """What the pilot and a window use of a Session."""
 
     def __init__(self, cfg: SessionConfig, fail_pump_at: int | None = None):
+        self.journal = Journal()
         self.cfg = cfg
         self.tickers = []
         self.pumps = 0

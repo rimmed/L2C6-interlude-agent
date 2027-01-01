@@ -18,7 +18,7 @@ from typing import Callable, Protocol
 from . import logctx
 from .config import STATE_DIR
 from .session import Session, SessionConfig
-from .store import CharacterStore, FileStore
+from .store import CharacterStore, open_store
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +61,8 @@ class Window:
         self.login = login
         self.make_role = role
         self.role: Role | None = None
-        self.record = CharacterStore(FileStore(state_dir), login.account).status
+        self.store = CharacterStore(open_store(state_dir), login.account)
+        self.record = self.store.status
         self.connect = connect
         #: the main window's account: whose window this is
         self.pilot = pilot
@@ -109,6 +110,7 @@ class Window:
                 self.state = DOWN
                 return
             self.session = session
+            session.journal.keep_in(self.store)
             self.role = self.make_role(self)
             self.failures, self.error = 0, ""
             self.logins += 1

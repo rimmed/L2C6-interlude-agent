@@ -28,7 +28,7 @@ from ..mind.waiting import stops
 from ..persona import Persona
 from ..roles import party_role
 from ..social import REQUEST_S
-from ..store import AgentStore, FileStore
+from ..store import AgentStore, open_store
 from ..talk.memory import PhraseMemory
 from ..talk.phrases import ASKS_ON
 from ..talk.situation import ChatSituation
@@ -197,7 +197,7 @@ class Society:
         self.market_chat = market_chat
         self.market = MarketTalk(self.rng)
         self.social_dir = social_dir or SOCIAL_DIR
-        self.store = FileStore(social=social_dir, persona=persona_dir, clan=clan_dir)
+        self.store = open_store(social=social_dir, persona=persona_dir, clan=clan_dir)
         self.links = [Link(a, mind_dir(a, root), Cursor(mind_dir(a, root), "society")) for a in accounts]
         self.mapper = IntentMapper()
         #: what the agents and the players around them said lately: they hear the same chat

@@ -30,7 +30,7 @@ from ..income import ADENA
 from ..knowledge import GRADED_SHOTS, SHOT_RECIPES, Point
 from ..regions import FAR_LEVEL, TOWNS
 from ..roles import SPOIL
-from ..store import AgentStore, CharacterStore, FileStore
+from ..store import AgentStore, CharacterStore, open_store
 from .browse import ShopBrowser
 from .clientele import Clientele
 from .commissions import Commissions
@@ -163,10 +163,11 @@ class MarketDesk:
         self.agent = agent
         #: what the player remembers for all its characters, and what is this one's alone
         if files is None:
-            store = FileStore(market=root)
+            store = open_store(market=root)
             files = AgentStore(store, agent), CharacterStore(store, agent)
         self.files, self.own_files = files
         self.log = MarketLog(agent, root)
+        self.log.events.store = self.own_files
         k = session.knowledge
         self.relevance = Relevance(self._grade_of, self._is_material)
         #: the hoarding trait (the same as the loot disposition's): a hoarder remembers what it keeps

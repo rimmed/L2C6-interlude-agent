@@ -83,6 +83,35 @@ def _serve(args) -> None:
     database.close()
 
 
+def _move(args) -> None:
+    import tempfile  # noqa: PLC0415
+
+    from .database import OPTIONS, Database  # noqa: PLC0415
+    from .moving import Mover  # noqa: PLC0415
+    from .spool import Spool  # noqa: PLC0415
+    from .vault import KEY_FILE, PasswordVault  # noqa: PLC0415
+
+    with tempfile.TemporaryDirectory() as folder:
+        if args.cmd == "look":
+            done = Mover(args.state, None).look(args.prefix)
+        else:
+            database = Database(args.options or OPTIONS / "store.cnf")
+            mover = Mover(args.state, database, PasswordVault.read(args.key or KEY_FILE), Spool(Path(folder)))
+            done = mover.give(args.prefix) if args.cmd == "export" else None
+            if args.cmd == "import":
+                done = mover.bring(args.prefix, args.again)
+                print("\n".join(["written:", *done.lines(), "compared:"]))
+            if args.cmd != "export":
+                left_out = set(done.left_out) if done else set()
+                refused, done = bool(done and done.refused), mover.compare(args.prefix, left_out)
+                if refused:
+                    done.refused.append("see above")
+            database.close()
+    print("\n".join(done.lines()))
+    print("all the same" if done.good else "NOT all the same")
+    raise SystemExit(0 if done.good else 1)
+
+
 def _admin(args):
     from .database import OPTIONS, Database  # noqa: PLC0415
 
@@ -109,9 +138,20 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--options", type=Path, default=None, help="option file, default ~/.config/aden-db/store.cnf")
     s.add_argument("--key", type=Path, default=None, help="default ~/.config/aden-db/passwords.key")
     s.add_argument("--spool", type=Path, default=None, help="where changes wait while the database is away")
+    for cmd, what in (("look", "can each file be turned into rows? without a database"), ("import", "files -> tables"),
+                      ("compare", "are files and tables the same?"), ("export", "tables -> files")):
+        q = sub.add_parser(cmd, help=what)
+        q.add_argument("--state", type=Path, required=cmd == "export", default=STATE_DIR, help="the folder of the agents' state")
+        q.add_argument("--prefix", default="", help="only players whose first account begins so")
+        if cmd == "import":
+            q.add_argument("--again", action="store_true", help="also those who are in the database: what they lived there is lost")
+        if cmd != "look":
+            q.add_argument("--options", type=Path, default=None, help="option file, default ~/.config/aden-db/store.cnf")
+            q.add_argument("--key", type=Path, default=None, help="default ~/.config/aden-db/passwords.key")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    {"tidy": _tidy, "migrate": _migrate, "keep": _keep, "key": _key, "serve": _serve}[args.cmd](args)
+    {"tidy": _tidy, "migrate": _migrate, "keep": _keep, "key": _key, "serve": _serve,
+     **dict.fromkeys(("look", "import", "compare", "export"), _move)}[args.cmd](args)
 
 
 if __name__ == "__main__":

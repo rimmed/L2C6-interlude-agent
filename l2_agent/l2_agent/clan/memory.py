@@ -12,7 +12,7 @@ import os
 import time
 from dataclasses import asdict, dataclass, field
 
-from ..store import FileStore, Record
+from ..store import Record, open_store
 
 #: how much an event moves the opinion of a clan
 NUDGES = {"ad": 0.01, "invited": 0.05, "friend_inside": 0.15, "good_party": 0.05, "helped": 0.1, "refused_me": -0.15,
@@ -51,7 +51,7 @@ class ClanMemory:
 
     def __init__(self, agent: str, record: Record | None = None):
         self.agent = agent
-        self.record = record or FileStore().record("clan", agent)
+        self.record = record or open_store().record("clan", agent)
         self.clans: dict[str, KnownClan] = {}
         #: the clans it was in: {clan, joined, left, why}
         self.history: list[dict] = []

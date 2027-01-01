@@ -28,7 +28,7 @@ from .roster import MEMBERS, NeedBook, RemedyChoice, Roster, SessionChoice
 from .roster.helper import HelperPlay
 from .roster.supply import Supply
 from .session import SessionConfig
-from .store import AgentStore, FileStore, Record
+from .store import AgentStore, Record, open_store
 from .travel import Frozen
 from .window import Window
 
@@ -55,7 +55,7 @@ class Agent:
         self.name = name
         #: the windows beside the main character (``l2_agent.pilot.Pilot``), served from its pump
         self.pilot = pilot
-        self.store = AgentStore(FileStore(state_dir), name)
+        self.store = AgentStore(open_store(state_dir, name), name)
         self.persona = Persona.load(self.store.persona, name)
         self.mood = Mood(self.persona)
         self.rng = random.Random(f"{name}/{time.time()}")

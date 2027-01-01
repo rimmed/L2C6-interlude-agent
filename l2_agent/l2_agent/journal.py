@@ -29,6 +29,7 @@ from l2_client import packets
 from l2_client.packets import GameClientPacket
 from l2_client.packets import GameServerPacket as G
 
+from .store.agent_store import CharacterStore
 from .store.eventlog import EventLog
 
 log = logging.getLogger(__name__)
@@ -85,6 +86,11 @@ class Journal:
         self._stack: list[Action] = []
         #: adds level, position, ... to each line (set by the session)
         self.context: Callable[[], dict] = dict
+
+    def keep_in(self, store: CharacterStore) -> None:
+        """Whose history it is."""
+        if self.events is not None:
+            self.events.store = store
 
     # ------------------------------------------------------------------
     # Packets

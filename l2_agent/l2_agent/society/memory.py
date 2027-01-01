@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass, field
 
 from ..config import STATE_DIR
-from ..store import FileStore, Record
+from ..store import Record, open_store
 
 SOCIAL_DIR = STATE_DIR / "social"
 #: lines kept per player, facts kept per player
@@ -46,7 +46,7 @@ class SocialState:
 
     def __init__(self, agent: str, record: Record | None = None):
         self.agent = agent
-        self.record = record or FileStore().record("social", agent)
+        self.record = record or open_store().record("social", agent)
         self.people: dict[str, Person] = {}
         data = self.record.load()
         if data is not None:
