@@ -117,6 +117,18 @@ class Watched:
                     "last": self.pictures[-1][0] if self.pictures else None, "events": list(self.events)}
 
 
+def _status_files(state_dir: Path) -> dict[str, Path]:
+    """Account -> where its state is told; whose memory is in the database tells it only to its mind."""
+    out: dict[str, tuple[int, Path]] = {}
+    for account, path in (*((p.stem, p) for p in (state_dir / "status").glob("*.json")),
+                          *((p.parent.name, p) for p in (state_dir / "mind").glob("*/status.json"))):
+        try:
+            out[account] = max(out.get(account, (0, path)), (path.stat().st_mtime_ns, path))
+        except OSError:
+            continue
+    return {account: path for account, (_, path) in out.items()}
+
+
 class SightServer:
     """The agents of one or several state directories."""
 
@@ -124,6 +136,8 @@ class SightServer:
         self.state_dirs = state_dirs
         self.ground = ground
         self._watched: dict[tuple[int, str], Watched] = {}
+        #: accounts seen playing: the mind's file goes by the player's first one, whichever it plays
+        self._known: set[tuple[int, str]] = set()
         self._lock = threading.Lock()
         self._stop = threading.Event()
         threading.Thread(target=self._run, name="sight", daemon=True).start()
@@ -147,16 +161,18 @@ class SightServer:
         """Who plays now, by the status files."""
         now, out = time.time(), []
         for n, state_dir in enumerate(self.state_dirs):
-            for path in (state_dir / "status").glob("*.json"):
+            for account, path in _status_files(state_dir).items():
                 try:
                     if now - path.stat().st_mtime > STATUS_S:
                         continue
                     st = json.loads(path.read_text())
                 except (OSError, ValueError):
                     continue
-                if not ACCOUNT.match(path.stem):
+                account = st.get("account") or account
+                if not ACCOUNT.match(account):
                     continue
-                out.append({"dir": n, "account": path.stem, "name": st.get("name"), "level": st.get("level"), "class_id": st.get("class_id"),
+                self._known.add((n, account))
+                out.append({"dir": n, "account": account, "name": st.get("name"), "level": st.get("level"), "class_id": st.get("class_id"),
                             "area": st.get("area"), "step": st.get("step")})
         return sorted(out, key=lambda a: (a["name"] or a["account"]).lower())
 
@@ -164,7 +180,7 @@ class SightServer:
         """The agent somebody asks about; it is watched from now on."""
         if not ACCOUNT.match(account) or not 0 <= n < len(self.state_dirs):
             return None
-        if not (self.state_dirs[n] / "status" / f"{account}.json").exists():
+        if (n, account) not in self._known and account not in _status_files(self.state_dirs[n]):
             return None
         with self._lock:
             w = self._watched.get((n, account))

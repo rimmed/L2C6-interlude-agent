@@ -27,7 +27,7 @@ from .geomap import GeoMap
 from .persona import Mood, Persona
 from .regions import RACES
 from .session import SessionConfig
-from .store import FileStore
+from .store import open_store
 
 log = logging.getLogger(__name__)
 
@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname).1s %(name)s: %(message)s",
                         datefmt="%H:%M:%S")
-    persona = Persona.load(FileStore().record("persona", args.name), args.name)
+    persona = Persona.load(open_store(agent=args.name).record("persona", args.name), args.name)
     create = dict(name=args.name, race=RACES.get(args.class_id, 0), female=False, class_id=args.class_id,
                   hair_style=1, hair_color=1, face=0)
     login = SessionConfig(server_ip=args.server_ip, account=args.account, password=args.password, create=create,

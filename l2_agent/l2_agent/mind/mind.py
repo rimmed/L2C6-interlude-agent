@@ -35,7 +35,7 @@ from ..regions import is_mage
 from ..roles import role_of
 from ..rooms.table import dungeon_at
 from ..social import TOO_FAR, TRADE_REFUSALS, Social
-from ..store import CharacterStore, FileStore
+from ..store import CharacterStore, open_store
 from ..talk.chooser import ReplyChooser
 from . import healer as _healer
 from . import party_play as _party_play
@@ -180,7 +180,8 @@ class Mind:
         self.character = character
         s = self.session = character.session
         self.port = MindPort(character.home)
-        self.store = CharacterStore(FileStore(mind=self.port.dir.parent), character.home)
+        self.store = CharacterStore(open_store(mind=self.port.dir.parent), character.home)
+        self.port.log.store = character.store  # of the character it plays, whoever the mind is known by
         self.book = DirectiveBook()
         self.feed = EventFeed(s)
         self.chatter = Chatter(s, character.persona, random.Random(), on_said=self._said)

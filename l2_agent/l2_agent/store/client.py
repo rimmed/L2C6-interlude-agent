@@ -28,6 +28,7 @@ ANSWER_S, AGAIN_S, AGAIN_MOST_S = 30.0, 0.5, 15.0
 COMMIT_S = 10.0
 #: at the end of the process: to send what is left
 LAST_S = 20.0
+VERSION_S = 30.0
 #: rows of the history that wait while the service is away; then the oldest events go, never a deal or a milestone
 HISTORY = 5000
 
@@ -49,6 +50,8 @@ class StoreClient(Store):
         #: pieces to send, in the order they were saved first
         self._outbox: dict[tuple[str, str], Any] = {}
         self._versions: dict[tuple[str, str], Any] = {}
+        #: when the service was asked for it last
+        self._version_at: dict[tuple[str, str], float] = {}
         #: what happened: (account, row)
         self._told: list[tuple[str, Any]] = []
         #: the rows under way with their number, so that the service takes none twice: (number, account, rows)
@@ -133,8 +136,15 @@ class StoreClient(Store):
         self._wake.set()
 
     def version(self, kind: str, key: str) -> Any | None:
-        """While the service is away: as it was last, so nobody reads anew what cannot be read."""
+        """
+        While the service is away: as it was last, so nobody reads anew what cannot be read. The change of another process is
+        seen after :data:`VERSION_S`: some ask every two seconds.
+        """
         record = kind, self._key(kind, key)
+        with self._lock:
+            waits = record in self._outbox
+        if not waits and record in self._versions and time.monotonic() - self._version_at.get(record, -VERSION_S) < VERSION_S:
+            return self._versions[record]
         if record not in self._versions and not self._up():
             self._wait_up()
         try:
@@ -142,6 +152,7 @@ class StoreClient(Store):
                 if self._up():
                     self._send_one(record)
                     self._versions[record] = self._ask("version", kind=record[0], key=record[1])
+                    self._version_at[record] = time.monotonic()
         except ConnectionError:
             pass
         return self._versions.get(record)

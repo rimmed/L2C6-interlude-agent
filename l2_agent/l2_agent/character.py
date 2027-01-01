@@ -60,7 +60,7 @@ from .sight.writer import SightWriter
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
 from .steps import HUNTS
-from .store import AgentStore, FileStore
+from .store import AgentStore, open_store
 from .trade import Trader
 from .travel import Frozen, Traveller
 from .trial_report import TrialReport
@@ -200,7 +200,7 @@ class Character:
         self.agent = agent or login.account
         self.rng = random.Random(f"{login.account}/{time.time()}")
         #: what the player keeps, and what is this character's alone
-        self.agent_store = AgentStore(FileStore(self.cfg.state_dir), self.agent)
+        self.agent_store = AgentStore(open_store(self.cfg.state_dir, self.agent), self.agent)
         self.store = self.agent_store.character(login.account, self.home)
         self.state = State.load(self.store.state)
         self.done = False
@@ -255,6 +255,7 @@ class Character:
         self._just_in = True
         s = self.session = Session(self.login_cfg)
         s.connect()
+        s.journal.keep_in(self.store)
         if self.cfg.gm_speed:
             s.send(packets.build_bypass_build_cmd(f"gmspeed {self.cfg.gm_speed}"))
             s.idle(1.0)
@@ -322,6 +323,7 @@ class Character:
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
                                    self.talker, self.trader, self.hunter, self.store.signs, rng=self.rng)
+            self.signs.journal.events.store = self.store
         if self.cfg.clans:
             self.clan_desk = ClanDesk(s, self.agent, self.persona, self.traveller, self.talker, self.trader,
                                       self.store.clan, reserve=self.cfg.reserve, rng=self.rng, plan=self.plan)

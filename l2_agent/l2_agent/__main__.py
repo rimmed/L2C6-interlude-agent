@@ -19,7 +19,7 @@ from .agent import Agent
 from .config import STATE_DIR, CharacterConfig
 from .regions import RACES
 from .session import SessionConfig
-from .store import FileStore
+from .store import open_store
 
 JOURNAL_DIR = STATE_DIR / "journal"
 
@@ -87,13 +87,15 @@ def main(argv: list[str] | None = None) -> int:
                              **({"login_port": args.login_port} if args.login_port else {}))
 
     if args.account:
+        open_store(agent=args.agent or main_account)  # before the windows, which do not know whose they are
         logins = [login(args.account, args.password, args.name, args.class_id)]
     else:
         from .newcomer import Newcomer  # noqa: PLC0415
         from .persona import Persona  # noqa: PLC0415
 
-        persona = Persona.load(FileStore().record("persona", args.agent), args.agent)  # the player is there first
-        logins = [Newcomer(args.agent, persona, FileStore()).join(login(args.agent, "", None, 0))]
+        store = open_store(agent=args.agent)
+        persona = Persona.load(store.record("persona", args.agent), args.agent)  # the player is there first
+        logins = [Newcomer(args.agent, persona, store).join(login(args.agent, "", None, 0))]
     for text in args.character:
         account, password, name, class_id = text.split(",")
         logins.append(login(account, password, name, int(class_id)))

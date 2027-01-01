@@ -9,6 +9,7 @@ classes of the play get a `Record` (`load`, `save`, `commit`, `remove`, `version
 |---|---|
 | `Store` (`base.py`) | the interface: pieces of data by kind and key |
 | `FileStore` (`files.py`) | one JSON file each below `<STATE_DIR>`; `FILES` names them all |
+| `open_store` (`opened.py`) | which of the two a process uses: the files, or with `L2_STORE` the service |
 | `AgentStore`, `CharacterStore` (`agent_store.py`) | what one player, and one character of it, keeps: a `Record` for each thing |
 
 `save` may come back before the data are safe (a store behind a service will gather them), `commit` may not. Damaged data
@@ -47,7 +48,8 @@ from the market log until 2027-01-01 and has a record of its own now (`market/st
 
 ## The database
 
-The schema `aden_agents` beside the game server's in MariaDB. **No agent uses it yet.** Of what follows an agent may
+The schema `aden_agents` beside the game server's in MariaDB. An agent and the society use it when `L2_STORE` names the
+service of their machine (`unix:///home/agent/.cache/l2store/store.sock`), else the files. Of what follows an agent may
 import only `client.py` and `eventlog.py` (`tests/test_imports.py`).
 
 | Class | What it is |
@@ -89,3 +91,18 @@ service took 22 % of a core and 644 MB, the database 5 % of a core; a save was a
 
 The first two read `~/.config/aden-db/admin.cnf`. `tests/test_store_db.py` starts a MariaDB of its own where one is
 installed (`mariadbd`) and is skipped elsewhere.
+
+### From the files into the database and back
+
+While the agents concerned do not play:
+
+    python -m l2_agent.store look    [--state DIR] [--prefix aden]   can each file be turned into rows? no database needed
+    python -m l2_agent.store import  [--state DIR] [--prefix aden]   files -> tables, then compares both
+    python -m l2_agent.store compare [--state DIR] [--prefix aden]   right after an import; later the agents have lived on
+    python -m l2_agent.store export  --state DIR   [--prefix aden]   tables -> files: the way back
+
+`import` changes no file and leaves out who is in the database already (`--again`: overwrites, what the agent lived there is
+lost). Then the service runs and the agents start with `L2_STORE`. Who starts without it plays on with the old files.
+
+What stays in files whatever is set: the raw logs, and what the agent and its mind tell each other (`mind/<account>/status.json`,
+`commands.jsonl`). `l2_agent.fleet` and `l2_agent.monitor` read `status/` and see only agents with files.
