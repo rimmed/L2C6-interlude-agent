@@ -1,4 +1,13 @@
-"""``python -m l2_agent.store tidy [--state DIR] [--keep DAYS]``: put the logs of the days before away, once."""
+"""
+By hand or once a day:
+
+* ``python -m l2_agent.store tidy [--state DIR] [--keep DAYS]``: put the raw logs of the days before away;
+* ``python -m l2_agent.store migrate [--report USER@HOST]``: bring the tables up to the SQL files, let ``USER`` read them;
+* ``python -m l2_agent.store keep [--keep DAYS]``: make the next days of the history tables, drop the old ones;
+* ``python -m l2_agent.store key``: make the key file of the passwords, or add a newer key to it.
+
+The second and the third need the option file of ``aden_admin`` (``--admin``).
+"""
 
 from __future__ import annotations
 
@@ -11,14 +20,7 @@ from ..config import STATE_DIR
 from .logkeeper import KEEP_DAYS, LogKeeper
 
 
-def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(prog="python -m l2_agent.store")
-    sub = p.add_subparsers(dest="cmd", required=True)
-    t = sub.add_parser("tidy", help="compress the logs of the days before, delete the old ones")
-    t.add_argument("--state", type=Path, default=STATE_DIR, help="the folder of the agents' state")
-    t.add_argument("--keep", type=int, default=KEEP_DAYS, help="days the compressed logs are kept")
-    args = p.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+def _tidy(args) -> None:
     os.nice(19)  # the agents come first
     done = LogKeeper(args.state, args.keep).tidy()
     if done is None:
@@ -26,6 +28,60 @@ def main(argv: list[str] | None = None) -> None:
     else:
         logging.info("%d put away, %d compressed (%d -> %d MB), %d days deleted", done.moved, done.packed,
                      done.before >> 20, done.after >> 20, done.deleted)
+
+
+def _migrate(args) -> None:
+    from .migrations import Migrations  # noqa: PLC0415
+
+    database = _admin(args)
+    migrations = Migrations(database)
+    logging.info("Applied: %s; the schema is at %d", ", ".join(migrations.apply()) or "nothing new", migrations.version())
+    if args.report:
+        user, _, host = args.report.partition("@")
+        logging.info("%s may read %d tables", args.report, migrations.let_read(user, host or "%"))
+    database.close()
+
+
+def _keep(args) -> None:
+    from .keeper import Keeper  # noqa: PLC0415
+
+    database = _admin(args)
+    done = Keeper(database, args.keep).round()
+    for table in done.made:
+        logging.info("%s: %d days made, %d forgotten", table, len(done.made[table]), len(done.dropped[table]))
+    database.close()
+
+
+def _key(args) -> None:
+    from .vault import PasswordVault  # noqa: PLC0415
+
+    vault = PasswordVault.add_key(args.file) if args.file else PasswordVault.add_key()
+    logging.info("Key %d is made. Keep a copy of the file elsewhere: without it the passwords are lost", vault.version)
+
+
+def _admin(args):
+    from .database import OPTIONS, Database  # noqa: PLC0415
+
+    return Database(args.admin or OPTIONS / "admin.cnf", size=1)
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="python -m l2_agent.store")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    t = sub.add_parser("tidy", help="compress the logs of the days before, delete the old ones")
+    t.add_argument("--state", type=Path, default=STATE_DIR, help="the folder of the agents' state")
+    t.add_argument("--keep", type=int, default=KEEP_DAYS, help="days the compressed logs are kept")
+    m = sub.add_parser("migrate", help="bring the tables up to the SQL files")
+    m.add_argument("--report", default="", help="user@host that may read all but the passwords")
+    k = sub.add_parser("keep", help="make the next days of the history, drop the old ones")
+    k.add_argument("--keep", type=int, default=14, help="days the history is kept")
+    for q in (m, k):
+        q.add_argument("--admin", type=Path, default=None, help="option file, default ~/.config/aden-db/admin.cnf")
+    q = sub.add_parser("key", help="make a key for the passwords")
+    q.add_argument("--file", type=Path, default=None, help="default ~/.config/aden-db/passwords.key")
+    args = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    {"tidy": _tidy, "migrate": _migrate, "keep": _keep, "key": _key}[args.cmd](args)
 
 
 if __name__ == "__main__":
