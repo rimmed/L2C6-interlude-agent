@@ -69,6 +69,25 @@ class Transaction:
             c.execute(f"INSERT INTO {name(table)} ({columns}) VALUES ({', '.join(['%s'] * len(row))})", list(row.values()))
             return c.lastrowid
 
+    def insert_numbered(self, table: str, columns: Sequence[str], rows: list[Sequence]) -> list[int]:
+        """Rows that the table numbers itself; their numbers (InnoDB gives those of one INSERT in a row)."""
+        out, one = [], f"({', '.join(['%s'] * len(columns))})"
+        sql = f"INSERT INTO {name(table)} ({', '.join(map(name, columns))}) VALUES "
+        with self.connection.cursor() as c:
+            for at in range(0, len(rows), ROWS):
+                part = rows[at:at + ROWS]
+                c.execute(sql + ", ".join([one] * len(part)), [v for row in part for v in row])
+                out += range(c.lastrowid, c.lastrowid + len(part))
+        return out
+
+    def delete(self, table: str, columns: Sequence[str], keys: list[tuple]) -> None:
+        """The rows with these keys."""
+        one = f"({', '.join(['%s'] * len(columns))})"
+        for at in range(0, len(keys), ROWS):
+            part = keys[at:at + ROWS]
+            self.execute(f"DELETE FROM {name(table)} WHERE ({', '.join(map(name, columns))}) IN "
+                         f"({', '.join([one] * len(part))})", [v for key in part for v in key])
+
     def insert_all(self, table: str, columns: Sequence[str], rows: Iterable[Sequence], update: Sequence[str] = ()) -> int:
         """Many rows in few round trips; where the key is there already, the columns ``update`` are overwritten."""
         rows = list(rows)

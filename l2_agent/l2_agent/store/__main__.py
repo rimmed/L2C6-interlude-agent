@@ -4,6 +4,8 @@ By hand or once a day:
 * ``python -m l2_agent.store tidy [--state DIR] [--keep DAYS]``: put the raw logs of the days before away;
 * ``python -m l2_agent.store migrate [--report USER@HOST]``: bring the tables up to the SQL files, let ``USER`` read them;
 * ``python -m l2_agent.store keep [--keep DAYS]``: make the next days of the history tables, drop the old ones;
+* ``python -m l2_agent.store serve [--unix PATH] [--tcp HOST:PORT]``: the service between the agents of this machine and
+  the database, as ``aden_store``, until it is stopped;
 * ``python -m l2_agent.store key``: make the key file of the passwords, or add a newer key to it.
 
 The second and the third need the option file of ``aden_admin`` (``--admin``).
@@ -59,6 +61,28 @@ def _key(args) -> None:
     logging.info("Key %d is made. Keep a copy of the file elsewhere: without it the passwords are lost", vault.version)
 
 
+def _serve(args) -> None:
+    import signal  # noqa: PLC0415
+    import socket  # noqa: PLC0415
+
+    from .database import OPTIONS, Database  # noqa: PLC0415
+    from .lease import LeaseDesk  # noqa: PLC0415
+    from .server import SOCKET, StoreServer  # noqa: PLC0415
+    from .spool import FOLDER, Spool  # noqa: PLC0415
+    from .vault import KEY_FILE, PasswordVault  # noqa: PLC0415
+    from .writequeue import WriteQueue  # noqa: PLC0415
+
+    database = Database(args.options or OPTIONS / "store.cnf")
+    host, _, port = args.tcp.rpartition(":")
+    server = StoreServer(WriteQueue(database, Spool(args.spool or FOLDER)), PasswordVault.read(args.key or KEY_FILE),
+                         LeaseDesk(database, socket.gethostname()), args.unix or SOCKET,
+                         (host, int(port)) if args.tcp else None)
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: server.close())
+    server.run()
+    database.close()
+
+
 def _admin(args):
     from .database import OPTIONS, Database  # noqa: PLC0415
 
@@ -79,9 +103,15 @@ def main(argv: list[str] | None = None) -> None:
         q.add_argument("--admin", type=Path, default=None, help="option file, default ~/.config/aden-db/admin.cnf")
     q = sub.add_parser("key", help="make a key for the passwords")
     q.add_argument("--file", type=Path, default=None, help="default ~/.config/aden-db/passwords.key")
+    s = sub.add_parser("serve", help="run the service")
+    s.add_argument("--unix", type=Path, default=None, help="the socket, default ~/.cache/l2store/store.sock")
+    s.add_argument("--tcp", default="", help="HOST:PORT to listen on for agents of other machines")
+    s.add_argument("--options", type=Path, default=None, help="option file, default ~/.config/aden-db/store.cnf")
+    s.add_argument("--key", type=Path, default=None, help="default ~/.config/aden-db/passwords.key")
+    s.add_argument("--spool", type=Path, default=None, help="where changes wait while the database is away")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    {"tidy": _tidy, "migrate": _migrate, "keep": _keep, "key": _key}[args.cmd](args)
+    {"tidy": _tidy, "migrate": _migrate, "keep": _keep, "key": _key, "serve": _serve}[args.cmd](args)
 
 
 if __name__ == "__main__":

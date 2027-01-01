@@ -78,6 +78,7 @@ class CharacterStore:
         self.store = store
         self.account = account
         self.own = own or account
+        store.same(self.own, account)
 
     @property
     def login(self) -> Record:
