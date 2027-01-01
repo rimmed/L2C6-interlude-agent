@@ -321,7 +321,13 @@ class DirectiveBook:
         return generation != self.generation or bool(self.actions)
 
     def bias(self, options: list) -> list:
-        """The options (objects with ``step`` and ``score``) with the prefer / avoid biases applied."""
+        """
+        The options (objects with ``step`` and ``score``) with the prefer / avoid biases applied.
+
+        A wish to hunt does not pass the quest of the class when the character itself puts that first. 2027-01-01: with
+        "prefer hunt" one hunted from level 19 to 24 beside its open quest, and each time that looked like its own choice.
+        """
+        career = max((o.score for o in options if o.step and o.step[0] in ("career", "change")), default=None)
         out = []
         for option in options:
             score = option.score
@@ -329,6 +335,8 @@ class DirectiveBook:
                 if option.step and option.step[0] == d.args["step"]:
                     w = float(d.args.get("weight", 1.0))
                     score = score * (1.0 + w) + PREFER_GAIN * w if d.kind == "prefer" else score * max(0.0, 1.0 - AVOID_CUT * w)
+            if career is not None and option.step and option.step[0] in ("hunt", "quest") and option.score < career <= score:
+                score = max(career - 0.1, option.score)  # the mood shakes the scores a little
             out.append(replace(option, score=min(score, 1.0)) if score != option.score else option)
         return out
 
