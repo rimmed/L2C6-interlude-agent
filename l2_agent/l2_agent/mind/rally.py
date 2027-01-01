@@ -18,7 +18,7 @@ from l2_client import packets
 
 from ..density import PACK, most_fierce
 from ..knowledge import Point
-from ..roles import heals
+from ..roles import heals, hunts_alone
 
 log = logging.getLogger(__name__)
 
@@ -59,11 +59,12 @@ class Rally:
     def needed(self, place: dict) -> bool:
         """
         A way to ``place`` past more than one aggressive monster (from level HIGH on past any), and it is still ahead: a
-        lone hunter dares two of them, but it hunts among easier ones than a party. 2026-12-31: 77 of the 82 who died on a
+        lone hunter dares two of them, but it hunts among easier ones than a party; a healer that does not hunt alone dares
+        none. 2026-12-31: 77 of the 82 who died on a
         walk in two hours were members of a party, 59 of them with no other one within 1500; most had not met before.
         """
         s, level = self.session, self.session.char.level
-        most = most_fierce(1, level) - 1
+        most = most_fierce(1, level) - 1 if self._may_go_alone() else 0
         if s.party is None or not s.party.members or not place.get("exit") \
                 or place.get("way", 0) <= most and place.get("way_pack", 0) <= PACK:
             return False
@@ -79,7 +80,7 @@ class Rally:
         ``""``: did not get there. Those who were here and set out are followed at once. ``half``: nobody sets out with
         fewer than half of the others here.
         """
-        s, exit_ = self.session, Point(*place["exit"])
+        s, exit_, alone = self.session, Point(*place["exit"]), alone and self._may_go_alone()
         if not self.traveller.reach(exit_, arrive=AT_EXIT):
             return ""
         began, seen = time.time(), set()
@@ -111,6 +112,14 @@ class Rally:
                 return WITH if leader and leader.lower() in self._names(near) else GOES
             s.idle(1.0)
         return "" if s.world.dead else GOES
+
+    def _may_go_alone(self) -> bool:
+        """
+        Not a healer, a buffer or an orc shaman past the level where it hunts alone. Night of 2027-01-01: of the 234 members who
+        died on the way with no other one near 124 were healers, 5.4 in an hour of walking against 0.8 of the fighters.
+        """
+        char = self.session.char
+        return hunts_alone(getattr(char, "class_id", None) or 0, char.level)
 
     @staticmethod
     def _on_the_way(spots: dict, place: dict, exit_: Point) -> list[int]:

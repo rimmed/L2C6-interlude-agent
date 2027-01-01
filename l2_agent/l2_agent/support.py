@@ -3,7 +3,7 @@ A support class fighting alone (:class:`SupportAlone`). The combat model was not
 shamans: they hit with the staff and died with four fifths of their MP left. Alone they get the rule of the casters
 (``CombatPolicy.caster_classes``: no staff while an attack spell can be cast), a second attacker is put to sleep, and
 they heal themselves.
-In a party all of it is off: there they heal and buff.
+With a mate beside them all of it is off: there they heal and buff.
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ from .tactics.view import puts_to_sleep
 SLEEP_CAST_MS = 5000.0
 #: a sleep reaches so far; the same monster is put to sleep again after so long at the earliest (it holds for 30 s)
 SLEEP_RANGE, SLEEP_AGAIN_S = 600.0, 25.0
+#: a mate this close fights beside it
+MATES_NEAR = 2000.0
 #: below this share of HP it heals itself in a fight: Battle Heal (2 s) before Heal (5 s)
 HEAL_BELOW, HEALS = 0.55, (1015, 1011)
 #: what puts the only enemy out of the fight is not the model's to cast: a Shillien Oracle rooted its monster, sent it to
@@ -43,7 +45,7 @@ class SupportAlone:
         """Turn the casters' rule on or off as the character stands now; whether it is on."""
         s = self.session
         class_id, party = getattr(s.char, "class_id", 0), getattr(s, "party", None)
-        on = class_id in SUPPORTS and (party is None or not party.members)
+        on = class_id in SUPPORTS and (party is None or not any(self._near(m) for m in party.members.values()))
         if on != self.on:
             cfg = s.executor.cfg
             if on:
@@ -59,6 +61,11 @@ class SupportAlone:
                 self._back = 0
             self.approach.casts = self.on = on
         return on
+
+    def _near(self, member: dict) -> bool:
+        """A mate close enough to fight beside it; one whose place is not known counts as near."""
+        pos = member.get("pos")
+        return pos is None or self.session.distance(pos[0], pos[1]) <= MATES_NEAR
 
     def sleeps(self, attackers: list[dict], now: float) -> bool:
         """

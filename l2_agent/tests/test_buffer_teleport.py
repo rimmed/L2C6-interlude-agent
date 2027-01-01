@@ -284,7 +284,7 @@ class HoleTest(unittest.TestCase):
         def defend(timeout):
             state.fights, state.attackers = state.fights + 1, []
 
-        t.fighter = SimpleNamespace(attackers=lambda: state.attackers, outclassed=lambda: False, defend=defend)
+        t.fighter = SimpleNamespace(attackers=lambda: state.attackers, outclassed=lambda: False, runs_on=lambda: False, defend=defend)
         s.journal, s.idle, s.cast_broken_at, s.world.dead = Journal(), lambda _s: None, 0.0, False
         s.world.cast_until = 0.0
         s.send = state.sent.append

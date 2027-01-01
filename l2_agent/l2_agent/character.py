@@ -224,6 +224,7 @@ class Character:
         #: the step under way and when the status file was written last: a long step (a hunt, a walk) rewrites it
         #: every minute, so the monitor sees where the character really is
         self._step: tuple = ()
+        self._lay_dead = False
         self._status_at = 0.0
         self.session: Session | None = None
         self.mind = None
@@ -436,6 +437,7 @@ class Character:
         self.state.save(self.store.state)
 
     def _refresh_status(self, _body: bytes, now: float) -> None:
+        self._died_in_company()
         if self._step and now - self._status_at >= 60.0:
             self._status(self._step)
 
@@ -487,7 +489,7 @@ class Character:
                 return False
         self.traveller.scope = self.quests.area = self.traveller.here
         self.quests.refresh()
-        self.mood.update(self._step[0] if self._step else None)
+        self.mood.update(self._activity())
         if self._finished():
             self.done = True
             log.info("Level %d reached: done", s.char.level)
@@ -929,6 +931,19 @@ class Character:
             mood.died()
         # "done" without a kill: the way there took the potions, or brought the next level
         return result is not None and result.deaths < 2 and (result.kills > 0 or result.reason == "done")
+
+    def _activity(self) -> str | None:
+        """What it does, for its boredom: in company another place or another leader is something new."""
+        if not self._step:
+            return None
+        return self._step[0] if self._step[0] != "mind" or self.mind is None else f"mind {self.mind.activity()}"
+
+    def _died_in_company(self) -> None:
+        """A death while the mind leads it: the hunt and the Seven Signs count theirs themselves."""
+        dead = bool(self.session.world.dead)
+        if dead and not self._lay_dead and self._step[:1] == ("mind",):
+            self.mood.died()
+        self._lay_dead = dead
 
     def class_quest_calls(self) -> bool:
         """

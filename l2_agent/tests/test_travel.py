@@ -18,7 +18,7 @@ from l2_agent.knowledge import Knowledge, Point
 from l2_agent.market.places import FAR_MARKETS, MARKETS
 from l2_agent.navigation import Navigator
 from l2_agent.testing.books import books_for_module
-from l2_agent.travel import PASSAGES, REFUSED_S, Frozen, Hop, Traveller, realm
+from l2_agent.travel import PASSAGES, REFUSED_S, SCROLL_SAVES, Frozen, Hop, Traveller, realm
 from l2_client import packets
 
 HERE = Point(12504, 16367, -4584)  # the Dark Elf Village
@@ -135,6 +135,19 @@ class JourneyTest(unittest.TestCase):
         t = self.start(Point(-100000, 0, 0))
         self.assertIsNone(t.plan(self.GOAL))
         self.assertTrue(t.plan_from_town(self.GOAL))
+
+    def test_a_scroll_when_it_saves_most_of_the_walk(self):
+        """Night of 2027-01-01: members walked 13 000 past monsters to where a gatekeeper lets one out."""
+        t, goal = self.start(self.GOAL), self.MINES
+        for far, reads in ((SCROLL_SAVES + 500, 1), (SCROLL_SAVES - 500, 0)):
+            read = []
+            t.session.position = (goal.x, goal.y + int(far), goal.z)
+            t.session.distance = Point(*t.session.position).distance
+            t._towns = lambda: [(1, self.GATE, [])]
+            back = t.escape
+            t.escape = lambda back=back: read.append(1) or back()
+            self.assertTrue(t.reach(goal))
+            self.assertEqual(len(read), reads, far)
 
     def test_another_destination_when_no_way_leads_on_from_one(self):
         t = self.start(self.GATE)
@@ -350,7 +363,7 @@ class JourneyTest(unittest.TestCase):
         t = self.start(self.GATE)
         del t.escape
         attackers, reads = [1], []
-        t.fighter = SimpleNamespace(attackers=lambda: attackers, outclassed=lambda: False, defend=attackers.clear)
+        t.fighter = SimpleNamespace(attackers=lambda: attackers, outclassed=lambda: False, runs_on=lambda: False, defend=lambda timeout: attackers.clear())
         t.session.journal._stack[0].kind = "escape"
 
         def read() -> bool:
@@ -387,7 +400,7 @@ class JourneyTest(unittest.TestCase):
         def defend(timeout):
             clock[0] += timeout
 
-        t.fighter = SimpleNamespace(deaths=0, attackers=lambda: [1], outclassed=lambda: False, defend=defend)
+        t.fighter = SimpleNamespace(deaths=0, attackers=lambda: [1], outclassed=lambda: False, runs_on=lambda: False, defend=defend)
         with mock.patch("l2_agent.travel.time.time", lambda: clock[0]):
             self.assertTrue(t._disturbed())
             t._deal_with_it()

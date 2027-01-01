@@ -107,10 +107,11 @@ class RaiseTest(unittest.TestCase):
 
 
 class ModeKeptTest(unittest.TestCase):
-    def _mind(self, folder: Path):
+    def _mind(self, folder: Path, account: str = "main"):
         m = Mind.__new__(Mind)
-        m.port = SimpleNamespace(dir=folder / "me")
-        m.store = CharacterStore(FileStore(mind=folder), "me")
+        m.character = SimpleNamespace(account=account, home="main")
+        m.port = SimpleNamespace(dir=folder / "main")
+        m.store = CharacterStore(FileStore(mind=folder), "main")
         m.book = DirectiveBook()
         m.events = []
         m.feed = SimpleNamespace(emit=lambda kind, **kw: m.events.append(kind))
@@ -128,6 +129,15 @@ class ModeKeptTest(unittest.TestCase):
             self.assertEqual(again.book.mode.kind, "party_play")
             self.assertEqual(again.book.mode.args["role"], "healer")
             self.assertEqual(again.events, ["mode_restored"])
+
+    def test_another_character_of_the_player_has_a_mode_of_its_own(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = self._mind(Path(tmp))
+            first.book.add(parse_command({"kind": "party_play", "args": {"leader": "Bramwell", "role": "healer"}, "why": "test"}))
+            first._save_mode(time.time())
+            young = self._mind(Path(tmp), "main_2")
+            young._restore_mode()
+            self.assertEqual((young.book.mode.kind, young.events), ("hold", []))
 
     def test_an_old_mode_is_not_taken(self):
         with tempfile.TemporaryDirectory() as tmp:

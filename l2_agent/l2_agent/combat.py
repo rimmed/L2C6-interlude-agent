@@ -19,6 +19,7 @@ import numpy as np
 
 from l2_actor.executor import find_healing_potion
 from l2_client import packets
+from l2_client.packets import GameServerPacket as G
 from l2_client.policy import MAX_TARGET_DZ
 from l2_client.tools.data import npc_data, skill_data
 
@@ -29,7 +30,7 @@ from .journal import FAILED, INTERRUPTED, OK, recorded
 from .knowledge import Point
 from .navigation import Navigator
 from .raid.permit import forbidden
-from .roles import RESURRECTION, heals
+from .roles import RESURRECTION, heals, hunts_alone
 from .rooms.keeper import RoomKeeper
 from .session import FIT_HP, Session
 from .sight.verdict import Verdicts
@@ -106,6 +107,16 @@ STRIKE_RANGE = 800.0
 TOO_STRONG = 6
 #: ... nor one this far over what its spells are for (:func:`.spells.reach`): half of the casts fail there
 SPELL_SPARE = 5
+#: a support that does not hunt alone any more stands up on the way to what is at least so many levels below it. In the night of
+#: 2027-01-01 one in fifteen of those fights was its death, of those against its own level nearly every second, mates near or not
+SUPPORT_BEATS = 5
+#: who runs from a monster drinks a potion no oftener than this
+SIP_S = 10.0
+#: ... and so many legs of RAID_FLEE at most, when it was not on its way
+SHAKE_LEGS = 4
+#: a mate hit by a monster is helped this close, if the character has this share of its own HP; for so long at a time, and a
+#: blow is remembered so long
+HELP_RANGE, HELP_HP, HELP_S, HELP_FOR_S = 1000.0, 0.5, 45.0, 5.0
 #: nothing is begun this close to a raid boss or its guards; who is hit by them runs off so far at a time
 RAID_CLEAR, RAID_FLEE, RAID_FLEE_S = 800.0, 1500.0, 10.0
 #: the dwarves' Spoil, the system messages that a monster is spoiled, the casts at one monster at most
@@ -215,6 +226,11 @@ class Fighter:
         #: the monster the servitor was last sent at, and when
         self._pet_sent: tuple[int, float] = (0, 0.0)
         self._looked_at = 0.0
+        #: when it last drank on the run
+        self._sipped_at = 0.0
+        #: the monsters that hit a member of the party: object id -> when
+        self._on_mates: dict[int, float] = {}
+        session.listeners.append(self._note_mates)
         #: what :meth:`threat_ahead` found: (npc id, name)
         self._threat: tuple[int, str] | None = None
         #: the last things done in the fight (for the report on a target that could not be hit)
@@ -692,6 +708,64 @@ class Fighter:
         pet, most = getattr(char, "pet", None), reach(char)
         return most is None or level <= most + SPELL_SPARE or bool(pet and not pet.get("dead"))
 
+    def stands_up_to(self, level: int) -> bool:
+        """Whether it stops on the way for a monster of ``level``: a healer alone in the field runs on, as its player would."""
+        char = self.session.char
+        return hunts_alone(getattr(char, "class_id", None) or 0, char.level) or level <= char.level - SUPPORT_BEATS
+
+    def runs_on(self) -> bool:
+        """Something attacks on the way and to run on is the better chance."""
+        return self.outclassed() or not all(self.stands_up_to(m.get("level") or 0) for m in self.attackers())
+
+    def sip(self, now: float) -> bool:
+        """A healing potion on the run, where the model is not asked."""
+        s = self.session
+        if now - self._sipped_at < SIP_S or s.char.cur_hp > self.cfg.potion_hp * max(s.char.max_hp, 1) \
+                or (potion := find_healing_potion(s.char)) is None:
+            return False
+        self._sipped_at = now
+        s.send(packets.build_use_item(potion["object_id"]))
+        return True
+
+    def _note_mates(self, body: bytes, now: float) -> None:
+        """Session listener: which monsters hit the others of the party."""
+        party = getattr(self.session, "party", None)
+        if body[0] != G.ATTACK or party is None or not party.members:
+            return
+        attack = packets.parse_attack(body)
+        if attack and any(h[0] in party.members for h in attack["hits"]):
+            self._on_mates[attack["attacker_id"]] = now
+
+    def mate_attacked(self, now: float | None = None) -> dict | None:
+        """The nearest monster that hits a mate beside the character and that it can take on, healthy as it is."""
+        now, s = time.time() if now is None else now, self.session
+        self._on_mates = {m: at for m, at in self._on_mates.items() if now - at <= HELP_FOR_S}
+        if not self._on_mates or s.char.cur_hp < HELP_HP * max(s.char.max_hp, 1):
+            return None
+        entries = s.world.char.radar.entries
+        foes = [m for oid in self._on_mates if (m := entries.get(oid)) is not None and s.distance(m["x"], m["y"]) <= HELP_RANGE
+                and (m.get("level") or 0) - s.char.level <= TOO_STRONG and self.fights_well(m.get("level") or 0)
+                and self.stands_up_to(m.get("level") or 0) and not forbidden(s, m.get("npc_id"))]
+        return min(foes, key=lambda m: s.distance(m["x"], m["y"]), default=None)
+
+    def help_mate(self) -> bool:
+        """Turn to the monster that hits a mate, as who walks in company does. ``True`` when it fought."""
+        s, foe = self.session, self.mate_attacked()
+        if foe is None:
+            return False
+        mob, kills = foe["object_id"], s.world.events.kills
+        log.info("Helps a mate against %s", foe.get("name"))
+        self.nav.stand_up()
+        self.keeps = mob
+        try:
+            self.engage(mob)
+            self.fight(until=lambda: not self.attackers() and (s.world.target_id != mob or not s.world.target_alive()), timeout=HELP_S)
+        finally:
+            self.keeps = 0
+        if s.world.events.kills == kills:
+            self._on_mates.pop(mob, None)
+        return True
+
     def outclassed(self) -> bool:
         """Something attacks that the character cannot beat: to run on is the better chance."""
         return any((m.get("level") or 0) - self.session.char.level > TOO_STRONG or forbidden(self.session, m.get("npc_id"))
@@ -707,16 +781,35 @@ class Fighter:
         hit_by = [m for m in self.attackers(now) if forbidden(s, m.get("npc_id"))]
         if not hit_by or s.world.dead:
             return False
+        log.info("Hit by %s of a raid: runs off", ", ".join(sorted({str(m.get("name")) for m in hit_by})))
+        self._leg_away(hit_by, stop)
+        return True
+
+    def shake_off(self, stop: Callable[[], bool] = lambda: False) -> bool:
+        """
+        Standing, and hit by what it does not stand up to: it runs off from it, a few legs, and drinks.
+        ``True`` when nothing is after it any more.
+        """
+        s, legs = self.session, 0
+        while (foes := self.attackers()) and not s.world.dead and not stop() and legs < SHAKE_LEGS:
+            if not legs:
+                log.info("Runs off from %s", ", ".join(sorted({str(m.get("name")) for m in foes})))
+            legs += 1
+            self.sip(time.time())
+            self.nav.stand_up()
+            self._leg_away(foes, lambda: s.world.dead or stop())
+        return not s.world.dead and not self.attackers()
+
+    def _leg_away(self, hit_by: list[dict], stop: Callable[[], bool]) -> None:
+        s = self.session
         x, y, z = s.position
         away = math.atan2(y - sum(m["y"] for m in hit_by) / len(hit_by), x - sum(m["x"] for m in hit_by) / len(hit_by))
-        log.info("Hit by %s of a raid: runs off", ", ".join(sorted({str(m.get("name")) for m in hit_by})))
         s.world.target_id = 0
         for turn in (0.0, 0.8, -0.8, 1.6, -1.6):  # straight away first, then to either side if that leads nowhere
             goal = Point(int(x + RAID_FLEE * math.cos(away + turn)), int(y + RAID_FLEE * math.sin(away + turn)), int(z))
             self.nav.move_to(goal, arrive=150.0, timeout=RAID_FLEE_S, interrupt=stop)
             if s.world.dead or stop() or s.distance(x, y) > RAID_FLEE / 3:
                 break
-        return True
 
     @recorded("revive", lambda self, *a: {})
     def revive(self, timeout: float = 60.0) -> bool:
@@ -752,7 +845,7 @@ class Fighter:
             npc = s.knowledge.npc(npc_id) if npc_id is not None else None
             if far > STRIKE_RANGE or abs(entry["z"] - z) > 250 or npc is None or npc_data.is_raid(npc_id):
                 continue
-            if not self.fights_well(entry["level"]):
+            if not self.fights_well(entry["level"]) or not self.stands_up_to(entry["level"]):
                 continue  # to cast first is of no use: past it, as a fighter would
             if npc["is_aggressive"] and -5 <= entry["level"] - s.char.level <= TOO_STRONG \
                     and self.nav.geomap.straight(Point(x, y, z), self.nav.geomap.grounded(

@@ -80,6 +80,17 @@ class RallyTest(unittest.TestCase):
             self.assertEqual(self.rally.meet({**PLACE, "way": 2}, leader), NOBODY)
             self.assertGreater(self.now, 1000.0 + RALLY_S - 5)
 
+    def test_a_healer_waits_to_be_fetched(self):
+        """Night of 2027-01-01: it ran after the others past two Crokians, as a fighter may, and died of the first."""
+        self.session.char.class_id = 15
+        self.spots.update({1: CAMP, 2: CAMP})
+        one = {**PLACE, "way": 1}
+        self.assertTrue(self.rally.needed(one))
+        self.assertEqual(self.rally.meet(one, "Tank"), AHEAD)
+        self.assertFalse(self.rally.needed({**PLACE, "way": 0}))
+        self.session.char.level = 25
+        self.assertFalse(self.rally.needed(one), "it hunts alone still")
+
     def test_from_level_61_on_nobody_passes_a_single_one_alone(self):
         self.session.char.level = 70
         self.assertTrue(self.rally.needed({**PLACE, "way": 1}))

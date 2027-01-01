@@ -18,7 +18,9 @@ from l2_agent.agent import Agent
 from l2_agent.character import Character
 from l2_agent.config import CharacterConfig, State
 from l2_agent.craft.mana import RECHARGE, ManaNeed
-from l2_agent.persona import Persona
+from l2_agent.mind.directives import DirectiveBook, parse_command
+from l2_agent.mind.mind import Mind
+from l2_agent.persona import Mood, Persona
 from l2_agent.pilot import Pilot
 from l2_agent.playsim.needs import EMPTY, LIVE, NeedWorld
 from l2_agent.roster import MEMBERS, NeedBook, RemedyChoice, Roster, SessionChoice, Situation
@@ -455,6 +457,47 @@ class SenseTest(unittest.TestCase):
         session, c.session = c.session, None  # it left an offline store behind: the server closed the connection
         watch.close()
         self.assertEqual(session.tickers, [])
+
+
+class MoodInCompanyTest(unittest.TestCase):
+    """2027-01-01: a player in parties all night was bored by it, though it saw four places; its deaths did not count."""
+
+    def setUp(self):
+        self.book = DirectiveBook()
+        mind = Mind.__new__(Mind)
+        mind.book, mind._went = self.book, None
+        self.c = Character.__new__(Character)
+        self.c.mind, self.c._step, self.c._lay_dead = mind, ("mind", "party_play"), False
+        self.c.mood = Mood(persona(openness=0.7), clock=lambda: 0.0, _updated=0.0)
+        self.c.session = SimpleNamespace(world=SimpleNamespace(dead=False))
+
+    def hours(self, *places, leader="Nera"):
+        now = self.c.mood._updated
+        for place in places:
+            self.book.add(parse_command({"kind": "party_play", "args": {"leader": leader, "role": "dps"}, "why": "x"}))
+            self.c.mind._went = (place, 0, 0)
+            for _ in range(10):
+                now += 180.0
+                self.c.mood.update(self.c._activity(), now)
+        return self.c.mood.boredom
+
+    def test_another_place_is_something_new(self):
+        same = self.hours("Windy Hill", "Windy Hill", "Windy Hill")
+        self.setUp()
+        self.assertLess(self.hours("Windy Hill", "Forgotten Temple", "Crypts of Disgrace"), same - 0.25)
+
+    def test_a_death_counts_once(self):
+        self.c.session.world.dead = True
+        self.c._died_in_company()
+        tilt = self.c.mood.tilt
+        self.assertGreater(tilt, 0.1)
+        self.c._died_in_company()
+        self.assertEqual(self.c.mood.tilt, tilt)
+        self.c.session.world.dead = False
+        self.c._died_in_company()
+        self.c._step, self.c.session.world.dead = ("hunt",), True
+        self.c._died_in_company()  # the hunt tells it itself
+        self.assertEqual(self.c.mood.tilt, tilt)
 
 
 class HelperTest(unittest.TestCase):
