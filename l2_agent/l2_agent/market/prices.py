@@ -122,6 +122,8 @@ class PriceBook:
         self.seed = seed or (record.key if record is not None else "")
         #: whether a merchant sells the item: then nobody pays a player more than the merchant asks
         self.sold_by_npc = sold_by_npc or (lambda _item_id: False)
+        #: (item id, plus) -> what players pay for the pluses of an enchanted piece over the plain one
+        self.pluses: Callable[[int, int], float] = lambda _item_id, _plus: 0.0
         #: what a thing costs in resources and time (:meth:`l2_agent.knowledge.Knowledge.cost_price`)
         self.cost = cost or (lambda _item_id: None)
         self.economy = economy
@@ -263,16 +265,18 @@ class PriceBook:
         bids = [r for r in self.seen.get(int(item_id), []) if r.kind == "bid" and now - r.time < within_s]
         return max(bids, key=lambda r: r.price) if bids else None
 
-    def value(self, item_id: int, now: float | None = None) -> float:
+    def value(self, item_id: int, now: float | None = None, plus: int = 0) -> float:
         """
         What one is worth between players, as this character believes: the market it saw over the estimate (the
         latest prices when they agree), not far over the deals it knows, less what its own unsold shelf taught it.
+        ``plus``: of a piece enchanted so far; what was seen of the item is always the price of a plain one.
         """
+        if plus > 0:
+            return self.value(item_id, now) + self.pluses(int(item_id), int(plus)) * self._marked(item_id)
         now = time.time() if now is None else now
         cost, floor = self.cost_of(item_id), self.floor(item_id)
         guess = floor if cost is not None else max(self.reference(item_id) * UNSEEN_MARKET, floor)
-        cut = GEAR_MARKDOWN if self.gear(int(item_id)) else MARKDOWN
-        marked = (1.0 - cut) ** self.shelf.get(int(item_id), {}).get("marks", 0)
+        marked = self._marked(item_id)
         seen = self.market(item_id, now=now)
         if seen is None:
             return max(guess * marked, floor)
@@ -284,6 +288,11 @@ class PriceBook:
             value = trust * seen + (1.0 - trust) * guess
         value = min(value, self.ceiling(item_id, now))
         return max(value * marked, floor)
+
+    def _marked(self, item_id: int) -> float:
+        """What its unsold shelf leaves of the price."""
+        cut = GEAR_MARKDOWN if self.gear(int(item_id)) else MARKDOWN
+        return (1.0 - cut) ** self.shelf.get(int(item_id), {}).get("marks", 0)
 
     def consensus(self, item_id: int, now: float) -> float | None:
         """The mean of the prices of the last CONSENSUS_H hours that agree, when two or more do (asks discounted)."""
@@ -355,8 +364,10 @@ class PriceBook:
         """How far over the value it asks: a keen trader and a sly one more (0.0-0.35)."""
         return 0.15 * self.economy + 0.2 * (1.0 - self.honesty)
 
-    def ask(self, item_id: int, now: float | None = None) -> int:
+    def ask(self, item_id: int, now: float | None = None, plus: int = 0) -> int:
         """The price per piece it puts on its own sell store: never below its cost nor what a merchant pays."""
+        if plus > 0:
+            return self.ask(item_id, now) + int(self.pluses(int(item_id), int(plus)) * self._marked(item_id) * (1.0 + self.greed))
         over = PLAIN_ASK + PLAIN_GREED * self.greed if self.plain(int(item_id)) else 1.0 + self.greed
         price = self.value(item_id, now) * over
         if self.gear(int(item_id)):

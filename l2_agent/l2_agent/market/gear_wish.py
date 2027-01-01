@@ -65,27 +65,27 @@ class GearWish:
 
     # -- one piece ---------------------------------------------------------------
 
-    def better(self, item_id: int, worn: dict[str, float] | None = None) -> float:
-        """How much better the piece is than the worn one, 0: it does not want it."""
+    def better(self, item_id: int, worn: dict[str, float] | None = None, plus: int = 0) -> float:
+        """How much better the piece (at ``plus``) is than the worn one, 0: it does not want it."""
         row = self.session.knowledge.item(item_id)
         if row is None or row.get("type") not in ("Weapon", "Armor") or _flag(row.get("is_questitem")) is True \
                 or _flag(row.get("is_tradable")) is False:
             return 0.0
-        better = self.rater.better(row, worn)
+        better = self.rater.better(row, worn, plus)
         return better if better >= WORTH_IT else 0.0
 
-    def limit(self, item_id: int, better: float | None = None) -> int:
+    def limit(self, item_id: int, better: float | None = None, plus: int = 0) -> int:
         """The most it pays a player for the piece, 0: it does not want it."""
-        better = self.better(item_id) if better is None else better
+        better = self.better(item_id, plus=plus) if better is None else better
         if better <= 0.0:
             return 0
         great = min(better / GREAT, 1.0)
-        most = self.prices.value(item_id) * (1.0 + EAGER * great - THRIFT * self.prices.economy)
+        most = self.prices.value(item_id, plus=plus) * (1.0 + EAGER * great - THRIFT * self.prices.economy)
         if self.prices.cost_of(item_id) is not None:  # nobody makes one for less
             most = max(most, self.prices.most(item_id))
         merchant = self._merchant(item_id)
-        if merchant is not None:
-            most = min(most, merchant)
+        if merchant is not None:  # he has the plain one
+            most = min(most, merchant + self.prices.pluses(item_id, plus) * (1.0 if plus else 0.0))
         row = self.session.knowledge.item(item_id)
         saved = max(self.saved() - (self.for_weapon() if self.rater.far_better(row) else 0), 0)
         adena = max(self.session.adena - saved, 0)

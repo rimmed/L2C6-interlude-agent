@@ -33,6 +33,7 @@ FILES = {
     "state": "state_{}.json",
     "status": "status/{}.json",
     "signs": "signs/{}.json",
+    "enchant": "enchant/{}.json",
     "tuning": "mind/{}/tuning.json",
     "mode": "mind/{}/mode.json",
 }

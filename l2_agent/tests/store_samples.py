@@ -96,6 +96,7 @@ def samples(root, agent="Borvik", account="aden401", second="aden401_2") -> dict
                    "deaths": 3, "done_quests": [20, 1], "skills": 9, "time": T, "started": T},
         "signs": {"period": 1, "winner": 2, "seals": {"1": 2}, "cabal": 1, "seal": 3, "seen_at": T, "cabal_at": T,
                   "contributed": 50, "rewarded": True},
+        "enchant": {"rest_until": T, "raised": 5, "broken": 1},
         "mode": {"kind": "lead", "args": {"radius": 5}, "why": "test", "time": T, "account": account},
         "tuning": {"retreat": 0.5},
     }

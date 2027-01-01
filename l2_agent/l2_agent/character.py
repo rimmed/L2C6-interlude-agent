@@ -32,6 +32,11 @@ from .craft.workday import WorkDay
 from .craft.workshop import STALL_MP
 from .density import HIGH, TOP
 from .dialog import Talker
+from .enchant.choice import EnchantChoice
+from .enchant.desk import EnchantDesk
+from .enchant.enchanter import Enchanter
+from .enchant.taste import RiskTaste
+from .enchant.wish import ScrollWish
 from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
 from .errands import Errands
 from .geomap import GeoMap
@@ -183,6 +188,8 @@ class Character:
     _broken_off = (0, 0.0)
     #: a crafter's time for its work (:class:`~.craft.workday.WorkDay`), ``None``: it is none
     workday: WorkDay | None = None
+    #: what it does about enchanting (``cfg.enchant``)
+    enchant: EnchantDesk | None = None
 
     def __init__(self, login: SessionConfig, persona: Persona, mood: Mood, geomap: GeoMap | None,
                  cfg: CharacterConfig | None = None, agent: str = "", plan=None,
@@ -321,6 +328,7 @@ class Character:
                 self.market.offline.crafts = True
                 self.market.order_out(self._own_shots)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
+        self.enchant = self._enchanting() if self.cfg.enchant and self.market is not None else None
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
                                    self.talker, self.trader, self.hunter, self.store.signs, rng=self.rng)
@@ -364,6 +372,14 @@ class Character:
             from .mind.mind import Mind  # noqa: PLC0415
 
             self.mind = Mind(self)
+
+    def _enchanting(self) -> EnchantDesk:
+        s, market = self.session, self.market
+        choice = EnchantChoice(s, self.equipment.own, RiskTaste(self.persona, self.mood, self.store.enchant, seed=self.agent), market.prices.value)
+        wish = ScrollWish(choice)
+        market.take_scrolls(wish)
+        return EnchantDesk(s, choice, Enchanter(s, self.rng), wish, self.equipment.wear_best,
+                           lambda text: self.mind.chatter.say("all", text) if self.mind is not None else None, self.rng)
 
     def wants_offline(self) -> bool:
         """
@@ -731,6 +747,8 @@ class Character:
                     if step != ("signs", "hunt") or not self._needs_party()]
         if self.clan_desk is not None:
             out += [Option(step, score) for step, score in self.clan_desk.options()]
+        if self.enchant is not None:
+            out += [Option(step, score) for step, score in self.enchant.options(self.in_town and not self.in_fight)]
         region = self.traveller.region
         if self.traveller.here == region.area and region.travel_to and level >= TRAVEL_LEVEL and not career:
             fee = self.traveller.fee(region.gatekeeper, region.travel_to) or 0
@@ -1153,6 +1171,9 @@ class Character:
         for _ in range(self.fighter.deaths - deaths):
             self.mood.died()
         return ok
+
+    def _do_enchant(self, what: str) -> bool:
+        return self.enchant.run(what, lambda: self.in_fight or bool(self._clan_waits()))
 
     def _do_clan(self, what: str) -> bool:
         return self.clan_desk.run(what)

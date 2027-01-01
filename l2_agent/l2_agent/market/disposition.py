@@ -44,7 +44,8 @@ SELLS_OFFLINE = 0.8
 #: ... and what a kind of thing began with in the stores of 250 agents (2026-12-30, 6.5 hours; a stay, an offline store): 4 of
 #: 2014 materials were sold, 13 of 429 recipes, 47 of 1290 pieces of gear without a grade. Only where everybody begins: what the
 #: character sees and sells itself soon counts for more (:class:`DemandMemory`)
-SELLS = {"material": (0.0, 0.01), "recipe": (0.03, 0.1), "loot": (0.05, 0.1), "dye": (0.05, 0.1)}
+SELLS = {"material": (0.0, 0.01), "recipe": (0.03, 0.1), "loot": (0.05, 0.1), "dye": (0.05, 0.1),
+         "scroll": (0.2, 0.35)}
 SELLS_PLAIN = (0.2, 0.35)
 #: ... and the recipe of a shot: 2026-12-30 5 of 16 dwarves lacked it and 9 lay in the bags and warehouses of others (an estimate)
 SELLS_SHOT_RECIPE = (0.5, 0.6)
@@ -105,6 +106,7 @@ class Decision:
         b = self.batch
         return {"item_id": b.item_id, "name": b.name, "count": b.count, "item_kind": b.kind, "need": round(b.need, 2),
                 "path": self.path, "price": self.price, "target": self.target, "why": self.why,
+                **({"plus": b.plus} if b.plus else {}),
                 "scores": {k: round(v) for k, v in self.scores.items()},
                 "adena": {k: round(v) for k, v in self.adena.items()},
                 "minutes": {k: round(v, 1) for k, v in self.minutes.items()}, **self.extra}
@@ -151,7 +153,7 @@ class LootDisposition:
                shares: dict[str, int] | None = None) -> Decision:
         """Weigh the ways for one batch; ``shares``: how many batches share the time of each way."""
         p, n = self.prices, batch.count
-        value = p.value(batch.item_id, now) * n
+        value = p.value(batch.item_id, now, batch.plus) * n
         minute = view.minute_value * (1.3 - 0.6 * self.patience)
         adena: dict[str, float] = {}
         hopeless = False  # nobody is likely to buy it, now or later
@@ -172,7 +174,7 @@ class LootDisposition:
                 (costed and batch.need < NEEDED or not self._wanted(batch, order is not None)):
             adena["npc_sell"], minutes["npc_sell"] = npc * n, NPC_MIN
 
-        bid = p.best_bid(batch.item_id, now)
+        bid = p.best_bid(batch.item_id, now) if not batch.plus else None  # a buy store looks for the plain piece
         if bid is not None and bid.price >= npc:
             adena["sell_to_buyshop"] = bid.price * min(n, bid.count or n)
             minutes["sell_to_buyshop"] = BUYSHOP_NEAR_MIN if bid.who in view.buyers_near else BUYSHOP_MIN
@@ -181,15 +183,15 @@ class LootDisposition:
             met = self.gather.met(order)
             adena["sell_to_buyshop"] = met * order.price * n + (1.0 - met) * npc * n
             minutes["sell_to_buyshop"] = BUYSHOP_MIN if order.town in ("", view.town) else ORDER_TRIP_MIN
-        elif view.unseen_buyshops > 0:
+        elif view.unseen_buyshops > 0 and not batch.plus:
             adena["sell_to_buyshop"] = UNSEEN_BID * UNSEEN_TAKES * value
             minutes["sell_to_buyshop"] = BROWSE_MIN
         bonus["sell_to_buyshop"] = (0.5 - self.patience) * 0.3 * value
 
         if view.minutes_left >= MIN_SESSION_MIN or view.offline:
-            ask = p.ask(batch.item_id, now)
+            ask = p.ask(batch.item_id, now, batch.plus)
             here = self.merchant(batch.item_id)
-            if here is not None:
+            if here is not None and not batch.plus:
                 ask = max(min(ask, int(here * NPC_TAX * UNDER_MERCHANT)), 1)
             sells = self._begins_with(batch, view)
             if self.demand is not None:

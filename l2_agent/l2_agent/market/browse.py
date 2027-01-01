@@ -106,8 +106,8 @@ class ShopBrowser:
         got = s.store_list
         self.visited({"object_id": object_id, **shop})
         if got["kind"] == "sell" and not got.get("package"):
-            self.offers[object_id] = (time.time(), [{k: i[k] for k in ("item_id", "count", "price")}
-                                                    for i in got["items"]])
+            self.offers[object_id] = (time.time(), [{**{k: i[k] for k in ("item_id", "count", "price")},
+                                                     **({"plus": i["enchant"]} if i.get("enchant") else {})} for i in got["items"]])
         if got["kind"] == "craft":  # its fees are no prices of things
             if self.log:
                 self.log.write("store_seen", owner=shop.get("name"), store="craft", title=shop.get("title", ""),
@@ -116,6 +116,8 @@ class ShopBrowser:
         sighting = "ask" if got["kind"] == "sell" else "bid"
         for item in got["items"]:
             count = item["count"] if got["kind"] == "sell" else item.get("wanted", 0)
+            if item.get("enchant"):  # its price tells nothing of the plain piece
+                continue
             self.prices.see(item["item_id"], item["price"], sighting, shop.get("name", ""), count)
         if self.log:
             self.log.write("store_seen", owner=shop.get("name"), store=got["kind"], title=shop.get("title", ""),
@@ -131,13 +133,17 @@ class ShopBrowser:
             return {}
         most = most or {i: self.prices.most(i) for i in wanted}
         adena, order = s.adena, []
-        for item in got["items"]:
+        # the very one that was chosen first: a store may have a plain and an enchanted piece of the same name
+        plus = {}
+        for item in sorted(got["items"], key=lambda i: i["price"] != most.get(i["item_id"])):
             item_id = item["item_id"]
-            if item_id not in wanted or item["price"] > most.get(item_id, 0):
+            if item_id not in wanted or item["price"] > most.get(item_id, 0) or item_id in plus:
                 continue
             count = min(item["count"], wanted[item_id], adena // max(item["price"], 1))
             if count > 0:
                 order.append((item["object_id"], count, item["price"], item_id))
+                if count >= wanted[item_id]:
+                    plus[item_id] = int(item.get("enchant") or 0)
                 adena -= count * item["price"]
         if not order or got["package"] and len(order) < len(got["items"]):
             return {}
@@ -146,7 +152,7 @@ class ShopBrowser:
         s.transact(packets.build_private_store_buy(object_id, [(o, n, p) for o, n, p, _ in order]))
         s.wait_until(lambda: any(s.item_count(i) > before[i] for i in before), 4.0)
         bought = {i: s.item_count(i) - before[i] for i in before if s.item_count(i) > before[i]}
-        self._deals("bought", name, bought, {i: p for _, _, p, i in order})
+        self._deals("bought", name, bought, {i: p for _, _, p, i in order}, {i for i, n in plus.items() if n})
         return bought
 
     def sell_to(self, object_id: int, items: dict[int, int], least: dict[int, int] | None = None) -> dict[int, int]:
@@ -162,7 +168,7 @@ class ShopBrowser:
             mine = s.items_of(item_id)
             if item_id not in items or not mine or item["price"] < least.get(item_id, 0):
                 continue
-            stack = next((i for i in mine if not i.get("equipped")), None)
+            stack = next((i for i in mine if not i.get("equipped") and not i.get("enchant")), None)
             if stack is None:
                 continue
             count = min(int(stack.get("count", 1)), items[item_id], item.get("wanted") or item["count"])
@@ -186,9 +192,11 @@ class ShopBrowser:
         """Whose store it is; asked before the deal, as a store that sold out is gone after it."""
         return (self.session.shops.get(object_id) or {}).get("name", "")
 
-    def _deals(self, side: str, name: str, counts: dict[int, int], prices: dict[int, int]) -> None:
+    def _deals(self, side: str, name: str, counts: dict[int, int], prices: dict[int, int],
+               enchanted: set[int] = frozenset()) -> None:
         for item_id, count in counts.items():
-            self.prices.see(item_id, prices[item_id], "deal", name, count)
+            if item_id not in enchanted:
+                self.prices.see(item_id, prices[item_id], "deal", name, count)
             log.info("%s %d x %s at %d from/to %s", side, count, item_id, prices[item_id], name)
             if self.log:
                 self.log.write("deal", side=side, **{"with": name}, item_id=item_id, count=count, price=prices[item_id])
