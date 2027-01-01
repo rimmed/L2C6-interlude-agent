@@ -1379,16 +1379,18 @@ class Character:
         It is away from the markets, with the adena for a batch of what the players look for; or it has not seen a market
         since it came into the game: it goes and looks.
         """
-        at_market = self.in_town and self.market is not None and self.market.market_spot() is not None
-        return self.workday is not None and not at_market and self.workday.calls() and not self.session.party \
+        return self.workday is not None and not self._at_market() and self.workday.calls() and not self.session.party \
             and (self.market.saving.start() is not None or not self.market.saving.knows()) and not self.market.saving.lacks()
+
+    def _at_market(self) -> bool:
+        return self.in_town and self.market is not None and self.market.market_spot() is not None
 
     def _do_work_trip(self) -> bool:
         """To the nearest market, to work there."""
         if not self.market.go_to():
             self.workday.nothing_to_do()
             return False
-        if self.market.craft.order() is None:
+        if self.market.craft.order() is None or not self._at_market():
             self.workday.nothing_to_do()
         return True
 

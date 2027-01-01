@@ -561,6 +561,7 @@ class MeetTest(unittest.TestCase):
         self.assertIsNone(meet()[0])
         self.assertGreater(sum(spans), 500.0)
         self.assertEqual(kept, [], "no store beside the bench")
+        self.assertEqual(len(spans), 1, "it asks without a pause of the work")
         self.assertEqual(len(said), 3, "it still asks where the partner is")
         spans.clear()
         self.assertIsNone(meet(lasts=False)[0])
