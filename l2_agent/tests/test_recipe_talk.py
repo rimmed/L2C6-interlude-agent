@@ -185,6 +185,18 @@ class DeskTest(CrafterCase):
         self.assertEqual((decision.path, decision.extra["talk"]), ("market_sell", False))  # who asked may never come
         self.assertIn(RECIPE, desk.gather.asked())
 
+    def test_what_it_owes_is_not_for_the_store(self):
+        desk = self.crafter({RECIPE: 5}, known=False, level=0)
+        desk.craft = None
+        desk.stock.held_back = dict
+        desk.stock.craft_level = lambda: 0
+        desk.plan()
+        self.assertEqual([n for i, n, _ in desk.sell_items() if i == RECIPE], [5])
+        desk.owed = lambda: {RECIPE: 3}
+        self.assertEqual([n for i, n, _ in desk.sell_items() if i == RECIPE], [2])
+        desk.owed = lambda: {RECIPE: 9}
+        self.assertEqual([i for i, _, _ in desk.sell_items() if i == RECIPE], [])
+
     def test_not_what_it_wants_itself(self):
         desk = self.crafter({}, known=False)
         self.assertIn(RECIPE, desk.craft.lacking())

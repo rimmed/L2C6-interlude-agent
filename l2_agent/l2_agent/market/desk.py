@@ -254,6 +254,9 @@ class MarketDesk:
         self.decided_at = 0.0
         #: a store opened while it waits for a partner is not closed yet
         self._minds_store = False
+        #: what it has agreed to give in deals that wait for their turn (item id -> count). 2027-01-01 a store beside the bench sold the
+        #: 3000 shots of such a deal, and it came to nothing
+        self.owed: Callable[[], dict[int, int]] = dict
 
     def dress(self, rater: GearRater, wear: Callable[[], None]) -> GearWish:
         """Let it buy gear: ``rater`` tells what is better than the worn, ``wear`` puts the best of the bag on."""
@@ -777,6 +780,11 @@ class MarketDesk:
             return False
         return True
 
+    def owes_of_store(self) -> bool:
+        """Something of its open store is promised since."""
+        owed = self.owed()
+        return any(int(i["item_id"]) in owed for i in self.shop.listed)
+
     def missed_shots(self, kinds: tuple[int, ...]) -> bool:
         """It found none of ``kinds`` in the stores: whom it heard of sells them it asks in the chat (:attr:`missed`)."""
         now = time.time()
@@ -1004,9 +1012,17 @@ class MarketDesk:
         return rest
 
     def sell_items(self) -> list[tuple[int, int, int]]:
-        """(item id, count, price) of the batches decided for the own store, the dearest first."""
+        """(item id, count, price) of the batches decided for the own store, the dearest first, without what it owes."""
         decisions = sorted(self.chosen("market_sell"), key=lambda d: -d.adena.get("market_sell", 0))
-        return [(d.batch.item_id, d.batch.count, d.price) for d in decisions]
+        owed = dict(self.owed())
+        out = []
+        for d in decisions:
+            kept = min(owed.get(d.batch.item_id, 0), d.batch.count)
+            if kept:
+                owed[d.batch.item_id] -= kept
+            if d.batch.count > kept:
+                out.append((d.batch.item_id, d.batch.count - kept, d.price))
+        return out
 
     def open_sell(self, items: list[tuple[int, int, int]] | None = None, title: str | None = None) -> bool:
         """Go to the market and open a sell store with ``items`` (item id, count, price) or the decided batches."""
@@ -1224,6 +1240,8 @@ class MarketDesk:
         spot = self.market_spot()
         if spot is not None and self.session.distance(spot.x, spot.y) > MARKET_RADIUS:
             self._walk_to(spot.x, spot.y, 300.0)
+        if self.on_market and self._room_at(*self.session.position[:2]):
+            return True  # 2027-01-01 one beside its bench looked for a place for a minute
         for _ in range(PLACES_TRIED):  # one may lie behind a wall
             place = self.free_place()
             if place is None:
