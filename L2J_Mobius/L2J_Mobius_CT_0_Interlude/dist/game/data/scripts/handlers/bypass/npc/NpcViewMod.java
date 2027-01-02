@@ -551,12 +551,6 @@ public class NpcViewMod implements IBypassHandler
 				rateChance *= dropRateEffectBonus;
 			}
 			
-			// enchant scrolls of treasure chests
-			if (dropType == DropType.DROP)
-			{
-				rateChance *= npc.getTemplate().getEnchantScrollChanceRate(item);
-			}
-			
 			// Do not display zero chance drops.
 			if (rateChance == 0d)
 			{

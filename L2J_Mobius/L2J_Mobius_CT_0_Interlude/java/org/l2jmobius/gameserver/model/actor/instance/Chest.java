@@ -45,6 +45,7 @@ public class Chest extends Monster
 	private final boolean _isBox;
 	private volatile boolean _isInteracted;
 	private volatile boolean _specialDrop;
+	private volatile double _enchantScrollChanceRate = 1;
 
 	/**
 	 * Creates a chest.
@@ -65,6 +66,7 @@ public class Chest extends Monster
 		super.onSpawn();
 		_isInteracted = false;
 		_specialDrop = false;
+		_enchantScrollChanceRate = 1;
 		setMustRewardExpSp(true);
 		// onSpawn restores random walking from the template; a chest (box or mimic) must stay put until provoked.
 		setRandomWalking(false);
@@ -91,6 +93,19 @@ public class Chest extends Monster
 	public synchronized void setSpecialDrop()
 	{
 		_specialDrop = true;
+	}
+	
+	/**
+	 * @return how many times more often an enchant scroll is in this chest: it depends on what opened it, 1 until then
+	 */
+	public double getEnchantScrollChanceRate()
+	{
+		return _enchantScrollChanceRate;
+	}
+	
+	public void setEnchantScrollChanceRate(double rate)
+	{
+		_enchantScrollChanceRate = rate;
 	}
 	
 	@Override

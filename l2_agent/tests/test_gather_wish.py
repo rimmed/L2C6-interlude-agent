@@ -142,7 +142,7 @@ class LootTest(unittest.TestCase):
     def test_share_of_a_line(self):
         self.assertAlmostEqual(Loot._share({"chance": 30.0}, "spoil", 2.0), 0.6)
         self.assertEqual(Loot._share({"chance": 80.0}, "drop", 2.0), 1.0)
-        self.assertAlmostEqual(Loot._share({"chance": 9, "group_chance": 60.0, "item_chance": 25.0}, "drop", 5.0), 0.75)  # the server caps the line, not the group
+        self.assertAlmostEqual(Loot._share({"chance": 9, "group_chance": 60.0, "item_chance": 25.0}, "drop", 5.0), 0.25)
 
 
 if __name__ == "__main__":

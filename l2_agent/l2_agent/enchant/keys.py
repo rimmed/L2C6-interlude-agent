@@ -6,6 +6,8 @@ keeps, buys or sells.
 * Deluxe Chest Keys (Grade n, anybody): sure on a chest of the levels n0-n9, 40 % less for each grade off; a failure destroys
   the chest.
 
+The server puts more enchant scrolls into a chest opened with Unlock (``ChestEnchantScrollChanceMultiplierUnlock``).
+
 Half of the chests are mimics, and nothing tells them apart before the key is in: the numbers count them as empty.
 """
 
@@ -13,6 +15,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+
+from .rules import SCROLLS
 
 THIEF_KEY = 1661
 UNLOCK = 27
@@ -40,10 +44,10 @@ KEY_SHARE, KEYS_WANTED = 0.45, 5
 SPENDS = 0.05
 
 
-def read_chests(rows: dict) -> dict[int, tuple[int, bool, tuple[tuple[int, float], ...]]]:
-    """npc id -> (level, a box and no mimic, ((item id, pieces an opening), ...))."""
-    return {int(i): (int(level), bool(box), tuple((int(item), float(n)) for item, n in gives))
-            for i, (level, box, gives) in rows.items()}
+def read_chests(rows: dict) -> dict[int, tuple[int, bool, tuple[tuple[int, float], ...], float]]:
+    """npc id -> (level, a box and no mimic, ((item id, pieces an opening), ...), times as many scrolls with Unlock)."""
+    return {int(i): (int(level), bool(box), tuple((int(item), float(n)) for item, n in gives), float(more[0]) if more else 1.0)
+            for i, (level, box, gives, *more) in rows.items()}
 
 
 @dataclass(frozen=True)
@@ -72,13 +76,13 @@ class KeyRing:
 
     # -- the chests ----------------------------------------------------------------------------------------------------
 
-    def chest_worth(self, level: int, worth: Callable[[int], float] | None = None) -> float:
-        """What a chest of about ``level`` holds, the mimics among them counted as empty."""
-        boxes = [(abs(at - level), gives) for at, box, gives in self.table.values() if box]
+    def chest_worth(self, level: int, worth: Callable[[int], float] | None = None, unlock: bool = False) -> float:
+        """What a chest of about ``level`` holds for a key or for Unlock, the mimics among them counted as empty."""
+        boxes = [(abs(at - level), gives, more) for at, box, gives, more in self.table.values() if box]
         if not boxes:
             return 0.0
-        gives = min(boxes, key=lambda b: b[0])[1]
-        return 0.5 * sum(n * (worth or self.worth)(item) for item, n in gives)
+        _, gives, more = min(boxes, key=lambda b: b[0])
+        return 0.5 * sum(n * (more if unlock and item in SCROLLS else 1.0) * (worth or self.worth)(item) for item, n in gives)
 
     def keen(self) -> float:
         """0-1: how much this player likes to open chests."""
@@ -108,8 +112,8 @@ class KeyRing:
 
     def best(self, level: int, ready: Callable[[Way], bool] = lambda way: True) -> Way | None:
         """The way worth most of those ``ready``; ``None``: none is worth it."""
-        holds = self.chest_worth(level)
-        ways = [(holds * way.chance - way.cost, way.chance, way) for way in self.ways(level) if ready(way)]
+        ways = [(self.chest_worth(level, unlock=not way.item_id) * way.chance - way.cost, way.chance, way)
+                for way in self.ways(level) if ready(way)]
         gain, _, way = max(ways, key=lambda w: w[:2], default=(0.0, 0.0, None))
         return way if gain > 0 else None
 

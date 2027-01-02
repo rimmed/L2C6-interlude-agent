@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..enchant.rules import SCROLLS
 from .tables import KbTables
 
 #: the chests in the fields, and those a key opens: every other is a mimic (``Chest.java``)
@@ -21,16 +22,19 @@ class Loot:
         npcs = tables.npcs
         if "drop_list" not in npcs.columns:
             return
-        #: treasure chests: npc id -> [level, whether a key opens it, [[item id, pieces an opening], ...]]
+        #: treasure chests: npc id -> [level, whether a key opens it, [[item id, pieces an opening with a key], ...],
+        #: how many times more scrolls Unlock finds in it than a key]
         self.chests: dict[int, list] = {}
         for npc in npcs[(npcs["type"] == "Chest") & npcs["id"].isin(spawned)].itertuples():
             gives = []
             for entry in npc.drop_list if npc.drop_list is not None else ():
-                chance, amount = rates.multipliers("drop", False, int(entry["item_id"]), True)
+                chance, amount = rates.multipliers("drop", False, int(entry["item_id"]))
+                scrolls = rates.scrolls_key if int(entry["item_id"]) in SCROLLS else 1.0
                 gives.append([int(entry["item_id"]), round(
-                    self._share(entry, "drop", chance) * amount * (float(entry["min"]) + float(entry["max"])) / 2.0, 5)])
+                    min(self._share(entry, "drop", chance) * scrolls, 1.0) * amount * (float(entry["min"]) + float(entry["max"])) / 2.0, 5)])
             if npc.name == TREASURE:
-                self.chests[int(npc.id)] = [int(npc.level), int(npc.id) in BOXES, gives]
+                self.chests[int(npc.id)] = [int(npc.level), int(npc.id) in BOXES, gives,
+                                            rates.scrolls_unlock / rates.scrolls_key]
         for npc in npcs[(npcs["type"] == "Monster") & npcs["id"].isin(spawned)].itertuples():
             for kind, entries in (("drop", npc.drop_list), ("spoil", npc.spoil_list)):
                 for entry in entries if entries is not None else ():
@@ -47,10 +51,10 @@ class Loot:
 
     @staticmethod
     def _share(entry: dict, kind: str, times: float) -> float:
-        """The chance (0-1) of one line of a list; the server caps the line, not its group."""
+        """The chance (0-1) of one line of a list; of a group of drops only one falls."""
         if kind == "spoil" or entry.get("group_chance") is None or entry.get("item_chance") is None:
             return min(1.0, float(entry["chance"]) * times / 100.0)
-        return min(1.0, float(entry["group_chance"]) * float(entry["item_chance"]) * times / 10000.0)
+        return min(1.0, float(entry["group_chance"]) * times / 100.0) * float(entry["item_chance"]) / 100.0
 
     def givers(self, item_ids: list[int], level_min: int, level_max: int) -> list[dict]:
         return [row for i in item_ids for row in self._by_item.get(int(i), ()) if level_min <= row["level"] <= level_max]

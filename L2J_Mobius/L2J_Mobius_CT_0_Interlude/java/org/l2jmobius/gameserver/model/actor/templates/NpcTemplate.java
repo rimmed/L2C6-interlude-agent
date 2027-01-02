@@ -48,6 +48,7 @@ import org.l2jmobius.gameserver.model.actor.enums.player.Sex;
 import org.l2jmobius.gameserver.model.actor.holders.npc.DropGroupHolder;
 import org.l2jmobius.gameserver.model.actor.holders.npc.DropHolder;
 import org.l2jmobius.gameserver.model.actor.holders.npc.FakePlayerHolder;
+import org.l2jmobius.gameserver.model.actor.instance.Chest;
 import org.l2jmobius.gameserver.model.actor.stat.PlayerStat;
 import org.l2jmobius.gameserver.model.item.ItemTemplate;
 import org.l2jmobius.gameserver.model.item.holders.ItemHolder;
@@ -727,12 +728,13 @@ public class NpcTemplate extends CreatureTemplate
 	}
 	
 	/**
-	 * @param item the template of a dropped item
-	 * @return {@link RatesConfig#RATE_CHEST_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER} for an enchant scroll of a treasure chest, otherwise 1
+	 * @param victim what drops the item
+	 * @param item the template of the item
+	 * @return {@link Chest#getEnchantScrollChanceRate()} for an enchant scroll in a chest, 1 for anything else
 	 */
-	public double getEnchantScrollChanceRate(ItemTemplate item)
+	private static double getEnchantScrollChanceRate(Creature victim, ItemTemplate item)
 	{
-		if (!isType("Chest") || (item == null) || !(item.getItemType() instanceof EtcItemType type))
+		if (!(victim instanceof Chest chest) || !(item.getItemType() instanceof EtcItemType type))
 		{
 			return 1;
 		}
@@ -744,7 +746,7 @@ public class NpcTemplate extends CreatureTemplate
 			case BLESS_SCRL_ENCHANT_WP:
 			case BLESS_SCRL_ENCHANT_AM:
 			{
-				return RatesConfig.RATE_CHEST_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER;
+				return chest.getEnchantScrollChanceRate();
 			}
 			default:
 			{
@@ -868,8 +870,8 @@ public class NpcTemplate extends CreatureTemplate
 					final ItemHolder drop = calculateGroupDrop(group, dropItem, victim, killer, groupItemChance);
 					if (drop == null)
 					{
-						// The additional chance of an enchant scroll. Such a scroll neither ends the group nor counts as an occurrence, so that the other items drop as without it.
-						final double scrollRate = getEnchantScrollChanceRate(item);
+						// The additional chance of an enchant scroll in an opened chest. Such a scroll neither ends the group nor counts as an occurrence, so that the other items drop as without it.
+						final double scrollRate = getEnchantScrollChanceRate(victim, item);
 						if ((scrollRate > 1) && (groupItemChance < 100))
 						{
 							// The first roll has failed: this one is for the part of the whole chance that is still missing.
@@ -1217,9 +1219,6 @@ public class NpcTemplate extends CreatureTemplate
 					// bonus drop rate effect
 					rateChance *= player.getStat().getBonusDropRateMultiplier();
 				}
-				
-				// enchant scrolls of treasure chests
-				rateChance *= getEnchantScrollChanceRate(item);
 				
 				// calculate if item will drop
 				if ((Rnd.nextDouble() * 100) < (dropItem.getChance() * rateChance))
