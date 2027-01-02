@@ -58,6 +58,8 @@ from .profession import PROFESSIONS, Career, choices
 from .quest_advisor import QuestAdvisor
 from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
 from .quests import PLANS, QuestRunner, run_generic, run_plan
+from .raid.desk import RaidDesk
+from .raid.memory import RaidMemory
 from .regions import FISTS
 from .rift.gate import RiftGate
 from .roles import hunts_alone
@@ -196,6 +198,8 @@ class Character:
     workday: WorkDay | None = None
     #: what it does about enchanting (``cfg.enchant``)
     enchant: EnchantDesk | None = None
+    #: what it thinks of the raid bosses (``cfg.raids``)
+    raids: RaidDesk | None = None
     #: ... and about treasure chests
     keys: KeyRing | None = None
 
@@ -340,6 +344,11 @@ class Character:
                 self.market.offline.crafts = True
                 self.market.order_out(self._own_shots)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
+        if self.cfg.raids and self.market is not None:
+            self.raids = RaidDesk(s, self.persona, self.mood, RaidMemory(self.agent_store.raids), self.market.prices, self.equipment.own,
+                                  self.geomap, lambda: self.plan.lift("raid") if self.plan is not None else 0.0,
+                                  lambda event: self.plan.note(event) if self.plan is not None else None)
+            s.tickers.append(self.raids.tick)
         self.enchant = self._enchanting() if self.cfg.enchant and self.market is not None else None
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,

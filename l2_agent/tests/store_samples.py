@@ -79,6 +79,8 @@ def samples(root, agent="Borvik", account="aden401", second="aden401_2") -> dict
         "demand": [[T, 57, "asked", 0.5, "Ann"], [T + 1, 57, "left", 1.25, ""]],
         "clientele": {"Ann": [T, 2500]},
         "crafters": [filled(Crafter, name="Ann", town="Giran", at=T, fees={5: 100}, max_mp=300, off_until=T + 9)],
+        "raids": {"sights": [{"boss": 25001, "state": "alive", "at": T, "who": "Ann"}, {"boss": 25002, "state": "gone", "at": T + 1, "who": ""}],
+                  "trips": [{"number": 1, "boss": 25001, "at": T, "result": "killed", "strain": 0.85, "party": 9, "deaths": 1, "left": 0.0}]},
         "circle": [filled(Smith, account=account, name="Borvik", level=40, craft=5, room=3, adena=10**11,
                           position=[1, -2, 3], recipes=[4, 5], needs={57: 3}, at=T)],
         "commissions": [filled(Commission, item_id=57, buyer="Ann", price=9, town="Dion", at=T)],

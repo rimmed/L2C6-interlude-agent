@@ -36,6 +36,8 @@ COMMAND_S = 1500.0
 CLAN_NEXT_S, CLAN_GATHER_S, CLAN_AGAIN_S = 6.0, 180.0, 150.0
 #: the leader calls it back to the town so often; so many deaths for each member of late and it gives up
 REGROUPS, CLAN_DEATHS = 3, 2
+#: a party that has not set out after so long is given up by whoever waits in it
+CANCEL_S = 1200.0
 #: ... and its way takes so long at most (the meeting at the exit and Rally.march)
 CLAN_WAY_S = 3300.0
 
@@ -68,6 +70,8 @@ class Outing:
     own_end = False
     #: a command of it may take so long; its most members
     way_s, most = COMMAND_S, SIZES[-1]
+    #: whoever waits in a party for the others gives it up after so long
+    waits_s = CANCEL_S
 
     def __init__(self, finder):
         self.finder = finder
@@ -106,12 +110,40 @@ class Outing:
         """A whisper that asks what the agent has for such an outing (:class:`Requirement`): its answer."""
         return None
 
+    def offered(self, name: str, text: str, now: float) -> bool | None:
+        """A player offers a place in its party for this; whether the agent goes along, ``None``: it is not for this."""
+        return None
+
+    def expects(self, inviter: str, now: float) -> bool:
+        """Whether an invitation of this one was agreed on for it."""
+        return False
+
+    def tempts(self, now: float) -> bool:
+        """Asked while the agent hunts with a party; ``True``: it has left that party for this."""
+        return False
+
+    def proposes(self, name: str, text: str, now: float) -> bool:
+        """A line of the chat of a party that came for something else; ``True``: from now on it is for this."""
+        return False
+
     # -- while it gathers ---------------------------------------------------------------------------------------------------
 
     @property
     def title(self) -> str:
         """Where to, in the words of the chat."""
         return self.finder.place or "поля"
+
+    def ask(self, ad: Ad) -> str | None:
+        """What it writes to who gathers, ``None``: as for any party."""
+        return None
+
+    def offer(self) -> str | None:
+        """What it writes to who looks for a party, ``None``: as for any."""
+        return None
+
+    def call(self) -> str:
+        """The leader's word to set out."""
+        return self.finder.talk_words.say("go", place=self.finder.place)
 
     def levels(self) -> tuple[int, int]:
         level = self.finder._level
@@ -139,6 +171,17 @@ class Outing:
     def gathers(self, members: set[str], now: float) -> bool:
         """Every turn of the leader while it gathers; ``True``: it has taken care of this turn."""
         return False
+
+    def waits(self, now: float) -> bool:
+        """Every turn of a member while the leader gathers; ``True``: it has taken care of this turn."""
+        return False
+
+    def away(self) -> bool:
+        """It waits for the others at the goal, not in a town."""
+        return False
+
+    def done(self, trip, ok: bool, note: str, now: float) -> None:
+        """A command this outing gave itself (``PartyFinder.trip.owner``) is over."""
 
     def full(self, size: int, waited: float) -> bool:
         """Whether they ask for the last time who is ready."""

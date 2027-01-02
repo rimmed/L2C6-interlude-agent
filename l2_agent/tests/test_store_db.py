@@ -71,7 +71,7 @@ class MigrationsTest(Case):
         self.assertEqual((m.apply(), m.version()), ([], len(m.files)))
         with self.db.transaction() as t:
             tables = {next(iter(r.values())) for r in t.rows("SHOW TABLES")}
-        self.assertEqual(len(tables), 36)  # 35 of the agents and schema_version
+        self.assertEqual(len(tables), 38)  # 37 of the agents and schema_version
         self.assertLessEqual(set(TABLES), tables)
 
     def test_it_goes_on_where_it_broke_off(self):

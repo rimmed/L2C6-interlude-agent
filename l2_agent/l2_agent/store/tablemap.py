@@ -91,6 +91,8 @@ TABLES = {
     "character_signs": Table("own", ("character_id",)),
     "character_control": Table("part", ("character_id",)),
     "character_enchant": Table("own", ("character_id",)),
+    "raid_sight": Table("own", ("agent_id", "boss_id")),
+    "raid_trip": Table("own", ("agent_id", "trip_no")),
 }
 
 
@@ -445,6 +447,30 @@ def _read_offline(t: Transaction, who: Who) -> dict | None:
 # -- crafting ------------------------------------------------------------------------------------------------------------
 
 
+def _raids(data: dict, who: Who) -> Rows:
+    _rest("raids", data, "sights", "trips")
+    r = Rows()
+    for s in data["sights"]:
+        _rest("raids", s, "boss", "state", "at", "who")
+        r.add("raid_sight", (who.agent, s["boss"]), state=s["state"], seen_at=when(s["at"]),
+              person_id=Person(s["who"]) if s["who"] else None)
+    for t in data["trips"]:
+        _rest("raids", t, "number", "boss", "at", "result", "strain", "party", "deaths", "left")
+        r.add("raid_trip", (who.agent, t["number"]), boss_id=t["boss"], ended_at=when(t["at"]), result=t["result"], strain=t["strain"],
+              party=t["party"], deaths=t["deaths"], hp_left=t["left"])
+    return r
+
+
+def _read_raids(t: Transaction, who: Who) -> dict | None:
+    sights = t.rows("SELECT s.*, p.name FROM raid_sight s LEFT JOIN person p USING (person_id) WHERE s.agent_id = %s "
+                    "ORDER BY s.seen_at, s.boss_id", [who.agent])
+    trips = t.rows("SELECT * FROM raid_trip WHERE agent_id = %s ORDER BY trip_no", [who.agent])
+    return {"sights": [{"boss": s["boss_id"], "state": s["state"], "at": since(s["seen_at"]), "who": s["name"] or ""} for s in sights],
+            "trips": [{"number": r["trip_no"], "boss": r["boss_id"], "at": since(r["ended_at"]), "result": r["result"],
+                       "strain": r["strain"], "party": r["party"], "deaths": r["deaths"], "left": r["hp_left"]} for r in trips]
+            } if sights or trips else None
+
+
 def _circle(data: list, who: Who, character: Callable[[str], int]) -> Rows:
     r = Rows()
     for s in data:
@@ -663,6 +689,7 @@ PIECES = {
     "demand": Piece("agent", _demand, _read_demand, ("demand_seen",)),
     "clientele": Piece("agent", _clientele, _read_clientele, ("clientele_seen",)),
     "crafters": Piece("agent", _crafters, _read_crafters, ("known_crafter",)),
+    "raids": Piece("agent", _raids, _read_raids, ("raid_sight", "raid_trip")),
     "circle": Piece("agent", _circle, _read_circle, ("character_craft", "game_character"), others=True),
     "account": Piece("character", _account, _read_account, ("account", "game_character")),
     "clan": Piece("character", _clan, _read_clan, ("clan_opinion", "character_clan", "clan_membership")),

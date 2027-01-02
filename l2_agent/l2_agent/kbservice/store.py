@@ -149,6 +149,12 @@ class KbStore:
         """How many times the HP of an ordinary monster those around each (x, y, z) of ``points`` have."""
         return self.t.tough_at(points, int(level))
 
+    def way_to(self, points: list, level: int) -> list[dict]:
+        """The gatekeeper's exit next to each point and the monsters between (:func:`l2_agent.kbservice.places.way_to`)."""
+        from .places import way_to  # noqa: PLC0415
+
+        return [way_to(self.t, tuple(p), int(level)) for p in points]
+
     def npcs_in(self, area: Area, types: list[str] | tuple[str, ...] | None = None) -> list[dict]:
         df = self.t.npcs_in(area, tuple(types) if types is not None else None)
         return _records(df, (*SPAWN_COLUMNS, *NPC_COLUMNS))
@@ -373,7 +379,7 @@ class KbStore:
 #: the methods a client may call (``hello`` and ``stats`` are the server's own)
 METHODS = frozenset({
     "localref", "npc_name", "item_name", "item_price", "spawn_points", "nearest_spawn", "threats", "dangerous", "dangerous_at",
-    "harsh_ways", "fierce_at", "packs_at", "tough_at",
+    "harsh_ways", "fierce_at", "packs_at", "tough_at", "way_to",
     "npcs_in", "hunting_grounds", "hunting_places", "spawns_of", "spot_items", "givers", "buylists_of", "buylist_rows", "sellers_of",
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
     "signs_dungeons", "tool", "recipes", "cost_prices",

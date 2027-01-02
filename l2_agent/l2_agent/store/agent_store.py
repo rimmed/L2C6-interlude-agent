@@ -63,6 +63,11 @@ class AgentStore:
         return self._record("crafters")
 
     @property
+    def raids(self) -> Record:
+        """What it knows of the raid bosses, and its trips to them."""
+        return self._record("raids")
+
+    @property
     def circle(self) -> Record:
         """What its characters make for one another."""
         return self._record("circle")

@@ -71,6 +71,19 @@ def hunting_places(tables: KbTables, level: int, limit: int = 12) -> list[dict]:
     return out[:limit]
 
 
+def way_to(tables: KbTables, spot: tuple[float, float, float], level: int) -> dict:
+    """``exit`` of the gatekeepers' network nearest to ``spot``, ``way`` and ``way_pack`` from there as :func:`hunting_places` has them."""
+    t = tables.teleports
+    t = t[t["name"].notna() & (t["type"] == "NORMAL")]
+    if t.empty:
+        return {}
+    d = np.hypot(t["x"].to_numpy(float) - spot[0], t["y"].to_numpy(float) - spot[1])
+    row = t.iloc[int(d.argmin())]
+    exit_ = (float(row["x"]), float(row["y"]), float(row["z"]))
+    return {"exit": [int(v) for v in exit_], "way": tables.fierce_along(exit_, spot, level),
+            "way_pack": tables.pack_along(exit_, spot, level)}
+
+
 def _places(tables: KbTables, s: pd.DataFrame, named: pd.DataFrame, level: int, steep: float = np.inf) -> list[dict]:
     """The spawns ``s`` by the ``named`` place next to them; ``steep``: as high over or under it at most."""
     x, y = s["cx"].to_numpy(float), s["cy"].to_numpy(float)

@@ -43,6 +43,7 @@ CALLS = [
     ("fierce_at", {"points": [(1000, 1000, -3000), (50000, 50000, -3000)], "level": 30}),
     ("tough_at", {"points": [(1000, 1000, -3000), (50000, 50000, -3000)], "level": 30}),
     ("packs_at", {"points": [(1000, 1000, -3000), (50000, 50000, -3000)], "level": 30}),
+    ("way_to", {"points": [(1000, 1000, -3000)], "level": 30}),
     ("npcs_in", {"area": AREA, "types": None}), ("npcs_in", {"area": AREA, "types": ["Merchant"]}),
     ("hunting_grounds", {"area": AREA, "level": 5, "spread": 2, "below": None, "above": None, "passive_only": False}),
     ("hunting_grounds", {"area": AREA, "level": 29, "spread": 2, "below": None, "above": None, "passive_only": True}),
