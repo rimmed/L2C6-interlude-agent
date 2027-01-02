@@ -18,8 +18,11 @@ from pathlib import Path
 DUNGEONS = Path(__file__).with_name("dungeons.json")
 BOSSES = Path(__file__).with_name("bosses.json")
 EXCHANGES = Path(__file__).with_name("exchanges.json")
+#: the repeatable quests whose tokens may turn into enchant scrolls
+SCROLL_SOURCES = Path(__file__).with_name("enchant_sources.json")
 #: the walls lie this much farther out than the spawn areas, the floor this much above and below their heights
 EDGE, EDGE_Z = 800, 300
+ADENA = 57
 
 
 class Bestiary:
@@ -37,13 +40,27 @@ class Bestiary:
     def _exchanges(self) -> dict:
         return json.loads(EXCHANGES.read_text())
 
+    @cached_property
+    def _scroll_sources(self) -> dict:
+        from ..kb import Rates  # noqa: PLC0415 - reads the server's config
+
+        rates, table = Rates.load(), json.loads(SCROLL_SOURCES.read_text())
+        for quest_id, quest in table["quests"].items():
+            kills = 1.0 if int(quest_id) in rates.quest_one_kill else rates.quest_kills
+            quest["gives"] = {npc: chance * kills for npc, chance in quest["gives"].items()}
+            for trade in quest["trades"]:
+                trade["out"] = [[p, {i: n * rates.quest_adena if int(i) == ADENA else n for i, n in got.items()}]
+                                for p, got in trade["out"]]
+        return table
+
     @staticmethod
     def version() -> str:
         """Changes with the books' content."""
-        return hashlib.sha256(DUNGEONS.read_bytes() + BOSSES.read_bytes() + EXCHANGES.read_bytes()).hexdigest()[:16]
+        return hashlib.sha256(DUNGEONS.read_bytes() + BOSSES.read_bytes() + EXCHANGES.read_bytes()
+                              + SCROLL_SOURCES.read_bytes()).hexdigest()[:16]
 
     def preload(self) -> None:
-        _ = self._dungeons, self._raids, self._exchanges
+        _ = self._dungeons, self._raids, self._exchanges, self._scroll_sources
 
     # -- the dungeons ------------------------------------------------------------------------------------------------
 
@@ -91,3 +108,7 @@ class Bestiary:
     def gear_exchanges(self) -> dict:
         """``npcs``: the merchants who take gear of no grade for better; ``offers``: [piece given, adena, piece got]."""
         return self._exchanges
+
+    def scroll_sources(self) -> dict:
+        """``quests``: quest id -> start, level, tokens, gives (npc id -> tokens a kill) and the trades of the tokens, by the server's rates."""
+        return self._scroll_sources

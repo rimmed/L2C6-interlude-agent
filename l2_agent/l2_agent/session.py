@@ -853,11 +853,12 @@ class Session:
 
 
 def parse_links(html: str) -> list[Link]:
-    """The links of a dialog in their order: ``<a action="bypass -h X">text</a>`` and ``<a action="link X">``."""
+    """The links of a dialog in their order: ``<a action="bypass -h X">text</a>`` and ``<a action="link X">``. One the server
+    forgot to close ends where the next begins, as in the game client."""
     import re
 
     links = []
-    for action, text in re.findall(r'<a\s+[^>]*action="([^"]+)"[^>]*>(.*?)</a>', html, re.S | re.I):
+    for action, text in re.findall(r'<a\s+[^>]*action="([^"]+)"[^>]*>(.*?)(?:</a>|(?=<a\b))', html, re.S | re.I):
         text = re.sub(r"<[^>]+>", "", text).strip()
         if action.startswith("bypass"):
             command = re.sub(r"^bypass\s+(-h\s+)?", "", action)

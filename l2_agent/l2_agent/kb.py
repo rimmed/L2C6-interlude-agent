@@ -58,6 +58,10 @@ class Rates:
     item_amount: dict[int, float] = field(default_factory=dict)
     xp: float = 1.0
     sp: float = 1.0
+    #: the adena a quest pays, how many kills one counts for in quests, and the quests where it is one
+    quest_adena: float = 1.0
+    quest_kills: float = 1.0
+    quest_one_kill: frozenset[int] = frozenset()
 
     @classmethod
     def load(cls, path: Path | str = RATES_INI) -> "Rates":
@@ -90,7 +94,8 @@ class Rates:
                    num("SpoilDropChanceMultiplier"), num("SpoilDropAmountMultiplier"),
                    num("RaidDropChanceMultiplier"), num("RaidDropAmountMultiplier"),
                    by_item("DropChanceMultiplierByItemId"), by_item("DropAmountMultiplierByItemId"),
-                   num("RateXp"), num("RateSp"))
+                   num("RateXp"), num("RateSp"), num("RateQuestRewardAdena"), max(num("QuestKillMultiplier"), 1.0),
+                   frozenset(int(i) for i in (r.get("QuestKillMultiplierExcludedQuests") or "").split(",") if i.strip().isdigit()))
 
     def multipliers(self, kind: str, raid: bool, item_id: int) -> tuple[float, float]:
         """(chance, amount) multipliers of one drop."""

@@ -451,6 +451,10 @@ class Knowledge:
         """What the merchants of the first towns exchange, made by ``make`` of ``npcs`` and ``offers`` ([given, adena, got])."""
         return self._look_up(make, "gear_exchanges")
 
+    def scroll_sources(self, make):
+        """The quests whose tokens are traded for scrolls, made by ``make`` of the table."""
+        return self._look_up(make, "scroll_sources")
+
     # -- trade, quests, skills, teleports ----------------------------------------------------------------------------
 
     def buylists_of(self, npc_id: int) -> list[dict]:

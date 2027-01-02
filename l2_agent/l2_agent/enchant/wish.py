@@ -52,6 +52,15 @@ class ScrollWish:
                 out[item_id] = min(count, KEPT_MOST)
         return out
 
+    def hopes(self) -> dict[int, int]:
+        """Item id -> what one is worth that a monster drops: to read it, whatever the purse holds."""
+        out = {}
+        for item_id, scroll in rules.SCROLLS.items():
+            uses = self.choice.uses(scroll)[self.choice.session.item_count(item_id):]
+            if uses:
+                out[item_id] = int(min(uses[0], self.choice.value(item_id) * OVER_VALUE))
+        return {i: worth for i, worth in out.items() if worth > 0}
+
     def wants(self) -> dict[int, tuple[int, int]]:
         """Item id -> (how many, the most it pays for one): scrolls worth more to it than they cost."""
         session, out = self.choice.session, {}

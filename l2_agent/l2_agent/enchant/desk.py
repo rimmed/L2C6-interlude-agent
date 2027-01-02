@@ -15,6 +15,7 @@ from ..persona import clamp
 from . import enchanter, rules
 from .choice import EnchantChoice, Try
 from .enchanter import Enchanter
+from .sources import ScrollSources
 from .wish import ScrollWish
 
 log = logging.getLogger(__name__)
@@ -34,11 +35,13 @@ class EnchantDesk:
 
     def __init__(self, session, choice: EnchantChoice, reader: Enchanter, wish: ScrollWish,
                  wear: Callable[[], object] = lambda: None, say: Callable[[str], None] | None = None,
-                 rng: random.Random | None = None):
+                 rng: random.Random | None = None, sources: ScrollSources | None = None):
         self.session = session
         self.choice = choice
         self.reader = reader
         self.wish = wish
+        #: the quests that give scrolls
+        self.sources = sources
         #: puts the best of the bag on, after a piece broke
         self.wear = wear
         self.say = say

@@ -36,6 +36,7 @@ from .dialog import Talker
 from .enchant.choice import EnchantChoice
 from .enchant.desk import EnchantDesk
 from .enchant.enchanter import Enchanter
+from .enchant.sources import ScrollSources
 from .enchant.taste import RiskTaste
 from .enchant.wish import ScrollWish
 from .equipment import KEEP, MUST_SHOP, Equipment, healing_potions, shot_kinds, shots_left
@@ -385,7 +386,8 @@ class Character:
         wish = ScrollWish(choice)
         market.take_scrolls(wish)
         return EnchantDesk(s, choice, Enchanter(s, self.rng), wish, self.equipment.wear_best,
-                           lambda text: self.mind.chatter.say("all", text) if self.mind is not None else None, self.rng)
+                           lambda text: self.mind.chatter.say("all", text) if self.mind is not None else None, self.rng,
+                           ScrollSources(s, self.quests, choice))
 
     def wants_offline(self) -> bool:
         """
@@ -810,8 +812,14 @@ class Character:
             want = likes.quest(p, started)
             # short of the fare it does not go for it at all: monsters that much weaker drop nothing either
             worth = 1.0 - (1.0 if saving else 0.5) * stale
+            if self._trades_tokens(quest_id):  # it never ends: to have it taken is no reason to go on
+                want = likes.quest(p, False) + self.enchant.sources.liked(quest_id, self.market.view().minute_value)
             out.append(Option(("quest", quest_id), want * worth * self._near(giver, 0.6)))
         return sorted(out, key=lambda o: -o.score)[:QUESTS_WEIGHED]
+
+    def _trades_tokens(self, quest_id: int) -> bool:
+        """A quest done again and again for what its tokens bring (:mod:`.enchant.sources`)."""
+        return self.enchant is not None and self.enchant.sources is not None and quest_id in self.enchant.sources.table
 
     def _market_options(self) -> list[Option]:
         """In a town: what to do with the loot (own store, a buy store, the warehouse, the merchant) and the stores."""
@@ -1562,9 +1570,14 @@ class Character:
         # for 6 seconds each, with a bag too heavy (2026-12-26)
         pause = (lambda: False) if self._must_shop() else self._must_shop
         called, deadly, lesson = self._called_away(), self._deadly_quest(quest_id), self.trainer.called()
-        result = run_generic(self.quests, quest_id, pause=pause,
-                             stop=lambda: self.mind is not None and self.mind.interrupt() or called() or deadly()
-                             or lesson())
+
+        def stop() -> bool:
+            return self.mind is not None and self.mind.interrupt() or called() or deadly() or lesson()
+
+        if self._trades_tokens(quest_id):
+            result = self.enchant.sources.run(quest_id, pause, stop, timeout=1.5 * self.cfg.hunt_round_s)
+        else:
+            result = run_generic(self.quests, quest_id, pause=pause, stop=stop)
         deadly()  # a death of its last steps
         key = str(quest_id)
         if result == "lacks":
