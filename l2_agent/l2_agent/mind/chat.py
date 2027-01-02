@@ -41,6 +41,8 @@ class Line:
     directive: str = ""
     #: asked when it is due: whether it is still to be said
     holds: Callable[[], bool] | None = None
+    #: done once it is out, or dropped
+    then: Callable[[], None] | None = None
 
 
 #: the letters the game client has no glyph for (it shows the rest of the Cyrillic), and what it writes instead
@@ -114,12 +116,19 @@ class Chatter:
             self.pending.append(line)
         return line
 
+    def after(self, channel: str, do: Callable[[], None]) -> bool:
+        """``do`` once the last line still typed for the channel is out; ``False``: none is, and nothing will be done."""
+        line = next((line for line in reversed(self.pending) if line.channel == channel), None)
+        if line is not None:
+            line.then = do
+        return line is not None
+
     def tick(self, now: float | None = None) -> None:
         """Send the lines that are due and allowed by the rate."""
         now = time.time() if now is None else now
         while self.pending and self.pending[0].due <= now:
             if self.pending[0].holds is not None and not self.pending[0].holds():
-                self.pending.popleft()  # not true any more
+                self._over(self.pending.popleft())  # not true any more
                 continue
             if len(self.sent) == RATE_LINES and now - self.sent[0] < RATE_WINDOW_S:
                 self.pending[0].due = self.sent[0] + RATE_WINDOW_S  # a person would wait as well
@@ -129,3 +138,9 @@ class Chatter:
             self.sent.append(now)
             if self.on_said is not None:
                 self.on_said(line)
+            self._over(line)
+
+    @staticmethod
+    def _over(line: Line) -> None:
+        if line.then is not None:
+            line.then()

@@ -219,6 +219,22 @@ class RiftOutingTest(unittest.TestCase):
         self.finder.promised = {"Ann": 1.0, "Bob": 1.0}
         self.assertEqual([self.rift.seat(r) for r in ("dps", "spoiler", "healer", "tank")], [False, False, True, True])
 
+    def test_nobody_is_taken_once_they_set_out(self):
+        two = ("Ann", 33, "dps", "Zed", 33, "dps")
+        self.leads()  # 2027-01-02: two came on the way, and the Rift let nobody in
+        self.finder.size = 9
+        self.assertFalse(self.rift.recruits())
+        self.finder._asked_by_two(*two, self.now)
+        self.finder._asked_by("Kora", 33, "dps", self.now)
+        self.assertFalse(self.finder.promised)
+        self.finder.promised = {"Kora": self.now}
+        self.step(party=self.PARTY, leader="me")
+        self.assertFalse(self.finder.promised)
+        self.finder.state, self.finder._went, self.finder._asked_ready = GATHERING, False, 0.0
+        self.assertTrue(self.rift.recruits())
+        self.finder._asked_by_two(*two, self.now)
+        self.assertEqual(set(self.finder.promised), {"Ann", "Zed"})
+
     def test_a_spoiler_is_looked_for_but_not_waited_for(self):
         self.rift._sets_out(self.now)
         self.assertEqual(self.rift.wanted(self.now)[:3], ["healer", "tank", "spoiler"])

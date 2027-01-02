@@ -18,7 +18,7 @@ import re
 from dataclasses import replace
 
 from .ads import GATHERS, Ad
-from .outing import ALONE, SEEKING, Outing, Requirement
+from .outing import ALONE, GATHERING, PLAYING, SEEKING, Outing, Requirement
 from .party_contract import ROLE_WORDS
 
 log = logging.getLogger(__name__)
@@ -278,6 +278,11 @@ class RiftOuting(Outing):
         f, have = self.finder, self._roles()
         kept = [r for r in ("healer", "tank") if r not in have]
         return role in kept or f._count() < f.size - len(kept)
+
+    def recruits(self) -> bool:
+        """Not once it sets out: the Rift lets nobody in while one of the party is somewhere else."""
+        f = self.finder
+        return not (f.state == PLAYING or f.state == GATHERING and (f._asked_ready or f._went))
 
     def asks(self) -> Requirement | None:
         need = self.need

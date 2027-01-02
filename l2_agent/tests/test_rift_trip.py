@@ -203,6 +203,17 @@ class RoomTest(Trip):
         self.gate.give_up.assert_called_once()
         self.assertEqual(self.trip.deaths, 2)
 
+    def test_right_after_a_jump_nobody_is_lost(self):
+        self.make()
+        with mock.patch("l2_agent.rift.room.RoomFight.forecast", lambda _: self.cast()):
+            self.s.position = tuple(getattr(self.room(6).at, c) for c in "xyz")  # the others still shown where they were
+            self.s.players = {}
+            self.trip.tick(self.now)
+            self.trip.tick(self.now + 8)
+            self.gate.give_up.assert_not_called()
+            self.trip.tick(self.now + 20)
+            self.gate.give_up.assert_called_once()
+
     def test_the_ground_shakes(self):
         self.make()
         self.enters(1)

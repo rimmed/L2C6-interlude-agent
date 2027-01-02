@@ -20,6 +20,8 @@ log = logging.getLogger(__name__)
 SHAKES_S = 7.0
 #: nothing of the room in sight for so long: a rest
 QUIET_S = 3.0
+#: the monsters come so long after the party, and the party window tells only by and by where the others are now
+SETTLES_S = 12.0
 #: a chest is kept off the eyes for so long at a time
 CHEST_S = 30.0
 #: the tank renews its hate on the boss this often; the others hold their blows at most so long until the boss is on it
@@ -80,7 +82,7 @@ class RoomFight:
             self._boss(now)
         if not self.trip.leads:
             return "stay"
-        if self._lost():
+        if now - self.since > SETTLES_S and self._lost():
             return "give_up"
         if self.cast is None:
             self.cast = self.forecast()

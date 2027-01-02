@@ -254,6 +254,27 @@ class DeadTest(unittest.TestCase):
         self.assertEqual(mind._act(parse_command({"kind": "take_break", "args": {"min": 2}, "why": "x"})), (True, ""))
         self.assertEqual(seen, [(120.0, False), True])
 
+    def test_the_goodbye_is_said_before_it_leaves_the_party(self):
+        """2027-01-02: out of the party at once, the line typed for it came six seconds later and nobody heard it."""
+        from types import SimpleNamespace
+
+        from l2_agent.mind.chat import Chatter
+        from l2_agent.mind.mind import Mind
+
+        did, mind = [], Mind.__new__(Mind)
+        books = lambda: [d.kind for d in mind.book.actions]
+        mind.session = SimpleNamespace(world=SimpleNamespace(dead=False), send=lambda body: did.append("line"))
+        mind.chatter, mind.book, mind._declined = Chatter(mind.session, None), DirectiveBook(), {}
+        mind.feed = SimpleNamespace(emit=lambda *a, **k: None)
+        mind._take({"kind": "say", "args": {"channel": "party", "text": "бб"}, "why": "x"})
+        mind._take({"kind": "leave_party", "args": {}, "why": "x"})
+        self.assertEqual((did, books()), ([], []))
+        mind.chatter.tick(mind.chatter.pending[-1].due)
+        self.assertEqual((did, books()), (["line"], ["leave_party"]))
+        mind.book = DirectiveBook()
+        mind._take({"kind": "leave_party", "args": {}, "why": "x"})
+        self.assertEqual(books(), ["leave_party"], "nothing to say: at once")
+
     def test_who_plays_by_itself_stands_while_a_trade_is_open(self):
         """2026-12-28: a member pressed OK, went to open a store, and the trade with its leader never ended."""
         from types import SimpleNamespace

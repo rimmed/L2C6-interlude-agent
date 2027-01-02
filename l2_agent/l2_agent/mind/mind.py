@@ -677,12 +677,16 @@ class Mind:
                            note=note)
             log.info("Mind (at once): %s %s -> %s %s", directive.kind, directive.args, ok, note)
             return
+        elif directive.kind == "leave_party" and self.chatter.after("party", lambda: self._books(directive)):
+            pass  # the goodbye is typed first: out of the party nobody hears it
         else:
-            for gone in self.book.add(directive):
-                self.feed.emit("directive_done" if gone.state == "cancelled" else "directive_replaced", id=gone.id,
-                               what=gone.kind)
+            self._books(directive)
         self.feed.emit("ack", command_id=directive.id, ok=True, what=directive.kind)
         log.info("Mind: %s %s (%s)", directive.kind, directive.args, directive.why)
+
+    def _books(self, directive: Directive) -> None:
+        for gone in self.book.add(directive):
+            self.feed.emit("directive_done" if gone.state == "cancelled" else "directive_replaced", id=gone.id, what=gone.kind)
 
     def _behind_a_thing(self, directive: Directive) -> bool:
         """OK for a trade a thing still goes into waits for it: pressed at once, it closed the trade empty."""

@@ -159,6 +159,10 @@ class Outing:
         """Whether one more of this role may come, with the places kept for those it cannot do without."""
         return True
 
+    def recruits(self) -> bool:
+        """Whether others may still come to the party, now that it is where it is."""
+        return True
+
     def asks(self) -> Requirement | None:
         """What a member must have; asked before it is invited."""
         return None

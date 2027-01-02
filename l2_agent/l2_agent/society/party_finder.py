@@ -414,7 +414,7 @@ class PartyFinder:
             self._asked_by(name, level, role, now)
         elif talk.asked == OFFER and move.kind in (AGREE, ASK, FACTS):
             self.talk = None
-            if self._count() >= self.size:  # others were quicker
+            if self._count() >= self.size or not self.outing.recruits():  # others were quicker
                 self._whisper_to(name, "full", now)
             else:
                 self._agreed(name, now)
@@ -449,7 +449,7 @@ class PartyFinder:
         elif self.leaving or self.clan_waits or not self.outing.strangers or not self.organizes \
                 or min(self._attitude(name), self._attitude(mate)) <= -0.2:
             self._whisper_to(name, "no", now)
-        elif self._count() + 2 > self.outing.most:
+        elif self._count() + 2 > self.outing.most or not self.outing.recruits():
             self._whisper_to(name, "full", now)
         elif not (self.outing.takes(level) and self.outing.takes(mate_level)):
             self._whisper_to(name, "not_fit", now)
@@ -476,7 +476,8 @@ class PartyFinder:
             self._whisper_to(name, "no", now)
         elif name in self.promised:
             return
-        elif self.organizes and (self._count() >= self.size or role and not self.outing.seat(role)):
+        elif self.organizes and (self._count() >= self.size or not self.outing.recruits()
+                                 or role and not self.outing.seat(role)):
             self._whisper_to(name, "full", now)
         elif not party and not self.organizes and self._wish(now) < SAYS_YES_FROM:
             self._whisper_to(name, "no", now)
@@ -532,7 +533,7 @@ class PartyFinder:
         if not enough:
             self.ads.forget(name)
             self._out.append(Say("whisper", self.rng.choice(need.refusal), name))
-        elif self._count() >= self.size:
+        elif self._count() >= self.size or not self.outing.recruits():
             self._whisper_to(name, "full", now)
         else:
             self._invite(name, now)
@@ -545,7 +546,7 @@ class PartyFinder:
     def _send_invite(self, now: float) -> None:
         """The next invitation of those promised, once the last one is answered."""
         party = {m.get("name") for m in self._status.get("party") or []}
-        if party and self._status.get("party_leader") != "me":
+        if party and (self._status.get("party_leader") != "me" or not self.outing.recruits()):
             self.promised.clear()
         self.promised = {n: t for n, t in self.promised.items() if n not in party and now - t < INVITE_S}
         name = next((n for n, t in self.promised.items() if t <= now), None)
