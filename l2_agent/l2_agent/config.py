@@ -69,6 +69,9 @@ class CharacterConfig:
     #: the character thinks of raid bosses and gathers parties for them (:mod:`l2_agent.raid.desk`). Off until it has been
     #: tried on the live server; ``--raids`` or ``L2_RAIDS=1`` turns it on
     raids: bool = field(default_factory=lambda: os.environ.get("L2_RAIDS") == "1")
+    #: the character thinks of the Dimensional Rift, gathers its fragments and parties for it (:mod:`l2_agent.rift.wish`). Off
+    #: until it has been tried on the live server; ``--rifts`` or ``L2_RIFTS=1`` turns it on
+    rifts: bool = field(default_factory=lambda: os.environ.get("L2_RIFTS") == "1")
 
 
 @dataclass

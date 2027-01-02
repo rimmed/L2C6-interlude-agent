@@ -27,7 +27,8 @@ BIASES = ("prefer", "avoid")
 ASKED_REST = "rests (asked)"
 #: action -> its arguments: name -> (type, required)
 #: arguments the society's own code gives, not shown to a model
-INTERNAL = {("say", "missing"), ("lead", "raid"), ("party_play", "raid"), ("buff_player", "volunteer")}
+INTERNAL = {("say", "missing"), ("lead", "raid"), ("party_play", "raid"), ("lead", "rift"), ("party_play", "rift"), ("travel", "rift"),
+            ("buff_player", "volunteer")}
 ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "go_to": {"player": (str, False), "x": (int, False), "y": (int, False), "z": (int, False), "town": (bool, False)},
     "invite": {"player": (str, True), "distribution": (int, False)},
@@ -61,7 +62,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     # leader: who is followed past the monsters on the way; alone: whether it may pass them by itself
     # part: the hunt of the clan's quest the party goes to (l2_agent.clan.ambition.GROUNDS), all the way together
     "travel": {"place": (str, True), "level": (int, False), "leader": (str, False), "alone": (bool, False), "elsewhere": (bool, False), "part": (str, False),
-               "raid": (int, False)},  # raid: to the meeting place by that raid boss
+               "raid": (int, False),  # raid: to the meeting place by that raid boss
+               "rift": (bool, False)},  # rift: into the waiting room of the Dimensional Rift
     # to a raid boss to see whether it stands there; it stays where it looked from (l2_agent.raid.scout)
     "scout": {"raid": (int, True)},
     # somebody told of a raid boss: state is alive, killed or gone
@@ -114,9 +116,9 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
 MODE_ARGS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "hold": {"x": (int, False), "y": (int, False), "z": (int, False)},
     "party_play": {"leader": (str, True), "role": (str, False), "healer": (str, False),
-                   "raid": (int, False)},
+                   "raid": (int, False), "rift": (int, False)},
     "lead": {"healer": (str, False), "x": (int, False), "y": (int, False), "z": (int, False),
-             "radius": ((int, float), False), "raid": (int, False)},
+             "radius": ((int, float), False), "raid": (int, False), "rift": (int, False)},
     "free": {},
 }
 BIAS_ARGS = {"step": (str, True), "weight": ((int, float), False)}
@@ -223,6 +225,8 @@ def parse_command(command: dict) -> Directive:
                 raise CommandError(f"party_play: role is one of {ROLES}")
         if "raid" in args and raid_boss(args["raid"]) is None:
             raise CommandError(f"{kind}: raid is the npc id of a raid boss")
+        if "rift" in args and not 1 <= args["rift"] <= 6:
+            raise CommandError(f"{kind}: rift is a tier of the Dimensional Rift, 1 to 6")
         if kind in ("hold", "lead") and any(k in args for k in "xyz") and not all(k in args for k in "xy"):
             raise CommandError(f"{kind}: give x and y together")
     elif kind in BIASES:

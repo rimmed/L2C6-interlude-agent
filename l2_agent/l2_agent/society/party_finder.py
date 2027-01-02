@@ -32,6 +32,7 @@ from .party_life import PartyLife
 from .party_talk import AGREE, ASK, BOTH, FACTS, LACK_WORDS, OFFER, REFUSE, WHO, PartyTalk
 from .party_wish import LOOKS_FROM, SAYS_YES_FROM, PartyWish
 from .raid_outing import RaidOuting
+from .rift_outing import RiftOuting
 
 #: one LFP line per agent at most this often; a friend is called at most this often
 LFP_EVERY_S, CALL_EVERY_S = 300.0, 900.0
@@ -222,8 +223,8 @@ class PartyFinder:
         #: it said goodbye and sent ``leave_party``: until then the party still shown is the one it left
         self._gone_until = 0.0
         #: what a party is for: the kinds there are, asked in this order, and the one under way
-        self.hunt, self.clan, self.raid = HuntOuting(self), ClanOuting(self), RaidOuting(self)
-        self.outings: tuple[Outing, ...] = (self.clan, self.raid, self.hunt)
+        self.hunt, self.clan, self.raid, self.rift = HuntOuting(self), ClanOuting(self), RaidOuting(self), RiftOuting(self)
+        self.outings: tuple[Outing, ...] = (self.clan, self.raid, self.rift, self.hunt)
         self.outing: Outing = self.hunt
         #: what a player said it has for an outing (:class:`~.outing.Requirement`): (player, requirement) -> enough
         self.has: dict[tuple[str, str], bool] = {}
@@ -248,6 +249,8 @@ class PartyFinder:
         return max(0.0, min(1.0, 0.1 + 0.4 * self.trait("teamplay") + 0.3 * self.trait("extraversion") + attitude))
 
     def should_accept(self, attitude: float, friend: bool) -> bool:
+        if self.organizes and self.outing is not self.hunt and not self._status.get("party"):
+            return False  # it gathers for something of its own: 2027-01-02 a healer left that for the first hunt offered
         return not self.clan_waits and self.rng.random() < self.accept_chance(attitude, friend)
 
     def lfp_line(self, status: dict, role: str, now: float | None = None) -> str | None:
@@ -413,7 +416,7 @@ class PartyFinder:
             self._asked_by(name, level, role, now)
         elif talk.asked == OFFER and move.kind in (AGREE, ASK, FACTS):
             self.talk = None
-            if self._count() >= self.size:  # others were quicker
+            if self._count() >= self.size or not self.outing.recruits():  # others were quicker
                 self._whisper_to(name, "full", now)
             else:
                 self._agreed(name, now)
@@ -425,7 +428,7 @@ class PartyFinder:
             self.expected = (name, now + INVITE_S)
         elif talk.asked == BOTH and move.kind in (AGREE, OFFER):
             self.talk = None
-            if self.state == GATHERING and not self._went and self._count() == 2:
+            if self.state == GATHERING and not self._went and self.outing.unites(self._count()):
                 self._out.append(Say("party", self.talk_words.say("joins", leader=name), exact=True,
                                      then=(self._command("leave_party", f"both go over to the party of {name}"),)))
                 self._goes_over(name, now)
@@ -434,6 +437,7 @@ class PartyFinder:
 
     def _goes_over(self, leader: str, now: float) -> None:
         """Out of its party of two and into that of ``leader``, who invites it in a moment; without that it looks on."""
+        self.outing.goes_over(leader, now)
         self._leave(now, rests=False)
         self.state, self._waits_until, self.expected = SEEKING, now + WAITS_S[0], (leader, now + INVITE_S)
 
@@ -448,14 +452,14 @@ class PartyFinder:
         elif self.leaving or self.clan_waits or not self.outing.strangers or not self.organizes \
                 or min(self._attitude(name), self._attitude(mate)) <= -0.2:
             self._whisper_to(name, "no", now)
-        elif self._count() + 2 > self.outing.most:
+        elif self._count() + 2 > self.outing.most or not self.outing.recruits():
             self._whisper_to(name, "full", now)
         elif not (self.outing.takes(level) and self.outing.takes(mate_level)):
             self._whisper_to(name, "not_fit", now)
         else:
             if self.talk is not None and self.talk.asked == BOTH:
                 self.talk = None  # it stays: others come to it
-            self.size = max(self.size, self._count() + 2)  # better one more than it had in mind than two small ones
+            self.size = max(self.size, self._count() + 2, self.outing.united)  # better one more than it had in mind than two small ones
             self._invite(name, now)
             self.promised[name] = self.promised[mate] = now + MERGE_LEAVES_S
 
@@ -475,7 +479,8 @@ class PartyFinder:
             self._whisper_to(name, "no", now)
         elif name in self.promised:
             return
-        elif self.organizes and self._count() >= self.size:
+        elif self.organizes and (self._count() >= self.size or not self.outing.recruits()
+                                 or role and not self.outing.seat(role)):
             self._whisper_to(name, "full", now)
         elif not party and not self.organizes and self._wish(now) < SAYS_YES_FROM:
             self._whisper_to(name, "no", now)
@@ -495,7 +500,7 @@ class PartyFinder:
             self._whisper_to(name, "in_party", now)
         elif self.leaving or self.clan_waits:
             self._whisper_to(name, "no", now)
-        elif willing is False:
+        elif willing is False or willing is None and self.organizes and self.outing is not self.hunt:
             self._whisper_to(name, "no", now)
         elif willing or self.state == SEEKING and self._attitude(name) > -0.2 or self._wish(now) >= SAYS_YES_FROM \
                 and self.should_accept(self._attitude(name) + 0.3, False):
@@ -531,7 +536,7 @@ class PartyFinder:
         if not enough:
             self.ads.forget(name)
             self._out.append(Say("whisper", self.rng.choice(need.refusal), name))
-        elif self._count() >= self.size:
+        elif self._count() >= self.size or not self.outing.recruits():
             self._whisper_to(name, "full", now)
         else:
             self._invite(name, now)
@@ -544,14 +549,15 @@ class PartyFinder:
     def _send_invite(self, now: float) -> None:
         """The next invitation of those promised, once the last one is answered."""
         party = {m.get("name") for m in self._status.get("party") or []}
-        if party and self._status.get("party_leader") != "me":
+        if party and (self._status.get("party_leader") != "me" or not self.outing.recruits()):
             self.promised.clear()
         self.promised = {n: t for n, t in self.promised.items() if n not in party and now - t < INVITE_S}
         name = next((n for n, t in self.promised.items() if t <= now), None)
         if name is None or self.invited[0]:
             return
         self.invited = (name, now + ANSWERS_S)
-        self._out.append(self._command("invite", f"agreed with {name} on a party", player=name))
+        self._out.append(self._command("invite", f"agreed with {name} on a party", player=name,
+                                       **({} if self.outing.loot is None else {"distribution": self.outing.loot})))
 
     def _count(self) -> int:
         """The party's size with those who have our word."""
@@ -580,6 +586,7 @@ class PartyFinder:
             return True
         other = words.joins(text)
         if other and self.state == GATHERING and any(m.get("name") == name and m.get("leader") for m in self._status.get("party") or []):
+            self.outing.goes_over(other, now)
             self.expected = (other, now + INVITE_S)  # once this party is no more (:meth:`_parted`)
             return True
         place = words.goes_to(text)
@@ -809,14 +816,18 @@ class PartyFinder:
         return next((o for o in self.outings if o.kind == ad.goal.partition(":")[0]), self.hunt)
 
     def _merge(self, now: float) -> bool:
-        """The leader of two asks another one who gathers for their levels to take both; ``True``: it waits for the answer."""
+        """
+        The leader of a small party asks another one who gathers for the same and their levels to take it and another one of
+        it, of more the others ask for themselves; ``True``: it waits for the answer.
+        """
         if self.talk is not None:
             return self.talk.asked == BOTH
         mate = self._status["party"][0]
         level, role = int(mate.get("level") or 0), _role_of(int(mate.get("class_id") or 0))
         # any role of the two will do: the ad names the first two of those it lacks
-        able = [ad for ad in self._gatherers(now) if ad.author != mate.get("name")
-                and any(ad.fits(self._level, r, SPREAD) and ad.fits(level, r, SPREAD) for r in (self._role, role))]
+        party = {m.get("name") for m in self._status["party"]}
+        able = [ad for ad in self._gatherers(now) if ad.author not in party and self._of(ad).kind == self.outing.kind
+                and any(ad.goal or ad.fits(self._level, r, SPREAD) and ad.fits(level, r, SPREAD) for r in (self._role, role))]
         if not able or not level:
             return False
         ad = max(able, key=lambda a: (self._attitude(a.author), a.at))
@@ -958,7 +969,7 @@ class PartyFinder:
         if self.outing.gathers(members, now):
             return
         full = self.outing.full(size, waited)
-        if size == 2 and waited > MERGE_S and not self._asked_ready and self.outing.merges and not self.promised \
+        if waited > MERGE_S and not self._asked_ready and self.outing.unites(size) and not self.promised \
                 and self._merge(now):
             return
         if not full:
@@ -1306,9 +1317,9 @@ class PartyFinder:
         leaders waited up to 106 minutes for one that had left the party.
         """
         mode = self._mode_now()
-        has, sent = mode.get("args") or {}, (kind, args.get("leader"), args.get("healer"), args.get("raid"))
+        has, sent = mode.get("args") or {}, (kind, args.get("leader"), args.get("healer"), args.get("raid"), args.get("rift"))
         same = mode.get("kind") == kind and (kind != "party_play" or has.get("leader") == args["leader"]) \
-            and (kind != "lead" or (has.get("healer") or "") == (args.get("healer") or "")) and has.get("raid") == args.get("raid")
+            and (kind != "lead" or (has.get("healer") or "") == (args.get("healer") or "")) and has.get("raid") == args.get("raid") and has.get("rift") == args.get("rift")
         if same or now - self._mode_at < MODE_S and self._mode_sent == sent:
             return
         if kind == "free" and mode.get("kind") == "hold" and mode.get("id") != "default" and self.state == ALONE \

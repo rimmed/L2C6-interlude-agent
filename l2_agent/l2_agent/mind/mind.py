@@ -677,12 +677,16 @@ class Mind:
                            note=note)
             log.info("Mind (at once): %s %s -> %s %s", directive.kind, directive.args, ok, note)
             return
+        elif directive.kind == "leave_party" and self.chatter.after("party", lambda: self._books(directive)):
+            pass  # the goodbye is typed first: out of the party nobody hears it
         else:
-            for gone in self.book.add(directive):
-                self.feed.emit("directive_done" if gone.state == "cancelled" else "directive_replaced", id=gone.id,
-                               what=gone.kind)
+            self._books(directive)
         self.feed.emit("ack", command_id=directive.id, ok=True, what=directive.kind)
         log.info("Mind: %s %s (%s)", directive.kind, directive.args, directive.why)
+
+    def _books(self, directive: Directive) -> None:
+        for gone in self.book.add(directive):
+            self.feed.emit("directive_done" if gone.state == "cancelled" else "directive_replaced", id=gone.id, what=gone.kind)
 
     def _behind_a_thing(self, directive: Directive) -> bool:
         """OK for a trade a thing still goes into waits for it: pressed at once, it closed the trade empty."""
@@ -735,7 +739,8 @@ class Mind:
             self.play = kind_of_play(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
                                   role=role, healer=healer, anchor=anchor,
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning,
-                                  auto=mode.id == "default", persona=c.persona, raid=a.get("raid"))
+                                  auto=mode.id == "default", persona=c.persona, raid=a.get("raid"), rift=a.get("rift"))
+            self.play.gate = getattr(c, "rift", None)
             if new_mode:
                 c.fighter.rooms.asked_rest = 0.0  # another word since
             self._play_for = mode.id
@@ -968,6 +973,8 @@ class Mind:
         if k == "travel":
             if a.get("part"):
                 return self._to_clan_hunt(a["place"], str(a["part"]), str(a.get("leader") or ""))
+            if a.get("rift"):
+                return self._rift({"step": "go"})
             if a.get("raid"):
                 return self._to_raid(int(a["raid"]), str(a.get("leader") or ""), bool(a.get("alone", True)))
             return self._travel(a["place"], a.get("level"), str(a.get("leader") or ""), bool(a.get("alone", True)),
@@ -1497,6 +1504,7 @@ class Mind:
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
             **({"raids": raids} if c.raids is not None and (raids := c.raids.status()) else {}),
             **self._raid_trip(),
+            **({"rift": rift} if getattr(c, "rift_wish", None) is not None and (rift := c.rift_wish.status()) else {}),
             "supplies": self._supplies(now), "places": self._places(),
             "went": self._went_to(),
             # another party was here first: whoever leads the fight takes its own elsewhere

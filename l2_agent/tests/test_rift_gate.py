@@ -210,6 +210,13 @@ class RiftGateTest(unittest.TestCase):
         self.assertFalse(s.gate.to_waiting_room())
         self.assertEqual(s.position, xyz(TOWN))
 
+    def test_who_has_not_heard_who_won_asks_its_own_priest(self):
+        for winner, there in ((DAWN, True), (DUSK, False)):
+            s = self.server(period=VALIDATION, winner=winner, cabal=DAWN)
+            s.gate.priest.cycle.winner = None  # the login told the period only
+            self.assertEqual(s.gate.to_waiting_room(), there)
+            self.assertEqual(s.gate.open(), there, "now it knows")
+
     def test_into_a_room_another_and_out(self):
         s = self.server(at=ARRIVAL, party=5)
         self.assertTrue(s.gate.enter(2), s.gate.refusal)
@@ -217,7 +224,7 @@ class RiftGateTest(unittest.TestCase):
         self.assertTrue(s.gate.change_room())
         self.assertEqual(s.gate.room().number, 7)
         self.assertFalse(s.gate.change_room())
-        self.assertEqual(s.gate.refusal, "changed already")
+        self.assertEqual(s.gate.refusal, "last room")
         self.assertTrue(s.gate.give_up())
         self.assertTrue(s.gate.waits())
 
