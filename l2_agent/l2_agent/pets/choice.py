@@ -10,11 +10,13 @@ from dataclasses import dataclass
 
 from .book import PetBook
 from .control import PetControl
-from .quests import EGGS, GET_A_PET, LITTLE_WING, WOLF_COLLAR, Egg
+from .quests import BIG_ADVENTURE, EGGS, FLUTES, GET_A_PET, LITTLE_WING, WOLF_COLLAR, Egg
 from .taste import HATCHLINGS, WOLF, PetTaste
 
 #: its quest asks for this level
 LEVELS = {WOLF: 15, **dict.fromkeys(HATCHLINGS, 35)}
+#: a strider comes of a hatchling of this level, for a player of that level
+STRIDER_FROM, RIDER_FROM = 55, 45
 #: each level to wait for it takes this off; each one past what the wolf suits as well, for it begins at level 15
 WAIT, OUTGROWN, SUITS_TO = 0.012, 0.012, 22
 #: another pet beside the one it has is this much less tempting
@@ -52,10 +54,17 @@ class PetChoice:
         """What it likes best of all it has not got, now or when it has grown; ``None``: it has what it wants."""
         level, (wolf, dragon) = self.session.char.level, self._own()
         if dragon:
-            return None
+            return self._strider(level)
         sorts = HATCHLINGS if wolf else (WOLF, *HATCHLINGS)
         return max((Pick(s, GET_A_PET if s == WOLF else LITTLE_WING, self._likes(s, level) - SECOND * wolf) for s in sorts),
                    key=lambda p: p.likes)
+
+    def _strider(self, level: int) -> Pick | None:
+        """What a grown hatchling may become; Cronos takes nobody with two flutes in the bag."""
+        flutes = [i for i in self.session.char.items if i["item_id"] in FLUTES]
+        if level < RIDER_FROM or len(flutes) != 1 or int(flutes[0].get("enchant") or 0) < STRIDER_FROM:
+            return None
+        return Pick(FLUTES[flutes[0]["item_id"]], BIG_ADVENTURE, self.taste.rides())
 
     def _likes(self, sort: str, level: int) -> float:
         late = OUTGROWN * max(level - SUITS_TO, 0) if sort == WOLF else 0.0

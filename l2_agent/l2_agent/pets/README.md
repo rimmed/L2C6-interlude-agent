@@ -18,13 +18,15 @@ both, and riding comes on top. Plan and class diagram: the project's document "Ð
 | `wish.py` | `PetWish`: does it want one (its character, how much it is alone, its aims), does it feel like it now (its mood) |
 | `taste.py` | `PetTaste`: what the traits and motives make of pets and of each kind; never the race or class |
 | `choice.py` | `PetChoice`: the kind it goes for at its level, the egg with the best odds for it, the adena for the food |
-| `quests.py` | `PetQuests`: "Get a Pet" (419, wolf) and "Little Wing" (420, hatchling), step by step |
+| `quests.py` | `PetQuests`: "Get a Pet" (419, wolf), "Little Wing" (420, hatchling) and "Little Wing's Big Adventure" (421, strider), step by step |
+| `trees.py` | `FairyTrees`: the hatchling at the four trees of 421: guards first, back when it is hurt, off before a tree falls |
+| `rider.py` | `Rider`: gets on for a long way (`Traveller.walk`), off for a fight and at its end, and takes the weapon up again |
 | `goods.py` | `PetGoods`: coal, charcoal and silver nuggets for the Fairy Stone, which only players have |
 | `../playsim/pets.py` | who gets which: `python -m l2_agent.playsim --pets [--persona risk=0.9]` |
 | `../testing/pet_test.py` | the orders one after another on a copy of the server |
 
-With the weights of `taste.py` one simulated player of five gets a wolf and one of five a hatchling, a third have any. The
-strider's quest (421) and riding come in the next stage.
+With the weights of `taste.py` one simulated player of five gets a wolf and one of five a hatchling, a third have any. Three
+of four with a grown hatchling want to ride it.
 
 Facts of the server:
 
@@ -46,3 +48,9 @@ Facts of the server:
 - To give or take more pieces than there are counts as cheating.
 - The enchantment of the collar is the level of the pet.
 - The hatchling and the strider of Twilight are weak on purpose: a cheap way to a mount, no fighters.
+- Quest 421 asks for a player of level 45, a hatchling of 55 and exactly one flute in the bag. A tree takes its leaf with 1 % of the
+  hatchling's blows, has about 2200 HP and strikes back; who fells it gets twenty ghosts and a poison. The agent goes from level 52 on.
+- A rider loses weapon and shield, and the server does not give them back. The mount is gone into its bugle when he gets off. Nobody
+  gets on in a fight (15 s after the last blow) or on a hungry mount; `/dismount` gets one off a hungry one all the same.
+- A strider runs 150 at level 55, half of that when it is 10 levels above its rider or hungry. A player with Wind Walk is faster, and
+  then rides only for the joy of it.

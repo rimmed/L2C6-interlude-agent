@@ -634,6 +634,16 @@ class Body(Anything):
     def doDie(self, killer) -> None:
         self.alive = False
 
+    def asMonster(self) -> "Body":
+        return self
+
+    def hasMinions(self) -> bool:
+        return False
+
+    def getControlObjectId(self) -> int:
+        """Of a pet: the item that called it."""
+        return self.script_value
+
     def isSweepActive(self) -> bool:
         return False
 
@@ -704,6 +714,19 @@ class QuestState:
         self.state, self.vars = self.CREATED if repeatable else self.COMPLETED, {}
 
 
+class Item:
+    """An item of the bag; its kind is its object id as well."""
+
+    def __init__(self, item_id: int, enchant: int):
+        self.item_id, self.enchant = item_id, enchant
+
+    def getObjectId(self) -> int:
+        return self.item_id
+
+    def getEnchantLevel(self) -> int:
+        return self.enchant
+
+
 class Player(Anything):
     """The player: class, level, bag and the weapon in hand."""
 
@@ -711,6 +734,8 @@ class Player(Anything):
         self.player_class = next(c for c in PLAYER_CLASSES.values() if c.class_id == class_id)
         self.level, self.bag, self.weapon = level, dict(bag), 0
         self.variables, self.summon = Variables(), None
+        #: item id -> its enchantment
+        self.enchants: dict[int, int] = {}
         self.place = (0, 0, 0)
 
     def getPlayerClass(self) -> PlayerClass:
@@ -739,6 +764,9 @@ class Player(Anything):
 
     def getInventory(self) -> "Player":
         return self
+
+    def getItemByItemId(self, item: int) -> Item | None:
+        return Item(item, self.enchants.get(item, 0)) if self.bag.get(item) else None
 
     def getPaperdollItemId(self, slot: int) -> int:
         return self.weapon if self.bag.get(self.weapon) else 0
@@ -849,6 +877,8 @@ class QuestWorld:
                 return type("String", (), {"valueOf": str, "join": lambda by, parts: by.join(parts)})
             case "Arrays":
                 return type("Arrays", (), {"copyOf": lambda items, count: items[:count]})
+            case "Math":
+                return type("Math", (), {"pow": pow})
             case "StringUtil":
                 return type("StringUtil", (), {"isNumeric": str.isdigit})
             case "Integer":
@@ -918,9 +948,10 @@ class QuestWorld:
     def hasAtLeastOneQuestItem(self, player: Player, *items) -> bool:
         return any(player.bag.get(i, 0) for i in self._each(items))
 
-    def giveItems(self, player: Player, item: int, count: int) -> None:
+    def giveItems(self, player: Player, item: int, count: int, enchant: int = 0) -> None:
         if isinstance(count, int) and count > 0:
             player.bag[item] = player.bag.get(item, 0) + count
+            player.enchants[item] = enchant
 
     rewardItems = giveItems
 

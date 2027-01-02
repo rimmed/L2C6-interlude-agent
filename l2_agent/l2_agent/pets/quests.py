@@ -1,6 +1,7 @@
 """
-The quests that give a pet: "Get a Pet" (419) the collar of a wolf, "Little Wing" (420) the flute of a hatchling. Each is a plan,
-as the quests of the class changes are (:mod:`..profession`): what to do next from the stage of the quest and the bag.
+The quests that give a pet: "Get a Pet" (419) the collar of a wolf, "Little Wing" (420) the flute of a hatchling, "Little Wing's Big
+Adventure" (421) the bugle of a strider for the flute of a grown hatchling. Each is a plan, as the quests of the class changes are
+(:mod:`..profession`): what to do next from the stage of the quest and the bag.
 
 What the scripts do that their pages do not tell:
 
@@ -8,6 +9,8 @@ What the scripts do that their pages do not tell:
   asked; one wrong answer of ten in the test, and all three are to be asked again.
 * 420: the egg sets the odds of the hatchling (:data:`EGGS`). The better Fairy Stone costs four times as much, breaks when one kills
   certain monsters of the Enchanted Valley and moves the odds by a tenth at the most: the agent makes the plain one.
+* 421: Mimyu wants to see the hatchling twice, before the trees and after them, and the third time it is to be back in its flute. The
+  stage says the same after the trees all along, so the agent remembers whether she has seen it.
 """
 
 from __future__ import annotations
@@ -20,14 +23,17 @@ from ..journal import recorded
 from ..profession import Has, Hunt, Talk
 from ..quests import QuestRunner
 from .taste import HATCHLINGS, STAR, TWILIGHT, WIND
+from .trees import FairyTrees
 
 log = logging.getLogger(__name__)
 
-GET_A_PET, LITTLE_WING = 419, 420
-#: they are for who wants a pet, not among the other quests a player may do; 421 makes a strider of a hatchling
-PET_QUESTS = frozenset((GET_A_PET, LITTLE_WING, 421))
+GET_A_PET, LITTLE_WING, BIG_ADVENTURE = 419, 420, 421
+#: they are for who wants a pet, not among the other quests a player may do
+PET_QUESTS = frozenset((GET_A_PET, LITTLE_WING, BIG_ADVENTURE))
 WOLF_COLLAR = 2375
 FLUTES = {3500: WIND, 3501: STAR, 3502: TWILIGHT}
+#: each flute becomes the bugle of its strider
+BUGLES = {flute: flute + 922 for flute in FLUTES}
 
 MARTIN, FRIENDS = 30731, (30256, 30072, 30091)
 LOVERS_LIST, PROOFS = 3417, 50
@@ -74,13 +80,25 @@ class Exam(Talk):
 
 
 @dataclass(frozen=True)
+class Show(Talk):
+    """A talk with the hatchling at its side, or back in its flute (``out``)."""
+
+    out: bool = True
+
+
+@dataclass(frozen=True)
+class Trees:
+    """The hatchling at the Fairy Trees (:mod:`.trees`)."""
+
+
+@dataclass(frozen=True)
 class Bring:
     """Things from outside the quest are missing: item id -> how many more."""
 
     goods: tuple[tuple[int, int], ...]
 
 
-Step = Talk | Hunt | Exam | Bring
+Step = Talk | Hunt | Exam | Bring | Show | Trees
 
 
 def wolf(_cond: int, has: Has, asked: frozenset[int] | set[int]) -> Step:
@@ -111,28 +129,38 @@ def hatchling(cond: int, has: Has, egg: Egg | None) -> Step:
     return Hunt((chosen.monster,), chosen.egg, EGGS_WANTED) if has(chosen.egg) < EGGS_WANTED else Talk(chosen.mother)
 
 
+def strider(cond: int, seen: bool) -> Step:
+    """``seen``: Mimyu has looked at the hatchling after the trees."""
+    return Trees() if cond == 2 else Show(MIMYU, out=cond == 1 or not seen)
+
+
 class PetQuests:
     """
     Takes one character through them, a step at a time. ``egg``: which one it would choose now. ``bring``: gets the missing goods
-    from merchants near by, as far as they have them.
+    from merchants near by, as far as they have them. ``trees``: the hatchling's fight for 421, which is not done without.
     """
 
-    def __init__(self, runner: QuestRunner, egg: Callable[[], Egg | None], bring: Callable[[dict[int, int]], object]):
+    def __init__(self, runner: QuestRunner, egg: Callable[[], Egg | None], bring: Callable[[dict[int, int]], object],
+                 trees: FairyTrees | None = None):
         self.runner = runner
         self.session = runner.session
         self.egg = egg
         self.bring = bring
+        self.trees = trees
         self._asked: set[int] = set()
+        self._seen = False
 
     def under_way(self) -> int | None:
         """The quest it has taken."""
-        return next((q for q in (LITTLE_WING, GET_A_PET) if q in self.session.quests), None)
+        return next((q for q in (BIG_ADVENTURE, LITTLE_WING, GET_A_PET) if q in self.session.quests), None)
 
     def step(self, quest: int) -> Step:
         """What comes next in ``quest``, taken or not."""
         cond, has = self.session.quests.get(quest), self.session.item_count
         if cond is None:
-            return Talk(COOPER if quest == LITTLE_WING else MARTIN)
+            return Talk({LITTLE_WING: COOPER, BIG_ADVENTURE: CRONOS}.get(quest, MARTIN))
+        if quest == BIG_ADVENTURE:
+            return strider(cond, self._seen)
         return hatchling(cond, has, self.egg() if cond == 5 else None) if quest == LITTLE_WING else wolf(cond, has, self._asked)
 
     def needs_goods(self) -> bool:
@@ -157,12 +185,20 @@ class PetQuests:
             self.bring(dict(step.goods))
         elif isinstance(step, Hunt):
             self._hunt(step, facts, stop)
+        elif isinstance(step, Trees):
+            self._seen = False
+            self.trees.visit(stop)
         else:
             runner.area = None
             if not runner.traveller.go_to_npc(step.npc_id):
                 return False
+            if isinstance(step, Show) and not self._side(step.out):
+                return False
             if isinstance(step, Exam):
                 self._exam(facts)
+            elif isinstance(step, Show):
+                stage = s.quests.get(quest)
+                self._seen = runner.advance(step.npc_id, facts) is not None and step.out and stage == 3
             elif runner.advance(step.npc_id, facts, prefer=step.prefer) is not None and step.npc_id in FRIENDS:
                 self._asked.add(step.npc_id)
             s.idle(0.5)
@@ -171,8 +207,20 @@ class PetQuests:
 
     def _mark(self, facts) -> tuple:
         s = self.session
-        return (s.quests.get(facts.id), len(self._asked), tuple(map(s.item_count, (WOLF_COLLAR, *FLUTES, *STONE_GOODS))),
+        return (s.quests.get(facts.id), len(self._asked), self._seen, self.trees.visits if self.trees is not None else 0,
+                tuple(map(s.item_count, (WOLF_COLLAR, *FLUTES, *BUGLES.values(), *STONE_GOODS))),
                 tuple(map(s.item_count, facts.quest_items)))
+
+    def _side(self, out: bool) -> bool:
+        """The hatchling at its side, or in its flute."""
+        control = self.trees.control
+        here = control.pet is not None and control.kind is not None and control.kind.item in FLUTES
+        if here == out:
+            return not out or control.obeys
+        if control.pet is not None and not control.send_back():
+            return False
+        flute = next((i for i in self.session.char.items if i["item_id"] in FLUTES), None)
+        return not out or flute is not None and control.call(flute["object_id"])
 
     def _hunt(self, step: Hunt, facts, stop: Callable[[], bool]) -> None:
         s, runner = self.session, self.runner
@@ -197,4 +245,4 @@ class PetQuests:
         self._asked.clear()  # passed, or to be done all over
 
 
-__all__ = ["EGGS", "FLUTES", "GET_A_PET", "LITTLE_WING", "PET_QUESTS", "WOLF_COLLAR", "Bring", "Egg", "PetQuests"]
+__all__ = ["BIG_ADVENTURE", "BUGLES", "EGGS", "FLUTES", "GET_A_PET", "LITTLE_WING", "PET_QUESTS", "WOLF_COLLAR", "Bring", "Egg", "PetQuests"]

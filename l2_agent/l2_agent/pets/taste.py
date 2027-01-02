@@ -14,6 +14,8 @@ HATCHLINGS = (WIND, STAR, TWILIGHT)
 #: takes a share of the experience and eats
 CARES = {"agreeableness": 0.3, "conscientiousness": 0.2, "openness": 0.2, "status": 0.2, "teamplay": -0.1, "progress": -0.3,
          "economy": -0.15}
+#: ... and the wish to ride: to get about, and to be seen on one
+RIDES = (0.6, {"exploration": 0.5, "status": 0.5, "progress": 0.1, "economy": -0.2})
 #: which part of the usual share of the experience a kind takes: who minds the loss minds it that much less
 TAKES = {TWILIGHT: 0.2}
 #: the same for each kind, over what anybody thinks of it. The wolf is a partner for who plays alone, and the cheapest; a hatchling
@@ -40,6 +42,10 @@ class PetTaste:
         """How much it would like to have a pet; ``sort``: one of this kind."""
         takes = 1.0 - TAKES.get(sort, 1.0)
         return clamp(0.5 + self._sum(CARES) - takes * self._sum({"progress": CARES["progress"]}))
+
+    def rides(self) -> float:
+        """How much it likes to ride."""
+        return clamp(RIDES[0] + self._sum(RIDES[1]))
 
     def likes(self, sort: str) -> float:
         """How much it likes this kind."""

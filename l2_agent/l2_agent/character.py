@@ -60,6 +60,7 @@ from .pets.goods import PetGoods
 from .pets.keeper import PetKeeper
 from .pets.quests import PET_QUESTS, PetQuests
 from .pets.taste import PetTaste
+from .pets.trees import FairyTrees
 from .pets.wish import PetWish
 from .profession import PROFESSIONS, Career, choices
 from .quest_advisor import QuestAdvisor
@@ -320,7 +321,8 @@ class Character:
         self.trainer = SkillTrainer(s, self.traveller, self.talker)
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
         if self.cfg.pets:
-            self.equipment.pets = s.pet_keeper = PetKeeper(s, self.persona.conscientiousness, self.persona.risk)
+            self.equipment.pets = s.pet_keeper = PetKeeper(s, self.persona.conscientiousness, self.persona.risk,
+                                                                  PetTaste(self.persona).rides())
         self.savings = Savings()
         self.equipment.saved = self.savings.total
         self.arms = ShadowArms(s, self.equipment, self.trader, self.traveller)
@@ -433,7 +435,7 @@ class Character:
         choice = PetChoice(s, PetTaste(self.persona), s.pet_keeper.control.book, lambda i: s.knowledge.item_price(i) * TAX,
                            lambda npc: self.quests.hard_npc(npc, bold))
         wish = PetWish(s, choice.taste, self.mood, choice, lambda: self.plan.lift("pet") if self.plan is not None else 0.0)
-        quests = PetQuests(self.quests, choice.egg, self.equipment.stock)
+        quests = PetQuests(self.quests, choice.egg, self.equipment.stock, FairyTrees(self.hunter, s.pet_keeper, self.equipment.stock))
         goods = PetGoods(quests, lambda: desk.after_hatchling(), market.prices.value if market is not None else s.knowledge.item_price, sells)
         desk = PetDesk(wish, quests, goods, sells, s.pet_keeper.keeps, bold,
                        lambda quest: not LoneDeaths(self.state.quest_deaths).put_off(quest, time.time()),

@@ -10,9 +10,11 @@ from collections.abc import Callable
 
 from ..persona import Mood, clamp
 from .choice import LEVELS, PetChoice, Pick
+from .quests import BIG_ADVENTURE
 from .taste import PetTaste
 
-#: from this on it wants one: one player of five gets a wolf, one of five a hatchling (``python -m l2_agent.playsim --pets``)
+#: from this on it wants one: one player of five gets a wolf, one of five a hatchling (``python -m l2_agent.playsim --pets``);
+#: three of four with a grown hatchling want to ride it
 WANTS_FROM = 0.6
 #: who plays alone all the time misses a partner so much more than who never does; what it was lately counts half after so long
 LONELY, LONELY_HALF_S = 0.12, 2 * 3600.0
@@ -44,7 +46,9 @@ class PetWish:
         self.alone, self._seen = self.alone * left + (party is None or not party.members) * (1.0 - left), now
 
     def strength(self, pick: Pick) -> float:
-        """How much it wants this one, 0-1."""
+        """How much it wants this one, 0-1. Who has raised a hatchling asks only whether it would like to ride."""
+        if pick.quest == BIG_ADVENTURE:
+            return clamp(pick.likes + self.lift())
         return clamp(self.taste.cares(pick.sort) + 0.5 * (pick.likes - 0.5) + LONELY * (self.alone - 0.5) + self.lift())
 
     def wants(self) -> Pick | None:

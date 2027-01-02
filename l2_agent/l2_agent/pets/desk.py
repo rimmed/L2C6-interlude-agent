@@ -12,15 +12,20 @@ the clan, each ``("pet", what)`` with a score 0-1.
 from __future__ import annotations
 
 import logging
+import time
+from collections import Counter
 from collections.abc import Callable
 
 from ..profession import Hunt
 from .choice import PetChoice
 from .goods import PetGoods
-from .quests import GET_A_PET, LITTLE_WING, Bring, PetQuests
+from .quests import BIG_ADVENTURE, GET_A_PET, LITTLE_WING, Bring, PetQuests, Trees
 from .wish import PetWish
 
 log = logging.getLogger(__name__)
+
+#: the trees are of level 55 and their guards of 50, three at each: nothing for one much younger
+TREES_FROM = 52
 
 
 class PetDesk:
@@ -68,6 +73,8 @@ class PetDesk:
             return all(self.merchant(item) for item, _ in step.goods)
         if isinstance(step, Hunt):
             return True  # the hunter looks for a place it can take
+        if isinstance(step, Trees):
+            return self.session.char.level + self.bold >= TREES_FROM and self.quests.trees.next(time.time()) is not None
         s = self.session
         spawn = s.knowledge.nearest_spawn(step.npc_id, *s.position[:2])
         return spawn is not None and runner.traveller.fare(spawn) is not None and not runner.hard_npc(step.npc_id, self.bold)
@@ -88,13 +95,13 @@ class PetDesk:
             return False
         before = self._pets()
         moved = self.quests.advance(quest, stop)
-        if self._pets() > before:
-            log.info("It has a pet now: %s", "a wolf" if quest == GET_A_PET else "a hatchling")
+        if self._pets() - before:
+            log.info("It has a pet now: %s", {GET_A_PET: "a wolf", BIG_ADVENTURE: "a strider"}.get(quest, "a hatchling"))
             self.got()
         return moved
 
-    def _pets(self) -> int:
-        return sum(self.choice.book.called_by(i["item_id"]) is not None for i in self.session.char.items)
+    def _pets(self) -> Counter:
+        return Counter(i["item_id"] for i in self.session.char.items if self.choice.book.called_by(i["item_id"]) is not None)
 
 
 __all__ = ["PetDesk"]

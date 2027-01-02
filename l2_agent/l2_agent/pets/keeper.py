@@ -18,6 +18,7 @@ from .control import PetControl
 from .feeding import Feeding
 from .growth import PetGrowth
 from .outfit import PetOutfit
+from .rider import Rider
 from .tactics import PetTactics
 
 log = logging.getLogger(__name__)
@@ -32,9 +33,12 @@ SHARE = 0.25
 
 
 class PetKeeper(Companion):
-    """The pet of one character. ``care`` and ``risk``: the conscientiousness and the daring of its player (0-1)."""
+    """
+    The pet of one character. ``care`` and ``risk``: the conscientiousness and the daring of its player, ``joy``: how much it likes
+    to ride (0-1).
+    """
 
-    def __init__(self, session, care: float = 0.5, risk: float = 0.5):
+    def __init__(self, session, care: float = 0.5, risk: float = 0.5, joy: float = 0.5):
         super().__init__(session)
         self.control = PetControl.of(session)
         self.feeding = Feeding(self.control, care)
@@ -42,6 +46,7 @@ class PetKeeper(Companion):
         self.outfit = PetOutfit(self.control)
         self.tactics = PetTactics(self.control, self.care, risk)
         self.growth = PetGrowth(self.control, self.feeding)
+        self.rider = Rider(self.growth, self.feeding, joy)
         self._failed = 0
         self._looked_at = self._chore_at = 0.0
         #: chore -> not again before
@@ -64,9 +69,13 @@ class PetKeeper(Companion):
     def tick(self, now: float, calm: bool) -> bool:
         self._began = self._began or now
         s, control = self.session, self.control
-        if s.world.dead or control.riding:
+        if s.world.dead:
             return False
         calm = calm and not self._hit(now)
+        if calm and self.rider.tick():
+            return True
+        if control.riding:
+            return False
         pet = control.pet
         if pet is None:
             return calm and self.wants(now) and self._call(now)

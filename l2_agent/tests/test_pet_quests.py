@@ -8,16 +8,20 @@ import time
 import unittest
 from collections import Counter
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from l2_agent.hunting import HuntResult
+from l2_agent.knowledge import Point
 from l2_agent.market.desk import MarketDesk
 from l2_agent.market.stock import StockPolicy
 from l2_agent.persona import MOTIVES, TRAITS, Mood, Persona
 from l2_agent.pets import quests as q
+from l2_agent.pets.care import PetCare
 from l2_agent.pets.choice import PetChoice
 from l2_agent.pets.desk import PetDesk
 from l2_agent.pets.goods import PetGoods
 from l2_agent.pets.taste import HATCHLINGS, STAR, TWILIGHT, WIND, WOLF, PetTaste
+from l2_agent.pets.trees import GHOST, TREES, FairyTrees
 from l2_agent.pets.wish import PetWish
 from l2_agent.playsim.pets import PetWorld
 from l2_agent.quests import QuestRunner
@@ -37,7 +41,7 @@ class PetGame(Game):
     """A character at the quests for a pet."""
 
     def __init__(self, seed: int = 1, class_id: int = 1, level: int = 40, bag: dict | None = None):
-        super().__init__(SimpleNamespace(base=class_id, quest_ids=(419, 420), script="ElfHumanFighterChange1"), seed, level,
+        super().__init__(SimpleNamespace(base=class_id, quest_ids=(419, 420, 421), script="ElfHumanFighterChange1"), seed, level,
                          {57: 1_000_000, **(bag or {})})
         self.adena, self.party, self.hunted, self.visited = 1_000_000, None, Counter(), []
         # actions under way already: nothing to record
@@ -54,7 +58,8 @@ class PetGame(Game):
     @property
     def char(self):
         return SimpleNamespace(class_id=self.player.player_class.class_id, level=self.player.level, skills=[],
-                               items=[{"item_id": i, "count": n} for i, n in self.player.bag.items()])
+                               items=[{"item_id": i, "object_id": i, "count": n, "enchant": self.player.enchants.get(i, 0)}
+                                      for i, n in self.player.bag.items()])
 
     def visit(self, npc_id):
         self.visited.append(npc_id)
@@ -68,6 +73,102 @@ class PetGame(Game):
             self.hunted[monster] += 1
             self.fight(Body(monster, self.position), until)
         return HuntResult(reason="done" if until() else "timeout")
+
+
+class Clock:
+    """The time of a fight that is played in no time."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def time(self) -> float:
+        return self.now
+
+
+class Grove:
+    """The trees with a hatchling at them: a blow every two seconds, the tree strikes back, the guards fall to the owner."""
+
+    def __init__(self, game: PetGame, blow: float = 40.0, hurts: float = 60.0):
+        self.game, self.blow, self.hurts = game, blow, hurts
+        self.clock, self.hp, self.ghosts, self.felled, self.at = Clock(), dict.fromkeys(TREES, 2200.0), 0, [], None
+        self.strikes, self.lowest, self.hits, self.next_blow = None, 1.0, 0, 0.0
+        self.pet = None
+        self.control = control = SimpleNamespace(
+            attack=self.attack, stop=self.stop, follow=lambda on=True: True, call=self.call, send_back=self.send_back)
+        grove = self
+
+        class Control(SimpleNamespace):
+            pet = property(lambda _: grove.pet)
+            kind = property(lambda _: SimpleNamespace(item=grove.game.player.summon.script_value) if grove.pet else None)
+            obeys = property(lambda _: grove.pet is not None and grove.pet["hp"] > 0)
+
+        self.control = Control(**vars(control))
+
+        class Care(PetCare):
+            health = property(lambda _: grove.pet["hp"] / 1700.0 if grove.pet else 1.0)
+
+        care = Care(self.control, 0.5)
+        care.drinks = lambda now: False
+        game.world.char.radar.entries = {t: {"cur_hp": 2200.0, "max_hp": 2200.0} for t in TREES}
+        game.find_npc = self.find
+        game.pump = self.pump
+        game.knowledge.spawn_points = lambda m, area=None: [Point(m * 10, 0, 0)]
+        hunter = SimpleNamespace(must=False, go_to_monsters=self.go, hunt=self.hunt, fighter=SimpleNamespace(attackers=lambda: []),
+                                 traveller=SimpleNamespace(walk=lambda *a, **k: True))
+        self.trees = FairyTrees(hunter, SimpleNamespace(control=self.control, session=game, care=care, tick=self.mend))
+
+    def go(self, monsters, interrupt=None):
+        self.at, self.ghosts = monsters[0], 3
+        self.game.player.place = (self.at * 10, 0, 0)
+        self.clock.now += 300.0
+        for tree in self.hp:
+            self.hp[tree] = min(self.hp[tree] + 650.0, 2200.0)
+            self.game.world.char.radar.entries[tree]["cur_hp"] = self.hp[tree]
+        return object()
+
+    def find(self, npc_id, near=None):
+        if npc_id == GHOST:
+            return SimpleNamespace(x=self.at * 10, y=0, z=0) if self.ghosts else None
+        return SimpleNamespace(object_id=npc_id, x=npc_id * 10, y=0, z=0) if npc_id == self.at else self.game.world_.find(npc_id)
+
+    def hunt(self, home, until, timeout, monsters):
+        assert monsters == {GHOST}
+        self.ghosts = 0
+
+    def attack(self, target):
+        assert not self.ghosts, "the guards are still there"
+        self.strikes = self.pet["target_id"] = target
+
+    def stop(self):
+        self.strikes = None
+
+    def mend(self, now, calm):
+        self.pet["hp"] = min(self.pet["hp"] + 20.0, 1700.0)
+
+    def pump(self, seconds):
+        self.clock.now += seconds
+        if self.strikes is None or self.clock.now < self.next_blow:
+            return
+        self.next_blow = self.clock.now + 2.0
+        self.pet["attacking_until"] = self.clock.now + 1.0
+        self.pet["hp"] -= 2 * self.hurts
+        self.lowest = min(self.lowest, self.pet["hp"] / 1700.0)
+        self.hits += 1
+        self.hp[self.strikes] -= self.blow
+        if self.hp[self.strikes] <= 0:
+            self.felled.append(self.strikes)
+        self.game.world.char.radar.entries[self.strikes]["cur_hp"] = self.hp[self.strikes]
+        self.game.scripts[q.BIG_ADVENTURE].attacked(Body(self.strikes, self.game.position), by_servitor=True)
+
+    def call(self, flute):
+        self.pet = {"hp": 1700.0, "target_id": 0}
+        self.game.player.summon = Body(1, self.game.position)
+        self.game.player.summon.script_value = flute
+        return True
+
+    def send_back(self):
+        self.pet = self.game.player.summon = None
+        return True
 
 
 def play(game: PetGame, quest: int, egg: q.Egg = q.EGGS[0], steps: int = 60) -> q.PetQuests:
@@ -133,6 +234,64 @@ class TheQuests(unittest.TestCase):
         self.assertEqual(pets.lacks(), {1870: 6, 2130: 1, 1873: 3})
         game.player.bag[q.FAIRY_STONE] = 1
         self.assertEqual(pets.lacks(), {})
+
+
+class TheStrider(unittest.TestCase):
+    def game(self, flute=3500, level=55, **grove) -> tuple[Grove, q.PetQuests]:
+        game = PetGame(level=60, bag={flute: 1})
+        game.player.enchants[flute] = level
+        grove = Grove(game, **grove)
+        return grove, q.PetQuests(game.runner, lambda: None, lambda goods: None, grove.trees)
+
+    def test_each_hatchling_becomes_its_strider(self):
+        for flute, bugle in q.BUGLES.items():
+            with self.subTest(flute=flute):
+                grove, quests = self.game(flute, level=57)
+                game = grove.game
+                with patch("l2_agent.pets.trees.time", grove.clock):
+                    for _ in range(400):
+                        step = quests.step(q.BIG_ADVENTURE)
+                        if isinstance(step, q.Trees) and grove.trees.next(grove.clock.now) is None:
+                            grove.clock.now += 300.0
+                            continue
+                        self.assertTrue(quests.advance(q.BIG_ADVENTURE), step)
+                        if q.BIG_ADVENTURE not in game.quests:
+                            break
+                self.assertEqual((game.item_count(flute), game.item_count(bugle), game.player.enchants[bugle]), (0, 1, 57))
+                self.assertEqual(grove.felled, [])
+                self.assertGreater(grove.lowest, 0.1)
+                self.assertFalse(quests._seen and q.BIG_ADVENTURE in game.quests)
+
+    def test_it_shows_the_hatchling_again_after_a_login(self):
+        grove, quests = self.game()
+        game = grove.game
+        quests.advance(q.BIG_ADVENTURE)
+        quests.advance(q.BIG_ADVENTURE)
+        self.assertEqual((game.quests[q.BIG_ADVENTURE], game.item_count(4325)), (2, 4))
+        state = game.scripts[q.BIG_ADVENTURE].state
+        state.setCond(3)
+        state.set("iCond", 100)  # she has seen it, before the login
+        quests.advance(q.BIG_ADVENTURE)
+        self.assertEqual(game.item_count(4422), 0)
+        quests.advance(q.BIG_ADVENTURE)
+        self.assertEqual(game.item_count(4422), 1)
+        self.assertIsNone(grove.pet)
+
+    def test_who_goes_for_it(self):
+        likes, not_ = player(status=0.8, exploration=0.8), player(status=0.2, exploration=0.2)
+        for persona, flutes, level, wanted in ((likes, {3501: 55}, 52, True), (likes, {3501: 54}, 52, False), (not_, {3501: 60}, 52, False),
+                                               (likes, {3501: 55, 3502: 20}, 52, False), (likes, {3501: 55}, 44, False)):
+            with self.subTest(flutes=flutes, level=level):
+                game = PetGame(level=level, bag=dict.fromkeys(flutes, 1))
+                game.player.enchants.update(flutes)
+                book = SimpleNamespace(called_by=lambda i: SimpleNamespace(item=i, first_level=35, foods=(4038,)) if i in q.FLUTES else None,
+                                       food_an_hour=lambda *a: 1000.0, fills=lambda i: 10)
+                choice = PetChoice(game, PetTaste(persona), book, lambda item: 100.0)
+                wish = PetWish(game, choice.taste, Mood(persona), choice)
+                quests = q.PetQuests(game.runner, choice.egg, lambda goods: None, Grove(game).trees)
+                desk = PetDesk(wish, quests, None, lambda item: True)
+                self.assertEqual(desk.quest(), q.BIG_ADVENTURE if wanted else None)
+                self.assertEqual(bool(desk.options()), wanted)
 
 
 class TheWish(unittest.TestCase):

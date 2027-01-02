@@ -21,6 +21,8 @@ from .book import PetBook, PetKind
 PET = 2
 #: the actions of the panel (``RequestActionUse.java``); following is switched on and off by the same one
 FOLLOW, ATTACK, STOP, SEND_BACK, RIDE = 15, 16, 17, 19, 38
+#: /dismount of the chat, which gets one off a hungry mount too (``Dismount.java``)
+GET_OFF = 62
 #: the call is a cast of 5 s, asked for again no sooner than 1.6 s later (FloodProtector.ini)
 CALL_S, CALL_AGAIN_S = 9.0, 1.7
 #: the list of its bag comes this soon after the pet
@@ -259,7 +261,11 @@ class PetControl:
     @_order("dismount")
     def dismount(self) -> bool:
         """Get off. The mount is back in its bugle then, to be called anew."""
-        return not self.riding or self._act(RIDE, lambda: not self.riding)
+        if not self.riding or self._act(RIDE, lambda: not self.riding):
+            return True
+        since = time.time()
+        self.session.send(packets.build_user_command(GET_OFF))
+        return self._until(lambda: not self.riding, since, ANSWER_S)
 
     # -- helpers ----------------------------------------------------------------------------------------------------
 
