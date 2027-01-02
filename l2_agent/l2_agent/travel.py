@@ -908,6 +908,21 @@ class Traveller:
         after = (there[-1].arrival if there else town).distance(goal.x, goal.y)
         return walk + rest - after >= SCROLL_SAVES
 
+    def on_foot_to(self, goal: Point) -> Point | None:
+        """Where the feet go first on the way to ``goal``: to a gatekeeper or there itself. ``None``: no way from here."""
+        hops = self.plan(goal)
+        return None if hops is None else self._stand(hops[0].npc_id) if hops else goal
+
+    def read_out(self, goal: Point) -> bool:
+        """
+        Back to town by a scroll, when its gatekeeper sends towards ``goal``; if it has one, scrolls work here and nobody it
+        leads would stay behind.
+        """
+        x, y, _ = self.session.position
+        town = min((stands for _, stands, _ in self._towns()), key=lambda p: p.distance(x, y), default=None)
+        return town is not None and bool(self.plan(goal, start=town)) and bool(self.session.item_count(SCROLL_OF_ESCAPE)) and time.time() >= self._no_scroll_until \
+            and (self.observer is None or self.observer.may_leave()) and self.escape()
+
     def _stand(self, npc_id: int) -> Point:
         """Where the gatekeeper stands."""
         return next(p for n, p, _ in self._network() if n == npc_id)

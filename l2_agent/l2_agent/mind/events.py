@@ -78,6 +78,8 @@ class EventFeed:
         self._trade_request_at = 0.0
         self._trade_state: tuple | None = None
         self._trade_result_at = 0.0
+        #: the trade window seen last: who gave something for nothing is known when it is closed
+        self._trade = None
         session.listeners.append(self._packet)
 
     def emit(self, kind: str, /, **data) -> Event:
@@ -124,6 +126,8 @@ class EventFeed:
             oid = s.trade_request[0]
             self.emit("trade_request", player=self.name_of(oid), object_id=oid)
         trade = s.trade
+        if trade is not None:
+            self._trade = trade
         state = None if trade is None else (len(trade.own), len(trade.other), trade.own_ok, trade.other_ok)
         if state != self._trade_state and trade is not None:
             self.emit("trade_changed", player=self.name_of(trade.partner_id), own=trade.own, other=trade.other,
@@ -131,7 +135,9 @@ class EventFeed:
         self._trade_state = state
         if s.trade_result and s.trade_result[1] > self._trade_result_at:
             self._trade_result_at = s.trade_result[1]
-            self.emit("trade_done", done=s.trade_result[0] == 1)
+            last, self._trade = self._trade, None
+            self.emit("trade_done", done=s.trade_result[0] == 1, player=self.name_of(last.partner_id) if last else None,
+                      gift=bool(last and last.other and not last.own))
         if now - self._heartbeat >= HEARTBEAT_S:
             self._heartbeat = now
             char = s.char

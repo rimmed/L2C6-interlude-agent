@@ -31,9 +31,9 @@ TEXT, LIST = 200, 12
 #: what is told whenever it happens. Of any other action of the journal only a failure is (the links clicked in dialogs alone
 #: would be more than all the rest)
 JOURNAL = frozenset(("class_change", "class_quest", "craft", "crystallize", "death", "enchant", "exchange", "finished", "learn",
-                     "quest_abort", "quest_log", "raid", "raise_accepted", "raise_scroll", "recipe", "revive"))
+                     "quest_abort", "quest_log", "raid", "raise_accepted", "raise_scroll", "recipe", "recommend", "revive"))
 MIND = frozenset(("ally_invite", "clan_invite", "clan_joined", "clan_left", "clan_level_up", "directive_failed", "party_joined",
-                  "party_left"))
+                  "party_left", "recommended"))
 #: no "craft" of the market: the journal tells each
 MARKET = frozenset(("craft_order", "craft_service", "crystals", "deal", "offline_back", "offline_leave",
                     "store_close", "store_open", "store_refused"))

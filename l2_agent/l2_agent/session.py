@@ -544,7 +544,7 @@ class Session:
                     info = packets.parse_char_info_head(body)
                     self.player_info[oid] = {k: info[k] for k in ("name", "race", "female", "base_class", "weapon")}
                     more = packets.parse_char_info_store(body)
-                    self.player_info[oid].update({k: more.get(k, 0) for k in ("clan_id", "pvp", "karma")})
+                    self.player_info[oid].update({k: more.get(k, 0) for k in ("clan_id", "pvp", "karma", "rec_have")})
                     self._note_store(oid, info["name"], x, y, more, now)
                 except (struct.error, KeyError, IndexError):
                     pass

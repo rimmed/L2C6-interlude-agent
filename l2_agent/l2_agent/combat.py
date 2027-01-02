@@ -132,6 +132,8 @@ SPOIL, SPOILED, SPOILS = 254, (612, 357), 2
 STRIKE_REST_S, STRIKE_IDLE_S, STRIKE_AGAIN_S = 240.0, 6.0, 10.0
 #: share of HP below which the character rests before it goes on through a dangerous place
 CAREFUL_HP = FIT_HP
+#: a monster that stands among too many is left alone for so long before it is looked at again
+CAMP_S = 15.0
 
 #: farther items the agent walks to before it asks the server to pick them up
 PICKUP_WALK = 150.0
@@ -200,6 +202,9 @@ class Fighter:
 
     #: it does not step about in the fight: the boss it holds would come along, away from those who strike it
     plants = False
+
+    #: of these monsters in sight those a fight is not begun with where they stand (:meth:`.hunting.Hunter._in_camps`)
+    off_limits: Callable[[list[dict]], list[dict]] | None = None
 
     def __init__(self, session: Session, nav: Navigator, cfg: CombatConfig | None = None, seed: int | None = None):
         self.session = session
@@ -310,6 +315,11 @@ class Fighter:
                         and entry.get("attacking_me_until", 0.0) <= now:
                     self.verdicts.refuse(entry["object_id"], "unwanted", "rules", now)
                     world.ignore_target(entry["object_id"], 30.0, now)
+        if self.off_limits is not None:
+            for entry in self.off_limits([e for e in world.char.radar.entries.values() if e["object_id"] != world.target_id
+                                          and e.get("attacking_me_until", 0.0) <= now]):
+                self.verdicts.refuse(entry["object_id"], "camp", "rules", now)
+                world.ignore_target(entry["object_id"], CAMP_S, now)
         executor.sync_cooldowns(now)
         if self.cfg.buff_potions:
             executor.drink_buff_potions(now)

@@ -45,8 +45,7 @@ public class RequestEvaluate extends ClientPacket
 			return;
 		}
 		
-		final Player target = player.getTarget().asPlayer();
-		if (target == null)
+		if (player.getTarget() == null)
 		{
 			player.sendPacket(SystemMessageId.SELECT_TARGET);
 			return;
@@ -58,13 +57,15 @@ public class RequestEvaluate extends ClientPacket
 			return;
 		}
 		
+		final Player target = player.getTarget().asPlayer();
+		
 		if (player.getLevel() < 10)
 		{
 			player.sendPacket(SystemMessageId.ONLY_CHARACTERS_OF_LEVEL_10_OR_ABOVE_ARE_AUTHORIZED_TO_MAKE_RECOMMENDATIONS);
 			return;
 		}
 		
-		if (player.getTarget() == player)
+		if (target == player)
 		{
 			player.sendPacket(SystemMessageId.YOU_CANNOT_RECOMMEND_YOURSELF);
 			return;

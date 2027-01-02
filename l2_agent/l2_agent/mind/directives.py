@@ -52,6 +52,7 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     "use_item": {"item_id": (int, True)},
     # a healer's buffs for a player near that is not of the party; volunteer: leaves it to another who is at it already
     "buff_player": {"player": (str, True), "volunteer": (bool, False)},
+    "recommend": {"player": (str, True), "reason": (str, False)},
     "auto_shots": {},
     "town": {},
     "shop": {},

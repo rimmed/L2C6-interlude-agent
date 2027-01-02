@@ -29,6 +29,9 @@ BOX24, MIMIC24, BOX42, BOX63 = 18266, 21802, 18272, 18279
 G2, G4 = 6666, 6668
 TABLE = {str(BOX24): [24, True, [[57, 2400.0], [956, 0.03]]], str(MIMIC24): [24, False, [[57, 500.0]]],
          str(BOX42): [42, True, [[57, 6600.0], [952, 0.03]]], str(BOX63): [63, True, [[57, 14000.0]]]}
+WILD, TAME, GREY, GUARD = 900, 901, 902, 903
+KINDS = {WILD: {"type": "Monster", "level": 24, "is_aggressive": True}, TAME: {"type": "Monster", "level": 24, "is_aggressive": False},
+         GREY: {"type": "Monster", "level": 10, "is_aggressive": True}, GUARD: {"type": "Guard", "level": 70, "is_aggressive": False}}
 PRICES = {THIEF_KEY: 83, G2: 200, 6667: 320, G4: 560, 6670: 1200}
 
 
@@ -36,7 +39,7 @@ class Session:
     def __init__(self, level=24, unlock=0, hp=1.0, **bag):
         self.bag = {int(k[1:]): n for k, n in bag.items()}
         self.char = SimpleNamespace(object_id=77, level=level, cur_hp=1000 * hp, max_hp=1000, skills=[{"id": 27, "level": unlock}] if unlock else [])
-        self.knowledge = SimpleNamespace(chests=lambda make: make(TABLE), item_price=lambda i: PRICES.get(i, 100), item_name=str)
+        self.knowledge = SimpleNamespace(chests=lambda make: make(TABLE), item_price=lambda i: PRICES.get(i, 100), item_name=str, npc=KINDS.get)
         self.npcs, self.position, self.sent, self.near = {}, (0, 0, 0), [], 0
         self.world = SimpleNamespace(dead=False, char=SimpleNamespace(radar=SimpleNamespace(entries={})), ignored=[],
                                      ignore_target=lambda oid, s, now: self.world.ignored.append(oid), pending_loot=[])
@@ -230,6 +233,34 @@ class VisitTest(unittest.TestCase):
         self.chest(oid=6)
         self.assertFalse(self.visit(time.time() + 60))
         self.assertTrue(self.visit(time.time() + 125))
+
+    def test_not_among_monsters(self):
+        def stands(*others, x=900):
+            self.s.npcs.clear()
+            self.s.sent.clear()
+            self.visit._left.clear()
+            self.visit._reuse.clear()
+            self.chest(x=x)
+            for i, (kind, at) in enumerate(others):
+                self.chest(kind, x=at, oid=20 + i)
+            return not self.visit(time.time())
+
+        self.assertTrue(stands((WILD, 1300)))  # by the chest
+        self.assertTrue(stands((WILD, 100)))  # by the way
+        self.assertFalse(stands((WILD, 1500)))
+        self.assertFalse(stands((WILD, -600)))
+        self.assertFalse(stands((TAME, 1000), (TAME, 100)))
+        self.assertTrue(stands((TAME, 1000), (TAME, 800)))  # a camp: one calls the other
+        self.assertFalse(stands((GREY, 1000), (GUARD, 1000), (GUARD, 950)))
+        self.assertTrue(self.s.sent)
+
+    def test_crowd_seen_at_the_chest(self):
+        chest = self.chest()
+        self.traveller.walk.side_effect = lambda *a, **k: self.chest(WILD, x=500, oid=9) is not None
+        now = time.time()
+        self.visit(now)
+        self.assertEqual(self.s.sent, [])
+        self.assertLess(self.visit._left[chest.object_id], now + 60)  # soon again, when they are gone
 
     def test_attacked_on_the_way(self):
         self.chest()

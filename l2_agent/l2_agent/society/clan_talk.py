@@ -138,6 +138,8 @@ class ClanTalk:
         self._needed: dict[tuple, float] = {}
         #: the leader: who has told it that the statue had no symbol of it; when it spoke of the quest last
         self._no_symbol: set[str] = set()
+        #: who has brought something for the clan's quest and is not thanked yet (:mod:`.recommend`)
+        self.helped: list[str] = []
         #: ... and where it said last that it hunts: x, y, when
         self._here = (0.0, 0.0, 0.0)
         self._quest_said: dict[str, float] = {}
@@ -582,6 +584,8 @@ class ClanTalk:
                 self.memory.save()
             if quest["part"] in ("have", "stuck", "no symbol"):
                 self._herb_news(speaker, quest["part"], int(quest.get("monster") or 0))
+            if quest["part"] == "have" and speaker not in self.helped:
+                self.helped.append(speaker)
             return quest["part"] in ("going", "have", "stuck", "no symbol")
         errand = self.me.get("errand") or {}
         if quest["part"] in GROUNDS:  # nobody goes to these alone

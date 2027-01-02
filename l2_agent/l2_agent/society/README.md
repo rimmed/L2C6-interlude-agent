@@ -18,6 +18,11 @@ python -m l2_agent.society answer Bramwell <id> "..."
 * `intents.py` - a request -> port commands and the key of the answer; only the party and friends are obeyed;
 * `favours.py` - an ask for buffs from outside the party, of a player or another agent: each agent decides by itself
   whether it does it (`buff_player`, `../mind/favour.py`) and what it says; called by its name it always answers;
+* `recommend.py` (`--recs`) - recommendations, the blue name: a good deed (a raise, a gift, buffs, half an hour in one
+  party, a raid boss ...) leaves a merit that halves every day; with the attitude and the persona it makes an agent
+  recommend the player (`recommend`, `../mind/recommend.py`), about once a day on average
+  (`python -m l2_agent.testing.recs_sim`, an estimate). It answers "рекніть плз" and "рек за рек", too. Needs the store's
+  migration `004_recommendations.sql`;
 * `talker.py` - whether to answer, template words, answers from the state (level, shots, where), manual backend;
 * `style.py` - the persona's typing (length, small letters, `)))`, typos); no Russian goes out;
 * `memory.py` - `<STATE_DIR>/social/<agent>.json`: last 20 lines per player, attitude -1..1, facts;

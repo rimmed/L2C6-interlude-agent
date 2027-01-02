@@ -189,7 +189,7 @@ class EasierTest(unittest.TestCase):
                 results.append(HuntResult(kills=kills, deaths=0, reason=reason))
                 h.hunt_ground(58.0, True, lambda: False, 600.0)
                 self.assertEqual(h._eased, eased)
-        self.assertEqual([low for low, _ in asked][:3], [55, 51, 47])
+        self.assertEqual([low for low, _ in asked][:3], [52, 48, 44])
 
 
 class BringTest(unittest.TestCase):

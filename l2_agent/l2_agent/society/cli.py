@@ -13,6 +13,7 @@
   seconds (900, +-30 %; skipped after an event, at once on a new level); when it fails the utility AI plays on;
   ``--market-chat``: its own WTS / WTB in the trade chat now and then (answers to the players' WTS / WTB
   and the haggling are always on);
+  ``--recs``: its agents recommend players for what they did and answer "рекніть плз" (:mod:`.recommend`);
 * ``pending AGENT`` - the lines waiting for a manual answer;
 * ``answer AGENT ID TEXT`` - answer one ("" says nothing);
 * ``people AGENT`` - whom the agent knows: attitude, facts, last line;
@@ -49,6 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--own-talk", action="store_true", help="its agents talk with each other (a test of the model)")
     r.add_argument("--market-chat", action="store_true")
     r.add_argument("--clans", action="store_true", help="its agents talk about clans: ads, requests, invitations")
+    r.add_argument("--recs", action="store_true", help="its agents give recommendations (the blue name)")
     r.add_argument("--sessions", type=float, default=0.0, metavar="SCALE",
                    help="its agents end their sessions by themselves, after SCALE times their stamina (2-10 h)")
     r.add_argument("--no-buff-hints", action="store_true", help="never name a buff the support has left out")
@@ -84,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         Society(args.accounts, manual=args.manual, lfp=args.lfp, llm=scheduler if args.llm else None, llm_log=llm_log,
                 planner=planner, tools=tools, own_talk=args.own_talk, market_chat=args.market_chat,
                 buff_hints=not args.no_buff_hints, parties=args.parties, sessions=args.sessions,
-                clans=args.clans).run()
+                clans=args.clans, recs=args.recs).run()
         return 0
     if args.cmd == "pending":
         path = SOCIAL_DIR / f"{args.agent}.pending.jsonl"

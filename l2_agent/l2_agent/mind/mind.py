@@ -50,6 +50,7 @@ from .favour import BuffFavour
 from .hot import HotReload
 from .party_play import PartyPlay
 from .port import MindPort
+from .recommend import Evaluation, HelpWatch
 from .rally import AHEAD, AT_EXIT, NOBODY, WITH, Rally
 from .tuning import Tuning
 
@@ -73,7 +74,7 @@ FAST = ("raid_news", "invite", "attack", "accept_invite", "decline_invite", "tra
         "gesture", "choose_room", "clan_invite", "clan_answer", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
         "clan_steer", "clan_call", "clan_put", "clan_errand")
 #: what a dead character cannot do: refused, not put off until it is raised
-LIVING = ("go_to", "travel", "scout", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item", "buff_player")
+LIVING = ("go_to", "travel", "scout", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item", "buff_player", "recommend")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -194,6 +195,8 @@ class Mind:
         self.talk.listen(self.port.past_chat(), time.time())  # what it said before a new login is not said again
         self.social = Social(s)
         self.favour = BuffFavour(character)
+        self.evaluation = Evaluation(character)
+        self.help_watch = HelpWatch(s, self.feed.emit)
         self.play: PartyPlay | None = None
         #: shots for the others of the party, brought from the players' market
         self.errand = PartyErrand(s)
@@ -941,6 +944,8 @@ class Mind:
             return self._use(a["item_id"])
         if k == "buff_player":
             return self.favour.give(a["player"], self._player(a["player"]), bool(a.get("volunteer")))
+        if k == "recommend":
+            return self.evaluation.give(a["player"], self._player(a["player"]), str(a.get("reason") or ""))
         if k == "auto_shots":
             c.equipment.auto_shots()
             self._shots_on_at = time.time()
@@ -1093,6 +1098,7 @@ class Mind:
         rally = Rally(self.session, c.traveller, lambda oid: PartyPlay(self.session, c.fighter, c.fighter.nav).where(oid))
         if leader and rally.beside(leader):  # from one ground to the next on foot, each by itself, they died in sight of each other
             return True, f"{WITH} {leader}"
+        rally.from_the_field(place)
         if rally.needed(place):
             met = rally.meet(place, leader, alone)
             if met in ("", NOBODY, AHEAD):
@@ -1498,7 +1504,7 @@ class Mind:
                  "potions": {str(i): n for i in POTIONS_SHOWN if (n := s.item_count(i))}}
         persona, mood = c.persona, c.mood
         return {
-            "buffs": self._buffs(now),
+            "buffs": self._buffs(now), "recs": self.evaluation.status(),
             "time": now, "account": c.account, "agent": c.agent, "name": s.conn.character_name, "class_id": char.class_id,
             "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,

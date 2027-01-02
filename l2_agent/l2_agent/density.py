@@ -27,6 +27,9 @@ from .knowledge import Point
 
 #: the most aggressive monsters around the spot for so many characters: (members, monsters)
 MOST = ((5, 7), (4, 3), (1, 2))
+#: one alone from this level up to HIGH takes none of them around the spot it hunts at. 2027-01-02, 13.5 hours of some 200
+#: characters of 40-45: 0.6 deaths an hour with none within 1500 (314 hours), 2.1 with one, 3.7 with two, 5 with more
+ALONE_NONE_FROM = 40
 #: for each member over five so many more (an estimate: the runs had no bigger party)
 EACH_MORE = 2
 #: the biggest pack (monsters that come at once for one that is hit) for anybody: a fifth member did not help
@@ -74,6 +77,8 @@ FROM_LEVEL = 8
 STEPS_FROM = 20
 #: spots this near to each other have one answer
 CELL = 200
+#: how far apart a way is looked at
+WAY_STEP = 800.0
 #: so many answers are kept
 KEPT = 5000
 
@@ -161,6 +166,17 @@ def worth(members: int, level: int, fierce: int = 0, tough: float = 1.0, under: 
     return LESS_EXP ** max(under - FULL_EXP, 0.0) * math.exp(-deaths * _by(DEATH_HOURS, level) / 2.0) / max(tough, 1.0)
 
 
+def past_too_many(density: Density, start: tuple[float, float, float], end, most: int) -> bool:
+    """Whether the straight way from ``start`` to ``end``, along the ground, leads past more than ``most`` aggressive monsters at a time, or a pack."""
+    (x0, y0, z), x1, y1 = start, end.x, end.y
+    n, ground, points = max(math.ceil(math.dist((x0, y0), (x1, y1)) / WAY_STEP), 1), getattr(density.session, "ground", None), []
+    for i in range(1, n + 1):
+        x, y = x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n
+        z = z if ground is None or (height := ground(x, y, z)) is None else height
+        points.append((x, y, z))
+    return any(fierce > most or pack > PACK for fierce, pack in zip(density.fierce(points), density.packs(points)))
+
+
 class Density:
     """The aggressive monsters around the spots one character thinks of."""
 
@@ -176,7 +192,8 @@ class Density:
     @property
     def most(self) -> int:
         """How many aggressive monsters around a spot the character with its party can take."""
-        return most_fierce(self.members, self.session.char.level)
+        level, members = self.session.char.level, self.members
+        return 0 if members == 1 and ALONE_NONE_FROM <= level < HIGH else most_fierce(members, level)
 
     def fierce(self, points: list[tuple[float, float, float]]) -> list[int]:
         """How many aggressive monsters live around each of ``points``; 0 while the knowledge service is away."""
@@ -227,12 +244,19 @@ class Density:
             known.update(zip(new, found))
         return [known[c] for c in cells]
 
-    def too_much(self, points: list[tuple[float, float, float]], fewer: int = 0) -> list[bool]:
+    def too_much(self, points: list[tuple[float, float, float]], fewer: int = 0, passing: bool = False,
+                 home: tuple[float, float, float] | None = None) -> list[bool]:
         """
         Whether each of ``points`` has more of them than the character with its party can take (or ``fewer`` than that), or
-        tougher ones.
+        tougher ones. ``passing``: to go there and talk, not to hunt.
+        ``home``: where it hunts all the same with so many around (a class quest), as many will do elsewhere too, only not more.
         """
-        most, tough = max(self.most - fewer, 0), most_tough(self.members)
+        most = most_fierce(self.members, self.session.char.level) if passing else self.most
+        most, tough = max(most - fewer, 0), most_tough(self.members)
+        if home is not None:
+            most, tough = max(most, self.fierce([home])[0]), max(tough, self.tough([home])[0])
+            if self.swarmed([home])[0]:
+                return [n > most or hp > tough for n, hp in zip(self.fierce(points), self.tough(points))]
         return [n > most or hp > tough or swarm
                 for n, hp, swarm in zip(self.fierce(points), self.tough(points), self.swarmed(points))]
 

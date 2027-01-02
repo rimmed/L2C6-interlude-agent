@@ -40,6 +40,7 @@ from .llm_backend import LLMTalkerBackend
 from .market_talk import MarketTalk, deal_words
 from .memory import FRIEND_FROM, SOCIAL_DIR, SocialState
 from .party_finder import PartyFinder, Say
+from .recommend import Recommender
 from .router import (
     COMMAND,
     FAREWELL,
@@ -177,7 +178,7 @@ class Society:
                  root: Path | None = None, social_dir: Path | None = None, persona_dir: Path | None = None,
                  llm=None, llm_log=None, planner=None, tools=None, own_talk: bool = False, market_chat: bool = False,
                  buff_hints: bool = True, parties: bool = False, sessions: float = 0.0, clans: bool = False,
-                 clan_dir: Path | None = None):
+                 clan_dir: Path | None = None, recs: bool = False):
         self.own_talk = own_talk  # its agents talk with each other as with players (a test of the model)
         self.rng = rng or random.Random()
         self.manual = manual
@@ -204,6 +205,8 @@ class Society:
         self.phrases = PhraseMemory()
         self.buffs = BuffReminder(self.rng, hints=buff_hints, memory=self.phrases)
         self.favours = Favours(self.rng)
+        #: its agents recommend players, the blue name (:mod:`.recommend`); ``None``: they do not
+        self.recs = Recommender(self.rng) if recs else None
         self.backends = {}  # agent -> the backend asked first (manual or llm), its answer polled
         self.decided: dict[tuple, float] = {}
         self.scheduled: list[Scheduled] = []
@@ -295,7 +298,9 @@ class Society:
             for event in link.cursor.read():
                 if link.session is not None:
                     link.session.event(event, now)
-                if link.clan_talk is not None and link.clan_talk.event(event, now):
+                if self.recs is not None and self._recommends(link, event, now):
+                    pass  # an ask for a recommendation: nobody else answers it
+                elif link.clan_talk is not None and link.clan_talk.event(event, now):
                     self._party_line(link, event, now)
                 elif self.parties and link.finder.event(event, now):
                     self._party_line(link, event, now)
@@ -327,6 +332,8 @@ class Society:
             self._when_quiet(link, now)
         self._answers(now)
         self._favours(self.favours.step(now), now)
+        if self.recs is not None:
+            self._favours(self.recs.step(self.links, now), now, "recommend")
         for s in sorted([s for s in self.scheduled if s.due <= now], key=lambda s: s.due):
             self.scheduled.remove(s)
             channel = s.channel
@@ -449,13 +456,13 @@ class Society:
                            list(out.then), tries=TRIES if out.kind == "clan_talk" else 0,
                            after=after)
 
-    def _party_line(self, link: Link, e: dict, now: float) -> None:
+    def _party_line(self, link: Link, e: dict, now: float, kind: str = "party_heard") -> None:
         """A line the party search has taken: remembered like any other, answered by nobody else."""
         speaker, channel, text = (str(e.get(k) or "") for k in ("name", "channel", "text"))
         self.phrases.heard(speaker, text, now, OWN_LINE_S)
         if channel in ("whisper", "party"):
             link.state.conversations.add(speaker, speaker, text, channel, now)
-            self._record({"agent": link.name, "speaker": speaker, "channel": channel, "text": text, "kind": "party_heard"})
+            self._record({"agent": link.name, "speaker": speaker, "channel": channel, "text": text, "kind": kind})
 
     def _when_quiet(self, link: Link, now: float) -> None:
         """What was put off until the fight is over: "сідаємо після цих"."""
@@ -620,11 +627,23 @@ class Society:
             return routed.channel, ""
         return ("party" if routed.channel == "party" or routed.speaker in link.party else "all"), ""
 
-    def _favours(self, answers: list[Answer], now: float) -> None:
-        """Buffs for a player outside the party: the commands and the words of :class:`.Favours`."""
+    def _recommends(self, link: Link, e: dict, now: float) -> bool:
+        """An event for :class:`.Recommender`; whether it was an ask for a recommendation."""
+        self._favours(self.recs.event(link, e, now), now, "recommend")
+        if e.get("kind") in ("directive_done", "directive_failed", "directive_replaced", "ack"):
+            self._favours(self.recs.ended(link, e, now), now, "recommend")
+        said = self.recs.hears(link, e, {o.name for o in self.links}, now) if e.get("kind") == "chat" else None
+        if said is None:
+            return False
+        self._party_line(link, e, now, "rec_heard")
+        self._favours(said, now, "recommend")
+        return True
+
+    def _favours(self, answers: list[Answer], now: float, intent: str = "buff") -> None:
+        """What :class:`.Favours` (buffs for a player outside the party) and :class:`.Recommender` do and say."""
         for a in answers:
             line = {"speaker": a.routed.speaker, "channel": a.routed.channel, "text": a.routed.text, "kind": COMMAND,
-                    "intent": "buff", "backend": "favours", "plan": a.key or a.command["kind"]}
+                    "intent": intent, "backend": "favours", "plan": a.key or a.command["kind"]}
             if a.command:
                 self._send(a.link, a.command)
                 self._record({**line, "agent": a.link.name, "answer": None})
@@ -686,6 +705,8 @@ class Society:
             if self.parties and (command["kind"] in PARTY_TIES
                                  or link.finder.busy and command["kind"] in PARTY_BUSINESS):
                 continue
+            if command["kind"] == "recommend":
+                continue  # the rules decide on it
             if command["kind"] == "buff_player":
                 player = str(command["args"].get("player") or "")
                 if self.favours.planned(link, player, {o.name for o in self.links if o is not link and _same_clan(o, link)}, now):
