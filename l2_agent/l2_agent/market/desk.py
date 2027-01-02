@@ -892,6 +892,10 @@ class MarketDesk:
     def chosen(self, path: str) -> list[Decision]:
         return [d for d in self.decisions if d.path == path]
 
+    def to_stow(self) -> set[int]:
+        """What goes to the warehouse. What waits for a talk in the chat stays in the bag, and is no reason to go there."""
+        return {d.batch.item_id for d in self.chosen("keep") if not d.extra.get("talk")}
+
     def held(self) -> set[int]:
         """Items the merchant must not get: those going to a store or the warehouse."""
         own = (self.craft.products() if self.craft is not None else set()) | set(self._keeps())
@@ -1523,7 +1527,7 @@ class MarketDesk:
         """Stow the batches decided for the warehouse (or ``item_ids``) in the nearest private warehouse."""
         if self.trader is None or self.traveller is None:
             return []
-        ids = item_ids if item_ids is not None else {d.batch.item_id for d in self.chosen("keep") if not d.extra.get("talk")}
+        ids = item_ids if item_ids is not None else self.to_stow()
         if not ids:
             return []
         for _ in range(2):  # the nearest may be a freightman: then the next one

@@ -236,6 +236,23 @@ class DeadTest(unittest.TestCase):
         mind._take({"kind": "trade_confirm", "why": "x"})
         self.assertEqual(order[-1], "at once")
 
+    def test_who_swims_ashore_tells_the_end_of_the_command(self):
+        """2027-01-02: nobody was told that the way to the party was over: 25 minutes in town."""
+        from l2_agent.breath import Drowning
+        from l2_agent.mind.mind import Mind
+
+        mind, told = Mind.__new__(Mind), []
+
+        def act(_directive):
+            raise Drowning("out of breath")
+
+        mind.book, mind.hot_reload, mind.logout, mind._act = DirectiveBook(), lambda: [], False, act
+        mind.feed = SimpleNamespace(emit=lambda kind, **a: told.append((kind, a["what"])))
+        mind.book.add(parse_command({"kind": "travel", "args": {"place": "Alligator Island"}, "why": "x"}))
+        with self.assertRaises(Drowning):
+            mind.run_actions()
+        self.assertEqual(told, [("directive_failed", "travel")])
+
     def test_a_new_word_ends_a_break(self):
         """2026-12-28: a player that waits on the market for another takes the trade when it comes, not minutes later."""
         from l2_agent.mind.mind import Mind

@@ -93,14 +93,17 @@ class Dungeons:
 
     # -- in --------------------------------------------------------------------------------------------------------
 
-    def enter(self, d: Dungeon) -> bool:
-        """Go to ``d``, dive down to its gatekeeper and get in; ``True`` once the character stands inside."""
+    def enter(self, d: Dungeon, until=lambda: False) -> bool:
+        """
+        Go to ``d``, dive down to its gatekeeper and get in; ``True`` once the character stands inside. ``until`` calls it off
+        on the way there, not under water any more.
+        """
         s = self.session
         self.refusal = ""
         if self.inside() is d:
             return True
         if self.in_hall() is not d:
-            if not self.dive(d):
+            if not self.dive(d, until):
                 return False
         dialog = self.traveller.visit(d.entrance_keeper, by_foot=True)
         link = self.talker.choose(dialog, rf"_{d.kind} \d")
@@ -122,15 +125,18 @@ class Dungeons:
         log.info("%s: %s", d.title, self.refusal)
         return False
 
-    def dive(self, d: Dungeon) -> bool:
+    def dive(self, d: Dungeon, until=lambda: False) -> bool:
         """From wherever the character is to the hall of ``d``'s gatekeeper, under water from the pool on."""
         s, t = self.session, self.traveller
         edge = self._edge(d)
         if edge is None:
             self.refusal = "no way to the pool"
             return False
-        if s.distance(edge.x, edge.y) > 1500 and not t.reach(edge, arrive=600):
+        if s.distance(edge.x, edge.y) > 1500 and not t.reach(edge, arrive=600, interrupt=until):
             self.refusal = "the way to the pool failed"
+            return False
+        if until():
+            self.refusal = "called off"
             return False
         if not t.walk(edge, arrive=60, timeout=120):
             self.refusal = "not at the pool's edge"

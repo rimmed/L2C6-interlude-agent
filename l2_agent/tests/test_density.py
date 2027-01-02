@@ -240,6 +240,18 @@ class AloneTest(unittest.TestCase):
             ground = hunter._choose_ground(level - 1.0, False)
             self.assertEqual(ground and ground["name"], found)
 
+    def test_a_small_purse_takes_the_cheapest_ground(self):
+        """2027-01-02: 39 000 of 50 000 adena went for a ground beyond Schuttgart, and it stood in Rune with 19 for the day."""
+        hunter = self.hunter()
+        k, t, s = hunter.session.knowledge, hunter.traveller, hunter.session
+        s.char.level, s.adena, k.fierce_at = 41, 50000, lambda points, _level: [0] * len(points)
+        rows = [{"name": n, "level": 38, "count": 5, "cx": x, "cy": 0, "cz": 0} for n, x in (("near", LOOSE), ("far", 90000))]
+        k.hunting_grounds = lambda *a, **kw: rows
+        hunter._elsewhere, hunter._has_way = lambda: [], lambda g: True
+        t.plan, t.fare = lambda *a, **kw: None, lambda goal: 39000 if goal.x > LOOSE else 18000
+        self.assertEqual({hunter._choose_ground(40.0, False)["name"] for _ in range(20)}, {"near"})
+        self.assertEqual(hunter._unreachable, type(hunter._unreachable)(), "dear is not out of reach")
+
     def test_the_rim_of_an_ant_hill(self):
         hunter = self.hunter()
         points = [Point(x, 0, 0) for x in range(6)]
