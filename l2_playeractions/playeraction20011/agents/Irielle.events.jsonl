@@ -1,0 +1,111 @@
+{"id": 1, "time": 1798827963.15, "kind": "agent_started", "account": "ptyes01", "name": "Irielle"}
+{"id": 2, "time": 1798827965.31, "kind": "ack", "command_id": "c1798827965-fdd060", "ok": true, "what": "hold"}
+{"id": 3, "time": 1798828053.42, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [104426, 33746, -3800], "level": 48, "exp": 35362046, "adena": 719308, "shots": 1959, "potions": 100, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 4, "time": 1798828143.67, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [104426, 33746, -3800], "level": 48, "exp": 35362046, "adena": 719308, "shots": 1959, "potions": 100, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 5, "time": 1798828148.32, "kind": "chat", "channel": "shout", "name": "shalen", "text": "помер, відбій", "own": false}
+{"id": 6, "time": 1798828233.83, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [104426, 33746, -3800], "level": 48, "exp": 35362046, "adena": 719308, "shots": 1959, "potions": 100, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 7, "time": 1798828239.89, "kind": "chat", "channel": "shout", "name": "Sharida", "text": "гг, лвл 42", "own": false}
+{"id": 8, "time": 1798828313.14, "kind": "player_near", "name": "Lysandriel", "object_id": 268486825, "base_class": 30, "distance": 0}
+{"id": 9, "time": 1798828320.49, "kind": "ack", "command_id": "c1798828320-c966fa", "ok": true, "what": "invite"}
+{"id": "c1798828320-c966fa", "time": 1798828320.49, "kind": "directive_done", "what": "invite", "note": "asked"}
+{"id": 11, "time": 1798828324.02, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [104426, 33746, -3800], "level": 48, "exp": 35362046, "adena": 719308, "shots": 1959, "potions": 100, "kills": 0, "hits": 0, "casts": 0, "dealt": 0, "taken": 0}
+{"id": 12, "time": 1798828330.68, "kind": "invite_answer", "name": "Lysandriel", "accepted": false, "directive": "c1798828320-c966fa"}
+{"id": 13, "time": 1798828356.74, "kind": "trade_request", "player": "Lysandriel", "object_id": 268486825}
+{"id": 14, "time": 1798828365.83, "kind": "ack", "command_id": "c1798828365-c463c6", "ok": true, "what": "invite"}
+{"id": "c1798828365-c463c6", "time": 1798828365.83, "kind": "directive_done", "what": "invite", "note": "asked"}
+{"id": 16, "time": 1798828380.69, "kind": "party_invite", "name": "Lysandriel", "distribution": 1}
+{"id": 17, "time": 1798828381.96, "kind": "ack", "command_id": "c1798828381-37dc2b", "ok": true, "what": "accept_invite"}
+{"id": "c1798828381-37dc2b", "time": 1798828381.96, "kind": "directive_done", "what": "accept_invite", "note": ""}
+{"id": 19, "time": 1798828382.26, "kind": "party_joined", "members": ["Lysandriel"], "leader": "Lysandriel"}
+{"id": 20, "time": 1798828384.26, "kind": "ack", "command_id": "c1798828384-eea62a", "ok": true, "what": "accept_invite"}
+{"id": "c1798828384-eea62a", "time": 1798828384.26, "kind": "directive_failed", "what": "accept_invite", "note": "no invitation"}
+{"id": 22, "time": 1798828385.86, "kind": "invite_answer", "name": "Lysandriel", "accepted": false, "why": "no answer", "directive": "c1798828365-c463c6"}
+{"id": 23, "time": 1798828412.32, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "веди", "own": false}
+{"id": 24, "time": 1798828414.53, "kind": "heartbeat", "hp": 100, "mp": 99, "at": [104426, 33746, -3800], "level": 48, "exp": 35362046, "adena": 719308, "shots": 1953, "potions": 100, "kills": 0, "hits": 0, "casts": 2, "dealt": 0, "taken": 0}
+{"id": "c1798827965-fdd060", "time": 1798828415.6, "kind": "directive_replaced", "what": "hold"}
+{"id": 26, "time": 1798828415.6, "kind": "ack", "command_id": "c1798828415-09ac16", "ok": true, "what": "hold"}
+{"id": 27, "time": 1798828416.41, "kind": "ack", "command_id": "c1798828416-8bd686", "ok": true, "what": "go_to"}
+{"id": "c1798828416-8bd686", "time": 1798828426.21, "kind": "directive_done", "what": "go_to", "note": "at (104670, 34936, -4184)"}
+{"id": 29, "time": 1798828427.71, "kind": "ack", "command_id": "c1798828427-50b6b7", "ok": true, "what": "go_to"}
+{"id": "c1798828427-50b6b7", "time": 1798828439.25, "kind": "directive_done", "what": "go_to", "note": "at (105170, 36212, -4600)"}
+{"id": 31, "time": 1798828439.5, "kind": "ack", "command_id": "c1798828439-db9738", "ok": true, "what": "go_to"}
+{"id": 32, "time": 1798828451.85, "kind": "ack", "command_id": "c1798828451-9d0fc6", "ok": true, "what": "go_to"}
+{"id": "c1798828439-db9738", "time": 1798828451.96, "kind": "directive_done", "what": "go_to", "note": "at (106522, 36931, -4576)"}
+{"id": "c1798828451-9d0fc6", "time": 1798828465.86, "kind": "directive_done", "what": "go_to", "note": "at (107373, 38883, -4568)"}
+{"id": "c1798828415-09ac16", "time": 1798828467.21, "kind": "directive_replaced", "what": "hold"}
+{"id": 36, "time": 1798828467.21, "kind": "ack", "command_id": "c1798828467-ebfe87", "ok": true, "what": "lead"}
+{"id": 37, "time": 1798828479.77, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "веди", "own": false}
+{"id": 38, "time": 1798828488.37, "kind": "chat", "channel": "trade", "name": "Sharida", "text": "WTS шкіра, Braided Hemp, стебла недорого, Hunters Village", "own": false}
+{"id": 39, "time": 1798828508.34, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [107880, 39272, -4448], "level": 48, "exp": 35362046, "adena": 719308, "shots": 1953, "potions": 100, "kills": 0, "hits": 0, "casts": 2, "dealt": 0, "taken": 0}
+{"id": "c1798828467-ebfe87", "time": 1798828517.96, "kind": "directive_replaced", "what": "lead"}
+{"id": 41, "time": 1798828517.96, "kind": "ack", "command_id": "c1798828517-7b0610", "ok": true, "what": "lead"}
+{"id": 42, "time": 1798828527.57, "kind": "chat", "channel": "trade", "name": "nemorko", "text": "продам замша, шкури, стебла, пишіть, Hunters Village", "own": false}
+{"id": "c1798828517-7b0610", "time": 1798828550.12, "kind": "directive_replaced", "what": "lead"}
+{"id": 44, "time": 1798828550.12, "kind": "ack", "command_id": "c1798828550-f905d5", "ok": true, "what": "lead"}
+{"id": 45, "time": 1798828588.41, "kind": "said", "channel": "party", "text": "сяду, поки нікого", "to": "", "directive": "c1798828550-f905d5"}
+{"id": 46, "time": 1798828588.41, "kind": "chat", "channel": "party", "name": "Irielle", "text": "сяду, поки нікого", "own": true}
+{"id": 47, "time": 1798828598.81, "kind": "heartbeat", "hp": 100, "mp": 74, "at": [107589, 38523, -4616], "level": 48, "exp": 35417764, "adena": 730078, "shots": 1878, "potions": 100, "kills": 4, "hits": 0, "casts": 33, "dealt": 17585, "taken": 413}
+{"id": 48, "time": 1798828623.08, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "за мною, проведу де багато мобів", "own": false}
+{"id": 49, "time": 1798828630.26, "kind": "chat", "channel": "trade", "name": "Sharida", "text": "WTB сс д, пм, Hunters Village", "own": false}
+{"id": 50, "time": 1798828639.7, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "за мною", "own": false}
+{"id": 51, "time": 1798828643.42, "kind": "chat", "channel": "shout", "name": "venelko", "text": "збираю паті в Foerst of Mirrors 35-45, треба саппорт і дд", "own": false}
+{"id": "c1798828550-f905d5", "time": 1798828661.89, "kind": "directive_replaced", "what": "lead"}
+{"id": 53, "time": 1798828661.89, "kind": "ack", "command_id": "c1798828661-f59453", "ok": true, "what": "party_play"}
+{"id": 54, "time": 1798828688.89, "kind": "heartbeat", "hp": 100, "mp": 76, "at": [109778, 40386, -4603], "level": 48, "exp": 35431931, "adena": 730078, "shots": 1857, "potions": 100, "kills": 5, "hits": 0, "casts": 42, "dealt": 21523, "taken": 466}
+{"id": 55, "time": 1798828745.47, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "веди", "own": false}
+{"id": "c1798828661-f59453", "time": 1798828746.66, "kind": "directive_replaced", "what": "party_play"}
+{"id": 57, "time": 1798828746.66, "kind": "ack", "command_id": "c1798828746-d61572", "ok": true, "what": "lead"}
+{"id": 58, "time": 1798828779.1, "kind": "heartbeat", "hp": 100, "mp": 55, "at": [112722, 41341, -4606], "level": 48, "exp": 35482629, "adena": 739174, "shots": 1791, "potions": 100, "kills": 8, "hits": 0, "casts": 67, "dealt": 36997, "taken": 830}
+{"id": 59, "time": 1798828787.26, "kind": "said", "channel": "party", "text": "там купа агресивних, не тягнемо", "to": "", "directive": "c1798828746-d61572"}
+{"id": 60, "time": 1798828787.26, "kind": "chat", "channel": "party", "name": "Irielle", "text": "там купа агресивних, не тягнемо", "own": true}
+{"id": 61, "time": 1798828869.49, "kind": "heartbeat", "hp": 100, "mp": 7, "at": [112661, 41337, -4624], "level": 48, "exp": 35547969, "adena": 745013, "shots": 1674, "potions": 100, "kills": 11, "hits": 1, "casts": 112, "dealt": 56839, "taken": 2250}
+{"id": 62, "time": 1798828900.93, "kind": "chat", "channel": "shout", "name": "shalen", "text": "дд 41 шукає паті в Hunters Village", "own": false}
+{"id": 63, "time": 1798828959.81, "kind": "heartbeat", "hp": 100, "mp": 0, "at": [114978, 40357, -4504], "level": 48, "exp": 35589995, "adena": 750420, "shots": 1638, "potions": 100, "kills": 14, "hits": 12, "casts": 127, "dealt": 68768, "taken": 2624}
+{"id": 64, "time": 1798829049.98, "kind": "heartbeat", "hp": 100, "mp": 77, "at": [114417, 40198, -4472], "level": 48, "exp": 35627001, "adena": 753422, "shots": 1617, "potions": 100, "kills": 16, "hits": 17, "casts": 137, "dealt": 79385, "taken": 2668}
+{"id": 65, "time": 1798829060.12, "kind": "said", "channel": "party", "text": "сиди на ману, я чекаю", "to": "", "directive": "c1798828746-d61572"}
+{"id": 66, "time": 1798829060.12, "kind": "chat", "channel": "party", "name": "Irielle", "text": "сиди на ману, я чекаю", "own": true}
+{"id": 67, "time": 1798829142.08, "kind": "heartbeat", "hp": 100, "mp": 74, "at": [114735, 40868, -4592], "level": 48, "exp": 35664007, "adena": 760002, "shots": 1572, "potions": 100, "kills": 18, "hits": 17, "casts": 154, "dealt": 89819, "taken": 2668}
+{"id": 68, "time": 1798829172.76, "kind": "chat", "channel": "trade", "name": "RedBlade77", "text": "WTS кістки, Iron Boots Design недорого, Hunters Village", "own": false}
+{"id": 69, "time": 1798829232.24, "kind": "heartbeat", "hp": 100, "mp": 65, "at": [114381, 40297, -4472], "level": 48, "exp": 35715180, "adena": 768652, "shots": 1515, "potions": 100, "kills": 21, "hits": 18, "casts": 178, "dealt": 104944, "taken": 3030}
+{"id": 70, "time": 1798829270.46, "kind": "chat", "channel": "trade", "name": "WildTiger77", "text": "продам Braided Hemp, Red Crescent Earring, Necklace of Devotion, пишіть, Hunters Village)))", "own": false}
+{"id": 71, "time": 1798829300.93, "kind": "chat", "channel": "shout", "name": "RedBlade77", "text": "паті в Alligator Island, потрібен хіл і дд, 36-46, пм", "own": false}
+{"id": 72, "time": 1798829322.25, "kind": "heartbeat", "hp": 86, "mp": 35, "at": [114222, 40850, -4568], "level": 48, "exp": 35766353, "adena": 777664, "shots": 1446, "potions": 100, "kills": 24, "hits": 19, "casts": 205, "dealt": 119324, "taken": 3352}
+{"id": 73, "time": 1798829391.35, "kind": "chat", "channel": "trade", "name": "Sharida", "text": "WTB сс д, пм, Hunters Village", "own": false}
+{"id": 74, "time": 1798829412.55, "kind": "heartbeat", "hp": 93, "mp": 13, "at": [114505, 40798, -4592], "level": 48, "exp": 35822546, "adena": 782648, "shots": 1386, "potions": 100, "kills": 28, "hits": 20, "casts": 228, "dealt": 137359, "taken": 3560}
+{"id": 75, "time": 1798829492.74, "kind": "said", "channel": "party", "text": "мана є? чекаю", "to": "", "directive": "c1798828746-d61572"}
+{"id": 76, "time": 1798829492.74, "kind": "chat", "channel": "party", "name": "Irielle", "text": "мана є? чекаю", "own": true}
+{"id": 77, "time": 1798829503.05, "kind": "heartbeat", "hp": 97, "mp": 0, "at": [114240, 40724, -4568], "level": 48, "exp": 35859552, "adena": 788558, "shots": 1341, "potions": 100, "kills": 30, "hits": 31, "casts": 249, "dealt": 150931, "taken": 3913}
+{"id": 78, "time": 1798829593.26, "kind": "heartbeat", "hp": 97, "mp": 66, "at": [114451, 40790, -4592], "level": 48, "exp": 35910433, "adena": 797788, "shots": 1314, "potions": 100, "kills": 33, "hits": 32, "casts": 263, "dealt": 161842, "taken": 4121}
+{"id": 79, "time": 1798829645.22, "kind": "said", "channel": "party", "text": "там забагато агресивних", "to": "", "directive": "c1798828746-d61572"}
+{"id": 80, "time": 1798829645.22, "kind": "chat", "channel": "party", "name": "Irielle", "text": "там забагато агресивних", "own": true}
+{"id": 81, "time": 1798829683.35, "kind": "heartbeat", "hp": 100, "mp": 84, "at": [112965, 41259, -4608], "level": 48, "exp": 35937717, "adena": 800331, "shots": 1281, "potions": 100, "kills": 35, "hits": 32, "casts": 277, "dealt": 172740, "taken": 4253}
+{"id": 82, "time": 1798829686.11, "kind": "said", "channel": "party", "text": "до тих мобів звідси не дійти", "to": "", "directive": "c1798828746-d61572"}
+{"id": 83, "time": 1798829686.11, "kind": "chat", "channel": "party", "name": "Irielle", "text": "до тих мобів звідси не дійти", "own": true}
+{"id": 84, "time": 1798829726.96, "kind": "said", "channel": "party", "text": "моби то вище, то нижче нас", "to": "", "directive": "c1798828746-d61572"}
+{"id": 85, "time": 1798829727.12, "kind": "chat", "channel": "party", "name": "Irielle", "text": "моби то вище, то нижче нас", "own": true}
+{"id": 86, "time": 1798829773.45, "kind": "heartbeat", "hp": 100, "mp": 94, "at": [112874, 41238, -4616], "level": 48, "exp": 35965001, "adena": 803661, "shots": 1233, "potions": 100, "kills": 37, "hits": 33, "casts": 296, "dealt": 181935, "taken": 4550}
+{"id": 87, "time": 1798829798.79, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "за мною", "own": false}
+{"id": "c1798828746-d61572", "time": 1798829799.79, "kind": "directive_replaced", "what": "lead"}
+{"id": 89, "time": 1798829799.79, "kind": "ack", "command_id": "c1798829799-b04b2e", "ok": true, "what": "party_play"}
+{"id": 90, "time": 1798829845.67, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "за мною", "own": false}
+{"id": 91, "time": 1798829863.96, "kind": "heartbeat", "hp": 100, "mp": 88, "at": [107440, 41760, -4608], "level": 48, "exp": 35987369, "adena": 807458, "shots": 1200, "potions": 100, "kills": 38, "hits": 33, "casts": 309, "dealt": 188660, "taken": 4885}
+{"id": 92, "time": 1798829875.54, "kind": "chat", "channel": "party", "name": "Lysandriel", "text": "тут будемо. веди", "own": false}
+{"id": "c1798829799-b04b2e", "time": 1798829878.82, "kind": "directive_replaced", "what": "party_play"}
+{"id": 94, "time": 1798829878.82, "kind": "ack", "command_id": "c1798829878-74e989", "ok": true, "what": "lead"}
+{"id": 95, "time": 1798829954.05, "kind": "heartbeat", "hp": 100, "mp": 85, "at": [107317, 41598, -4632], "level": 48, "exp": 36045876, "adena": 813891, "shots": 1134, "potions": 100, "kills": 42, "hits": 33, "casts": 334, "dealt": 206314, "taken": 5059}
+{"id": 96, "time": 1798829994.64, "kind": "said", "channel": "party", "text": "там купа агресивних, не тягнемо", "to": "", "directive": "c1798829878-74e989"}
+{"id": 97, "time": 1798829994.64, "kind": "chat", "channel": "party", "name": "Irielle", "text": "там купа агресивних, не тягнемо", "own": true}
+{"id": 98, "time": 1798830044.41, "kind": "heartbeat", "hp": 100, "mp": 91, "at": [104314, 42296, -4632], "level": 48, "exp": 36079763, "adena": 816423, "shots": 1092, "potions": 100, "kills": 44, "hits": 33, "casts": 351, "dealt": 217591, "taken": 5146}
+{"id": 99, "time": 1798830127.05, "kind": "chat", "channel": "shout", "name": "LastKnight", "text": "паті в Forest of Mirrors, потрібен хіл і дд, 35-45, пм", "own": false}
+{"id": 100, "time": 1798830134.63, "kind": "heartbeat", "hp": 100, "mp": 43, "at": [104296, 42058, -4632], "level": 48, "exp": 36129881, "adena": 824341, "shots": 978, "potions": 100, "kills": 47, "hits": 35, "casts": 398, "dealt": 236017, "taken": 7575}
+{"id": 101, "time": 1798830161.05, "kind": "said", "channel": "party", "text": "набирай ману, чекаю", "to": "", "directive": "c1798829878-74e989"}
+{"id": 102, "time": 1798830161.05, "kind": "chat", "channel": "party", "name": "Irielle", "text": "набирай ману, чекаю", "own": true}
+{"id": 103, "time": 1798830225.1, "kind": "heartbeat", "hp": 86, "mp": 29, "at": [104070, 42043, -4627], "level": 48, "exp": 36160148, "adena": 832093, "shots": 924, "potions": 100, "kills": 50, "hits": 35, "casts": 418, "dealt": 244637, "taken": 7952}
+{"id": 104, "time": 1798830315.56, "kind": "heartbeat", "hp": 81, "mp": 67, "at": [105523, 41359, -4632], "level": 48, "exp": 36250756, "adena": 843966, "shots": 813, "potions": 100, "kills": 56, "hits": 35, "casts": 463, "dealt": 274109, "taken": 8494}
+{"id": 105, "time": 1798830379.0, "kind": "party_changed", "joined": [], "left": ["Lysandriel"]}
+{"id": "c1798829878-74e989", "time": 1798830392.45, "kind": "directive_replaced", "what": "lead"}
+{"id": 107, "time": 1798830392.45, "kind": "ack", "command_id": "c1798830392-d61d4b", "ok": true, "what": "hold"}
+{"id": 108, "time": 1798830405.61, "kind": "heartbeat", "hp": 100, "mp": 100, "at": [105607, 41299, -4632], "level": 48, "exp": 36329845, "adena": 855663, "shots": 726, "potions": 100, "kills": 60, "hits": 39, "casts": 498, "dealt": 292087, "taken": 8953}
+{"id": 109, "time": 1798830412.81, "kind": "ack", "command_id": "c1798830412-4bdf7c", "ok": true, "what": "log_out"}
+{"id": "c1798830412-4bdf7c", "time": 1798830435.86, "kind": "directive_done", "what": "log_out", "note": ""}
+{"id": 111, "time": 1798830435.87, "kind": "agent_stopped"}
