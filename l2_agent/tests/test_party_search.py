@@ -852,11 +852,11 @@ class FinderTest(unittest.TestCase):
 
     def test_a_leader_out_hunting_is_followed_soon_however_far(self):
         """2026-12-30: a healer waited five minutes for a leader far off, who stood and waited for its healer."""
-        for in_town, goes in ((False, True), (True, False)):
-            with self.subTest(in_town=in_town):
+        for in_town, far, goes in ((False, 12000, True), (True, 12000, False), (False, 360000, False)):
+            with self.subTest(in_town=in_town, far=far):
                 self.setUp()
                 self.role = "dps"
-                lead = [{"name": "Lead", "class_id": 4, "level": 26, "leader": True, "distance": 12000, "in_town": in_town}]
+                lead = [{"name": "Lead", "class_id": 4, "level": 26, "leader": True, "distance": far, "in_town": in_town}]
                 self.turn(party=lead, party_leader="Lead", class_id=11, went={"place": "Windy Hill", "distance": 200})
                 self.finder.state, self.finder.place = PLAYING, "Windy Hill"
                 self.status["directives"] = [{"id": "x", "kind": "party_play", "args": {"leader": "Lead", "role": "dps"}}]

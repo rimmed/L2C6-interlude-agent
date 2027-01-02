@@ -41,6 +41,8 @@ SPOTS_TRIED = 4
 COMPANY = 2500.0
 #: the way to a hunting ground may cost one part in so many of the purse
 FARE_SHARE = 3
+#: ... none for so much: one that costs no more than this many times the cheapest
+CHEAP = 1.25
 #: a way this long makes a hunting ground about a third as attractive
 FAR = 8000.0
 #: grounds this near to one without a way to it are left out
@@ -239,6 +241,7 @@ class Hunter:
             return self.ground
         areas, checks, last = (here, *self._elsewhere()), WAYS_CHECKED if level >= FAR_LEVEL else 0, None
         crowded: list[dict] = []
+        dear: list[dict] = []
         for passive, area in ((passive, area) for passive in ways for area in areas):
             grounds = s.knowledge.hunting_grounds(area, level, below=below, above=above, passive_only=passive)
             crowded = crowded or grounds
@@ -249,6 +252,9 @@ class Hunter:
             free = [g for g in grounds if not self._shut(g)]
             while free:
                 ground = self._draw(free, wanted)
+                if level >= FAR_LEVEL and self._way(ground) == float("inf"):  # then none of them has one
+                    dear += free
+                    break
                 if checks <= 0 or self._has_way(ground):
                     return self._take(ground)
                 checks -= 1
@@ -257,12 +263,25 @@ class Hunter:
         if not lightly and below < LAST_BELOW < level:
             easier = s.knowledge.hunting_grounds(here, level, below=LAST_BELOW, above=-below - 1, passive_only=False)
             easy = [g for g in self._open(easier) if not self._shut(g)]
-            if easy:
-                return self._take(self._draw(easy, wanted))
+            paid = [g for g in easy if self._way(g) < float("inf")]
+            if paid:
+                return self._take(self._draw(paid, wanted))
+            dear += easy
         if not last and not lightly and level < CROWDED_UNTIL and (least := self._least_crowded(crowded)):
             return self._take(self._draw(least, wanted))
+        if cheap := self._cheapest(dear):
+            return self._take(self._draw(cheap, wanted))
         # nothing with a way to it: what there is, as a try
         return self._take(self._draw(last, wanted)) if last and not lightly else None
+
+    def _cheapest(self, grounds: list[dict]) -> list[dict]:
+        """
+        Of ``grounds``, none of them to be had for a part of the purse, those that cost the least to get to. 2027-01-02: with
+        50 000 adena one paid 39 000 for a ground beyond Schuttgart, died there and stood in Rune with 19 adena for the day.
+        """
+        fares = [(fare, g) for g in grounds if (fare := self.traveller.fare(self._middle(g))) is not None]
+        least = min((fare for fare, _ in fares), default=0)
+        return [g for fare, g in fares if fare <= least * CHEAP]
 
     def _bearable(self, grounds: list[dict]) -> list[dict]:
         """Those of ``grounds`` that did not kill it lately, outside the dungeons."""

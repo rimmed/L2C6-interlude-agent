@@ -106,6 +106,27 @@ class Gates(unittest.TestCase):
             self.assertTrue(c.opens("cata"))  # a tie: anyone who joined
 
 
+class CalledAway(unittest.TestCase):
+    def test_the_way_to_the_pool_ends_for_the_party(self):
+        """2027-01-02: members of a new party went on to their dungeon for eleven minutes before they came."""
+        from l2_agent.knowledge import Point
+        from l2_agent.signs.desk import SignsDesk
+        from l2_agent.signs.dungeon import Dungeons
+
+        ways, walked = [], []
+        d = SimpleNamespace(name="cata", entrance_keeper=1, pool=Point(0, 0, 0))
+        dungeons = Dungeons.__new__(Dungeons)
+        dungeons.session = SimpleNamespace(distance=lambda x, y: 90000.0, world=SimpleNamespace(dead=False), char=SimpleNamespace(level=42))
+        dungeons.traveller = SimpleNamespace(reach=lambda goal, arrive, interrupt: bool(ways.append(interrupt)) or not interrupt(),
+                                             walk=lambda *a, **kw: walked.append(a))
+        dungeons._edge, dungeons.inside, dungeons.in_hall = lambda _d: Point(0, 0, 0), lambda: None, lambda: None
+        dungeons.choose = lambda level: d
+        desk = SignsDesk.__new__(SignsDesk)
+        desk.session, desk.dungeons, desk.refusal = dungeons.session, dungeons, ""
+        self.assertTrue(desk.do_hunt(lambda: True, 60.0), "no fault of the dungeon")
+        self.assertEqual((len(ways), walked), (1, []))
+
+
 class Sides(unittest.TestCase):
     def side(self, account: str):
         p = Persona.draw(account)

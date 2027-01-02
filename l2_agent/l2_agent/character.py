@@ -598,9 +598,11 @@ class Character:
         except Drowning as why:
             breath.watching = False
             shore = breath.shore()
-            log.warning("%s: %s", why, f"to the shore at {shore}" if shore else "no shore in reach")
+            log.warning("%s: %s", why, f"to the shore at {shore}" if shore else "no shore in reach, a scroll")
             if shore is not None:
                 self.traveller.nav.move_to(shore, arrive=10.0, timeout=60.0)
+            else:
+                self.traveller.escape()
             return True
         except DrownsAshore:
             self._breath_logins.append(time.time())
@@ -988,8 +990,8 @@ class Character:
             out.append(Option(("market_trip",), away))
         if m.chosen("sell_to_buyshop"):
             out.append(Option(("sell_to_buyshop",), clamp(0.35 + 0.5 * likes.squash(m.gain("sell_to_buyshop"), minute))))
-        if m.chosen("keep"):
-            out.append(Option(("warehouse_deposit",), clamp(0.3 + 0.08 * len(m.chosen("keep")) + 0.1 * p.conscientiousness)))
+        if stow := m.to_stow():
+            out.append(Option(("warehouse_deposit",), clamp(0.3 + 0.08 * len(stow) + 0.1 * p.conscientiousness)))
         if m.chosen("npc_sell"):
             adena = sum(d.adena.get("npc_sell", 0.0) for d in m.chosen("npc_sell"))
             out.append(Option(("npc_sell",), likes.npc_sell(adena, minute)))
@@ -1303,7 +1305,7 @@ class Character:
     def _kept_back(self) -> dict:
         """``supply_market`` by the market's last plan."""
         return {} if self.market is None else {"hold": self.market.held(),
-                                               "stash": {d.batch.item_id for d in self.market.chosen("keep") if not d.extra.get("talk")}}
+                                               "stash": self.market.to_stow()}
 
     def _do_signs(self, what: str) -> bool:
         s, level, deaths = self.session, self.session.char.level, self.fighter.deaths

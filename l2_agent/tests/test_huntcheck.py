@@ -190,20 +190,24 @@ class PlayersShotsTest(unittest.TestCase):
         self.assertGreater(me._shots_trip_at, 0.0)
 
     def test_out_of_shots_in_the_field_it_looks_at_the_stores_first(self):
-        """``resupply`` (a party's member without shots) and ``shop`` bought of the merchant before they looked."""
+        """``resupply`` (a party's member without shots) and ``shop`` bought of the merchant before they looked.
+
+        2027-01-02: and ``resupply`` gave the merchant what waited for players, keys to chests for 160 adena.
+        """
         for kind in ("resupply", "shop"):
-            done = []
+            done, kept = [], []
             me = SimpleNamespace(
-                shots_sold_in=lambda: "", shots_looked_for_in=lambda: "", supply_market=dict, has_shopping=lambda party: True, traveller=SimpleNamespace(reach=lambda *_a, **_k: True),
+                shots_sold_in=lambda: "", shots_looked_for_in=lambda: "", supply_market=lambda: {"hold": {6667}}, has_shopping=lambda party: True, traveller=SimpleNamespace(reach=lambda *_a, **_k: True),
                 hunt_check=SimpleNamespace(shots_of_players=lambda _now, party: done.append(("players", party)),
                                            order=lambda **_: {SHOT: 10}),
-                equipment=SimpleNamespace(supply=lambda *_a, **_k: done.append("merchant") or True, stock=lambda _order: None))
+                equipment=SimpleNamespace(supply=lambda *_a, **k: kept.append(k.get("hold")) or done.append("merchant") or True, stock=lambda _order: None))
             mind = SimpleNamespace(character=me, social=None, _to_town=lambda: (True, ""), _stock_shots=lambda: 0, play=None,
                                    session=SimpleNamespace(world=SimpleNamespace(dead=False), party={1: {}},
                                                            position=(0, 0, 0), adena=0))
             me.fighter = SimpleNamespace(rooms=SimpleNamespace(asked_rest=0.0))
             self.assertTrue(Mind._act(mind, SimpleNamespace(kind=kind, args={}))[0])
             self.assertEqual(done, [("players", True), "merchant"], kind)
+            self.assertEqual(kept, [{6667}], kind)
 
     def test_a_mage_takes_the_plain_ones_when_nobody_has_blessed(self):
         """2026-12-27: a mage looked for blessed ones in three towns while plain ones were for sale."""

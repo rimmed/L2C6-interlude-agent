@@ -828,8 +828,11 @@ class Mind:
             self._doing = directive.kind
             try:
                 ok, note = self._act(directive)
-            except Frozen:
-                self.book.finish(directive, False, "the server ignores the character")
+            except Frozen as why:
+                # told like every end: 2027-01-02 one swam out of the water on the way to its party, the society waited 25
+                # minutes for the end of that way, and it stood in town
+                self.book.finish(directive, False, str(why))
+                self.feed.emit("directive_failed", id=directive.id, what=directive.kind, note=str(why))
                 raise
             except Exception as exc:  # noqa: BLE001 - reported to the mind, the game goes on
                 log.exception("Mind action %s", directive.kind)
@@ -967,7 +970,7 @@ class Mind:
             if not ok:
                 return False, note
             c.hunt_check.shots_of_players(time.time(), party=bool(s.party))  # before the merchant's
-            done = c.equipment.supply(1.0, gear=False)
+            done = c.equipment.supply(1.0, gear=False, **c.supply_market())  # the merchant does not get what waits for players
             c.equipment.stock(c.hunt_check.order(party=bool(s.party)))
             shots = self._stock_shots()
             back = c.traveller.reach(spot, arrive=300)

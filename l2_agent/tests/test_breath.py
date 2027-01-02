@@ -61,7 +61,8 @@ class BreathTest(unittest.TestCase):
 
     def test_the_bar_goes_on_over_land(self):
         self.gauge(60000)
-        self.assertAlmostEqual(self.live(60), DRY_S, delta=1)
+        self.assertIsNone(self.live(60), "the bar alone harms nobody")
+        self.assertLess(self.live(60, hurts=True), DRY_S)
         self.assertNotIsInstance(self.raised, Drowning)
 
     def test_the_bar_ends(self):
@@ -84,8 +85,7 @@ class BreathTest(unittest.TestCase):
 
     def test_beside_the_water_it_takes_its_time(self):
         self.s.position = BANK
-        self.gauge(60000)
-        self.assertAlmostEqual(self.live(60), BESIDE_S, delta=1)
+        self.assertAlmostEqual(self.live(60, hurts=True), BESIDE_S + 5, delta=2)
 
     def test_beside_the_water_without_the_hp_to_wait(self):
         self.s.position, self.s.char.cur_hp = BANK, 300
@@ -101,35 +101,35 @@ class BreathTest(unittest.TestCase):
     def test_not_in_a_fight_nor_a_trade_nor_dead(self):
         self.gauge(60000)
         self.fights = True
-        self.assertIsNone(self.live(60))
+        self.assertIsNone(self.live(60, hurts=True))
         self.fights, self.s.trade = False, object()
-        self.assertIsNone(self.live(60))
+        self.assertIsNone(self.live(60, hurts=True))
         self.s.trade, self.s.world.dead = None, True
-        self.assertIsNone(self.live(60))
+        self.assertIsNone(self.live(60, hurts=True))
         self.s.world.dead = False  # back to life, and the bar began again
-        self.assertAlmostEqual(self.live(60), DRY_S, delta=1)
+        self.assertAlmostEqual(self.live(60, hurts=True), DRY_S, delta=1)
 
     def test_nobody_would_catch_it(self):
         self.gauge(60000)
         self.breath.watching = False
-        self.assertIsNone(self.live(60))
+        self.assertIsNone(self.live(60, hurts=True))
 
     def test_new_logins_have_a_limit(self):
         self.gauge(60000)
-        self.assertIsNotNone(self.live(60))
-        self.assertGreater(self.live(600), LOGIN_GAP_S - 60)
+        self.assertIsNotNone(self.live(60, hurts=True))
+        self.assertGreater(self.live(600, hurts=True), LOGIN_GAP_S - 60)
         times = 2
-        while self.live(600) is not None:
+        while self.live(600, hurts=True) is not None:
             times += 1
         self.assertEqual(times, LOGINS)
         self.now += LOGINS_WITHIN_S
-        self.assertIsNotNone(self.live(60))
+        self.assertIsNotNone(self.live(60, hurts=True))
 
     def test_one_that_was_swallowed_is_no_login(self):
         self.gauge(60000)
-        self.assertIsNotNone(self.live(60, caught=False))
+        self.assertIsNotNone(self.live(60, hurts=True, caught=False))
         for _ in range(2 * LOGINS):
-            self.assertEqual(self.live(60, caught=False), 0)
+            self.assertEqual(self.live(60, hurts=True, caught=False), 0)
         self.assertEqual(self.breath.logins, [])
 
     def test_the_mind_lets_it_through(self):
@@ -164,8 +164,12 @@ class BreathTest(unittest.TestCase):
         cx, _ = geomap.cell(*LAKE[:2])
         geomap.wet_cells = lambda x, y, z: (cx - 30 < x) & (x < cx + 12)
         self.s.position = LAKE
+        geomap.height_near = lambda x, y, z: self.ground
+        self.ground = LAKE[2] - 20
         found = self.breath.shore()
         self.assertEqual(geomap.cell(found.x, found.y)[0], cx + 12)
+        for self.ground in (LAKE[2] + 750, None):
+            self.assertIsNone(self.breath.shore(), "the map knows nothing here")
 
     def test_how_far_from_the_water(self):
         geomap = lake()
@@ -180,7 +184,7 @@ class RoundTest(unittest.TestCase):
     def test_who_drowns_swims_ashore_and_plays_on(self):
         c, shore = Character.__new__(Character), Point(1, 2, 3)
         c.breath = SimpleNamespace(watching=False, shore=lambda: shore)
-        c.traveller = SimpleNamespace(nav=mock.Mock())
+        c.traveller = SimpleNamespace(nav=mock.Mock(), escape=mock.Mock())
 
         def drowns() -> bool:
             self.assertTrue(c.breath.watching)
@@ -190,6 +194,11 @@ class RoundTest(unittest.TestCase):
         self.assertTrue(c.play_round())
         self.assertEqual(c.traveller.nav.move_to.call_args[0][0], shore)
         self.assertFalse(c.breath.watching)
+        c.traveller.escape.assert_not_called()
+        shore = None
+        self.assertTrue(c.play_round())
+        c.traveller.escape.assert_called_once()
+        self.assertEqual(c.traveller.nav.move_to.call_count, 1)
 
     def test_dry_land_is_for_the_agent(self):
         c = Character.__new__(Character)

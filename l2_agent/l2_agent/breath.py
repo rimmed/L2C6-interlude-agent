@@ -25,7 +25,8 @@ log = logging.getLogger(__name__)
 
 #: the message of every second without breath, and how many seconds of them count
 NO_AIR, NO_AIR_S = 297, 10
-#: so long on dry land with the bar still there is a mistake of the server; beside the water (BESIDE) the character may
+#: so long on dry land and still losing HP is a mistake of the server (the bar alone harms nobody: 2027-01-02 it broke off a
+#: dive into a necropolis for 21 s of login); beside the water (BESIDE) the character may
 #: be a little off from where it is thought to be, and more time is given while it has the HP for it
 DRY_S, BESIDE_S, BESIDE = 8.0, 30.0, 150
 #: new logins for it: at most so many within so long, and never one right after the other
@@ -33,6 +34,8 @@ LOGINS, LOGINS_WITHIN_S, LOGIN_GAP_S = 3, 3600.0, 120.0
 #: below this share of its HP who drowns in the water leaves what it does for the shore: it has as many seconds left
 #: as percents; the shore is looked for within so many cells, and after a try without one not at once again
 TO_SHORE_HP, SHORE_CELLS, SHORE_AGAIN_S = 0.45, 200, 20.0
+#: so far over or under every ground of the map it swims where the map has nothing (the shaft of a necropolis)
+OFF_THE_MAP = 200
 
 
 class Drowning(Frozen):
@@ -77,8 +80,8 @@ class Breath:
                 raise Drowning(f"out of breath in the water at {s.position}")
             return
         self._dry_since = self._dry_since or now
-        patience = DRY_S if off >= BESIDE or (hurts and weak) else BESIDE_S
-        if now - self._dry_since < patience or self.fights() or s.trade is not None:
+        patience = DRY_S if off >= BESIDE or weak else BESIDE_S
+        if not hurts or now - self._dry_since < patience or self.fights() or s.trade is not None:
             return
         lately = self.logins[:] = [at for at in self.logins if now - at < LOGINS_WITHIN_S]
         if len(lately) >= LOGINS or (lately and now - lately[-1] < LOGIN_GAP_S):
@@ -91,10 +94,16 @@ class Breath:
         raise DrownsAshore(f"it drowns on dry land at {s.position}")
 
     def shore(self) -> Point | None:
-        """The dry place nearest to swim to."""
+        """
+        The dry place nearest to swim to; ``None`` also where the map does not know the water. 2027-01-02: under the entrance of
+        a necropolis the nearest ground was the rock 750 above; three times one swam for it, and drowned.
+        """
         self._shore_again = time.time() + SHORE_AGAIN_S
         here = Point(*map(int, self.session.position))
         if self.geomap is None or not self.geomap.covers(here.x, here.y):
+            return None
+        ground = self.geomap.height_near(*self.session.position)
+        if ground is None or abs(ground - here.z) > OFF_THE_MAP:
             return None
         ways = self.geomap.spread(here, SHORE_CELLS)
         if ways is None:
