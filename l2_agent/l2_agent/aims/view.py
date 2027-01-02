@@ -25,6 +25,8 @@ class PlayerView:
     twinks: int = 0
     #: players it has played with more than once
     friends: int = 0
+    #: it can go to raid bosses: its level and its character allow for it
+    raids: bool = False
 
     @property
     def wealth(self) -> float:

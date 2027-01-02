@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from l2_agent.persona import Persona
 from l2_agent.session import parse_buttons, parse_fields, parse_links
-from l2_agent.signs.catalog import AVARICE, COMPETITION, DAWN, DUSK, GNOSIS, NULL, RECRUITING, VALIDATION
+from l2_agent.signs.catalog import AVARICE, COMPETITION, DAWN, DUSK, GNOSIS, NULL, RECRUITING, RESULTS, VALIDATION
 from l2_agent.signs.cycle import SignsCycle
 from l2_agent.signs.desk import SignsDesk
 from l2_agent.store import file_record
@@ -63,6 +63,16 @@ class PriestPages(unittest.TestCase):
             self.assertEqual(c.winner, DUSK)
             c.read_priest(page("dawn_priest_2d.htm"), DAWN)
             self.assertEqual(c.winner, NULL)
+
+    def test_the_login_tells_the_period(self):
+        from unittest import mock
+        from l2_client.packets import GameServerPacket
+        with tempfile.TemporaryDirectory() as tmp:
+            c = cycle(tmp)
+            for mid, period in ((1261, COMPETITION), (1262, RESULTS), (1263, VALIDATION), (1260, RECRUITING)):
+                with mock.patch("l2_agent.signs.cycle.packets.parse_system_message", return_value={"msg_id": mid}):
+                    c._on_packet(bytes([GameServerPacket.SYSTEM_MESSAGE]), 1.0)
+                self.assertEqual(c.period, period, mid)
 
     def test_new_cycle_forgets_the_side(self):
         with tempfile.TemporaryDirectory() as tmp:

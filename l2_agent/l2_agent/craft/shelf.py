@@ -293,8 +293,8 @@ class RecipeShelf:
 
     def lacking(self) -> dict[int, int]:
         """
-        Recipes it would like to have (recipe item -> the most it pays): for the things players asked for, the parts
-        of what it makes, the shots.
+        Recipes it would like to have (recipe item -> the most it pays): for the things players asked for and the player's
+        other characters lack, the parts of what it makes, the shots.
         """
         planner = self.planner
         known = planner.book.known()
@@ -311,7 +311,7 @@ class RecipeShelf:
         wholes = [r for r in known if r.product_id not in {i for k in known for i, _ in k.ingredients}]
         # the missing parts of each thing it makes, then the things others look for with their parts
         groups = [self._with_parts(r, makes) - {r} for r in wholes if any(i in parts for i, _ in r.ingredients)]
-        for product in dict.fromkeys((*planner.shots, *planner.demand.wished(LOOKED_FOR))):
+        for product in dict.fromkeys((*planner.shots, *planner.circle.needs(), *planner.demand.wished(LOOKED_FOR))):
             if product not in makes:
                 groups += [self._with_parts(r, makes) for r in planner.book.making(product) if self.value.usable(r)]
         for group in filter(None, groups):

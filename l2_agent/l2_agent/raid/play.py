@@ -19,10 +19,11 @@ from l2_actor.executor import drains_mana
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
-from ..knowledge import Knowledge, Point
-from ..tactics.facts.party import PartyProfile, Seat
+from ..knowledge import Point
+from ..tactics.facts.party import PartyProfile
 from .book import Boss, boss as boss_of
-from .forecast import RaidForecast
+from .forecast import SAFE, RaidForecast
+from .judge import seats_of, strangers
 from .permit import CURSE, RaidPermit
 from .roles import RaidRoles
 
@@ -164,6 +165,17 @@ class RaidPlay:
         if self.phase == "retreat":
             return self._covers(self._ticked)
         return self.fights and self.roles.main_tank() == self.session.char.object_id
+
+    #: no other monsters are looked for on the way (a trip through the Rift asks for them room by room)
+    hunts = False
+
+    def shuns(self, entry: dict) -> bool:
+        """Whether a monster is never to be hit."""
+        return False
+
+    def behind(self, spot) -> bool:
+        """Whether no way leads to a place."""
+        return False
 
     @property
     def leads(self) -> bool:
@@ -407,12 +419,14 @@ class RaidPlay:
             return True
         self._said.add(key)
         cast = self.forecast()
-        self.session.journal.write({"kind": "raid_forecast", "status": "note", "boss": self.boss.npc_id, "fits": cast.fits,
+        # what the leader went through before (RaidMemory.factor) says how far the count is to be trusted
+        fits = cast.fight_s < float("inf") and cast.strain <= getattr(self.session, "raid_limit", SAFE)
+        self.session.journal.write({"kind": "raid_forecast", "status": "note", "boss": self.boss.npc_id, "fits": fits,
                                     "fight_s": round(min(cast.fight_s, 1e6)), "strain": round(min(cast.strain, 99.0), 2),
                                     "party": len(self.roles.alive()) - len(key[2]), "strangers": self.strangers()})
-        if not cast.fits:
+        if not fits:
             self._over("weak", now)
-        return cast.fits
+        return fits
 
     def _all_ready(self, now: float) -> bool:
         """Everybody alive, here and rested, and no other fight; without those who stay away."""
@@ -680,8 +694,7 @@ class RaidPlay:
     def forecast(self) -> RaidForecast:
         """The fight of those who are here, by what the party window tells and what lives around the boss."""
         out = self._left_out(time.time())
-        seats = [Seat(m.get("class_id") or 0, m.get("level") or 1, o, "", m.get("max_hp") or 0.0, m.get("max_mp") or 0.0)
-                 for o, m in self.roles.alive().items() if o not in out]
+        seats = seats_of([m for o, m in self.roles.alive().items() if o not in out])
         left = 1.0
         if self.tries and self._hp_told:  # another try: what the last one took off is gone but for what grew back
             left = min(self._hp_left + (time.time() - self._hp_at) * HEALS_ITSELF, 1.0)
@@ -689,10 +702,7 @@ class RaidPlay:
 
     def strangers(self) -> int:
         """How many other monsters that attack on sight live around the boss."""
-        at, geomap = self.boss.spot, self.play.nav.geomap
-        ground = geomap.height_near(at.x, at.y, at.z) if geomap is not None else None  # a boss's own height may be off
-        spot = Point(at.x, at.y, int(at.z if ground is None else ground))
-        return (Knowledge.shared().fierce_at([spot], self.boss.level) or [0])[0]
+        return strangers(self.boss, self.play.nav.geomap) or 0
 
     def _halt(self, now: float) -> None:
         """

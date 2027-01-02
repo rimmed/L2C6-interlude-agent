@@ -1,0 +1,40 @@
+# The settings of the site. Passwords and the token stand in files of their own (chmod 600). Paths are relative to this file.
+
+[site]
+host = "0.0.0.0"
+port = 8080
+data = "data"          # reference.json.gz and icons/, made by l2_site.build_reference
+web = "web/dist"       # the built pages
+state = "state"        # the history of the site's own
+
+[agents]
+db_options = "~/.config/l2-site/db.cnf"
+server = "interlude"   # the game server they play on
+
+[[login.probe]]
+name = "Гравці"
+host = "192.168.1.200"
+port = 2106
+
+[[login.probe]]
+name = "Агенти"
+host = "192.168.1.200"
+port = 2107
+
+[[server]]
+id = "interlude"
+name = "Interlude"
+db_options = "~/.config/l2-site/db.cnf"
+# With the exporter (config/Custom/WorldMap.ini of the game server) places and health are live; without it, from the database.
+# feed_url = "http://192.168.1.200:8060/worldmap/players"
+# feed_token_file = "~/.config/l2-site/feed.token"
+
+[[server.probe]]
+name = "Гравці"
+host = "192.168.1.200"
+port = 7777
+
+[[server.probe]]
+name = "Агенти"
+host = "192.168.1.200"
+port = 7778

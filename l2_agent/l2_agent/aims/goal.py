@@ -46,6 +46,7 @@ GOALS: tuple[GoalKind, ...] = (
     GoalKind("quests", a.WORLD, "пройти нові квести", "quest_done", lambda v: 5.0, 12.0),
     GoalKind("places", a.WORLD, "побувати в нових місцях", "new_place", lambda v: 5.0, 12.0),
     GoalKind("lead", a.RENOWN, "водити паті", "led_hour", lambda v: 6.0, 14.0),
+    GoalKind("raid", a.RENOWN, "вбити рейд-боса", "raid_killed", lambda v: 2.0 if v.raids else None, 20.0),
     GoalKind("own_clan", a.RENOWN, "заснувати клан", "clan_founded",
              lambda v: None if v.clan or v.level < 20 else 1.0, 25.0),
     GoalKind("grow_clan", a.RENOWN, "зібрати людей у клан", "clan_grew", lambda v: 5.0 if v.leader else None, 25.0),

@@ -27,7 +27,9 @@ POORER, SHARE = 4, 0.3
 SHOTS_WANTED, GEAR_WANTED, MATERIALS_LEAST = 3000, 3, 20
 #: only adena is not worth the way under this
 ADENA_LEAST = 100_000
-#: the window has this long to enter the game; a handover that failed is tried again after this
+#: nor are goods worth less than this. 2027-01-02: one went by gatekeepers to bring a single Braided Hemp
+GOODS_LEAST = 5_000
+#: the window has this long to enter the game; the next handover comes after this, whether or not one went well
 ENTER_S, AGAIN_S = 60.0, 1200.0
 
 
@@ -52,11 +54,11 @@ class Supply:
         self.pilot = pilot
         self.logins = logins
         self.clock = clock
-        self._failed_at = -AGAIN_S
+        self._went_at = -AGAIN_S
 
     def load(self) -> tuple[Smith, dict[int, int], int] | None:
         """Whom to go to, with what (item id -> count) and how much adena; ``None``: nothing to bring."""
-        if self.clock() - self._failed_at < AGAIN_S:
+        if self.clock() - self._went_at < AGAIN_S:
             return None
         s = self.character.session
         for smith in self.circle.others():
@@ -64,9 +66,12 @@ class Supply:
                 continue
             goods = self.goods_for(smith)
             adena = int(s.adena * SHARE) if smith.adena * POORER < s.adena else 0
-            if goods or adena >= ADENA_LEAST:
+            if self._worth(goods) >= GOODS_LEAST or adena >= ADENA_LEAST:
                 return smith, goods, adena
         return None
+
+    def _worth(self, goods: dict[int, int]) -> float:
+        return sum(self.character.market.prices.value(i) * n for i, n in goods.items())
 
     def goods_for(self, smith: Smith) -> dict[int, int]:
         """What of the bag ``smith`` needs more than this character: item id -> count."""
@@ -92,17 +97,28 @@ class Supply:
         if shot and (lacks := SHOTS_WANTED - s.item_count(shot)) > 0:
             needs[shot] = lacks
         if c.market.gear is not None:
-            made = [w["item_id"] for w in c.market.gear.wishes() if self.circle.maker(w["item_id"]) is not None]
-            needs.update((i, 1) for i in made[:GEAR_WANTED])
+            needs.update((i, 1) for i in self._gear_wanted([w["item_id"] for w in c.market.gear.wishes()]))
         self.circle.tell(Smith(self.circle.account, s.conn.character_name, s.char.level, adena=s.adena,
                                position=[int(v) for v in s.position], needs=needs, at=self.clock()))
+
+    def _gear_wanted(self, wishes: list[int]) -> list[int]:
+        """
+        The pieces a crafter of its player makes, then those one could make if it had the recipe: so it knows which to look
+        for. 2027-01-02: eight crafters raised for the gear of the main one made 55 690 soulshots and no piece of gear.
+        """
+        made = [i for i in wishes if self.circle.maker(i) is not None]
+        skill = max((s.craft for s in self.circle.others() if s.account in self.logins), default=0)
+        if skill and len(made) < GEAR_WANTED:
+            rows = self.character.session.knowledge.recipes(products=sorted(set(wishes) - set(made)))
+            could = {int(r["product_id"]) for r in rows if r["level"] <= skill}
+            made += [i for i in wishes if i in could and i not in made]
+        return made[:GEAR_WANTED]
 
     def go(self) -> bool:
         """Bring it; whether it went over."""
         load = self.load()
         done = load is not None and self._bring(*load)
-        if not done:
-            self._failed_at = self.clock()
+        self._went_at = self.clock()
         return done
 
     def _bring(self, smith: Smith, goods: dict[int, int], adena: int) -> bool:

@@ -15,9 +15,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from l2_agent.character import Character
 from l2_agent.enchant import chests, keys
 from l2_agent.enchant.chests import ChestVisit
 from l2_agent.enchant.keys import DELUXE, THIEF_KEY, KeyRing
+from l2_agent.market.disposition import NO_BUYER, NO_BUYER_OFFLINE, SELLS
+from l2_agent.market.stock import StockPolicy
 from l2_agent.enchant.wish import Wishes
 from l2_client.packets import GameServerPacket as G
 
@@ -109,6 +112,36 @@ class KeysTest(unittest.TestCase):
         self.assertEqual(ring(Session(44, unlock=6, i57=1_000_000, i1661=20)).order(), {})
         self.assertEqual(ring(Session(44, i57=1_000_000)).order(), {})
         self.assertEqual(ring(Session(44, unlock=6, i57=1000)).order(), {})
+
+    def test_a_visit_for_thief_keys(self):
+        self.assertEqual(ring(Session(44, unlock=6, i57=1_000_000)).calls(), {THIEF_KEY: 60})
+        # a purse for a few only: bought in passing, or it would be sent for more again and again
+        poor = ring(Session(44, unlock=6))
+        poor.session.bag[57] = int(8 * PRICES[THIEF_KEY] * keys.TAX / keys.SPENDS)
+        self.assertTrue(poor.order())
+        self.assertEqual(poor.calls(), {})
+
+    def test_goes_shopping_for_them(self):
+        c = Character.__new__(Character)
+        c.keys, c.equipment = ring(Session(44, unlock=6, i57=1_000_000)), mock.MagicMock()
+        c.equipment.has_merchant.return_value = True
+        with mock.patch.object(Character, "in_town", new_callable=mock.PropertyMock) as in_town:
+            in_town.return_value = True
+            self.assertTrue(c._out_of_keys())
+            c.keys.session.bag[THIEF_KEY] = 60
+            self.assertFalse(c._out_of_keys())
+            del c.keys.session.bag[THIEF_KEY]
+            in_town.return_value = False
+            self.assertFalse(c._out_of_keys())
+
+    def test_spare_keys_are_goods_for_players(self):
+        row = {"name": "Deluxe Chest Key - Grade 4", "type": "EtcItem", "etcitem_type": None, "price": PRICES[G4]}
+        policy = StockPolicy(lambda i: row)
+        self.assertEqual(policy.kind(G4), "loot")
+        policy.scrolls_kept = dict
+        self.assertEqual(policy.kind(G4), "key")
+        self.assertGreater(SELLS["key"][0], NO_BUYER)
+        self.assertGreater(SELLS["key"][1], NO_BUYER_OFFLINE)
 
     def test_what_a_key_is_worth(self):
         r = ring(Session())

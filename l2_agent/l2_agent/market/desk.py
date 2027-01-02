@@ -32,6 +32,8 @@ from ..gear import GearRater, _slot, grade_of
 from ..income import ADENA
 from ..knowledge import GRADED_SHOTS, SHOT_RECIPES, Point
 from ..regions import FAR_LEVEL, TOWNS
+from ..rift.book import FRAGMENT
+from ..rift.fragments import FragmentStock
 from ..roles import SPOIL
 from ..store import AgentStore, CharacterStore, open_store
 from .browse import ShopBrowser
@@ -156,6 +158,8 @@ class MarketDesk:
     stockroom: Stockroom | None = None
     #: the enchant scrolls it would buy (:meth:`take_scrolls`); ``None``: it buys and sells none
     scrolls: ScrollWish | Wishes | None = None
+    #: the fragments of the Rift it would buy (:meth:`take_tokens`); ``None``: it neither buys nor sells them
+    tokens: FragmentStock | None = None
 
     def __init__(self, session, agent: str, traits: dict[str, float], motives: dict[str, float],
                  trader=None, traveller=None, keep: set[int] | frozenset = frozenset(), root: Path | None = None,
@@ -278,6 +282,12 @@ class MarketDesk:
         self.scrolls = wish
         self.stock.scrolls_kept = wish.keeps
         self.prices.pluses = self._pluses
+
+    def take_tokens(self, tokens: FragmentStock) -> None:
+        """Let it deal in the fragments of the Rift, in which no merchant does."""
+        reckons = self.prices.reckons
+        self.tokens, self.stock.tokens = tokens, tokens.keeps
+        self.prices.reckons = lambda item_id: tokens.worth() if item_id == FRAGMENT else reckons(item_id)
 
     def _pluses(self, item_id: int, plus: int) -> float:
         row = self.session.knowledge.item(item_id)
@@ -886,7 +896,7 @@ class MarketDesk:
         """Items the merchant must not get: those going to a store or the warehouse."""
         own = (self.craft.products() if self.craft is not None else set()) | set(self._keeps())
         own |= set(self.stock.scrolls_kept()) if self.stock.scrolls_kept is not None else set()
-        own |= {i["item_id"] for i in self.to_break()}
+        own |= {i["item_id"] for i in self.to_break()} | set(self.stock.tokens())
         return own | {d.batch.item_id for d in self.decisions if d.path != "npc_sell"}
 
     def gain(self, path: str) -> float:
@@ -959,6 +969,8 @@ class MarketDesk:
             crafts = {**crafts, item_id: (before[0] + count, max(before[1], most))}
             wanted[item_id] = max(wanted.get(item_id, 0), crafts[item_id][0])
         scrolls = self.scrolls.wants() if self.scrolls is not None else {}
+        if self.tokens is not None:
+            scrolls |= self.tokens.wants()
         wanted.update({i: n for i, (n, _) in scrolls.items()})
         wishes = self.gear.wishes() if self.gear is not None else []
         self.wanted_ids = set(wanted) | {w["item_id"] for w in wishes}

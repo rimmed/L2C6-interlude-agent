@@ -57,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--craft-service", action="store_true",
                    help="a crafter sits in a craft store and works for others out of their goods (l2_agent.craft.service)")
     p.add_argument("--clans", action="store_true", help="the character takes part in clans (l2_agent.clan)")
+    p.add_argument("--raids", action="store_true", help="it gathers parties for raid bosses and goes along (l2_agent.raid)")
+    p.add_argument("--rifts", action="store_true", help="it gathers parties for the Dimensional Rift and goes along (l2_agent.rift)")
     p.add_argument("--enchant", action="store_true", help="it reads enchant scrolls and goes for them (l2_agent.enchant)")
     p.add_argument("--roads", action=argparse.BooleanOptionalAction, default=None,
                    help="it walks along the roads and to its own taste (l2_agent.waytaste); on unless --no-roads")
@@ -117,7 +119,8 @@ def main(argv: list[str] | None = None) -> int:
         # who goes for its class keeps no store and plays no Seven Signs meanwhile
         market=not args.second_class, signs=not args.second_class, **({"clans": True} if args.clans else {}),
         **({} if args.roads is None else {"roads": args.roads}),
-        **({"aims": True} if args.aims else {}), **({"enchant": True} if args.enchant else {}), **({"craft_service": True} if args.craft_service else {})),
+        **({"aims": True} if args.aims else {}), **({"enchant": True} if args.enchant else {}),
+        **({"raids": True} if args.raids else {}), **({"rifts": True} if args.rifts else {}), **({"craft_service": True} if args.craft_service else {})),
                   pilot=pilot)
     try:
         if args.explore:

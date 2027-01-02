@@ -27,6 +27,7 @@ import java.util.Timer;
 import java.util.TimerTask;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.l2jmobius.commons.threads.ThreadPool;
 import org.l2jmobius.commons.util.Rnd;
@@ -63,6 +64,7 @@ public class DimensionalRift
 	protected Collection<Player> _deadPlayers = ConcurrentHashMap.newKeySet();
 	protected Collection<Player> _revivedInWaitingRoom = ConcurrentHashMap.newKeySet();
 	private boolean isBossRoom = false;
+	private final AtomicBoolean _over = new AtomicBoolean();
 	
 	public DimensionalRift(Party party, byte type, byte room)
 	{
@@ -111,7 +113,7 @@ public class DimensionalRift
 	
 	protected void createTeleporterTimer(boolean reasonTP)
 	{
-		if (_party == null)
+		if (_over.get())
 		{
 			return;
 		}
@@ -153,28 +155,13 @@ public class DimensionalRift
 					_completedRooms.add(_choosenRoom);
 					_choosenRoom = -1;
 					
-					for (Player p : _party.getMembers())
-					{
-						if (!_revivedInWaitingRoom.contains(p))
-						{
-							teleportToNextRoom(p);
-						}
-					}
-					
+					teleportToNextRoom();
 					createTeleporterTimer(true);
 					createSpawnTimer(_choosenRoom);
 				}
 				else
 				{
-					for (Player p : _party.getMembers())
-					{
-						if (!_revivedInWaitingRoom.contains(p))
-						{
-							teleportToWaitingRoom(p);
-						}
-					}
-					
-					killRift();
+					end();
 					cancel();
 				}
 			}
@@ -236,6 +223,12 @@ public class DimensionalRift
 	
 	public void partyMemberExited(Player player)
 	{
+		// Nobody stays behind in a room without the party, such as when it is disbanded by who leads it from the waiting room.
+		if (DimensionalRiftManager.getInstance().checkIfInRiftZone(player.getX(), player.getY(), player.getZ(), false))
+		{
+			teleportToWaitingRoom(player);
+		}
+		
 		if (_deadPlayers.contains(player))
 		{
 			_deadPlayers.remove(player);
@@ -248,12 +241,7 @@ public class DimensionalRift
 		
 		if ((_party.getMemberCount() < GeneralConfig.RIFT_MIN_PARTY_SIZE) || (_party.getMemberCount() == 1))
 		{
-			for (Player p : _party.getMembers())
-			{
-				teleportToWaitingRoom(p);
-			}
-			
-			killRift();
+			end();
 		}
 	}
 	
@@ -285,13 +273,7 @@ public class DimensionalRift
 		_completedRooms.add(_choosenRoom);
 		_choosenRoom = -1;
 		
-		for (Player p : _party.getMembers())
-		{
-			teleportToNextRoom(p);
-		}
-		
-		DimensionalRiftManager.getInstance().getRoom(_type, _choosenRoom).setPartyInside(true);
-		
+		teleportToNextRoom();
 		createSpawnTimer(_choosenRoom);
 		createTeleporterTimer(true);
 	}
@@ -310,47 +292,45 @@ public class DimensionalRift
 			return;
 		}
 		
-		for (Player p : party.getMembers())
-		{
-			teleportToWaitingRoom(p);
-		}
-		
-		killRift();
+		end();
 	}
 	
-	protected void teleportToNextRoom(Player player)
+	/**
+	 * Chooses the next room and takes the party there: who is in a room, and who waits in the waiting room after a death or a scroll. Who has left the Rift stays where he is.
+	 */
+	protected void teleportToNextRoom()
 	{
-		if (_choosenRoom == -1)
+		final DimensionalRiftManager manager = DimensionalRiftManager.getInstance();
+		List<Byte> emptyRooms = manager.getFreeRooms(_type);
+		
+		// Do not tp in the same room a second time
+		emptyRooms.removeAll(_completedRooms);
+		
+		// If no room left, find any empty
+		if (emptyRooms.isEmpty())
 		{
-			List<Byte> emptyRooms;
-			do
-			{
-				emptyRooms = DimensionalRiftManager.getInstance().getFreeRooms(_type);
-				
-				// Do not tp in the same room a second time
-				emptyRooms.removeAll(_completedRooms);
-				
-				// If no room left, find any empty
-				if (emptyRooms.isEmpty())
-				{
-					emptyRooms = DimensionalRiftManager.getInstance().getFreeRooms(_type);
-				}
-				
-				_choosenRoom = emptyRooms.get(Rnd.get(1, emptyRooms.size()) - 1);
-			}
-			while (DimensionalRiftManager.getInstance().getRoom(_type, _choosenRoom).isPartyInside());
+			emptyRooms = manager.getFreeRooms(_type);
 		}
 		
-		DimensionalRiftManager.getInstance().getRoom(_type, _choosenRoom).setPartyInside(true);
+		_choosenRoom = emptyRooms.get(Rnd.get(emptyRooms.size()));
+		manager.getRoom(_type, _choosenRoom).setPartyInside(true);
 		checkBossRoom(_choosenRoom);
 		
-		// Who revived in the waiting room is back with the party.
-		if (!player.isDead())
+		for (Player p : _party.getMembers())
 		{
-			memberRessurected(player);
+			if (!manager.checkIfInRiftZone(p.getX(), p.getY(), p.getZ(), true))
+			{
+				continue;
+			}
+			
+			_revivedInWaitingRoom.remove(p);
+			if (!p.isDead())
+			{
+				memberRessurected(p);
+			}
+			
+			p.teleToLocation(getRoomCoord(_choosenRoom));
 		}
-		
-		player.teleToLocation(getRoomCoord(_choosenRoom));
 	}
 	
 	protected void teleportToWaitingRoom(Player player)
@@ -367,8 +347,30 @@ public class DimensionalRift
 		}
 	}
 	
+	/**
+	 * The trip is over: who is still in a room goes to the waiting room. The rift is gone before anybody moves, so that nobody counts as one who left it.
+	 */
+	private void end()
+	{
+		final List<Player> members = new ArrayList<>(_party.getMembers());
+		killRift();
+		
+		for (Player p : members)
+		{
+			if (DimensionalRiftManager.getInstance().checkIfInRiftZone(p.getX(), p.getY(), p.getZ(), false))
+			{
+				teleportToWaitingRoom(p);
+			}
+		}
+	}
+	
 	public void killRift()
 	{
+		if (!_over.compareAndSet(false, true))
+		{
+			return;
+		}
+		
 		_completedRooms.clear();
 		
 		if (_party != null)
@@ -376,9 +378,8 @@ public class DimensionalRift
 			_party.setDimensionalRift(null);
 		}
 		
-		_party = null;
-		_revivedInWaitingRoom = null;
-		_deadPlayers = null;
+		_revivedInWaitingRoom.clear();
+		_deadPlayers.clear();
 		
 		if (earthQuakeTask != null)
 		{
@@ -458,6 +459,27 @@ public class DimensionalRift
 		}
 	}
 	
+	/**
+	 * A member has arrived somewhere: in a room with the party, or out of the rooms by a scroll, /unstuck or a death.
+	 * @param player the member
+	 */
+	public void memberTeleported(Player player)
+	{
+		if (_over.get())
+		{
+			return;
+		}
+		
+		if (DimensionalRiftManager.getInstance().checkIfInRiftZone(player.getX(), player.getY(), player.getZ(), false))
+		{
+			_revivedInWaitingRoom.remove(player);
+		}
+		else
+		{
+			usedTeleport(player);
+		}
+	}
+	
 	public void usedTeleport(Player player)
 	{
 		if (!_revivedInWaitingRoom.contains(player))
@@ -472,19 +494,7 @@ public class DimensionalRift
 		
 		if ((_party.getMemberCount() - _revivedInWaitingRoom.size()) < GeneralConfig.RIFT_MIN_PARTY_SIZE)
 		{
-			// int pcm = _party.getMemberCount();
-			// int rev = revivedInWaitingRoom.size();
-			// int min = Config.RIFT_MIN_PARTY_SIZE;
-			
-			for (Player p : _party.getMembers())
-			{
-				if ((p != null) && !_revivedInWaitingRoom.contains(p))
-				{
-					teleportToWaitingRoom(p);
-				}
-			}
-			
-			killRift();
+			end();
 		}
 	}
 	

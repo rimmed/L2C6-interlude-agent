@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..enchant.keys import DELUXE
 from ..knowledge import CRYSTAL_IDS
 
 ADENA = 57
@@ -58,15 +59,19 @@ class StockPolicy:
         self.to_wear: Callable[[], set[int]] = set
         #: the enchant scrolls it keeps for itself (item id -> count), the others are goods; ``None``: all are kept
         self.scrolls_kept: Callable[[], dict[int, int]] | None = None
+        #: things without a price that only players deal in: item id -> how many it keeps (the fragments of the Rift)
+        self.tokens: Callable[[], dict[int, int]] = dict
 
     def _row(self, item_id: int):
         return self.item(item_id)
 
     def kind(self, item_id: int) -> str:
-        """``keep``, ``material``, ``recipe``, ``gear``, ``dye``, ``scroll``, ``loot`` or ``junk`` (worth nothing to anybody)."""
+        """``keep``, ``material``, ``recipe``, ``gear``, ``dye``, ``scroll``, ``key`` (to a treasure chest), ``loot`` or ``junk`` (worth nothing to anybody)."""
         row = self._row(item_id)
         if item_id in self.keep or row is None:
             return "keep"
+        if item_id in self.tokens():
+            return "loot"
         if _flag(row.get("is_questitem")) is True or _flag(row.get("is_tradable")) is False:
             return "keep"
         etc = row.get("etcitem_type")
@@ -74,6 +79,8 @@ class StockPolicy:
             return "keep"
         if isinstance(etc, str) and etc in ENCHANT_KINDS:
             return "keep" if self.scrolls_kept is None else "scroll"
+        if item_id in DELUXE and self.scrolls_kept is not None:
+            return "key"
         if etc == "MATERIAL" or item_id in CRYSTAL_IDS:
             return "material"
         if etc == "RECIPE":
@@ -103,6 +110,7 @@ class StockPolicy:
         out, products, back, own = [], self.products(), dict(self.held_back()), self.to_wear()
         if self.scrolls_kept is not None:
             back.update(self.scrolls_kept())
+        back.update(tokens := self.tokens())
         for item in carried:
             item_id = int(item.get("item_id", 0))
             made = item_id in products
@@ -118,7 +126,7 @@ class StockPolicy:
             if row is None or count <= stays:
                 continue
             out.append(Batch(item_id, int(item.get("object_id", 0)), count - stays, str(row["name"]), kind,
-                             self.need(item_id, kind), part=made or stays > 0, plus=int(item.get("enchant") or 0)))
+                             self.need(item_id, kind), part=made or stays > 0 or item_id in tokens, plus=int(item.get("enchant") or 0)))
         return out
 
     @staticmethod

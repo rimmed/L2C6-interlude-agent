@@ -58,8 +58,12 @@ from .profession import PROFESSIONS, Career, choices
 from .quest_advisor import QuestAdvisor
 from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
 from .quests import PLANS, QuestRunner, run_generic, run_plan
+from .raid.desk import RaidDesk
+from .raid.memory import RaidMemory
 from .regions import FISTS
+from .rift.fragments import QUEST as FRAGMENTS_QUEST
 from .rift.gate import RiftGate
+from .rift.wish import RiftWish
 from .roles import hunts_alone
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
@@ -162,6 +166,8 @@ ASKED_FOR = (1068, 1040, 1204, 1085, 1059, 1086)
 CAREFUL_BELOW = 1.5
 #: under this need of a shop nobody goes to one for its own sake
 SHOP_NEEDED = 0.15
+#: who opens chests and has no Thief Keys left gets some before it leaves the town; more for the keen
+KEYS_LIKED, KEYS_KEEN = 0.5, 0.35
 #: a ground is left for another one from this boredom on
 BORED = 0.7
 #: from level HIGH on a support without a party waits this part of ``support_alone_after_min``
@@ -196,6 +202,10 @@ class Character:
     workday: WorkDay | None = None
     #: what it does about enchanting (``cfg.enchant``)
     enchant: EnchantDesk | None = None
+    #: what it thinks of the raid bosses (``cfg.raids``)
+    raids: RaidDesk | None = None
+    #: ... and of the Dimensional Rift (``cfg.rifts``)
+    rift_wish: RiftWish | None = None
     #: ... and about treasure chests
     keys: KeyRing | None = None
 
@@ -340,12 +350,24 @@ class Character:
                 self.market.offline.crafts = True
                 self.market.order_out(self._own_shots)
             self.market.minutes_left = lambda: max(1.0 - self.mood.fatigue, 0.0) * self.persona.stamina_h * 60.0
+        if self.cfg.raids and self.market is not None:
+            self.raids = RaidDesk(s, self.persona, self.mood, RaidMemory(self.agent_store.raids), self.market.prices, self.equipment.own,
+                                  self.geomap, lambda: self.plan.lift("raid") if self.plan is not None else 0.0,
+                                  lambda event: self.plan.note(event) if self.plan is not None else None)
+            s.tickers.append(self.raids.tick)
         self.enchant = self._enchanting() if self.cfg.enchant and self.market is not None else None
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
                                    self.talker, self.trader, self.hunter, self.store.signs, rng=self.rng)
             self.signs.journal.events.store = self.store
             self.rift = self.traveller.island = RiftGate(s, self.traveller, self.talker, self.signs.priest)
+            if self.cfg.rifts:
+                market = self.market
+                self.rift_wish = RiftWish(s, self.persona, self.mood, self.rift, market.prices if market is not None else None,
+                                          self.equipment.own, lambda: self.plan.lift("party") if self.plan is not None else 0.0)
+                self.signs.fragments = self.rift_wish.fragments
+                if market is not None:
+                    market.take_tokens(self.rift_wish.fragments)
             if self.enchant is not None:  # the scrolls of the Merchant of Mammon
                 self.signs.shop.wish = MammonWish(s, self.enchant.sources.item_worth)
                 self.market.scrolls.parts += (self.signs.shop.wish,)
@@ -768,6 +790,8 @@ class Character:
         shop = self.equipment.need_of_shop(p.conscientiousness)
         if not self.hunt_check.ready(in_town=False) and not self.in_town:
             shop = max(shop, MUST_SHOP + 0.15)  # out of something out there: home for more
+        if not saving and self._out_of_keys():
+            shop = max(shop, KEYS_LIKED + KEYS_KEEN * self.keys.keen())
         if self._may_look_for_shots() and (town := self._shots_town()):
             shot = self.equipment._shot_item()
             sold = town in self.market.where.known(shot, time.time())
@@ -808,7 +832,7 @@ class Character:
         if self.cfg.second_class and self.career is not None and self.career.due():
             return out  # the three quests first
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
-            if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
+            if quest_id in SKIPPED_QUESTS or quest_id == FRAGMENTS_QUEST and self.rift_wish is not None or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
                     or LoneDeaths(self.state.quest_deaths).put_off(quest_id, time.time()):
                 continue
@@ -1198,10 +1222,14 @@ class Character:
         # times; a bag half full of what is not for the merchant sent ptyllm18 to the same grocer 69 times in an hour)
         return done and (self._belongings() != before or self.in_town and need <= SHOP_NEEDED)
 
+    def _out_of_keys(self) -> bool:
+        """In town, where a merchant has the Thief Keys it is short of."""
+        return self.keys is not None and self.in_town and bool(self.keys.calls()) and self.equipment.has_merchant(THIEF_KEY)
+
     def has_shopping(self, **place) -> bool:
         """Whether a visit to the shops would change anything: something to sell, to stow or to buy."""
         return (self.equipment.need_of_shop(self.persona.conscientiousness) > SHOP_NEEDED or self.equipment.parts_with()
-                or any(lack.stops for lack in self.hunt_check.lacks(**place)))
+                or self._out_of_keys() or any(lack.stops for lack in self.hunt_check.lacks(**place)))
 
     def _belongings(self) -> tuple[int, dict[int, int]]:
         """The adena and what is in the bag."""
