@@ -324,7 +324,7 @@ class FakeSession:
         self.world = SimpleNamespace(dead=False, target_id=0)
         self.players = {self.SUMO: (10, 0), self.MATE: (20, 0)}
         self.player_info = {self.SUMO: {"name": "Sumo"}, self.MATE: {"name": "Kaya"}}
-        self.party = SimpleNamespace(members={self.MATE: {}})
+        self.party = SimpleNamespace(members={self.MATE: {"name": "Kaya"}})
         self.trade, self.confirm, self.craft_jobs, self.own_windows = None, None, deque(), set()
         self.listeners, self.sent, self.written, self.position = [], [], [], (0, 0, 0)
         self.journal = SimpleNamespace(write=self.written.append)
@@ -405,18 +405,18 @@ class HelpWatchTest(unittest.TestCase):
         self.cast(2, 1068, now=100.0 + 2 * hands.ONE_HELP_S)
         self.assertEqual(len(self.told), 3)
 
-    def raised_by(self, oid, after=3.0):
+    def raised_by(self, name, after=3.0):
         self.s.world.dead = True
-        self.s.confirm = {"message_id": RESURRECTION_ASKED, "requester": oid, "received": 100.0}
+        self.s.confirm = {"message_id": RESURRECTION_ASKED, "requester": 0, "name": name, "received": 100.0}
         self.s.tell(bytes([G.CONFIRM_DLG]) + bytes(20), 100.0)
         self.s.tell(bytes([G.REVIVE]) + struct.pack("<i", 1), 100.0 + after)
 
     def test_a_raise(self):
-        self.raised_by(3)
+        self.raised_by("Kaya")
         self.assertEqual(self.told, [])
-        self.raised_by(2, 60.0)  # it went to the village itself
+        self.raised_by("Sumo", 60.0)  # it went to the village itself
         self.assertEqual(self.told, [])
-        self.raised_by(2)
+        self.raised_by("Sumo")
         self.assertEqual(self.told, [("helped", {"name": "Sumo", "how": "raised"})])
 
     def test_a_craft_and_a_recommendation(self):
