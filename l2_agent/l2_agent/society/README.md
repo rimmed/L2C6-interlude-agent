@@ -23,6 +23,10 @@ python -m l2_agent.society answer Bramwell <id> "..."
   recommend the player (`recommend`, `../mind/recommend.py`), about once a day on average
   (`python -m l2_agent.testing.recs_sim`, an estimate). It answers "рекніть плз" and "рек за рек", too. Needs the store's
   migration `004_recommendations.sql`;
+* `fare_talk.py` - adena for a teleport: who stands in a town without the fare (`needs_fare` of the status,
+  `../mind/fares.py`) asks its party, then two friends, then the clan, and is quiet for hours after that; who hears it may
+  bring the sum as a gift (`give_fare`), up to 5 % of its adena with its own way, one player once in six hours. A player's
+  ask is answered the same way;
 * `talker.py` - whether to answer, template words, answers from the state (level, shots, where), manual backend;
 * `style.py` - the persona's typing (length, small letters, `)))`, typos); no Russian goes out;
 * `memory.py` - `<STATE_DIR>/social/<agent>.json`: last 20 lines per player, attitude -1..1, facts;

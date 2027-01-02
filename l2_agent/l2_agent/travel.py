@@ -217,6 +217,8 @@ class Traveller:
     _refused: Mapping[tuple[int, str], float] = MappingProxyType({})
     #: a place no road and no scroll leads out of, with a way of its own (:class:`.rift.gate.RiftGate`)
     island = None
+    #: told of each journey there was no way or too little adena for (:class:`.mind.fares.FareNeed`)
+    fare_need = None
     #: how the player likes to walk (:mod:`.waytaste`), ``None``: the shortest way, always
     taste: WayTaste | None = None
     #: the journey under way: where to, when it was walked last
@@ -1078,6 +1080,8 @@ class Traveller:
                 continue  # at the bottom of a mine, half the world from every gatekeeper
             if hops is None:
                 s.journal.hint(REFUSED, "no way, or too little adena for it")
+                if self.fare_need is not None:
+                    self.fare_need.refused(goal)
                 return False
             if not hops:
                 teleports, began = s.world.teleports, Point(*s.position)

@@ -46,6 +46,7 @@ from .chat import Chatter, Line
 from .directives import GESTURES, CommandError, Directive, DirectiveBook, parse_command
 from .errand import PartyErrand
 from .events import EventFeed
+from .fares import FareGift, FareNeed
 from .favour import BuffFavour
 from .hot import HotReload
 from .party_play import PartyPlay
@@ -74,7 +75,7 @@ FAST = ("raid_news", "invite", "attack", "accept_invite", "decline_invite", "tra
         "gesture", "choose_room", "clan_invite", "clan_answer", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
         "clan_steer", "clan_call", "clan_put", "clan_errand")
 #: what a dead character cannot do: refused, not put off until it is raised
-LIVING = ("go_to", "travel", "scout", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item", "buff_player", "recommend")
+LIVING = ("go_to", "travel", "scout", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item", "buff_player", "recommend", "give_fare")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -197,6 +198,11 @@ class Mind:
         self.favour = BuffFavour(character)
         self.evaluation = Evaluation(character)
         self.help_watch = HelpWatch(s, self.feed.emit)
+        self.fare_gift = FareGift(character, lambda to, text: self.chatter.say("whisper", text, to=to),
+                                  lambda to, amount: self.feed.emit("fare_promised", player=to, amount=amount))
+        self.fare_need = FareNeed(s, character.traveller, lambda: getattr(self, "_doing", "") in ("travel", "go_to"))
+        if character.traveller is not None:
+            character.traveller.fare_need = self.fare_need
         self.play: PartyPlay | None = None
         #: shots for the others of the party, brought from the players' market
         self.errand = PartyErrand(s)
@@ -491,17 +497,20 @@ class Mind:
                 s.trade.own_ok, self._gift_from = True, 0
 
     def _ours(self, oid: int) -> bool:
-        """Whether the player is of the party or a friend."""
+        """Whether the player is of the party or a friend, or may bring the fare the character lacks."""
         s = self.session
         name = (self.feed.name_of(oid) or "").lower()
         clan = getattr(s, "clan", None)  # a clanmate hands over what the clan's quest needs
         return bool(name) and bool(s.party and oid in s.party.members or name in self.friends
+                                   or self.fare_need is not None and self.fare_need.wish() is not None
                                    or clan is not None and clan.in_clan and clan.member(name) is not None)
 
     def _beside(self, oid: int) -> bool:
         at = getattr(self.session, "players", {}).get(oid)
         return at is None or math.hypot(at[0] - self.session.position[0], at[1] - self.session.position[1]) <= OK_RANGE
 
+    #: the fare it lacks (:class:`.fares.FareNeed`)
+    fare_need: FareNeed | None = None
     #: the trade window as it was (its partner, both sides), since when
     _window: tuple = (None, 0.0)
 
@@ -949,6 +958,8 @@ class Mind:
             return self.favour.give(a["player"], self._player(a["player"]), bool(a.get("volunteer")))
         if k == "recommend":
             return self.evaluation.give(a["player"], self._player(a["player"]), str(a.get("reason") or ""))
+        if k == "give_fare":
+            return self._give_fare(a["player"], int(a["amount"]), str(a.get("town") or ""), d.created)
         if k == "auto_shots":
             c.equipment.auto_shots()
             self._shots_on_at = time.time()
@@ -1439,6 +1450,18 @@ class Mind:
         self.feed.emit("shots_on", item_id=shot, left=self.session.item_count(shot))
         log.info("Hits without soulshots, %d in the bag: automatic shots on again", self.session.item_count(shot))
 
+    def _give_fare(self, player: str, amount: int, town: str, created: float) -> tuple[bool, str]:
+        """Adena for a teleport to a player near, to one of the party, or to one who waits by the gatekeeper of ``town``."""
+        c, s = self.character, self.session
+        party = s.party.members if s.party else {}
+        oid = next((o for o, m in party.items() if (m.get("name") or "").lower() == player.lower()), None)
+        self._dealing = True
+        try:
+            return self.fare_gift.give(self.social, player, amount, PartyPlay(s, c.fighter, c.fighter.nav).where(oid), town,
+                                       since=created)
+        finally:
+            self._dealing = False
+
     def _to_town(self) -> tuple[bool, str]:
         """
         To the nearest town with a Scroll of Escape, without one on foot; who is in one stays there. It waits for the
@@ -1542,6 +1565,7 @@ class Mind:
             "chat": [{"t": round(line["time"]), "ch": line["channel"], "name": line["name"], "text": line["text"],
                       "own": line["own"]} for line in list(s.chat)[-10:]],
             **({"aims": aims} if (aims := c.leanings()) else {}),
+            **({"needs_fare": fare} if (fare := self.fare_need.brief(now)) else {}),
             "persona": {**persona.traits, **persona.motives},
             **({"pet": pet} if (pet := c.pet_brief()) else {}),
             "mood": {"tilt": round(mood.tilt, 2), "boredom": round(mood.boredom, 2), "fatigue": round(mood.fatigue, 2)},

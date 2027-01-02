@@ -53,6 +53,8 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     # a healer's buffs for a player near that is not of the party; volunteer: leaves it to another who is at it already
     "buff_player": {"player": (str, True), "volunteer": (bool, False)},
     "recommend": {"player": (str, True), "reason": (str, False)},
+    # adena for a teleport, a gift (l2_agent.mind.fares); town: where the player has said it stands
+    "give_fare": {"player": (str, True), "amount": (int, True), "town": (str, False)},
     "auto_shots": {},
     "town": {},
     "shop": {},
