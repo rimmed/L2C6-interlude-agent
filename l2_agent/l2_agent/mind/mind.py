@@ -970,7 +970,7 @@ class Mind:
             if not ok:
                 return False, note
             c.hunt_check.shots_of_players(time.time(), party=bool(s.party))  # before the merchant's
-            done = c.equipment.supply(1.0, gear=False)
+            done = c.equipment.supply(1.0, gear=False, **c.supply_market())  # the merchant does not get what waits for players
             c.equipment.stock(c.hunt_check.order(party=bool(s.party)))
             shots = self._stock_shots()
             back = c.traveller.reach(spot, arrive=300)
