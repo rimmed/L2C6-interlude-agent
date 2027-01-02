@@ -850,7 +850,10 @@ class Character:
             low = career and healing_potions(s) < self.cfg.potions_min and s.adena >= 3000
             out.append(Option(("shop", level), max(shop, 0.86) if low else shop))
         # no new gear while the fare to the next one of the test quest is missing
-        upgrade = None if saving else self.equipment.upgrade()
+        bare = self.equipment.bare()
+        upgrade = None if saving and not bare else self.equipment.upgrade()
+        if bare and upgrade is not None and "gear" not in self.failures:  # no store, no hunt and no road before that
+            return [Option(("gear", level), 1.0)]
         if upgrade is not None:
             gain = min(upgrade["gain"] / max(upgrade["worn"], 5.0), 1.0)
             score = (0.3 + 0.2 * p.progress + 0.5 * gain) * self._near(upgrade["merchant"], 0.5 + 0.35 * gain)
