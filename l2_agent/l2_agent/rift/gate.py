@@ -76,11 +76,12 @@ class RiftGate:
     def side(self) -> int | None:
         """
         Whose priest lets the character go now, ``None``: nobody's. While the sides gather stones, its own side's (either
-        side's for who has joined none); while the seals hold, only the winners'; in the days between, no priest does.
+        side's for who has joined none); while the seals hold, only the winners' (who has
+        not heard who won asks its own priest); in the days between, no priest does.
         """
         cycle = self.priest.cycle
         if cycle.period == VALIDATION:
-            return cycle.cabal if cycle.cabal != NULL and cycle.cabal == cycle.winner else None
+            return cycle.cabal if cycle.cabal != NULL and cycle.winner in (None, cycle.cabal) else None
         if cycle.period not in (None, COMPETITION):
             return None
         if cycle.cabal != NULL:

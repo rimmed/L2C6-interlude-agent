@@ -19,10 +19,10 @@ from .catalog import AVARICE, COMPETITION, DAWN, DUSK, GNOSIS, NULL, PERIODS, RE
 
 log = logging.getLogger(__name__)
 
-#: SystemMessageId -> what it tells (SystemMessageId.java, client ids)
+#: SystemMessageId -> what it tells (SystemMessageId.java, client ids): when the period changes, and at the login
 COMPETITION_BEGUN = (1210, 1261)
-COMPETITION_ENDED = 1211
-VALIDATION_BEGUN, VALIDATION_ENDED = 1218, 1219
+COMPETITION_ENDED = (1211, 1262)
+VALIDATION_BEGUN, VALIDATION_ENDED = (1218, 1263), (1219, 1260)
 WON = {1240: DUSK, 1241: DAWN}
 SEAL_TAKEN = {1212: (AVARICE, DAWN), 1213: (GNOSIS, DAWN), 1214: (STRIFE, DAWN),
               1215: (AVARICE, DUSK), 1216: (GNOSIS, DUSK), 1217: (STRIFE, DUSK)}
@@ -141,11 +141,11 @@ class SignsCycle:
             return
         if mid in COMPETITION_BEGUN:
             self._set_period(COMPETITION, "server message")
-        elif mid == COMPETITION_ENDED:
+        elif mid in COMPETITION_ENDED:
             self._set_period(RESULTS, "server message")
-        elif mid == VALIDATION_BEGUN:
+        elif mid in VALIDATION_BEGUN:
             self._set_period(VALIDATION, "server message")
-        elif mid == VALIDATION_ENDED:
+        elif mid in VALIDATION_ENDED:
             self._set_period(RECRUITING, "server message")
         elif mid in WON:
             self.winner = WON[mid]
