@@ -166,6 +166,8 @@ ASKED_FOR = (1068, 1040, 1204, 1085, 1059, 1086)
 CAREFUL_BELOW = 1.5
 #: under this need of a shop nobody goes to one for its own sake
 SHOP_NEEDED = 0.15
+#: who opens chests and has no Thief Keys left gets some before it leaves the town; more for the keen
+KEYS_LIKED, KEYS_KEEN = 0.5, 0.35
 #: a ground is left for another one from this boredom on
 BORED = 0.7
 #: from level HIGH on a support without a party waits this part of ``support_alone_after_min``
@@ -788,6 +790,8 @@ class Character:
         shop = self.equipment.need_of_shop(p.conscientiousness)
         if not self.hunt_check.ready(in_town=False) and not self.in_town:
             shop = max(shop, MUST_SHOP + 0.15)  # out of something out there: home for more
+        if not saving and self._out_of_keys():
+            shop = max(shop, KEYS_LIKED + KEYS_KEEN * self.keys.keen())
         if self._may_look_for_shots() and (town := self._shots_town()):
             shot = self.equipment._shot_item()
             sold = town in self.market.where.known(shot, time.time())
@@ -1218,10 +1222,14 @@ class Character:
         # times; a bag half full of what is not for the merchant sent ptyllm18 to the same grocer 69 times in an hour)
         return done and (self._belongings() != before or self.in_town and need <= SHOP_NEEDED)
 
+    def _out_of_keys(self) -> bool:
+        """In town, where a merchant has the Thief Keys it is short of."""
+        return self.keys is not None and self.in_town and bool(self.keys.calls()) and self.equipment.has_merchant(THIEF_KEY)
+
     def has_shopping(self, **place) -> bool:
         """Whether a visit to the shops would change anything: something to sell, to stow or to buy."""
         return (self.equipment.need_of_shop(self.persona.conscientiousness) > SHOP_NEEDED or self.equipment.parts_with()
-                or any(lack.stops for lack in self.hunt_check.lacks(**place)))
+                or self._out_of_keys() or any(lack.stops for lack in self.hunt_check.lacks(**place)))
 
     def _belongings(self) -> tuple[int, dict[int, int]]:
         """The adena and what is in the bag."""
