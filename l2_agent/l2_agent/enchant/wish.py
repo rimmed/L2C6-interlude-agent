@@ -20,6 +20,25 @@ OVER_VALUE = 1.2
 LEAST_BID = 0.5
 
 
+class Wishes:
+    """Several wishes as one: the scrolls' and the keys'."""
+
+    def __init__(self, *parts):
+        self.parts = parts
+
+    def _all(self, what: str) -> dict:
+        return {i: n for part in self.parts for i, n in getattr(part, what)().items()}
+
+    def keeps(self) -> dict[int, int]:
+        return self._all("keeps")
+
+    def wants(self) -> dict[int, tuple[int, int]]:
+        return self._all("wants")
+
+    def hopes(self) -> dict[int, int]:
+        return self._all("hopes")
+
+
 class ScrollWish:
     """What one character makes of scrolls on the market."""
 

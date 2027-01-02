@@ -124,6 +124,8 @@ class PriceBook:
         self.sold_by_npc = sold_by_npc or (lambda _item_id: False)
         #: (item id, plus) -> what players pay for the pluses of an enchanted piece over the plain one
         self.pluses: Callable[[int, int], float] = lambda _item_id, _plus: 0.0
+        #: item id -> what the character reckons one to be worth whatever the merchants pay (0: no idea)
+        self.reckons: Callable[[int], float] = lambda _item_id: 0.0
         #: what a thing costs in resources and time (:meth:`l2_agent.knowledge.Knowledge.cost_price`)
         self.cost = cost or (lambda _item_id: None)
         self.economy = economy
@@ -275,7 +277,7 @@ class PriceBook:
             return self.value(item_id, now) + self.pluses(int(item_id), int(plus)) * self._marked(item_id)
         now = time.time() if now is None else now
         cost, floor = self.cost_of(item_id), self.floor(item_id)
-        guess = floor if cost is not None else max(self.reference(item_id) * UNSEEN_MARKET, floor)
+        guess = floor if cost is not None else max(self.reference(item_id) * UNSEEN_MARKET, floor, self.reckons(int(item_id)))
         marked = self._marked(item_id)
         seen = self.market(item_id, now=now)
         if seen is None:
@@ -317,7 +319,7 @@ class PriceBook:
         cost = self.cost_of(item_id)
         if cost is not None:
             return max(cost.most, last, bid)
-        return max(self.reference(item_id), last, bid) * ASK_CEILING
+        return max(self.reference(item_id), last, bid, self.reckons(int(item_id))) * ASK_CEILING
 
     # -- the shelf: what its own store did not sell ------------------------------
 

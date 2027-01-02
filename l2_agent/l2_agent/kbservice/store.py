@@ -189,6 +189,10 @@ class KbStore:
         """The monsters of these levels that give one of the items (:class:`.loot.Loot`)."""
         return self._all_loot().givers(item_ids, int(level_min), int(level_max))
 
+    def chests(self) -> dict:
+        """The treasure chests in the fields (:attr:`.loot.Loot.chests`)."""
+        return {str(i): row for i, row in self._all_loot().chests.items()}
+
     def _all_loot(self):
         if self._loot is None:
             from .loot import Loot  # noqa: PLC0415
@@ -365,7 +369,7 @@ METHODS = frozenset({
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
     "signs_dungeons", "tool", "recipes", "cost_prices",
     "dungeon_places", "dungeon_spawns", "dungeon_kind", "raid_kind", "raid_boss", "raid_bosses", "gear_exchanges",
-    "scroll_sources",
+    "scroll_sources", "chests",
 })
 #: answers not kept in the server's cache (big ones are built once in the store anyway, or vary)
 UNCACHED = frozenset({"localref", "tool"})

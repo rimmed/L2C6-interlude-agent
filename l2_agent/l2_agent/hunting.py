@@ -98,6 +98,9 @@ RAID_FLOOR = 1000.0
 class Hunter:
     """Picks the hunting ground and hunts there."""
 
+    #: called between two fights: the treasure chests in sight (:class:`~.enchant.chests.ChestVisit`)
+    chests: Callable[[float, bool], bool] | None = None
+
     def __init__(self, session: Session, traveller: Traveller, fighter: Fighter, cfg: CharacterConfig):
         self.session = session
         self.traveller = traveller
@@ -500,6 +503,9 @@ class Hunter:
                     and not world.target_alive() and not fighter.loot_near():
                 self.between(now)  # out of a fight: the buffers (l2_agent.buffrun)
                 now = time.time()
+            if self.chests is not None and not world.dead and not world.sitting and not fighter.attackers(now) \
+                    and not world.target_alive() and not fighter.loot_near() and self.chests(now, self.alone):
+                continue
             if not world.dead and self._calls_servitor(now):
                 continue
             rooms = fighter.rooms
