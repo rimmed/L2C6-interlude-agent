@@ -66,6 +66,9 @@ class CharacterConfig:
     #: the character reads enchant scrolls, trades in them and goes for them (:mod:`l2_agent.enchant`). Off until it has been
     #: tried on the live server; ``--enchant`` or ``L2_ENCHANT=1`` turns it on
     enchant: bool = field(default_factory=lambda: os.environ.get("L2_ENCHANT") == "1")
+    #: the character thinks of raid bosses and gathers parties for them (:mod:`l2_agent.raid.desk`). Off until it has been
+    #: tried on the live server; ``--raids`` or ``L2_RAIDS=1`` turns it on
+    raids: bool = field(default_factory=lambda: os.environ.get("L2_RAIDS") == "1")
 
 
 @dataclass

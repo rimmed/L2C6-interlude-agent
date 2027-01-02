@@ -43,6 +43,8 @@ WAYS: dict[str, Way] = {w.name: w for w in (
         {"party": 1.0, "friends": 1.0, "talk": 0.4, "market_sell": -0.3}, lambda v: v.friends > 0),
     Way("lead_party", "збирати й водити паті", {a.RENOWN: 0.8, a.TOGETHER: 0.6, a.TALKING: 0.6},
         {"party": 0.8, "lead": 1.0, "talk": 0.3}, lambda v: v.level >= 15, not_for=frozenset({"own_clan"})),
+    Way("raids", "ходити на рейд-босів", {a.RENOWN: 0.8, a.TOGETHER: 0.7, a.GROWTH: 0.5, a.FUN: 0.4},
+        {"raid": 1.0, "party": 0.4, "gear": 0.3, "talk": 0.2}, lambda v: v.raids, not_for=frozenset({"own_clan"})),
     Way("join_clan", "знайти собі клан", {a.PEOPLE: 0.9, a.TOGETHER: 0.6, a.TALKING: 0.4},
         {"clan": 1.0, "talk": 0.6, "party": 0.4}, lambda v: v.level >= 10 and not v.clan),
     Way("clan_life", "жити життям клану", {a.PEOPLE: 0.9, a.TOGETHER: 0.7, a.RENOWN: 0.4},

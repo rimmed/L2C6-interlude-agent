@@ -1467,6 +1467,7 @@ class Mind:
             "time": now, "account": c.account, "agent": c.agent, "name": s.conn.character_name, "class_id": char.class_id,
             "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
+            **({"raids": raids} if c.raids is not None and (raids := c.raids.status()) else {}),
             "supplies": self._supplies(now), "places": self._places(),
             "went": self._went_to(),
             # another party was here first: whoever leads the fight takes its own elsewhere

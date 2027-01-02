@@ -25,6 +25,7 @@ FILES = {
     "clientele": "market/clientele/{}.json",
     "crafters": "market/crafters/{}.json",
     "circle": "market/circle/{}.json",
+    "raids": "raids/{}.json",
     "orders": "market/orders/{}.json",
     "commissions": "market/commissions/{}.json",
     "offline": "market/offline/{}.json",
