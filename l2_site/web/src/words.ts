@@ -52,6 +52,14 @@ export const LOOT: Record<string, string> = {
   FINDERS_KEEPERS: "хто підняв", RANDOM: "випадково", RANDOM_INCLUDING_SPOIL: "випадково, зі спойлом", BY_TURN: "по черзі", BY_TURN_INCLUDING_SPOIL: "по черзі, зі спойлом",
 };
 
+export const MODES: Record<string, string> = { free: "Грає сам", party_play: "Грає в паті", lead: "Веде паті", hold: "Чекає на місці" };
+/** What the code of the agents gives as a reason, where it is told often. */
+const REASONS: Record<string, string> = {
+  "playing with the party": "грає з паті", "alone again": "знову сам", "step not done": "крок не виконано", "not there": "немає на місці", "no effect": "без наслідків",
+  "no kill": "нікого не вбив", "not worn": "не вдягнуто", expired: "не встиг",
+};
+export const reason = (text: string | null | undefined) => (text ? REASONS[text] ?? text.replace(/^Frozen: neither scroll nor step at/, "Застряг, не допомогли ні сувій, ні кроки:") : "");
+
 const STEPS: Record<string, string> = {
   hunt: "Полює", hunt_any: "Полює", quest: "Квест", sell: "Продає речі", rest: "Відпочиває", pause: "Перерва", party: "Паті", clan: "Справи клану",
   craft: "Крафтить", travel: "У дорозі", shop: "Закупи", gear: "Оновлює спорядження", skills: "Вчить скіли", buffs: "По бафи", career: "Зміна класу",
@@ -66,6 +74,7 @@ const STEPS: Record<string, string> = {
 /** What the agent does now: its own word for it, translated where there is a translation. */
 export function doing(step: Step) {
   if (!step?.length) return "";
+  if (step[0] === "mind") return MODES[String(step[1])] ?? event(String(step[1] ?? ""));
   const [what, ...more] = step;
   const rest = more.filter((v) => typeof v === "string" || typeof v === "number").slice(0, 2).join(" ");
   return [STEPS[String(what)] ?? String(what), rest].filter(Boolean).join(": ");
@@ -160,14 +169,28 @@ const EVENTS: Record<string, string> = {
   clan_invite: "Запрошення в клан", clan_level_up: "Клан виріс", directive_failed: "Задум не вдався", party_joined: "Вступив у паті", party_left: "Вийшов з паті", craft_order: "Замовив крафт",
   craft_service: "Крафт клієнту", offline_back: "Повернувся з офлайн-крамниці", offline_leave: "Пішов в офлайн-крамницю", store_close: "Закрив крамницю", store_open: "Відкрив крамницю",
   store_refused: "Крамницю не відкрито", walk: "Дорога", hunt: "Полювання", step: "Крок", talk: "Розмова з NPC", shop: "Крамниця NPC", teleport: "Телепорт", class: "Зміна класу", item: "Предмет",
+  deal: "Обмін", hunted: "Пополював", dive: "Похід у катакомби", dive_failed: "Похід у катакомби не вдався", entered: "Увійшов", clan_joined: "Вступив у клан", clan_left: "Вийшов з клану",
+  trade_open: "Почав обмін", trade_add: "Поклав в обмін", trade_finish: "Підтвердив обмін", trade_answer: "Відповів на обмін", equip: "Вдягає", journey: "Подорож", link: "Вибір у розмові з NPC",
+  party_leave: "Виходить з паті", yoke: "Спільний похід", crystals: "Кристали", join: "Запис на Seven Signs", escape: "Повернення сувоєм", withdraw: "Узяв зі складу", deposit: "Поклав на склад",
+  recover: "Відновлюється", supply: "Постачання", go_to: "Іде", say: "Каже",
   class_change: "Зміна класу", death: "Смерть", raid: "Рейд", sell: "Продаж", buy: "Купівля", revived: "Ожив", reward: "Нагорода", contributed: "Внесок", joined: "Вступ", left: "Вихід",
 };
 export const event = (kind: string) => EVENTS[kind] ?? kind;
-export const STATUS: Record<string, string> = { ok: "вдалося", done: "вдалося", failed: "не вдалося", expired: "не встиг", refused: "відмовили" };
+export const STATUS: Record<string, string> = {
+  ok: "вдалося", done: "вдалося", failed: "не вдалося", expired: "не встиг", refused: "відмовили", interrupted: "перервано", no_partner: "нема з ким",
+  called_off: "скасовано", cancelled: "скасовано", cheated: "спроба обману",
+};
 
-const SKIP = new Set(["item", "item_id", "times", "step", "phase"]);
+const SKIP = new Set(["item", "item_id", "times", "step", "phase", "recipe", "product", "directive", "id", "what", "at"]);
+const KEYS: Record<string, string> = {
+  minutes: "хвилин", store: "крамниця", hours: "годин", adena: "адена", carried: "мав із собою", asked: "замовлено", pieces: "штук", runs: "спроб", cost: "собівартість", own: "для себе",
+  price: "ціна", count: "кількість", title: "вивіска", leader: "лідер", to: "до", by: "хто", note: "примітка", quest: "квест", skill: "скіл", town: "місто", name: "назва",
+};
+const SIDES: Record<string, string> = { sell: "продає", buy: "купує" };
 /** What is told with an event, as it was written: short values only. */
 export function told(data: Record<string, unknown> | undefined) {
   return Object.entries(data ?? {}).filter(([k, v]) => !SKIP.has(k) && (typeof v === "string" || typeof v === "number") && String(v).length < 80)
-    .slice(0, 4).map(([k, v]) => `${k}: ${v}`).join(", ");
+    .slice(0, 4).map(([k, v]) => `${KEYS[k] ?? k}: ${k === "store" ? SIDES[String(v)] ?? v : typeof v === "number" ? num(v) : v === "me" ? "сам" : v}`).join(", ");
 }
+/** With whom it talks: a name, or all of a party or a clan. */
+export const partner = (name: string) => ({ "*party": "паті", "*clan": "клан", "*alliance": "альянс" })[name] ?? name;

@@ -194,7 +194,7 @@ class PlayerDb:
 
     def many_deaths(self, hours: float, least: int) -> list[dict]:
         return self._times("SELECT character_id, COUNT(*) AS n, MAX(at) AS at FROM milestone WHERE kind = 'death' AND at > %s GROUP BY character_id "
-                           "HAVING n >= %s ORDER BY n DESC, at DESC LIMIT 100", [_utc(hours), least])
+                           "HAVING n >= %s ORDER BY n DESC, at DESC LIMIT 1000", [_utc(hours), least])
 
     def fallen(self, hours: float) -> list[dict]:
         """Who had sessions nobody ended: the process was gone without a word. It may run again by now."""
@@ -204,6 +204,11 @@ class PlayerDb:
                            "LEFT JOIN agent_lease l USING (agent_id) WHERE COALESCE(s.ended_at, s.started_at) > %s AND (s.end_reason = 'lost' OR "
                            "s.end_reason IS NULL AND COALESCE(l.until_at, '2000-01-01') < UTC_TIMESTAMP(3)) GROUP BY s.character_id, s.host "
                            "ORDER BY runs, at DESC LIMIT 500", [_utc(hours)])
+
+    def stops(self, hours: float) -> list[float]:
+        """When sessions ended as they should, in order."""
+        rows = self.db.rows("SELECT ended_at FROM play_session WHERE end_reason = 'stop' AND ended_at > %s ORDER BY ended_at", [_utc(hours)])
+        return [stamp(r["ended_at"]) for r in rows]
 
     def failing(self, characters: list[int], hours: float, least: int) -> list[dict]:
         """Actions that failed again and again. An agent tells the same failure once in ten minutes, with how often it came meanwhile."""

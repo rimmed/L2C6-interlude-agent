@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from typing import Any
 
@@ -21,6 +22,8 @@ ATTENTION_S = 60.0
 DEATH_HOURS, DEATHS = 6.0, 3
 FAIL_HOURS, FAILURES = 2.0, 5
 FALLEN_HOURS = 24.0
+#: so many sessions that end well at the same time are a stop of them all, by hand: who is lost then did not fall
+STOP_AROUND_S, STOP_SHARE, STOP_LEAST = 300.0, 0.2, 20
 #: an agent under way that has not told of itself for so long
 SILENT_S = 600.0
 
@@ -64,8 +67,13 @@ class Players:
         for r in rows:
             data = r.get("data", {})
             number = r.get("item_id") or data.get("item_id") or (data["item"] if isinstance(data.get("item"), int) else None)
+            if not number and data.get("recipe") is not None:  # work out of the client's goods names the recipe alone
+                number = self.names.recipes.get(_number(data["recipe"]), [None])[0] or _number(data.get("product"))
             if number:
                 r["thing"] = self.names.item(int(number))
+            for side in ("give", "take"):  # a trade by hand: the number of a thing and how many
+                if isinstance(data.get(side), dict):
+                    data[side] = [{**self.names.item(n), "count": many} for i, many in data[side].items() if (n := _number(i))]
             if r["kind"] == "class":
                 r["class"] = self.names.class_name(r.get("value"))
         return rows
@@ -122,6 +130,11 @@ class Players:
     def attention(self) -> dict:
         return self.world.cache.get("attention", ATTENTION_S, self._attention)
 
+    def _fallen(self) -> list[dict]:
+        stops, least = self.db.stops(FALLEN_HOURS + 1), max(STOP_LEAST, STOP_SHARE * len(self.world.roster()))
+        return [r for r in self.db.fallen(FALLEN_HOURS)
+                if r["runs"] or bisect_right(stops, r["at"] + STOP_AROUND_S) - bisect_left(stops, r["at"] - STOP_AROUND_S) < least]
+
     def _attention(self) -> dict:
         part, db, now = Parts(), self.db, time.time()
         runs = [a for a in self.world.roster().values() if a["runs"]]
@@ -131,7 +144,7 @@ class Players:
         lists = {
             "still": self.watch.still(),
             "deaths": part("deaths", lambda: db.many_deaths(DEATH_HOURS, DEATHS), []),
-            "fallen": part("fallen", lambda: db.fallen(FALLEN_HOURS), []),
+            "fallen": part("fallen", self._fallen, []),
             "failing": part("failing", lambda: db.failing([a["character"] for a in runs], FAIL_HOURS, FAILURES), []),
             # an agent that plays its second character is not silent
             "silent": [s for s in silent if known[s["character"]] not in busy],
@@ -141,6 +154,10 @@ class Players:
                 "limits": {"still_min": STILL_S / 60, "deaths": DEATHS, "death_h": DEATH_HOURS, "failures": FAILURES, "fail_h": FAIL_HOURS,
                            "fallen_h": FALLEN_HOURS, "silent_min": SILENT_S / 60},
                 **{k: [{f: v for f, v in r.items() if f != "list"} for r in whose if r["list"] == k] for k in lists}}
+
+
+def _number(value: Any) -> int | None:
+    return int(value) if isinstance(value, int) or isinstance(value, str) and value.isdecimal() else None
 
 
 def _pace(sessions: list[dict]) -> dict | None:

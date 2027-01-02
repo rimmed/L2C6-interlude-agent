@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { type Agent as Answer, ask, type Happening, type Liked, type Pair, type Partner, type Said, usePoll } from "../api";
+import { type Agent as Answer, ask, type Happening, type Liked, type Pair, type Partner, type Said, type Thing, usePoll } from "../api";
 import { Badge, Note, Pairs, Panel, Traits } from "../parts";
 import { Go } from "../router";
 import {
-  ago, AIMS, CHANNELS, doing, event, GOALS, KINDS, milestone, MOTIVES, NEEDS, num, PARTS, plural, PRACTICE, REMEDIES, span, state, STATUS, told, TRAITS, WAYS, when,
+  ago, AIMS, CHANNELS, doing, event, GOALS, KINDS, milestone, MODES, MOTIVES, NEEDS, num, PARTS, partner, plural, PRACTICE, reason, REMEDIES, span, state, STATUS, told, TRAITS, WAYS, when,
 } from "../words";
 
 export function Agent({ server, id }: { server: string; id: string }) {
@@ -62,7 +62,7 @@ function Characters({ a }: { a: Answer }) {
             {c.grown && <Badge>дорощений</Badge>}{c.given_up && <Badge>покинутий</Badge>}
           </p>
           <Pairs rows={[
-            ["Зараз", a.runs && doing(c.step)], ["Останній результат", c.result], ["Режим", c.mode], ["Причина", c.why], ["Місце полювання", c.area],
+            ["Зараз", a.runs && doing(c.step)], ["Останній результат", c.result && (STATUS[c.result] ?? reason(c.result))], ["Режим", c.mode && (MODES[c.mode] ?? c.mode)], ["Причина", reason(c.why)], ["Місце полювання", c.area],
             ["Навіщо створений", !c.main && c.reason], ["Ростити до", !c.main && c.goal_level && `${c.goal_level} рівня`], ["Акаунт", c.key], ["Смертей", num(c.deaths)],
             ["Оновлено", c.seen && ago(c.seen)],
           ]} />
@@ -73,7 +73,7 @@ function Characters({ a }: { a: Answer }) {
 
 function Plan({ a }: { a: Answer }) {
   const p = a.plan;
-  if (!p) return <Panel title="Цілі"><p className="empty">Планів ще немає.</p></Panel>;
+  if (!p || (!p.aims.length && !p.goal)) return <Panel title="Цілі"><p className="empty">Цілей у базі немає: агент ще не грав з увімкненими цілями.</p></Panel>;
   const g = p.goal;
   return (
     <Panel title="Цілі">
@@ -197,12 +197,12 @@ function Talks({ base }: { base: string }) {
   return (
     <Panel title="Розмови" tools={partners.length > 0 && (
       <select aria-label="Співрозмовник" value={person} onChange={(e) => setPerson(e.target.value)}>
-        <option value="">З усіма</option>{partners.map((p) => <option key={p.person} value={p.person}>{p.name} ({p.lines})</option>)}</select>)}>
+        <option value="">З усіма</option>{partners.map((p) => <option key={p.person} value={p.person}>{partner(p.name)} ({num(p.lines)})</option>)}</select>)}>
       {error && <p className="empty">{error.message}</p>}
       <div className="talk">
         {rows.map((r) => (
           <p key={r.id} className={r.mine ? "mine" : ""}>
-            <small>{r.mine ? `до ${r.name}` : r.name}, {CHANNELS[r.channel] ?? r.channel}, {when(r.at)}</small>{r.text}
+            <small>{r.mine ? `до ${partner(r.name)}` : partner(r.name)}, {CHANNELS[r.channel] ?? r.channel}, {when(r.at)}</small>{r.text}
           </p>))}
         {more && <button type="button" onClick={more}>Раніші</button>}
       </div>
@@ -229,18 +229,20 @@ function Journal({ base, a }: { base: string; a: Answer }) {
 /** One thing that happened, in words. */
 export function What({ h, person }: { h: Happening; person?: ReactNode }) {
   const who = person ?? h.person;
-  if (h.kind === "deal") return (
+  if (h.id.startsWith("d")) return (
     <>{h.side === "sold" ? "Продав" : "Купив"} <b>{h.thing?.name}</b>{(h.count ?? 1) > 1 && ` ×${num(h.count)}`}{h.price != null ? ` по ${num(h.price)}` : " в обміні"}
       {who && <>, {h.side === "sold" ? "покупець" : "продавець"} {who}</>}{h.town && <small> {h.town}</small>}</>);
   if (h.id.startsWith("m")) {
     const by = h.kind === "death" && !h.person && typeof h.data?.by === "string" && h.data.by;
     return <>{milestone({ ...h, value: h.value ?? null, clan: h.clan ?? null, person: null })}{h.class && `: ${h.class}`}{h.kind === "death" && who ? <> від {who}</> : by && ` від ${by}`}</>;
   }
+  const goods = (side: string) => (Array.isArray(h.data?.[side]) ? (h.data[side] as Thing[]).map((t) => `${t.name} ×${num(t.count)}`).join(", ") : "");
+  const swap = [goods("give") && `віддав ${goods("give")}`, goods("take") && `отримав ${goods("take")}`].filter(Boolean).join(", ");
   const times = Number(h.data?.times ?? 1);
   return (
-    <>{event(h.kind)}{h.thing && <>: <b>{h.thing.name}</b></>}{who && <>, {who}</>}{h.clan && `, ${h.clan}`}
-      {h.status && h.status !== "ok" && <> <Badge kind={h.status === "failed" ? "bad" : ""}>{STATUS[h.status] ?? h.status}{times > 1 && ` ×${times}`}</Badge></>}
-      <small> {[h.reason, told(h.data)].filter(Boolean).join("; ")}</small></>);
+    <>{event(h.kind)}{h.thing && <>: <b>{h.thing.name}</b></>}{who && <>, {who}</>}{h.clan && `, ${h.clan}`}{swap && `: ${swap}`}
+      {h.status && h.status !== "ok" && h.status !== "note" && <> <Badge kind={h.status === "failed" ? "bad" : ""}>{STATUS[h.status] ?? h.status}{times > 1 && ` ×${times}`}</Badge></>}
+      <small> {[reason(h.reason), told(h.data)].filter(Boolean).join("; ")}</small></>);
 }
 
 function Trade({ a }: { a: Answer }) {

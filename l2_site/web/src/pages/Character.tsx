@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { type Card, type Thing, usePoll } from "../api";
 import { Badge, Bar, Crest, Icon, Note, Pairs, Panel, thingName, ThingRow, Traits } from "../parts";
 import { Go } from "../router";
-import { ago, CABALS, doing, EFFECTS, GROUPS, LOOT, milestone, MOTIVES, num, PARTS, place, plural, SEALS, SLOTS, span, state, STATS, STORES, TRAITS, when } from "../words";
+import { ago, CABALS, doing, EFFECTS, GROUPS, LOOT, milestone, MODES, MOTIVES, num, PARTS, place, plural, reason, SEALS, SLOTS, span, state, STATS, STATUS, STORES, TRAITS, when } from "../words";
 
 const DOLL = ["head", "chest", "legs", "gloves", "feet", "under", "rhand", "lhand", "neck", "rear", "lear", "rfinger", "lfinger", "cloak", "face", "hair", "hair2"];
 const ALWAYS = new Set(["head", "chest", "legs", "gloves", "feet", "rhand", "lhand", "neck", "rear", "lear", "rfinger", "lfinger"]);
@@ -204,7 +204,7 @@ function Player({ c }: { c: Card }) {
     <Panel title={`Агент ${p.agent}`} tools={<Go to={`/agent/${c.server}/${p.agent_id}`}>Усе про агента</Go>}>
       <p className="big">{p.runs ? doing(p.step) || "У грі" : "Не запущений"}</p>
       <Pairs rows={[
-        ["Місце полювання", p.area], ["Персонаж", p.main ? "основний" : `помічник: ${p.kind}`], ["Режим", p.mode], ["Причина", p.why], ["Останній результат", p.result],
+        ["Місце полювання", p.area], ["Персонаж", p.main ? "основний" : `помічник: ${p.kind}`], ["Режим", p.mode && (MODES[p.mode] ?? p.mode)], ["Причина", reason(p.why)], ["Останній результат", p.result && (STATUS[p.result] ?? reason(p.result))],
         ["Сесія", s && (s.end ? `закінчилась ${ago(s.to)}` : `триває ${span(Date.now() / 1000 - s.from)}`)],
         ["За сесію", s && s.level_from != null && s.level_to != null && `${s.level_from} → ${s.level_to} рівень`],
         ["Адена за сесію", s && s.adena_from != null && s.adena_to != null && num(s.adena_to - s.adena_from)],

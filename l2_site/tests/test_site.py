@@ -218,6 +218,19 @@ class SiteTest(unittest.TestCase):
         self.assertEqual([(r["name"], r["n"], r["runs"]) for r in said["fallen"]], [("Vera", 1, 0)])
         self.assertEqual((said["silent"], said["still"]), ([], []))
 
+    def test_who_is_lost_when_all_are_stopped_did_not_fall(self):
+        players, now = self.site.players["one"], time.time()
+        players.db.stops = lambda _hours: [now - 1] * 19
+        self.assertEqual(len(players._fallen()), 1)
+        players.db.stops = lambda _hours: [now - 1] * 20
+        self.assertEqual(players._fallen(), [])
+
+    def test_work_for_a_client_is_named_by_its_recipe(self):
+        rows = self.site.players["one"]._told([{"kind": "craft", "data": {"recipe": 5}}, {"kind": "craft", "data": {"recipe": "odd", "product": None}}])
+        deal = self.site.players["one"]._told([{"kind": "deal", "data": {"give": {"1": 2}, "take": {"57": 500}}}])[0]["data"]
+        self.assertEqual([(t["name"], t["count"]) for t in deal["give"] + deal["take"]], [("Short Sword", 2), ("Adena", 500)])
+        self.assertEqual((rows[0]["thing"]["name"], "thing" in rows[1]), ("Short Sword", False))
+
     def test_nothing_secret_leaves_the_site(self):
         for path in (f"/api/characters/one/{BOR}", "/api/agents/one/1", "/api/events/one", "/api/attention/one", "/api/online/one", "/api/search?q=aden"):
             text = json.dumps(self.get(path)).lower()

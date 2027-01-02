@@ -54,7 +54,9 @@ def fill(db: Databases, names: Names, many: int = 260) -> None:
         db.put("aden_agents.chat_line", said_at=at, agent_id=1, person_id=1 + n % 2, mine=n % 3 == 0, channel=dice.choice(("whisper", "all", "clan")), text=dice.choice(
             ("привіт", "шукаю паті на Cruma, 30+", "дякую за меч, виручив", "хто продає заряди D?", "ага, іду", "почекай, здам квест і прийду до вас")))
         db.put("aden_agents.event", at=at, agent_id=1, character_id=1, source="journal", kind=dice.choice(("quest", "craft", "party_joined", "store_open")), person_id=1 if n % 4 == 0 else None,
-               status=dice.choice(("ok", "failed")), reason=dice.choice(("no path", None)), data='{"item_id": 1463}')
+               status=dice.choice(("ok", "failed")), reason=dice.choice(("no path", None)), data=dice.choice(('{"item_id": 1463}', '{"recipe": 21, "runs": 2, "asked": 3}')))
+        db.put("aden_agents.event", at=at, agent_id=1, character_id=1, source="market", kind="deal", status=dice.choice(("done", "cancelled")), person_id=1,
+               data='{"give": {"1463": 200}, "take": {"57": 9000}}')
         if n < 30:
             db.put("aden_agents.play_session", character_id=1, host="l2-agents", started_at=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - n * 9000 - 9000)),
                    ended_at=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - n * 9000 - 2000)), end_reason=dice.choice(("stop", "lost")), level_from=18, level_to=19,
