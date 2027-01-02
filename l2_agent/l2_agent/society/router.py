@@ -133,7 +133,7 @@ KINDS: list[tuple[str, tuple[str, ...]]] = [
     (TRADE, (r"^(wts|wtb|wtt)\b", r"\bhto\b.{0,30}\bs?kraft|\bs?krafcu\b|\bkraftera?\b.* na\b|^kraft\b", r"\bskup(au|ovuu?)\b", r"\b(prodam|prodau|kuplu|kupl|obmin)\w*")),
     (PARTY_SEARCH, (r"\b(lfp|lfm|lf\d|lfg)\b", r"\b(shukau|shukaem|ishu|shuka) (pati|hil\w*|tank\w*|dd|spoil\w*)\b", r"\bv pati\?", r"^pati ?\??( ?i?e)?\??$", r"\bi?e pati\b")),
     (GREETING, (r"^(privit|privet|pri|hi|helo|hai|hei|zdorov\w*|dobri (den|vecir|ranok)|ku|q|salut|vitau)\b",)),
-    (FAREWELL, (r"^(b|bai|bye|buvai|bivai|poka|do zustr\w*|pa|gn|dobranic\w*|bvai|ciao)\b", r"\b(viho[dz]u|ide spati)\b")),
+    (FAREWELL, (r"^(vsim |usim )?(b|bai|bye|buvai|bivai|poka|do zustr\w*|pa|gn|dobranic\w*|bvai|ciao)\b", r"\b(viho[dz]u|ide spati)\b")),
     (THANKS, (r"\b(daku|dakui|spasibi|spasibo|thx|thanks|tnx|sps|merci|dzenkui)\b",)),
     (YES, (r"^(ia |a )?(bacu|zrozumi\w*|ponav|panal|asno)[!. ]*$", r"^(tak|ok|oki|okei|da|ag[ao]|\+|go|davai|ugu|zgoden|zgodna|iep|yes|es|ladno)[!. ]*$",)),
     (NO, (r"^(ni|ne|no|nope|-|nea|ne treba)[!. ]*$",)),
@@ -190,6 +190,32 @@ def asks_buff(text: str) -> bool:
         if any(re.search(p, s) for p in ASKS_BUFF) and not any(re.search(p, s) for p in TELLS_BUFF):
             return True
     return False
+
+
+#: a recommendation, on the skeleton: "рек", "реки", "рекомендацію", "rec"; what one does to give it
+_REC = r"re[kc](i|a|u|iv|om\w*)?"
+_GIVE_REC = r"(re[kc]n(i|ite?|e|esh|ete|ut|uti)|rekomendui(te)?|recomend)"
+#: a line of somebody who wants a recommendation ...
+ASKS_REC = (rf"\b{_GIVE_REC}\b( me\w*)?( {_PLEASE})?\W*$", rf"\b{_GIVE_REC} (me|mene|meni)\b", rf"\b(hto|htos|mozesh|mozete|mozet|mozna) .*{_GIVE_REC}\b",
+            rf"\b(dai|daite|dasi|daste|kin|kinte|kinu?t|kinesh|dasish|postav|postavte|proshu|treba|hocu|need|give)\b.*\b{_REC}\b",
+            rf"\b{_REC}\b.*\b(dasi|dasish|daste|kinesh|kin)\b",
+            rf"^([a-z0-9]+ )?{_REC}( me| mene| meni)? {_PLEASE}\W*$", rf"^([a-z0-9]+ )?{_PLEASE} {_REC}\W*$")
+#: ... who offers one for one ...
+SWAPS_REC = (rf"\b{_REC} (za|na|for|4) {_REC}\b", rf"\b(vza[ie]mn\w*|obmin\w*|sv[ao]p)\b.*\b{_REC}\b", r"\brek4rek\b|\brec4rec\b")
+#: ... and of one who gave, has, thanks or recommends a place
+TELLS_REC = (rf"\b(daku|dakui|dakuu|daks|dak|spasibi|spasibo|thx|ty|lovi|trimai|dav|dala|kinuv|kinula|nema|bez|komu|sam|sama)\b.*\b({_REC}|{_GIVE_REC})\b",
+             rf"\b{_REC}\b.*\b(dav|dala|kinuv|kinula|tobi|nema|zakinc\w*|skincil\w*)\b", r"\bne re[kc]")
+
+
+@lru_cache(maxsize=512)
+def asks_recommend(text: str) -> str:
+    """``ask`` ("рекніть плз"), ``exchange`` ("рек за рек") or ``""``: the line asks for no recommendation."""
+    s = skeleton(text)
+    if "re" not in s or any(re.search(p, s) for p in TELLS_REC):
+        return ""
+    if any(re.search(p, s) for p in SWAPS_REC):
+        return "exchange"
+    return "ask" if any(re.search(p, s) for p in ASKS_REC) else ""
 
 
 def called(text: str, me: str, others: set[str]) -> str | None:

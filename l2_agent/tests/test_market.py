@@ -149,7 +149,7 @@ class PacketTest(unittest.TestCase):
     def test_char_info_store(self):
         got = packets.parse_char_info_store(char_info(title="Spoiler", store=packets.STORE_BUY))
         self.assertEqual(got, {"title": "Spoiler", "sits": True, "store": packets.STORE_BUY, "clan_id": 0,
-                               "ally_id": 0, "pvp": False, "karma": 0})
+                               "ally_id": 0, "pvp": False, "karma": 0, "rec_have": 0})
         got = packets.parse_char_info_store(char_info(name="Каврон", sitting=False, store=0))
         self.assertEqual((got["sits"], got["store"]), (False, 0))
         got = packets.parse_char_info_store(char_info(name="Каврон", pvp=1, karma=240))

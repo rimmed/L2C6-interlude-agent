@@ -18,7 +18,7 @@ SOCIAL_DIR = STATE_DIR / "social"
 #: lines kept per player, facts kept per player
 LINES_KEPT, FACTS_KEPT = 20, 10
 #: how much an event moves the attitude
-NUDGES = {"fought_together": 0.01, "healed_me": 0.03, "buffed_me": 0.02, "trade": 0.05, "gift": 0.15, "thanks": 0.03,
+NUDGES = {"fought_together": 0.01, "healed_me": 0.03, "buffed_me": 0.02, "trade": 0.05, "gift": 0.15, "raised_me": 0.1, "recommended_me": 0.05, "thanks": 0.03,
           "greeting": 0.01, "party": 0.05, "clan": 0.05, "insult": -0.3, "refused": -0.05, "left_party": -0.02, "died_together": 0.02,
           # the market: a deal done, a partner who tried to cheat, one others say cheats, caught tricking oneself
           "deal": 0.05, "cheated_me": -0.4, "heard_scam": -0.15, "caught_me_tricking": -0.05}
@@ -39,6 +39,11 @@ class Person:
     lines: list[dict] = field(default_factory=list)  # {"time", "who", "channel", "text"}
     met: float = 0.0
     seen: float = 0.0
+    #: what the agent owes them thanks for (:class:`.recommend.Merit`): {"kind", "weight", "at"}
+    merits: list[dict] = field(default_factory=list)
+    #: when the agent last recommended them, and they the agent
+    gave_rec: float = 0.0
+    got_rec: float = 0.0
 
 
 class SocialState:
