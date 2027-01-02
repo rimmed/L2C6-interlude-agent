@@ -70,6 +70,8 @@ class Outing:
     own_end = False
     #: a command of it may take so long; its most members
     way_s, most = COMMAND_S, SIZES[-1]
+    #: so many it has room for at the least once another party has joined it
+    united = 0
     #: whoever waits in a party for the others gives it up after so long
     waits_s = CANCEL_S
     #: how what falls is shared (:data:`.party_contract.LOOT`), told with the invitation; ``None``: as the character is used to
@@ -158,6 +160,13 @@ class Outing:
     def seat(self, role: str) -> bool:
         """Whether one more of this role may come, with the places kept for those it cannot do without."""
         return True
+
+    def unites(self, size: int) -> bool:
+        """Whether a party of so many, after a while without more, asks another one that gathers for the same to take it."""
+        return self.merges and size == 2
+
+    def goes_over(self, leader: str, now: float) -> None:
+        """The party is about to become a part of that of ``leader``."""
 
     def recruits(self) -> bool:
         """Whether others may still come to the party, now that it is where it is."""

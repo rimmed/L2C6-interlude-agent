@@ -235,6 +235,60 @@ class RiftOutingTest(unittest.TestCase):
         self.finder._asked_by_two(*two, self.now)
         self.assertEqual(set(self.finder.promised), {"Ann", "Zed"})
 
+    AD = "збираю паті в Dimensional Rift (Recruit) 30-36, треба танк і хіл, вхід 18 фрагментів"
+
+    def test_small_parties_that_wait_for_the_same_become_one(self):
+        """2027-01-02: three parties of 3, 2 and 2 waited for a tank and a healer, each by itself."""
+        three = [member("Ann"), member("Bob", SPOILER)]
+        self.rift._sets_out(self.now)
+        self.finder.size = 6
+        self.step(party=three, leader="me")
+        self.says("shout", "Kora", self.AD)
+        out = [o for _ in range(80) for o in self.step(party=three, leader="me")]
+        asks, = [o for o in out if getattr(o, "to", "") == "Kora"]
+        self.assertEqual(PartyTalk.asks_for_both(asks.text), (33, "dps", "Ann", 33, "dps"))
+        self.says("whisper", "Kora", "+, кидаю інвайт")
+        self.assertTrue(self.finder.expects("Kora", self.now + 60.0))
+        self.step(party=[], leader=None)
+        self.step(party=[member("Kora", KNIGHT, True)], leader="Kora")
+        self.assertIs(self.finder.outing, self.rift)
+
+    def test_the_third_one_asks_for_itself(self):
+        three = [member("Lead", leader=True), member("Ann")]
+        self.rift._knows("Lead", self.now)
+        self.step(party=three, leader="Lead")
+        self.finder.event({"kind": "chat", "channel": "party", "name": "Lead", "text": "об'єднуємось з Kora, зараз прийде інвайт"}, self.now)
+        asks, = [o for o in self.step(party=three, leader="Lead") if getattr(o, "to", "") == "Kora"]
+        self.assertIn("фрагменти є", asks.text)
+        self.step(party=[], leader=None)
+        self.assertTrue(self.finder.expects("Kora", self.now))
+        self.step(party=[member("Kora", KNIGHT, True)], leader="Kora")
+        self.assertIs(self.finder.outing, self.rift)
+
+    def test_who_gathers_takes_no_other_offer(self):
+        self.rift._sets_out(self.now)
+        said = self.says("whisper", "Ann", "го в паті? я 33 танк, збираю в Execution Ground")
+        self.assertFalse(self.finder.expects("Ann", self.now), said)
+        self.assertFalse(self.finder.should_accept(0.9, True))
+
+    def test_a_healer_it_waits_for_leaves_a_hunt_sooner(self):
+        two, five = self.PARTY[2:], self.PARTY
+        for role, party, leader, minutes, goes in (("healer", two, "me", 11, True), ("healer", two, "me", 5, False), ("dps", two, "me", 40, False),
+                                                   ("healer", five, "me", 40, False), ("dps", five, "Tank", 11, False), ("dps", five, "Tank", 40, True)):
+            self.setUp()
+            self.finder.told({**status(party=party, leader=leader), "time": self.now}, role)
+            self.finder.life.since = self.now
+            self.now += minutes * 60
+            self.says("shout", "Kora", self.AD)
+            left = False
+            for _ in range(8):
+                self.now += 100.0
+                self.says("shout", "Kora", self.AD)
+                if minutes < 10 and self.now - self.finder.life.since > 590:
+                    break
+                left = left or self.rift.tempts(self.now)
+            self.assertEqual(left, goes, (role, leader, minutes))
+
     def test_a_spoiler_is_looked_for_but_not_waited_for(self):
         self.rift._sets_out(self.now)
         self.assertEqual(self.rift.wanted(self.now)[:3], ["healer", "tank", "spoiler"])

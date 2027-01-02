@@ -36,6 +36,9 @@ WEIGH_S, READS_S = 900.0, 45.0
 GIVES_WAY_S = 240.0
 #: from a hunting party to the Rift: not before so long with it, and with this wish
 TEMPTED_AFTER_S, TEMPTED_FROM = 1800.0, 0.55
+#: ... a tank or healer that a party for the Rift calls for goes sooner, and leaves even a party of its own of so many.
+#: 2027-01-02: of 18 players all the healers and one of two tanks hunted, and three parties for the Rift waited for them
+NEEDED_AFTER_S, LEAVES_OWN = 600.0, 3
 #: a party that is strong enough waits for more so long; one that is not, or lacks a tank or healer, gives up after so long
 WAITS_S, GIVES_UP_S = 600.0, 1800.0
 #: the spoiler is asked for so long, then whoever hits is as good
@@ -93,8 +96,8 @@ class RiftOuting(Outing):
     """One tier of the Rift, once or a few times, and home."""
 
     kind = "rift"
-    strangers, merges, roams, own_end = True, False, False, True
-    way_s, most, waits_s, loot = 1800.0, MOST, 2100.0, LOOT
+    strangers, merges, roams, own_end = True, True, False, True
+    way_s, most, united, waits_s, loot = 1800.0, MOST, MOST, 2100.0, LOOT
 
     def __init__(self, finder):
         super().__init__(finder)
@@ -103,6 +106,8 @@ class RiftOuting(Outing):
         self.goals: dict[str, float] = {}
         self._weigh_at = self._read_at = 0.0
         self._reset()
+        #: whose party ours becomes a part of
+        self.over_to = ""
         #: the trip (its beginning) whose end has been dealt with
         self.ended_trip = 0.0
 
@@ -187,10 +192,14 @@ class RiftOuting(Outing):
 
     def tempts(self, now: float) -> bool:
         f = self.finder
-        if self.leads or now < self._read_at or self.wish < TEMPTED_FROM or now - f.life.since < TEMPTED_AFTER_S or not self._free():
+        if now < self._read_at or self.wish < TEMPTED_FROM or now - f.life.since < NEEDED_AFTER_S or not self._free():
             return False
         self._read_at = now + 2 * READS_S
-        if not self._ads(now) or self.rng.random() > 0.5:
+        ads = self._ads(now)
+        needed = f._role in ("tank", "healer") and any(f._role in ad.wanted for ad in ads)
+        if self.leads and not (needed and len(self.status.get("party") or []) < LEAVES_OWN):
+            return False
+        if not ads or not needed and now - f.life.since < TEMPTED_AFTER_S or self.rng.random() > 0.5:
             return False
         self._read_at = 0.0  # it asks at once when it is out of this party
         f._goodbye_with(self._say("farewell"), "goes into the Rift", now)
@@ -278,6 +287,18 @@ class RiftOuting(Outing):
         f, have = self.finder, self._roles()
         kept = [r for r in ("healer", "tank") if r not in have]
         return role in kept or f._count() < f.size - len(kept)
+
+    def unites(self, size: int) -> bool:
+        """Small ones that wait for a tank or healer wait together."""
+        return size <= MOST - 2 and not self.strong
+
+    def goes_over(self, leader: str, now: float) -> None:
+        f = self.finder
+        self.over_to = leader
+        if not self.leads and len(self.status.get("party") or []) > 1:  # its leader has asked for itself and one more
+            from .party_finder import Say  # noqa: PLC0415 (it imports this module)
+
+            f._out.append(Say("whisper", self._say("ask"), leader, exact=True))
 
     def recruits(self) -> bool:
         """Not once it sets out: the Rift lets nobody in while one of the party is somewhere else."""
@@ -466,6 +487,9 @@ class RiftOuting(Outing):
         # the fragments are paid: who says that it has them is asked again the next time
         self.finder.has = {k: v for k, v in self.finder.has.items() if k[1] != "fragments"}
         self.goals.clear()
+        if self.over_to:
+            self._knows(self.over_to, now)
+            self.over_to = ""
         self._reset()
 
 
