@@ -240,6 +240,7 @@ import org.l2jmobius.gameserver.model.script.QuestState;
 import org.l2jmobius.gameserver.model.script.QuestTimer;
 import org.l2jmobius.gameserver.model.script.timers.TimerHolder;
 import org.l2jmobius.gameserver.model.sight.MonsterSight;
+import org.l2jmobius.gameserver.model.sevensigns.DimensionalRift;
 import org.l2jmobius.gameserver.model.sevensigns.SevenSigns;
 import org.l2jmobius.gameserver.model.sevensigns.SevenSignsFestival;
 import org.l2jmobius.gameserver.model.siege.Castle;
@@ -10975,6 +10976,14 @@ public class Player extends Playable
 		
 		// Force a revalidation
 		revalidateZone(true);
+		
+		// A member out of the rooms of the Dimensional Rift is no longer on the trip.
+		final Party party = _party;
+		final DimensionalRift rift = party == null ? null : party.getDimensionalRift();
+		if (rift != null)
+		{
+			rift.memberTeleported(this);
+		}
 		
 		checkItemRestriction();
 		
