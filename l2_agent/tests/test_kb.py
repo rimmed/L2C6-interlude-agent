@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 from l2_agent.kb import KB, Rates
+from l2_agent.kbservice.loot import Loot
 from l2_agent.llm.config import LLMConfig
 from l2_agent.llm.scheduler import LLMScheduler
 from l2_agent.llm.tools import Context, Tools
@@ -91,13 +92,16 @@ class KBTest(unittest.TestCase):
         rates = Rates.load(path)
         self.assertEqual((rates.xp, rates.spoil_chance, rates.item_amount), (5.0, 2.0, {57: 5.0, 100: 2.0}))
 
-    def test_enchant_scrolls_have_a_rate_of_their_own(self):
+    def test_scrolls_fall_more_often(self):
         path = Path(self.dir.name) / "Scrolls.ini"
-        path.write_text("EnchantScrollDropChanceMultiplier = 3\nSpoilDropChanceMultiplier = 2\nDropChanceMultiplierByItemId = 956,2\n")
+        path.write_text("EnchantScrollDropChanceMultiplier = 3\nSpoilDropChanceMultiplier = 2\n")
         rates = Rates.load(path)
-        self.assertEqual([rates.multipliers(kind, False, i)[0] for kind, i in (("drop", 955), ("drop", 956), ("spoil", 6575), ("drop", 57))],
-                         [3.0, 6.0, 6.0, 1.0])
-        self.assertEqual(Rates.load(Path(self.dir.name) / "none.ini").multipliers("drop", False, 955), (1.0, 1.0))
+        self.assertEqual([rates.multipliers(*of)[0] for of in (("drop", False, 955), ("drop", True, 6578), ("spoil", False, 956),
+                                                               ("drop", False, 1463))], [3.0, 3.0, 6.0, 1.0])
+        self.assertEqual(Rates.load(Path(self.dir.name) / "none.ini").scroll_chance, 1.0)
+        line = {"chance": 40.0, "group_chance": 80.0, "item_chance": 50.0}
+        self.assertAlmostEqual(Loot._share(line, "drop", 2.0), 0.8)  # one line of a group, not the whole group, is capped
+        self.assertEqual(Loot._share(line, "drop", 3.0), 1.0)
 
     def test_names(self):
         self.assertEqual(self.kb.find_npc("goblin"), [1])

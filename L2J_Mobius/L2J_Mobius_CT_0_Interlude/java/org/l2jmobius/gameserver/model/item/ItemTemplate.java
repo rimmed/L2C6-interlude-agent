@@ -608,15 +608,6 @@ public abstract class ItemTemplate extends ListenersContainer
 		return getItemType() == EtcItemType.ELIXIR;
 	}
 	
-	/**
-	 * @return {@code true} for the scrolls that enchant a weapon or an armor, the blessed and the crystal ones too.
-	 */
-	public boolean isEnchantScroll()
-	{
-		final ItemType type = getItemType();
-		return (type == EtcItemType.SCRL_ENCHANT_WP) || (type == EtcItemType.SCRL_ENCHANT_AM) || (type == EtcItemType.BLESS_SCRL_ENCHANT_WP) || (type == EtcItemType.BLESS_SCRL_ENCHANT_AM);
-	}
-	
 	public boolean isScroll()
 	{
 		return getItemType() == EtcItemType.SCROLL;
