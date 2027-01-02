@@ -1300,7 +1300,7 @@ class PartyFinder:
                 self._prepare(now, "return")
             elif not self._move(now):
                 self._goodbye("farewell_wait", "nobody comes to the place", now)
-        elif self._gates >= AT_GATE or self._way_deaths:
+        elif self._gates >= AT_GATE or self._way_deaths and note == NOBODY:  # the others are there: they may fetch it
             self._goodbye("farewell_lost", "nobody to pass the monsters with", now)
         else:
             self._gates, self._gate_until = self._gates + 1, now + AT_GATE_S

@@ -275,7 +275,8 @@ class QuestRunner:
                 hunted, home = now_wanted, None
                 facts = replace(everything, kill_npcs=[m for m in everything.kill_npcs if m in hunted])
                 tried.clear()
-                spots = self._spawns(facts) or self._spawns(facts, camps=True)
+                # what is left of an ordinary quest lives among too many for one: it waits
+                spots = self._spawns(facts) or ([] if self.hunter.alone and not self.hunter.must else self._spawns(facts, camps=True))
                 if not spots:
                     total.reason = "no spawn"
                     break
@@ -318,6 +319,13 @@ class QuestRunner:
                         self.hunter.fighter.revive()
                         self.hunter.fighter.recover()
                     continue
+            if r.reason == "no fight" and not r.kills and not self.hunter.must:  # all that is here stands among too many for one
+                spots = [sp for sp in spots if sp[0] != home]
+                home, patient = None, True
+                if not spots:
+                    total.reason = "no way"  # the quest waits
+                    break
+                continue
             if r.reason == "deaths" or r.reason == "done" and (wanted is None or until() or wanted() == hunted):
                 break
             if r.reason == "done":
@@ -395,7 +403,7 @@ class QuestRunner:
             hard = False
             if spawn is not None:
                 hard = any(k.dangerous_at([spawn, *self.traveller.footsteps(spawn, gate)], level)) \
-                    or self.hunter.too_much([(spawn.x, spawn.y, spawn.z)])[0]
+                    or self.hunter.too_much([(spawn.x, spawn.y, spawn.z)], passing=True)[0]
             self._hard_ways[key] = hard
             if hard:
                 log.info("The way to %s is too hard at level %d", k.npc_name(npc_id), s.char.level)

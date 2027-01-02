@@ -1098,6 +1098,7 @@ class Mind:
         rally = Rally(self.session, c.traveller, lambda oid: PartyPlay(self.session, c.fighter, c.fighter.nav).where(oid))
         if leader and rally.beside(leader):  # from one ground to the next on foot, each by itself, they died in sight of each other
             return True, f"{WITH} {leader}"
+        rally.from_the_field(place)
         if rally.needed(place):
             met = rally.meet(place, leader, alone)
             if met in ("", NOBODY, AHEAD):

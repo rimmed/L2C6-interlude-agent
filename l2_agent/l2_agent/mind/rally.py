@@ -16,7 +16,7 @@ import time
 
 from l2_client import packets
 
-from ..density import PACK, most_fierce
+from ..density import PACK, most_fierce, past_too_many
 from ..knowledge import Point
 from ..roles import heals, hunts_alone
 
@@ -40,8 +40,9 @@ HEALER_MP, HEALER_RESTED, MP_REST_S = 0.3, 0.75, 150.0
 HEALER_BEHIND_S = 240.0
 #: the longest way of a party
 MARCH_S = 2700.0
-#: who comes after the others have gone on runs after them by itself past so many aggressive monsters at most
-LATE_WAY = 4
+#: who comes after the others have gone on runs after them by itself past so many aggressive monsters at most. Night of
+#: 2027-01-02, with four of them: 59 of 87 who died on the way to their party never got to the exit, ten went on from it alone
+LATE_WAY = 1
 #: the ends of the wait, for the note of the command
 GOES, WITH, NOBODY = "goes", "goes along with", "nobody to pass the monsters with"
 AHEAD = "the others are past the monsters already"
@@ -63,13 +64,35 @@ class Rally:
         none. 2026-12-31: 77 of the 82 who died on a
         walk in two hours were members of a party, 59 of them with no other one within 1500; most had not met before.
         """
-        s, level = self.session, self.session.char.level
-        most = most_fierce(1, level) - 1 if self._may_go_alone() else 0
+        s = self.session
         if s.party is None or not s.party.members or not place.get("exit") \
-                or place.get("way", 0) <= most and place.get("way_pack", 0) <= PACK:
+                or place.get("way", 0) <= self._dares and place.get("way_pack", 0) <= PACK:
             return False
         x, y, _ = place["exit"]
         return s.distance(place["x"], place["y"]) + AT_EXIT >= Point(x, y, 0).distance(place["x"], place["y"])
+
+    @property
+    def _dares(self) -> int:
+        """How many aggressive monsters at a time it passes by itself."""
+        return most_fierce(1, self.session.char.level) - 1 if self._may_go_alone() else 0
+
+    def from_the_field(self, place: dict) -> bool:
+        """
+        Alone in the field, far from the others and with too many monsters on the way on foot: a Scroll of Escape first, then
+        by the gatekeeper like everybody. True: read. Night of 2027-01-02: 43 of 87 who died on the way to their party had
+        set out on foot from where the last fight or death had left them, past camps; for its length alone no scroll was read.
+        """
+        s, t = self.session, self.traveller
+        members = list(s.party.members) if s.party is not None else []
+        if not members or s.distance(place["x"], place["y"]) <= THERE or t.in_a_town(*s.position[:2]) \
+                or any(p and s.distance(p[0], p[1]) <= NEAR for p in map(self.where, members)):
+            return False
+        goal = Point(*map(int, place["exit"])) if self.needed(place) else Point(place["x"], place["y"], place["z"])
+        end = t.on_foot_to(goal)
+        if end is None or not past_too_many(t.fighter.density, s.position, end, self._dares):
+            return False
+        log.info("Too many monsters on the way to %s for one alone: back to town first", place["place"])
+        return t.read_out(goal)
 
     def meet(self, place: dict, leader: str = "", alone: bool = True, half: bool = False) -> str:
         """

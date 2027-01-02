@@ -149,6 +149,20 @@ class JourneyTest(unittest.TestCase):
             self.assertTrue(t.reach(goal))
             self.assertEqual(len(read), reads, far)
 
+    def test_out_of_the_field_when_the_gatekeeper_leads_on(self):
+        field = Point(-5000, 0, 0)
+        for goal, scrolls, until, leaves, read in ((self.GOAL, 1, 0.0, True, True), (self.GOAL, 0, 0.0, True, False),
+                                                   (self.GOAL, 1, time.time() + 60, True, False), (self.GOAL, 1, 0.0, False, False),
+                                                   (Point(0, 98000, 0), 1, 0.0, True, False)):
+            with self.subTest(goal=goal, scrolls=scrolls, leaves=leaves):
+                t = self.start(field)
+                self.assertEqual(t.on_foot_to(self.GOAL), self.GOAL)
+                t.session.item_count, t._no_scroll_until = lambda i, n=scrolls: n, until
+                t.observer = SimpleNamespace(may_leave=lambda ok=leaves: ok)
+                self.assertEqual(t.read_out(goal), read)
+                self.assertEqual(t.session.position == (self.GATE.x, self.GATE.y, self.GATE.z), read)
+        self.assertEqual(self.start(Point(0, 95000, 0)).on_foot_to(self.GOAL), self.GATE, "to the gatekeeper first")
+
     def test_another_destination_when_no_way_leads_on_from_one(self):
         t = self.start(self.GATE)
         self.assertTrue(t.reach(self.GOAL))

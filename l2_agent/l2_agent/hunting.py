@@ -60,16 +60,23 @@ TELEPORTED_FAR = 3000.0
 SPOIL, SPOILED, SPOIL_TRIES = 254, (612, 357), 8
 #: Sweeper takes the spoil out of the corpse: so many casts at most, this often; a corpse is gone after a while
 SWEEPER, SWEEP_TRIES, SWEEP_EVERY_S, CORPSE_S = 42, 3, 1.5, 120.0
+#: no hit for so long, out of a rest, while some monsters in sight stand among too many: another ground; and on a ground of its
+#: own choice without any such. 2027-01-02, a trial: two stood 7 minutes among huts with monsters 200 away they saw no line to
+CAMPS_S, NO_FIGHT_S = 90.0, 180.0
 #: a hunting ground's level is wanted this far around the character's
 GROUND_BELOW, GROUND_ABOVE = 4, 2
 #: a support alone hunts monsters so many levels under its own, those that attack nobody first
 SUPPORT_BELOW = (5, 3)
-#: anybody alone from level HIGH on. 2026-12-28, deaths an hour of 115 characters: 21-37 among monsters of its level, 2-4
+#: anybody alone from level TOP on. 2026-12-28, deaths an hour of 115 characters: 21-37 among monsters of its level, 2-4
 #: among weak ones; a death costs the experience of half an hour there, of two hours from 70 on
 HIGH_BELOW = (8, 3)
 #: ... under level TOP: alone at 61-69 it was 0.9 M of experience an hour among monsters 8-12 levels lower and 1.4 M among those
 #: 5-8 lower, with as many deaths (2026-12-28); what killed were the crowds (:data:`.density.DEEPER`), not the levels
 MIDDLE_BELOW = (7, 2)
+#: ... and that from this level on. 2027-01-02, 13.5 hours of some 200 characters of 40-45, deaths an hour alone: of mages 3.5
+#: among monsters over their level, 1.9 at it, 1.0 among those 4-6 lower; of fighters 1.3, 1.3 and 0.45. The experience
+#: an hour, less what the deaths took, was not lower there, for the mages the highest
+LOWER_FROM = 40
 #: one too high for that (``Hunter.lightly``) has this many levels to choose from: monsters 11 levels lower give nothing
 LIGHTLY_SPAN = 4
 #: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level
@@ -100,6 +107,8 @@ class Hunter:
 
     #: called between two fights: the treasure chests in sight (:class:`~.enchant.chests.ChestVisit`)
     chests: Callable[[float, bool], bool] | None = None
+    #: it hunts on a ground of its own choice: one where it finds no fight is left
+    _stands = False
 
     def __init__(self, session: Session, traveller: Traveller, fighter: Fighter, cfg: CharacterConfig):
         self.session = session
@@ -128,6 +137,10 @@ class Hunter:
         self._deadly: dict[Point, float] = {}
         #: when a monster to fight was last in sight
         self._seen_at = 0.0
+        #: this hunt alone: the monsters seen, whether too many others live where each stands; the last blow of a fight
+        self._camps: dict[int, bool] = {}
+        self._dungeon = False
+        self._fought_at = 0.0
         #: monsters to spoil in this hunt; the target being spoiled: (object id, casts, when the last was, it worked)
         self._to_spoil: set[int] = set()
         self._spoiling: tuple[int, int, float, bool] = (0, 0, 0.0, False)
@@ -171,8 +184,12 @@ class Hunter:
         if s.players_near(home.x, home.y, self.cfg.crowd_radius) > max(1.0, self.cfg.crowd_share * float(ground["count"])):
             log.info("Others already hunt %s: another ground", ground["name"])
             self.ground = None
-        result = self.hunt(home, until=until, timeout=timeout,
-                           spoil=self.gather.to_spoil() if self.gather is not None else None)
+        self._stands = True
+        try:
+            result = self.hunt(home, until=until, timeout=timeout,
+                               spoil=self.gather.to_spoil() if self.gather is not None else None)
+        finally:
+            self._stands = False
         log.info("Hunt: %s", result)
         if result.deaths or not result.kills or result.reason == "teleported":
             self.ground = None  # too hard, empty or not to be stayed in
@@ -180,6 +197,8 @@ class Hunter:
             self._deadly[home] = time.time()
         elif result.reason == "teleported":
             self._unreachable.add(home)
+        elif result.reason == "no fight":
+            self.ground, self._held[home] = None, time.time()
         elif result.reason == "timeout" and result.kills < FEW_KILLS:
             self.ground, self._eased = None, min(self._eased + EASIER, EASIEST)
             log.info("%d kills in %.0f s: monsters %d levels lower next", result.kills, timeout, self._eased)
@@ -200,7 +219,7 @@ class Hunter:
         lightly = self.lightly if self.alone else 0
         if lightly:
             below, above, wanted = lightly + LIGHTLY_SPAN, -lightly, min(wanted, level - lightly - 1.0)
-        elif self.alone and level >= HIGH and above > -(lower := HIGH_BELOW if level >= TOP else MIDDLE_BELOW)[1]:
+        elif self.alone and level >= LOWER_FROM and above > -(lower := HIGH_BELOW if level >= TOP else MIDDLE_BELOW)[1]:
             below, above, wanted = max(below, lower[0]), -lower[1], min(wanted, level - sum(lower) / 2)
         below, wanted = below + self._eased, wanted - self._eased
         most = None if ServitorKeeper.of(s).pet() is not None else reach(s.char)
@@ -363,14 +382,18 @@ class Hunter:
         party = getattr(self.session, "party", None)
         return party is None or not party.members
 
-    def too_much(self, points: list[tuple[float, float, float]]) -> list[bool]:
-        """Whether too many aggressive monsters live around each of ``points`` for the character (:mod:`.density`)."""
+    def too_much(self, points: list[tuple[float, float, float]], passing: bool = False,
+                 home: tuple[float, float, float] | None = None) -> list[bool]:
+        """
+        Whether too many aggressive monsters live around each of ``points`` for the character (:mod:`.density`), to hunt there
+        or only to talk to somebody (``passing``); ``home``: where it hunts with as many around already.
+        """
         density = getattr(self.fighter, "density", None)
         if density is None or not points:
             return [False] * len(points)
         z = self.session.position[2]
         return density.too_much([(px, py, pz if pz == pz else z) for px, py, pz in points],
-                                **({"fewer": 1} if self.ceiling is not None else {}))
+                                **({"fewer": 1} if self.ceiling is not None else {}), passing=passing, home=home)
 
     def least_packed(self, points: list[Point]) -> list[Point]:
         """The third of ``points`` with the fewest monsters around, peaceful ones of a nest too: the rim of an ant hill, not its middle."""
@@ -461,10 +484,38 @@ class Hunter:
         other). In a catacomb or necropolis the keeper of the rooms leads (:mod:`rooms.keeper`): from room to room,
         ``home`` is only where it came in.
         """
+        self._camps, self._fought_at = {}, time.time()
+        self.fighter.off_limits = lambda entries: self._in_camps(home, entries)
         try:
             return self._hunt(home, until, timeout, 1 if self.alone else max_deaths, monsters, spoil)
         finally:
+            self.fighter.off_limits = None
             self.fighter.rooms.own_rest(False)
+
+    def _in_camps(self, home: Point, entries: list[dict]) -> list[dict]:
+        """
+        Of the monsters in sight those one alone leaves alone for the company they stand in, by the rule its ground was chosen
+        by (:meth:`too_much`). Each is looked at once: it stays about its spawn. 2027-01-02: from a spot fit for one the nearest
+        monster after the other led into the camp beside it; 91 of 158 who died alone at a quest stood where none may hunt.
+        """
+        if not self.alone or self._dungeon:
+            return []
+        new = [e for e in entries if e["object_id"] not in self._camps]
+        if new:
+            spots = [(e["x"], e["y"], e.get("z", home.z)) for e in new]
+            self._camps.update(zip((e["object_id"] for e in new), self.too_much(spots, home=(home.x, home.y, home.z))))
+        return [e for e in entries if self._camps[e["object_id"]]]
+
+    def _no_fight(self, now: float) -> bool:
+        """
+        Whether it stands about without a fight for so long that another place is better. To have a target is no fight: one
+        behind a wall is chosen again and again.
+        """
+        world = self.session.world
+        if world.dead or world.sitting or self.fighter.attackers(now):
+            self._fought_at = now
+        self._fought_at = max(self._fought_at, world.last_hit_at)
+        return now - self._fought_at > (CAMPS_S if any(self._camps.values()) else NO_FIGHT_S)
 
     def _hunt(self, home: Point, until: Callable[[], bool], timeout: float, max_deaths: int, monsters: set[int] | None,
               spoil: set[int] | None) -> HuntResult:
@@ -509,7 +560,7 @@ class Hunter:
             if not world.dead and self._calls_servitor(now):
                 continue
             rooms = fighter.rooms
-            in_rooms = not world.dead and rooms.tick(now)
+            in_rooms = self._dungeon = not world.dead and rooms.tick(now)
             rooms.own_rest(in_rooms)
             if in_rooms and self._by_rooms(rooms, now, until, monsters):
                 if rooms.order.kind == "leave" and s.distance(rooms.order.spot.x, rooms.order.spot.y) <= 400:
@@ -519,6 +570,9 @@ class Hunter:
                 continue
             if fighter.ready(now, monsters) and not self._spoil(now):
                 fighter.decide(now)
+            if (self._stands or any(self._camps.values())) and self.alone and not in_rooms and self._no_fight(now):
+                log.info("No fight for a while around %s: another place", home)
+                return tally.result("no fight")
             if timeout > 60 and not in_rooms:
                 self._look_around(home, monsters, until, deadline)
 
@@ -583,7 +637,7 @@ class Hunter:
             angle, far = self.rng.uniform(0, 2 * math.pi), self.rng.uniform(*LOOK_RANGE)
             x, y = int(home.x + far * math.cos(angle)), int(home.y + far * math.sin(angle))
             z = geomap.height_near(x, y, home.z)
-            if z is None or abs(z - home.z) > 600:
+            if z is None or abs(z - home.z) > 600 or self.alone and self.too_much([(x, y, z)], home=(home.x, home.y, home.z))[0]:
                 continue
             if geomap.find_path(Point(*s.position), Point(x, y, z)):
                 self.traveller.walk(Point(x, y, z), arrive=150, timeout=min(60.0, max(deadline - now, 1.0)),

@@ -19,8 +19,12 @@ class RallyTest(unittest.TestCase):
             char=SimpleNamespace(level=40), position=TOWN, world=SimpleNamespace(dead=False), idle=self.idle,
             party=SimpleNamespace(members={1: {"name": "Tank"}, 2: {"name": "Heal"}}),
             distance=lambda x, y: ((self.session.position[0] - x) ** 2 + (self.session.position[1] - y) ** 2) ** 0.5)
-        fighter = SimpleNamespace(attackers=lambda: self.attackers, defend=self.attackers.clear)
-        self.rally = Rally(self.session, SimpleNamespace(reach=self.reach, fighter=fighter,
+        self.camps, self.read = {}, []
+        density = SimpleNamespace(session=self.session, fierce=lambda ps: [self.camps.get(round(p[0], -3), 0) for p in ps],
+                                  packs=lambda ps: [1] * len(ps))
+        fighter = SimpleNamespace(attackers=lambda: self.attackers, defend=self.attackers.clear, density=density)
+        self.rally = Rally(self.session, SimpleNamespace(reach=self.reach, fighter=fighter, on_foot_to=lambda goal: goal,
+                                                         read_out=lambda goal: self.read.append(1) or True,
                                                          in_a_town=lambda x, y: x == TOWN[0]), self.spots.get)
         clock = mock.patch.object(rally.time, "time", lambda: self.now)
         clock.start()
@@ -72,6 +76,30 @@ class RallyTest(unittest.TestCase):
         self.assertLess(self.now, 1030.0)
         self.assertEqual(self.rally.meet(few, "Tank", alone=False), AHEAD)
         self.assertEqual(self.rally.meet({**few, "way": LATE_WAY + 1}, "Tank"), AHEAD)
+
+    def test_alone_in_the_field_it_reads_out_before_a_way_past_a_camp(self):
+        """Night of 2027-01-02: 43 of 87 who died on the way to their party had set out on foot from the field."""
+        self.session.position = field = (-16000, 0, 0)
+        self.assertFalse(self.rally.from_the_field(PLACE), "nothing on the way")
+        self.camps = {-8000: 1}
+        self.assertFalse(self.rally.from_the_field(PLACE), "one of them it dares")
+        self.session.char.class_id = 15
+        self.assertTrue(self.rally.from_the_field(PLACE), "a healer does not")
+        del self.session.char.class_id
+        self.camps = {-8000: 2}
+        self.assertTrue(self.rally.from_the_field(PLACE))
+        self.spots[1] = (-15500, 0, 0)
+        self.assertFalse(self.rally.from_the_field(PLACE), "not alone")
+        self.spots[1] = None
+        self.assertTrue(self.rally.from_the_field(PLACE))
+        self.rally.traveller.on_foot_to = lambda goal: rally.Point(-15000, 0, 0)
+        self.assertFalse(self.rally.from_the_field(PLACE), "the gatekeeper is nearer than the camp")
+        self.rally.traveller.on_foot_to, self.camps = (lambda goal: goal), {n: 5 for n in range(-40000, 40000, 1000)}
+        for at, why in ((TOWN, "in a town"), ((9000, 0, 0), "there already")):
+            self.session.position = at
+            self.assertFalse(self.rally.from_the_field(PLACE), why)
+        self.session.position, self.session.party = field, None
+        self.assertFalse(self.rally.from_the_field(PLACE))
 
     def test_nobody_walks_on_alone_after_a_vain_wait(self):
         """2026-12-31: a leader at the exit, its party in another town with another order: it walked on and died."""
