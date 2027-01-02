@@ -147,10 +147,28 @@ summary { cursor: pointer; color: var(--soft); }
 .traits i b { display: block; height: 100%; border-radius: 3px; background: var(--soft); }
 .traits small { text-align: right; }
 
+.tag { text-decoration: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { border-radius: 99px; padding: 4px 12px; }
+.chips [aria-pressed="true"] { border-color: var(--accent); background: var(--raised); font-weight: 600; }
+.feed { display: grid; margin-bottom: 8px; }
+.feed li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 2px 12px; padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.feed li:first-child { border-top: 0; }
+.feed.wide li { grid-template-columns: 9.5em minmax(0, 17em) minmax(0, 1fr); }
+.feed time { color: var(--soft); font-size: 13px; line-height: 22px; }
+.talk { display: grid; gap: 8px; max-height: 480px; overflow: auto; justify-items: start; }
+.talk p { max-width: 80%; padding: 6px 12px; border-radius: 10px; background: var(--raised); overflow-wrap: anywhere; }
+.talk p small { display: block; }
+.talk .mine { justify-self: end; background: color-mix(in srgb, var(--agent) 16%, var(--surface)); }
+.sessions { display: grid; gap: 8px; margin-top: 8px; max-height: 420px; overflow: auto; }
+.sessions b { font-weight: 500; display: block; }
+.party { display: grid; gap: 8px; margin-bottom: 8px; }
+
 @media (max-width: 900px) { .columns { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) {
   main, .top { padding-left: 14px; padding-right: 14px; }
   .search { max-width: none; }
+  .feed.wide li { grid-template-columns: 7em minmax(0, 1fr); }
+  .feed.wide li > :last-child { grid-column: 2; }
   .bars { flex: 1 1 100%; }
 }
-.party { display: grid; gap: 8px; margin-bottom: 8px; }

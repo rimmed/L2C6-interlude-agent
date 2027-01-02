@@ -37,6 +37,8 @@ export const MOTIVES: Record<string, string> = {
 };
 export const PARTS: Record<string, string> = {
   store: "крамниця", items: "речі", extras: "додаткові відомості", quests: "квести", skills: "скіли", agent: "дані агента", names: "імена", history: "історія", live: "живі дані",
+  characters: "персонажі", game: "база гри", people: "стосунки", clans: "клани", crafters: "крафтери", trade: "торгівля", sessions: "сесії", persona: "характер", plan: "плани",
+  needs: "потреби", enchants: "заточка", deaths: "смерті", fallen: "процеси", failing: "невдачі",
 };
 export const SEALS = ["без печатки", "Avarice", "Gnosis", "Strife"];
 export const CABALS: Record<string, string> = { dawn: "Світанок", dusk: "Сутінки" };
@@ -54,6 +56,10 @@ const STEPS: Record<string, string> = {
   hunt: "Полює", hunt_any: "Полює", quest: "Квест", sell: "Продає речі", rest: "Відпочиває", pause: "Перерва", party: "Паті", clan: "Справи клану",
   craft: "Крафтить", travel: "У дорозі", shop: "Закупи", gear: "Оновлює спорядження", skills: "Вчить скіли", buffs: "По бафи", career: "Зміна класу",
   change: "Зміна класу", signs: "Seven Signs", offline_shop: "Офлайн-крамниця", errand: "Доручення", finished: "Закінчив гру", talk: "Розмовляє",
+  npc_sell: "Продає речі NPC", sell_to_buyshop: "Продає скупнику", browse_shops: "Ходить по крамницях", market_trip: "Їде на ринок", ask_buffs: "Просить бафи",
+  craft_service: "Крафтить на замовлення", craft_order: "Замовляє крафт", crystallize: "Розбиває на кристали", shots: "По заряди", weapon: "По зброю", recipe: "По рецепт",
+  books: "По книги скілів", warehouse_deposit: "Складає речі на склад", stockroom: "На складі", handover: "Передає речі", company: "Чекає на своїх", keep: "Тримає місце",
+  leave_camp: "Йде з табору", shadow: "По тіньову зброю", guild_arms: "По зброю гільдії", gemstone: "По самоцвіти", crystals: "По кристали", shop_buy: "Купує в NPC",
   market_sell: "Торгує на ринку", market_buy: "Купує на ринку", work_trip: "Похід по матеріали", raid: "Рейд", rift: "Dimensional Rift",
 };
 
@@ -86,4 +92,82 @@ export function milestone(h: { kind: string; value: number | null; person: strin
     case "clan_left": return `Вихід з клану${h.clan ? ` ${h.clan}` : ""}`;
     default: return h.kind;
   }
+}
+
+export const AIMS: Record<string, string> = {
+  fun: "гарно провести час", together: "грати разом", people: "бути серед людей", talking: "навчитися спілкуватися", trade: "торгувати", craft: "майструвати",
+  growth: "рости", world: "побачити світ", renown: "стати кимось", contest: "змагатися",
+};
+export const WAYS: Record<string, string> = {
+  roam: "грати без плану: трохи всього",
+  solo_hunt: "полювати самому",
+  party_hunt: "качатися в паті",
+  steady_party: "триматися тих самих людей",
+  lead_party: "збирати й водити паті",
+  raids: "ходити на рейд-босів",
+  join_clan: "знайти собі клан",
+  clan_life: "жити життям клану",
+  lead_clan: "заснувати клан і вести його",
+  help: "допомагати новачкам",
+  small_talk: "говорити з людьми в місті",
+  sell_loot: "продавати здобич у своїй крамниці",
+  resell: "купувати дешевше, продавати дорожче",
+  gather: "добувати те, що інші шукають",
+  craft_sale: "робити речі на продаж",
+  craft_service: "крафтити з матеріалів клієнта",
+  craft_own: "крафтити для своїх",
+  raise_crafter: "завести собі гнома-крафтера",
+  quests: "проходити квести",
+  explore: "ходити в нові місця",
+};
+export const GOALS: Record<string, string> = {
+  evening: "пограти вечір без поспіху",
+  variety: "щоразу робити щось інше",
+  steady_party: "знайти постійну паті",
+  party_hours: "більше грати в паті",
+  friends: "завести друзів",
+  clan: "вступити в клан",
+  speak_first: "самому починати розмови",
+  ask_party: "самому запросити до паті",
+  earn: "заробити на торгівлі",
+  bargains: "купувати дешевше й перепродавати",
+  orders: "продати свою роботу",
+  become_crafter: "стати крафтером",
+  levels: "підняти рівень",
+  gear: "краще спорядження",
+  quests: "пройти нові квести",
+  places: "побувати в нових місцях",
+  lead: "водити паті",
+  raid: "вбити рейд-боса",
+  own_clan: "заснувати клан",
+  grow_clan: "зібрати людей у клан",
+};
+export const PRACTICE: Record<string, string> = { trade: "Торгівля", craft: "Крафт", talk: "Спілкування", team: "Гра в команді", fight: "Бій" };
+export const NEEDS: Record<string, string> = {
+  gear: "спорядження", shots: "заряди", materials: "матеріали", healing: "лікування", buffs: "бафи", mana: "мана", recipes: "рецепти", role: "місце в паті", novelty: "щось нове",
+};
+export const REMEDIES: Record<string, string> = {
+  buy: "купити", order: "замовити", swap: "обміняти", gather: "назбирати", careful: "бити слабших", party: "шукати паті", ask: "попросити", small_batches: "крафтити потроху",
+  forget_recipe: "забути рецепт", something_else: "зайнятись іншим",
+  crafter: "виростити крафтера", gatherer: "виростити збирача", healer: "виростити хілера", tank: "виростити танка", fresh: "новий персонаж",
+};
+export const KINDS: Record<string, string> = { first: "перший", healer: "хілер", crafter: "крафтер", gatherer: "збирач", tank: "танк", fresh: "для різноманіття" };
+export const CHANNELS: Record<string, string> = { all: "поруч", shout: "крик", whisper: "приват", clan: "клан", alliance: "альянс", party: "паті", trade: "торгівля" };
+
+const EVENTS: Record<string, string> = {
+  class_quest: "Квест на клас", craft: "Крафт", crystallize: "Розбив на кристали", enchant: "Заточка", exchange: "Обмін", finished: "Закінчив", learn: "Вивчив скіл", quest: "Квест",
+  quest_abort: "Кинув квест", quest_log: "Квест", raise_accepted: "Прийняв воскресіння", raise_scroll: "Воскресив сувоєм", recipe: "Рецепт", revive: "Ожив", ally_invite: "Запрошення в альянс",
+  clan_invite: "Запрошення в клан", clan_level_up: "Клан виріс", directive_failed: "Задум не вдався", party_joined: "Вступив у паті", party_left: "Вийшов з паті", craft_order: "Замовив крафт",
+  craft_service: "Крафт клієнту", offline_back: "Повернувся з офлайн-крамниці", offline_leave: "Пішов в офлайн-крамницю", store_close: "Закрив крамницю", store_open: "Відкрив крамницю",
+  store_refused: "Крамницю не відкрито", walk: "Дорога", hunt: "Полювання", step: "Крок", talk: "Розмова з NPC", shop: "Крамниця NPC", teleport: "Телепорт", class: "Зміна класу", item: "Предмет",
+  class_change: "Зміна класу", death: "Смерть", raid: "Рейд", sell: "Продаж", buy: "Купівля", revived: "Ожив", reward: "Нагорода", contributed: "Внесок", joined: "Вступ", left: "Вихід",
+};
+export const event = (kind: string) => EVENTS[kind] ?? kind;
+export const STATUS: Record<string, string> = { ok: "вдалося", done: "вдалося", failed: "не вдалося", expired: "не встиг", refused: "відмовили" };
+
+const SKIP = new Set(["item", "item_id", "times", "step", "phase"]);
+/** What is told with an event, as it was written: short values only. */
+export function told(data: Record<string, unknown> | undefined) {
+  return Object.entries(data ?? {}).filter(([k, v]) => !SKIP.has(k) && (typeof v === "string" || typeof v === "number") && String(v).length < 80)
+    .slice(0, 4).map(([k, v]) => `${k}: ${v}`).join(", ");
 }

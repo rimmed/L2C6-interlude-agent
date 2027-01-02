@@ -3,11 +3,13 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from l2_site.config import load
 from l2_site.db import Cache
 from l2_site.feed import ServerFeed
 from l2_site.names import rank
+from l2_site.players import Watch
 
 from .servers import GIRAN, names
 
@@ -75,6 +77,31 @@ class ConfigTest(unittest.TestCase):
             self.assertRaises(PermissionError, load, path)
             token.chmod(0o600)
             self.assertEqual(load(path).servers[0].feed_token, "t")
+
+
+class WatchTest(unittest.TestCase):
+    def setUp(self):
+        self.now, self.agent = 1000.0, {"agent": "a", "character": 1, "runs": True, "at": (0, 0, 0), "exp": 5, "step": ["hunt", "x"], "result": "", "seen": 0}
+        world = SimpleNamespace(roster=lambda: {"Bor": {**self.agent, "seen": self.now}}, names=names())
+        self.watch = Watch(world, lambda: self.now)
+
+    def after(self, minutes, **change):
+        for _ in range(minutes):
+            self.now += 60
+            self.watch.look()
+        self.agent.update(change)
+        return [r["character"] for r in self.watch.still()]
+
+    def test_who_neither_moves_nor_gains_is_stuck(self):
+        self.assertEqual(self.after(25), [])
+        self.assertEqual(self.after(10), [1])
+
+    def test_who_gains_moves_or_rests_is_not(self):
+        for change in ({"exp": 6}, {"at": (900, 0, 0)}, {"step": ["rest"]}):
+            with self.subTest(change=change):
+                self.agent.update(exp=5, at=(0, 0, 0), step=["hunt", "x"])
+                self.after(40, **change)
+                self.assertEqual(self.after(5), [])
 
 
 if __name__ == "__main__":

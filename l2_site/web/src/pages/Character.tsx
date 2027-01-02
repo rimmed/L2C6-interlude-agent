@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { type Card, type Thing, usePoll } from "../api";
-import { Badge, Bar, Crest, Icon, Note, Panel, thingName, ThingRow } from "../parts";
+import { Badge, Bar, Crest, Icon, Note, Pairs, Panel, thingName, ThingRow, Traits } from "../parts";
 import { Go } from "../router";
 import { ago, CABALS, doing, EFFECTS, GROUPS, LOOT, milestone, MOTIVES, num, PARTS, place, plural, SEALS, SLOTS, span, state, STATS, STORES, TRAITS, when } from "../words";
 
@@ -46,11 +46,6 @@ export function Character({ server, id }: { server: string; id: string }) {
   );
 }
 
-function Pairs({ rows }: { rows: [string, ReactNode][] }) {
-  return <dl>{rows.filter(([, v]) => v !== null && v !== undefined && v !== "" && v !== false)
-    .map(([k, v]) => <div key={k} className="pair"><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
-}
-
 function Head({ c }: { c: Card }) {
   const a = c.about;
   return (
@@ -59,7 +54,7 @@ function Head({ c }: { c: Card }) {
         <h1>{c.clan && <Crest server={c.server} number={c.clan.crest} />}{c.name}{c.title && <small>{c.title}</small>}</h1>
         <p>{c.level} рівень, {c.class}, {a.race}, {a.female ? "жінка" : "чоловік"}</p>
         <p className="badges">
-          <Badge kind={c.group}>{c.agent ? `Агент ${c.agent}` : GROUPS[c.group]}</Badge>
+          {c.player ? <Go to={`/agent/${c.server}/${c.player.agent_id}`} className="tag"><Badge kind="agent">Агент {c.agent}</Badge></Go> : <Badge kind={c.group}>{GROUPS[c.group]}</Badge>}
           <Badge kind={c.online ? (c.dead ? "bad" : "good") : ""}>{state(c)}</Badge>
           {c.store && !c.offline_shop && <Badge>{STORES[c.store]}</Badge>}
           {c.party && <Badge>У паті</Badge>}
@@ -203,15 +198,10 @@ function Stats({ c }: { c: Card }) {
   );
 }
 
-function Traits({ of, words }: { of?: Record<string, number>; words: Record<string, string> }) {
-  return <ul className="traits">{Object.entries(of ?? {}).map(([k, v]) =>
-    <li key={k}><span>{words[k] ?? k}</span><i><b style={{ width: `${Math.round(v * 100)}%` }} /></i><small>{Math.round(v * 100)}</small></li>)}</ul>;
-}
-
 function Player({ c }: { c: Card }) {
   const p = c.player!, s = p.session;
   return (
-    <Panel title={`Агент ${p.agent}`}>
+    <Panel title={`Агент ${p.agent}`} tools={<Go to={`/agent/${c.server}/${p.agent_id}`}>Усе про агента</Go>}>
       <p className="big">{p.runs ? doing(p.step) || "У грі" : "Не запущений"}</p>
       <Pairs rows={[
         ["Місце полювання", p.area], ["Персонаж", p.main ? "основний" : `помічник: ${p.kind}`], ["Режим", p.mode], ["Причина", p.why], ["Останній результат", p.result],

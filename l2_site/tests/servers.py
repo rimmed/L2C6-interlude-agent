@@ -18,7 +18,9 @@ GAME_SQL = ROOT / "L2J_Mobius/L2J_Mobius_CT_0_Interlude/dist/db_installer/sql/ga
 AGENTS_SQL = ROOT / "l2_agent/l2_agent/store/sql"
 GAME_TABLES = ("characters", "items", "item_attributes", "character_quests", "character_skills", "character_subclasses", "character_hennas",
                "character_recipebook", "character_friends", "character_raid_points", "character_offline_trade", "character_offline_trade_items",
-               "seven_signs", "olympiad_nobles", "heroes", "pets", "clan_data", "clan_subpledges", "crests")
+               "seven_signs", "olympiad_nobles", "heroes", "pets", "clan_data", "clan_subpledges", "crests", "clan_wars", "clan_skills", "castle",
+               "siege_clans", "clanhall", "auction", "auction_bid", "raidboss_spawnlist", "grandboss_data", "seven_signs_status", "seven_signs_festival",
+               "olympiad_data", "olympiad_fights", "olympiad_nobles_eom", "cursed_weapons")
 GIRAN = (83400, 148000, -3400)
 ALIA, BOR, VERA, CARL = 268435457, 268435458, 268435459, 268435460  #: a player, an agent, an agent with a store, one who is away
 CLAN = 268500001
@@ -137,7 +139,7 @@ class Databases:
         half = dict.fromkeys(("extraversion", "agreeableness", "conscientiousness", "stability", "openness", "honesty", "risk", "progress", "economy",
                               "pvp", "status", "social", "teamplay", "exploration", "reaction_s", "break_every_min", "break_min", "stamina_h"), 0.5)
         for n, name in ((1, "Bor"), (2, "Vera")):
-            put("aden_agents.agent", agent_id=n, code=f"aden00{n}", created_at=now)
+            put("aden_agents.agent", agent_id=n, code="Nesha" if n == 1 else f"aden00{n}", created_at=now, main_character_id=None)
             put("aden_agents.account", account_id=n, agent_id=n, key_name=f"aden00{n}", login=f"aden00{n}", password_enc=b"secret", created_at=now)
             put("aden_agents.game_character", character_id=n, account_id=n, name=name)
             put("aden_agents.persona", agent_id=n, **half)
@@ -146,6 +148,37 @@ class Databases:
         put("aden_agents.play_session", character_id=1, host="l2-agents", started_at=now, level_from=19)
         put("aden_agents.character_quest", character_id=1, quest_id=3, done=1, done_order=1)
         put("aden_agents.milestone", at=now, character_id=1, kind="level", value=20)
+        self._life(now)
+
+    def _life(self, now: str) -> None:
+        """What the agent Nesha (aden001) plans, feels, says and does."""
+        put = self.put
+        put("aden_agents.account", account_id=9001, agent_id=1, key_name="aden001_2", login="aden001b", password_enc=b"secret", created_at=now)
+        put("aden_agents.game_character", character_id=9001, account_id=9001, name=None, kind="healer", made_reason="бракує лікування")
+        put("aden_agents.agent_plan", agent_id=1, hours=12.5, tonight="growth", goal_kind="levels", goal_much=3, goal_done=1, goal_since=10, goal_until=26,
+            aims='[{"aim": "growth", "weight": 0.7}, {"aim": "trade", "weight": 0.3}]', ways='["party_hunt"]', skills='{"trade": 0.4}',
+            content='{"level": {"growth": 0.8}, "worth": {}, "brought": {}}')
+        put("aden_agents.agent_need", agent_id=1, need="healing", lost=2.5, sessions=3, remedy="party")
+        put("aden_agents.need_remedy", agent_id=1, need="healing", remedy="party", tries=2, helped=0.5)
+        for n, name in ((1, "Alia"), (2, "Stranger"), (3, "Cold")):
+            put("aden_agents.person", person_id=n, name=name)
+            put("aden_agents.relation", agent_id=1, person_id=n, attitude=(0.6, -0.4, 0)[n - 1], met_at=now, seen_at=now, facts='["gave me a sword"]')
+        put("aden_agents.known_clan", clan_id=1, name="Lions")
+        put("aden_agents.clan_opinion", agent_id=1, clan_id=1, opinion=0.3, recruiter_id=1)
+        put("aden_agents.known_crafter", agent_id=1, person_id=1, town="Giran", seen_at=now, fees="{}")
+        put("aden_agents.item_shelf", agent_id=1, item_id=1, hours=5, marks=2)
+        put("aden_agents.character_craft", character_id=1, wish_item=23)
+        put("aden_agents.character_enchant", character_id=1, raised=4, broken=1)
+        put("aden_agents.deal", at=now, character_id=1, side="sold", item_id=1, count=2, price=500, person_id=1, channel="store", town="Giran")
+        put("aden_agents.deal", at=now, character_id=1, side="bought", item_id=1060, count=10, price=40, channel="npc")
+        for n, text in enumerate(("привіт", "йдеш у паті?", "так")):
+            put("aden_agents.chat_line", said_at=now[:-2] + f"0{n}", agent_id=1, person_id=1, character_id=1, mine=n == 2, channel="whisper", text=text)
+        put("aden_agents.chat_line", said_at=now, agent_id=2, person_id=2, character_id=2, mine=1, channel="all", text="чужа розмова")
+        for _ in range(3):
+            put("aden_agents.milestone", at=now, character_id=1, kind="death", value=20, data='{"by": "Gremlin"}')
+        put("aden_agents.event", at=now, agent_id=1, character_id=1, source="journal", kind="quest", status="failed", reason="no path", data='{"times": 7}')
+        put("aden_agents.event", at=now, agent_id=1, character_id=1, source="journal", kind="enchant", status="ok", data='{"item_id": 1, "to": 4}')
+        put("aden_agents.play_session", character_id=2, host="l2-agents", started_at=now, ended_at=now)
 
     def stop(self) -> None:
         if self.process is not None:

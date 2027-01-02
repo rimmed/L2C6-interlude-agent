@@ -119,7 +119,7 @@ class SiteTest(unittest.TestCase):
         self.assertEqual((c["skills"][0]["name"], c["skills"][0]["level"], c["recipes"][0]["name"]), ("Power Strike", 9, "Short Sword"))
         self.assertEqual(([f["name"] for f in c["friends"]], [f["name"] for f in c["blocked"]]), (["Alia"], ["Carl"]))
         self.assertEqual((c["signs"]["cabal"], c["raid_points"], c["dyes"][0]["stats"]), ("dawn", 12, {"str": 1}))
-        self.assertEqual((c["player"]["agent"], c["player"]["runs"], c["player"]["traits"]["risk"], c["history"][0]["kind"]), ("aden001", True, 0.5, "level"))
+        self.assertEqual((c["player"]["agent"], c["player"]["runs"], c["player"]["traits"]["risk"], c["history"][-1]["kind"]), ("aden001", True, 0.5, "level"))
 
     def test_the_running_server_tells_more(self):
         self.live(player(BOR, "Bor", partyId=ALIA, store="sell"))
@@ -156,8 +156,70 @@ class SiteTest(unittest.TestCase):
         c = self.get(f"/api/characters/one/{BOR}")
         self.assertEqual((c["missing"], c["adena"]), (["quests"], 123456))
 
+    # -- the agents as players ---------------------------------------------------------------------------------------------
+
+    def test_the_page_of_an_agent(self):
+        a = self.get("/api/agents/one/1")
+        self.assertEqual(a["missing"], [])
+        self.assertEqual((a["code"], a["nick"], a["runs"], a["host"]), ("aden001", "Nesha", True, "l2-agents"))
+        self.assertEqual([(c["name"], c["kind"], c["line"] and c["line"]["id"]) for c in a["characters"]], [("Bor", "first", BOR), (None, "healer", None)])
+        self.assertEqual((a["plan"]["goal"]["kind"], a["plan"]["goal"]["left_h"], a["plan"]["aims"][0]["content"]), ("levels", 13.5, 0.8))
+        self.assertEqual((a["needs"][0]["need"], a["needs"][0]["tried"][0]["remedy"]), ("healing", "party"))
+        people = a["people"]
+        self.assertEqual((people["total"], people["liked"][0]["name"], [p["name"] for p in people["disliked"]]), (3, "Alia", ["Stranger"]))
+        self.assertEqual((a["ids"], a["clans"][0]["recruiter"], a["crafters"][0]["town"]), ({"Alia": ALIA}, "Alia", "Giran"))
+        self.assertEqual(a["trade"]["week"], {"sold": {"adena": 1000, "deals": 1}, "bought": {"adena": 400, "deals": 1}})
+        self.assertEqual((a["trade"]["wishes"][0]["name"], a["trade"]["shelf"][0]["marks"], a["enchants"]), ("Wooden Breastplate", 2, {"raised": 4, "broken": 1}))
+        self.get("/api/agents/one/99", 404)
+        self.get("/api/agents/other/1", 404)
+
+    def test_an_agent_without_anything_has_a_page_too(self):
+        a = self.get("/api/agents/one/2")
+        self.assertEqual((a["missing"], a["plan"], a["needs"], a["people"]["total"]), ([], None, [], 0))
+
+    def test_a_table_it_may_not_read_is_a_missing_part(self):
+        with DB.connect() as c, c.cursor() as cursor:
+            cursor.execute("REVOKE SELECT ON aden_agents.relation FROM 'aden_site'@'localhost'")
+            self.addCleanup(self._grant)
+        a = self.get("/api/agents/one/1")
+        self.assertEqual((a["missing"], a["plan"]["tonight"]), (["people"], "growth"))
+
+    @staticmethod
+    def _grant():
+        with DB.connect() as c, c.cursor() as cursor:
+            cursor.execute("GRANT SELECT ON aden_agents.relation TO 'aden_site'@'localhost'")
+
+    def test_talks_and_journal(self):
+        self.assertEqual([(p["name"], p["lines"]) for p in self.get("/api/agents/one/1/partners")], [("Alia", 3)])
+        talk = self.get("/api/agents/one/1/talk")
+        self.assertEqual([(r["text"], r["mine"]) for r in talk], [("так", True), ("йдеш у паті?", False), ("привіт", False)])
+        older = self.get(f"/api/agents/one/1/talk?person=1&before={talk[1]['at']}")
+        self.assertEqual([r["text"] for r in older], ["йдеш у паті?", "привіт"])
+        self.assertEqual(self.get("/api/agents/one/1/talk?person=2"), [])
+        self.get("/api/agents/one/1/talk?before=nan", 422)
+        said = self.get("/api/agents/one/1/journal")
+        self.assertEqual({r["kind"] for r in said}, {"quest", "enchant"})
+        self.assertEqual(next(r["thing"]["name"] for r in said if r["kind"] == "enchant"), "Short Sword")
+        self.assertEqual([r["reason"] for r in self.get("/api/agents/one/1/journal?failed=true")], ["no path"])
+
+    def test_what_happens_to_all(self):
+        rows = self.get("/api/events/one")["rows"]
+        self.assertEqual(sorted(r["kind"] for r in rows), ["death", "death", "death", "enchant", "level"])
+        self.assertEqual((rows[0]["name"], rows[0]["char_id"], rows[0]["agent"]), ("Bor", BOR, "aden001"))
+        deal = self.get("/api/events/one?kind=deal")["rows"]
+        self.assertEqual([(d["thing"]["name"], d["person_id"]) for d in deal], [("Short Sword", ALIA)])  # not what a shop of the game sold
+        self.assertEqual(self.get("/api/events/one?before=1000")["rows"], [])
+
+    def test_who_needs_a_look(self):
+        said = self.get("/api/attention/one")
+        self.assertEqual((said["missing"], said["runs"]), ([], 1))
+        self.assertEqual([(r["name"], r["n"]) for r in said["deaths"]], [("Bor", 3)])
+        self.assertEqual([(r["kind"], r["reason"], r["n"]) for r in said["failing"]], [("quest", "no path", 7)])
+        self.assertEqual([(r["name"], r["n"], r["runs"]) for r in said["fallen"]], [("Vera", 1, 0)])
+        self.assertEqual((said["silent"], said["still"]), ([], []))
+
     def test_nothing_secret_leaves_the_site(self):
-        for path in (f"/api/characters/one/{BOR}", "/api/online/one", "/api/search?q=aden"):
+        for path in (f"/api/characters/one/{BOR}", "/api/agents/one/1", "/api/events/one", "/api/attention/one", "/api/online/one", "/api/search?q=aden"):
             text = json.dumps(self.get(path)).lower()
             for word in ("password", "secret", "email", "lastip", "192.168"):
                 self.assertNotIn(word, text)
