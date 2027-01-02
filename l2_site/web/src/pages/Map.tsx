@@ -115,7 +115,7 @@ function World({ places, spots, chosen, way, deaths, choose }: {
     const corner = (i: number, j: number) => at((origin[0] - ZERO[0] + i) * REGION, (origin[1] - ZERO[1] + j) * REGION);
     const bounds = L.latLngBounds(corner(0, 0), corner(...SIZE));
     const paint = L.canvas({ padding: 0.3, tolerance: 4 });
-    const map = L.map(box.current!, { crs: crs(origin), minZoom: 0, maxZoom: DEEPEST, zoomControl: true, attributionControl: false, maxBounds: bounds.pad(0.3), renderer: paint });
+    const map = L.map(box.current!, { crs: crs(origin), minZoom: 0, maxZoom: DEEPEST, zoomControl: true, attributionControl: false, maxBounds: bounds.pad(1), renderer: paint });
     if (places.tiles) L.tileLayer("/tiles/{z}/{x}/{y}.png", { maxNativeZoom: places.tiles.zoom, maxZoom: DEEPEST, bounds, noWrap: true }).addTo(map);
     for (const z of places.zones) L.polygon(z.corners.map(([x, y]) => at(x, y)), { className: "zone", color: "#d8b365", weight: 1, fillOpacity: 0.08, interactive: false }).addTo(map);
     const label = (rows: [string, number, number][], kind: string) => L.layerGroup(rows.map(([n, x, y]) => L.marker(at(x, y), { icon: text(n, kind), interactive: false, keyboard: false })));
