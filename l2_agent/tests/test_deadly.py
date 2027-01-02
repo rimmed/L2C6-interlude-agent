@@ -393,7 +393,7 @@ class GroundOfTheLeaderTest(unittest.TestCase):
         geomap = SimpleNamespace(find_path=lambda a, b: [b] if way or b.x == 9000 else None)
         self.went = []
         m.character = SimpleNamespace(traveller=SimpleNamespace(
-            nav=SimpleNamespace(geomap=geomap), in_a_town=lambda x, y: town,
+            nav=SimpleNamespace(geomap=geomap), in_a_town=lambda x, y: town, on_foot_to=lambda goal: None,
             reach=lambda spot, **k: self.went.append((spot.x, spot.y)) or True), fighter=SimpleNamespace(nav=None))
         m._places_of, m._ways = (0, []), {}
         return m
@@ -444,7 +444,7 @@ class SpotsTest(unittest.TestCase):
             return True
 
         m.character = SimpleNamespace(traveller=SimpleNamespace(
-            nav=SimpleNamespace(geomap=SimpleNamespace(find_path=lambda a, b: [b])), reach=reach, in_a_town=lambda x, y: False,
+            nav=SimpleNamespace(geomap=SimpleNamespace(find_path=lambda a, b: [b])), reach=reach, in_a_town=lambda x, y: False, on_foot_to=lambda goal: None,
             walk=lambda spot, **_: reach(spot)),
             fighter=SimpleNamespace(nav=None, deadly=deadly(9e6, 0, level=25)))
         m._places_of, m._ways = (0, []), {}
