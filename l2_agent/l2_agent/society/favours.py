@@ -68,6 +68,8 @@ class Answer:
     routed: Routed
     key: str = ""
     command: dict = field(default_factory=dict)
+    #: what the line of the bank is filled with
+    args: dict = field(default_factory=dict)
 
 
 class Favours:

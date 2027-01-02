@@ -34,6 +34,7 @@ from ..talk.phrases import ASKS_ON
 from ..talk.situation import ChatSituation
 from .buffs import BuffReminder
 from .clan_talk import ClanTalk
+from .fare_talk import FareTalk
 from .favours import Answer, Favours
 from .intents import IntentMapper, Plan, asks_which_buff, near
 from .llm_backend import LLMTalkerBackend
@@ -207,6 +208,8 @@ class Society:
         self.favours = Favours(self.rng)
         #: its agents recommend players, the blue name (:mod:`.recommend`); ``None``: they do not
         self.recs = Recommender(self.rng) if recs else None
+        #: adena for a teleport, asked for and given (:mod:`.fare_talk`)
+        self.fares = FareTalk(self.rng, thanks=not recs)
         self.backends = {}  # agent -> the backend asked first (manual or llm), its answer polled
         self.decided: dict[tuple, float] = {}
         self.scheduled: list[Scheduled] = []
@@ -300,6 +303,8 @@ class Society:
                     link.session.event(event, now)
                 if self.recs is not None and self._recommends(link, event, now):
                     pass  # an ask for a recommendation: nobody else answers it
+                elif self._fare(link, event, now):
+                    pass  # an ask for the fare, or the answer to one
                 elif link.clan_talk is not None and link.clan_talk.event(event, now):
                     self._party_line(link, event, now)
                 elif self.parties and link.finder.event(event, now):
@@ -332,6 +337,7 @@ class Society:
             self._when_quiet(link, now)
         self._answers(now)
         self._favours(self.favours.step(now), now)
+        self._favours(self.fares.step(self.links, now), now, "fare")
         if self.recs is not None:
             self._favours(self.recs.step(self.links, now), now, "recommend")
         for s in sorted([s for s in self.scheduled if s.due <= now], key=lambda s: s.due):
@@ -639,6 +645,16 @@ class Society:
         self._favours(said, now, "recommend")
         return True
 
+    def _fare(self, link: Link, e: dict, now: float) -> bool:
+        """An event for :class:`.FareTalk`; whether it was a line of that talk."""
+        self._favours(self.fares.event(link, e, now), now, "fare")
+        said = self.fares.hears(link, e, {o.name for o in self.links}, now) if e.get("kind") == "chat" else None
+        if said is None:
+            return False
+        self._party_line(link, e, now, "fare_heard")
+        self._favours(said, now, "fare")
+        return True
+
     def _favours(self, answers: list[Answer], now: float, intent: str = "buff") -> None:
         """What :class:`.Favours` (buffs for a player outside the party) and :class:`.Recommender` do and say."""
         for a in answers:
@@ -649,7 +665,10 @@ class Society:
                 self._record({**line, "agent": a.link.name, "answer": None})
                 continue
             channel, to = self._same_chat(a.link, a.routed)
-            words = a.link.talker.words(a.link.talker.request(a.routed, a.link.status, a.key, now=now))
+            talker = a.link.talker
+            request = talker.request(a.routed, a.link.status, a.key, a.args, now=now)
+            # a line with a sum and a town in it goes out whole
+            words = talker.finish(talker.backend.answer(request), cut=False, smile=False) if a.args else talker.words(request)
             self._schedule(a.link, channel, words, to, now, line, tries=TRIES)
 
     def _told(self, hearers: list[tuple[Link, Routed]], line: dict, now: float) -> None:
@@ -705,7 +724,7 @@ class Society:
             if self.parties and (command["kind"] in PARTY_TIES
                                  or link.finder.busy and command["kind"] in PARTY_BUSINESS):
                 continue
-            if command["kind"] == "recommend":
+            if command["kind"] in ("recommend", "give_fare"):
                 continue  # the rules decide on it
             if command["kind"] == "buff_player":
                 player = str(command["args"].get("player") or "")
