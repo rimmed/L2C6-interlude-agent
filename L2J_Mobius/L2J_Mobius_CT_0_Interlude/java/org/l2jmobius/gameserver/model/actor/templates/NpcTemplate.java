@@ -51,6 +51,7 @@ import org.l2jmobius.gameserver.model.actor.holders.npc.FakePlayerHolder;
 import org.l2jmobius.gameserver.model.actor.stat.PlayerStat;
 import org.l2jmobius.gameserver.model.item.ItemTemplate;
 import org.l2jmobius.gameserver.model.item.holders.ItemHolder;
+import org.l2jmobius.gameserver.model.item.type.EtcItemType;
 import org.l2jmobius.gameserver.model.itemcontainer.Inventory;
 import org.l2jmobius.gameserver.model.skill.Skill;
 import org.l2jmobius.gameserver.util.MathUtil;
@@ -725,6 +726,33 @@ public class NpcTemplate extends CreatureTemplate
 		return null;
 	}
 	
+	/**
+	 * @param item the template of a dropped or spoiled item
+	 * @return {@link RatesConfig#RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER} for an enchant scroll, 1 for any other item
+	 */
+	public static double getEnchantScrollChanceRate(ItemTemplate item)
+	{
+		if ((item == null) || !(item.getItemType() instanceof EtcItemType type))
+		{
+			return 1;
+		}
+		
+		switch (type)
+		{
+			case SCRL_ENCHANT_WP:
+			case SCRL_ENCHANT_AM:
+			case BLESS_SCRL_ENCHANT_WP:
+			case BLESS_SCRL_ENCHANT_AM:
+			{
+				return RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER;
+			}
+			default:
+			{
+				return 1;
+			}
+		}
+	}
+	
 	private List<ItemHolder> calculateGroupDrops(Creature victim, Creature killer)
 	{
 		// level difference calculations
@@ -840,6 +868,24 @@ public class NpcTemplate extends CreatureTemplate
 					final ItemHolder drop = calculateGroupDrop(group, dropItem, victim, killer, groupItemChance);
 					if (drop == null)
 					{
+						// The additional chance of an enchant scroll. Such a scroll neither ends the group nor counts as an occurrence, so that the other items drop as without it.
+						final double scrollRate = getEnchantScrollChanceRate(item);
+						if ((scrollRate > 1) && (groupItemChance < 100))
+						{
+							// The first roll has failed: this one is for the part of the whole chance that is still missing.
+							final double missingChance = Math.min(100, groupItemChance * scrollRate) - groupItemChance;
+							final ItemHolder scroll = calculateGroupDrop(group, dropItem, victim, killer, (missingChance * 100) / (100 - groupItemChance));
+							if (scroll != null)
+							{
+								if (calculatedDrops == null)
+								{
+									calculatedDrops = new ArrayList<>();
+								}
+								
+								calculatedDrops.add(scroll);
+							}
+						}
+						
 						continue GROUP_DROP;
 					}
 					
@@ -1172,6 +1218,9 @@ public class NpcTemplate extends CreatureTemplate
 					rateChance *= player.getStat().getBonusDropRateMultiplier();
 				}
 				
+				// enchant scrolls
+				rateChance *= getEnchantScrollChanceRate(item);
+				
 				// calculate if item will drop
 				if ((Rnd.nextDouble() * 100) < (dropItem.getChance() * rateChance))
 				{
@@ -1252,6 +1301,9 @@ public class NpcTemplate extends CreatureTemplate
 					// bonus spoil rate effect
 					rateChance *= player.getStat().getBonusSpoilRateMultiplier();
 				}
+				
+				// enchant scrolls
+				rateChance *= getEnchantScrollChanceRate(ItemData.getInstance().getTemplate(dropItem.getItemId()));
 				
 				// calculate if item will be rewarded
 				if ((Rnd.nextDouble() * 100) < (dropItem.getChance() * rateChance))

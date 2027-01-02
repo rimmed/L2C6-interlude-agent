@@ -42,6 +42,7 @@ import org.l2jmobius.gameserver.model.actor.Player;
 import org.l2jmobius.gameserver.model.actor.enums.npc.DropType;
 import org.l2jmobius.gameserver.model.actor.holders.npc.DropGroupHolder;
 import org.l2jmobius.gameserver.model.actor.holders.npc.DropHolder;
+import org.l2jmobius.gameserver.model.actor.templates.NpcTemplate;
 import org.l2jmobius.gameserver.model.item.ItemTemplate;
 import org.l2jmobius.gameserver.model.itemcontainer.Inventory;
 import org.l2jmobius.gameserver.model.spawns.Spawn;
@@ -550,6 +551,9 @@ public class NpcViewMod implements IBypassHandler
 				// bonus drop rate effect
 				rateChance *= dropRateEffectBonus;
 			}
+			
+			// enchant scrolls
+			rateChance *= NpcTemplate.getEnchantScrollChanceRate(item);
 			
 			// Do not display zero chance drops.
 			if (rateChance == 0d)

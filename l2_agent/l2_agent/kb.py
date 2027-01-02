@@ -30,6 +30,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
+from .enchant.rules import SCROLLS
 from .kbservice.tables import KbTables
 from .knowledge import DATA_DIR
 
@@ -44,8 +45,9 @@ LIMIT = 10
 @dataclass
 class Rates:
     """
-    The drop multipliers of ``Rates.ini``. The chance multiplier is applied to a group's chance (capped at 100 %),
-    the amount one to the counts; a multiplier by item id (adena x5 here) replaces the general one for that item.
+    The drop multipliers of ``Rates.ini``. The chance multiplier is applied to a drop's chance (capped at 100 %),
+    the amount one to the counts; a multiplier by item id (adena x5 here) replaces the general one for that item, the one
+    of the enchant scrolls comes on top, for drop and spoil.
     """
 
     death_chance: float = 1.0
@@ -62,6 +64,7 @@ class Rates:
     quest_adena: float = 1.0
     quest_kills: float = 1.0
     quest_one_kill: frozenset[int] = frozenset()
+    scroll_chance: float = 1.0
 
     @classmethod
     def load(cls, path: Path | str = RATES_INI) -> "Rates":
@@ -95,7 +98,8 @@ class Rates:
                    num("RaidDropChanceMultiplier"), num("RaidDropAmountMultiplier"),
                    by_item("DropChanceMultiplierByItemId"), by_item("DropAmountMultiplierByItemId"),
                    num("RateXp"), num("RateSp"), num("RateQuestRewardAdena"), max(num("QuestKillMultiplier"), 1.0),
-                   frozenset(int(i) for i in (r.get("QuestKillMultiplierExcludedQuests") or "").split(",") if i.strip().isdigit()))
+                   frozenset(int(i) for i in (r.get("QuestKillMultiplierExcludedQuests") or "").split(",") if i.strip().isdigit()),
+                   max(num("EnchantScrollDropChanceMultiplier"), 1.0))
 
     def multipliers(self, kind: str, raid: bool, item_id: int) -> tuple[float, float]:
         """(chance, amount) multipliers of one drop."""
@@ -108,6 +112,8 @@ class Rates:
         if kind == "drop":
             chance = self.item_chance.get(item_id, chance)
             amount = self.item_amount.get(item_id, amount)
+        if item_id in SCROLLS:
+            chance *= self.scroll_chance
         return chance, amount
 
 
@@ -167,7 +173,7 @@ class KB:
                     if kind == "spoil":
                         chance = min(100.0, item_chance * c_mult)
                     else:
-                        chance = min(100.0, group_chance * c_mult) * item_chance / 100.0
+                        chance = min(100.0, group_chance * item_chance / 100.0 * c_mult)
                     rows.append((int(npc.id), item_id, kind, group, group_chance, item_chance, float(d["chance"]),
                                  round(chance, 4), int(d["min"] * a_mult), int(d["max"] * a_mult)))
         return pd.DataFrame(rows, columns=["npc_id", "item_id", "kind", "grp", "group_chance", "item_chance",

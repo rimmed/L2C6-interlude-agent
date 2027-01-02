@@ -314,11 +314,14 @@ public class DropSearchBoard implements IParseBoardHandler
 						rateChance *= dropRateEffectBonus;
 					}
 					
+					// enchant scrolls
+					rateChance *= NpcTemplate.getEnchantScrollChanceRate(ItemData.getInstance().getTemplate(cbDropHolder.itemId));
+					
 					builder.append("<tr>");
 					builder.append("<td width=30>").append(cbDropHolder.npcLevel).append("</td>");
 					builder.append("<td width=180>").append("<a action=\"bypass _bbs_npc_trace " + cbDropHolder.npcId + "\">").append("&@").append(cbDropHolder.npcId).append(";").append("</a>").append("</td>");
 					builder.append("<td width=100 align=CENTER>").append(cbDropHolder.min * rateAmount).append("-").append(cbDropHolder.max * rateAmount).append("</td>");
-					builder.append("<td width=80 align=CENTER>").append(chanceFormat.format(cbDropHolder.chance * rateChance)).append("%").append("</td>");
+					builder.append("<td width=80 align=CENTER>").append(chanceFormat.format(Math.min(cbDropHolder.chance * rateChance, 100))).append("%").append("</td>");
 					builder.append("<td width=80 align=CENTER>").append(cbDropHolder.isSpoil ? "Spoil" : "Drop").append("</td>");
 					builder.append("</tr>");
 				}

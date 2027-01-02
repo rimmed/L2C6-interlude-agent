@@ -50,7 +50,7 @@ class Loot:
         """The chance (0-1) of one line of a list; of a group of drops only one falls."""
         if kind == "spoil" or entry.get("group_chance") is None or entry.get("item_chance") is None:
             return min(1.0, float(entry["chance"]) * times / 100.0)
-        return min(1.0, float(entry["group_chance"]) * times / 100.0) * float(entry["item_chance"]) / 100.0
+        return min(1.0, float(entry["group_chance"]) * float(entry["item_chance"]) * times / 10000.0)
 
     def givers(self, item_ids: list[int], level_min: int, level_max: int) -> list[dict]:
         return [row for i in item_ids for row in self._by_item.get(int(i), ()) if level_min <= row["level"] <= level_max]
