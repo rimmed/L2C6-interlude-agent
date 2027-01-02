@@ -135,8 +135,10 @@ SHAKEN_OFF_S, SHAKEN_HP = 6.0, 0.7
 #: ... and one fight on the way that lasts so long (s): in the Ant Nest the next one comes before the last is dead
 LONG_FIGHT_S = 45.0
 
-#: NPCs that move between places every half an hour (``ai/areas/DwarvenVillage/Toma``)
-ROAMERS = {30556: ((151680, -174891, -1782), (154153, -220105, -3402), (178834, -184336, -355))}
+#: NPCs that move between places: every half an hour (``ai/areas/DwarvenVillage/Toma``), or when one without the quest clicks it
+#: (Fairy Mimyu, ``Q00420_LittleWing``)
+ROAMERS = {30556: ((151680, -174891, -1782), (154153, -220105, -3402), (178834, -184336, -355)),
+           30747: ((109816, 40854, -4640), (108940, 41615, -4643), (110395, 41625, -4642))}
 
 
 @dataclass(frozen=True)

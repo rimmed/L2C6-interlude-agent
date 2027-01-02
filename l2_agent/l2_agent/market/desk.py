@@ -31,6 +31,7 @@ from ..equipment import BAG_SLOTS, shots_left
 from ..gear import GearRater, _slot, grade_of
 from ..income import ADENA
 from ..knowledge import GRADED_SHOTS, SHOT_RECIPES, Point
+from ..pets.goods import PetGoods
 from ..regions import FAR_LEVEL, TOWNS
 from ..rift.book import FRAGMENT
 from ..rift.fragments import FragmentStock
@@ -160,6 +161,8 @@ class MarketDesk:
     scrolls: ScrollWish | Wishes | None = None
     #: the fragments of the Rift it would buy (:meth:`take_tokens`); ``None``: it neither buys nor sells them
     tokens: FragmentStock | None = None
+    #: what a quest of its own asks for (:meth:`take_goods`)
+    quest_goods: PetGoods | None = None
 
     def __init__(self, session, agent: str, traits: dict[str, float], motives: dict[str, float],
                  trader=None, traveller=None, keep: set[int] | frozenset = frozenset(), root: Path | None = None,
@@ -289,6 +292,10 @@ class MarketDesk:
         self.tokens, self.stock.tokens = tokens, tokens.keeps
         self.prices.reckons = lambda item_id: tokens.worth() if item_id == FRAGMENT else reckons(item_id)
 
+    def take_goods(self, goods: PetGoods) -> None:
+        """Let it get what a quest of its own asks for: bought of players, found on the monsters that have it, kept in the bag."""
+        self.quest_goods, self.stock.goods = goods, goods.keeps
+
     def _pluses(self, item_id: int, plus: int) -> float:
         row = self.session.knowledge.item(item_id)
         return paid_for(row, plus, self.prices.value(item_id)) if plus > 0 and row is not None and self._is_gear(item_id) else 0.0
@@ -305,6 +312,8 @@ class MarketDesk:
             clan = {**{i: most for i, (_, most) in self.orders.lacking().items()}, **clan}
         if self.scrolls is not None:  # the scrolls it would read: the monsters that give them
             clan = {**self.scrolls.hopes(), **clan}
+        if self.quest_goods is not None:
+            clan = {**self.quest_goods.hopes(), **clan}
         if self.craft is None:
             return clan
         return {**{i: price for i, (_, price) in self.craft.gear_goods().items()}, **self.craft.lacking(),
@@ -971,6 +980,8 @@ class MarketDesk:
         scrolls = self.scrolls.wants() if self.scrolls is not None else {}
         if self.tokens is not None:
             scrolls |= self.tokens.wants()
+        if self.quest_goods is not None:
+            scrolls |= {i: w for i, w in self.quest_goods.wants().items() if i not in crafts}
         wanted.update({i: n for i, (n, _) in scrolls.items()})
         wishes = self.gear.wishes() if self.gear is not None else []
         self.wanted_ids = set(wanted) | {w["item_id"] for w in wishes}

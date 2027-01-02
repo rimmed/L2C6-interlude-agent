@@ -14,13 +14,23 @@ both, and riding comes on top. Plan and class diagram: the project's document "Ð
 | `outfit.py` | `PetOutfit`: the best weapon and armour it has, a better one for a tenth of the spare adena |
 | `tactics.py` | `PetTactics`: whom it attacks and when it uses its skills; rules, as the combat model knows servitors only |
 | `growth.py` | `PetGrowth`: which of several pets comes along |
+| `desk.py` | `PetDesk`: getting a pet as a step of the character, `("pet", "quest")`; only when the next step can be done now |
+| `wish.py` | `PetWish`: does it want one (its character, how much it is alone, its aims), does it feel like it now (its mood) |
+| `taste.py` | `PetTaste`: what the traits and motives make of pets and of each kind; never the race or class |
+| `choice.py` | `PetChoice`: the kind it goes for at its level, the egg with the best odds for it, the adena for the food |
+| `quests.py` | `PetQuests`: "Get a Pet" (419, wolf) and "Little Wing" (420, hatchling), step by step |
+| `goods.py` | `PetGoods`: coal, charcoal and silver nuggets for the Fairy Stone, which only players have |
+| `../playsim/pets.py` | who gets which: `python -m l2_agent.playsim --pets [--persona risk=0.9]` |
 | `../testing/pet_test.py` | the orders one after another on a copy of the server |
 
-An agent keeps the pet whose collar it has; nobody gets one by itself yet. The wish for one, its quests and riding come in the
-next stages.
+With the weights of `taste.py` one simulated player of five gets a wolf and one of five a hatchling, a third have any. The
+strider's quest (421) and riding come in the next stage.
 
 Facts of the server:
 
+- Quest 419 never changes its stage, and one wrong answer of ten sends the player to all three friends of Martin again.
+- Quest 420: the egg only sets the odds of the hatchling; Fairy Mimyu moves between three places when somebody without the quest
+  clicks her.
 - The pet eats by itself under 55 % of its food, and only out of its **own** bag. A mount that is ridden eats out of its
   owner's. At 0 it obeys nothing and may leave, back into its collar.
 - Under 55 % it also hits at half its speed. A starved one still takes food, and eats it when it is told to.

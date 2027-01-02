@@ -434,7 +434,8 @@ class Script:
                     return names[name]
                 return self.fields[name] if name in self.fields else self.host.name(name)
             case ("member", owner, name):
-                return getattr(self._value(owner, names), name)
+                it = self._value(owner, names)
+                return len(it) if name == "length" and isinstance(it, list) else getattr(it, name)
             case ("index", owner, at):
                 return self._value(owner, names)[self._value(at, names)]
             case ("call", ("name", name), arguments):
@@ -483,6 +484,8 @@ class Script:
                 return a // b if isinstance(a, int) and isinstance(b, int) else a / b
             case "%":
                 return a % b
+            case "|":
+                return a | b
             case "==":
                 return a is b if a is None or b is None else a == b
             case "!=":
@@ -505,6 +508,8 @@ class Script:
                 names[name] = value
             case ("name", name):
                 self.fields[name] = value
+            case ("index", owner, at):
+                self._value(owner, names)[self._value(at, names)] = value
             case ("member", ("name", "this"), name):
                 setattr(names["this"], name, value)
             case _:
@@ -841,7 +846,9 @@ class QuestWorld:
                 return type("Visible", (), {"getInstance": lambda: type("Visible", (), {
                     "getVisibleObjects": lambda player, kind: list(self.world.bodies)})})
             case "String":
-                return type("String", (), {"valueOf": str})
+                return type("String", (), {"valueOf": str, "join": lambda by, parts: by.join(parts)})
+            case "Arrays":
+                return type("Arrays", (), {"copyOf": lambda items, count: items[:count]})
             case "StringUtil":
                 return type("StringUtil", (), {"isNumeric": str.isdigit})
             case "Integer":
@@ -878,7 +885,7 @@ class QuestWorld:
         self.talk_npcs += self._each(npcs)
 
     def addKillId(self, *npcs: int) -> None:
-        self.kill_npcs += npcs
+        self.kill_npcs += self._each(npcs)
 
     def addAttackId(self, *npcs: int) -> None:
         self.attack_npcs += npcs
@@ -976,6 +983,9 @@ class _Map(dict):
 
     def put(self, key, value) -> None:
         self[key] = value
+
+    def keySet(self) -> list:
+        return list(self)
 
     def containsKey(self, key) -> bool:
         return key in self

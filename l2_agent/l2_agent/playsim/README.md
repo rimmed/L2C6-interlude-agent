@@ -7,6 +7,7 @@ behaviour before real agents spend hours on it.
     python -m l2_agent.playsim --persona economy=0.9 extraversion=0.2   # all with this character
     python -m l2_agent.playsim --kind dwarf --no-npc-shots              # dwarves, merchants without graded shots
     python -m l2_agent.playsim --session 10 --players 250               # all in the game at once, as in a long run
+    python -m l2_agent.playsim --pets --players 2000                    # who gets which pet, and when
 
 **Real:** `Persona`, `Mood`, the scores of the steps (`l2_agent.likes`, the same functions as in the character),
 `PartyWish`, `ClanLeaning`, `PlayerPlan`. **Measured** (`rates.json`, runs of 2026-12-26/27): what an hour of hunting

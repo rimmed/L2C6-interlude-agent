@@ -61,6 +61,8 @@ class StockPolicy:
         self.scrolls_kept: Callable[[], dict[int, int]] | None = None
         #: things without a price that only players deal in: item id -> how many it keeps (the fragments of the Rift)
         self.tokens: Callable[[], dict[int, int]] = dict
+        #: what a quest of its own asks for: item id -> how many it keeps
+        self.goods: Callable[[], dict[int, int]] = dict
 
     def _row(self, item_id: int):
         return self.item(item_id)
@@ -111,6 +113,8 @@ class StockPolicy:
         if self.scrolls_kept is not None:
             back.update(self.scrolls_kept())
         back.update(tokens := self.tokens())
+        for item_id, count in self.goods().items():
+            back[item_id] = back.get(item_id, 0) + count
         for item in carried:
             item_id = int(item.get("item_id", 0))
             made = item_id in products
