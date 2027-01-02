@@ -76,6 +76,8 @@ class World:
         name = live.get("name") or row.get("char_name") or "?"
         agent = self.roster().get(name)
         x, y, z = (live.get(k, row.get(k)) or 0 for k in "xyz")
+        if not live and agent and agent["runs"] and agent["at"][0] is not None:  # it says every minute where it is, the server writes it down every quarter of an hour
+            x, y, z = (v or 0 for v in agent["at"])
         clan = self._clan_of(live.get("clanId", row.get("clanid")))
         store = live.get("store") or (STORES.get(offline_store) if offline_store is not None else None)
         online = bool(live) or bool(row.get("online"))

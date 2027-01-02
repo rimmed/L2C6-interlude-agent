@@ -190,6 +190,16 @@ class PlayerDb:
         return {"id": f"d{r['deal_id']}", "at": stamp(r["at"]), "character": r["character_id"], "kind": "deal", "side": r["side"], "item_id": r["item_id"],
                 "count": int(r["count"]), "price": None if r["price"] is None else int(r["price"]), "channel": r["channel"], "town": r["town"], "person": r["person"]}
 
+    def places_of_death(self, hours: float, limit: int) -> list[dict]:
+        rows = self.db.rows("SELECT at, character_id, value, data FROM milestone WHERE kind = 'death' AND at > %s ORDER BY at DESC LIMIT %s", [_utc(hours), limit])
+        out = []
+        for r in rows:
+            data = parse(r["data"]) or {}
+            place = data.get("place")
+            if isinstance(place, list) and len(place) >= 2:
+                out.append({"at": stamp(r["at"]), "x": int(place[0]), "y": int(place[1]), "level": r["value"], "by": data.get("by")})
+        return out
+
     # -- who needs a look ----------------------------------------------------------------------------------------------------
 
     def many_deaths(self, hours: float, least: int) -> list[dict]:

@@ -1,4 +1,4 @@
-import { StrictMode, useEffect } from "react";
+import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { Note } from "./parts";
 import { Agent } from "./pages/Agent";
@@ -11,13 +11,15 @@ import { Go, useAddress } from "./router";
 import { Search } from "./Search";
 import "./style.css";
 
-const PAGES = [["/", "Сервери"], ["/online", "Онлайн"], ["/events", "Події"], ["/attention", "Увага"]] as const;
+const Chart = lazy(() => import("./pages/Map"));
+
+const PAGES = [["/", "Сервери"], ["/online", "Онлайн"], ["/map", "Карта"], ["/events", "Події"], ["/attention", "Увага"]] as const;
 
 function App() {
   const { pathname } = useAddress();
   const character = /^\/character\/([^/]+)\/(\d+)$/.exec(pathname);
   const agent = /^\/agent\/([^/]+)\/(\d+)$/.exec(pathname);
-  const Page = { "/": Servers, "/online": Online, "/events": Events, "/attention": Attention }[pathname];
+  const Page = { "/": Servers, "/online": Online, "/map": Chart, "/events": Events, "/attention": Attention }[pathname];
   useEffect(() => {
     document.title = `${PAGES.find(([p]) => p === pathname)?.[1] ?? (pathname.startsWith("/agent/") ? "Агент" : "Персонаж")} · Aden Alive`;
   }, [pathname]);
@@ -29,7 +31,7 @@ function App() {
         <Search />
       </header>
       {character ? <Character key={pathname} server={character[1]!} id={character[2]!} />
-        : agent ? <Agent key={pathname} server={agent[1]!} id={agent[2]!} /> : Page ? <Page /> : <main><Note>Такої сторінки немає.</Note></main>}
+        : agent ? <Agent key={pathname} server={agent[1]!} id={agent[2]!} /> : Page ? <Suspense fallback={<main><Note>Завантажую…</Note></main>}><Page /></Suspense> : <main><Note>Такої сторінки немає.</Note></main>}
     </>
   );
 }

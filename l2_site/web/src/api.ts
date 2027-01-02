@@ -174,3 +174,13 @@ export type Attention = {
   still: (Case & { step: Step; result: string | null; place: string })[]; deaths: (Case & { n: number })[];
   fallen: (Case & { host: string; n: number; runs: number })[]; failing: (Case & { n: number; kind: string; reason: string | null })[]; silent: Case[];
 };
+
+/** id, name, group, level, class, x, y, clan, party, flags (1 dead, 2 fights, 4 has a store) */
+export type Spot = [number, string, string, number | null, string, number, number, number, number, number];
+export type MapNow = { at: number; feed: Feed; rows: Spot[]; clans: Record<string, [string, number]> };
+export type Places = {
+  towns: [string, number, number][]; grounds: [string, number, number][]; zones: { name: string; corners: [number, number][] }[];
+  tiles: null | { origin: [number, number]; zoom: number };
+};
+export type Death = { at: number; x: number; y: number; level: number | null; by: string | null };
+export type Way = { id: number; parts: [number, number, number][][] };

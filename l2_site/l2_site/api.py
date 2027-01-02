@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .agentdb import AgentDb
+from .atlas import Atlas
 from .card import CharacterCard
 from .config import Config
 from .db import DbAway, ReadDb
@@ -56,12 +57,13 @@ class Site:
                                    agents if s.id == config.agents_server else None) for s in config.servers}
         self.config, self.names = config, names
         self.players = {w.config.id: Players(w, PlayerDb(w.agents.db)) for w in self.worlds.values() if w.agents}
+        self.atlases = {i: Atlas(w, config.data / "tiles", PlayerDb(w.agents.db) if w.agents else None) for i, w in self.worlds.items()}
         self.search = Search(self.worlds)
         self.board = StatusBoard(self.worlds, config.login_probes, agents)
         self.sampler = Sampler(self.board, config.state / "history.sqlite")
 
     def _running(self) -> tuple:
-        return (*(w.feed for w in self.worlds.values()), *(p.watch for p in self.players.values()), self.board, self.sampler)
+        return (*(w.feed for w in self.worlds.values()), *(p.watch for p in self.players.values()), *self.atlases.values(), self.board, self.sampler)
 
     def start(self) -> None:
         for part in self._running():
@@ -77,6 +79,10 @@ class Site:
         if server not in self.worlds:
             raise HTTPException(404, "no such server")
         return self.worlds[server]
+
+    def atlas(self, server: str) -> Atlas:
+        self.world(server)
+        return self.atlases[server]
 
     def playing(self, server: str) -> Players:
         if server not in self.players:
@@ -157,6 +163,29 @@ def create_app(site: Site) -> FastAPI:
     @app.get("/api/attention/{server}")
     def attention(server: str):
         return site.playing(server).attention()
+
+    @app.get("/api/map/{server}")
+    def where(server: str):
+        return site.atlas(server).now()
+
+    @app.get("/api/map/{server}/places")
+    def places(server: str):
+        return site.atlas(server).places()
+
+    @app.get("/api/map/{server}/deaths")
+    def deaths(server: str):
+        return site.atlas(server).deaths()
+
+    @app.get("/api/map/{server}/track/{character}")
+    def track(server: str, character: int):
+        return site.atlas(server).track(character)
+
+    @app.get("/tiles/{zoom}/{x}/{y}.png")
+    def tile(zoom: int, x: int, y: int):
+        path = site.config.data / "tiles" / str(zoom) / str(x) / f"{y}.png"
+        if not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, headers=FOREVER)
 
     @app.get("/api/search")
     def search(q: str = Query(max_length=64)):

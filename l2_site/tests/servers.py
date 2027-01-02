@@ -175,7 +175,7 @@ class Databases:
             put("aden_agents.chat_line", said_at=now[:-2] + f"0{n}", agent_id=1, person_id=1, character_id=1, mine=n == 2, channel="whisper", text=text)
         put("aden_agents.chat_line", said_at=now, agent_id=2, person_id=2, character_id=2, mine=1, channel="all", text="чужа розмова")
         for _ in range(3):
-            put("aden_agents.milestone", at=now, character_id=1, kind="death", value=20, data='{"by": "Gremlin"}')
+            put("aden_agents.milestone", at=now, character_id=1, kind="death", value=20, data='{"by": "Gremlin", "place": [-42000, 122000, -3000]}')
         put("aden_agents.event", at=now, agent_id=1, character_id=1, source="journal", kind="quest", status="failed", reason="no path", data='{"times": 7}')
         put("aden_agents.event", at=now, agent_id=1, character_id=1, source="journal", kind="enchant", status="ok", data='{"item_id": 1, "to": 4}')
         put("aden_agents.play_session", character_id=2, host="l2-agents", started_at=now, ended_at=now)

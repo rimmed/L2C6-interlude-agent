@@ -148,7 +148,7 @@ function Store({ c }: { c: Card }) {
 
 function Where({ c }: { c: Card }) {
   return (
-    <Panel title="Де зараз">
+    <Panel title="Де зараз" tools={<Go to={`/map?server=${c.server}&id=${c.id}`}>На карті</Go>}>
       <p className="big">{place(c.place)}</p>
       <Pairs rows={[
         ["Координати", `${c.x}, ${c.y}, ${c.z}`], ["Найближче місто", c.place?.town], ["Мирна зона", c.place?.peace ? "так" : "ні"],

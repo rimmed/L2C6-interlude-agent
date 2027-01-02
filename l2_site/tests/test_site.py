@@ -74,6 +74,11 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(bor["step"], ["hunt", "Ruins of Agony"])
         self.assertEqual((vera["store"], vera["offline_shop"], bor["offline_shop"]), ("sell", True, False))
 
+    def test_an_agent_says_sooner_where_it_is(self):
+        world = self.site.worlds["one"]
+        world.roster()["Bor"]["at"] = (-42000, 122000, -3000)
+        self.assertEqual({r["name"]: r["place"]["name"] for r in world.online()}, {"Alia": "Giran", "Vera": "Giran", "Bor": "Ruins of Agony"})
+
     def test_the_exporter_wins_over_the_database(self):
         self.live(player(BOR, "Bor", partyId=5), player(CARL, "Carl", group="rl"))
         rows = {r["name"]: r for r in self.get("/api/online/one")["rows"]}
@@ -290,6 +295,33 @@ class SiteTest(unittest.TestCase):
         self.site.sampler.take(time.time())
         self.assertEqual(self.site.sampler.curve("one", 1)["rows"], [])
         self.assertEqual(self.get("/api/search?q=bor")["missing"], ["one"])
+
+    # -- the map -----------------------------------------------------------------------------------------------------------
+
+    def test_the_map(self):
+        said = self.get("/api/map/one")
+        rows = {r[1]: r for r in said["rows"]}
+        self.assertEqual((rows["Bor"][0], rows["Bor"][2], rows["Vera"][2], rows["Alia"][7]), (BOR, "agent", "offline_shop", CLAN))
+        self.assertEqual((said["clans"], said["feed"]), ({str(CLAN): ["Lions", 7]}, "away"))
+        self.assertEqual([(d["x"], d["y"], d["by"]) for d in self.get("/api/map/one/deaths")], [(-42000, 122000, "Gremlin")] * 3)
+        places = self.get("/api/map/one/places")
+        self.assertEqual((places["towns"][0][0], places["grounds"][0][0], places["tiles"]), ("Giran", "Ruins of Agony", None))
+        for path in ("/api/map/other", "/tiles/0/0/0.png", "/tiles/..%2F0/0/0.png"):
+            self.assertIn(self.http.get(path).status_code, (404, 422), path)
+        (self.folder / "data/tiles/3/1").mkdir(parents=True)
+        (self.folder / "data/tiles/3/1/2.png").write_bytes(b"tile")
+        (self.folder / "data/tiles/meta.json").write_text('{"origin": [15, 10], "zoom_max": 6}')
+        self.assertEqual(self.http.get("/tiles/3/1/2.png").content, b"tile")
+        self.assertEqual(self.get("/api/map/one/places")["tiles"], {"origin": [15, 10], "zoom": 6})
+
+    def test_the_way_of_a_character(self):
+        atlas = self.site.atlases["one"]
+        for x in (0, 300, 600, 600, 600, 90000):
+            self.live(player(BOR, "Bor", x=-42000 + x))
+            atlas.look()
+        parts = self.get(f"/api/map/one/track/{BOR}")["parts"]
+        self.assertEqual([[p[1] + 42000 for p in part] for part in parts], [[0, 300, 600, 600], [90000]])
+        self.assertEqual(self.get("/api/map/one/track/1")["parts"], [])
 
     # -- pictures and pages ------------------------------------------------------------------------------------------------
 
