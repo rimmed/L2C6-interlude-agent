@@ -61,6 +61,8 @@ class Names:
 
         self.items, self.skills, self.classes = numbered("items"), numbered("skills"), numbered("classes")
         self.recipes, self.dyes, self.quests = numbered("recipes"), numbered("dyes"), numbered("quests")
+        #: raid bosses and the great ones: name, level
+        self.bosses: dict[int, list] = numbered("bosses")
         self.experience: list[int] = reference.get("experience", [])
         self.sets: list[dict] = reference.get("sets", [])
         self.grounds: list[list] = reference.get("grounds", [])
@@ -81,6 +83,12 @@ class Names:
         known = self.skills.get(number, {})
         return {"skill": number, "name": known.get("name", f"Скіл {number}"),
                 **{k: known[k] for k in ("icon", "passive", "levels") if k in known}}
+
+    def good(self, kind: str, number: int) -> dict:
+        """What stands on the list of a store: a thing, a recipe or a buff."""
+        if kind == "craft":
+            return {**self.item(self.recipes.get(number, [0])[0]), "recipe": number}
+        return self.skill(number) if kind == "buffs" else self.item(number)
 
     def class_name(self, number: int | None) -> str:
         return "" if number is None else self.classes.get(number, {}).get("name", f"Клас {number}")

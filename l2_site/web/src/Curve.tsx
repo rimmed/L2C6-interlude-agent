@@ -1,26 +1,31 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import type { Curve as Points } from "./api";
 import { num, when } from "./words";
 
-const SERIES = [["agent", "Агенти"], ["offline_shop", "Офлайн-крамниці"], ["player", "Люди"], ["rl", "RL-актори"]] as const;
+const SERIES = [["agent", "Агенти"], ["offline_shop", "Офлайн-крамниці"], ["player", "Люди"], ["rl", "Тестові"]] as const;
 const HEIGHT = 220, LEFT = 44, RIGHT = 12, TOP = 10, BOTTOM = 24;
 
-function roundUp(n: number) {
+export function roundUp(n: number) {
   const ten = 10 ** Math.floor(Math.log10(Math.max(n, 4)));
   return [1, 2, 4, 5, 10].map((m) => m * ten).find((v) => v >= n && v >= 4) ?? 10 * ten;
+}
+
+export function useWidth(box: RefObject<HTMLDivElement | null>) {
+  const [width, setWidth] = useState(600);
+  useEffect(() => {
+    const eye = new ResizeObserver(([e]) => e && setWidth(Math.max(240, e.contentRect.width)));
+    if (box.current) eye.observe(box.current);
+    return () => eye.disconnect();
+  }, [box]);
+  return width;
 }
 
 /** How many were online: one line for each group. A gap stays a gap: then the site did not run or did not know. */
 export function Curve({ points, hours }: { points: Points; hours: number }) {
   const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(600);
+  const width = useWidth(box);
   const [at, setAt] = useState<number | null>(null);
   const [table, setTable] = useState(false);
-  useEffect(() => {
-    const eye = new ResizeObserver(([e]) => e && setWidth(Math.max(280, e.contentRect.width)));
-    if (box.current) eye.observe(box.current);
-    return () => eye.disconnect();
-  }, []);
 
   const rows = points.rows;
   const column = (name: string) => points.columns.indexOf(name);

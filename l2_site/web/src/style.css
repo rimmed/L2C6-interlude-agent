@@ -187,3 +187,18 @@ summary { cursor: pointer; color: var(--soft); }
   .feed.wide li > :last-child { grid-column: 2; }
   .bars { flex: 1 1 100%; }
 }
+
+.top nav { flex-wrap: wrap; row-gap: 2px; }
+.panel .scroll { border: 0; border-radius: 0; margin: 0 -16px -16px; }
+.panel .scroll.small { margin: 8px 0 0; }
+.panel .curve .scroll.small { border: 1px solid var(--line); }
+.links { display: flex; flex-wrap: wrap; gap: 4px 16px; align-content: start; }
+.goods { display: inline-flex; align-items: center; gap: 8px; }
+.soft { color: var(--soft); }
+.cards.wide { grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); }
+.mates { display: grid; gap: 8px; margin-top: 8px; }
+.mates li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, 40%); gap: 10px; align-items: center; }
+.mates li > :last-child { display: grid; gap: 2px; }
+.mates .bar { height: 15px; line-height: 15px; font-size: 11px; }
+.panel td:last-child { white-space: normal; }
+td .title { white-space: normal; max-width: 320px; }

@@ -200,6 +200,31 @@ class PlayerDb:
                 out.append({"at": stamp(r["at"]), "x": int(place[0]), "y": int(place[1]), "level": r["value"], "by": data.get("by")})
         return out
 
+    # -- what belongs to clans, things and bosses ------------------------------------------------------------------------------
+
+    def of_clan(self, name: str, limit: int = 40) -> list[dict]:
+        rows = self.db.rows("SELECT m.at, m.kind, c.name FROM milestone m JOIN known_clan k ON k.clan_id = m.clan_id JOIN game_character c USING (character_id) "
+                            "WHERE k.name = %s AND m.kind IN ('clan_joined', 'clan_left') ORDER BY m.at DESC LIMIT %s", [name, limit])
+        return [{**r, "at": stamp(r["at"])} for r in rows]
+
+    def deals_of(self, item: int, days: float, limit: int = 2000) -> list[dict]:
+        """The deals between players with a price, the latest first; ``name`` is whose line it is."""
+        rows = self.db.rows("SELECT d.at, d.side, d.count, d.price, d.channel, d.town, c.name, p.name AS person FROM deal d JOIN game_character c USING (character_id) "
+                            "LEFT JOIN person p USING (person_id) WHERE d.item_id = %s AND d.at > %s AND d.channel <> 'npc' AND d.price > 0 ORDER BY d.at DESC LIMIT %s",
+                            [item, _utc(days * 24), limit])
+        return [{**r, "at": stamp(r["at"]), "count": int(r["count"]), "price": int(r["price"])} for r in rows]
+
+    def npc_deals(self, item: int, days: float) -> dict:
+        """What agents bought of it from the shops of the game, and sold to them."""
+        rows = self.db.rows("SELECT side, SUM(count) AS count, SUM(count * price) AS adena FROM deal WHERE item_id = %s AND at > %s AND channel = 'npc' GROUP BY side",
+                            [item, _utc(days * 24)])
+        return {r["side"]: {"count": int(r["count"]), "adena": int(r["adena"] or 0)} for r in rows}
+
+    def raids(self, limit: int = 1000) -> list[dict]:
+        rows = self.db.rows("SELECT m.at, m.value, c.name FROM milestone m JOIN game_character c USING (character_id) WHERE m.kind = 'raid' AND m.value IS NOT NULL "
+                            "ORDER BY m.at DESC LIMIT %s", [limit])
+        return [{"at": stamp(r["at"]), "boss": r["value"], "name": r["name"]} for r in rows]
+
     # -- who needs a look ----------------------------------------------------------------------------------------------------
 
     def many_deaths(self, hours: float, least: int) -> list[dict]:

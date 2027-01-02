@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ask, type Found } from "./api";
-import { Crest } from "./parts";
+import { Crest, Icon } from "./parts";
 import { Who } from "./pages/Online";
 import { Go, go } from "./router";
 
@@ -54,14 +54,17 @@ export function Search() {
   };
   return (
     <form className="search" role="search" ref={box} onSubmit={submit}>
-      <input ref={input} type="search" placeholder="Пошук: ім'я, ID, код агента, клан" aria-label="Пошук" value={text} onChange={(e) => setText(e.target.value)} />
+      <input ref={input} type="search" placeholder="Пошук: ім'я, ID, клан, річ, квест, місце" aria-label="Пошук" value={text} onChange={(e) => setText(e.target.value)} />
       {(found || failed) && (
         <div className="found" onClick={(e) => (e.target as HTMLElement).closest("a") && setText("")}>
           {failed && <p className="empty">Пошук не відповідає.</p>}
-          {found && !found.characters.length && !found.clans.length && <p className="empty">Нічого не знайдено.</p>}
+          {found && ![found.characters, found.clans, found.things, found.quests, found.places].some((l) => l.length) && <p className="empty">Нічого не знайдено.</p>}
           {found?.characters.map((r) => <div key={`${r.server}${r.id}`}><Who r={r} /><small>{r.level}, {r.class}{r.online && ", у грі"}</small></div>)}
-          {found?.clans.map((c) => <div key={`c${c.server}${c.id}`}><Go to={`/online?server=${c.server}&clan=${c.id}`} className="clan name">
+          {found?.clans.map((c) => <div key={`c${c.server}${c.id}`}><Go to={`/clan/${c.server}/${c.id}`} className="clan name">
             <Crest server={c.server} number={c.crest} />{c.name}</Go><small>клан {c.level} рівня, учасників {c.members ?? 0}</small></div>)}
+          {found?.things.map((t) => <div key={`t${t.item}`}><Go to={`/item/${t.item}`} className="goods name"><Icon name={t.icon} size={20} />{t.name}</Go><small>річ {t.item}</small></div>)}
+          {found?.quests.map((q) => <div key={`q${q.quest}`}><Go to={`/quest/${q.quest}`} className="name">{q.name}</Go><small>квест {q.quest}</small></div>)}
+          {found?.places.map((p) => <div key={`p${p.name}${p.x}`}><Go to={`/online?near=${p.x},${p.y},${p.far}&place=${encodeURIComponent(p.name)}`} className="name">{p.name}</Go><small>хто там зараз</small></div>)}
         </div>)}
     </form>
   );

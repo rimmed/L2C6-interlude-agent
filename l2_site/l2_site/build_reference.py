@@ -204,8 +204,13 @@ def build(datapack: Path, client: Path | None) -> dict:
     steps = quest_steps((client / "questname-e.dat").read_bytes()) if client else {}
     quests = {n: {"name": name, "steps": {}} for n, name in quest_names(datapack).items()} | steps
     return {"items": items(datapack), "skills": skills(datapack), "classes": classes(datapack), "experience": experience(datapack),
-            "sets": armor_sets(datapack), "recipes": recipes(datapack), "dyes": dyes(datapack), "zones": zones(datapack),
+            "sets": armor_sets(datapack), "recipes": recipes(datapack), "dyes": dyes(datapack), "zones": zones(datapack), "bosses": bosses(datapack),
             "quests": quests, "grounds": grounds((client / "huntingzone-e.dat").read_bytes()) if client else []}
+
+
+def bosses(datapack: Path) -> dict[int, list]:
+    return {int(n.get("id")): [n.get("name"), int(n.get("level", 0))] for path in sorted((datapack / "stats/npcs").rglob("*.xml"))
+            for n in ET.parse(path).getroot().iter("npc") if n.get("type") in ("RaidBoss", "GrandBoss") and n.get("name")}
 
 
 def unpack_icons(archive: Path, out: Path) -> int:
@@ -227,9 +232,12 @@ def main() -> None:
     p.add_argument("--client", type=Path)
     p.add_argument("--icons", type=Path, help="tar.gz of the PNG files of l2_client/tools/extract_icons.py")
     p.add_argument("--out", type=Path, default=Path("data"))
+    p.add_argument("--onto", type=Path, help="a reference.json.gz made earlier: what only the client knows is kept from it")
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     made = build(args.datapack, args.client)
+    if args.onto:
+        made |= {k: v for k, v in json.loads(gzip.decompress(args.onto.read_bytes())).items() if k in ("quests", "grounds")}
     (args.out / "reference.json.gz").write_bytes(gzip.compress(json.dumps(made, ensure_ascii=False, separators=(",", ":")).encode()))
     print({k: len(v) for k, v in made.items()})
     if args.icons:

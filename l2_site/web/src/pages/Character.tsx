@@ -109,14 +109,14 @@ function Quests({ c }: { c: Card }) {
     <>
       {active.map((q) => (
         <article key={q.quest} className="quest">
-          <h3>{q.name}<small>{q.steps ? `крок ${q.step} з ${q.steps}` : `крок ${q.step}`}</small></h3>
+          <h3><Go to={`/quest/${q.quest}`}>{q.name}</Go><small>{q.steps ? `крок ${q.step} з ${q.steps}` : `крок ${q.step}`}</small></h3>
           {q.title && <b>{q.title}</b>}
           {q.text && <p>{q.text}</p>}
           {q.needs.length > 0 && <ul className="things">{q.needs.map((n) =>
             <ThingRow key={n.item} thing={n} more={<small>{num(n.have)}{n.need > 0 && ` з ${num(n.need)}`}</small>} />)}</ul>}
         </article>))}
       {!active.length && <p className="empty">Активних квестів немає.</p>}
-      {done.length > 0 && <details><summary>Виконані квести: {done.length}</summary><ul className="names">{done.map((q) => <li key={q.quest}>{q.name}</li>)}</ul></details>}
+      {done.length > 0 && <details><summary>Виконані квести: {done.length}</summary><ul className="names">{done.map((q) => <li key={q.quest}><Go to={`/quest/${q.quest}`}>{q.name}</Go></li>)}</ul></details>}
     </>
   );
 }
@@ -221,7 +221,7 @@ function Clan({ c }: { c: Card }) {
   if (!k) return <Panel title="Клан"><p className="empty">Не в клані.</p></Panel>;
   return (
     <Panel title="Клан">
-      <p className="big"><Go to={`/online?server=${c.server}&clan=${k.id}`} className="clan"><Crest server={c.server} number={k.crest} />{k.name}</Go></p>
+      <p className="big"><Go to={`/clan/${c.server}/${k.id}`} className="clan"><Crest server={c.server} number={k.crest} />{k.name}</Go></p>
       <Pairs rows={[
         ["Статус", k.leader ? "лідер" : k.leads ? `командир: ${k.leads}` : "учасник"], ["Звання", k.rank], ["Підрозділ", k.unit_name && k.unit !== k.unit_name ? `${k.unit} «${k.unit_name}»` : k.unit],
         ["Ранг прав", k.grade || null], ["Рівень клану", k.level], ["Репутація", num(k.reputation)], ["Учасників", num(k.members)],

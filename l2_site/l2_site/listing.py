@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 PAGE = 100
+#: x, y and how far from there
+NEAR = re.compile(r"(-?\d{1,6}),(-?\d{1,6}),(\d{1,6})\Z")
 ORDER: dict[str, Callable[[dict], object]] = {
     "name": lambda r: r["name"].lower(),
     "level": lambda r: r["level"] or 0,
@@ -27,6 +30,7 @@ class Filter:
     town: str = ""
     level_from: int = 0
     level_to: int = 99
+    near: str = ""
 
     def fits(self, r: dict) -> bool:
         text = self.text.strip().lower()
@@ -44,6 +48,10 @@ class Filter:
             return False
         if self.town and (r["place"] or {}).get("town") != self.town:
             return False
+        if self.near and (m := NEAR.match(self.near)):
+            x, y, far = map(int, m.groups())
+            if (r["x"] - x) ** 2 + (r["y"] - y) ** 2 > far ** 2:
+                return False
         return self.level_from <= (r["level"] or 0) <= self.level_to
 
 

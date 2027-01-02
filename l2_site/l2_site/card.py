@@ -88,15 +88,9 @@ class CharacterCard:
             "party": party and {**party, "members": [{**m, "class": self.names.class_name(m["classId"])} for m in party["members"]]},
         }
 
-    def _good(self, kind: str, number: int) -> dict:
-        """What stands on the list of a store: a thing, a recipe or a buff."""
-        if kind == "craft":
-            return {**self.names.item(self.names.recipes.get(number, [0])[0]), "recipe": number}
-        return self.names.skill(number) if kind == "buffs" else self.names.item(number)
-
     def _live_store(self, store: dict | None) -> dict | None:
         return store and {"kind": store["kind"], "title": store["title"], "since": None, "goods": [
-            {**self._good(store["kind"], number), "enchant": enchant, "count": count, "price": price} for number, enchant, count, price in store["goods"]]}
+            {**self.names.good(store["kind"], number), "enchant": enchant, "count": count, "price": price} for number, enchant, count, price in store["goods"]]}
 
     def _about(self, row: dict, extras: dict) -> dict:
         return {
@@ -163,7 +157,7 @@ class CharacterCard:
         for g in store["goods"]:
             # what is sold is named by the thing, what is bought by its kind
             number = g["item_id"] if kind == "sell" and g["item_id"] else g["item"]
-            thing = {**self._good(kind, number), "enchant": g["enchant_level"] or 0}
+            thing = {**self.names.good(kind, number), "enchant": g["enchant_level"] or 0}
             goods.append({**thing, "count": int(g["count"]), "price": int(g["price"])})
         return {"kind": kind, "title": store["title"] or "", "since": store["time"] / 1000 if store["time"] else None, "goods": goods}
 

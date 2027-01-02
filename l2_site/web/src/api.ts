@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useAddress } from "./router";
 
 export type Place = { name: string; near: boolean; town: string; peace: boolean };
 export type Step = (string | number | null)[] | null;
@@ -80,6 +81,7 @@ export type Curve = { step: number; columns: string[]; rows: number[][] };
 export type Found = {
   characters: Line[]; missing: string[];
   clans: { server: string; id: number; name: string; level: number; crest: number; members: number | null; ally: string | null }[];
+  things: Thing[]; quests: Quest[]; places: { name: string; x: number; y: number; far: number }[];
 };
 
 export class ApiError extends Error {
@@ -184,3 +186,63 @@ export type Places = {
 };
 export type Death = { at: number; x: number; y: number; level: number | null; by: string | null };
 export type Way = { id: number; parts: [number, number, number][][] };
+
+/** The server the address names, or the first one. */
+export function useWorld(): string | null {
+  const asked = useAddress().searchParams.get("server");
+  const board = usePoll<Board>(asked ? null : "/api/status", 60).data;
+  return asked ?? board?.servers[0]?.id ?? null;
+}
+
+/** A character in somebody else's list. */
+export type Head = Pick<Line, "id" | "name" | "group" | "agent" | "level" | "class" | "online">;
+export type Brief = { id: number; name: string; crest: number };
+export type ClanRow = Brief & {
+  level: number; reputation: number; members: number; online: number; agents: number; average: number | null; leader: { id: number; name: string }; ally: string | null;
+  castle: string | null; hall: string | null; war: boolean;
+};
+export type Clan = Brief & {
+  server: string; level: number; reputation: number; castle: string | null; hall: null | { name: string; town: string; paid: number | null };
+  ally: null | { name: string; leads: boolean; clans: Brief[] }; wars: (Brief & { ours: boolean; theirs: boolean })[]; skills: Skill[]; warehouse: Thing[];
+  units: { unit: string; name: string; members: (Head & { place: Place | null; last: number | null; step: Step; store: string | null; offline_shop: boolean; leader: boolean; leads: string | null; rank: string })[] }[];
+  history: { at: number; kind: string; name: string }[];
+};
+export type Parties = {
+  known: boolean; alone: number;
+  rows: { id: number; place: Place | null; levels: [number, number]; spread: number; loot: string | null;
+    members: (Head & { hp: Pair; mp: Pair; dead: boolean; fights: boolean; sits: boolean; leader: boolean; place: Place | null; step: Step })[] }[];
+};
+export type Offer = {
+  item?: number; skill?: number; recipe?: number; name: string; icon?: string; grade?: string; who: Head; place: Place | null; kind: string; count: number; price: number; enchant: number;
+  title: string; since: number | null;
+};
+export type Market = { total: number; all: number; stores: number; silent: number; page: number; pages: number; towns: string[]; rows: Offer[] };
+export type Bargain = { at: number; side: "sold" | "bought"; count: number; price: number; channel: string; town: string | null; name: string; person: string | null };
+export type Item = Thing & {
+  weight?: number; sell: Offer[]; buy: Offer[]; craft: Offer[]; holders: number; amount: number; owners: { count: number; enchant: number; who?: Head; clan?: Brief }[];
+  days: { day: number; deals: number; count: number; low: number; middle: number; high: number }[]; deals: Bargain[];
+  npc: null | Partial<Record<"bought" | "sold", { count: number; adena: number }>>;
+};
+export type QuestPage = Quest & {
+  active: number; done: number; rows: (Head & { place: Place | null; step: number; title: string })[]; steps: { step: number; title: string; text: string; people: number }[];
+};
+export type Boss = {
+  id: number; name: string; level: number | null; grand: boolean; state: "alive" | "dead" | "waits" | "fights"; back: number | null; x: number; y: number; place: Place | null;
+  won: null | { at: number; who: string[] };
+};
+type Named = { id: number; name: string };
+type Cabal = "dawn" | "dusk";
+export type Realm = {
+  bosses: Boss[];
+  signs: null | {
+    cycle: number; period: number; winner: Cabal | null; sides: Record<Cabal, { score: number; stones: number; festival: number; people: number }>;
+    seals: ({ seal: number; owner: Cabal | null } & Record<Cabal, { votes: number; people: number }>)[]; festivals: { festival: number; cabal: Cabal; score: number; members: string[] }[];
+  };
+  castles: { id: number; name: string; tax: number; treasury: number; siege: number | null; owner: Brief | null; clans: (Brief & { side: string })[] }[];
+  halls: { id: number; name: string; town: string; lease: number; owner: Brief | null; paid: number | null; auction: null | { start: number; best: number; bids: number; until: number | null } }[];
+  olympiad: {
+    cycle: number | null; validation: boolean; until: number | null; heroes: (Named & { class: string; times: number })[];
+    nobles: (Named & { class: string; points: number; done: number; won: number; lost: number })[]; fights: { at: number; one: Named; two: Named; winner: number; seconds: number }[];
+  };
+  cursed: (Thing & { who: Named | null; kills: number; until: number | null })[];
+};

@@ -16,14 +16,17 @@ from fastapi.staticfiles import StaticFiles
 from .agentdb import AgentDb
 from .atlas import Atlas
 from .card import CharacterCard
+from .clans import Clans, Parties
 from .config import Config
 from .db import DbAway, ReadDb
 from .feed import ServerFeed
 from .gamedb import GameDb
 from .listing import Filter, page
+from .market import Market
 from .names import Names
 from .playerdb import PlayerDb
 from .players import Players
+from .realm import Realm
 from .sampler import Sampler
 from .search import Search
 from .status import StatusBoard
@@ -57,7 +60,12 @@ class Site:
                                    agents if s.id == config.agents_server else None) for s in config.servers}
         self.config, self.names = config, names
         self.players = {w.config.id: Players(w, PlayerDb(w.agents.db)) for w in self.worlds.values() if w.agents}
-        self.atlases = {i: Atlas(w, config.data / "tiles", PlayerDb(w.agents.db) if w.agents else None) for i, w in self.worlds.items()}
+        told = {i: PlayerDb(w.agents.db) if w.agents else None for i, w in self.worlds.items()}
+        self.clans = {i: Clans(w, told[i]) for i, w in self.worlds.items()}
+        self.parties = {i: Parties(w) for i, w in self.worlds.items()}
+        self.markets = {i: Market(w, told[i]) for i, w in self.worlds.items()}
+        self.realms = {i: Realm(w, told[i]) for i, w in self.worlds.items()}
+        self.atlases = {i: Atlas(w, config.data / "tiles", told[i]) for i, w in self.worlds.items()}
         self.search = Search(self.worlds)
         self.board = StatusBoard(self.worlds, config.login_probes, agents)
         self.sampler = Sampler(self.board, config.state / "history.sqlite")
@@ -80,14 +88,24 @@ class Site:
             raise HTTPException(404, "no such server")
         return self.worlds[server]
 
-    def atlas(self, server: str) -> Atlas:
+    def of(self, parts: dict, server: str):
+        """The part of the site that belongs to this server."""
         self.world(server)
-        return self.atlases[server]
+        return parts[server]
+
+    def atlas(self, server: str) -> Atlas:
+        return self.of(self.atlases, server)
 
     def playing(self, server: str) -> Players:
         if server not in self.players:
             raise HTTPException(404, "no agents play on this server")
         return self.players[server]
+
+
+def found(answer: dict | None, otherwise: str) -> dict:
+    if answer is None:
+        raise HTTPException(404, otherwise)
+    return answer
 
 
 def create_app(site: Site) -> FastAPI:
@@ -123,11 +141,11 @@ def create_app(site: Site) -> FastAPI:
 
     @app.get("/api/online/{server}")
     def online(server: str, q: str = Query("", max_length=64), group: str = "", store: str = "", clan: int | None = None, town: str = "",
-               level_from: int = 0, level_to: int = 99, order: str = "level", down: bool = True, number: int = Query(1, ge=1, alias="page")):
+               level_from: int = 0, level_to: int = 99, near: str = Query("", max_length=24), order: str = "level", down: bool = True, number: int = Query(1, ge=1, alias="page")):
         w = site.world(server)
         rows = w.online()
         towns = sorted({r["place"]["town"] for r in rows if r["place"]})
-        return {**page(rows, Filter(q, group, store, clan, town, level_from, level_to), order, down, number), "all": len(rows), "towns": towns,
+        return {**page(rows, Filter(q, group, store, clan, town, level_from, level_to, near), order, down, number), "all": len(rows), "towns": towns,
                 "feed": w.feed.state, "age": w.age()}
 
     @app.get("/api/characters/{server}/{character}")
@@ -179,6 +197,35 @@ def create_app(site: Site) -> FastAPI:
     @app.get("/api/map/{server}/track/{character}")
     def track(server: str, character: int):
         return site.atlas(server).track(character)
+
+    @app.get("/api/clans/{server}")
+    def clans(server: str):
+        return site.of(site.clans, server).list()
+
+    @app.get("/api/clans/{server}/{clan}")
+    def clan(server: str, clan: int):
+        return found(site.of(site.clans, server).page(clan), "no such clan")
+
+    @app.get("/api/parties/{server}")
+    def parties(server: str):
+        return site.of(site.parties, server).now()
+
+    @app.get("/api/market/{server}")
+    def market(server: str, q: str = Query("", max_length=64), kind: str = "", town: str = "", order: str = "thing", down: bool = False,
+               number: int = Query(1, ge=1, alias="page")):
+        return site.of(site.markets, server).page(q, kind, town, order, down, number)
+
+    @app.get("/api/items/{server}/{item}")
+    def item(server: str, item: int):
+        return found(site.of(site.markets, server).item(item), "no such thing")
+
+    @app.get("/api/quests/{server}/{quest}")
+    def quest(server: str, quest: int):
+        return found(site.of(site.markets, server).quest(quest), "no such quest")
+
+    @app.get("/api/realm/{server}")
+    def realm(server: str):
+        return site.of(site.realms, server).now()
 
     @app.get("/tiles/{zoom}/{x}/{y}.png")
     def tile(zoom: int, x: int, y: int):
