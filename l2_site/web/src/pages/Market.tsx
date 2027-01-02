@@ -26,7 +26,7 @@ export function Market() {
   });
   const asked = new URLSearchParams(query);
   asked.delete("server");
-  const { data, error } = usePoll<Answer>(server && `/api/market/${server}?${asked}`, 15);
+  const { data, error } = usePoll<Answer>(server && `/api/market/${server}?${asked}`, 10);
   return (
     <main>
       <div className="filters">

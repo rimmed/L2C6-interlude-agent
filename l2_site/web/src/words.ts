@@ -38,7 +38,7 @@ export const MOTIVES: Record<string, string> = {
 export const PARTS: Record<string, string> = {
   store: "крамниця", items: "речі", extras: "додаткові відомості", quests: "квести", skills: "скіли", agent: "дані агента", names: "імена", history: "історія", live: "живі дані",
   characters: "персонажі", game: "база гри", people: "стосунки", clans: "клани", crafters: "крафтери", trade: "торгівля", sessions: "сесії", persona: "характер", plan: "плани",
-  needs: "потреби", enchants: "заточка", deaths: "смерті", fallen: "процеси", failing: "невдачі",
+  needs: "потреби", enchants: "заточка", deaths: "смерті", fallen: "процеси", failing: "невдачі", silent: "хто мовчить",
 };
 export const SEALS = ["без печатки", "Avarice", "Gnosis", "Strife"];
 export const CABALS: Record<string, string> = { dawn: "Світанок", dusk: "Сутінки" };

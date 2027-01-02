@@ -7,6 +7,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Hashable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -98,6 +99,9 @@ class Cache:
         self._kept: dict[Hashable, tuple[float, Any]] = {}
         self._locks: dict[Hashable, threading.Lock] = {}
         self._lock = threading.Lock()
+        self._asking: set[Hashable] = set()
+        #: two, as the game server answers two at a time
+        self._workers = ThreadPoolExecutor(2, "soon")
 
     def get(self, key: Hashable, seconds: float, make: Callable[[], Any]) -> Any:
         with self._lock:
@@ -112,6 +116,26 @@ class Cache:
                     self._tidy()
                 self._kept[key] = (self._clock() + seconds, value)
             return value
+
+    def soon(self, key: Hashable, seconds: float, make: Callable[[], Any]) -> Any:
+        """What is known now, ``None`` if nothing is. What is missing or old is asked for meanwhile, for the next time."""
+        with self._lock:
+            kept, asked = self._kept.get(key), key in self._asking
+            fresh = kept is not None and self._clock() < kept[0]
+            if not fresh and not asked:
+                self._asking.add(key)
+        if not fresh and not asked:
+            self._workers.submit(self._ask, key, seconds, make)
+        return kept[1] if kept else None
+
+    def _ask(self, key: Hashable, seconds: float, make: Callable[[], Any]) -> None:
+        try:
+            self.get(key, seconds, make)
+        except DbAway:
+            pass
+        finally:
+            with self._lock:
+                self._asking.discard(key)
 
     def _tidy(self) -> None:
         now = self._clock()

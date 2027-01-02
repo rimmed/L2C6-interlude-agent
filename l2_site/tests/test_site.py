@@ -234,6 +234,18 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(len(players._fallen()), 1)
         players.db.stops = lambda _hours: [now - 1] * 20
         self.assertEqual(players._fallen(), [])
+        fallen = players.db.fallen
+        players.db.fallen = lambda hours: [{**r, "runs": 1} for r in fallen(hours)]  # started again since
+        self.assertEqual(players._fallen(), [])
+
+    def test_who_has_just_been_started_is_not_silent(self):
+        players = self.site.players["one"]
+        for a in players.world.roster().values():
+            a["seen"] = time.time() - 9000
+        self.assertEqual(self.get("/api/attention/one")["silent"], [])
+        players.db.began = lambda _characters: {}
+        players.world.cache._kept.pop("attention")
+        self.assertEqual([r["name"] for r in self.get("/api/attention/one")["silent"]], ["Bor"])
 
     def test_work_for_a_client_is_named_by_its_recipe(self):
         rows = self.site.players["one"]._told([{"kind": "craft", "data": {"recipe": 5}}, {"kind": "craft", "data": {"recipe": "odd", "product": None}}])
@@ -367,6 +379,8 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(self.get("/api/parties/one"), {"known": False, "rows": [], "alone": 0})
         self.live(player(ALIA, "Alia", partyId=ALIA, level=30), player(BOR, "Bor", partyId=ALIA, x=-41000), player(VERA, "Vera", offline=True, store="sell"), player(CARL, "Carl"))
         self.site.worlds["one"].feed.detail = lambda number: {"party": {"loot": "RANDOM"}}
+        self.assertIsNone(self.get("/api/parties/one")["rows"][0]["loot"])  # asked for meanwhile
+        self.site.worlds["one"].cache._workers.shutdown()
         answer = self.get("/api/parties/one")
         self.assertEqual((answer["known"], answer["alone"], len(answer["rows"])), (True, 1, 1))
         party = answer["rows"][0]
@@ -376,6 +390,11 @@ class SiteTest(unittest.TestCase):
         self.live(player(VERA, "Vera", offline=True, store="sell"), player(BOR, "Bor", store="buy"), player(CARL, "Carl", store="craft"))
         goods = {BOR: {"kind": "buy", "title": "Куплю", "goods": [[1060, 0, 50, 45]]}}
         self.site.worlds["one"].feed.detail = lambda number: {"store": goods[number]} if number in goods else None
+        self.assertEqual(self.get("/api/market/one")["silent"], 2)
+        cache = self.site.worlds["one"].cache
+        cache._workers.shutdown()
+        cache._kept.pop("market")
+        cache.soon = lambda key, _seconds, _make: cache._kept[key][1]
         answer = self.get("/api/market/one")
         self.assertEqual([(o["name"], o["kind"], o["price"], o["enchant"], o["who"]["name"]) for o in answer["rows"]],
                          [("Lesser Healing Potion", "buy", 45, 0, "Bor"), ("Short Sword", "sell", 5000, 3, "Vera")])

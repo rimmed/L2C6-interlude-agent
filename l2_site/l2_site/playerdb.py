@@ -240,6 +240,12 @@ class PlayerDb:
                            "s.end_reason IS NULL AND COALESCE(l.until_at, '2000-01-01') < UTC_TIMESTAMP(3)) GROUP BY s.character_id, s.host "
                            "ORDER BY runs, at DESC LIMIT 500", [_utc(hours)])
 
+    def began(self, characters: list[int]) -> dict[int, float]:
+        """Character -> when its last session began."""
+        rows = self.db.rows(f"SELECT character_id, MAX(started_at) AS at FROM play_session WHERE character_id IN ({many(characters)}) GROUP BY character_id",
+                            characters) if characters else []
+        return {r["character_id"]: stamp(r["at"]) for r in rows}
+
     def stops(self, hours: float) -> list[float]:
         """When sessions ended as they should, in order."""
         rows = self.db.rows("SELECT ended_at FROM play_session WHERE end_reason = 'stop' AND ended_at > %s ORDER BY ended_at", [_utc(hours)])

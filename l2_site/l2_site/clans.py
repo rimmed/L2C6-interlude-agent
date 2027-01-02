@@ -120,4 +120,5 @@ class Parties:
              "place": m["place"], "step": m["step"]} for m in members]}
 
     def _loot(self, leader: int) -> str | None:
-        return self.world.cache.get(("loot", leader), LOOT_S, lambda: ((self.world.detail(leader) or {}).get("party") or {}).get("loot"))
+        """A request for each party takes seconds in all, so nobody waits for it: the next look at the page has it."""
+        return self.world.cache.soon(("loot", leader), LOOT_S, lambda: ((self.world.detail(leader) or {}).get("party") or {}).get("loot"))

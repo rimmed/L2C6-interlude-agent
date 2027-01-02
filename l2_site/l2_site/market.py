@@ -11,9 +11,9 @@ from .playerdb import PlayerDb
 from .realmdb import RealmDb
 from .world import STORES, World
 
-MARKET_S, STORE_S, OWNERS_S, QUEST_S = 15.0, 45.0, 30.0, 60.0
+MARKET_S, STORE_S, OWNERS_S, QUEST_S = 5.0, 45.0, 30.0, 60.0
 #: an open store of somebody who is there is known to the running server alone; not more of them are asked for at once
-MOST_ASKED = 60
+MOST_ASKED = 200
 PAGE, DEAL_DAYS, SAME_DEAL_S = 100, 14, 120
 ORDER = {"thing": lambda o: o["name"].lower(), "price": lambda o: o["price"], "count": lambda o: o["count"], "who": lambda o: o["who"]["name"].lower(),
          "place": lambda o: (o["place"] or {}).get("name", "")}
@@ -64,7 +64,8 @@ class Market:
         return {"rows": rows, "stores": stores, "silent": silent}
 
     def _ask(self, number: int) -> dict | None:
-        return self.world.cache.get(("store", number), STORE_S, lambda: (self.world.detail(number) or {}).get("store"))
+        """Nobody waits for it: until the server has told, the store counts as silent."""
+        return self.world.cache.soon(("store", number), STORE_S, lambda: (self.world.detail(number) or {}).get("store"))
 
     def page(self, text: str = "", kind: str = "", town: str = "", order: str = "thing", down: bool = False, number: int = 1) -> dict:
         now, text = self.offers(), text.strip().lower()

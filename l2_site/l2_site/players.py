@@ -133,12 +133,15 @@ class Players:
     def _fallen(self) -> list[dict]:
         stops, least = self.db.stops(FALLEN_HOURS + 1), max(STOP_LEAST, STOP_SHARE * len(self.world.roster()))
         return [r for r in self.db.fallen(FALLEN_HOURS)
-                if r["runs"] or bisect_right(stops, r["at"] + STOP_AROUND_S) - bisect_left(stops, r["at"] - STOP_AROUND_S) < least]
+                if bisect_right(stops, r["at"] + STOP_AROUND_S) - bisect_left(stops, r["at"] - STOP_AROUND_S) < least]
 
     def _attention(self) -> dict:
         part, db, now = Parts(), self.db, time.time()
         runs = [a for a in self.world.roster().values() if a["runs"]]
-        silent = [{"character": a["character"], "at": a["seen"]} for a in runs if a["main"] and a["seen"] and now - a["seen"] > SILENT_S]
+        quiet = [a for a in runs if a["main"] and a["seen"] and now - a["seen"] > SILENT_S]
+        # one that has just been started has yet to say its first word
+        began = part("silent", lambda: db.began([a["character"] for a in quiet]), {})
+        silent = [{"character": a["character"], "at": a["seen"]} for a in quiet if now - began.get(a["character"], 0) > SILENT_S]
         busy = {a["agent_id"] for a in runs if a["seen"] and now - a["seen"] <= SILENT_S}
         known = {a["character"]: a["agent_id"] for a in self.world.roster().values()}
         lists = {
@@ -150,7 +153,7 @@ class Players:
             "silent": [s for s in silent if known[s["character"]] not in busy],
         }
         whose = self._whose([{**r, "list": k} for k, rows in lists.items() for r in rows], part)
-        return {"at": now, "runs": len(runs), "watched_s": self.watch.watched(), "missing": part.missing,
+        return {"at": now, "runs": len({a["agent_id"] for a in runs}), "watched_s": self.watch.watched(), "missing": part.missing,
                 "limits": {"still_min": STILL_S / 60, "deaths": DEATHS, "death_h": DEATH_HOURS, "failures": FAILURES, "fail_h": FAIL_HOURS,
                            "fallen_h": FALLEN_HOURS, "silent_min": SILENT_S / 60},
                 **{k: [{f: v for f, v in r.items() if f != "list"} for r in whose if r["list"] == k] for k in lists}}
