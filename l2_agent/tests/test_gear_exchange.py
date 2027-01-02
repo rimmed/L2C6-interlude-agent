@@ -120,6 +120,23 @@ class ExchangeTest(unittest.TestCase):
     def test_bought_with_the_purse_for_both_it_exchanges(self):
         self.assertIsNotNone(Town([GLADIUS], adena=300_000, sold=(LONG,)).e.best_upgrade()["exchange"])
 
+    def test_a_weapon_first_when_its_own_broke(self):
+        """It broke while enchanting: the strongest the purse pays at once, before any ring."""
+        t = Town([RING], adena=1_000_000, sold=(SHORT, LONG, FALCHION, RING_3))
+        self.assertTrue(t.e.bare())
+        self.assertEqual(t.e.upgrade()["item"], FALCHION)
+        t.e.wish = SimpleNamespace(from_merchant=lambda _item: False)  # no waiting for a player's
+        self.assertEqual(t.e.best_upgrade()["item"], FALCHION)
+        t.add(FALCHION)
+        self.assertFalse(t.e.bare())
+        self.assertFalse(Town([GLADIUS]).e.bare())
+
+    def test_the_break_is_seen_at_once(self):
+        t = Town([FALCHION, RING], adena=1_000_000, sold=(LONG,))
+        self.assertNotEqual(t.e.upgrade()["item"], LONG)
+        t.char.items[0] = {"item_id": RING, "object_id": 99, "equipped": False}  # as many things in the bag as before
+        self.assertEqual(t.e.upgrade()["item"], LONG)
+
     def test_two_steps_at_one_visit(self):
         t = Town([GLADIUS], adena=400_000)
         plan = next(p for p in t.e.exchange.plans() if p.item == FALCHION)
