@@ -310,7 +310,9 @@ class DirectDeal:
     # -- putting in --------------------------------------------------------
 
     def _stack(self, item_id: int) -> dict | None:
-        return next((i for i in self.session.items_of(item_id) if not i.get("equipped")), None)
+        """The plainest piece of it: nobody gives an enchanted one away by mistake."""
+        return min((i for i in self.session.items_of(item_id) if not i.get("equipped")),
+                   key=lambda i: int(i.get("enchant") or 0), default=None)
 
     def _put(self, give: dict[int, int]) -> bool:
         for item_id, count in give.items():

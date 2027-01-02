@@ -123,13 +123,16 @@ class OfflineShop:
         sell = state["kind"] != "buy"
         deals = []
         hours = (time.time() - state["left_at"]) / 3600.0
+        told: dict[int, int] = {}  # of things that do not stack several are listed, each for itself
         for item in state["listed"] if state["kind"] != "craft" else ():  # what it made for others never was in its bag
             item_id, before = item["item_id"], int(state["bag"].get(str(item["item_id"]), 0))
             moved = (before - s.item_count(item_id)) if sell else (s.item_count(item_id) - before)
-            moved = max(min(moved, int(item["count"])), 0)
+            moved = max(min(moved - told.get(item_id, 0), int(item["count"])), 0)
             if moved:
+                told[item_id] = told.get(item_id, 0) + moved
                 deals.append({"item_id": item_id, "count": moved, "price": int(item["price"])})
-                desk.prices.see(item_id, int(item["price"]), "deal", state.get("name", ""), moved)
+                if not item.get("plus"):
+                    desk.prices.see(item_id, int(item["price"]), "deal", state.get("name", ""), moved)
         earned = s.adena - int(state["adena"])
         if state["kind"] == "craft":
             if desk.service is not None and state["listed"]:  # the server tells it nothing of the jobs: the fees do

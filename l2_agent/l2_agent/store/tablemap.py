@@ -90,6 +90,7 @@ TABLES = {
     "offline_store": Table("own", ("character_id",)),
     "character_signs": Table("own", ("character_id",)),
     "character_control": Table("part", ("character_id",)),
+    "character_enchant": Table("own", ("character_id",)),
 }
 
 
@@ -575,6 +576,18 @@ def _read_signs(t: Transaction, who: Who) -> dict | None:
                   "seen_at": since(s["seen_at"]), "cabal_at": since(s["cabal_at"])}
 
 
+def _enchant(data: dict, who: Who) -> Rows:
+    _rest("enchant", data, "rest_until", "raised", "broken")
+    r = Rows()
+    r.add("character_enchant", (who.character,), rest_until=when(data["rest_until"]), raised=data["raised"], broken=data["broken"])
+    return r
+
+
+def _read_enchant(t: Transaction, who: Who) -> dict | None:
+    e = t.row("SELECT * FROM character_enchant WHERE character_id = %s", [who.character])
+    return e and {"rest_until": since(e["rest_until"]), "raised": e["raised"], "broken": e["broken"]}
+
+
 def _mode(data: dict, who: Who) -> Rows:
     _rest("mode", data, "kind", "args", "why", "time", "account")
     r = Rows()
@@ -661,6 +674,7 @@ PIECES = {
     "state": Piece("character", _state, _read_state, ("character_progress", "character_quest")),
     "status": Piece("character", _status, _read_status, ("character_status", "game_character")),
     "signs": Piece("character", _signs, _read_signs, ("character_signs",)),
+    "enchant": Piece("character", _enchant, _read_enchant, ("character_enchant",)),
     "mode": Piece("character", _mode, _read_mode, ("character_control",)),
     "tuning": Piece("character", *_one("character_control", "tuning"), ("character_control",)),
 }

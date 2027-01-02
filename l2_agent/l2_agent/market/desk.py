@@ -12,6 +12,7 @@ import logging
 import math
 import os
 import random
+import re
 import time
 from collections import deque
 from pathlib import Path
@@ -24,6 +25,8 @@ from ..craft.crystals import CrystalTrade
 from ..craft.recipes import CREATE_ITEM
 from ..craft.saving import WorkSaving
 from ..craft.shop import CraftShop
+from ..enchant.wish import ScrollWish
+from ..enchant.worth import paid as paid_for
 from ..equipment import BAG_SLOTS, shots_left
 from ..gear import GearRater, _slot, grade_of
 from ..income import ADENA
@@ -81,6 +84,7 @@ BUY_TITLES = ("WTB {names}", "куплю {names}", "Скупка {names}", "WTB 
 #: ... and those of a craft store, the last one when no name fits
 CRAFT_TITLES = ("крафт {names}", "Craft {names}", "крафчу {names}", "Крафт, ваші мати")
 #: what the players call the goods named by their grade ("Soulshot: D-grade" is "SS D")
+ENCHANT_SCROLL = re.compile(r"(Blessed )?Scroll: Enchant (Weapon|Armor) \(Grade ([DCBAS])\)")
 SHORT_NAMES = {"soulshot": "SS", "spiritshot": "SPS", "blessed spiritshot": "BSPS", "crystal": "Crystal"}
 #: the materials a trader (economy from TRADER_ECONOMY) buys up, and how many of each
 TRADE_MATERIALS = (1864, 1867, 1868, 1869, 1870, 1871, 1872, 1865, 1866)
@@ -150,6 +154,8 @@ class MarketDesk:
     orders: CraftWish | None = None
     #: what it keeps in the warehouse for its work
     stockroom: Stockroom | None = None
+    #: the enchant scrolls it would buy (:meth:`take_scrolls`); ``None``: it buys and sells none
+    scrolls: ScrollWish | None = None
 
     def __init__(self, session, agent: str, traits: dict[str, float], motives: dict[str, float],
                  trader=None, traveller=None, keep: set[int] | frozenset = frozenset(), root: Path | None = None,
@@ -266,6 +272,16 @@ class MarketDesk:
         self.wear = wear
         self.stock.to_wear = rater.to_wear
         return self.gear
+
+    def take_scrolls(self, wish: ScrollWish) -> None:
+        """Let it deal in enchant scrolls and ask for the pluses of a piece: ``wish`` tells which scrolls are its own."""
+        self.scrolls = wish
+        self.stock.scrolls_kept = wish.keeps
+        self.prices.pluses = self._pluses
+
+    def _pluses(self, item_id: int, plus: int) -> float:
+        row = self.session.knowledge.item(item_id)
+        return paid_for(row, plus, self.prices.value(item_id)) if plus > 0 and row is not None and self._is_gear(item_id) else 0.0
 
     def _spoils(self) -> bool:
         return any(s["id"] == SPOIL for s in getattr(self.session.char, "skills", ()))
@@ -473,8 +489,8 @@ class MarketDesk:
                       key=lambda t: MARKETS[t].distance(x, y))[:LOOKED_IN]
         return next((t for t in near if now - self._no_sale.get(t, -1e9) >= NO_SALE_S), "")
 
-    def bargains(self) -> list[tuple[str, int, int, int]]:
-        """(seller, item id, count, price) of what it wants in the stores it has looked into, at a price it pays."""
+    def bargains(self) -> list[tuple]:
+        """(seller, item id, count, price, a piece of gear: its plus) of what it wants in the stores it has looked into, at a price it pays."""
         out, now = [], time.time()
         adena = self.session.adena
         for shop in self.browser.shops_near("sell"):
@@ -488,9 +504,9 @@ class MarketDesk:
                     continue
                 want = self.wanting.get(item["item_id"])
                 if self.gear is not None and (want is None or want.get("slot")):  # as it stands now, not as listed
-                    most = self.gear.limit(item["item_id"])
+                    most = self.gear.limit(item["item_id"], plus=item.get("plus", 0))
                     if 0 < item["price"] <= most:
-                        out.append((item["price"] / most, shop.get("name", ""), item["item_id"], 1, item["price"]))
+                        out.append((item["price"] / most, shop.get("name", ""), item["item_id"], 1, item["price"], item.get("plus", 0)))
                     continue
                 if want is None or item["price"] > want["most"]:
                     continue
@@ -522,10 +538,11 @@ class MarketDesk:
     def buy_bargains(self) -> int:
         """Buy what :meth:`bargains` found, one store after the other; how many pieces."""
         bought = 0
-        for seller, item_id, count, price in self.bargains()[:3]:
+        for seller, item_id, count, price, *more in self.bargains()[:3]:
+            plus = more[0] if more else 0
             gear = self._slot_of(item_id)
             scrap = self.craft.scrap_worth(item_id) if self.craft is not None else 0
-            if gear and self.gear is not None and price > max(self.gear.limit(item_id), scrap):
+            if gear and self.gear is not None and price > max(self.gear.limit(item_id, plus=plus), scrap):
                 continue  # the one bought a moment ago is as good
             if not gear:
                 count = min(count, self.purse_for(item_id) // max(price, 1))  # the store before took its share
@@ -884,7 +901,12 @@ class MarketDesk:
     def goods(self) -> list[dict]:
         """What it would sell: the stacks it may part with, the price it asks and the least it takes."""
         p, out = self.prices, []
+        talked: set[int] = set()
         for b in self.stock.batches(self.session.char.items):
+            # the talk knows a thing by its name alone: an enchanted piece goes to the store, of the scrolls one at a time
+            if b.plus or b.kind == "scroll" and b.item_id in talked:
+                continue
+            talked.add(b.item_id)
             value = p.value(b.item_id)
             least = max(p.least(b.item_id), p.npc_buys(b.item_id) + 1)
             if self.is_trader:  # it lives on the margin: sells not under what it pays for them
@@ -933,6 +955,8 @@ class MarketDesk:
             before = crafts.get(item_id, (0, 0))
             crafts = {**crafts, item_id: (before[0] + count, max(before[1], most))}
             wanted[item_id] = max(wanted.get(item_id, 0), crafts[item_id][0])
+        scrolls = self.scrolls.wants() if self.scrolls is not None else {}
+        wanted.update({i: n for i, (n, _) in scrolls.items()})
         wishes = self.gear.wishes() if self.gear is not None else []
         self.wanted_ids = set(wanted) | {w["item_id"] for w in wishes}
         out = []
@@ -942,6 +966,8 @@ class MarketDesk:
                 most = self._most_for_shots(i)
             elif i in crafts:
                 most = crafts[i][1]
+            elif i in scrolls:
+                most = scrolls[i][1]
             elif i in CRYSTALS:  # a summoner cannot make them
                 most = self.sources.crystal_worth(i)
             elif economy >= TRADER_ECONOMY:  # bought to be sold again: with a margin
@@ -1013,30 +1039,38 @@ class MarketDesk:
             title = template.format(names=", ".join(short[:n]) + (" ..." if n < len(short) else ""))
             if len(title) <= STORE_MSG_MAX:
                 return title
+        if short and re.match(r"\+\d", short[0]) and len(short[0]) <= STORE_MSG_MAX:  # "mats" says nothing to who looks for a +5 sword
+            return short[0]
         return template.format(names="mats")[:STORE_MSG_MAX]
 
     @staticmethod
     def _short(name: str) -> str:
+        scroll = ENCHANT_SCROLL.fullmatch(name)
+        if scroll:  # as players write it: EWD, a blessed one for armor BEAD
+            return f"{'B' if scroll[1] else ''}E{scroll[2][0]}{scroll[3]}"
         kind, _, rest = (part.strip() for part in name.rpartition(":")) if ":" in name else ("", "", name)
         if rest.lower().endswith("grade") and kind.lower() in SHORT_NAMES:
             grade = rest[:-len("grade")].strip(" -")
             return f"{SHORT_NAMES[kind.lower()]} {'NG' if grade == 'No' else grade}"
         return rest
 
-    def sell_items(self) -> list[tuple[int, int, int]]:
-        """(item id, count, price) of the batches decided for the own store, the dearest first, without what it owes."""
+    def sell_items(self) -> list[tuple[int, ...]]:
+        """
+        (item id, count, price) of the batches decided for the own store, the dearest first, without what it owes; of an
+        enchanted piece its plus as well.
+        """
         decisions = sorted(self.chosen("market_sell"), key=lambda d: -d.adena.get("market_sell", 0))
         owed = dict(self.owed())
         out = []
         for d in decisions:
-            kept = min(owed.get(d.batch.item_id, 0), d.batch.count)
+            kept = min(owed.get(d.batch.item_id, 0), d.batch.count) if not d.batch.plus else 0
             if kept:
                 owed[d.batch.item_id] -= kept
             if d.batch.count > kept:
-                out.append((d.batch.item_id, d.batch.count - kept, d.price))
+                out.append((d.batch.item_id, d.batch.count - kept, d.price, *((d.batch.plus,) if d.batch.plus else ())))
         return out
 
-    def open_sell(self, items: list[tuple[int, int, int]] | None = None, title: str | None = None) -> bool:
+    def open_sell(self, items: list[tuple[int, ...]] | None = None, title: str | None = None) -> bool:
         """Go to the market and open a sell store with ``items`` (item id, count, price) or the decided batches."""
         s = self.session
         s.settle_bag()
@@ -1047,12 +1081,16 @@ class MarketDesk:
         if not items:
             return False
         order, names = [], []
-        for item_id, count, price in items:
-            stack = next((i for i in s.items_of(item_id) if not i.get("equipped")), None)
+        up: set[int] = set()
+        for item_id, count, price, *more in items:
+            plus = more[0] if more else 0
+            stack = next((i for i in s.items_of(item_id) if not i.get("equipped") and i["object_id"] not in up
+                          and int(i.get("enchant") or 0) == plus), None)
             if stack is None:
                 continue
+            up.add(stack["object_id"])
             order.append((stack["object_id"], min(count, int(stack.get("count", 1))), int(price)))
-            names.append(s.knowledge.item_name(item_id))
+            names.append((f"+{plus} " if plus else "") + s.knowledge.item_name(item_id))
         order = order[:self.shop.slots(True)]
         title = title or self.title(names[:len(order)], True)
         return bool(order) and self._open_somewhere(lambda: self.shop.open_sell(order, title))
@@ -1108,7 +1146,7 @@ class MarketDesk:
         if not self.on_market:
             return False
         self.plan()
-        items = [(i, n - give.get(i, 0), price) for i, n, price in self.sell_items() if n > give.get(i, 0)]
+        items = [(i, n - give.get(i, 0), price, *plus) for i, n, price, *plus in self.sell_items() if n > give.get(i, 0)]
         self._minds_store = bool(items) and self.open_sell(items)
         return self._minds_store
 
@@ -1424,7 +1462,7 @@ class MarketDesk:
             # only now: while it looks around the list of its wants is made anew, without the shots it still has enough of
             self.wanting[shot] = {"item_id": shot, "count": count - bought, "most": most}
             got = 0
-            for seller, item_id, pieces, price in self.bargains():
+            for seller, item_id, pieces, price, *_ in self.bargains():
                 pieces = min(pieces, count - bought - got, self.purse_for(shot) // max(price, 1)) if item_id == shot else 0
                 if pieces > 0 and not (stop is not None and stop()):
                     got += self.buy_from(seller, shot, pieces, price)

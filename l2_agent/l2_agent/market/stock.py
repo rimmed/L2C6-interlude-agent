@@ -15,8 +15,9 @@ from ..knowledge import CRYSTAL_IDS
 
 ADENA = 57
 #: kinds of etc items never parted with
-KEPT_KINDS = ("POTION", "ELIXIR", "SCROLL", "ARROW", "LURE", "PET_COLLAR", "SCRL_ENCHANT_WP", "SCRL_ENCHANT_AM",
-              "BLESS_SCRL_ENCHANT_WP", "BLESS_SCRL_ENCHANT_AM")
+KEPT_KINDS = ("POTION", "ELIXIR", "SCROLL", "ARROW", "LURE", "PET_COLLAR")
+#: enchant scrolls: goods to who knows what to do with them (:mod:`l2_agent.enchant`), else kept as well
+ENCHANT_KINDS = ("SCRL_ENCHANT_WP", "SCRL_ENCHANT_AM", "BLESS_SCRL_ENCHANT_WP", "BLESS_SCRL_ENCHANT_AM")
 #: the level of Create Item that makes a crafter: a Scavenger, a dwarf as well, stays at 1 and can make hardly a thing
 CRAFTER_FROM = 2
 
@@ -34,6 +35,8 @@ class Batch:
     need: float = 0.0
     #: only a part of what is in the bag, the rest stays: nothing for the merchant or the warehouse, which take it all
     part: bool = False
+    #: a piece of gear enchanted so far
+    plus: int = 0
 
 
 class StockPolicy:
@@ -53,12 +56,14 @@ class StockPolicy:
         self.keep = set(keep) | {ADENA}
         #: the gear of the bag that is better than the worn: it is to be put on, not sold
         self.to_wear: Callable[[], set[int]] = set
+        #: the enchant scrolls it keeps for itself (item id -> count), the others are goods; ``None``: all are kept
+        self.scrolls_kept: Callable[[], dict[int, int]] | None = None
 
     def _row(self, item_id: int):
         return self.item(item_id)
 
     def kind(self, item_id: int) -> str:
-        """``keep``, ``material``, ``recipe``, ``gear``, ``dye``, ``loot`` or ``junk`` (worth nothing to anybody)."""
+        """``keep``, ``material``, ``recipe``, ``gear``, ``dye``, ``scroll``, ``loot`` or ``junk`` (worth nothing to anybody)."""
         row = self._row(item_id)
         if item_id in self.keep or row is None:
             return "keep"
@@ -67,6 +72,8 @@ class StockPolicy:
         etc = row.get("etcitem_type")
         if isinstance(etc, str) and etc in KEPT_KINDS:
             return "keep"
+        if isinstance(etc, str) and etc in ENCHANT_KINDS:
+            return "keep" if self.scrolls_kept is None else "scroll"
         if etc == "MATERIAL" or item_id in CRYSTAL_IDS:
             return "material"
         if etc == "RECIPE":
@@ -94,6 +101,8 @@ class StockPolicy:
     def batches(self, carried: list[dict]) -> list[Batch]:
         """The stacks of ``carried`` (inventory entries) that may go: not equipped, not kept, worth something."""
         out, products, back, own = [], self.products(), dict(self.held_back()), self.to_wear()
+        if self.scrolls_kept is not None:
+            back.update(self.scrolls_kept())
         for item in carried:
             item_id = int(item.get("item_id", 0))
             made = item_id in products
@@ -109,7 +118,7 @@ class StockPolicy:
             if row is None or count <= stays:
                 continue
             out.append(Batch(item_id, int(item.get("object_id", 0)), count - stays, str(row["name"]), kind,
-                             self.need(item_id, kind), part=made or stays > 0))
+                             self.need(item_id, kind), part=made or stays > 0, plus=int(item.get("enchant") or 0)))
         return out
 
     @staticmethod

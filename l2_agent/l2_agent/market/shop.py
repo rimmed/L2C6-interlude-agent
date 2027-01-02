@@ -103,8 +103,10 @@ class PrivateShop:
         """
         s = self.session
         names = {i["object_id"]: i.get("item_id") for i in s.char.items if not i.get("equipped")}
+        plus = {i["object_id"]: int(i.get("enchant") or 0) for i in s.char.items}
         items = [i for i in items if i[0] in names][:self.slots(True)]
-        listed = [{"item_id": names[oid], "object_id": oid, "count": n, "price": p} for oid, n, p in items]
+        listed = [{"item_id": names[oid], "object_id": oid, "count": n, "price": p, **({"plus": plus[oid]} if plus[oid] else {})}
+                  for oid, n, p in items]
         return bool(items) and self._open(True, title, packets.build_private_store_list_sell(items), listed)
 
     def open_buy(self, wanted: list[tuple[int, int, int]], title: str) -> bool:

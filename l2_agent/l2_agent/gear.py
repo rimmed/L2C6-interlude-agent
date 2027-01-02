@@ -163,12 +163,12 @@ class GearRater:
             now += worn.get("legs", 0.0)  # it takes the gaiters off as well
         return self.strength(item, plus) - now
 
-    def better(self, item, worn: dict[str, float] | None = None) -> float:
-        """:func:`better` over the worn piece; 0 for what it would not wear or what is not stronger."""
+    def better(self, item, worn: dict[str, float] | None = None, plus: int = 0) -> float:
+        """:func:`better` (at ``plus``) over the worn piece; 0 for what it would not wear or what is not stronger."""
         if not self.suits(item):
             return 0.0
         worn = self.worn() if worn is None else worn
-        gain = self.gain(item, worn)
+        gain = self.gain(item, worn, plus)
         return better(item, gain, worn) if gain > 0 else 0.0
 
     def best_in_bag(self) -> dict[str, dict]:

@@ -103,6 +103,11 @@ class CharacterStore:
         return self.store.record("signs", self.account)
 
     @property
+    def enchant(self) -> Record:
+        """What its tries at enchanting came to, and until when it leaves it."""
+        return self.store.record("enchant", self.account)
+
+    @property
     def stockroom(self) -> Record:
         """What lies in its warehouse."""
         return self.store.record("stockroom", self.account)
