@@ -784,6 +784,7 @@
 															</xs:element>
 															<xs:element name="power" type="xs:string" />
 															<xs:element name="chance" type="xs:string" />
+															<xs:element name="maxChestLevel" type="xs:string" />
 															<xs:element name="affectPlayers" type="xs:boolean" />
 															<xs:element name="range" type="xs:unsignedShort" />
 															<xs:element name="time" type="xs:string" />
