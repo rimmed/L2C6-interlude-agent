@@ -260,7 +260,7 @@ class TheStrider(unittest.TestCase):
                 self.assertEqual((game.item_count(flute), game.item_count(bugle), game.player.enchants[bugle]), (0, 1, 57))
                 self.assertEqual(grove.felled, [])
                 self.assertGreater(grove.lowest, 0.1)
-                self.assertFalse(quests._seen and q.BIG_ADVENTURE in game.quests)
+                self.assertFalse(quests.memory.seen and q.BIG_ADVENTURE in game.quests)
 
     def test_it_shows_the_hatchling_again_after_a_login(self):
         grove, quests = self.game()

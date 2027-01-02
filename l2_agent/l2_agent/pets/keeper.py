@@ -30,15 +30,18 @@ RETRY_S, RETRIES, RETRY_LONG_S = 5.0, 3, 120.0
 BRING_S = 20.0
 #: food and a scroll may cost this share of the spare adena
 SHARE = 0.25
+#: a player of so much teamplay leaves a pet so many levels under its own in its collar in a party
+POLITE, TOO_YOUNG = 0.55, 12
 
 
 class PetKeeper(Companion):
     """
     The pet of one character. ``care`` and ``risk``: the conscientiousness and the daring of its player, ``joy``: how much it likes
-    to ride (0-1).
+    to ride, ``polite``: its teamplay (0-1).
     """
 
-    def __init__(self, session, care: float = 0.5, risk: float = 0.5, joy: float = 0.5):
+    def __init__(self, session, care: float = 0.5, risk: float = 0.5, joy: float = 0.5,
+                 polite: float = 0.5):
         super().__init__(session)
         self.control = PetControl.of(session)
         self.feeding = Feeding(self.control, care)
@@ -47,6 +50,11 @@ class PetKeeper(Companion):
         self.tactics = PetTactics(self.control, self.care, risk)
         self.growth = PetGrowth(self.control, self.feeding)
         self.rider = Rider(self.growth, self.feeding, joy)
+        #: the pet as its player sees it (:class:`.life.PetLife`), ``None``: nobody does
+        self.life = None
+        #: a raid or a trip into the Rift, where a pet only gets in the way: it stays in while ``on``
+        self.outing = None
+        self.polite = polite
         self._failed = 0
         self._looked_at = self._chore_at = 0.0
         #: chore -> not again before
@@ -59,10 +67,23 @@ class PetKeeper(Companion):
         servitors = getattr(self.session, "servitor_keeper", None)
         return self.session.char.class_id not in CLASSES and not getattr(servitors, "duty", False)
 
+    def welcome(self) -> bool:
+        """
+        Whether it suits the party, if there is one: none on a raid or in the Rift, and who plays for the party spares it one that is
+        much too young for the place.
+        """
+        party = getattr(self.session, "party", None)
+        if party is None or not party.members:
+            return True
+        if getattr(self.outing, "on", False):
+            return False
+        one = self._one()
+        return one is None or self.polite < POLITE or one[1] > self.session.char.level - TOO_YOUNG
+
     def wants(self, now: float) -> bool:
         s = self.session
         return bool(self._began) and now - self._began >= LOGIN_S and now >= self._retry_at and not s.char.pet and not self.control.riding \
-            and not s.world.sitting and now >= s.world.cast_until and self.keeps() and self.growth.picks(now) is not None
+            and not s.world.sitting and now >= s.world.cast_until and self.keeps() and self.welcome() and self.growth.picks(now) is not None
 
     # -- the upkeep -------------------------------------------------------------------------------------------------
 
@@ -72,6 +93,8 @@ class PetKeeper(Companion):
         if s.world.dead:
             return False
         calm = calm and not self._hit(now)
+        if self.life is not None and self.life.tick(now, calm):
+            return True
         if calm and self.rider.tick():
             return True
         if control.riding:
@@ -98,7 +121,7 @@ class PetKeeper(Companion):
         while self.pet() is None and time.time() < deadline and not s.world.dead:
             now = time.time()
             self._began = self._began or now
-            if not self.keeps() or self.growth.picks(now) is None or now < self._retry_at:
+            if not self.keeps() or not self.welcome() or self.growth.picks(now) is None or now < self._retry_at:
                 break
             if s.world.sitting:
                 stand_up()
@@ -122,7 +145,7 @@ class PetKeeper(Companion):
         """One thing at a time between the fights. ``True``: its owner is at it, the hunt goes on right after."""
         if now - self._chore_at < CHORE_S:
             return False
-        if not self.keeps() or self.feeding.goes_hungry():
+        if not self.keeps() or not self.welcome() or self.feeding.goes_hungry():
             return self._chore("send back", now, self.control.send_back)
         return self.care.heals(now) or self._chore("feed", now, self.feeding.tick) or self._chore("potions", now, self.care.stocks) \
             or self._chore("dress", now, self.outfit.tick)

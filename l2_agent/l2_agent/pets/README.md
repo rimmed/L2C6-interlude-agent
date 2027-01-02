@@ -22,11 +22,19 @@ both, and riding comes on top. Plan and class diagram: the project's document "Ð
 | `trees.py` | `FairyTrees`: the hatchling at the four trees of 421: guards first, back when it is hurt, off before a tree falls |
 | `rider.py` | `Rider`: gets on for a long way (`Traveller.walk`), off for a fight and at its end, and takes the weapon up again |
 | `goods.py` | `PetGoods`: coal, charcoal and silver nuggets for the Fairy Stone, which only players have |
+| `memory.py` | `PetMemory`: how far the quests are where the server does not tell, and the life of each pet; saved with the character (`State.pets`, migration `005_pets.sql`) |
+| `life.py`, `names.py` | `PetLife`: the talkative name it and tell the party of its levels and falls; a fall spoils the mood, the loss for good more, the unstable most; the answer to who asks about it |
+| `trade.py` | `PetTrade`: what a pet of a level is worth, which one it sells (the wolf beside a hatchling it likes, a hatchling beside a strider, a young one of a kind it does not care for), what it pays for the kind it wants |
 | `../playsim/pets.py` | who gets which: `python -m l2_agent.playsim --pets [--persona risk=0.9]` |
 | `../testing/pet_test.py` | the orders one after another on a copy of the server |
 
 With the weights of `taste.py` one simulated player of five gets a wolf and one of five a hatchling, a third have any. Three
 of four with a grown hatchling want to ride it.
+
+In a party: none on a raid or in the Rift, and a player with much teamplay leaves one 12 levels under its own in the collar.
+
+The worth of a pet is a first guess: the hours of its quest and four tenths of the hours its experience took, at an assumed
+adena per hour. Agents meet the pets of others only on their rounds over the stores; nobody asks for one in the chat yet.
 
 Facts of the server:
 
@@ -46,6 +54,8 @@ Facts of the server:
 - Getting on takes the weapon off, and it stays off after getting off.
 - The order to follow is a switch. `PetControl.follow` remembers which way it stands; a pet that was just called follows.
 - To give or take more pieces than there are counts as cheating.
+- No collar can be sold while its pet is out or while there is anything in the bag of the pets, so that is emptied before the store opens.
+- A name has one to eight characters and is there once for each kind of pet; it cannot be changed.
 - The enchantment of the collar is the level of the pet.
 - The hatchling and the strider of Twilight are weak on purpose: a cheap way to a mount, no fighters.
 - Quest 421 asks for a player of level 45, a hatchling of 55 and exactly one flute in the bag. A tree takes its leaf with 1 % of the

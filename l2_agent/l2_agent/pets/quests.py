@@ -22,6 +22,7 @@ from dataclasses import dataclass, replace
 from ..journal import recorded
 from ..profession import Has, Hunt, Talk
 from ..quests import QuestRunner
+from .memory import PetMemory
 from .taste import HATCHLINGS, STAR, TWILIGHT, WIND
 from .trees import FairyTrees
 
@@ -141,14 +142,13 @@ class PetQuests:
     """
 
     def __init__(self, runner: QuestRunner, egg: Callable[[], Egg | None], bring: Callable[[dict[int, int]], object],
-                 trees: FairyTrees | None = None):
+                 trees: FairyTrees | None = None, memory: PetMemory | None = None):
         self.runner = runner
         self.session = runner.session
         self.egg = egg
         self.bring = bring
         self.trees = trees
-        self._asked: set[int] = set()
-        self._seen = False
+        self.memory = memory or PetMemory()
 
     def under_way(self) -> int | None:
         """The quest it has taken."""
@@ -160,8 +160,8 @@ class PetQuests:
         if cond is None:
             return Talk({LITTLE_WING: COOPER, BIG_ADVENTURE: CRONOS}.get(quest, MARTIN))
         if quest == BIG_ADVENTURE:
-            return strider(cond, self._seen)
-        return hatchling(cond, has, self.egg() if cond == 5 else None) if quest == LITTLE_WING else wolf(cond, has, self._asked)
+            return strider(cond, self.memory.seen)
+        return hatchling(cond, has, self.egg() if cond == 5 else None) if quest == LITTLE_WING else wolf(cond, has, self.memory.asked)
 
     def needs_goods(self) -> bool:
         """The Fairy Stone is still to be made."""
@@ -179,6 +179,8 @@ class PetQuests:
         s, runner = self.session, self.runner
         facts = runner.book.facts(quest)
         runner.refresh()
+        if quest == GET_A_PET and quest not in s.quests:
+            self.memory.ask_again()
         step, before = self.step(quest), self._mark(facts)
         log.info("[%s] stage %s: %s", facts.name, s.quests.get(quest), step)
         if isinstance(step, Bring):
@@ -186,7 +188,7 @@ class PetQuests:
         elif isinstance(step, Hunt):
             self._hunt(step, facts, stop)
         elif isinstance(step, Trees):
-            self._seen = False
+            self.memory.seen = False
             self.trees.visit(stop)
         else:
             runner.area = None
@@ -198,16 +200,16 @@ class PetQuests:
                 self._exam(facts)
             elif isinstance(step, Show):
                 stage = s.quests.get(quest)
-                self._seen = runner.advance(step.npc_id, facts) is not None and step.out and stage == 3
+                self.memory.seen = runner.advance(step.npc_id, facts) is not None and step.out and stage == 3
             elif runner.advance(step.npc_id, facts, prefer=step.prefer) is not None and step.npc_id in FRIENDS:
-                self._asked.add(step.npc_id)
+                self.memory.ask(step.npc_id)
             s.idle(0.5)
         runner.refresh()
         return self._mark(facts) != before
 
     def _mark(self, facts) -> tuple:
         s = self.session
-        return (s.quests.get(facts.id), len(self._asked), self._seen, self.trees.visits if self.trees is not None else 0,
+        return (s.quests.get(facts.id), len(self.memory.asked), self.memory.seen, self.trees.visits if self.trees is not None else 0,
                 tuple(map(s.item_count, (WOLF_COLLAR, *FLUTES, *BUGLES.values(), *STONE_GOODS))),
                 tuple(map(s.item_count, facts.quest_items)))
 
@@ -242,7 +244,7 @@ class PetQuests:
                 break
             s.idle(THINKS_S)
             page = runner.talker.follow(link)
-        self._asked.clear()  # passed, or to be done all over
+        self.memory.ask_again()  # passed, or to be done all over
 
 
 __all__ = ["BIG_ADVENTURE", "BUGLES", "EGGS", "FLUTES", "GET_A_PET", "LITTLE_WING", "PET_QUESTS", "WOLF_COLLAR", "Bring", "Egg", "PetQuests"]

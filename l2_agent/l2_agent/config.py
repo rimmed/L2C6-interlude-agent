@@ -92,6 +92,8 @@ class State:
     quest_lacks: dict[str, dict[str, int]] = field(default_factory=dict)
     #: quest id -> when it last died at it alone (:class:`~.questneeds.LoneDeaths`)
     quest_deaths: dict[str, list[float]] = field(default_factory=dict)
+    #: its pets and how far the quests for them are (:class:`~.pets.memory.PetMemory`)
+    pets: dict = field(default_factory=dict)
     deaths: int = 0
     started: float = field(default_factory=time.time)
     #: the first class it goes for (``profession.PROFESSIONS``), 0: not chosen yet

@@ -122,6 +122,10 @@ class Mood:
     def died(self) -> None:
         self.tilt = clamp(self.tilt + 0.15 + 0.35 * (1.0 - self.persona.stability))
 
+    def grieves(self, share: float) -> None:
+        """Something dear was lost: a ``share`` of what an own death does."""
+        self.tilt = clamp(self.tilt + share * (0.15 + 0.35 * (1.0 - self.persona.stability)))
+
     @property
     def fatigue(self) -> float:
         return clamp((self.clock() - self.started) / 3600.0 / self.persona.stamina_h)

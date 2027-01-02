@@ -220,6 +220,8 @@ class PartyPlay:
         self.note = ""
         #: the trip to a raid boss the directive names, or the one to a tier of the Dimensional Rift
         self.raid = _raid.RaidPlay.of(self, raid) if raid else _rift.RiftPlay.of(self, rift) if rift else None
+        if (pets := getattr(session, "pet_keeper", None)) is not None:
+            pets.outing = self.raid
         #: the way into the Rift and out (set by the mind)
         self.gate = None
 

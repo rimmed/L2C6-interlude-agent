@@ -13,7 +13,8 @@ ADENA = 57
 #: the milestones each kind of the chronicle is made of
 MILESTONES = {"death": ("death",), "level": ("level",), "class": ("class",), "raid": ("raid",), "clan": ("clan_joined", "clan_left")}
 #: and the events of the agents' journals
-EVENTS = {"enchant": ("enchant",), "craft": ("craft", "craft_order", "craft_service"), "party": ("party_joined", "party_left"),
+EVENTS = {"enchant": ("enchant",), "craft": ("craft", "craft_order", "craft_service"), "pet": ("pet_quest", "pet_named", "pet_lost", "pet_raise"),
+          "party": ("party_joined", "party_left"),
           "store": ("store_open", "store_close", "offline_leave", "offline_back")}
 #: the last of each kind is found by ``kind, at``; "all" leaves out what comes every minute
 ALL = (*MILESTONES, "enchant")

@@ -528,7 +528,7 @@ def _read_stockroom(t: Transaction, who: Who) -> dict | None:
 # -- the character -------------------------------------------------------------------------------------------------------
 
 PROGRESS = ("profession", "deaths", "tutorial_done", "helper_met", "gem_done", "raised", "mana_waited", "recipes_passed")
-PROGRESS_JSON = ("income", "failed", "no_warehouse", "guild_coupons")
+PROGRESS_JSON = ("income", "failed", "no_warehouse", "guild_coupons", "pets")
 QUESTS = ("done_quests", "fruitless", "quest_pace", "quest_slow", "quest_lacks", "quest_deaths")
 
 

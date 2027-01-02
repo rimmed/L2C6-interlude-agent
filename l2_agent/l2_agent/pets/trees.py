@@ -14,6 +14,7 @@ from collections.abc import Callable
 from ..knowledge import Point
 from .care import HEALS, POTIONS
 from .control import PetControl
+from .memory import PetMemory
 
 log = logging.getLogger(__name__)
 
@@ -35,14 +36,16 @@ POTIONS_LEAST, POTIONS_MOST, ASKS_AGAIN_S = 12, 40, 1800.0
 class FairyTrees:
     """One character's hatchling at the trees. ``bring``: buys potions (item id -> count) where a merchant has them."""
 
-    def __init__(self, hunter, keeper, bring: Callable[[dict[int, int]], object] = lambda goods: None):
+    def __init__(self, hunter, keeper, bring: Callable[[dict[int, int]], object] = lambda goods: None,
+                 memory: PetMemory | None = None):
         self.hunter = hunter
         self.keeper = keeper
         self.control: PetControl = keeper.control
         self.session = keeper.session
         self.bring = bring
-        #: the trees that have their leaf, as far as it saw it; when it was last at each; how often at any
-        self.fed: set[int] = set()
+        #: the trees that have their leaf, as far as it saw it, are in there
+        self.memory = memory or PetMemory()
+        #: when it was last at each; how often at any
         self._seen: dict[int, float] = {}
         self._asked_at = -1e9
         self.visits = 0
@@ -53,9 +56,9 @@ class FairyTrees:
 
     def next(self, now: float) -> int | None:
         """The tree to go to, ``None``: all of them still mend."""
-        if len(TREES) - self.leaves < len(self.fed):
-            self.fed.clear()  # a new round of the quest
-        open_ = [t for t in TREES if t not in self.fed] or list(TREES)
+        if len(TREES) - self.leaves < len(self.memory.fed):
+            self.memory.fed = set()  # a new round of the quest
+        open_ = [t for t in TREES if t not in self.memory.fed] or list(TREES)
         ripe = [t for t in open_ if now - self._seen.get(t, -1e9) >= MENDS_S]
         x, y, _ = self.session.position
         points = self.session.knowledge.spawn_points
@@ -80,7 +83,7 @@ class FairyTrees:
         self._seen[tree] = time.time()
         if self.leaves >= before:
             return False
-        self.fed.add(tree)
+        self.memory.fed |= {tree}
         log.info("%s has its leaf, %d left", s.knowledge.npc_name(tree), self.leaves)
         return True
 

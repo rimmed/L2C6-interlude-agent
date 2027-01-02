@@ -58,8 +58,11 @@ from .pets.choice import PetChoice
 from .pets.desk import PetDesk
 from .pets.goods import PetGoods
 from .pets.keeper import PetKeeper
+from .pets.life import PetLife
+from .pets.memory import PetMemory
 from .pets.quests import PET_QUESTS, PetQuests
 from .pets.taste import PetTaste
+from .pets.trade import PetTrade
 from .pets.trees import FairyTrees
 from .pets.wish import PetWish
 from .profession import PROFESSIONS, Career, choices
@@ -322,7 +325,7 @@ class Character:
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
         if self.cfg.pets:
             self.equipment.pets = s.pet_keeper = PetKeeper(s, self.persona.conscientiousness, self.persona.risk,
-                                                                  PetTaste(self.persona).rides())
+                                                                  PetTaste(self.persona).rides(), self.persona.teamplay)
         self.savings = Savings()
         self.equipment.saved = self.savings.total
         self.arms = ShadowArms(s, self.equipment, self.trader, self.traveller)
@@ -435,14 +438,30 @@ class Character:
         choice = PetChoice(s, PetTaste(self.persona), s.pet_keeper.control.book, lambda i: s.knowledge.item_price(i) * TAX,
                            lambda npc: self.quests.hard_npc(npc, bold))
         wish = PetWish(s, choice.taste, self.mood, choice, lambda: self.plan.lift("pet") if self.plan is not None else 0.0)
-        quests = PetQuests(self.quests, choice.egg, self.equipment.stock, FairyTrees(self.hunter, s.pet_keeper, self.equipment.stock))
+        memory = PetMemory(self.state.pets)
+        quests = PetQuests(self.quests, choice.egg, self.equipment.stock,
+                           FairyTrees(self.hunter, s.pet_keeper, self.equipment.stock, memory), memory)
+        s.pet_keeper.life = PetLife(s.pet_keeper.control, self.persona, self.mood, memory, self._party_voice, self.rng)
         goods = PetGoods(quests, lambda: desk.after_hatchling(), market.prices.value if market is not None else s.knowledge.item_price, sells)
         desk = PetDesk(wish, quests, goods, sells, s.pet_keeper.keeps, bold,
                        lambda quest: not LoneDeaths(self.state.quest_deaths).put_off(quest, time.time()),
                        lambda: self.plan.note("pet_got") if self.plan is not None else None)
         if market is not None:
             market.take_goods(goods)
+            market.take_pets(PetTrade(s.pet_keeper.control, choice, wish))
         return desk
+
+    def _party_voice(self) -> Callable[[str], None] | None:
+        """How it says a word to its party, ``None``: there is nobody, or no mind to say it with."""
+        party = self.session.party
+        if self.mind is None or party is None or not party.members:
+            return None
+        return lambda text: self.mind.chatter.say("party", text)
+
+    def pet_brief(self) -> dict | None:
+        """Its pet for who asks about it."""
+        keeper = self.session.pet_keeper if self.session is not None else None
+        return keeper.life.brief() if keeper is not None and keeper.life is not None else None
 
     def _enchanting(self) -> EnchantDesk:
         s, market = self.session, self.market

@@ -17,6 +17,9 @@ from .taste import HATCHLINGS, WOLF, PetTaste
 LEVELS = {WOLF: 15, **dict.fromkeys(HATCHLINGS, 35)}
 #: a strider comes of a hatchling of this level, for a player of that level
 STRIDER_FROM, RIDER_FROM = 55, 45
+#: a hatchling liked so much less than the best of its kind is not the one it wanted, as long as it has hardly grown; of so many
+#: it puts up with the last
+UNLOVED, ATTACHED, TRIES = 0.3, 3, 3
 #: each level to wait for it takes this off; each one past what the wolf suits as well, for it begins at level 15
 WAIT, OUTGROWN, SUITS_TO = 0.012, 0.012, 22
 #: another pet beside the one it has is this much less tempting
@@ -45,14 +48,21 @@ class PetChoice:
         self.price = price
         self.hard = hard
 
-    def _own(self) -> tuple[bool, bool]:
-        """Whether it has a wolf, and a hatchling or what became of one."""
-        kinds = [k.item for i in self.session.char.items if (k := self.book.called_by(i["item_id"])) is not None]
-        return WOLF_COLLAR in kinds, any(i != WOLF_COLLAR for i in kinds)
+    def owns(self) -> tuple[bool, bool]:
+        """Whether it has a wolf, and a hatchling it likes or what became of one."""
+        own = [i for i in self.session.char.items if self.book.called_by(i["item_id"]) is not None]
+        dragons = [i for i in own if i["item_id"] != WOLF_COLLAR]
+        return len(dragons) < len(own), len(dragons) >= TRIES or not all(map(self.unloved, dragons))
+
+    def unloved(self, flute: dict) -> bool:
+        """A hatchling it got by the odds of the egg and would give away for another."""
+        sort, likes = FLUTES.get(flute["item_id"]), self.taste.likes
+        return sort is not None and int(flute.get("enchant") or 0) <= LEVELS[sort] + ATTACHED \
+            and max(map(likes, HATCHLINGS)) - likes(sort) >= UNLOVED
 
     def best(self) -> Pick | None:
         """What it likes best of all it has not got, now or when it has grown; ``None``: it has what it wants."""
-        level, (wolf, dragon) = self.session.char.level, self._own()
+        level, (wolf, dragon) = self.session.char.level, self.owns()
         if dragon:
             return self._strider(level)
         sorts = HATCHLINGS if wolf else (WOLF, *HATCHLINGS)

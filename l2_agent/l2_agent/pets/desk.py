@@ -56,9 +56,9 @@ class PetDesk:
         """The one it is at or wants to begin."""
         if not self.keeps():
             return None
-        begun = self.quests.under_way()
-        if begun is not None:
-            return begun
+        begun, (wolf, dragon) = self.quests.under_way(), self.choice.owns()
+        if begun is not None and not (begun == GET_A_PET and wolf or begun == LITTLE_WING and dragon):
+            return begun  # else it has bought one meanwhile
         pick = self.wish.wants()
         return pick.quest if pick is not None and self.wish.grown(pick) and self.choice.feeds(pick) else None
 
