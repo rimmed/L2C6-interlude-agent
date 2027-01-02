@@ -239,12 +239,13 @@ def _social(data: dict, who: Who) -> Rows:
     """Only the people it has to do with: who was merely heard shouting is not somebody it knows."""
     r = Rows()
     for name, p in data["people"].items():
-        _rest("social", p, "attitude", "facts", "lines", "met", "seen")
+        _rest("social", p, "attitude", "facts", "lines", "met", "seen", "merits", "gave_rec", "got_rec")
         lines = [line for line in p["lines"] if line.get("channel") in PERSONAL]
-        if not lines and not p["attitude"] and not p["facts"]:
+        if not any((lines, p["attitude"], p["facts"], p.get("merits"), p.get("gave_rec"), p.get("got_rec"))):
             continue
         r.add("relation", (who.agent, Person(name)), attitude=p["attitude"], met_at=when(p["met"]), seen_at=when(p["seen"]),
-              facts=dump(p["facts"]))
+              facts=dump(p["facts"]), merits=dump(p.get("merits") or None), gave_rec_at=when(p.get("gave_rec")),
+              got_rec_at=when(p.get("got_rec")))
         for line in lines:
             r.put("chat_line", who.agent, said_at=when(line["time"]), person_id=Person(name), mine=line["who"] != name,
                   channel=line["channel"], text=line["text"])
@@ -257,7 +258,8 @@ def _read_social(t: Transaction, who: Who) -> dict | None:
         return None
     me = t.row("SELECT code FROM agent WHERE agent_id = %s", [who.agent])["code"]
     people = {r["name"]: {"attitude": r["attitude"], "facts": parse(r["facts"], []), "lines": [],
-                          "met": since(r["met_at"]), "seen": since(r["seen_at"])} for r in rows}
+                          "met": since(r["met_at"]), "seen": since(r["seen_at"]), "merits": parse(r["merits"], []),
+                          "gave_rec": since(r["gave_rec_at"]), "got_rec": since(r["got_rec_at"])} for r in rows}
     for c in t.rows("SELECT * FROM (SELECT l.*, p.name, ROW_NUMBER() OVER (PARTITION BY l.person_id "
                     "ORDER BY l.said_at DESC, l.line_id DESC) AS nth FROM chat_line l JOIN person p USING (person_id) "
                     "WHERE l.agent_id = %s) x WHERE nth <= %s ORDER BY said_at, line_id", [who.agent, LINES]):

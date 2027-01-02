@@ -23,7 +23,7 @@ CLAN_KINDS = ("clan_invite", "clan_answer", "clan_leave", "clan_expel", "clan_ra
 #: ... these, and only for the leader of a clan: its wishes for the clan and the steps of its desk
 LEADER_KINDS = ("clan_steer", "clan")
 PLAY_KINDS = tuple(k for k in (*D.MODES, *D.BIASES, *D.ACTIONS, "tune")
-                   if k not in MARKET_KINDS and k not in CLAN_KINDS and k not in ("cancel", "trade_add", "attack"))
+                   if k not in MARKET_KINDS and k not in CLAN_KINDS and k not in ("cancel", "trade_add", "attack", "recommend"))
 
 _TYPES = {str: "string", int: "integer", bool: "boolean", float: "number", list: "array"}
 

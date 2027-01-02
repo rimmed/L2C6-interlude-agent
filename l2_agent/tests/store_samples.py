@@ -44,6 +44,8 @@ def samples(root, agent="Borvik", account="aden401", second="aden401_2") -> dict
     social.person("Ann").met = T - 5
     social.relations.note("Бор", "gift", "gave me a sword")
     social.person("Бор").met = T
+    social.person("Бор").merits = [{"kind": "gift", "weight": 0.4, "at": T}]
+    social.person("Бор").gave_rec, social.person("Бор").got_rec = T + 2, T + 3
     social.save()
     clan = ClanMemory(agent, store.record("clan", account))
     clan.heard_ad("Iron Oath", "Ann", 20, T, academy=True)

@@ -252,6 +252,7 @@ class GameClientPacket(IntEnum):
     REQUEST_RECIPE_SHOP_MANAGE_QUIT = 0xB3
     REQUEST_RECIPE_SHOP_MAKE_INFO = 0xB5
     REQUEST_RECIPE_SHOP_MAKE_ITEM = 0xB6
+    REQUEST_EVALUATE = 0xB9
     REQUEST_JOIN_PLEDGE = 0x24
     REQUEST_ANSWER_JOIN_PLEDGE = 0x25
     REQUEST_WITHDRAWAL_PLEDGE = 0x26
@@ -281,6 +282,13 @@ class SystemMessageId(IntEnum):
     YOU_DID_DAMAGE = 35  # "You hit for $s1 damage."
     DAMAGE_TAKEN = 36  # "$s1 hit you for $s2 damage."
     DAMAGE_TAKEN_2 = 37  # same message for another attacker kind
+    CANNOT_RECOMMEND_YOURSELF = 829
+    YOU_RECOMMENDED = 830  # "You have recommended $s1. You are authorized to make $s2 more recommendations."
+    RECOMMENDED_BY = 831  # "You have been recommended by $s1."
+    ALREADY_RECOMMENDED = 832
+    NO_RECOMMENDATIONS_LEFT = 833
+    TOO_YOUNG_TO_RECOMMEND = 898  # under level 10
+    TAKES_NO_RECOMMENDATION = 1188  # the target has 255
     PET_DID_DAMAGE = 1015  # "Your pet hit for $s1 damage."
 
 
@@ -726,6 +734,11 @@ def build_multisell_choose(list_id: int, entry_id: int, amount: int = 1) -> byte
 def build_social_action(action_id: int) -> bytes:
     """RequestSocialAction (0x1B): a gesture (2 greeting, 3 victory, 4 advance, 5 no, 6 yes, 7 bow, ...)."""
     return pack(bytearray([GameClientPacket.SOCIAL_ACTION]) + struct.pack("<i", action_id))
+
+
+def build_evaluate(object_id: int) -> bytes:
+    """RequestEvaluate (0xB9): a recommendation. The server reads the id and gives it to the *target* of the character."""
+    return pack(bytearray([GameClientPacket.REQUEST_EVALUATE]) + struct.pack("<i", object_id))
 
 
 def build_target_cancel(cast_too: bool = False) -> bytes:
@@ -2033,7 +2046,7 @@ _CHAR_INFO_TITLE_TO_STORE = 5 * 4 + 6
 def parse_char_info_store(body: bytes) -> dict:
     """
     CharInfo (0x03): the player's ``title``, clan and alliance, whether it ``sits``, its private store (``store``),
-    whether it is flagged for PvP (``pvp``) and its ``karma``.
+    whether it is flagged for PvP (``pvp``), its ``karma`` and how many recommendations it has (``rec_have``, 0-255).
     """
     name_end = _read_utf16le_string(body, 21)[1]
     flags = name_end + 12 + _CHAR_INFO_TO_FLAGS
@@ -2044,5 +2057,9 @@ def parse_char_info_store(body: bytes) -> dict:
     pos += _CHAR_INFO_TITLE_TO_STORE
     if pos >= len(body):
         return {}
+    have = pos + 1  # the cubics, in the party room, the effects, the recommendations left, then those it has
+    if have + 2 <= len(body):
+        have += 2 + 2 * struct.unpack_from("<H", body, have)[0] + 1 + 4 + 1
     return {"title": title, "sits": body[pos - 6] == 0, "store": body[pos], "clan_id": clan_id, "ally_id": ally_id,
-            "pvp": bool(pvp), "karma": karma}
+            "pvp": bool(pvp), "karma": karma,
+            "rec_have": struct.unpack_from("<H", body, have)[0] if have + 2 <= len(body) else 0}

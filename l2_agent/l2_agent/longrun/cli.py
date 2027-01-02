@@ -58,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--craft-service", action="store_true", help="crafters work for others in a craft store (l2_agent.craft.service)")
     r.add_argument("--raids", action="store_true", help="the agents gather parties for raid bosses")
     r.add_argument("--rifts", action="store_true", help="the agents gather parties for the Dimensional Rift")
+    r.add_argument("--recs", action="store_true", help="the agents give recommendations (l2_agent.society.recommend)")
     r.add_argument("--clans", action="store_true", help="the agents talk about clans (ads, requests, invitations)")
     r.add_argument("--roads", action=argparse.BooleanOptionalAction, default=None,
                    help="the agents walk along the roads, each to its own taste; on unless --no-roads")
@@ -89,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.aims:
         os.environ["L2_AIMS"] = "1"  # config.CharacterConfig.aims
     flags = [*([] if args.no_parties else ["--parties"]), *([] if args.no_market else ["--market-chat"]),
-             *(["--clans"] if args.clans else []),
+             *(["--clans"] if args.clans else []), *(["--recs"] if args.recs else []),
              "--sessions", str(args.session_scale), *society]
     folder = args.folder or RUNS_DIR / time.strftime("%Y%m%d-%H%M%S")
     launcher, begun = Launcher(flags), begin_of(folder)
