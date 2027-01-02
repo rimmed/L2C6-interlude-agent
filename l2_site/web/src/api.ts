@@ -1,0 +1,137 @@
+import { useEffect, useRef, useState } from "react";
+
+export type Place = { name: string; near: boolean; town: string; peace: boolean };
+export type Step = (string | number | null)[] | null;
+export type Pair = [number | null | undefined, number | null | undefined];
+
+export type Line = {
+  id: number; server: string; name: string; group: "agent" | "player" | "rl"; agent: string | null; level: number | null;
+  class: string; class_id: number; title: string; clan: { id: number; name: string; crest: number } | null; x: number; y: number; z: number;
+  place: Place | null; hp: Pair; mp: Pair; online: boolean; live: boolean; dead: boolean; fights: boolean; sits: boolean; karma: number;
+  party: number | null; store: string | null; offline_shop: boolean; step: Step; last: number | null;
+};
+
+export type Online = { total: number; page: number; pages: number; all: number; rows: Line[]; towns: string[]; feed: Feed; age: number | null };
+export type Feed = "off" | "away" | "live" | "stale";
+
+export type Thing = {
+  item: number; name: string; icon?: string; grade?: string; what?: string; slot?: string; object?: number; count?: number; enchant?: number;
+  augment?: number; mana?: number; at?: string;
+};
+export type Skill = { skill: number; name: string; icon?: string; passive?: boolean; level: number; levels?: number };
+export type Quest = { quest: number; name: string };
+export type ActiveQuest = Quest & { step: number; steps: number; title: string; text: string; needs: (Thing & { need: number; have: number })[] };
+
+export type Card = Omit<Line, "clan"> & {
+  missing: string[]; live_age: number | null; set: boolean; adena: number;
+  about: {
+    account: string; race: string; female: boolean; tier: number; base_class: string; exp: number; exp_share: number | null; sp: number;
+    made: string; hours: number; last: number | null; gm: boolean; banned: boolean; noble: boolean; hero: boolean; pvp: number; pk: number;
+    karma: number; recommended: number; recommends_left: number; death_penalty: number; deleted_at: number | null;
+  };
+  state: { cp: Pair; heading: number; target: number | null; pvp_flag: boolean; summon: unknown };
+  clan: null | {
+    id: number; name: string; level: number; crest: number; reputation: number; members: number; leader: boolean; unit: string; unit_name: string;
+    leads: string | null; grade: number; rank: string; ally: { id: number; name: string } | null; sponsor?: string; apprentice?: string;
+  };
+  worn: Record<string, Thing>; bag: Thing[]; quest_bag: Thing[]; warehouse: Thing[]; pet_bag: Thing[];
+  quests: { active: ActiveQuest[]; done: Quest[] };
+  skills: Skill[];
+  store_goods: null | { kind: string; title: string; since: number | null; goods: (Thing & { price: number; count: number; skill?: number })[] };
+  now: null | {
+    load: number; maxLoad: number; slots: number; charges: number; stats: Record<string, number>; target: { id: number; name: string } | null;
+    effects: (Omit<Skill, "levels"> & { kind: string; left?: number })[];
+    party: null | { leader: number; loot: string; channel: boolean; members: { id: number; name: string; class: string; level: number; hp: number; maxHp: number; dead: boolean }[] };
+  };
+  subclasses: { class: string; level: number }[];
+  dyes: (Thing & { stats: Record<string, number> })[];
+  recipes: (Thing & { recipe: number; craft_level: number; dwarven: boolean })[];
+  friends: { id: number; name: string; online: boolean }[];
+  blocked: { id: number; name: string }[];
+  signs: null | { cabal: string; seal: number; ancient_adena_amount: number; contribution_score: number };
+  raid_points: number;
+  noble: null | { olympiad_points: number; competitions_done: number; competitions_won: number; competitions_lost: number };
+  pets: { name: string | null; level: number; fed: number; item: Thing }[];
+  player: null | {
+    agent: string; main: boolean; kind: string; runs: boolean; area: string | null; step: Step; result: string | null; seen: number | null;
+    mode?: string | null; why?: string | null; deaths?: number; traits?: Record<string, number>; motives?: Record<string, number>;
+    session?: null | {
+      host: string; from: number; to: number | null; end: string | null; level_from: number | null; level_to: number | null;
+      exp_from: number | null; exp_to: number | null; adena_from: number | null; adena_to: number | null;
+    };
+    others: { name: string | null; kind: string; level: number | null; class: string }[];
+  };
+  history: { at: number; kind: string; value: number | null; person: string | null; clan: string | null }[];
+};
+
+export type Up = { up: boolean | null; since?: number };
+export type Port = Up & { name: string; port: number; ms: number };
+export type Counts = { online: number; agent: number; player: number; rl: number; offline_shop: number };
+export type Board = {
+  at: number;
+  login: Up & { ports: Port[] };
+  servers: (Up & {
+    id: string; name: string; ports: Port[]; counts: Counts | null; characters: number | null; database: Up & { error: string };
+    feed: { state: Feed; age: number | null; error: string }; java: { uptime?: number; memory?: number; memory_max?: number; threads?: number };
+  })[];
+  agents: null | (Up & { agents: number | null; hosts: { host: string; runs: number; until: number | null }[] });
+};
+export type Curve = { step: number; columns: string[]; rows: number[][] };
+export type Found = {
+  characters: Line[]; missing: string[];
+  clans: { server: string; id: number; name: string; level: number; crest: number; members: number | null; ally: string | null }[];
+};
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export async function ask<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const answer = await fetch(path, { signal });
+  if (!answer.ok) {
+    const said = await answer.json().catch(() => null);
+    throw new ApiError(answer.status, said?.detail ?? `Помилка ${answer.status}`);
+  }
+  return answer.json();
+}
+
+/** Asks again every `seconds` while the tab is seen. The last answer stays when one try fails. `null`: ask nothing. */
+export function usePoll<T>(path: string | null, seconds: number): { data: T | null; error: ApiError | null } {
+  const [state, set] = useState<{ path: string | null; data: T | null; error: ApiError | null }>({ path, data: null, error: null });
+  const running = useRef(0);
+  useEffect(() => {
+    if (!path) return;
+    const abort = new AbortController();
+    const mine = ++running.current;
+    let timer = 0;
+    const go = async () => {
+      if (!document.hidden) {
+        try {
+          const data = await ask<T>(path, abort.signal);
+          if (mine === running.current) set({ path, data, error: null });
+        } catch (e) {
+          if (abort.signal.aborted) return;
+          const error = e instanceof ApiError ? e : new ApiError(0, "Сайт не відповідає");
+          set((was) => ({ path, data: was.path === path ? was.data : null, error }));
+        }
+      }
+      if (!abort.signal.aborted) timer = window.setTimeout(go, seconds * 1000);
+    };
+    const seen = () => {
+      if (!document.hidden) {
+        window.clearTimeout(timer);
+        go();
+      }
+    };
+    go();
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      abort.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, [path, seconds]);
+  return { data: state.data, error: state.error };
+}

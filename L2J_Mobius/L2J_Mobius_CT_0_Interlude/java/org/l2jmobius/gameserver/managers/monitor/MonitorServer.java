@@ -18,7 +18,7 @@
  * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
  * IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
-package org.l2jmobius.gameserver.managers;
+package org.l2jmobius.gameserver.managers.monitor;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -34,31 +34,27 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.regex.Pattern;
 import java.util.zip.GZIPOutputStream;
 
 import org.l2jmobius.commons.threads.ThreadPool;
-import org.l2jmobius.gameserver.config.custom.RLAgentEnvironmentConfig;
 import org.l2jmobius.gameserver.config.custom.WorldMapConfig;
 import org.l2jmobius.gameserver.model.World;
-import org.l2jmobius.gameserver.model.WorldObject;
 import org.l2jmobius.gameserver.model.actor.Player;
-import org.l2jmobius.gameserver.model.actor.Summon;
-import org.l2jmobius.gameserver.taskmanagers.AttackStanceTaskManager;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
 /**
- * Read-only JSON snapshot of the online characters for a dashboard on the LAN (see {@code config/Custom/WorldMap.ini}).<br>
- * A scheduled task walks the players every {@code WorldMapInterval} ms and keeps the finished JSON (plain and gzipped); the HTTP handler only sends those bytes, so a request never walks the world.<br>
- * Only {@code GET /worldmap/players} exists. A request from an address outside {@code WorldMapAllowedIps} gets 403, one without {@code Authorization: Bearer <WorldMapToken>} gets 401 (compared in constant time). Refusals are logged at most once a minute per address.<br>
- * Account names, IP addresses and inventories are never exported; GMs and invisible characters are left out unless {@code WorldMapShowGMs}.
+ * Read-only JSON about the online characters for the dashboard and the site on the LAN (see {@code config/Custom/WorldMap.ini}).<br>
+ * {@code GET /worldmap/players}: everybody in short ({@link WorldSnapshot}). A scheduled task builds it every {@code WorldMapInterval} ms and keeps the bytes, plain and gzipped, so a request never walks the world.<br>
+ * {@code GET /worldmap/players/<objectId>}: one character in full ({@link PlayerDetail}), built on request; 404 when it is not online.<br>
+ * A request from an address outside {@code WorldMapAllowedIps} gets 403, one without {@code Authorization: Bearer <WorldMapToken>} gets 401 (compared in constant time). Refusals are logged at most once a minute per address.<br>
+ * Account names and IP addresses are never exported; GMs and invisible characters are left out unless {@code WorldMapShowGMs}.
  * @author Mobius
  */
-public class WorldMapExporter
+public class MonitorServer
 {
-	private static final Logger LOGGER = Logger.getLogger(WorldMapExporter.class.getName());
+	private static final Logger LOGGER = Logger.getLogger(MonitorServer.class.getName());
 	
 	private static final String PATH = "/worldmap/players";
 	/** Milliseconds between two log lines about refused requests from one address. */
@@ -69,7 +65,7 @@ public class WorldMapExporter
 	private volatile byte[] _gzip = gzip(_json);
 	private byte[] _tokenDigest;
 	
-	protected WorldMapExporter()
+	protected MonitorServer()
 	{
 		if (!WorldMapConfig.WORLD_MAP_ENABLED)
 		{
@@ -98,7 +94,7 @@ public class WorldMapExporter
 		}
 		final ExecutorService executor = Executors.newFixedThreadPool(2, runnable ->
 		{
-			final Thread thread = new Thread(runnable, "WorldMapExporter");
+			final Thread thread = new Thread(runnable, "MonitorServer");
 			thread.setDaemon(true);
 			return thread;
 		});
@@ -132,19 +128,46 @@ public class WorldMapExporter
 				send(exchange, 405, "text/plain", "method not allowed\n".getBytes(StandardCharsets.UTF_8), false);
 				return;
 			}
-			if (!PATH.equals(exchange.getRequestURI().getPath()))
+			final String encodings = exchange.getRequestHeaders().getFirst("Accept-Encoding");
+			final boolean gzip = (encodings != null) && encodings.contains("gzip");
+			final String path = exchange.getRequestURI().getPath();
+			if (PATH.equals(path))
+			{
+				send(exchange, 200, "application/json", gzip ? _gzip : _json, gzip);
+				return;
+			}
+			final Player player = find(path);
+			if (player == null)
 			{
 				send(exchange, 404, "text/plain", "not found\n".getBytes(StandardCharsets.UTF_8), false);
 				return;
 			}
-			final String encodings = exchange.getRequestHeaders().getFirst("Accept-Encoding");
-			final boolean gzip = (encodings != null) && encodings.contains("gzip");
-			send(exchange, 200, "application/json", gzip ? _gzip : _json, gzip);
+			final byte[] json = PlayerDetail.build(player).getBytes(StandardCharsets.UTF_8);
+			send(exchange, 200, "application/json", gzip ? gzip(json) : json, gzip);
+		}
+		catch (RuntimeException e)
+		{
+			LOGGER.log(Level.WARNING, getClass().getSimpleName() + ": " + exchange.getRequestURI().getPath() + " failed.", e);
+			if (exchange.getResponseCode() == -1)
+			{
+				send(exchange, 500, "text/plain", "failed\n".getBytes(StandardCharsets.UTF_8), false);
+			}
 		}
 		finally
 		{
 			exchange.close();
 		}
+	}
+	
+	private static Player find(String path)
+	{
+		if (!path.startsWith(PATH + "/") || !path.substring(PATH.length() + 1).matches("[0-9]{1,10}"))
+		{
+			return null;
+		}
+		final long objectId = Long.parseLong(path.substring(PATH.length() + 1));
+		final Player player = objectId > Integer.MAX_VALUE ? null : World.getInstance().getPlayer((int) objectId);
+		return (player != null) && WorldSnapshot.isShown(player) ? player : null;
 	}
 	
 	private void refuse(HttpExchange exchange, int code, String ip) throws IOException
@@ -185,70 +208,7 @@ public class WorldMapExporter
 	{
 		try
 		{
-			final Pattern rlPattern = WorldMapConfig.WORLD_MAP_RL_ACCOUNT_PATTERN != null ? WorldMapConfig.WORLD_MAP_RL_ACCOUNT_PATTERN : RLAgentEnvironmentConfig.RL_AGENT_ACCOUNT_PATTERN;
-			final StringBuilder sb = new StringBuilder(64 + (World.getInstance().getPlayers().size() * 320));
-			sb.append("{\"time\":").append(System.currentTimeMillis()).append(",\"players\":[");
-			boolean first = true;
-			for (Player player : World.getInstance().getPlayers())
-			{
-				if (!player.isOnline() || (!WorldMapConfig.WORLD_MAP_SHOW_GMS && (player.isGM() || player.isInvisible())))
-				{
-					continue;
-				}
-				final String account = player.getAccountName();
-				final String group;
-				if (player.isAgent() || ((account != null) && WorldMapConfig.WORLD_MAP_AGENT_ACCOUNT_PATTERN.matcher(account).matches()))
-				{
-					group = "agent";
-				}
-				else if ((account != null) && (rlPattern != null) && rlPattern.matcher(account).matches())
-				{
-					group = "rl";
-				}
-				else
-				{
-					group = "player";
-				}
-				
-				if (!first)
-				{
-					sb.append(',');
-				}
-				first = false;
-				sb.append("{\"objectId\":").append(player.getObjectId());
-				sb.append(",\"name\":");
-				appendString(sb, player.getName());
-				sb.append(",\"classId\":").append(player.getPlayerClass().getId());
-				sb.append(",\"level\":").append(player.getLevel());
-				sb.append(",\"race\":\"").append(player.getRace().name()).append('"');
-				sb.append(",\"x\":").append(player.getX());
-				sb.append(",\"y\":").append(player.getY());
-				sb.append(",\"z\":").append(player.getZ());
-				sb.append(",\"heading\":").append(player.getHeading());
-				sb.append(",\"hp\":").append((int) player.getCurrentHp());
-				sb.append(",\"maxHp\":").append(player.getMaxHp());
-				sb.append(",\"mp\":").append((int) player.getCurrentMp());
-				sb.append(",\"maxMp\":").append(player.getMaxMp());
-				sb.append(",\"dead\":").append(player.isDead());
-				sb.append(",\"inCombat\":").append(player.isInCombat() || AttackStanceTaskManager.getInstance().hasAttackStanceTask(player));
-				sb.append(",\"sitting\":").append(player.isSitting());
-				sb.append(",\"pvpFlag\":").append(player.getPvpFlag());
-				sb.append(",\"karma\":").append(player.getKarma());
-				sb.append(",\"group\":\"").append(group).append('"');
-				final WorldObject target = player.getTarget();
-				if (target != null)
-				{
-					sb.append(",\"targetId\":").append(target.getObjectId());
-				}
-				final Summon summon = player.getSummon();
-				if (summon != null)
-				{
-					sb.append(",\"summon\":{\"npcId\":").append(summon.getId()).append(",\"x\":").append(summon.getX()).append(",\"y\":").append(summon.getY()).append('}');
-				}
-				sb.append('}');
-			}
-			sb.append("]}");
-			final byte[] json = sb.toString().getBytes(StandardCharsets.UTF_8);
+			final byte[] json = WorldSnapshot.build().getBytes(StandardCharsets.UTF_8);
 			_gzip = gzip(json);
 			_json = json;
 		}
@@ -256,44 +216,6 @@ public class WorldMapExporter
 		{
 			LOGGER.log(Level.WARNING, getClass().getSimpleName() + ": Snapshot failed.", e);
 		}
-	}
-	
-	private static void appendString(StringBuilder sb, String value)
-	{
-		sb.append('"');
-		if (value != null)
-		{
-			for (int i = 0; i < value.length(); i++)
-			{
-				final char c = value.charAt(i);
-				switch (c)
-				{
-					case '"':
-					{
-						sb.append("\\\"");
-						break;
-					}
-					case '\\':
-					{
-						sb.append("\\\\");
-						break;
-					}
-					default:
-					{
-						if (c < 0x20)
-						{
-							sb.append(String.format("\\u%04x", (int) c));
-						}
-						else
-						{
-							sb.append(c);
-						}
-						break;
-					}
-				}
-			}
-		}
-		sb.append('"');
 	}
 	
 	private static byte[] gzip(byte[] data)
@@ -322,13 +244,13 @@ public class WorldMapExporter
 		}
 	}
 	
-	public static WorldMapExporter getInstance()
+	public static MonitorServer getInstance()
 	{
 		return SingletonHolder.INSTANCE;
 	}
 	
 	private static class SingletonHolder
 	{
-		protected static final WorldMapExporter INSTANCE = new WorldMapExporter();
+		protected static final MonitorServer INSTANCE = new MonitorServer();
 	}
 }

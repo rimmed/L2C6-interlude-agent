@@ -7,7 +7,7 @@ Data, all read-only:
 * the static layers (``/api/map/static``, built once): the towns and other zones of ``l2jc6_zones.parquet``, the
   starting areas of the agents (``l2_agent.regions``), the NPCs and the monster spawns (``l2_agent.knowledge``);
 * the online characters (``/api/map/players``): the game server's world map exporter
-  (``WorldMapExporter.java``, ``GET /worldmap/players`` with a bearer token) asked once a second by a thread of the
+  (``MonitorServer.java``, ``GET /worldmap/players`` with a bearer token) asked once a second by a thread of the
   dashboard - the token stays here, the browser only sees the cleaned snapshot - and joined with the agents' status
   files (``checkpoints/agent/status/<account>.json``: plan step, area, deaths, quests);
 * a ring buffer of every character's positions (``TRACK_S`` seconds, a point every ``TRACK_STEP_S``) for the track of
