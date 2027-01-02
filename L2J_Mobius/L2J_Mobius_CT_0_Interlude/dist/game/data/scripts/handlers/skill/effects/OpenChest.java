@@ -22,6 +22,7 @@ package handlers.skill.effects;
 
 import org.l2jmobius.commons.util.Rnd;
 import org.l2jmobius.gameserver.ai.Intention;
+import org.l2jmobius.gameserver.config.RatesConfig;
 import org.l2jmobius.gameserver.model.StatSet;
 import org.l2jmobius.gameserver.model.actor.Creature;
 import org.l2jmobius.gameserver.model.actor.Player;
@@ -36,6 +37,9 @@ import org.l2jmobius.gameserver.model.skill.Skill;
  */
 public class OpenChest extends AbstractEffect
 {
+	/** The skill of the dagger classes; everything else that opens a chest is a key. */
+	private static final int UNLOCK = 27;
+	
 	private final int _maxChestLevel;
 	
 	public OpenChest(Condition attachCond, Condition applyCond, StatSet set, StatSet params)
@@ -106,6 +110,7 @@ public class OpenChest extends AbstractEffect
 		{
 			player.broadcastSocialAction(3);
 			chest.setSpecialDrop();
+			chest.setEnchantScrollChanceRate(skillId == UNLOCK ? RatesConfig.CHEST_ENCHANT_SCROLL_CHANCE_MULTIPLIER_UNLOCK : RatesConfig.CHEST_ENCHANT_SCROLL_CHANCE_MULTIPLIER_KEY);
 			chest.setMustRewardExpSp(false);
 			chest.reduceCurrentHp(chest.getMaxHp(), player, skill);
 		}

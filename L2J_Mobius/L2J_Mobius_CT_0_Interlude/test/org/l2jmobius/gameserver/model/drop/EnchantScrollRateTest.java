@@ -32,12 +32,13 @@ import org.l2jmobius.gameserver.model.actor.Player;
 import org.l2jmobius.gameserver.model.actor.enums.npc.DropType;
 import org.l2jmobius.gameserver.model.actor.holders.npc.DropGroupHolder;
 import org.l2jmobius.gameserver.model.actor.holders.npc.DropHolder;
+import org.l2jmobius.gameserver.model.actor.instance.Chest;
 import org.l2jmobius.gameserver.model.actor.instance.Monster;
 import org.l2jmobius.gameserver.model.actor.templates.NpcTemplate;
 import org.l2jmobius.gameserver.model.item.holders.ItemHolder;
 
 /**
- * EnchantScrollDropChanceMultiplier counted over many kills, without a server. Compile it against the classes of the game server and run it in dist/game: it ends with an error when a case fails.
+ * The enchant scrolls of an opened chest counted over many kills, without a server. Compile it against the classes of the game server and run it in dist/game: it ends with an error when a case fails.
  */
 public class EnchantScrollRateTest
 {
@@ -52,7 +53,7 @@ public class EnchantScrollRateTest
 	{
 		RatesConfig.load();
 		ItemData.getInstance();
-		System.out.println("Configured: " + RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER);
+		System.out.println("Configured: Unlock " + RatesConfig.CHEST_ENCHANT_SCROLL_CHANCE_MULTIPLIER_UNLOCK + ", key " + RatesConfig.CHEST_ENCHANT_SCROLL_CHANCE_MULTIPLIER_KEY);
 		
 		final NpcTemplate mob = template();
 		final DropGroupHolder group = new DropGroupHolder(20);
@@ -61,8 +62,6 @@ public class EnchantScrollRateTest
 		group.addDrop(new DropHolder(DropType.DROP, SCROLL, 1, 1, 30));
 		group.addDrop(new DropHolder(DropType.DROP, ORE, 1, 1, 60));
 		mob.setDropGroups(new ArrayList<>(List.of(group)));
-		mob.addSpoil(new DropHolder(DropType.SPOIL, SCROLL, 1, 1, 2));
-		mob.addSpoil(new DropHolder(DropType.SPOIL, ORE, 1, 1, 25));
 		
 		final NpcTemplate boss = template();
 		final DropGroupHolder prize = new DropGroupHolder(90);
@@ -76,9 +75,8 @@ public class EnchantScrollRateTest
 			10
 		})
 		{
-			compare("drop, killer " + above + " levels above", mob, DropType.DROP, above);
-			compare("spoil, killer " + above + " levels above", mob, DropType.SPOIL, above);
-			compare("raid-like group, killer " + above + " levels above", boss, DropType.DROP, above);
+			compare("drop, killer " + above + " levels above", mob, above);
+			compare("scroll in half of them, killer " + above + " levels above", boss, above);
 		}
 		
 		if (_failed > 0)
@@ -90,12 +88,10 @@ public class EnchantScrollRateTest
 	}
 	
 	/** The scrolls fall three times as often, at most at every kill that the level gap allows; the other items as before. */
-	private static void compare(String what, NpcTemplate template, DropType type, int above) throws Exception
+	private static void compare(String what, NpcTemplate template, int above) throws Exception
 	{
-		RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER = 1;
-		final Map<Integer, Integer> before = count(template, type, above);
-		RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER = 3;
-		final Map<Integer, Integer> after = count(template, type, above);
+		final Map<Integer, Integer> before = count(template, 1, above);
+		final Map<Integer, Integer> after = count(template, 3, above);
 		final double most = above == 0 ? KILLS : KILLS * 0.1;
 		for (int item : before.keySet())
 		{
@@ -111,15 +107,16 @@ public class EnchantScrollRateTest
 		}
 	}
 	
-	private static Map<Integer, Integer> count(NpcTemplate template, DropType type, int above) throws Exception
+	private static Map<Integer, Integer> count(NpcTemplate template, double rate, int above) throws Exception
 	{
-		final Mob victim = bare(Mob.class);
+		final Box victim = bare(Box.class);
+		victim.setEnchantScrollChanceRate(rate);
 		final Killer killer = bare(Killer.class);
 		killer._above = above;
 		final Map<Integer, Integer> result = new HashMap<>();
 		for (int i = 0; i < KILLS; i++)
 		{
-			final var items = template.calculateDrops(type, victim, killer);
+			final var items = template.calculateDrops(DropType.DROP, victim, killer);
 			if (items != null)
 			{
 				for (ItemHolder item : items)
@@ -145,9 +142,9 @@ public class EnchantScrollRateTest
 		return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
 	}
 	
-	private static class Mob extends Monster
+	private static class Box extends Chest
 	{
-		private Mob()
+		private Box()
 		{
 			super(null);
 		}
