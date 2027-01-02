@@ -548,9 +548,11 @@ class Character:
         except Drowning as why:
             breath.watching = False
             shore = breath.shore()
-            log.warning("%s: %s", why, f"to the shore at {shore}" if shore else "no shore in reach")
+            log.warning("%s: %s", why, f"to the shore at {shore}" if shore else "no shore in reach, a scroll")
             if shore is not None:
                 self.traveller.nav.move_to(shore, arrive=10.0, timeout=60.0)
+            else:
+                self.traveller.escape()
             return True
         except DrownsAshore:
             self._breath_logins.append(time.time())
