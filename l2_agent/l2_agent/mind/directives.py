@@ -60,7 +60,12 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     # to a hunting place by its name ("Ruins of Agony"), as the party's leader wrote it; level: whose monsters
     # leader: who is followed past the monsters on the way; alone: whether it may pass them by itself
     # part: the hunt of the clan's quest the party goes to (l2_agent.clan.ambition.GROUNDS), all the way together
-    "travel": {"place": (str, True), "level": (int, False), "leader": (str, False), "alone": (bool, False), "elsewhere": (bool, False), "part": (str, False)},
+    "travel": {"place": (str, True), "level": (int, False), "leader": (str, False), "alone": (bool, False), "elsewhere": (bool, False), "part": (str, False),
+               "raid": (int, False)},  # raid: to the meeting place by that raid boss
+    # to a raid boss to see whether it stands there; it stays where it looked from (l2_agent.raid.scout)
+    "scout": {"raid": (int, True)},
+    # somebody told of a raid boss: state is alive, killed or gone
+    "raid_news": {"raid": (int, True), "state": (str, True), "who": (str, False)},
     "log_out": {},
     "say": {"channel": (str, True), "text": (str, True), "to": (str, False),
             "missing": (dict, False)},  # effect -> seconds: dropped if every one has more left by the time it is typed
@@ -224,6 +229,8 @@ def parse_command(command: dict) -> Directive:
         _check_args(kind, args, BIAS_ARGS)
     elif kind in ACTIONS:
         _check_args(kind, args, ACTIONS[kind])
+        if "raid" in args and raid_boss(args["raid"]) is None:
+            raise CommandError(f"{kind}: raid is the npc id of a raid boss")
         if kind == "go_to" and not (args.get("player") or args.get("town") or ("x" in args and "y" in args)):
             raise CommandError("go_to: give player, x/y(/z) or town")
         if kind == "say" and args["channel"] not in CHANNELS:

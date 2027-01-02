@@ -13,6 +13,11 @@ $M do '{"kind":"party_play","args":{"leader":"Name","raid":25001}}' --why "..." 
 | `book.py` | bosses, guards, their numbers, places, drops. The knowledge service holds them (`kbservice/bosses.json`, written by `python -m geo.raids` from the server's SQL and datapack); an agent keeps only those it asked for |
 | `forecast.py` | can this party take it: time, damage to the tank against heals, MP and potions |
 | `prize.py` | what the drop is worth to one character (its gear, its prices, the party's level) |
+| `memory.py` | what a player knows of the bosses (seen alive, killed, gone, by itself or as told) and its trips; a lost fight makes it careful, a won one bolder |
+| `judge.py` | whether a party can take a boss in the eyes of one player (forecast, its experience, how much it dares), and the role it lacks |
+| `wish.py`, `choice.py` | how much a player feels like a raid (persona, aims, mood, never the class) and which bosses tempt it: drop, road, risk, whether it is likely to be there |
+| `road.py`, `scout.py` | the meeting place before a boss, the quietest lookout; who goes ahead to see whether it stands there (directive `scout`) |
+| `desk.py` | all of that in the agent's status (`raids`), and what it notices as it plays. On with `--raids` / `L2_RAIDS=1` |
 | `permit.py` | leave to fight one boss; without it raid monsters are no targets anywhere |
 | `roles.py` | main tank on the boss, the others on the guards one by one, who heals whom |
 | `play.py` | the steps: go, ready, fight, retreat, regroup, loot |
@@ -32,3 +37,11 @@ What the lost trial of 2026-12-31 (Zombie Lord Crowl, all nine dead) taught:
   when the boss had less than half of its HP left.
 - Archers switch off the stances that eat MP, and keep their MP for the shots.
 
+## Parties for a boss
+
+With `--raids` the agents gather by themselves, in the chat alone (`society/raid_outing.py`, its lines in `society/raid_talk.py`):
+a wish, a boss drawn from those that tempt, "збираю паті на рб Kutus 21-31, треба танк і хіл", a friend or a member who goes to see
+whether it stands there and waits by it, "всі готові?", the trip, goodbye. They set out when the one who gathers thinks that
+the party as it is can take the boss. An empty or taken place: another boss, or "відбій". `tests/raid_world.py` plays whole
+evenings of it without a server. New tables: `store/sql/003_raids.sql`. The knowledge service has a new question (`way_to`):
+restart it with the agents.

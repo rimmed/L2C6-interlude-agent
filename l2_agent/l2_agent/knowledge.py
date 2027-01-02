@@ -344,6 +344,11 @@ class Knowledge:
         """
         return self._around("tough_at", points, level)
 
+    def way_to(self, point: Point, level: int) -> dict | None:
+        """``exit`` of the gatekeeper next to a point, and the monsters on the ``way`` from it; ``None`` as with :meth:`fierce_at`."""
+        found = self._around("way_to", [point], level)
+        return found[0] if found else None
+
     def _around(self, question: str, points: list[Point], level: int) -> list[int] | None:
         if not points:
             return []
