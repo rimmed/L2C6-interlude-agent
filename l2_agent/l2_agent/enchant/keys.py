@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from .rules import SCROLLS
 
-THIEF_KEY = 1661
+ADENA, THIEF_KEY = 57, 1661
 UNLOCK = 27
 #: the highest chest each level of Unlock opens, and the Thief Keys it takes
 UNLOCKS = (23, 27, 31, 35, 39, 43, 47, 51, 55, 59, 63, 67, 71, 99)
@@ -32,8 +32,11 @@ OFF = 0.4
 LEAST_CHANCE = 0.6
 #: merchants' tax on a Thief Key
 TAX = 1.2
-#: levels of chests that stand where a character hunts, around its own
-BELOW, ABOVE = 9, 3
+#: levels of chests worth a key of its own, around the character's: see :func:`_falls`
+BELOW, ABOVE = 6, 3
+#: the server (``Rates.ini``): whoever is so many levels over what it kills gets the full chance of a drop, and from there it
+#: sinks to a tenth: for things, for adena. 2027-01-02: 153 of 203 chests opened in six hours were 6 levels below or more
+THINGS_FALL, ADENA_FALLS, FALLS_TO = (5, 10), (8, 15), 0.1
 #: chests a dagger carries Thief Keys for, and when it thinks of new ones
 CHESTS_AHEAD, CHESTS_LEFT = 12, 3
 #: keys of a grade it keeps for itself
@@ -48,6 +51,12 @@ def read_chests(rows: dict) -> dict[int, tuple[int, bool, tuple[tuple[int, float
     """npc id -> (level, a box and no mimic, ((item id, pieces an opening), ...), times as many scrolls with Unlock)."""
     return {int(i): (int(level), bool(box), tuple((int(item), float(n)) for item, n in gives), float(more[0]) if more else 1.0)
             for i, (level, box, gives, *more) in rows.items()}
+
+
+def _falls(item_id: int, over: int) -> float:
+    """The share of the chance that is left for who is ``over`` levels over the chest."""
+    full, least = ADENA_FALLS if item_id == ADENA else THINGS_FALL
+    return 1.0 - (1.0 - FALLS_TO) * min(max((over - full) / (least - full), 0.0), 1.0)
 
 
 @dataclass(frozen=True)
@@ -76,13 +85,15 @@ class KeyRing:
 
     # -- the chests ----------------------------------------------------------------------------------------------------
 
-    def chest_worth(self, level: int, worth: Callable[[int], float] | None = None, unlock: bool = False) -> float:
-        """What a chest of about ``level`` holds for a key or for Unlock, the mimics among them counted as empty."""
+    def chest_worth(self, level: int, worth: Callable[[int], float] | None = None, over: int = 0, unlock: bool = False) -> float:
+        """What a chest of about ``level`` holds for who is ``over`` levels over it and opens it with a key or with Unlock;
+        the mimics among them counted as empty."""
         boxes = [(abs(at - level), gives, more) for at, box, gives, more in self.table.values() if box]
         if not boxes:
             return 0.0
         _, gives, more = min(boxes, key=lambda b: b[0])
-        return 0.5 * sum(n * (more if unlock and item in SCROLLS else 1.0) * (worth or self.worth)(item) for item, n in gives)
+        return 0.5 * sum(n * _falls(item, over) * (more if unlock and item in SCROLLS else 1.0) * (worth or self.worth)(item)
+                         for item, n in gives)
 
     def keen(self) -> float:
         """0-1: how much this player likes to open chests."""
@@ -112,7 +123,8 @@ class KeyRing:
 
     def best(self, level: int, ready: Callable[[Way], bool] = lambda way: True) -> Way | None:
         """The way worth most of those ``ready``; ``None``: none is worth it."""
-        ways = [(self.chest_worth(level, unlock=not way.item_id) * way.chance - way.cost, way.chance, way)
+        over = int(self.session.char.level) - level
+        ways = [(self.chest_worth(level, over=over, unlock=not way.item_id) * way.chance - way.cost, way.chance, way)
                 for way in self.ways(level) if ready(way)]
         gain, _, way = max(ways, key=lambda w: w[:2], default=(0.0, 0.0, None))
         return way if gain > 0 else None
@@ -155,7 +167,7 @@ class KeyRing:
         grade = DELUXE.get(int(item_id))
         if grade is None or grade < 2:  # no chest is below level 21
             return 0.0
-        holds = self.chest_worth(10 * grade + 3, lambda i: 1.0 if i == 57 else 0.5 * self.session.knowledge.item_price(i))
+        holds = self.chest_worth(10 * grade + 3, lambda i: 1.0 if i == ADENA else 0.5 * self.session.knowledge.item_price(i))
         return KEY_SHARE * holds
 
     def wants(self) -> dict[int, tuple[int, int]]:
