@@ -112,6 +112,8 @@ SELF_SUPPLY_BELOW, SELF_SUPPLY_AGAIN_S = 50, 1800.0
 #: below this height are the catacombs and necropolises: the way in is a Ziggurat gatekeeper of the Seven Signs, which
 #: the agent cannot pass yet, so a scroll to town is a way out without a way back (Borvik went for shots and stayed)
 NO_WAY_BACK_Z = -7000
+#: the steps of the directive ``rift`` -> what the gate does (``enter`` takes the tier)
+RIFT_STEPS = {"go": "to_waiting_room", "change": "change_room", "give_up": "give_up", "home": "home"}
 #: the potions the status counts one by one: haste (attack speed, then run speed), healing, mana
 POTIONS_SHOWN = (1375, 735, 1374, 734, 1539, 1061, 1060, 728, 726)
 SCROLL_OF_ESCAPE = 736
@@ -993,6 +995,8 @@ class Mind:
             return self._market(k, a, d.created)
         if k == "signs":
             return self._signs(a)
+        if k == "rift":
+            return self._rift(a)
         if k in ("clan", "clan_leave"):
             desk = c.clan_desk
             if desk is None:
@@ -1248,6 +1252,22 @@ class Mind:
         else:
             return False, f"no Seven Signs step {step}"
         return ok, d.cycle.describe() + ("" if ok else f"; {d.refusal or d.priest.refusal or d.dungeons.refusal}")
+
+    def _rift(self, a: dict) -> tuple[bool, str]:
+        """One step of the way to the Dimensional Rift, through it or back (:class:`rift.gate.RiftGate`)."""
+        gate, step = self.character.rift, a["step"]
+        if gate is None:
+            return False, "the Rift is off for this character"
+        if step == "enter":
+            tier = a.get("tier") or getattr(gate.book.tier(self.session.char.level), "number", None)
+            if tier is None:
+                return False, "no part of the Rift suits this level"
+            ok = gate.enter(int(tier))
+        elif step in RIFT_STEPS:
+            ok = getattr(gate, RIFT_STEPS[step])()
+        else:
+            return False, f"no step {step} of the Rift"
+        return ok, f"at {self.session.position}" if ok else gate.refusal
 
     def _market(self, k: str, a: dict, created: float = 0.0) -> tuple[bool, str]:
         """The market's actions: the own store, someone's store, the warehouse."""

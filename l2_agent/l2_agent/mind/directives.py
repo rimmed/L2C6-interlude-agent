@@ -86,6 +86,9 @@ ACTIONS: dict[str, dict[str, tuple[type | tuple, bool]]] = {
     # the Seven Signs (l2_agent.signs): step is look, join, contribute, exchange, reward, aa, hunt or mammon; join
     # may name the side (dawn / dusk) and the seal (1 Avarice, 2 Gnosis, 3 Strife), a hunt its minutes
     "signs": {"step": (str, True), "cabal": (str, False), "seal": (int, False), "minutes": ((int, float), False)},
+    # the Dimensional Rift (l2_agent.rift): step is go (to its waiting room), enter (the leader; the tier of its level
+    # without one), change (the room), give_up (the party back into the waiting room) or home (to the town)
+    "rift": {"step": (str, True), "tier": (int, False)},
     # the clan (l2_agent.clan). clan_invite: a player in sight, into a unit (0 the clan, -1 its academy); clan_answer:
     # the open invitation; clan_rank: grade 1 (deputy) .. 5 (member); clan: a step of the clan's desk (create,
     # ranks, level_up, give, bring, bank, skills, academy, guard, knights, halls, bid, ally, own), steer: the leader's wishes
