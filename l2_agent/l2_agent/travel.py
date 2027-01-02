@@ -61,8 +61,6 @@ ESCAPE_TRIES = 3
 MUTE_S = 300.0
 #: a walk after them that got no farther than this: the character does not walk either
 FROZEN = 60.0
-#: the message of a second without breath, and it is looked for in the last so many seconds
-DROWNS, DROWNS_S = 297, 10
 #: a destination no way leads on from, or that the character died on the way from, is not taken for so long
 DEAD_END_S = 3600.0
 #: ... nor one from which the walk was lost so many times
@@ -86,6 +84,8 @@ HARSH_THERE = 2000.0
 HARSH_KEPT = 40
 #: its cast begins within this; after the server's word that a cast was broken off (one comes with the jump too) so long
 BEGINS_S, BROKEN_S = 4.0, 1.0
+#: blows counted this long tell whether it lives to the end of the cast
+DOOM_S = 2.0
 #: the chat command /unstuck: an escape to the nearest town for nothing, whose cast takes five minutes
 UNSTUCK, UNSTUCK_CAST_S = 52, 310.0
 #: monsters come to who stands that long: so many times it fights them off and begins the cast anew, each fight so long
@@ -388,16 +388,6 @@ class Traveller:
         self._trip = (trip, target, now)
         return trip
 
-    def drowns_ashore(self) -> bool:
-        """
-        In a town, and still short of breath: the server began the drowning twice (``Player.startWaterTask``) and ends it
-        once, so it goes on wherever the character is, past its deaths too (2026-12-27: thirty of them in two hours).
-        """
-        s, now = self.session, time.time()
-        x, y, _ = s.position
-        return sum(1 for at, message, _ in s.journal.messages if message == DROWNS and now - at < DROWNS_S) >= DROWNS_S // 2 \
-            and any(stands.distance(x, y) < IN_TOWN for _, stands, _ in self._towns())
-
     def _shut_in(self) -> bool:
         """The character is in a hole: nowhere around it is there a way to a spot a little farther off."""
         geomap, here = self.nav.geomap, Point(*self.session.position)
@@ -540,8 +530,13 @@ class Traveller:
         if not s.world.dead:
             spot = Point(*s.position)
             if fighter.attackers():
+                # it stopped for a weak one and a strong one came: 2027-01-01 a healer alone stood and healed itself to death
+                if fighter.runs_on():
+                    return
                 began = time.time()
-                fighter.defend(LONG_FIGHT_S)
+                fighter.defend(LONG_FIGHT_S, or_run=True)
+                if not s.world.dead and fighter.attackers() and fighter.runs_on():
+                    return
                 self._fights.append(spot)
                 if time.time() - began >= LONG_FIGHT_S and fighter.attackers():
                     self._fights.extend([spot] * STUCK_FIGHTING[0])  # they do not come to an end
@@ -934,10 +929,10 @@ class Traveller:
 
     def _clear_to_read(self, timeout: float = 180.0) -> None:
         """What attacks breaks the cast of a scroll: it is fought, or run from."""
-        if self.fighter.runs_on():
+        if not self.fighter.runs_on():
+            self.fighter.defend(timeout=timeout, or_run=True)
+        if self.fighter.attackers() and self.fighter.runs_on():
             self.fighter.shake_off()
-        else:
-            self.fighter.defend(timeout=timeout)
 
     def _read_escape(self) -> bool:
         s = self.session
@@ -962,7 +957,28 @@ class Traveller:
             """It never began."""
             return time.time() - read_at > BEGINS_S and s.world.cast_until <= read_at and s.cast_broken_at <= read_at
 
-        s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or broken() or ignored(), ESCAPE_CAST_S)
+        struck: list[tuple[float, float]] = []
+
+        def doomed() -> bool:
+            """
+            It would be dead before the scroll is read. 2027-01-01: a healer stood still under two wolves for the ten seconds
+            it took them, not half through with the cast.
+            """
+            if not self.fighter.attackers():
+                struck.clear()
+                return False
+            now, hp = time.time(), s.char.cur_hp
+            if not struck:
+                struck.append((now, hp))
+            since, before = struck[0]
+            return now - since >= DOOM_S and (before - hp) / (now - since) * (s.world.cast_until - now) > hp
+
+        s.wait_until(lambda: s.world.teleports > teleports or s.world.dead or broken() or ignored() or doomed(), ESCAPE_CAST_S)
+        if s.world.teleports == teleports and not s.world.dead and doomed():
+            s.journal.hint(INTERRUPTED, "it would not live to the end of the cast")
+            s.send(packets.build_target_cancel(cast_too=True))
+            s.idle(0.5)
+            return False
         if s.world.teleports == teleports and not s.world.dead and ignored():
             s.journal.hint(REFUSED, "the server did nothing")
             s.send(packets.build_target_cancel(cast_too=True))

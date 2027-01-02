@@ -242,6 +242,7 @@ public abstract class Creature extends WorldObject
 	private boolean _allSkillsDisabled;
 	
 	private final byte[] _zones = new byte[ZoneId.getZoneCount()];
+	private ZoneRegion _lastZoneRegion;
 	protected final Location _lastZoneValidateLocation = new Location(getX(), getY(), getZ());
 	
 	private final StampedLock _attackLock = new StampedLock();
@@ -4344,6 +4345,29 @@ public abstract class Creature extends WorldObject
 		return arrived;
 	}
 	
+	/**
+	 * Revalidates the zones of the region the creature is in, and after a step out of another region the zones of that one as well.<br>
+	 * A zone that ends at the border of a region is not known to the next region, and {@link #updatePosition()} does not go through {@link #setXYZ(int, int, int)}:<br>
+	 * who walked out of such a water went on drowning on dry land.
+	 * @param region the region the creature is in
+	 */
+	protected void revalidateZones(ZoneRegion region)
+	{
+		if (isTeleporting()) // Nothing is revalidated before its end.
+		{
+			return;
+		}
+		
+		final ZoneRegion last = _lastZoneRegion;
+		_lastZoneRegion = region;
+		if ((last != null) && (last != region))
+		{
+			last.revalidateZones(this);
+		}
+		
+		region.revalidateZones(this);
+	}
+	
 	public void revalidateZone(boolean force)
 	{
 		// This function is called too often from movement code.
@@ -4357,7 +4381,7 @@ public abstract class Creature extends WorldObject
 		final ZoneRegion region = ZoneManager.getInstance().getRegion(this);
 		if (region != null)
 		{
-			region.revalidateZones(this);
+			revalidateZones(region);
 		}
 		else // Precaution. Moved at invalid region?
 		{

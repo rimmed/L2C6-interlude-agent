@@ -68,6 +68,8 @@ STORE_PACKETS = (G.PRIVATE_STORE_MSG_SELL, G.PRIVATE_STORE_MSG_BUY, G.PRIVATE_ST
                  G.PRIVATE_STORE_MANAGE_LIST_SELL, G.PRIVATE_STORE_MANAGE_LIST_BUY, G.RECIPE_SHOP_MSG, G.RECIPE_SHOP_SELL_LIST)
 #: a cast was broken off (MagicSkillCanceled)
 MAGIC_SKILL_CANCELED = 0x49
+#: a bar with a colour (SetupGauge), and the colour of the breath: it starts under water and is taken away outside
+SETUP_GAUGE, BREATH_BAR = 0x6D, 2
 #: the party window's packets: from PartySmallWindowAll to PartySmallWindowUpdate
 PARTY_PACKETS = (0x4E, 0x52)
 #: ExPackets the session reads
@@ -81,7 +83,7 @@ CHANNELS = {packets.CHAT_ALL: "all", packets.CHAT_SHOUT: "shout", packets.CHAT_W
 CHAT_KEPT = 200
 #: incoming packets the session or the world state (l2_actor.world) reads
 HANDLED = {int(p) for p in G} - {int(G.ACQUIRE_SKILL_INFO), int(G.ACQUIRE_SKILL_DONE),
-                                 int(G.EX_PACKET)} | PACKETS | SELECTION_PACKETS | {0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT} | {
+                                 int(G.EX_PACKET)} | PACKETS | SELECTION_PACKETS | {SETUP_GAUGE, 0xFE00 | EX_COMPASS_ZONE, 0xFE00 | EX_STORAGE_MAX_COUNT} | {
                                      0xFE00 | sub for sub in CLAN_EX_PACKETS}
 
 
@@ -257,6 +259,10 @@ class Session:
         self._unseen: dict[int, float] = {}
         self._hits_us: set[int] = set()
         self.raise_due = 0.0
+        #: the server shows the bar of the breath: by its count the character is under water
+        self.short_of_breath = False
+        #: it is under water on purpose (``signs.dungeon``)
+        self.diving = False
         self.party_answer: tuple[int, float] | None = None
         #: who asks for a trade (object id, time), the open trade and how the last one ended (1 done, 0 cancelled)
         self.trade_request: tuple[int, float] | None = None
@@ -550,6 +556,10 @@ class Session:
             if struct.unpack_from("<i", body, 1)[0] == char.object_id:
                 self.cast_broken_at = now
                 self.world.cast_until = min(self.world.cast_until, now)  # free to fight at once
+        elif pid == SETUP_GAUGE and len(body) >= 9:
+            colour, left = struct.unpack_from("<ii", body, 1)
+            if colour == BREATH_BAR:
+                self.short_of_breath = left > 0
         elif pid == G.CHANGE_WAIT_TYPE and len(body) >= 9:
             oid, wait_type = struct.unpack_from("<ii", body, 1)
             if oid == char.object_id:

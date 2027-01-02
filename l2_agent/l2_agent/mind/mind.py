@@ -251,6 +251,8 @@ class Mind:
             self.port.write_events([e.line() for e in self.feed.take()])
             if self.port.status_due(now):
                 self.port.write_status(self.status())
+        except Frozen:  # of a wait in here: the character has to log in again, or swim ashore
+            raise
         except Exception:  # the mind must never stop the game
             log.exception("Mind tick")
 

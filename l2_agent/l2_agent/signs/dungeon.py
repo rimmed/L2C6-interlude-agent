@@ -300,19 +300,23 @@ class Dungeons:
     def _swim_legs(self, legs: list[Point]) -> bool:
         """Swim the legs one after the other, a refused one once again; ``False`` as soon as the server keeps one back."""
         s = self.session
-        for leg in legs:
-            for _ in range(2):
-                dest = self._swim(leg)
-                if dest is not None and math.dist(dest, (leg.x, leg.y, leg.z)) < LEG_MISS:
-                    break
+        s.diving = True
+        try:
+            for leg in legs:
+                for _ in range(2):
+                    dest = self._swim(leg)
+                    if dest is not None and math.dist(dest, (leg.x, leg.y, leg.z)) < LEG_MISS:
+                        break
+                    if s.world.dead:
+                        return False
+                    log.info("Swim leg to %s: the server took the character to %s", (leg.x, leg.y, leg.z), dest)
+                else:
+                    return False
                 if s.world.dead:
                     return False
-                log.info("Swim leg to %s: the server took the character to %s", (leg.x, leg.y, leg.z), dest)
-            else:
-                return False
-            if s.world.dead:
-                return False
-        return True
+            return True
+        finally:
+            s.diving = False
 
     # -- out -------------------------------------------------------------------------------------------------------
 

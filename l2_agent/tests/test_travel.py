@@ -363,7 +363,7 @@ class JourneyTest(unittest.TestCase):
         t = self.start(self.GATE)
         del t.escape
         attackers, reads = [1], []
-        t.fighter = SimpleNamespace(attackers=lambda: attackers, outclassed=lambda: False, runs_on=lambda: False, defend=lambda timeout: attackers.clear())
+        t.fighter = SimpleNamespace(attackers=lambda: attackers, outclassed=lambda: False, runs_on=lambda: False, defend=lambda timeout, or_run: attackers.clear())
         t.session.journal._stack[0].kind = "escape"
 
         def read() -> bool:
@@ -397,7 +397,7 @@ class JourneyTest(unittest.TestCase):
         s.char = SimpleNamespace(level=41, class_id=1, cur_hp=90, max_hp=100)
         t._fights, t._run_until = deque(maxlen=8), 0.0
 
-        def defend(timeout):
+        def defend(timeout, or_run):
             clock[0] += timeout
 
         t.fighter = SimpleNamespace(deaths=0, attackers=lambda: [1], outclassed=lambda: False, runs_on=lambda: False, defend=defend)
@@ -408,15 +408,47 @@ class JourneyTest(unittest.TestCase):
             s.char.cur_hp = 30
             self.assertTrue(t._disturbed())  # no longer: too little HP
 
-    def test_drowns_in_a_town(self):
-        t, now = self.start(self.GATE), time.time()
-        t.session.journal = SimpleNamespace(messages=[(now - n, 297, []) for n in range(9)])
-        self.assertTrue(t.drowns_ashore())
-        t.session.journal.messages = [(now - 30 - n, 297, []) for n in range(9)]
-        self.assertFalse(t.drowns_ashore())  # out of the water since
-        t = self.start(self.GOAL)
-        t.session.journal = SimpleNamespace(messages=[(now - n, 297, []) for n in range(9)])
-        self.assertFalse(t.drowns_ashore())  # perhaps a lake
+    def test_a_strong_one_joins_the_fight_with_a_weak_one(self):
+        """2027-01-01: a healer alone had stopped for a weak monster; a strong one came, and it stood there until it was dead."""
+        t, strong, fights = self.start(Point(0, 0, 0)), [], []
+        t.session.char = SimpleNamespace(level=39, class_id=15, cur_hp=90, max_hp=100)
+        t._fights = deque(maxlen=8)
+
+        def defend(timeout, or_run):
+            fights.append(or_run)
+            strong.append(1)
+
+        t.fighter = SimpleNamespace(deaths=0, attackers=lambda: [1], runs_on=lambda: bool(strong), defend=defend)
+        t._deal_with_it()
+        t._deal_with_it()
+        self.assertEqual(fights, [True], "the walk goes on then")
+
+    def test_no_scroll_to_the_end_for_one_that_would_be_dead_before(self):
+        t, now, left = self.start(Point(0, 0, 0)), [1000.0], []
+        s = t.session
+        t.nav, t.observer = SimpleNamespace(stand_up=lambda: None), None
+        s.items_of, s.send, s.cast_broken_at = lambda _i: [{"object_id": 1}], lambda _p: None, 0.0
+        s.world = SimpleNamespace(teleports=0, dead=False, events=SimpleNamespace(deaths=0), cast_until=0.0)
+        t.fighter = SimpleNamespace(attackers=lambda: [1])
+
+        def read(blow: float) -> float:
+            """Its HP when it gives the scroll up, or at the end of the cast."""
+            s.char, s.world.cast_until = SimpleNamespace(cur_hp=1000.0), now[0] + 21.0
+
+            def wait_until(cond, seconds):
+                end = now[0] + seconds
+                while not cond() and now[0] < end and s.char.cur_hp > 0:
+                    now[0] += 0.5
+                    s.char.cur_hp -= blow / 2
+                left.append(s.char.cur_hp)
+
+            s.wait_until, s.idle = wait_until, lambda _s: None
+            with mock.patch("l2_agent.travel.time.time", lambda: now[0]):
+                t._read_escape()
+            return left[-1]
+
+        self.assertGreater(read(100.0), 700)
+        self.assertLess(read(10.0), 800, "it lives through this: read on")
 
     def test_the_whole_island(self):
         self.assertEqual(realm(Point(-118618, 224000, 0)), "island")

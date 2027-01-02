@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from l2_client import packets
 
 from . import likes
+from .breath import Breath, Drowning, DrownsAshore
 from .clan.ambition import ClanAmbition
 from .clan.desk import ClanDesk
 from .clan.proof import AllianceProof
@@ -63,7 +64,7 @@ from .skills import SkillTrainer
 from .steps import HUNTS
 from .store import AgentStore, open_store
 from .trade import Trader
-from .travel import Frozen, Traveller
+from .travel import Traveller
 from .trial_report import TrialReport
 from .waytaste import WayTaste
 from .windowtrip import SCROLL_OF_ESCAPE
@@ -205,6 +206,9 @@ class Character:
         self.store = self.agent_store.character(login.account, self.home)
         self.state = State.load(self.store.state)
         self.done = False
+        #: watches the breath; when it logged in again because it drowned on dry land
+        self.breath: Breath | None = None
+        self._breath_logins: list[float] = []
         #: the level its gear was put on for
         self._dressed_at = 0
         #: the character left the game with an offline store: the session is over, the store stays
@@ -340,6 +344,8 @@ class Character:
         s.tickers.append(SightWriter(self).tick)
         s.tickers.append(self.arms.tick)
         s.tickers.append(HeapKeeper().tick)
+        self.breath = Breath(s, self.geomap, lambda: self.in_fight or self.fighter.mates_hit(),
+                             self._breath_logins)
         log.info("%s plays %s; wants %s", self.agent, self.account,
                  self.career.profession.name if self.career else f"level {GOAL_LEVEL}")
         self.errands.settle(3.0)
@@ -479,14 +485,32 @@ class Character:
 
     def play_round(self) -> bool:
         """Choose one thing to do and do it; ``False`` when the character has reached its goal."""
+        breath = self.breath
+        if breath is None:
+            return self._play_round()
+        breath.watching = True
+        try:
+            return self._play_round()
+        except Drowning as why:
+            breath.watching = False
+            shore = breath.shore()
+            log.warning("%s: %s", why, f"to the shore at {shore}" if shore else "no shore in reach")
+            if shore is not None:
+                self.traveller.nav.move_to(shore, arrive=10.0, timeout=60.0)
+            return True
+        except DrownsAshore:
+            self._breath_logins.append(time.time())
+            raise
+        finally:
+            breath.watching = False
+
+    def _play_round(self) -> bool:
         if self.left_offline:
             self.done = True
             return False
         s = self.session
         if s.world.dead:
             self.fighter.revive()
-        if self.traveller.observer is None and self.traveller.drowns_ashore():
-            raise Frozen("it drowns in a town")
         if not s.world.dead and not self.fighter.attackers():
             if self.career is not None and self.equipment.gear.favourite != self.career.favourite():
                 self.equipment.gear.favourite = self.career.favourite()
@@ -548,6 +572,8 @@ class Character:
         windows are served). A monster at it ends the pause and is fought: 2026-12-26 a character without a way anywhere
         chose the shop 900 times in two minutes while one hit it.
         """
+        if self.left_offline:  # out of the game: 2027-01-01 one waited here on the closed connection and crashed
+            return
         if took >= (QUICK_FAIL_S if not ok else QUICK_STEP_S):
             self._quick_fails = 0
             return
@@ -559,7 +585,9 @@ class Character:
             log.info("%d quick steps in a row: a pause of %.0f s", self._quick_fails, pause)
         self.session.wait_until(lambda: self.in_fight, pause)
         if self.in_fight and not self.session.world.dead:
-            self.fighter.defend(timeout=DEFEND_S)
+            self.fighter.defend(timeout=DEFEND_S, or_run=True)
+            if self.in_fight and self.fighter.runs_on():
+                self.fighter.shake_off()
             self.session.idle(1.0)  # one out of reach is not fought: no spin then either
 
     def pause(self, seconds: float, until=lambda: False) -> None:

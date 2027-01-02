@@ -1656,7 +1656,7 @@ public class Player extends Playable
 		
 		_lastZoneValidateLocation.setXYZ(this);
 		
-		ZoneManager.getInstance().getRegion(this).revalidateZones(this);
+		revalidateZones(ZoneManager.getInstance().getRegion(this));
 		
 		if (GeneralConfig.ALLOW_WATER)
 		{

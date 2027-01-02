@@ -435,17 +435,14 @@ public abstract class ZoneType extends ListenersContainer
 	 */
 	public void removeCharacter(Creature creature)
 	{
-		// Was the character inside this zone?
-		if (_characterList.containsKey(creature.getObjectId()))
+		// Was the character inside this zone? Only one of two threads may take it out.
+		if (_characterList.remove(creature.getObjectId()) != null)
 		{
 			// Notify to scripts.
 			if (EventDispatcher.getInstance().hasListener(EventType.ON_CREATURE_ZONE_EXIT, this))
 			{
 				EventDispatcher.getInstance().notifyEventAsync(new OnCreatureZoneExit(creature, this), this);
 			}
-			
-			// Unregister player.
-			_characterList.remove(creature.getObjectId());
 			
 			// Notify Zone implementation.
 			onExit(creature);
