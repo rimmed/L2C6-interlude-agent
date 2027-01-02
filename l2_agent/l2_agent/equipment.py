@@ -183,6 +183,8 @@ class Equipment:
         self.wish = None
         #: (item id, the merchant's price) -> whether a player sold it one as good for less (``MarketDesk.before_merchant``)
         self.of_players: Callable[[int, int], bool] | None = None
+        #: its pets (``pets.keeper.PetKeeper``), ``None``: it keeps none
+        self.pets = None
         #: adena the shops must leave: the fare of the next journey
         self.kept = 0
         #: adena the gear must leave, e.g. a leader's for its clan's next level (shots and potions are bought all the same)
@@ -289,6 +291,9 @@ class Equipment:
         budget = s.adena - self.kept - self.saved() - (self.cfg.reserve if s.char.level < 14 else max(self.cfg.reserve, 10000))
         worn = self._worn()
         offers = self._on_sale(merchants, worn) + self._in_exchange(merchants, worn) if merchants else []
+        bare = self.bare()
+        if bare:  # a weapon before all else
+            offers = [o for o in offers if _slot(k.item(o["item"])) == "weapon"] or offers
         # a player far behind with the weapon saves for one: only cheap pieces of armor until then
         least: dict[int, int] = {}
         for o in offers:
@@ -309,7 +314,7 @@ class Equipment:
             if stopgap is not None:  # it has better for the level it lost
                 purse = min(purse, stopgap)
             # what fills in for the gear of its level: the strongest at once, not one cheap piece after the other
-            cost = purse if stopgap is not None else max(o["cost"], TRIFLE * s.adena, 1)
+            cost = purse if stopgap is not None or bare else max(o["cost"], TRIFLE * s.adena, 1)
             worth = better(item, gain, worn) / math.sqrt(max(cost, 1)) if gain > 0 else 0.0
             if 0 < o["price"] <= purse and worth > 0 and (best is None or worth > best["worth"]):
                 best = {**o, "worth": worth, "worn": worn.get(_slot(item), 0.0), "purse": int(purse)}
@@ -324,13 +329,13 @@ class Equipment:
         What ``merchants`` sell that suits it: the ``price``, what it is worth paying in adena (``cost``: the same), the
         price before a list was seen (``likely``), the ``gain`` in strength, the ``list`` and the ``npcs`` that have it.
         """
-        s, k, out = self.session, self.session.knowledge, []
+        s, k, out, bare = self.session, self.session.knowledge, [], self.bare()
         for row in k.buylist_rows(npc_ids=sorted(merchants)):
             item = k.item(row["item_id"])
             if item is None or item["type"] not in ("Weapon", "Armor") or not self.own.suits(item):
                 continue
             if grade_of(item) and self.wish is not None and not self.wish.from_merchant(item) \
-                    and self.own.stopgap(item, s.adena) is None:  # half dressed it does not wait for a player's
+                    and not bare and self.own.stopgap(item, s.adena) is None:  # half dressed it does not wait for a player's
                 continue
             sellers = [int(n) for n in row["npc_ids"] if int(n) in merchants]
             listed = row["price"] if not math.isnan(row["price"]) else item["price"]
@@ -393,7 +398,7 @@ class Equipment:
     def upgrade(self) -> dict | None:
         """:meth:`best_upgrade`, looked up once for the same purse: its gain, the worn piece's strength, the merchant."""
         s = self.session
-        key = (s.char.level, s.adena // 200, len(s.char.items), self.kept, self.saved() // 200)
+        key = (s.char.level, s.adena // 200, len(s.char.items), self.kept, self.saved() // 200, self.bare())
         if self._upgrade_key != key:
             self._upgrade_key, self._upgrade = key, self.best_upgrade()
         return self._upgrade
@@ -449,7 +454,7 @@ class Equipment:
     def not_for_sale(self) -> set[int]:
         """What no merchant gets now, beside :data:`KEEP`."""
         shadows = {int(i["item_id"]) for i in self.session.char.items if is_shadow(i)}  # nobody buys one, it is no reason for a shop
-        return self._skill_items() | self._own_weapons() | shadows | LENT
+        return self._skill_items() | self._own_weapons() | shadows | LENT | self._of_pets()
 
     def fetch_arms(self) -> None:
         """In a town anyway: the weapons it gets there for nothing, those that last first."""
@@ -475,15 +480,29 @@ class Equipment:
         return self.traveller is None or self.traveller.sold_here(item_id)
 
     def _buy_beast_shots(self) -> None:
-        """Soulshots for the servitor of who fights with one: for a tenth of the spare adena."""
+        """Soulshots for the servitor or pet of who fights with one: for a tenth of the spare adena."""
         s, item = self.session, servitors.BEAST_SOULSHOT
-        if s.char.class_id not in servitors.CLASSES and item not in self.wanted or s.item_count(item) >= BEAST_SHOTS_MIN:
+        if s.char.class_id not in servitors.CLASSES and item not in self.wanted and item not in self._of_pets() or s.item_count(item) >= BEAST_SHOTS_MIN:
             return
         price = max(int(self.session.knowledge.item_price(item) * 1.2), 1)
         count = min(BEAST_SHOTS_BUY, max(s.adena - self.cfg.reserve - self.kept, 0) // 10 // price)
         merchant = self.traveller.merchant(item) if count >= 50 else None
         if merchant is not None:
             self.trader.buy(merchant, {item: count})
+
+    def _of_pets(self) -> set[int]:
+        """What belongs to its pets (:class:`.pets.keeper.PetKeeper`)."""
+        return self.pets.kept() if self.pets is not None else set()
+
+    def _buy_for_pet(self) -> None:
+        """Food, a scroll to raise it and now and then a better weapon or armour for the pet."""
+        if self.pets is None:
+            return
+        k = self.session.knowledge
+        spare = max(self.session.adena - self.cfg.reserve - self.kept, 0)
+        wanted = self.pets.order(spare, lambda i: int(k.item_price(i) * TAX), lambda i: self.traveller.merchant(i) is not None)
+        if wanted:
+            self.stock(wanted)
 
     def auto_shots(self) -> None:
         """Let the server load the shots of the weapon by itself."""
@@ -509,6 +528,15 @@ class Equipment:
             if row is not None and (i["item_id"] in stash or row.get("is_sellable") is not False and k.item_price(i["item_id"]) > 0):
                 return True
         return False
+
+    def bare(self) -> bool:
+        """
+        Nothing in hand and no weapon in the bag: it broke while enchanting. 2027-01-02: two sat in their stores for 17 and 22
+        minutes so, with 2.7 and 5.2 million adena and the merchant round the corner.
+        """
+        s = self.session
+        return bool(s.char.items) and weapon_of(s) is None and "weapon" not in self.own.waiting() and not any(
+            (row := s.knowledge.item(i["item_id"])) is not None and row["type"] == "Weapon" and self.own.suits(row) for i in s.char.items)
 
     def unarmed(self) -> bool:
         """
@@ -542,6 +570,8 @@ class Equipment:
         shots = 0.0
         if shot and s.adena >= 5000 and shots_left(s, shot) < 100 and self.has_merchant(shot):  # without shots it hits much softer
             shots = 0.4 + 0.4 * care
+        if self.pets is not None and s.adena >= 5000 and self.pets.short():
+            shots = max(shots, 0.2 + 0.5 * care)
         if s.adena >= 5000 and self.out_of_arrows() and self.has_merchant(self._arrow_item()):
             shots = NEED_ARROWS
         if self.unarmed():
@@ -665,6 +695,7 @@ class Equipment:
         if s.char.death_penalty_buff_level and s.item_count(self._recovery()):
             self.recover()
         self._buy_beast_shots()
+        self._buy_for_pet()
         best = self.best_upgrade() if gear else None
         if best is not None and self._buy_piece(best):
             self.wear_best()

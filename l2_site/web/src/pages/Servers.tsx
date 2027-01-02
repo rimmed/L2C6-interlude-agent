@@ -79,7 +79,7 @@ function Now({ server }: { server: Board["servers"][number] }) {
           <Go to={to("player")}><b>{num(c.player)}</b>{plural(c.player, "людина", "людини", "людей")}</Go>
           <Go to={to("agent")}><b>{num(c.agent)}</b>{plural(c.agent, "агент", "агенти", "агентів")}</Go>
           <Go to={to("offline_shop")}><b>{num(c.offline_shop)}</b>{plural(c.offline_shop, "офлайн-крамниця", "офлайн-крамниці", "офлайн-крамниць")}</Go>
-          {c.rl > 0 && <Go to={to("rl")}><b>{num(c.rl)}</b>RL-{plural(c.rl, "актор", "актори", "акторів")}</Go>}
+          {c.rl > 0 && <Go to={to("rl")}><b>{num(c.rl)}</b>{plural(c.rl, "тестовий", "тестові", "тестових")}</Go>}
         </div>
       ) : <Note kind="bad">Хто онлайн, зараз невідомо: база не відповідає.</Note>}
       {curve.data && <Curve points={curve.data} hours={hours} />}

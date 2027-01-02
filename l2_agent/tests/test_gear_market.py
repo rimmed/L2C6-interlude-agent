@@ -529,7 +529,7 @@ class SellingLikedTest(unittest.TestCase):
             service=SimpleNamespace(offers=lambda: list(serves), hoped=lambda _offers: 9000.0, vain=lambda: 0.0),
             orders=SimpleNamespace(ready=lambda: ordered), town="Gludin", stockroom=SimpleNamespace(known=known), plan=lambda **_: [1],
             minutes_left=lambda: 120.0, market_spot=lambda: (0, 0) if on_market else None,
-            chosen=lambda way: [1] if way == "market_sell" else [], gain=lambda _way: gain,
+            chosen=lambda way: [1] if way == "market_sell" else [], to_stow=set, gain=lambda _way: gain,
             trip_gain=lambda: elsewhere if on_market else gain, buy_items=lambda: list(lacks))
         player = SimpleNamespace(
             market=desk, session=SimpleNamespace(position=(0, 0, 0)), in_fight=False, handover=None, _asks_buffs=lambda: False,

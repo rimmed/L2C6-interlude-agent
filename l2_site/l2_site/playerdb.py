@@ -13,7 +13,8 @@ ADENA = 57
 #: the milestones each kind of the chronicle is made of
 MILESTONES = {"death": ("death",), "level": ("level",), "class": ("class",), "raid": ("raid",), "clan": ("clan_joined", "clan_left")}
 #: and the events of the agents' journals
-EVENTS = {"enchant": ("enchant",), "craft": ("craft", "craft_order", "craft_service"), "party": ("party_joined", "party_left"),
+EVENTS = {"enchant": ("enchant",), "craft": ("craft", "craft_order", "craft_service"), "pet": ("pet_quest", "pet_named", "pet_lost", "pet_raise"),
+          "party": ("party_joined", "party_left"),
           "store": ("store_open", "store_close", "offline_leave", "offline_back")}
 #: the last of each kind is found by ``kind, at``; "all" leaves out what comes every minute
 ALL = (*MILESTONES, "enchant")
@@ -190,6 +191,41 @@ class PlayerDb:
         return {"id": f"d{r['deal_id']}", "at": stamp(r["at"]), "character": r["character_id"], "kind": "deal", "side": r["side"], "item_id": r["item_id"],
                 "count": int(r["count"]), "price": None if r["price"] is None else int(r["price"]), "channel": r["channel"], "town": r["town"], "person": r["person"]}
 
+    def places_of_death(self, hours: float, limit: int) -> list[dict]:
+        rows = self.db.rows("SELECT at, character_id, value, data FROM milestone WHERE kind = 'death' AND at > %s ORDER BY at DESC LIMIT %s", [_utc(hours), limit])
+        out = []
+        for r in rows:
+            data = parse(r["data"]) or {}
+            place = data.get("place")
+            if isinstance(place, list) and len(place) >= 2:
+                out.append({"at": stamp(r["at"]), "x": int(place[0]), "y": int(place[1]), "level": r["value"], "by": data.get("by")})
+        return out
+
+    # -- what belongs to clans, things and bosses ------------------------------------------------------------------------------
+
+    def of_clan(self, name: str, limit: int = 40) -> list[dict]:
+        rows = self.db.rows("SELECT m.at, m.kind, c.name FROM milestone m JOIN known_clan k ON k.clan_id = m.clan_id JOIN game_character c USING (character_id) "
+                            "WHERE k.name = %s AND m.kind IN ('clan_joined', 'clan_left') ORDER BY m.at DESC LIMIT %s", [name, limit])
+        return [{**r, "at": stamp(r["at"])} for r in rows]
+
+    def deals_of(self, item: int, days: float, limit: int = 2000) -> list[dict]:
+        """The deals between players with a price, the latest first; ``name`` is whose line it is."""
+        rows = self.db.rows("SELECT d.at, d.side, d.count, d.price, d.channel, d.town, c.name, p.name AS person FROM deal d JOIN game_character c USING (character_id) "
+                            "LEFT JOIN person p USING (person_id) WHERE d.item_id = %s AND d.at > %s AND d.channel <> 'npc' AND d.price > 0 ORDER BY d.at DESC LIMIT %s",
+                            [item, _utc(days * 24), limit])
+        return [{**r, "at": stamp(r["at"]), "count": int(r["count"]), "price": int(r["price"])} for r in rows]
+
+    def npc_deals(self, item: int, days: float) -> dict:
+        """What agents bought of it from the shops of the game, and sold to them."""
+        rows = self.db.rows("SELECT side, SUM(count) AS count, SUM(count * price) AS adena FROM deal WHERE item_id = %s AND at > %s AND channel = 'npc' GROUP BY side",
+                            [item, _utc(days * 24)])
+        return {r["side"]: {"count": int(r["count"]), "adena": int(r["adena"] or 0)} for r in rows}
+
+    def raids(self, limit: int = 1000) -> list[dict]:
+        rows = self.db.rows("SELECT m.at, m.value, c.name FROM milestone m JOIN game_character c USING (character_id) WHERE m.kind = 'raid' AND m.value IS NOT NULL "
+                            "ORDER BY m.at DESC LIMIT %s", [limit])
+        return [{"at": stamp(r["at"]), "boss": r["value"], "name": r["name"]} for r in rows]
+
     # -- who needs a look ----------------------------------------------------------------------------------------------------
 
     def many_deaths(self, hours: float, least: int) -> list[dict]:
@@ -204,6 +240,12 @@ class PlayerDb:
                            "LEFT JOIN agent_lease l USING (agent_id) WHERE COALESCE(s.ended_at, s.started_at) > %s AND (s.end_reason = 'lost' OR "
                            "s.end_reason IS NULL AND COALESCE(l.until_at, '2000-01-01') < UTC_TIMESTAMP(3)) GROUP BY s.character_id, s.host "
                            "ORDER BY runs, at DESC LIMIT 500", [_utc(hours)])
+
+    def began(self, characters: list[int]) -> dict[int, float]:
+        """Character -> when its last session began."""
+        rows = self.db.rows(f"SELECT character_id, MAX(started_at) AS at FROM play_session WHERE character_id IN ({many(characters)}) GROUP BY character_id",
+                            characters) if characters else []
+        return {r["character_id"]: stamp(r["at"]) for r in rows}
 
     def stops(self, hours: float) -> list[float]:
         """When sessions ended as they should, in order."""

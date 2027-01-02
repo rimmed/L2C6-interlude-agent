@@ -252,8 +252,9 @@ class SignsDesk:
             if d is None:
                 self.refusal = "no dungeon open for the level"
                 return False
-            if not self.dungeons.enter(d):
-                return False
+            if not self.dungeons.enter(d, until):
+                # 2027-01-02 members of a new party went on to their dungeon for eleven minutes before they came
+                return bool(until()) and not s.world.dead
         if YOKE_OF_THE_PAST not in s.quests:
             self.yoke(d.exit_keeper)
         if self.fragments is not None:

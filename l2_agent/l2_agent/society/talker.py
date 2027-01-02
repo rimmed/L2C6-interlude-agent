@@ -122,6 +122,7 @@ BANK: dict[str, tuple[str, ...]] = {
 #: questions the agent answers from its state: pattern on the skeleton -> lines
 QA: list[tuple[str, tuple[str, ...]]] = [
     (r"\b(bot|robot|ai|shi|nei?romer\w*|programa)\b", ("та ну)))", "шо?", "сам ти бот)")),
+    (r"\b(pet|drakonc\w*|straider\w*|ulublen\w*)\b|\b(tv\w+|zvat\w*) (.* )?vov[kc]\w*", ("{pet}",)),
     (r"\b(lvl|lv|level|riven|rivn\w*|lvl\w*)\b", ("{level}", "{level} лвл", "{level}, а шо")),
     (r"\b(shot\w*|soulshot\w*)\b", ("шотів {shots}", "{shots} шотів")),
     (r"\b(hotov\w*|gotov\w*|redi|ready)\b", ("готовий", "так", "+", "готовий, го", "давно)")),
@@ -218,7 +219,16 @@ def _fill(status: dict) -> dict:
     """The state words of the bank's lines."""
     return {"level": status.get("level", "?"), "area": status.get("area", "тут"),
             "shots": (status.get("items") or {}).get("soulshot_d", 0),
-            "hp": f"{_pct(status.get('hp'))}%", "mp": f"{_pct(status.get('mp'))}%"}
+            "hp": f"{_pct(status.get('hp'))}%", "mp": f"{_pct(status.get('mp'))}%",
+            "pet": _pet(status.get("pet"))}
+
+
+def _pet(pet: dict | None) -> str:
+    """The pet as its player would say it."""
+    if not pet:
+        return "та нема в мене нікого"
+    name = f", звати {pet['name']}" if pet.get("name") else ""
+    return f"{pet['kind']}, {pet['level']} лвл{name}" + (f", вже {pet['days']} дн. зі мною" if pet.get("days", 0) > 1 else "")
 
 
 def _pct(pair) -> int:

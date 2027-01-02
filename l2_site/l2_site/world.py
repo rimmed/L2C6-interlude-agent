@@ -49,6 +49,11 @@ class World:
     def _in_db(self) -> list[dict]:
         return self.cache.get("online", ONLINE_S, self.game.online)
 
+    def _unmarked(self, ids: frozenset[int]) -> dict[int, dict]:
+        """Who is there though the database says offline: the stores the server brings back when it starts."""
+        rows = self.cache.get("unmarked", ONLINE_S, lambda: self.game.heads(sorted(ids)))
+        return {i: rows[i] for i in ids & rows.keys()}
+
     def _stores(self) -> dict[int, int]:
         return self.cache.get("stores", STORES_S, self.game.offline_stores)
 
@@ -62,6 +67,7 @@ class World:
         live = self.feed.live
         try:
             known = {r["charId"]: r for r in self._in_db()}
+            known |= self._unmarked(frozenset((live or {}).keys() - known.keys()))
             stores = self._stores()
         except DbAway:
             if live is None:
@@ -76,6 +82,8 @@ class World:
         name = live.get("name") or row.get("char_name") or "?"
         agent = self.roster().get(name)
         x, y, z = (live.get(k, row.get(k)) or 0 for k in "xyz")
+        if not live and agent and agent["runs"] and agent["at"][0] is not None:  # it says every minute where it is, the server writes it down every quarter of an hour
+            x, y, z = (v or 0 for v in agent["at"])
         clan = self._clan_of(live.get("clanId", row.get("clanid")))
         store = live.get("store") or (STORES.get(offline_store) if offline_store is not None else None)
         online = bool(live) or bool(row.get("online"))

@@ -21,7 +21,7 @@ export function span(seconds: number) {
 }
 export const ago = (at: number | null | undefined) => (at ? `${span(Date.now() / 1000 - at)} тому` : "–");
 
-export const GROUPS: Record<string, string> = { agent: "Агент", player: "Людина", rl: "RL-актор", offline_shop: "Офлайн-крамниця" };
+export const GROUPS: Record<string, string> = { agent: "Агент", player: "Людина", rl: "Тестовий", offline_shop: "Офлайн-крамниця" };
 export const STORES: Record<string, string> = { sell: "Продає", buy: "Купує", craft: "Крафтить", buffs: "Продає бафи" };
 export const SLOTS: Record<string, string> = {
   head: "Голова", chest: "Верх", legs: "Низ", gloves: "Рукавиці", feet: "Взуття", rhand: "Права рука", lhand: "Ліва рука", neck: "Намисто",
@@ -38,7 +38,7 @@ export const MOTIVES: Record<string, string> = {
 export const PARTS: Record<string, string> = {
   store: "крамниця", items: "речі", extras: "додаткові відомості", quests: "квести", skills: "скіли", agent: "дані агента", names: "імена", history: "історія", live: "живі дані",
   characters: "персонажі", game: "база гри", people: "стосунки", clans: "клани", crafters: "крафтери", trade: "торгівля", sessions: "сесії", persona: "характер", plan: "плани",
-  needs: "потреби", enchants: "заточка", deaths: "смерті", fallen: "процеси", failing: "невдачі",
+  needs: "потреби", enchants: "заточка", deaths: "смерті", fallen: "процеси", failing: "невдачі", silent: "хто мовчить",
 };
 export const SEALS = ["без печатки", "Avarice", "Gnosis", "Strife"];
 export const CABALS: Record<string, string> = { dawn: "Світанок", dusk: "Сутінки" };
@@ -172,6 +172,7 @@ const EVENTS: Record<string, string> = {
   deal: "Обмін", hunted: "Пополював", dive: "Похід у катакомби", dive_failed: "Похід у катакомби не вдався", entered: "Увійшов", clan_joined: "Вступив у клан", clan_left: "Вийшов з клану",
   trade_open: "Почав обмін", trade_add: "Поклав в обмін", trade_finish: "Підтвердив обмін", trade_answer: "Відповів на обмін", equip: "Вдягає", journey: "Подорож", link: "Вибір у розмові з NPC",
   party_leave: "Виходить з паті", yoke: "Спільний похід", crystals: "Кристали", join: "Запис на Seven Signs", escape: "Повернення сувоєм", withdraw: "Узяв зі складу", deposit: "Поклав на склад",
+  pet_quest: "Квест на улюбленця", pet_named: "Назвав улюбленця", pet_lost: "Втратив улюбленця назавжди", pet_raise: "Підняв улюбленця",
   recover: "Відновлюється", supply: "Постачання", go_to: "Іде", say: "Каже",
   class_change: "Зміна класу", death: "Смерть", raid: "Рейд", sell: "Продаж", buy: "Купівля", revived: "Ожив", reward: "Нагорода", contributed: "Внесок", joined: "Вступ", left: "Вихід",
 };

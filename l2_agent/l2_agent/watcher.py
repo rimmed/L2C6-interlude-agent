@@ -33,7 +33,7 @@ KNOWN = STATE_DIR / "watcher_known.txt"
 
 #: kind -> failures in a row of the same thing by one character that stop the agents
 IN_A_ROW = {"link": 3, "buy": 2, "sell": 2, "deposit": 2, "withdraw": 2, "learn": 2, "teleport": 2, "equip": 2,
-            "revive": 2, "talk": 2, "quest": 2, "class": 1, "item": 2, "recipe": 2, "recipe_forget": 2, "crystallize": 2, "enchant": 2, "craft": 2, "walk": 4, "hunt": 3, "step": 4}
+            "revive": 2, "talk": 2, "quest": 2, "class": 1, "item": 2, "recipe": 2, "recipe_forget": 2, "crystallize": 2, "enchant": 2, "craft": 2, "pet": 3, "walk": 4, "hunt": 3, "step": 4}
 #: ... or this many characters with the same failure
 CHARACTERS = 3
 #: a character without a line in its journal for this long, or without new experience for that long
@@ -60,6 +60,8 @@ def key_of(line: dict) -> str:
         return "/".join(map(str, line.get("step", [])[:2]))
     if kind == "buy":
         return f"{line.get('npc')}:{','.join(line.get('items', {}))}"
+    if kind == "pet":
+        return f"{line.get('do')}:{line.get('of')}"
     return str(line.get("npc", line.get("item", line.get("quest", ""))))
 
 

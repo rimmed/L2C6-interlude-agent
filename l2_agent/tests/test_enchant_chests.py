@@ -19,8 +19,9 @@ from l2_agent.character import Character
 from l2_agent.enchant import chests, keys
 from l2_agent.enchant.chests import ChestVisit
 from l2_agent.enchant.keys import DELUXE, THIEF_KEY, KeyRing
-from l2_agent.market.disposition import NO_BUYER, NO_BUYER_OFFLINE, SELLS
-from l2_agent.market.stock import StockPolicy
+from l2_agent.market.disposition import NO_BUYER, NO_BUYER_OFFLINE, SELLS, LootDisposition, MarketView
+from l2_agent.market.prices import PriceBook
+from l2_agent.market.stock import Batch, StockPolicy
 from l2_agent.enchant.wish import Wishes
 from l2_client.packets import GameServerPacket as G
 
@@ -154,6 +155,23 @@ class KeysTest(unittest.TestCase):
         self.assertEqual(policy.kind(G4), "key")
         self.assertGreater(SELLS["key"][0], NO_BUYER)
         self.assertGreater(SELLS["key"][1], NO_BUYER_OFFLINE)
+
+    def test_one_key_waits_for_more(self):
+        row = {"price": PRICES[G4], "type": "EtcItem"}
+        book = PriceBook(SimpleNamespace(item=lambda i: row, item_price=lambda i: PRICES[G4], cost_price=lambda i: None), 0.5, 0.5)
+        book.reckons = ring(Session()).key_worth
+        traits, motives = dict(conscientiousness=0.5, stability=0.5, risk=0.5), {"economy": 0.5}
+
+        def paths(count, **view):
+            return {LootDisposition(book, traits, motives, random.Random(seed)).decide(
+                Batch(G4, 1, count, "Deluxe Chest Key", "key"), MarketView(True, 0, 120, 2000.0, **view)).path for seed in range(20)}
+
+        self.assertEqual(paths(1, pressed=False), {"keep"})
+        self.assertEqual(paths(100, pressed=False), {"market_sell"})
+        self.assertEqual(paths(1, pressed=True), {"npc_sell"})  # a full bag, no adena
+        self.assertEqual(paths(1, pressed=False, offline=True), {"market_sell"})
+        d = LootDisposition(book, traits, motives).decide(Batch(G4, 1, 1, "Deluxe Chest Key", "key"), MarketView(True, pressed=False, minute_value=2000.0))
+        self.assertTrue(d.extra["talk"])  # in the bag, not in the warehouse
 
     def test_what_a_key_is_worth(self):
         r = ring(Session())

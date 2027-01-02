@@ -58,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--craft-service", action="store_true", help="crafters work for others in a craft store (l2_agent.craft.service)")
     r.add_argument("--raids", action="store_true", help="the agents gather parties for raid bosses")
     r.add_argument("--rifts", action="store_true", help="the agents gather parties for the Dimensional Rift")
+    r.add_argument("--pets", action="store_true", help="the agents take their pets along")
     r.add_argument("--recs", action="store_true", help="the agents give recommendations (l2_agent.society.recommend)")
     r.add_argument("--clans", action="store_true", help="the agents talk about clans (ads, requests, invitations)")
     r.add_argument("--roads", action=argparse.BooleanOptionalAction, default=None,
@@ -85,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["L2_RAIDS"] = "1"  # config.CharacterConfig.raids
     if args.rifts:
         os.environ["L2_RIFTS"] = "1"  # config.CharacterConfig.rifts
+    if args.pets:
+        os.environ["L2_PETS"] = "1"  # config.CharacterConfig.pets
     if args.clans:
         os.environ["L2_CLANS"] = "1"  # the agents it starts take part in clans (config.CharacterConfig.clans)
     if args.aims:

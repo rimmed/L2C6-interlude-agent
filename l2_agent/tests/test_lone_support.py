@@ -122,7 +122,7 @@ class LoneSupportTest(unittest.TestCase):
         c.career = None
         c.trainer = SimpleNamespace(due=lambda: [], books_wanted=lambda: [])
         c.errands = SimpleNamespace(pending=lambda: "", wants_gemstone=lambda: False, books=lambda w: {}, buff_guide=lambda: None)
-        c.equipment = SimpleNamespace(need_of_shop=lambda x: 0.0, upgrade=lambda: None)
+        c.equipment = SimpleNamespace(need_of_shop=lambda x: 0.0, upgrade=lambda: None, bare=lambda: False)
         c.hunt_check = SimpleNamespace(ready=lambda in_town: True)
         c.arms = SimpleNamespace(due=lambda: False)
         c.guild_arms = SimpleNamespace(near=lambda: False, trip=lambda: 0.0)
@@ -139,6 +139,11 @@ class LoneSupportTest(unittest.TestCase):
         self.assertGreater(liked[-1], 0.0, "it may not hunt yet")
         c._lone_since = time.time() - 21 * 60
         self.assertEqual((company(c), any(o.step == ("hunt",) for o in c.options())), (0.0, True))
+        c.equipment.bare, c.equipment.upgrade, c.failures = lambda: True, lambda: {"merchant": 1, "gain": 1.0, "worn": 0.0}, {}
+        self.assertEqual([o.step for o in c.options()], [("gear", 58)], "its weapon broke: nothing before a new one")
+        c.failures["gear"] = (1.0, time.time())
+        self.assertGreater(len(c.options()), 1)
+        c.equipment.bare = lambda: False
         comes.append(1)
         c._do_company()
         self.assertAlmostEqual(c._waits_in_vain(), 3.0, places=2, msg="somebody came: not in vain")

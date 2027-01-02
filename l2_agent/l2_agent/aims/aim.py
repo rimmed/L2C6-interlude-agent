@@ -48,7 +48,7 @@ FUN, TOGETHER, PEOPLE, TALKING, TRADE, CRAFT, GROWTH, WORLD, RENOWN, CONTEST = (
 AIMS: dict[str, Aim] = {a.name: a for a in (
     Aim(FUN, "гарно провести час",
         {"progress": -0.35, "conscientiousness": -0.3, "status": -0.2, "stability": 0.15},
-        {"change": 0.12, "calm_hour": 0.25, "quest_done": 0.1, "talked": 0.03, "raid_killed": 0.2, "died": -0.15}),
+        {"change": 0.12, "calm_hour": 0.25, "quest_done": 0.1, "talked": 0.03, "raid_killed": 0.2, "pet_got": 0.4, "died": -0.15}),
     Aim(TOGETHER, "грати разом", {"teamplay": 0.6, "agreeableness": 0.3, "social": 0.1},
         {"party_hour": 0.3, "met_again": 0.15, "helped": 0.05, "raid_killed": 0.3, "party_broke": -0.08}, skill="team"),
     Aim(PEOPLE, "бути серед людей", {"social": 0.6, "extraversion": 0.4},

@@ -99,6 +99,14 @@ public class CreatureFollowTaskManager
 	{
 		try
 		{
+			// A summon sent back while it was still being spawned is registered after its removal. It never moves again,
+			// so it would tell everybody around every second that it runs to the place where its owner was then.
+			if (creature.isSummon() && !creature.isSpawned())
+			{
+				remove(creature);
+				return;
+			}
+			
 			if (creature.hasAI())
 			{
 				final CreatureAI ai = creature.getAI();

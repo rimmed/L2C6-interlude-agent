@@ -29,7 +29,7 @@ class ServerConfig:
     feed_url: str = ""
     feed_token: str = field(default="", repr=False)
     probes: tuple[Probe, ...] = ()
-    #: accounts of the RL training, shown apart from people
+    #: accounts of the RL training and of tests, shown apart from people
     rl_accounts: str = "rlactor.*"
 
 

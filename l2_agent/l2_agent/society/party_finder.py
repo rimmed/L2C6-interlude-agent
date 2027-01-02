@@ -91,6 +91,9 @@ QUEST_AFTER_S = 3600.0
 #: when that one may be in a town; so many times in a row, then it leaves. 2026-12-29: the ground of one name each finds for
 #: its own level, 8000 apart: 125 of 299 stood at theirs, 7 % of all time in parties, up to 49 minutes at a stretch
 APART, APART_S, APART_LONG_S, FETCHES = 4000.0, 90.0, 300.0, 3
+#: who stands at the party's place waits APART_LONG_S for one this far off as well: that one is still on its way here.
+#: 2027-01-02: 21 went after it over the gatekeepers in an hour, one from Schuttgart to Heine, and 16 of them had to go back
+ABROAD = 30000.0
 #: a place that went badly is left alone for so long
 BAD_PLACE_S = 7200.0
 #: the leader calls its party back to the same place at most this often, and so often without having been there in
@@ -1131,7 +1134,8 @@ class PartyFinder:
             self._fetched = 0 if far is not None and far <= APART else self._fetched
             return False
         self._apart_since = self._apart_since or now
-        return now - self._apart_since > (APART_S if far <= AT_PLACE or other.get("in_town") is False else APART_LONG_S)
+        hunts = far <= AT_PLACE or other.get("in_town") is False and not (far > ABROAD and 0.0 < self._off_place() <= AT_PLACE)
+        return now - self._apart_since > (APART_S if hunts else APART_LONG_S)
 
     def _back_to_place(self, now: float) -> bool:
         """The leader stands in a town after a death, or where no monsters are: to the place, or on to another one."""

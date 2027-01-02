@@ -30,6 +30,7 @@ export function Online() {
 
   const asked = new URLSearchParams(query);
   asked.delete("server");
+  asked.delete("place");
   const { data, error } = usePoll<Answer>(server ? `/api/online/${server}?${asked}` : null, 5);
   const level = (key: string) => (
     <input type="number" min={1} max={99} aria-label={key === "level_from" ? "Рівень від" : "Рівень до"} placeholder={key === "level_from" ? "від" : "до"}
@@ -50,6 +51,7 @@ export function Online() {
           <option value="">Усі околиці</option>{data?.towns.map((t) => <option key={t}>{t}</option>)}</select>
         <span className="range">Рівень {level("level_from")}{level("level_to")}</span>
         {query.get("clan") && <button type="button" onClick={() => set({ clan: "" })}>Один клан ✕</button>}
+        {query.get("near") && <button type="button" onClick={() => set({ near: "", place: "" })}>Поруч: {query.get("place") ?? query.get("near")} ✕</button>}
       </div>
       {error && <Note kind="bad">{error.message}{data && ". Показую останнє відоме."}</Note>}
       {!data ? !error && <Note>Завантажую…</Note> : (
@@ -96,7 +98,7 @@ function Row({ r }: { r: Line }) {
       <td><Who r={r} /></td>
       <td className="n">{r.level}</td>
       <td>{r.class}</td>
-      <td>{r.clan && <Go to={`/online?server=${r.server}&clan=${r.clan.id}`} className="clan"><Crest server={r.server} number={r.clan.crest} />{r.clan.name}</Go>}</td>
+      <td>{r.clan && <Go to={`/clan/${r.server}/${r.clan.id}`} className="clan"><Crest server={r.server} number={r.clan.crest} />{r.clan.name}</Go>}</td>
       <td title={`${r.x}, ${r.y}, ${r.z}`}>{place(r.place)}</td>
       <td>{r.store ? STORES[r.store] : doing(r.step)}</td>
       <td className="state">{r.dead || r.fights || r.sits || r.offline_shop || r.store ? <span>{state(r)}</span> : null}

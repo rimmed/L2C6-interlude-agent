@@ -20,6 +20,8 @@ BOSSES = Path(__file__).with_name("bosses.json")
 EXCHANGES = Path(__file__).with_name("exchanges.json")
 #: the Dimensional Rift, written by ``geo.rift``
 RIFT = Path(__file__).with_name("rift.json")
+#: the pets, written by ``geo.pets``
+PETS = Path(__file__).with_name("pets.json")
 #: the repeatable quests whose tokens may turn into enchant scrolls
 SCROLL_SOURCES = Path(__file__).with_name("enchant_sources.json")
 #: the walls lie this much farther out than the spawn areas, the floor this much above and below their heights
@@ -43,6 +45,10 @@ class Bestiary:
         return json.loads(RIFT.read_text())
 
     @cached_property
+    def _pets(self) -> dict:
+        return json.loads(PETS.read_text())
+
+    @cached_property
     def _exchanges(self) -> dict:
         return json.loads(EXCHANGES.read_text())
 
@@ -63,10 +69,10 @@ class Bestiary:
     def version() -> str:
         """Changes with the books' content."""
         return hashlib.sha256(DUNGEONS.read_bytes() + BOSSES.read_bytes() + EXCHANGES.read_bytes()
-                              + SCROLL_SOURCES.read_bytes() + RIFT.read_bytes()).hexdigest()[:16]
+                              + SCROLL_SOURCES.read_bytes() + RIFT.read_bytes() + PETS.read_bytes()).hexdigest()[:16]
 
     def preload(self) -> None:
-        _ = self._dungeons, self._raids, self._exchanges, self._scroll_sources, self._rift
+        _ = self._dungeons, self._raids, self._exchanges, self._scroll_sources, self._rift, self._pets
 
     # -- the dungeons ------------------------------------------------------------------------------------------------
 
@@ -130,6 +136,16 @@ class Bestiary:
         """What the monsters of a tier give, as the datapack has it: [npc id, ``drop`` and ``spoil``]."""
         rooms = self.rift_rooms(tier)
         return rooms and [[i, self._rift["loot"][str(i)]] for i, _ in rooms["kinds"]]
+
+    # -- the pets ----------------------------------------------------------------------------------------------------
+
+    def pets(self) -> dict:
+        """``kinds``: every pet without its levels; ``foods``: [item id, how much it fills]."""
+        return {"kinds": [{k: v for k, v in p.items() if k != "levels"} for p in self._pets["kinds"]], "foods": self._pets["foods"]}
+
+    def pet_levels(self, npc_id: int) -> list | None:
+        """Level by level what a pet needs and is, as in the file (``columns`` there name the numbers)."""
+        return next((p["levels"] for p in self._pets["kinds"] if p["npc_id"] == int(npc_id)), None)
 
     # -- the merchants' exchange -------------------------------------------------------------------------------------
 

@@ -31,6 +31,8 @@ from ..equipment import BAG_SLOTS, shots_left
 from ..gear import GearRater, _slot, grade_of
 from ..income import ADENA
 from ..knowledge import GRADED_SHOTS, SHOT_RECIPES, Point
+from ..pets.goods import PetGoods
+from ..pets.trade import PetTrade, reckoner
 from ..regions import FAR_LEVEL, TOWNS
 from ..rift.book import FRAGMENT
 from ..rift.fragments import FragmentStock
@@ -160,6 +162,10 @@ class MarketDesk:
     scrolls: ScrollWish | Wishes | None = None
     #: the fragments of the Rift it would buy (:meth:`take_tokens`); ``None``: it neither buys nor sells them
     tokens: FragmentStock | None = None
+    #: what a quest of its own asks for (:meth:`take_goods`)
+    quest_goods: PetGoods | None = None
+    #: its dealings in pets (:meth:`take_pets`); ``None``: none
+    pets: PetTrade | None = None
 
     def __init__(self, session, agent: str, traits: dict[str, float], motives: dict[str, float],
                  trader=None, traveller=None, keep: set[int] | frozenset = frozenset(), root: Path | None = None,
@@ -289,7 +295,18 @@ class MarketDesk:
         self.tokens, self.stock.tokens = tokens, tokens.keeps
         self.prices.reckons = lambda item_id: tokens.worth() if item_id == FRAGMENT else reckons(item_id)
 
+    def take_goods(self, goods: PetGoods) -> None:
+        """Let it get what a quest of its own asks for: bought of players, found on the monsters that have it, kept in the bag."""
+        self.quest_goods, self.stock.goods = goods, goods.keeps
+
+    def take_pets(self, trade: PetTrade) -> None:
+        """Let it deal in pets, whose price goes by their level."""
+        self.pets, self.stock.pets = trade, trade.spare
+        self.prices.reckons, self.prices.pluses = reckoner(trade, self.prices.reckons), self._pluses
+
     def _pluses(self, item_id: int, plus: int) -> float:
+        if self.pets is not None and (more := self.pets.pluses(item_id, plus)):
+            return more
         row = self.session.knowledge.item(item_id)
         return paid_for(row, plus, self.prices.value(item_id)) if plus > 0 and row is not None and self._is_gear(item_id) else 0.0
 
@@ -305,6 +322,8 @@ class MarketDesk:
             clan = {**{i: most for i, (_, most) in self.orders.lacking().items()}, **clan}
         if self.scrolls is not None:  # the scrolls it would read: the monsters that give them
             clan = {**self.scrolls.hopes(), **clan}
+        if self.quest_goods is not None:
+            clan = {**self.quest_goods.hopes(), **clan}
         if self.craft is None:
             return clan
         return {**{i: price for i, (_, price) in self.craft.gear_goods().items()}, **self.craft.lacking(),
@@ -514,6 +533,11 @@ class MarketDesk:
                 if 0 < item["price"] <= min(scrap, int(adena * SPENDS)):  # a crafter breaks it into crystals
                     out.append((item["price"] / scrap, shop.get("name", ""), item["item_id"], 1, item["price"]))
                     continue
+                if self.pets is not None and self.pets.worth(item["item_id"]):
+                    most = self.pets.limit(item["item_id"], item.get("plus", 0))
+                    if 0 < item["price"] <= most:
+                        out.append((item["price"] / most, shop.get("name", ""), item["item_id"], 1, item["price"], item.get("plus", 0)))
+                    continue
                 want = self.wanting.get(item["item_id"])
                 if self.gear is not None and (want is None or want.get("slot")):  # as it stands now, not as listed
                     most = self.gear.limit(item["item_id"], plus=item.get("plus", 0))
@@ -554,9 +578,12 @@ class MarketDesk:
             plus = more[0] if more else 0
             gear = self._slot_of(item_id)
             scrap = self.craft.scrap_worth(item_id) if self.craft is not None else 0
+            pet = self.pets is not None and bool(self.pets.worth(item_id))
+            if pet and price > self.pets.limit(item_id, plus):
+                continue  # one is enough
             if gear and self.gear is not None and price > max(self.gear.limit(item_id, plus=plus), scrap):
                 continue  # the one bought a moment ago is as good
-            if not gear:
+            if not gear and not pet:
                 count = min(count, self.purse_for(item_id) // max(price, 1))  # the store before took its share
             got = self.buy_from(seller, item_id, count, price) if count > 0 else 0
             bought += got
@@ -892,6 +919,10 @@ class MarketDesk:
     def chosen(self, path: str) -> list[Decision]:
         return [d for d in self.decisions if d.path == path]
 
+    def to_stow(self) -> set[int]:
+        """What goes to the warehouse. What waits for a talk in the chat stays in the bag, and is no reason to go there."""
+        return {d.batch.item_id for d in self.chosen("keep") if not d.extra.get("talk")}
+
     def held(self) -> set[int]:
         """Items the merchant must not get: those going to a store or the warehouse."""
         own = (self.craft.products() if self.craft is not None else set()) | set(self._keeps())
@@ -971,6 +1002,8 @@ class MarketDesk:
         scrolls = self.scrolls.wants() if self.scrolls is not None else {}
         if self.tokens is not None:
             scrolls |= self.tokens.wants()
+        if self.quest_goods is not None:
+            scrolls |= {i: w for i, w in self.quest_goods.wants().items() if i not in crafts}
         wanted.update({i: n for i, (n, _) in scrolls.items()})
         wishes = self.gear.wishes() if self.gear is not None else []
         self.wanted_ids = set(wanted) | {w["item_id"] for w in wishes}
@@ -1108,7 +1141,15 @@ class MarketDesk:
             names.append((f"+{plus} " if plus else "") + s.knowledge.item_name(item_id))
         order = order[:self.shop.slots(True)]
         title = title or self.title(names[:len(order)], True)
-        return bool(order) and self._open_somewhere(lambda: self.shop.open_sell(order, title))
+        return bool(order) and self._open_somewhere(lambda: self._put_up(order, title))
+
+    def _put_up(self, order: list[tuple[int, int, int]], title: str) -> bool:
+        """Open the store where it stands; a pet goes in only now, as its player has it out again on the way."""
+        if self.pets is not None:
+            collars = self.pets.collars() & {thing for thing, _, _ in order}
+            if collars and not self.pets.ready():
+                order = [o for o in order if o[0] not in collars]
+        return bool(order) and self.shop.open_sell(order, title)
 
     def open_buy(self, wanted: list[tuple[int, int, int]], title: str | None = None) -> bool:
         """Go to the market and open a buy store for (item id, count, price)."""
@@ -1523,7 +1564,7 @@ class MarketDesk:
         """Stow the batches decided for the warehouse (or ``item_ids``) in the nearest private warehouse."""
         if self.trader is None or self.traveller is None:
             return []
-        ids = item_ids if item_ids is not None else {d.batch.item_id for d in self.chosen("keep") if not d.extra.get("talk")}
+        ids = item_ids if item_ids is not None else self.to_stow()
         if not ids:
             return []
         for _ in range(2):  # the nearest may be a freightman: then the next one
