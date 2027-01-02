@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, fields
 
 from l2_client import packets
-from l2_client.character import L2Character
+from l2_client.character import L2Character, changed_items
 from l2_client.packets import GameServerPacket, SystemMessageId
 from l2_client.policy import CombatPolicy
 from l2_client.tools.data import npc_data
@@ -85,6 +85,8 @@ class WorldState:
         #: the character's summon (``None`` without one): PetInfo / PetStatusUpdate state plus its
         #: ``target_id`` and ``attacking_until`` / ``casting_until`` (real time), see :meth:`_on_pet_info`
         self.char.pet = None
+        #: what the pet carries in its own bag (PetItemList / PetInventoryUpdate), empty without a pet
+        self.char.pet_items = []
         #: the summon that left last, and when
         self._pet_gone: tuple[int, float] = (0, 0.0)
         self.pos: tuple[int, int, int] = (0, 0, 0)
@@ -296,6 +298,19 @@ class WorldState:
             status = packets.parse_pet_status_update(body)
             if status and char.pet and status["object_id"] == char.pet["object_id"]:
                 char.pet.update({key: status[key] for key in ("x", "y", "z", "cur_hp", "max_hp", "cur_mp", "max_mp")})
+                if status["summon_type"] == 2:  # its food and growth; a servitor's life comes with SetSummonRemainTime
+                    char.pet.update({key: status[key] for key in ("left", "lasts", "level", "exp", "exp_from", "exp_to") if key in status})
+
+        elif pid == GameServerPacket.PET_ITEM_LIST:
+            char.pet_items = packets.parse_pet_item_list(body)
+
+        elif pid == GameServerPacket.PET_INVENTORY_UPDATE:
+            char.pet_items = changed_items(char.pet_items, packets.parse_pet_inventory_update(body))
+
+        elif pid == GameServerPacket.RIDE:
+            ride = packets.parse_ride(body)
+            if ride and ride["object_id"] == char.object_id:
+                char.mount_type = ride["mount_type"]
 
         elif pid == GameServerPacket.SET_SUMMON_REMAIN_TIME:
             life = packets.parse_set_summon_remain_time(body)
@@ -305,7 +320,7 @@ class WorldState:
         elif pid == GameServerPacket.PET_DELETE:
             gone = packets.parse_pet_delete(body)
             if gone and char.pet and gone["object_id"] == char.pet["object_id"]:
-                char.pet, self._pet_gone = None, (gone["object_id"], now)
+                char.pet, self._pet_gone, char.pet_items = None, (gone["object_id"], now), []
                 return ["unsummoned"]
 
         return []
