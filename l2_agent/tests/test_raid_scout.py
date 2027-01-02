@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from l2_agent.knowledge import Point
-from l2_agent.mind.directives import CommandError, Directive, parse_command
+from l2_agent.mind.directives import Directive, parse_command
 from l2_agent.raid.book import boss
 from l2_agent.raid.memory import ALIVE, GONE, RaidMemory
 from l2_agent.raid.road import LOOKS, MEETS, NEARER, RaidRoad
@@ -128,7 +128,7 @@ class CommandTest(unittest.TestCase):
     def test_the_commands(self):
         for kind, args in (("scout", {"raid": KUTUS}), ("raid_news", {"raid": KUTUS, "state": "gone"}), ("travel", {"place": "Greyclaw Kutus", "raid": KUTUS})):
             self.assertEqual(parse(kind, args).args["raid"], KUTUS)
-        with self.assertRaises(CommandError):
+        with self.assertRaises(ValueError):
             parse("scout", {"raid": 1})
 
 
