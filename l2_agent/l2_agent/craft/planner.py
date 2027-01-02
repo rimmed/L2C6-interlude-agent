@@ -598,7 +598,7 @@ class CraftPlanner:
         The piece of gear worth making next, whether or not the goods for it are at hand, and what share of their
         worth it can pay the players for them; ``None``: none pays, or the shelf is full.
         """
-        prices, found = self.sources.prices, []
+        prices, found, needs = self.sources.prices, [], self.circle.needs()
         for recipe in self.finals():
             product = recipe.product_id
             if not self.is_gear(product) or self.book.refusal(recipe) or recipe.mp > (self.session.char.max_mp or 0) \
@@ -606,7 +606,11 @@ class CraftPlanner:
                 continue
             # as in :meth:`order`: 2026-12-30 a dwarf would have bought the goods for a necklace it then had no order for
             chance = self.demand.chance(product, self.sells_unseen(product))
-            if self.at_hand(product) >= round(self.shelf(recipe) * chance):
+            # another character of the player waits for it: it goes for sure, and saves what it costs in a shop
+            ours = self.at_hand(product) < needs.get(product, 0)
+            if ours:
+                chance = 1.0
+            elif self.at_hand(product) >= round(self.shelf(recipe) * chance):
                 continue
             here = other = floor = 0.0
             goods = Bill.of(recipe, 1, self._maker).lacks
@@ -615,7 +619,8 @@ class CraftPlanner:
                 here += sold * count if sold is not None else 0.0
                 other += self._worth(item_id) * count if sold is None else 0.0
                 floor += prices.floor(item_id) * count if sold is None else 0.0
-            brings = self._brings(product) * recipe.success_rate / 100.0 / GEAR_MARGIN - here
+            pays = self.sources.worth(product) if ours else self._brings(product) / GEAR_MARGIN
+            brings = pays * recipe.success_rate / 100.0 - here
             if brings > floor and other:  # for less than its cost or what a merchant gives nobody sells it anything
                 share = brings / other
                 if share > 1.0:

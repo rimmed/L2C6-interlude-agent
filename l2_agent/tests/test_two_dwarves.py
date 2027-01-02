@@ -19,7 +19,7 @@ from l2_agent.roster.supply import AGAIN_S, Supply, TakePlay
 from l2_agent.session import SessionConfig
 from l2_agent.store import file_record
 from tests.recipe_bench import Bench
-from tests.test_gear_craft import CHAIN, COKES, HEMP, MOLD, PARTS, RECIPES, SILVER, GearCase
+from tests.test_gear_craft import CHAIN, COKES, DEVOTION, ENCHANTED, HEMP, MOLD, PARTS, RECIPES, SILVER, GearCase
 from tests.test_recipe_shelf import Shop
 
 NOW = 1_000_000.0
@@ -123,6 +123,19 @@ class PartsTest(Pair):
         order = self.pair(bag, (34, 44), needs={MOLD: 1}).craft.order()
         self.assertEqual((order.recipe.product_id, order.runs, order.own), (MOLD, 1, True))
 
+    def test_gear_the_other_one_wants_is_made_though_nobody_buys_it(self):
+        alone, two = self.dwarf({}, (44, *PARTS)), self.pair({}, (44, *PARTS), needs={DEVOTION: 1})
+        for desk in (alone, two):
+            desk.craft.demand.chance = lambda *_: 0.0
+        self.assertIsNone(alone.craft.next_gear())
+        self.assertEqual(two.craft.next_gear()[0].product_id, DEVOTION)
+        self.assertIn(CHAIN, two.craft.wants())
+
+    def test_it_looks_for_the_recipe_of_what_the_other_one_wants(self):
+        alone, two = self.dwarf({}, PARTS), self.pair({}, PARTS, needs={DEVOTION: 1})
+        self.assertNotIn(9044, alone.craft.lacking())
+        self.assertGreater(two.craft.lacking()[9044], 1)
+
     def test_what_it_made_for_the_other_one_is_not_sold(self):
         self.assertEqual(self.pair({MOLD: 1}, (34,), needs={MOLD: 1}).craft.keeps().get(MOLD), 1)
 
@@ -192,6 +205,23 @@ class HandoverTest(Pair):
 
     def test_nothing_to_bring(self):
         self.assertIsNone(self.handover({MOLD: 1}, adena=500_000).load())
+
+    def test_a_trifle_is_not_worth_the_way(self):
+        self.assertIsNone(self.handover({HEMP: 1}, needs={HEMP: 1}, adena=500_000).load())
+
+    def test_the_main_one_names_what_its_crafter_makes_and_could_make(self):
+        h = self.handover({}, recipes=[34])
+        h.character.session.knowledge.recipes = lambda ids=(), products=(): [RECIPES[i] for i in ids] or [
+            {"product_id": DEVOTION, "level": 3}, {"product_id": ENCHANTED, "level": 4}]
+        self.assertEqual(h._gear_wanted([ENCHANTED, DEVOTION, MOLD, HEMP]), [MOLD, DEVOTION])
+        h.logins = {}  # no crafter of its own
+        self.assertEqual(h._gear_wanted([DEVOTION]), [])
+
+    def test_after_one_handover_the_next_waits(self):
+        h = self.handover({MOLD: 2}, needs={MOLD: 2}, adena=500_000)
+        self.assertTrue(h.go())
+        h.circle.others()[0].needs[MOLD] = 1
+        self.assertIsNone(h.load())
 
     def test_after_a_failure_it_waits(self):
         for how in ({"reach": False}, {"up": False}, {"given": False}):
