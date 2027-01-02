@@ -68,18 +68,24 @@ class QuestBook:
 
     def __init__(self, session: Session):
         self.session = session
+        self._facts: dict[int, QuestFacts] = {}
 
     def facts(self, quest_id: int) -> QuestFacts:
+        """The quest's facts, kept once read; ``LookupError``: unknown, or the knowledge service gave no answer."""
+        if (known := self._facts.get(quest_id)) is not None:
+            return known
         q = self.session.knowledge.quest(quest_id)
         if q is None:
             raise LookupError(f"quest {quest_id}: not in the reference (or the reference is unavailable)")
         source = q["source"]
         events = re.findall(r'(?:equals(?:IgnoreCase)?\("([^"]+)"\)|case\s+"([^"]+)"\s*:)[^{}]*?\{?[^{}]*?startQuest',
                             source, re.S)
-        return QuestFacts(int(q["id"]), q["name"], q["script"], [int(x) for x in q["start_npcs"]],
-                          [int(x) for x in q["talk_npcs"]], [int(x) for x in q["kill_npcs"]],
-                          [int(x) for x in q["quest_items"]], int(q["min_level"]) if q["min_level"] == q["min_level"] else 1,
-                          bool(q["repeatable"]), [a or b for a, b in events])
+        facts = self._facts[quest_id] = QuestFacts(
+            int(q["id"]), q["name"], q["script"], [int(x) for x in q["start_npcs"]], [int(x) for x in q["talk_npcs"]],
+            [int(x) for x in q["kill_npcs"]], [int(x) for x in q["quest_items"]],
+            int(q["min_level"]) if q["min_level"] == q["min_level"] else 1, bool(q["repeatable"]),
+            [a or b for a, b in events])
+        return facts
 
 
 class QuestRunner:
