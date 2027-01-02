@@ -27,6 +27,9 @@ from .knowledge import Point
 
 #: the most aggressive monsters around the spot for so many characters: (members, monsters)
 MOST = ((5, 7), (4, 3), (1, 2))
+#: one alone from this level up to HIGH takes none of them around the spot it hunts at. 2027-01-02, 13.5 hours of some 200
+#: characters of 40-45: 0.6 deaths an hour with none within 1500 (314 hours), 2.1 with one, 3.7 with two, 5 with more
+ALONE_NONE_FROM = 40
 #: for each member over five so many more (an estimate: the runs had no bigger party)
 EACH_MORE = 2
 #: the biggest pack (monsters that come at once for one that is hit) for anybody: a fifth member did not help
@@ -176,7 +179,8 @@ class Density:
     @property
     def most(self) -> int:
         """How many aggressive monsters around a spot the character with its party can take."""
-        return most_fierce(self.members, self.session.char.level)
+        level, members = self.session.char.level, self.members
+        return 0 if members == 1 and ALONE_NONE_FROM <= level < HIGH else most_fierce(members, level)
 
     def fierce(self, points: list[tuple[float, float, float]]) -> list[int]:
         """How many aggressive monsters live around each of ``points``; 0 while the knowledge service is away."""
@@ -227,12 +231,13 @@ class Density:
             known.update(zip(new, found))
         return [known[c] for c in cells]
 
-    def too_much(self, points: list[tuple[float, float, float]], fewer: int = 0) -> list[bool]:
+    def too_much(self, points: list[tuple[float, float, float]], fewer: int = 0, passing: bool = False) -> list[bool]:
         """
         Whether each of ``points`` has more of them than the character with its party can take (or ``fewer`` than that), or
-        tougher ones.
+        tougher ones. ``passing``: to go there and talk, not to hunt.
         """
-        most, tough = max(self.most - fewer, 0), most_tough(self.members)
+        most = most_fierce(self.members, self.session.char.level) if passing else self.most
+        most, tough = max(most - fewer, 0), most_tough(self.members)
         return [n > most or hp > tough or swarm
                 for n, hp, swarm in zip(self.fierce(points), self.tough(points), self.swarmed(points))]
 

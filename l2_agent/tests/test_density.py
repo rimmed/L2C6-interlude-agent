@@ -74,6 +74,18 @@ class DensityTest(unittest.TestCase):
         self.assertFalse(density().closed_to_one((50000, 0, 0)))
         self.assertTrue(density(packs=lambda x: 3).closed_to_one((50000, 0, 0)))
 
+    def test_alone_from_40_to_60_not_a_single_one(self):
+        """2027-01-02: 158 of 398 deaths of lone hunters in the 15 % of their time with one or two of them around."""
+        def much(level, members=1, n=1):
+            return density(level=level, members=members, fierce=lambda x: n).too_much([(0, 0, 0)])[0]
+
+        self.assertEqual([much(lv) for lv in (39, 40, 60, 61)], [False, True, True, False])
+        self.assertFalse(much(45, n=0))
+        self.assertFalse(much(45, members=2, n=2), "two stand as many as before")
+        self.assertEqual(density(level=45, fierce=lambda x: 1).quiet([(0, 0, 0)]), [True])
+        self.assertFalse(density(level=45, fierce=lambda x: 2).closed_to_one((0, 0, 0)), "it may stand there, not hunt")
+        self.assertEqual(density(level=45, fierce=lambda x: 2).too_much([(0, 0, 0)], passing=True), [False], "and talk to somebody")
+
     def test_alone_from_61_on_the_much_weaker_ones_count_too(self):
         """2026-12-28: eight Lost Yetis and golems of level 57-60 killed a 67 where the count of its own level was 0."""
         def alone(level, members=1, weak=4):
@@ -228,8 +240,8 @@ class AloneTest(unittest.TestCase):
         self.assertEqual({hunter._monster_spot([1]).x for _ in range(20)}, {LOOSE})
         self.assertIsNone(self.hunter(loose=False)._choose_ground(30.0, False))
 
-    def test_alone_from_level_61_on_it_takes_weaker_ones(self):
-        for level, asks in ((60, (4, 2)), (61, (7, -2)), (69, (7, -2)), (70, (8, -3))):
+    def test_alone_from_level_40_on_it_takes_weaker_ones(self):
+        for level, asks in ((39, (4, 2)), (40, (7, -2)), (60, (7, -2)), (61, (7, -2)), (69, (7, -2)), (70, (8, -3))):
             hunter = self.hunter()
             hunter.session.char.level = level
             asked = []
@@ -237,6 +249,12 @@ class AloneTest(unittest.TestCase):
             hunter._choose_ground(level - 1.0, False)
             self.assertEqual(set(asked[:-1]), {asks})
             self.assertEqual(asked[-1], (LAST_BELOW, -asks[0] - 1), "for want of any way to those")
+        hunter = self.hunter(members=3)
+        hunter.session.char.level = 45
+        hunter.session.knowledge.hunting_grounds = lambda area, lv, below, above, passive_only: asked.append((below, above)) or []
+        asked.clear()
+        hunter._choose_ground(44.0, False)
+        self.assertEqual(asked[0], (4, 2), "in company as before")
 
     def test_the_place_for_so_many(self):
         middle, edge = ({"place": "Springs", "crowd": c, "fierce": f, "pack": 1, "tough": t} for c, f, t in ((9, 5, 1.0), (4, 1, 1.0)))

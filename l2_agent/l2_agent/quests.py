@@ -395,7 +395,7 @@ class QuestRunner:
             hard = False
             if spawn is not None:
                 hard = any(k.dangerous_at([spawn, *self.traveller.footsteps(spawn, gate)], level)) \
-                    or self.hunter.too_much([(spawn.x, spawn.y, spawn.z)])[0]
+                    or self.hunter.too_much([(spawn.x, spawn.y, spawn.z)], passing=True)[0]
             self._hard_ways[key] = hard
             if hard:
                 log.info("The way to %s is too hard at level %d", k.npc_name(npc_id), s.char.level)

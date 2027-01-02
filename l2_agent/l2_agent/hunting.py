@@ -64,12 +64,16 @@ SWEEPER, SWEEP_TRIES, SWEEP_EVERY_S, CORPSE_S = 42, 3, 1.5, 120.0
 GROUND_BELOW, GROUND_ABOVE = 4, 2
 #: a support alone hunts monsters so many levels under its own, those that attack nobody first
 SUPPORT_BELOW = (5, 3)
-#: anybody alone from level HIGH on. 2026-12-28, deaths an hour of 115 characters: 21-37 among monsters of its level, 2-4
+#: anybody alone from level TOP on. 2026-12-28, deaths an hour of 115 characters: 21-37 among monsters of its level, 2-4
 #: among weak ones; a death costs the experience of half an hour there, of two hours from 70 on
 HIGH_BELOW = (8, 3)
 #: ... under level TOP: alone at 61-69 it was 0.9 M of experience an hour among monsters 8-12 levels lower and 1.4 M among those
 #: 5-8 lower, with as many deaths (2026-12-28); what killed were the crowds (:data:`.density.DEEPER`), not the levels
 MIDDLE_BELOW = (7, 2)
+#: ... and that from this level on. 2027-01-02, 13.5 hours of some 200 characters of 40-45, deaths an hour alone: of mages 3.5
+#: among monsters over their level, 1.9 at it, 1.0 among those 4-6 lower; of fighters 1.3, 1.3 and 0.45. The experience
+#: an hour, less what the deaths took, was not lower there, for the mages the highest
+LOWER_FROM = 40
 #: one too high for that (``Hunter.lightly``) has this many levels to choose from: monsters 11 levels lower give nothing
 LIGHTLY_SPAN = 4
 #: where the grounds are looked for when the area has none for the level or all of them have killed it, from this level
@@ -200,7 +204,7 @@ class Hunter:
         lightly = self.lightly if self.alone else 0
         if lightly:
             below, above, wanted = lightly + LIGHTLY_SPAN, -lightly, min(wanted, level - lightly - 1.0)
-        elif self.alone and level >= HIGH and above > -(lower := HIGH_BELOW if level >= TOP else MIDDLE_BELOW)[1]:
+        elif self.alone and level >= LOWER_FROM and above > -(lower := HIGH_BELOW if level >= TOP else MIDDLE_BELOW)[1]:
             below, above, wanted = max(below, lower[0]), -lower[1], min(wanted, level - sum(lower) / 2)
         below, wanted = below + self._eased, wanted - self._eased
         most = None if ServitorKeeper.of(s).pet() is not None else reach(s.char)
@@ -363,14 +367,17 @@ class Hunter:
         party = getattr(self.session, "party", None)
         return party is None or not party.members
 
-    def too_much(self, points: list[tuple[float, float, float]]) -> list[bool]:
-        """Whether too many aggressive monsters live around each of ``points`` for the character (:mod:`.density`)."""
+    def too_much(self, points: list[tuple[float, float, float]], passing: bool = False) -> list[bool]:
+        """
+        Whether too many aggressive monsters live around each of ``points`` for the character (:mod:`.density`), to hunt there
+        or only to talk to somebody (``passing``).
+        """
         density = getattr(self.fighter, "density", None)
         if density is None or not points:
             return [False] * len(points)
         z = self.session.position[2]
         return density.too_much([(px, py, pz if pz == pz else z) for px, py, pz in points],
-                                **({"fewer": 1} if self.ceiling is not None else {}))
+                                **({"fewer": 1} if self.ceiling is not None else {}), passing=passing)
 
     def least_packed(self, points: list[Point]) -> list[Point]:
         """The third of ``points`` with the fewest monsters around, peaceful ones of a nest too: the rim of an ant hill, not its middle."""

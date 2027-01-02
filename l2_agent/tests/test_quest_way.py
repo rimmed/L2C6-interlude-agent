@@ -36,7 +36,7 @@ class QuestWayTest(unittest.TestCase):
         self.traveller = traveller
         self.runner = QuestRunner.__new__(QuestRunner)
         self.runner.session, self.runner.traveller, self.runner._hard_ways = self.session, _Here(traveller), {}
-        self.runner.hunter = SimpleNamespace(too_much=lambda points: [self.packed] * len(points))
+        self.runner.hunter = SimpleNamespace(too_much=lambda points, passing=False: [self.packed] * len(points))
         self.runner.book = SimpleNamespace(facts=lambda q: SimpleNamespace(start_npcs=[GIVER_ID], talk_npcs=[SIR_ID, GIVER_ID]))
         self.runner.hunter.alone = True
 
