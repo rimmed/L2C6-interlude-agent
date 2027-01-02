@@ -482,7 +482,7 @@ class FinderTest(unittest.TestCase):
             self.assertEqual(self.finder.life.too_hard(self.now), hard)
 
     def test_who_died_on_the_way_does_not_go_there_alone_again(self):
-        from l2_agent.mind.rally import NOBODY
+        from l2_agent.mind.rally import AHEAD, NOBODY
         party = [{"name": "Lead", "class_id": 4, "level": 26, "leader": True, "distance": 30000}]
         self.turn(party=party, party_leader="Lead")
         self.finder.state, self.finder.place = PLAYING, PLACES[0]["place"]
@@ -497,6 +497,9 @@ class FinderTest(unittest.TestCase):
         self.finder.event({"kind": "died"}, self.now)
         again = travel()
         self.assertFalse(again["args"]["alone"])
+        self.finder.event({"kind": "directive_failed", "id": again["id"], "note": AHEAD}, self.now)
+        self.assertEqual((self.finder.state, self.finder.talk_words.asks_to_fetch(self.says(self.finder._out)[-1].text)), (PLAYING, True))
+        self.finder._gates, again = 0, travel()
         self.finder.event({"kind": "directive_failed", "id": again["id"], "note": NOBODY}, self.now)
         self.assertEqual([c["kind"] for c in self.says(self.finder._out)[0].then], ["leave_party"])
         self.assertEqual(self.finder.state, ALONE)

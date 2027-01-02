@@ -16,7 +16,7 @@ from unittest import mock
 import pandas as pd
 
 from l2_agent.combat import HuntResult
-from l2_agent.density import DEEPER, FROM_LEVEL, Density, entries_of, most_fierce, of_the_level, place_for, worth
+from l2_agent.density import DEEPER, FROM_LEVEL, Density, entries_of, most_fierce, of_the_level, past_too_many, place_for, worth
 from l2_agent.hunting import LAST_BELOW, Hunter
 from l2_agent.kbservice import mob_clans
 from l2_agent.kbservice.client import KbError
@@ -182,6 +182,26 @@ class DensityTest(unittest.TestCase):
             self.assertIsNone(k.fierce_at([Point(0, 0, 0)], 30))
         self.assertIsNone(k.fierce_at([Point(0, 0, 0)], 30))
         self.assertEqual(len(asked), 1)
+
+
+class WayTest(unittest.TestCase):
+    """The way of one alone is looked at from end to end, along the ground."""
+
+    def test_past_a_camp(self):
+        d = density(level=40, fierce=lambda x: 3 if 19000 < x < 21000 else 1)
+        past = lambda a, b, most=1: past_too_many(d, (a, 0, 0), Point(b, 0, 0), most)  # noqa: E731
+        self.assertTrue(past(0, 40000) and past(40000, 0))
+        self.assertFalse(past(0, 15000) or past(0, 40000, 3) or past(5000, 5000))
+        self.assertTrue(past(0, 5000, 0))
+        self.assertTrue(past_too_many(density(level=40, fierce=lambda x: 1, packs=lambda x: 3), (0, 0, 0), Point(5000, 0, 0), 1), "a pack")
+
+    def test_the_heights_are_those_of_the_ground(self):
+        d = density(level=40)
+        d.session.ground = lambda x, y, z: None if x < 2000 else round(x / 10)
+        d.fierce = d.packs = lambda points: self.seen.extend(points) or [0] * len(points)
+        self.seen = []
+        self.assertFalse(past_too_many(d, (0, 0, 50), Point(4000, 0, 9000), 1))
+        self.assertEqual([z for _, _, z in self.seen[:5]], [50, 50, 240, 320, 400])
 
 
 class AloneTest(unittest.TestCase):

@@ -77,6 +77,8 @@ FROM_LEVEL = 8
 STEPS_FROM = 20
 #: spots this near to each other have one answer
 CELL = 200
+#: how far apart a way is looked at
+WAY_STEP = 800.0
 #: so many answers are kept
 KEPT = 5000
 
@@ -162,6 +164,17 @@ def worth(members: int, level: int, fierce: int = 0, tough: float = 1.0, under: 
     deaths = _by(DEATHS_AN_HOUR, max(members, 1)) * (HIGH_TIMES if level >= HIGH else 1.0) \
         * FIERCE_TIMES ** max(fierce - 1, 0) * (TOUGH_TIMES if tough > most_tough(1) else 1.0)
     return LESS_EXP ** max(under - FULL_EXP, 0.0) * math.exp(-deaths * _by(DEATH_HOURS, level) / 2.0) / max(tough, 1.0)
+
+
+def past_too_many(density: Density, start: tuple[float, float, float], end, most: int) -> bool:
+    """Whether the straight way from ``start`` to ``end``, along the ground, leads past more than ``most`` aggressive monsters at a time, or a pack."""
+    (x0, y0, z), x1, y1 = start, end.x, end.y
+    n, ground, points = max(math.ceil(math.dist((x0, y0), (x1, y1)) / WAY_STEP), 1), getattr(density.session, "ground", None), []
+    for i in range(1, n + 1):
+        x, y = x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n
+        z = z if ground is None or (height := ground(x, y, z)) is None else height
+        points.append((x, y, z))
+    return any(fierce > most or pack > PACK for fierce, pack in zip(density.fierce(points), density.packs(points)))
 
 
 class Density:
