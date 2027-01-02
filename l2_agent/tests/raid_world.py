@@ -14,6 +14,7 @@ from party_world import LONG, World
 
 FIGHT_S = 700.0
 LONG.update(scout=150.0)
+MAIL = {"id": 352, "name": "Scale Mail", "worth": 60000}
 GLUDIN = (-80826, 149775, -3043)
 
 
@@ -26,6 +27,8 @@ class RaidWorld(World):
         self.fights: dict[str, tuple[int, float]] = {}  # leader -> boss, since when
         #: (when, boss, how it ended, who was there)
         self.raids: list[tuple[float, str, str, list[str]]] = []
+        #: who would wear a Scale Mail; who holds the one that fell
+        self.lacks, self.holds = set(), {}
         self.scouted: list[tuple[str, int, str]] = []
         super().__init__(folder, people, seed, **society)
 
@@ -47,6 +50,10 @@ class RaidWorld(World):
         raids = desk.status()
         if raids and self.wish is not None:
             raids["wish"] = self.wish
+        for b in raids.get("bosses", ()) if name in self.lacks else ():
+            b["own"] = [MAIL]
+        if name in self.holds and raids:
+            raids["spoils"] = [{**MAIL, "wears": name in self.lacks}]
         return {"raids": raids, **({"raid": self.trips[name]} if name in self.trips else {})}
 
     def finish(self, name, c):
@@ -89,6 +96,7 @@ class RaidWorld(World):
         fits = self.desk(leader).party().get(raid)
         why = "absent" if not self.up[raid] else "killed" if fits is not None and fits.fits and len(here) == len(party) else "beaten"
         if why == "killed":
+            self.holds = {next((n for n in here if n not in self.lacks), leader): 1}
             self.up[raid] = False
         for n in here:
             self.trips[n] = {"boss": raid, "phase": "over", "why": why, "began": since, "mode": self.people[n]["mode"]["id"]}

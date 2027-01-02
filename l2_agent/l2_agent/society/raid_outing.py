@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 
 from .ads import GATHERS, Ad
 from .outing import ALONE, PLAYING, SEEKING, Outing
+from .raid_share import RaidShare
 from .raid_talk import ALIVE, GONE, KILLED, TAKEN, RaidTalk
 
 log = logging.getLogger(__name__)
@@ -71,6 +72,8 @@ class Trip:
     #: the bosses that came to nothing
     tried: set[int] = field(default_factory=set)
     said_item: bool = False
+    #: somebody else waits there, and who leads goes all the same
+    first: bool = False
 
 
 class RaidOuting(Outing):
@@ -84,6 +87,7 @@ class RaidOuting(Outing):
         super().__init__(finder)
         self.talk = RaidTalk(finder.rng)
         self.trip = Trip()
+        self.share = RaidShare(finder, self.talk)
         #: leader -> the boss it gathers for, from its ad or its offer
         self.goals: dict[str, int] = {}
         #: a friend asked it to look at a boss, and it does
@@ -173,7 +177,7 @@ class RaidOuting(Outing):
         boss, f = self._draw(now), self.finder
         if boss is None:
             return False
-        self.trip, self.over = Trip(boss["id"]), ""
+        self.trip, self.over, self.share = Trip(boss["id"]), "", RaidShare(f, self.talk)
         f.talk, f.outing, f.organizes, f.state, f.since = None, self, True, SEEKING, now
         f.size, f.place, f.place_level, f._ads, f._ad_at = SIZE, boss["name"], f._level, 0, 0.0
         log.info("%s gathers for %s", self.status.get("name"), boss["name"])
@@ -229,7 +233,7 @@ class RaidOuting(Outing):
             return False
         if self.errand is not None:
             self.errand = None  # it was asked for by this one: along with the party now
-        self.trip, self.over = Trip(boss), ""
+        self.trip, self.over, self.share = Trip(boss), "", RaidShare(f, self.talk)
         f.place = self.boss()["name"]
         return True
 
@@ -373,8 +377,11 @@ class RaidOuting(Outing):
         self._learns(self.trip.boss, state, name)
         if self.trip.look is not None:
             self.trip.look.agreed = True
+        if state == TAKEN and self.trip.first:  # decided already, another scout tells the same
+            state = ALIVE
         if state == TAKEN and self.leads_it and f.rng.random() > 0.3 + 0.35 * f.trait("agreeableness") + 0.3 * f.trait("honesty"):
             state = ALIVE  # it does not give way to the others
+            self.trip.first = True
             if self.status.get("party"):
                 self._party("first")
         self.trip.state = state
@@ -524,6 +531,7 @@ class RaidOuting(Outing):
                 self._party("off")
                 self.over = "off"
             return True
+        self._wishes(now)
         up = self.boss().get("up", 1.0)
         if trip.look is None and trip.called < ASKS and now - trip.called_at > ASKS_AGAIN_S and not trip.state and up < SURE and len(members) >= 2:
             trip.called, trip.called_at = trip.called + 1, now
@@ -544,14 +552,20 @@ class RaidOuting(Outing):
             self._party("looks")
             self._goes_to_look(now)
             return True
-        if not trip.said_item and now - f.since > 40.0:
-            trip.said_item = True
-            own = [name for name, wears in self.boss().get("wants") or () if wears]
-            if own and f.rng.random() < 0.2 + 0.4 * f.trait("extraversion"):
-                self._party("item", item=own[0])
+        self._wishes(now)
         if self.call_until and now > self.call_until:
             self.over = self.over or "off"
         return False
+
+    def _wishes(self, now: float) -> None:
+        """Before the fight it says, or does not, what it would like to have of the drop."""
+        f, own = self.finder, self.boss().get("own") or []
+        if self.trip.said_item or now - f.since < 40.0 or len(self.status.get("party") or []) < 2:
+            return
+        self.trip.said_item = True
+        if own and f.rng.random() < 0.3 + 0.5 * f.trait("extraversion"):
+            self.share.own = own[0]
+            self._party("item", item=own[0]["name"])
 
     def full(self, size: int, waited: float) -> bool:
         fits, strain, _ = self.verdict()
@@ -605,6 +619,8 @@ class RaidOuting(Outing):
     def told(self, name: str, text: str, now: float) -> bool:
         f, trip, t = self.finder, self.trip, self.talk
         leader = any(m.get("name") == name and m.get("leader") for m in self.status.get("party") or [])
+        if self.share.hears(name, text, now):
+            return True
         if t.asks_look(text) and leader:
             likes = 0.35 * f.trait("agreeableness") + 0.35 * f.trait("risk") + 0.2 * f.trait("openness") + 0.2 * f.trait("teamplay")
             if trip.look is None and f.trip is None and f.rng.random() < likes * 0.8:
@@ -711,8 +727,11 @@ class RaidOuting(Outing):
         return not self.over
 
     def closes(self, now: float) -> bool:
-        """Home by a scroll first, then the goodbye: the guards are back in five minutes."""
+        """What fell goes round, then home by a scroll, then the goodbye: the guards are back in five minutes."""
         f = self.finder
+        members = {str(m.get("name")) for m in self.status.get("party") or []}
+        if self.over == "killed" and not self.homeward and self.share.busy(now, self.raids.get("spoils") or [], members):
+            return True
         if f.trip is not None and f.trip.what == "home":
             return True
         if not self.homeward and (self.status.get("supplies") or {}).get("in_town") is False:
@@ -728,6 +747,7 @@ class RaidOuting(Outing):
 
     def _reset(self) -> None:
         self.trip, self.errand, self.errand_boss, self.there, self.over = Trip(), None, 0, 0.0, ""
+        self.share = RaidShare(self.finder, self.talk)
         self.question, self.offers_at, self.call_until, self.homeward = ("", 0.0), 0.0, 0.0, False
 
 

@@ -42,6 +42,8 @@ What the lost trial of 2026-12-31 (Zombie Lord Crowl, all nine dead) taught:
 With `--raids` the agents gather by themselves, in the chat alone (`society/raid_outing.py`, its lines in `society/raid_talk.py`):
 a wish, a boss drawn from those that tempt, "збираю паті на рб Kutus 21-31, треба танк і хіл", a friend or a member who goes to see
 whether it stands there and waits by it, "всі готові?", the trip, goodbye. They set out when the one who gathers thinks that
-the party as it is can take the boss. An empty or taken place: another boss, or "відбій". `tests/raid_world.py` plays whole
+the party as it is can take the boss. What falls goes by what was said before: who asked for a
+piece ("якщо впаде Scale Mail, я б забрав") gets it from who holds it, as a gift or for a part of its price, by the holder's
+character, in the trade window (`society/raid_share.py`). An empty or taken place: another boss, or "відбій". `tests/raid_world.py` plays whole
 evenings of it without a server. New tables: `store/sql/003_raids.sql`. The knowledge service has a new question (`way_to`):
 restart it with the agents.

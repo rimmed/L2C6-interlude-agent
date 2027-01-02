@@ -344,6 +344,8 @@ class PartyFinder:
                 self.trip, self._refused = None, self.trip
             else:
                 self._arrived(False, str(e.get("error") or ""), now)
+        elif kind == "deal_done":
+            self.raid.share.dealt(str(e.get("player") or ""))
         elif kind == "agent_started":  # what it was doing before is not known to it any more
             self.trip = self._refused = None
         return False
