@@ -14,7 +14,7 @@ from .book import Boss, boss, bosses
 from .judge import FULL, RaidJudge, Verdict, usual
 from .memory import RaidMemory
 from .permit import CURSE
-from .prize import RaidPrize
+from .prize import Prized, RaidPrize
 
 #: levels above its own at which a player still thinks of a boss
 ABOVE = 2
@@ -41,6 +41,8 @@ class Tempting:
     distance: float
     #: (name, whether the player would wear it): what it would come for
     wants: tuple[tuple[str, bool], ...]
+    #: of those what it would wear, with the item and what it is worth to this player
+    own: tuple[Prized, ...] = ()
 
 
 class RaidChoice:
@@ -74,4 +76,5 @@ class RaidChoice:
             score *= LOST ** self.memory.lost(b.npc_id)
         # a player names what it would wear, and what is dear
         best = sorted(items, key=lambda i: (not i.wears, -i.worth * i.chance))[:NAMED]
-        return Tempting(b, min(score, 1.0), verdict, up, distance, tuple((i.name, i.wears) for i in best if i.worth > 0))
+        return Tempting(b, min(score, 1.0), verdict, up, distance, tuple((i.name, i.wears) for i in best if i.worth > 0),
+                        tuple(i for i in best if i.wears))

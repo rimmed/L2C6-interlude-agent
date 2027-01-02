@@ -17,6 +17,7 @@ from l2_agent.society.outing import GATHERING, PLAYING
 from l2_agent.society.party_finder import PartyFinder
 from l2_agent.society.party_talk import ASK, OFFER, PartyTalk
 from l2_agent.society.raid_outing import Look, Trip
+from l2_agent.society.raid_share import RaidShare
 from l2_agent.society.raid_talk import ALIVE, GONE, KILLED, TAKEN, WORDS, RaidTalk
 from l2_agent.testing.books import books_for_module
 
@@ -200,6 +201,7 @@ class RaidOutingTest(unittest.TestCase):
         modes = self.commands(self.step(**party), "party_play")
         self.assertEqual((self.finder.state, modes[0]["raid"], modes[0]["leader"]), (PLAYING, KUTUS, "Ann"))
         over = {"raid": {"boss": KUTUS, "phase": "over", "why": "killed", "began": 5.0}}
+        self.assertTrue(self.raid.share.hears("Ann", "мені б Dwarven Axe, якщо впаде", self.now))  # nobody has it: no waiting
         self.step(**party, **over)
         out = self.step(**party, **over)
         self.assertEqual(len(self.commands([c for x in out if not isinstance(x, dict) for c in x.then], "leave_party")), 1)
@@ -217,13 +219,80 @@ class RaidOutingTest(unittest.TestCase):
         self.assertEqual(self.commands(self.step(**party, **over), "travel")[0]["raid"], 4)
 
 
+class RaidShareTest(unittest.TestCase):
+    """What fell goes to who asked for it."""
+
+    MAIL = {"id": 352, "name": "Scale Mail", "worth": 60000}
+
+    def side(self, name, **traits):
+        finder = SimpleNamespace(rng=random.Random(2), trait=lambda t: traits.get(t, 0.9), _attitude=lambda n: 0.0, _out=[], organizes=False,
+                                 _status={"name": name, "adena": 200_000}, _command=lambda kind, why, ttl, **args: {"kind": kind, "args": args})
+        return RaidShare(finder, RaidTalk(random.Random(2)))
+
+    @staticmethod
+    def said(side):
+        out, side.finder._out = side.finder._out, []
+        return [x.text for x in out if not isinstance(x, dict)], [x["args"] for x in out if isinstance(x, dict)]
+
+    def test_every_line_is_understood(self):
+        t, words = RaidTalk(random.Random(1)), {"who": "Ann", "item": "Scale Mail", "price": "35.5к"}
+        self.assertTrue(all(t.wishes(x.format(**words)) for x in WORDS["item"]))
+        self.assertEqual({t.hands(x.format(**words)) for x in WORDS["gives"]}, {("Ann", 0)})
+        self.assertEqual({t.hands(x.format(**words)) for x in WORDS["sells"]}, {("Ann", 35500)})
+        for x in (*WORDS["item"], *WORDS["thanks"], *WORDS["dear"], *WORDS["takes"], *WORDS["call"], *WORDS["alive"]):
+            self.assertIsNone(t.hands(x.format(**words, boss="Kutus")), x)
+        self.assertTrue(all(t.takes(x) and not t.too_dear(x) for x in WORDS["takes"]))
+        self.assertTrue(all(t.too_dear(x) for x in WORDS["dear"]))
+
+    def test_a_gift(self):
+        ann, bob = self.side("Ann"), self.side("Bob")
+        bob.own, ann.finder.rng = self.MAIL, SimpleNamespace(random=lambda: 0.1, uniform=lambda a, b: a)
+        ann.hears("Bob", "якщо впаде Scale Mail, я б забрав", 1.0)
+        ann.busy(10.0, [self.MAIL], {"Bob"})
+        self.assertTrue(ann.busy(30.0, [self.MAIL], {"Bob"}))
+        (line,), (give,) = self.said(ann)
+        self.assertTrue(bob.hears("Ann", line, 31.0))
+        (_,), (take,) = self.said(bob)
+        self.assertEqual((give["player"], give["give"], give["take"]), ("Bob", take["take"], []))
+        self.assertTrue(ann.busy(40.0, [self.MAIL], {"Bob"}))
+        ann.dealt("Bob")
+        bob.dealt("Ann")
+        self.assertFalse(ann.busy(42.0, [self.MAIL], {"Bob"}) or bob.busy(42.0, [], {"Ann"}))
+
+    def test_for_a_price(self):
+        ann, bob = self.side("Ann", agreeableness=0.3, honesty=0.3, teamplay=0.3), self.side("Bob")
+        bob.own, ann.finder.rng = self.MAIL, SimpleNamespace(random=lambda: 0.5, uniform=lambda a, b: a)
+        ann.hears("Bob", "якщо впаде Scale Mail, я б забрав", 1.0)
+        ann.busy(10.0, [self.MAIL], {"Bob"})
+        ann.busy(30.0, [self.MAIL], {"Bob"})
+        (line,), none = self.said(ann)
+        self.assertEqual((none, RaidTalk.hands(line)), ([], ("Bob", 30000)))
+        bob.hears("Ann", line, 31.0)
+        (yes,), (pays,) = self.said(bob)
+        self.assertTrue(ann.hears("Bob", yes, 32.0))
+        _, (gives,) = self.said(ann)
+        self.assertEqual((gives["give"], gives["take"]), (pays["take"], pays["give"]))
+        poor = self.side("Bob")
+        poor.own, poor.finder._status["adena"] = self.MAIL, 1000
+        poor.hears("Ann", line, 31.0)
+        self.assertTrue(RaidTalk.too_dear(self.said(poor)[0][0]))
+
+    def test_who_wears_it_keeps_it(self):
+        ann = self.side("Ann")
+        ann.hears("Bob", "якщо впаде Scale Mail, я б забрав", 1.0)
+        self.assertFalse(ann.busy(30.0, [{**self.MAIL, "wears": True}], {"Bob"}))
+        self.assertFalse(ann.busy(30.0, [self.MAIL], {"Cid"}), "who asked has gone")
+
+
 class RaidEveningTest(unittest.TestCase):
     """Agents among themselves."""
 
     def evening(self, people, seconds, **more):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
+        lacks = more.pop("lacks", ())
         world = RaidWorld(Path(folder.name), people, **more)
+        world.lacks = set(lacks)
         world.run(seconds)
         return world
 
@@ -234,8 +303,10 @@ class RaidEveningTest(unittest.TestCase):
 
         begins = RaidOuting.begins
         with mock.patch.object(RaidOuting, "begins", lambda self, now: begins(self, now) or not self.finder.organizes and leads(self, now)):
-            w = self.evening([(f"Ag{chr(97 + i)}", c, 28) for i, c in enumerate(classes)], 2600, wish=0.9, seed=3)
+            w = self.evening([(f"Ag{chr(97 + i)}", c, 28) for i, c in enumerate(classes)], 2600, wish=0.9, seed=3, lacks=("Agd",))
         self.assertEqual([(why, len(who)) for _, _, why, who in w.raids][:1], [("killed", 9)], w.story())
+        if any("Scale Mail" in x[4] and x[1] == "Agd" and x[2] == "party" for x in w.said):
+            self.assertEqual(len([d for d in w.deals if "Agd" in d[:2]]), 1, w.story())
         self.assertFalse(w.up[next(i for i, up in w.up.items() if not up)])
 
 

@@ -168,7 +168,9 @@ class RaidDeskTest(unittest.TestCase):
         self.memory = RaidMemory(clock=self.clock)
         char = SimpleNamespace(level=28, class_id=4, max_hp=1500, max_mp=500, radar=SimpleNamespace(entries={}))
         self.s = SimpleNamespace(char=char, world=SimpleNamespace(ready=True, _ignored_entries={}, char=char), npcs={}, party=None,
-                                 position=(0, 0, 0), knowledge=SimpleNamespace(item=lambda i: {"name": f"thing {i}"}), raid=None)
+                                 position=(0, 0, 0), knowledge=SimpleNamespace(item=lambda i: {"name": f"thing {i}"}), raid=None,
+                                 item_count=lambda i: self.bag.get(i, 0))
+        self.bag = {}
         persona = player()
         self.desk = RaidDesk(self.s, persona, Mood(persona, clock=self.clock), self.memory,
                              SimpleNamespace(value=lambda item_id: 1000.0), note=self.noted.append, clock=self.clock)
@@ -211,6 +213,11 @@ class RaidDeskTest(unittest.TestCase):
         self.assertEqual([(t.boss, t.result, t.strain) for t in self.memory.trips], [(KUTUS, "killed", 0.97)])
         self.assertEqual((self.noted, self.memory.sights[KUTUS].state), (["raid_killed"], KILLED))
         self.assertGreater(self.s.raid_limit, 1.0, "what it has won it dares again")
+        self.assertNotIn("spoils", self.desk.status())
+        self.bag[trip.boss.drops[0].item_id] = 1
+        self.assertEqual([i["id"] for i in self.desk.status()["spoils"]], [trip.boss.drops[0].item_id])
+        self.clock.now += 600
+        self.assertNotIn("spoils", self.desk.status())
 
 
 if __name__ == "__main__":

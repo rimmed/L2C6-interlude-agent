@@ -8,6 +8,7 @@ from __future__ import annotations
 import random
 import re
 
+from .haggle import amount
 from .party_contract import ROLE_WORDS
 from .router import skeleton
 from .style import unslip
@@ -30,6 +31,12 @@ OFF = re.compile(r"^\s*(відбій|розходимось)\b", re.I)
 ASKS_WAITING = re.compile(r"\b(чекаєте|чекаєш|займаєте|займаєш|ваш)\b.*\?", re.I)
 YES = re.compile(r"^\s*(так|да|ага|угу|\+|наш|чекаємо|ми)\b|^\s*\+", re.I)
 NO = re.compile(r"\b(гляну|перевірю)\b.*\?|^\s*(ні|нє|не|сорі)\b", re.I)
+#: "якщо впаде Scale Mail, я б забрав"; "Ann, тримай Scale Mail"; "Ann, Scale Mail у мене, віддам за 50к"
+WISHES = re.compile(r"\b(якщо|коли|як) (впаде|випаде|ніхто не проти)\b", re.I)
+GIVES = re.compile(r"^\s*(\w+)[,:]? .*\b(тримай|твій|твоя|твоє|твої)\b", re.I)
+SELLS = re.compile(r"^\s*(\w+)[,:]? .*\bза (\d+(?:[.,]\d+)?)\s*(kk|кк|k|к|m|м)?(?!\w)", re.I)
+TAKES = re.compile(r"\b(беру|заберу|давай|ок|окей)\b", re.I)
+DEAR = re.compile(r"\b(за)?дорого\b", re.I)
 
 WORDS: dict[str, tuple[str, ...]] = {
     "ad": ("збираю паті на рб {boss}, {low}-{high}, треба {roles}{item}", "LFM {roles} {low}-{high}, рб {boss}{item}",
@@ -58,6 +65,11 @@ WORDS: dict[str, tuple[str, ...]] = {
     "first": ("ну ми теж уже зібрались, йдемо", "не здаємось, йдемо як домовлялись"),
     "off": ("відбій, {boss} сьогодні не вийде", "відбій, розходимось"),
     "item": ("якщо впаде {item}, я б забрав", "мені б {item} з нього, якщо впаде", "{item} беру, якщо ніхто не проти"),
+    "gives": ("{who}, тримай {item}, як домовлялись", "{who}, {item} твій, кидаю трейд"),
+    "sells": ("{who}, {item} у мене, віддам за {price}", "{who}, {item} випав мені, забереш за {price}?"),
+    "thanks": ("о, дякую!", "дяк!! приймаю"),
+    "takes": ("ок, беру", "беру, дякую"),
+    "dear": ("дорого, сорі", "задорого для мене, лишай собі"),
     "done": ("гг, дяк всім за {boss}! бб", "гарно зайшов {boss}, дякую всім", "дяк за паті, бб"),
     "failed": ("ну, не цього разу. дяк всім, бб", "наступного разу заберемо. бб"),
     "farewell": ("мене на рб кличуть, дяк за паті! бб", "піду на рб, дяк всім, бб"),
@@ -148,6 +160,27 @@ class RaidTalk:
     @staticmethod
     def off(text: str) -> bool:
         return OFF.search(unslip(text, KNOWN)) is not None
+
+    @staticmethod
+    def wishes(text: str) -> bool:
+        """Somebody says what it would like to have of the drop."""
+        return WISHES.search(unslip(text, KNOWN)) is not None
+
+    @staticmethod
+    def hands(text: str) -> tuple[str, int] | None:
+        """(to whom, for how much) when a line gives or sells a piece to one of the party."""
+        text = unslip(text, KNOWN)
+        if m := SELLS.search(text):
+            return m[1], amount(m[2], m[3])
+        return (m[1], 0) if "?" not in text and (m := GIVES.search(text)) else None
+
+    @staticmethod
+    def takes(text: str) -> bool:
+        return TAKES.search(unslip(text, KNOWN)) is not None
+
+    @staticmethod
+    def too_dear(text: str) -> bool:
+        return DEAR.search(unslip(text, KNOWN)) is not None
 
     # -- its words ----------------------------------------------------------------------------------------------------------
 

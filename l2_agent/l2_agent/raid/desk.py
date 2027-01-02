@@ -11,7 +11,7 @@ import logging
 import time
 from collections.abc import Callable
 
-from .book import boss, bosses
+from .book import Boss, boss, bosses
 from .choice import RaidChoice, Tempting
 from .judge import RaidJudge, Verdict, seats_of
 from .memory import ALIVE, GONE, KILLED, RaidMemory
@@ -22,6 +22,8 @@ log = logging.getLogger(__name__)
 
 #: between two looks around; the list of the bosses is made anew after so long
 LOOK_S, LIST_S = 3.0, 900.0
+#: what fell is given to who asked for it within this time
+SPOILS_S = 240.0
 #: who stood so near to the place of a boss for so long and saw none knows that it is gone
 NEAR, MISSED_S = 1000.0, 20.0
 #: the words a trip ended with that tell something of the strength of the party
@@ -52,6 +54,9 @@ class RaidDesk:
         self._missed: dict[int, float] = {}
         #: the trip under way, what was counted before its fight, and the last one written down
         self._trip, self._strain, self._told = None, 0.0, None
+        #: what it had of the boss's drop before the fight; (the boss killed last, when)
+        self._bag: dict[int, int] = {}
+        self._kill: tuple[Boss | None, float] = (None, 0.0)
         session.raid_limit = 1.0 / memory.factor
 
     # -- what it notices ----------------------------------------------------------------------------------------------------
@@ -85,6 +90,7 @@ class RaidDesk:
             return
         if trip is not self._trip:
             self._trip, self._strain = trip, 0.0
+            self._bag = {d.item_id: self.session.item_count(d.item_id) for d in trip.boss.drops}
         if trip.fights and not self._strain:
             self._strain = trip.forecast().strain
         if trip.on:
@@ -96,6 +102,7 @@ class RaidDesk:
         elif trip.why == "killed":
             self.memory.saw(b, KILLED)
             self.note("raid_killed")
+            self._kill = trip.boss, self.clock()
         if trip.why in FOUGHT:
             self.memory.went(b, trip.why, self._strain, trip.party, trip.deaths, trip._hp_left)
             self.session.raid_limit = 1.0 / self.memory.factor
@@ -132,12 +139,24 @@ class RaidDesk:
         if level < LEAST_LEVEL:
             return {}
         party = self.party()
-        return {"wish": round(wish, 2), "bosses": [self._brief(t, party.get(t.boss.npc_id)) for t in self.list()]}
+        return {"wish": round(wish, 2), "bosses": [self._brief(t, party.get(t.boss.npc_id)) for t in self.list()],
+                **({"spoils": spoils} if (spoils := self.spoils()) else {})}
+
+    def spoils(self) -> list[dict]:
+        """What of the drop it holds since the last kill, for a while: who asked for a piece may get it."""
+        b, at = self._kill
+        if b is None or self.clock() - at > SPOILS_S:
+            return []
+        got = {i for i, had in self._bag.items() if self.session.item_count(i) > had}
+        items = self.choice.prize.items(b, self.session.char.level) if got else []
+        return [{"id": i.item_id, "name": i.name, "worth": round(i.worth), "wears": i.wears} for i in items if i.item_id in got]
 
     def _brief(self, t: Tempting, party: Verdict | None) -> dict:
         b, sight = t.boss, self.memory.sights.get(t.boss.npc_id)
         out = {"id": b.npc_id, "name": b.name, "level": b.level, "score": round(t.score, 3), "fits": t.verdict.fits,
                "up": round(self.memory.up(b), 2), "distance": round(t.distance), "wants": [list(w) for w in t.wants]}
+        if t.own:
+            out["own"] = [{"id": i.item_id, "name": i.name, "worth": round(i.worth)} for i in t.own]
         if sight is not None:
             out["seen"] = [sight.state, round(sight.at), sight.who]
         if party is not None:
