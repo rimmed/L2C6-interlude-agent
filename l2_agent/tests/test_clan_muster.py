@@ -401,7 +401,7 @@ class PartyTest(unittest.TestCase):
         finder = self.finder(leader=True, pressing="quest", quest=quest)
         invites = lambda out: [c["args"]["player"] for c in out if isinstance(c, dict) and c["kind"] == "invite"]  # noqa: E731
         self.assertEqual(invites(finder.step(NOW)), ["Cardinal"])
-        self.assertEqual(finder._clan_at, NOW)
+        self.assertEqual(finder.clan.at, NOW)
         finder._status["time"] = NOW + CLAN_AGAIN_S + 1
         finder.invited, finder.promised = ("", 0.0), {}
         self.assertEqual(invites(finder.step(NOW + CLAN_AGAIN_S + 1)), ["Cardinal"])
