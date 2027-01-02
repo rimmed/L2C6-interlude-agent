@@ -969,6 +969,8 @@ class Mind:
         if k == "travel":
             if a.get("part"):
                 return self._to_clan_hunt(a["place"], str(a["part"]), str(a.get("leader") or ""))
+            if a.get("rift"):
+                return self._rift({"step": "go"})
             if a.get("raid"):
                 return self._to_raid(int(a["raid"]), str(a.get("leader") or ""), bool(a.get("alone", True)))
             return self._travel(a["place"], a.get("level"), str(a.get("leader") or ""), bool(a.get("alone", True)),
@@ -1498,6 +1500,7 @@ class Mind:
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
             **({"raids": raids} if c.raids is not None and (raids := c.raids.status()) else {}),
             **self._raid_trip(),
+            **({"rift": rift} if getattr(c, "rift_wish", None) is not None and (rift := c.rift_wish.status()) else {}),
             "supplies": self._supplies(now), "places": self._places(),
             "went": self._went_to(),
             # another party was here first: whoever leads the fight takes its own elsewhere

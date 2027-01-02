@@ -72,6 +72,8 @@ class Outing:
     way_s, most = COMMAND_S, SIZES[-1]
     #: whoever waits in a party for the others gives it up after so long
     waits_s = CANCEL_S
+    #: how what falls is shared (:data:`.party_contract.LOOT`), told with the invitation; ``None``: as the character is used to
+    loot: int | None = None
 
     def __init__(self, finder):
         self.finder = finder
@@ -152,6 +154,10 @@ class Outing:
     def takes(self, level: int) -> bool:
         low, high = self.levels()
         return low <= level <= high
+
+    def seat(self, role: str) -> bool:
+        """Whether one more of this role may come, with the places kept for those it cannot do without."""
+        return True
 
     def asks(self) -> Requirement | None:
         """What a member must have; asked before it is invited."""

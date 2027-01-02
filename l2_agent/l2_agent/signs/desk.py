@@ -29,6 +29,7 @@ from l2_client import packets
 
 from ..dialog import Talker, html_text
 from ..hunting import Hunter
+from ..rift.fragments import FragmentStock
 from ..store import Record
 from ..trade import Trader
 from ..travel import Traveller
@@ -99,6 +100,8 @@ class SignsDesk:
         self.shop = MammonShop(session, trader, talker, self.journal)
         #: why the last step failed, for the log and the mind
         self.refusal = ""
+        #: who would go to the Rift gathers its fragments in the same dungeons
+        self.fragments: FragmentStock | None = None
 
     # -- the side --------------------------------------------------------------------------------------------------
 
@@ -162,7 +165,8 @@ class SignsDesk:
             out.append((("signs", "aa"), _clamp(0.2 + 0.3 * m.get("economy", 0.5) + poor)))
         if c.joined and c.period in (COMPETITION, VALIDATION) and self.dungeons.choose(level) is not None:
             out.append((("signs", "hunt"), _clamp(0.34 + 0.18 * m.get("exploration", 0.5) + 0.14 * m.get("economy", 0.5)
-                                                  + (0.08 if self.dungeons.inside() else 0.0))))
+                                                  + (0.08 if self.dungeons.inside() else 0.0)
+                                                  + (self.fragments.pull() if self.fragments is not None else 0.0))))
         return out
 
     def _aa_kept(self) -> int:
@@ -252,6 +256,8 @@ class SignsDesk:
                 return False
         if YOKE_OF_THE_PAST not in s.quests:
             self.yoke(d.exit_keeper)
+        if self.fragments is not None:
+            self.fragments.take_quest(self.traveller, self.talker, d.inside)
         stones, scrolls = self.stone_points, s.item_count(ANCIENT_SCROLL)
         result = self.hunter.hunt(d.inside, until=lambda: until() or (not s.world.dead and self.dungeons.inside() is not d),
                                   timeout=timeout, max_deaths=HUNT_DEATHS)

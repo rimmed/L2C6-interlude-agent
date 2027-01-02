@@ -61,7 +61,9 @@ from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .raid.desk import RaidDesk
 from .raid.memory import RaidMemory
 from .regions import FISTS
+from .rift.fragments import QUEST as FRAGMENTS_QUEST
 from .rift.gate import RiftGate
+from .rift.wish import RiftWish
 from .roles import hunts_alone
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
@@ -200,6 +202,8 @@ class Character:
     enchant: EnchantDesk | None = None
     #: what it thinks of the raid bosses (``cfg.raids``)
     raids: RaidDesk | None = None
+    #: ... and of the Dimensional Rift (``cfg.rifts``)
+    rift_wish: RiftWish | None = None
     #: ... and about treasure chests
     keys: KeyRing | None = None
 
@@ -355,6 +359,13 @@ class Character:
                                    self.talker, self.trader, self.hunter, self.store.signs, rng=self.rng)
             self.signs.journal.events.store = self.store
             self.rift = self.traveller.island = RiftGate(s, self.traveller, self.talker, self.signs.priest)
+            if self.cfg.rifts:
+                market = self.market
+                self.rift_wish = RiftWish(s, self.persona, self.mood, self.rift, market.prices if market is not None else None,
+                                          self.equipment.own, lambda: self.plan.lift("party") if self.plan is not None else 0.0)
+                self.signs.fragments = self.rift_wish.fragments
+                if market is not None:
+                    market.take_tokens(self.rift_wish.fragments)
             if self.enchant is not None:  # the scrolls of the Merchant of Mammon
                 self.signs.shop.wish = MammonWish(s, self.enchant.sources.item_worth)
                 self.market.scrolls.parts += (self.signs.shop.wish,)
@@ -817,7 +828,7 @@ class Character:
         if self.cfg.second_class and self.career is not None and self.career.due():
             return out  # the three quests first
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
-            if quest_id in SKIPPED_QUESTS or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
+            if quest_id in SKIPPED_QUESTS or quest_id == FRAGMENTS_QUEST and self.rift_wish is not None or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
                     or LoneDeaths(self.state.quest_deaths).put_off(quest_id, time.time()) \
                     or self.quests.too_hard(quest_id) \

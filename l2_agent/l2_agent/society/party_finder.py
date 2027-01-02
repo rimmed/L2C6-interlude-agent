@@ -32,6 +32,7 @@ from .party_life import PartyLife
 from .party_talk import AGREE, ASK, BOTH, FACTS, LACK_WORDS, OFFER, REFUSE, WHO, PartyTalk
 from .party_wish import LOOKS_FROM, SAYS_YES_FROM, PartyWish
 from .raid_outing import RaidOuting
+from .rift_outing import RiftOuting
 
 #: one LFP line per agent at most this often; a friend is called at most this often
 LFP_EVERY_S, CALL_EVERY_S = 300.0, 900.0
@@ -222,8 +223,8 @@ class PartyFinder:
         #: it said goodbye and sent ``leave_party``: until then the party still shown is the one it left
         self._gone_until = 0.0
         #: what a party is for: the kinds there are, asked in this order, and the one under way
-        self.hunt, self.clan, self.raid = HuntOuting(self), ClanOuting(self), RaidOuting(self)
-        self.outings: tuple[Outing, ...] = (self.clan, self.raid, self.hunt)
+        self.hunt, self.clan, self.raid, self.rift = HuntOuting(self), ClanOuting(self), RaidOuting(self), RiftOuting(self)
+        self.outings: tuple[Outing, ...] = (self.clan, self.raid, self.rift, self.hunt)
         self.outing: Outing = self.hunt
         #: what a player said it has for an outing (:class:`~.outing.Requirement`): (player, requirement) -> enough
         self.has: dict[tuple[str, str], bool] = {}
@@ -473,7 +474,7 @@ class PartyFinder:
             self._whisper_to(name, "no", now)
         elif name in self.promised:
             return
-        elif self.organizes and self._count() >= self.size:
+        elif self.organizes and (self._count() >= self.size or role and not self.outing.seat(role)):
             self._whisper_to(name, "full", now)
         elif not party and not self.organizes and self._wish(now) < SAYS_YES_FROM:
             self._whisper_to(name, "no", now)
@@ -549,7 +550,8 @@ class PartyFinder:
         if name is None or self.invited[0]:
             return
         self.invited = (name, now + ANSWERS_S)
-        self._out.append(self._command("invite", f"agreed with {name} on a party", player=name))
+        self._out.append(self._command("invite", f"agreed with {name} on a party", player=name,
+                                       **({} if self.outing.loot is None else {"distribution": self.outing.loot})))
 
     def _count(self) -> int:
         """The party's size with those who have our word."""
@@ -1304,9 +1306,9 @@ class PartyFinder:
         leaders waited up to 106 minutes for one that had left the party.
         """
         mode = self._mode_now()
-        has, sent = mode.get("args") or {}, (kind, args.get("leader"), args.get("healer"), args.get("raid"))
+        has, sent = mode.get("args") or {}, (kind, args.get("leader"), args.get("healer"), args.get("raid"), args.get("rift"))
         same = mode.get("kind") == kind and (kind != "party_play" or has.get("leader") == args["leader"]) \
-            and (kind != "lead" or (has.get("healer") or "") == (args.get("healer") or "")) and has.get("raid") == args.get("raid")
+            and (kind != "lead" or (has.get("healer") or "") == (args.get("healer") or "")) and has.get("raid") == args.get("raid") and has.get("rift") == args.get("rift")
         if same or now - self._mode_at < MODE_S and self._mode_sent == sent:
             return
         if kind == "free" and mode.get("kind") == "hold" and mode.get("id") != "default" and self.state == ALONE \
