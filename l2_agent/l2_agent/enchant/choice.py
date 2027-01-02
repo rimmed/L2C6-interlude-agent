@@ -23,6 +23,15 @@ SELLS, SELLS_MORE = 0.55, 0.3
 CARELESS = 0.3
 
 
+def lasts(level: int, row) -> float:
+    """The share of what is done to a piece that a character of ``level`` will have the use of: it changes it at the next grade."""
+    at = GRADES.index(grade_of(row))
+    if at + 1 == len(GRADES):
+        return 1.0
+    left = GRADE_LEVEL[GRADES[at + 1]] - level
+    return OUTGROWN if left <= 0 else clamp(LASTS_LEAST + (1.0 - LASTS_LEAST) * left / LASTS_LEVELS, LASTS_LEAST, 1.0)
+
+
 @dataclass(frozen=True)
 class Try:
     """One scroll on one piece: entries of the bag, what the player expects of it over selling the scroll (adena)."""
@@ -57,12 +66,7 @@ class EnchantChoice:
         return out
 
     def lasts(self, row) -> float:
-        """The share of a plus the character will have the use of: it changes the piece at the next grade."""
-        level, at = int(self.session.char.level), GRADES.index(grade_of(row))
-        if at + 1 == len(GRADES):
-            return 1.0
-        left = GRADE_LEVEL[GRADES[at + 1]] - level
-        return OUTGROWN if left <= 0 else clamp(LASTS_LEAST + (1.0 - LASTS_LEAST) * left / LASTS_LEVELS, LASTS_LEAST, 1.0)
+        return lasts(int(self.session.char.level), row)
 
     # -- one scroll on one piece -------------------------------------------------------------------------------------
 

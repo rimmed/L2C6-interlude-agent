@@ -63,7 +63,7 @@ CALLS = [
     ("raid_boss", {"npc_id": 25001}), ("raid_boss", {"npc_id": 1}), ("raid_bosses", {"least": 20, "most": 29}),
     ("rift", {}), ("rift_rooms", {"tier": 1}), ("rift_rooms", {"tier": 7}), ("rift_loot", {"tier": 2}), ("rift_loot", {"tier": 7}),
     ("gear_exchanges", {}), ("pets", {}), ("pet_levels", {"npc_id": 12077}), ("pet_levels", {"npc_id": 1}),
-    ("scroll_sources", {}), ("chests", {}),
+    ("scroll_sources", {}), ("chests", {}), ("soul_book", {}), ("soul_variants", {"item_id": 72}), ("soul_variants", {"item_id": 1}),
 ]
 
 

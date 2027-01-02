@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
+from ..soulcrystal import names as crystal_names
 from .router import skeleton
 
 SOULSHOTS = {"": 1835, "d": 1463, "c": 1464, "b": 1465, "a": 1466, "s": 1467}
@@ -87,7 +88,7 @@ ASK_PRICE = r"\b(pocim|po cim|skilki|cina|cinu|price|prais|hm)\b"
 NUMBER = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(kk|кк|k|к|m|м)?(?![a-zа-яіїєґ])")
 COUNT_BEFORE = re.compile(r"[xх×*]\s*(\d+)")
 COUNT_AFTER = re.compile(r"(\d+)\s*(шт|pcs|pc|штук|штуки|шт\.)")
-EACH = re.compile(r"(?:по|@|each|за шт|/шт|за 1|за штуку)\s*(\d+(?:[.,]\d+)?)\s*(kk|кк|k|к|m|м)?")
+EACH = re.compile(r"(?:по|@|each|за шт|/шт|за 1(?!\d)|за штуку)\s*(\d+(?:[.,]\d+)?)\s*(kk|кк|k|к|m|м)?")
 #: no count and no price: "за 10 хв"
 MINUTES = re.compile(r"\d+\s*(?:хв\w*|мин\w*|год\w*|min\w*|сек\w*)")
 #: the same with the number first: "273 за шт"
@@ -173,6 +174,8 @@ def item_of(text: str, names: dict[int, str] | None = None) -> int | None:
     """
     if RECIPE.search(text):
         return _recipe_of(text, names or {})
+    if (crystal := crystal_names.find(text)) is not None:
+        return crystal[0]
     s = skeleton(text)
     shots = re.search(SHOTS, s)
     if shots:
@@ -197,7 +200,7 @@ def item_of(text: str, names: dict[int, str] | None = None) -> int | None:
 
 def numbers(text: str, value: float | None = None) -> tuple[int | None, int | None, int | None]:
     """(count, price per piece, price for all) of the text; ``value``: what one piece is worth, to tell them apart."""
-    low = MINUTES.sub(" ", ECHO.sub("", text.lower()))
+    low = MINUTES.sub(" ", ECHO.sub("", crystal_names.without(text.lower())))
     count = price = total = None
     m = COUNT_BEFORE.search(low) or COUNT_AFTER.search(low)
     if m:

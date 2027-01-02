@@ -17,10 +17,12 @@ from dataclasses import dataclass
 from ..knowledge import GRADED_SHOTS
 from ..market.deal import MEET_S, OFF, TRIP_WORTH
 from ..market.places import TOWN_REACH, Landmark, beside, landmark_for, landmark_in, nearest_market, town_in
+from ..soulcrystal import names as crystal_names
 from .craft_talk import CraftTalk
 from .haggle import RECIPE, Haggle, adena_text, item_of, numbers, parse_offer, recipe_product, side_of
 from .recipe_talk import RecipeTalk
 from .router import skeleton
+from .soul_talk import SoulTalk
 
 ADENA = 57
 #: a haggling without a word this long is over
@@ -114,6 +116,8 @@ class MarketTalk:
         self.crafts = CraftTalk(self.rng)
         #: recipes asked for, and offered to who asked
         self.recipes = RecipeTalk(self._called, self.rng)
+        #: soul crystals asked for and swapped
+        self.souls = SoulTalk(self.rng)
         self.talks: dict[tuple[str, str], Talk] = {}
         self.shout_at: dict[str, float] = {}
         #: (agent, seller) -> when it asked for shots no store had, and when it may ask the next one
@@ -185,7 +189,8 @@ class MarketTalk:
 
     def concerns(self, link, player: str, text: str, now: float) -> bool:
         """Whether a whisper is about a trade: a haggling runs, or it asks for what the agent has advertised."""
-        if self.active(link.name, player, now) is not None or self.crafts.concerns(link, player, text, now):
+        if self.active(link.name, player, now) is not None or self.crafts.concerns(link, player, text, now) \
+                or self.souls.concerns(link, player, text, now):
             return True
         return self._meant(link, text, now) or any(
             o.item_id is not None and (o.side or self._advertised(link, now))
@@ -221,6 +226,9 @@ class MarketTalk:
         if work is not None:
             return work
         out, town = [], town_in(skeleton(text))
+        swap = self.souls.offers([link for link in links if not self.partner(link, now) and self.comes(link, town, TRIP_WORTH)], player, text, town, now)
+        if swap is not None:
+            return swap
         scrap = self._scrap(links, player, text, now, town)
         if scrap is not None:
             return scrap
@@ -341,6 +349,8 @@ class MarketTalk:
         if partner and partner != player and (talk is not None or self.concerns(link, player, text, now)):
             self.talks.pop((link.name, player), None)
             return self.rng.choice(CALL_OFF if talk is not None else BUSY)
+        if talk is None and not partner and (swap := self.souls.whisper(link, player, text, now)) is not None:
+            return swap
         if talk is None:
             if partner and WHERE.search(text):
                 return self._whereabouts(link)
@@ -428,6 +438,10 @@ class MarketTalk:
         """The command when the talk of the agent with the player ended in an agreement: a deal, or work in its craft store."""
         if (work := self.crafts.agreed(link, player)) is not None:
             return work
+        if (swap := self.souls.agreed(link, player)) is not None:
+            self.deals[link.name] = (player, now + DEAL_S)
+            self.places.pop(link.name, None)
+            return swap
         talk = self.talks.get((link.name, player))
         if talk is None or talk.haggle.status != "agreed":
             return None
@@ -459,6 +473,11 @@ class MarketTalk:
                 and (asks := self.recipes.shout(link, str(self._market(link).get("town") or ""), now)):
             self.advertised[link.name] = ("wtb", str(self._market(link).get("town") or ""), now)
             self.named[link.name] = (self.recipes.asked[link.name], now)
+            return asks
+        if not link.status.get("party") and not self.partner(link, now) \
+                and (asks := self.souls.shout(link, str(self._market(link).get("town") or ""), now)):
+            if (item_id := self.souls.asked.get(link.name)) is not None:  # it buys: the haggling begins with the first whisper
+                self.advertised[link.name], self.named[link.name] = ("wtb", str(self._market(link).get("town") or ""), now), (item_id, now)
             return asks
         due = self.shout_at.get(link.name)
         if due is None:
@@ -543,6 +562,8 @@ class MarketTalk:
     @staticmethod
     def _called(entry: dict) -> str:
         item_id, name = int(entry["item_id"]), str(entry.get("name") or entry["item_id"])
+        if item_id in crystal_names.STAGE_OF:
+            return crystal_names.called(item_id)
         if item_id in GRADED_SHOTS:  # "B-grade" alone says nothing to anybody
             return UA_NAMES.get(item_id) or name
         if RECIPE.match(name):  # "D-Grade" alone says nothing either; "рецепт замша" is not that of High Grade Suede

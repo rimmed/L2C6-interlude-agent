@@ -7,6 +7,7 @@ player (:mod:`.market.gear_wish`).
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 from . import buffsets
 from .enchant import rules
@@ -65,6 +66,8 @@ class GearRater:
         self.session = session
         #: the kind of weapon it goes for whatever else is in the bag (``BOW``, ``POLE``); "": by its masteries
         self.favourite = ""
+        #: how much stronger the special ability it has makes a weapon (its row), a factor; ``None``: it knows nothing of abilities
+        self.ability: Callable[[dict], float] | None = None
         #: what was found for a state of the bag (:meth:`_once`)
         self._found: dict[str, tuple[tuple, object]] = {}
 
@@ -113,6 +116,8 @@ class GearRater:
         strength = _strength(item, self.mage, plus)
         if item["type"] == "Weapon" and not self.mage and weapon_kind(item) not in self.own_weapons():
             strength *= FOREIGN
+        if self.ability is not None and item["type"] == "Weapon":
+            strength *= self.ability(item)
         return strength
 
     def far_better(self, item, worn: dict[str, float] | None = None) -> bool:
@@ -289,6 +294,14 @@ class LastingRater(GearRater):
     @favourite.setter
     def favourite(self, _kind: str) -> None:
         """It is the character's (:class:`GearRater` sets its default)."""
+
+    @property
+    def ability(self) -> Callable[[dict], float] | None:
+        return self.rater.ability
+
+    @ability.setter
+    def ability(self, _factor) -> None:
+        """The character's as well."""
 
     def bag(self) -> list[dict]:
         if self._looks_at is not None:

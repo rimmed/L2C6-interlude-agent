@@ -75,6 +75,9 @@ class CharacterConfig:
     #: the character takes its pet along and sees to it (:mod:`l2_agent.pets`). Off until it has been tried on the live
     #: server; ``--pets`` or ``L2_PETS=1`` turns it on
     pets: bool = field(default_factory=lambda: os.environ.get("L2_PETS") == "1")
+    #: the character grows soul crystals, trades in them and puts special abilities into its weapons (:mod:`l2_agent.soulcrystal`).
+    #: Off until it has been tried on the live server; ``--soul`` or ``L2_SOUL=1`` turns it on
+    soul: bool = field(default_factory=lambda: os.environ.get("L2_SOUL") == "1")
 
 
 @dataclass
@@ -94,6 +97,8 @@ class State:
     quest_deaths: dict[str, list[float]] = field(default_factory=dict)
     #: its pets and how far the quests for them are (:class:`~.pets.memory.PetMemory`)
     pets: dict = field(default_factory=dict)
+    #: its soul crystals (:class:`~.soulcrystal.bag.CrystalBag`)
+    soul: dict = field(default_factory=dict)
     deaths: int = 0
     started: float = field(default_factory=time.time)
     #: the first class it goes for (``profession.PROFESSIONS``), 0: not chosen yet

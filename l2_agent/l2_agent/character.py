@@ -86,6 +86,15 @@ from .shadow import GONE_MIN, ShadowArms
 from .sight.writer import SightWriter
 from .signs.desk import SignsDesk
 from .skills import SkillTrainer
+from .soulcrystal import rules as soul_rules
+from .soulcrystal.bag import CrystalBag
+from .soulcrystal.catcher import SoulCatcher
+from .soulcrystal.choice import SaChoice
+from .soulcrystal.desk import SoulDesk
+from .soulcrystal.growth import CrystalGrowth
+from .soulcrystal.price import CrystalPrice
+from .soulcrystal.smith import SaSmith
+from .soulcrystal.worth import SaWorth
 from .steps import HUNTS
 from .store import AgentStore, open_store
 from .trade import TAX, Trader
@@ -103,8 +112,8 @@ SECOND_CAREER_FAILURES = 0.3
 TRAVEL_LEVEL = 15
 #: quests left alone: the tutorial (the errands), those needing what the character cannot do yet (426 Quest for
 #: Fishing Shot: fishing) and those of the Seven Signs, which the signs desk plays (385 Yoke of the Past, 505 Blood
-#: Offering: the festival)
-SKIPPED_QUESTS = {255, 999, 426, 385, 505}
+#: Offering: the festival), and that of the soul crystals (:class:`~.soulcrystal.growth.CrystalGrowth`)
+SKIPPED_QUESTS = {255, 999, 426, 385, 505, soul_rules.QUEST}
 #: the test quests of the first and second classes: the career's
 CLASS_QUESTS = {*range(401, 419), *MARK_QUESTS}
 QUESTS_WEIGHED = 8
@@ -213,6 +222,8 @@ class Character:
     workday: WorkDay | None = None
     #: what it does about enchanting (``cfg.enchant``)
     enchant: EnchantDesk | None = None
+    #: what it does about soul crystals and special abilities (``cfg.soul``)
+    soul: SoulDesk | None = None
     #: what it thinks of the raid bosses (``cfg.raids``)
     raids: RaidDesk | None = None
     #: ... and of the Dimensional Rift (``cfg.rifts``)
@@ -375,6 +386,7 @@ class Character:
             s.tickers.append(self.raids.tick)
         self.pet_desk = self._pet_desk() if s.pet_keeper is not None else None
         self.enchant = self._enchanting() if self.cfg.enchant and self.market is not None else None
+        self.soul = self._soul_crystals() if self.cfg.soul and self.market is not None else None
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
                                    self.talker, self.trader, self.hunter, self.store.signs, rng=self.rng)
@@ -474,6 +486,38 @@ class Character:
         return EnchantDesk(s, choice, Enchanter(s, self.rng), wish, self.equipment.wear_best,
                            lambda text: self.mind.chatter.say("all", text) if self.mind is not None else None, self.rng,
                            sources)
+
+    def _soul_crystals(self) -> SoulDesk:
+        s, market, rater = self.session, self.market, self.equipment.own
+
+        def rules() -> soul_rules.SoulRules | None:
+            return s.knowledge.soul_book(soul_rules.SoulRules)
+
+        def warehouse(act: Callable[[int, set[int]], list[int]], ids: set[int]) -> list[int]:
+            for _ in range(2):  # the nearest may be a freightman: then the next one
+                npc = self.traveller.nearest_type("Warehouse", exclude=self.trader.no_warehouse)
+                done = act(npc, ids) if npc is not None else []
+                if done or npc not in self.trader.no_warehouse:
+                    return done
+            return []
+
+        price = CrystalPrice(rules, market.prices.value)
+        worth = SaWorth(s, rater, self.persona, market.prices.value, self.agent, lambda: s.clan is not None and s.clan.at_war)
+        choice = SaChoice(s, rater, worth, price, rules, lambda: [w["item_id"] for w in market.gear.wishes() if w["slot"] == "weapon"])
+        bag = CrystalBag(s, rules, self.state.soul, lambda ids: warehouse(self.trader.deposit, ids), lambda ids: warehouse(self.trader.withdraw, ids))
+        growth = CrystalGrowth(s, rules, bag, choice, price, self.persona, self.traveller, self.talker)
+        desk = SoulDesk(s, self.persona, rules, bag, choice, growth, price, SaSmith(self.equipment, self.traveller, rules),
+                        lambda text: self.mind.chatter.say("all", text) if self.mind is not None else None, self.rng)
+        market.take_crystals(desk.wish, desk.reckons)
+        price.known = market.prices.value
+        self.equipment.gear.ability, market.gather.besides = choice.strengthens, growth.brings
+        self.fighter.catcher = SoulCatcher(s, growth, lambda oid: s.send(packets.build_use_item(oid)))
+        return desk
+
+    def stow_crystals(self) -> None:
+        """Before it leaves the town: with two soul crystals in the bag none grows."""
+        if self.soul is not None and self.in_town:
+            self.soul.before_hunt()
 
     def wants_offline(self) -> bool:
         """
@@ -876,6 +920,8 @@ class Character:
             out += [Option(step, score) for step, score in self.pet_desk.options()]
         if self.enchant is not None:
             out += [Option(step, score) for step, score in self.enchant.options(self.in_town and not self.in_fight)]
+        if self.soul is not None and not career and not saving:
+            out += [Option(step, score) for step, score in self.soul.options(self.in_town and not self.in_fight, self.market.on_market)]
         region = self.traveller.region
         if self.traveller.here == region.area and region.travel_to and level >= TRAVEL_LEVEL and not career:
             fee = self.traveller.fee(region.gatekeeper, region.travel_to) or 0
@@ -1079,6 +1125,7 @@ class Character:
             ready = self.hunt_check.prepare(time.time(), dungeon=self._to_dungeon(), **self.supply_market())
             if not ready:
                 return False  # nobody leaves town without the least for the hunt
+            self.stow_crystals()
         level, deaths, called = s.char.level, self.fighter.deaths, self._called_away()
         # short of adena it takes easy monsters: they cost fewer potions than they bring
         easy = SAVING_BELOW if self._saving() else 0.0
@@ -1317,6 +1364,9 @@ class Character:
 
     def _do_enchant(self, what: str) -> bool:
         return self.enchant.run(what, lambda: self.in_fight or bool(self._clan_waits()))
+
+    def _do_soul(self, what: str) -> bool:
+        return self.soul.run(what)
 
     def _do_pet(self, what: str) -> bool:
         if self._must_shop():

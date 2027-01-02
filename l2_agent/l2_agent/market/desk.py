@@ -16,7 +16,7 @@ import re
 import time
 from collections import deque
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from l2_client.packets import STORE_MSG_MAX
 
@@ -59,6 +59,9 @@ from .sources import CRYSTALS, ItemSources
 from .stock import StockPolicy
 from .town_shops import TownShops
 from .where_sold import LOOKED_IN, WhereSold
+
+if TYPE_CHECKING:
+    from ..soulcrystal.wish import CrystalWish
 
 log = logging.getLogger(__name__)
 
@@ -162,6 +165,8 @@ class MarketDesk:
     scrolls: ScrollWish | Wishes | None = None
     #: the fragments of the Rift it would buy (:meth:`take_tokens`); ``None``: it neither buys nor sells them
     tokens: FragmentStock | None = None
+    #: its soul crystals, in which no merchant deals either (:meth:`take_crystals`); ``None``: it neither buys nor sells them
+    crystals: CrystalWish | None = None
     #: what a quest of its own asks for (:meth:`take_goods`)
     quest_goods: PetGoods | None = None
     #: its dealings in pets (:meth:`take_pets`); ``None``: none
@@ -292,8 +297,21 @@ class MarketDesk:
     def take_tokens(self, tokens: FragmentStock) -> None:
         """Let it deal in the fragments of the Rift, in which no merchant does."""
         reckons = self.prices.reckons
-        self.tokens, self.stock.tokens = tokens, tokens.keeps
+        self.tokens, self.stock.tokens = tokens, self._kept_tokens
         self.prices.reckons = lambda item_id: tokens.worth() if item_id == FRAGMENT else reckons(item_id)
+
+    def take_crystals(self, crystals: CrystalWish, reckons: Callable[[Callable[[int], float]], Callable[[int], float]]) -> None:
+        """Let it deal in soul crystals, and know what an ability makes a weapon dearer by: ``reckons(before)`` prices them."""
+        self.crystals, self.stock.tokens = crystals, self._kept_tokens
+        self.prices.reckons = reckons(self.prices.reckons)
+
+    def _kept_tokens(self) -> dict[int, int]:
+        """Of the things only players deal in: item id -> how many it keeps."""
+        return {i: n for part in (self.tokens, self.crystals) if part is not None for i, n in part.keeps().items()}
+
+    def swaps(self) -> list[dict]:
+        """The soul crystals it would swap for others (:meth:`~l2_agent.soulcrystal.wish.CrystalWish.swaps`)."""
+        return self.crystals.swaps() if self.crystals is not None else []
 
     def take_goods(self, goods: PetGoods) -> None:
         """Let it get what a quest of its own asks for: bought of players, found on the monsters that have it, kept in the bag."""
@@ -759,6 +777,8 @@ class MarketDesk:
                 if RECIPE.search(line["text"]):
                     called = self._recipes_by_name()
             for offer in parse_offer(line["text"], called, self.prices.value):
+                if offer.side == "wtb" and self.crystals is not None:
+                    self.crystals.heard(offer.item_id)
                 if offer.side == "wtb" and offer.item_id in self._ingredients():
                     self.gather.seen(offer.item_id, offer.price, town_in(skeleton(line["text"])), line["time"])
                 if offer.side == "wtb" and offer.item_id in self._recipe_names and called is self._recipe_names:
@@ -1002,6 +1022,8 @@ class MarketDesk:
         scrolls = self.scrolls.wants() if self.scrolls is not None else {}
         if self.tokens is not None:
             scrolls |= self.tokens.wants()
+        souls = self.crystals.wants() if self.crystals is not None else {}
+        scrolls |= souls
         if self.quest_goods is not None:
             scrolls |= {i: w for i, w in self.quest_goods.wants().items() if i not in crafts}
         wanted.update({i: n for i, (n, _) in scrolls.items()})
@@ -1027,7 +1049,7 @@ class MarketDesk:
                 bid = max(bid, int(most * SHOT_RECIPE_BID))
             craft = {"recipe" if self.stock.kind(i) == "recipe" else "craft": True} if i in crafts or i in CRYSTALS else {}
             out.append({"item_id": i, "name": s.knowledge.item_name(i), "count": n, "bid": min(bid, most),
-                        "most": most, "value": round(p.value(i)), **craft})
+                        "most": most, "value": round(p.value(i)), **craft, **({"soul": True} if i in souls else {})})
         for wish in wishes:
             i, most = wish["item_id"], wish["most"]
             if i not in wanted:
@@ -1055,6 +1077,8 @@ class MarketDesk:
         if result.status == "done":
             adena = take.get(57, 0) or give.get(57, 0)
             goods = {i: n for i, n in (give if 57 in take else take).items() if i != 57}
+            if (give.keys() - {57}) and (take.keys() - {57}):  # a swap: the adena beside it is no price of anything
+                adena, goods = 0, {}
             pieces = sum(goods.values())
             for item_id in goods if 57 in take else ():
                 self.commissions.done(item_id, player)
@@ -1419,7 +1443,8 @@ class MarketDesk:
                 for item in got["items"] if got["kind"] != "craft" else ():
                     if got["kind"] == "buy":
                         self.demand.note(item["item_id"], "bid", shop.get("name", ""))
-                        self.gather.seen(item["item_id"], item["price"], self.town)
+                        if self.crystals is None or not self.crystals.heard(item["item_id"]):
+                            self.gather.seen(item["item_id"], item["price"], self.town)
                     elif item["item_id"] in GRADED_SHOTS:
                         self.where.seen(item["item_id"], self.town, time.time(), shop.get("name", ""))
             self.session.idle(self.rng.uniform(1.0, 3.0))  # reads the list as a player does
