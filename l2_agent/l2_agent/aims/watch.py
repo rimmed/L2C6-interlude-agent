@@ -69,7 +69,8 @@ class PlanWatch:
         return PlayerView(s.char.level, s.adena, crafter, s.char.class_id in (54, 55), crafter, s.char.class_id in SUPPORTS,
                           clan.in_clan, clan.in_clan and clan.is_leader(self._name), 0,
                           sum(n >= FRIEND_AT for n in self.plan.met.values()),
-                          getattr(self.character, "raids", None) is not None and s.char.level >= 20)
+                          getattr(self.character, "raids", None) is not None and s.char.level >= 20,
+                          (desk := getattr(self.character, "pet_desk", None)) is not None and desk.open())
 
     def status(self) -> dict:
         """For the society, which decides on parties and clans and talks: the lifts of its wishes, and the words."""

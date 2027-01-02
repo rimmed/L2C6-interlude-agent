@@ -54,6 +54,17 @@ from .income import Income
 from .market.desk import ROUND, MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
+from .pets.choice import PetChoice
+from .pets.desk import PetDesk
+from .pets.goods import PetGoods
+from .pets.keeper import PetKeeper
+from .pets.life import PetLife
+from .pets.memory import PetMemory
+from .pets.quests import PET_QUESTS, PetQuests
+from .pets.taste import PetTaste
+from .pets.trade import PetTrade
+from .pets.trees import FairyTrees
+from .pets.wish import PetWish
 from .profession import PROFESSIONS, Career, choices
 from .quest_advisor import QuestAdvisor
 from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
@@ -77,7 +88,7 @@ from .signs.desk import SignsDesk
 from .skills import SkillTrainer
 from .steps import HUNTS
 from .store import AgentStore, open_store
-from .trade import Trader
+from .trade import TAX, Trader
 from .travel import Traveller
 from .trial_report import TrialReport
 from .waytaste import WayTaste
@@ -206,6 +217,8 @@ class Character:
     raids: RaidDesk | None = None
     #: ... and of the Dimensional Rift (``cfg.rifts``)
     rift_wish: RiftWish | None = None
+    #: ... and of a pet of its own (``cfg.pets``)
+    pet_desk: PetDesk | None = None
     #: ... and about treasure chests
     keys: KeyRing | None = None
 
@@ -310,6 +323,9 @@ class Character:
         self.trader.no_warehouse = set(self.state.no_warehouse)
         self.trainer = SkillTrainer(s, self.traveller, self.talker)
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
+        if self.cfg.pets:
+            self.equipment.pets = s.pet_keeper = PetKeeper(s, self.persona.conscientiousness, self.persona.risk,
+                                                                  PetTaste(self.persona).rides(), self.persona.teamplay)
         self.savings = Savings()
         self.equipment.saved = self.savings.total
         self.arms = ShadowArms(s, self.equipment, self.trader, self.traveller)
@@ -324,6 +340,8 @@ class Character:
             self.market = MarketDesk(s, self.agent, self.persona.traits, self.persona.motives, self.trader,
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng, files=(self.agent_store, self.store))
+            if s.pet_keeper is not None:
+                self.market.stock.keep |= s.pet_keeper.things()
             self.equipment.wish = self.market.dress(self.equipment.own, self.equipment.wear_best)
             self.equipment.of_players = self.market.before_merchant
             self.equipment.kept_back = self._kept_back
@@ -355,6 +373,7 @@ class Character:
                                   self.geomap, lambda: self.plan.lift("raid") if self.plan is not None else 0.0,
                                   lambda event: self.plan.note(event) if self.plan is not None else None)
             s.tickers.append(self.raids.tick)
+        self.pet_desk = self._pet_desk() if s.pet_keeper is not None else None
         self.enchant = self._enchanting() if self.cfg.enchant and self.market is not None else None
         if self.cfg.signs:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
@@ -412,6 +431,37 @@ class Character:
             from .mind.mind import Mind  # noqa: PLC0415
 
             self.mind = Mind(self)
+
+    def _pet_desk(self) -> PetDesk:
+        s, market, sells = self.session, self.market, lambda item: self.traveller.merchant(item) is not None
+        bold = self._boldness()
+        choice = PetChoice(s, PetTaste(self.persona), s.pet_keeper.control.book, lambda i: s.knowledge.item_price(i) * TAX,
+                           lambda npc: self.quests.hard_npc(npc, bold))
+        wish = PetWish(s, choice.taste, self.mood, choice, lambda: self.plan.lift("pet") if self.plan is not None else 0.0)
+        memory = PetMemory(self.state.pets)
+        quests = PetQuests(self.quests, choice.egg, self.equipment.stock,
+                           FairyTrees(self.hunter, s.pet_keeper, self.equipment.stock, memory), memory)
+        s.pet_keeper.life = PetLife(s.pet_keeper.control, self.persona, self.mood, memory, self._party_voice, self.rng)
+        goods = PetGoods(quests, lambda: desk.after_hatchling(), market.prices.value if market is not None else s.knowledge.item_price, sells)
+        desk = PetDesk(wish, quests, goods, sells, s.pet_keeper.keeps, bold,
+                       lambda quest: not LoneDeaths(self.state.quest_deaths).put_off(quest, time.time()),
+                       lambda: self.plan.note("pet_got") if self.plan is not None else None)
+        if market is not None:
+            market.take_goods(goods)
+            market.take_pets(PetTrade(s.pet_keeper.control, choice, wish))
+        return desk
+
+    def _party_voice(self) -> Callable[[str], None] | None:
+        """How it says a word to its party, ``None``: there is nobody, or no mind to say it with."""
+        party = self.session.party
+        if self.mind is None or party is None or not party.members:
+            return None
+        return lambda text: self.mind.chatter.say("party", text)
+
+    def pet_brief(self) -> dict | None:
+        """Its pet for who asks about it."""
+        keeper = self.session.pet_keeper if self.session is not None else None
+        return keeper.life.brief() if keeper is not None and keeper.life is not None else None
 
     def _enchanting(self) -> EnchantDesk:
         s, market = self.session, self.market
@@ -817,6 +867,8 @@ class Character:
                     if step != ("signs", "hunt") or not self._needs_party()]
         if self.clan_desk is not None:
             out += [Option(step, score) for step, score in self.clan_desk.options()]
+        if self.pet_desk is not None and not career and not self._needs_party():
+            out += [Option(step, score) for step, score in self.pet_desk.options()]
         if self.enchant is not None:
             out += [Option(step, score) for step, score in self.enchant.options(self.in_town and not self.in_fight)]
         region = self.traveller.region
@@ -832,7 +884,7 @@ class Character:
         if self.cfg.second_class and self.career is not None and self.career.due():
             return out  # the three quests first
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
-            if quest_id in SKIPPED_QUESTS or quest_id == FRAGMENTS_QUEST and self.rift_wish is not None or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
+            if quest_id in SKIPPED_QUESTS or quest_id in PET_QUESTS or quest_id == FRAGMENTS_QUEST and self.rift_wish is not None or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
                     or LoneDeaths(self.state.quest_deaths).put_off(quest_id, time.time()):
                 continue
@@ -1261,6 +1313,15 @@ class Character:
     def _do_enchant(self, what: str) -> bool:
         return self.enchant.run(what, lambda: self.in_fight or bool(self._clan_waits()))
 
+    def _do_pet(self, what: str) -> bool:
+        if self._must_shop():
+            self._do_shop(self.session.char.level)
+        quest = self.pet_desk.quest() or 0
+        called, deadly, lesson = self._called_away(), self._deadly_quest(quest), self.trainer.called()
+        ok = self.pet_desk.run(what, lambda: self.mind is not None and self.mind.interrupt() or called() or deadly() or lesson())
+        deadly()  # a death of its last steps
+        return ok
+
     def _do_clan(self, what: str) -> bool:
         return self.clan_desk.run(what)
 
@@ -1588,7 +1649,10 @@ class Character:
 
     def _hard_way(self, quest_id: int) -> bool:
         """Whether the way to the quest's NPCs is too hard yet; who likes risk goes a level earlier, a careful one later."""
-        return self.quests.hard_way(quest_id, bold=round(RISK_LEVELS * (self.persona.risk - 0.5)))
+        return self.quests.hard_way(quest_id, bold=self._boldness())
+
+    def _boldness(self) -> int:
+        return round(RISK_LEVELS * (self.persona.risk - 0.5))
 
     def _deadly_quest(self, quest_id: int) -> Callable[[], bool]:
         """Counts the deaths alone at the quest from now on; ``True`` once it is put off for them."""

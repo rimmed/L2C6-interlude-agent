@@ -21,6 +21,7 @@ from .journal import recorded
 from .knowledge import Area, Point
 from .market.gather_wish import GatherWish
 from .mind.servitor import ServitorKeeper
+from .pets.keeper import companion
 from .raids import RAID_SPAWNS
 from .regions import FAR_LEVEL, FIRST_TOWNS, REGIONS, TOWNS
 from .roles import SUPPORTS
@@ -160,7 +161,7 @@ class Hunter:
         level; ``None`` when there is none or no way to it. ``keep=False``: the old one is boring by now.
         """
         s = self.session
-        ServitorKeeper.of(s).bring(self._stand_up)
+        companion(s, ServitorKeeper).bring(self._stand_up)
         ground = self._choose_ground(wanted, keep)
         if ground is None:
             log.warning("No hunting ground for level %d", s.char.level)
@@ -426,7 +427,7 @@ class Hunter:
         Travel to a place where ``monsters`` live; the area around it to hunt them in, ``None``: not reached, or
         ``interrupt()`` ended the way.
         """
-        ServitorKeeper.of(self.session).bring(self._stand_up)
+        companion(self.session, ServitorKeeper).bring(self._stand_up)
         for _ in range(SPOTS_TRIED):
             spot = self._monster_spot(monsters)
             if spot is None:
@@ -577,9 +578,9 @@ class Hunter:
                 self._look_around(home, monsters, until, deadline)
 
     def _calls_servitor(self, now: float) -> bool:
-        """Out of a fight a summoner sees to its servitor (a necromancer before the loot: the corpse is gone soon)."""
+        """Out of a fight a summoner sees to its servitor (a necromancer before the loot: the corpse is gone soon), others to their pet."""
         s, fighter = self.session, self.fighter
-        keeper = ServitorKeeper.of(s)
+        keeper = companion(s, ServitorKeeper)
         keeper.say = None
         return keeper.tick(now, calm=not fighter.attackers(now) and not s.world.target_alive())
 

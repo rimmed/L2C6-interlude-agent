@@ -61,6 +61,10 @@ class StockPolicy:
         self.scrolls_kept: Callable[[], dict[int, int]] | None = None
         #: things without a price that only players deal in: item id -> how many it keeps (the fragments of the Rift)
         self.tokens: Callable[[], dict[int, int]] = dict
+        #: what a quest of its own asks for: item id -> how many it keeps
+        self.goods: Callable[[], dict[int, int]] = dict
+        #: the collars, flutes and bugles (object ids) whose pets it would give away; the others it never sells
+        self.pets: Callable[[], set[int]] = set
 
     def _row(self, item_id: int):
         return self.item(item_id)
@@ -111,8 +115,14 @@ class StockPolicy:
         if self.scrolls_kept is not None:
             back.update(self.scrolls_kept())
         back.update(tokens := self.tokens())
+        for item_id, count in self.goods().items():
+            back[item_id] = back.get(item_id, 0) + count
+        pets = self.pets()
         for item in carried:
             item_id = int(item.get("item_id", 0))
+            if item.get("object_id") in pets and (row := self._row(item_id)) is not None:
+                out.append(Batch(item_id, int(item["object_id"]), 1, str(row["name"]), "pet", part=True, plus=int(item.get("enchant") or 0)))
+                continue
             made = item_id in products
             if item.get("equipped") or item_id in own or item_id in self.keep and not made:
                 continue

@@ -394,6 +394,11 @@ class QuestRunner:
         gate = self.traveller.town_gate() or Point(*map(int, self.session.position))
         return any(self._hard_to_reach(n, gate, bold) for n in dict.fromkeys((*facts.start_npcs, *facts.talk_npcs)))
 
+    def hard_npc(self, npc_id: int, bold: int = 0) -> bool:
+        """:meth:`hard_way` for one NPC only: that of the next step."""
+        gate = self.traveller.town_gate() or Point(*map(int, self.session.position))
+        return self.hunter.alone and self._hard_to_reach(npc_id, gate, bold)
+
     def _hard_to_reach(self, npc_id: int, gate: Point, bold: int) -> bool:
         s = self.session
         k, level = s.knowledge, max(s.char.level + bold, 1)

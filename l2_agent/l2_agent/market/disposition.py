@@ -45,7 +45,8 @@ SELLS_OFFLINE = 0.8
 #: 2014 materials were sold, 13 of 429 recipes, 47 of 1290 pieces of gear without a grade. Only where everybody begins: what the
 #: character sees and sells itself soon counts for more (:class:`DemandMemory`)
 SELLS = {"material": (0.0, 0.01), "recipe": (0.03, 0.1), "loot": (0.05, 0.1), "dye": (0.05, 0.1),
-         "scroll": (0.2, 0.35), "key": (0.2, 0.35)}
+         "scroll": (0.2, 0.35), "key": (0.2, 0.35),
+         "pet": (0.15, 0.3)}
 SELLS_PLAIN = (0.2, 0.35)
 #: ... and the recipe of a shot: 2026-12-30 5 of 16 dwarves lacked it and 9 lay in the bags and warehouses of others (an estimate)
 SELLS_SHOT_RECIPE = (0.5, 0.6)

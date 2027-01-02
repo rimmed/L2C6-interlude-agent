@@ -464,6 +464,14 @@ class Knowledge:
         """What the monsters of one tier drop and give when spoiled."""
         return self._look_up(make, "rift_loot", tier=int(tier))
 
+    def pets(self, make):
+        """Every kind of pet and what it eats."""
+        return self._look_up(make, "pets")
+
+    def pet_levels(self, npc_id: int, make):
+        """What one kind needs and is, level by level."""
+        return self._look_up(make, "pet_levels", npc_id=int(npc_id))
+
     def gear_exchanges(self, make):
         """What the merchants of the first towns exchange, made by ``make`` of ``npcs`` and ``offers`` ([given, adena, got])."""
         return self._look_up(make, "gear_exchanges")

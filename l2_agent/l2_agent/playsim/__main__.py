@@ -6,6 +6,7 @@ import argparse
 
 from ..persona import MOTIVES, TRAITS
 from .needs import MARKETS, NeedWorld
+from .pets import PetWorld
 from .player import KINDS
 from .report import SimReport, compare
 from .simulation import Simulation
@@ -34,7 +35,11 @@ def main() -> None:
     args.add_argument("--no-npc-shots", action="store_true", help="the merchants sell no graded shots")
     args.add_argument("--needs", type=int, default=0, metavar="SESSIONS",
                       help="instead: who raises another character within so many sessions, in several markets")
+    args.add_argument("--pets", action="store_true", help="instead: who gets which pet while it grows from level 15 to 45")
     a = args.parse_args()
+    if a.pets:
+        print(PetWorld(a.players, a.seed, dict(a.persona)).text())
+        return
     if a.needs:
         for name, market in MARKETS.items():
             world = NeedWorld(a.players, a.needs, market, a.seed, dict(a.persona), sum(a.level) // 2, grows=name == "grows")

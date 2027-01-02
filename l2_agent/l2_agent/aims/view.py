@@ -27,6 +27,8 @@ class PlayerView:
     friends: int = 0
     #: it can go to raid bosses: its level and its character allow for it
     raids: bool = False
+    #: there is a place at its side for a pet, and one it could still wish for (:mod:`..pets`)
+    pets: bool = False
 
     @property
     def wealth(self) -> float:

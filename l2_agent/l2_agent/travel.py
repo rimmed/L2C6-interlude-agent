@@ -28,6 +28,8 @@ from .journal import INTERRUPTED, REFUSED, recorded
 from .knowledge import TALKING_ISLAND, Area, Point
 from .mind.servitor import ServitorKeeper
 from .navigation import FAR_OFF, Frozen, Navigator, describe_walk, judge_walk, other_level
+from .pets.keeper import companion
+from .pets.rider import Rider, rider_of
 from .regions import StartRegion, is_mage, region_of, town_areas
 from .session import Dialog, Npc, Session
 from .waytaste import Trip, WayTaste
@@ -134,8 +136,10 @@ SHAKEN_OFF_S, SHAKEN_HP = 6.0, 0.7
 #: ... and one fight on the way that lasts so long (s): in the Ant Nest the next one comes before the last is dead
 LONG_FIGHT_S = 45.0
 
-#: NPCs that move between places every half an hour (``ai/areas/DwarvenVillage/Toma``)
-ROAMERS = {30556: ((151680, -174891, -1782), (154153, -220105, -3402), (178834, -184336, -355))}
+#: NPCs that move between places: every half an hour (``ai/areas/DwarvenVillage/Toma``), or when one without the quest clicks it
+#: (Fairy Mimyu, ``Q00420_LittleWing``)
+ROAMERS = {30556: ((151680, -174891, -1782), (154153, -220105, -3402), (178834, -184336, -355)),
+           30747: ((109816, 40854, -4640), (108940, 41615, -4643), (110395, 41625, -4642))}
 
 
 @dataclass(frozen=True)
@@ -338,19 +342,33 @@ class Traveller:
         """
         Walk until within ``arrive`` of ``target``. A monster attacking on the way is fought back, a death ends in
         the town respawn; then the walk goes on, unless the character stands far away in a town now. ``interrupt()``
-        is asked all the time and ends the walk when it is ``True``.
+        is asked all the time and ends the walk when it is ``True``. Who has a strider rides a long way.
         """
+        rider = rider_of(self.session) if self.observer is None else None
+        if rider is None or rider.under_way:
+            return self._walk(target, arrive, timeout, interrupt, None)
+        rider.under_way = True
+        try:
+            return self._walk(target, arrive, timeout, interrupt, rider)
+        finally:
+            rider.under_way = False
+            rider.tick()
+
+    def _walk(self, target: Point, arrive: float, timeout: float, interrupt: Callable[[], bool] | None, rider: Rider | None) -> bool:
         s = self.session
         deadline = time.time() + timeout
         teleports = s.world.teleports
         self.interrupted = False
         while True:
-            asked = False
+            asked = rides = False
+            if rider is not None:
+                rider.up(s.distance(target.x, target.y))
 
             def stop() -> bool:
-                nonlocal asked
+                nonlocal asked, rides
                 asked = interrupt is not None and interrupt()
-                return asked or self._disturbed()
+                rides = not asked and rider is not None and rider.due(s.distance(target.x, target.y))
+                return asked or rides or self._disturbed()
 
             self.nav.trip = self._journey(target)
             try:
@@ -359,6 +377,8 @@ class Traveller:
                 self.nav.trip = None
             if arrived:
                 return True
+            if rides and not s.world.dead and not self.fighter.attackers() and time.time() < deadline:
+                continue
             if not (asked or s.world.dead or self.nav.interrupted):
                 self.interrupted = False
                 # a step it took none of says nothing: where the map had no way the server was not asked. 2026-12-30: one
@@ -502,7 +522,9 @@ class Traveller:
             return True
         if time.time() < self._run_until and s.char.cur_hp > RUN_HP * max(s.char.max_hp, 1):
             return False
-        now = time.time()
+        now, rider = time.time(), rider_of(s)
+        if rider is not None and rider.control.riding and not self.fighter.attackers():
+            return False  # past what only might attack
         if not self.fighter.attackers() and not (is_mage(s.char.class_id) and self.fighter.threat_ahead()) \
                 and self.fighter.mate_attacked(now) is None:
             return self._shaken_off(now)
@@ -535,11 +557,13 @@ class Traveller:
     def _deal_with_it(self) -> None:
         s, fighter = self.session, self.fighter
         if not s.world.dead:
-            spot = Point(*s.position)
+            spot, rider = Point(*s.position), rider_of(s)
             if fighter.attackers():
                 # it stopped for a weak one and a strong one came: 2027-01-01 a healer alone stood and healed itself to death
                 if fighter.runs_on():
                     return
+                if rider is not None:
+                    rider.down()
                 began = time.time()
                 fighter.defend(LONG_FIGHT_S, or_run=True)
                 if not s.world.dead and fighter.attackers() and fighter.runs_on():
@@ -553,7 +577,7 @@ class Traveller:
             elif fighter.strike_first() or fighter.help_mate():
                 self._fights.append(spot)
             if not s.world.dead and not fighter.attackers():
-                ServitorKeeper.of(s).bring(self.nav.stand_up)  # it may have fallen in the fight: not on without it
+                companion(s, ServitorKeeper).bring(self.nav.stand_up)  # it may have fallen in the fight: not on without it
         if s.world.dead:
             fighter.revive()
             fighter.recover()

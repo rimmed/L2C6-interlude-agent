@@ -246,6 +246,8 @@ class Session:
         self.party_invite: dict | None = None
         #: the clan window: the character's clan, an invitation into one, the names of clans asked about
         self.clan = ClanState()
+        #: its pet (``pets.keeper.PetKeeper``), ``None``: it keeps none
+        self.pet_keeper = None
         #: the last confirmation dialog (ConfirmDlg): message id, who asks, when
         self.confirm: dict | None = None
         #: how long the player takes to answer a dialog (the character sets its persona's); when a raise is answered
@@ -499,12 +501,17 @@ class Session:
             due = self._noticed[oid] = min(due, now + self.notices_in(False, True))
         return due <= now
 
+    @property
+    def _raisable(self) -> bool:
+        """The character or its own pet lies dead: a raise is always taken, as a player does."""
+        return self.world.dead or bool((getattr(self.world.char, "pet", None) or {}).get("dead"))
+
     def _take_raise(self, now: float) -> None:
         """Click on the dialog of a raise after a moment."""
         if not self.raise_due or now < self.raise_due:
             return
         self.raise_due = 0.0
-        if self.confirm and self.confirm["message_id"] == RESURRECTION_ASKED and self.world.dead:
+        if self.confirm and self.confirm["message_id"] == RESURRECTION_ASKED and self._raisable:
             self.send(packets.build_dlg_answer(RESURRECTION_ASKED, 1, self.confirm["requester"]))
             self.journal.write({"kind": "raise_accepted", "status": "note", "by": self.confirm["requester"]})
 
@@ -515,7 +522,7 @@ class Session:
             message = struct.unpack_from("<i", body, 1)[0]
             requester = struct.unpack_from("<i", body, len(body) - 4)[0]
             self.confirm = {"message_id": message, "requester": requester, "received": now}
-            if message == RESURRECTION_ASKED and self.world.dead:  # a raise is always taken, as a player does
+            if message == RESURRECTION_ASKED and self._raisable:
                 self.raise_due = now + self.answers_in()
                 self._take_raise(now)
             return

@@ -172,6 +172,7 @@ const EVENTS: Record<string, string> = {
   deal: "Обмін", hunted: "Пополював", dive: "Похід у катакомби", dive_failed: "Похід у катакомби не вдався", entered: "Увійшов", clan_joined: "Вступив у клан", clan_left: "Вийшов з клану",
   trade_open: "Почав обмін", trade_add: "Поклав в обмін", trade_finish: "Підтвердив обмін", trade_answer: "Відповів на обмін", equip: "Вдягає", journey: "Подорож", link: "Вибір у розмові з NPC",
   party_leave: "Виходить з паті", yoke: "Спільний похід", crystals: "Кристали", join: "Запис на Seven Signs", escape: "Повернення сувоєм", withdraw: "Узяв зі складу", deposit: "Поклав на склад",
+  pet_quest: "Квест на улюбленця", pet_named: "Назвав улюбленця", pet_lost: "Втратив улюбленця назавжди", pet_raise: "Підняв улюбленця",
   recover: "Відновлюється", supply: "Постачання", go_to: "Іде", say: "Каже",
   class_change: "Зміна класу", death: "Смерть", raid: "Рейд", sell: "Продаж", buy: "Купівля", revived: "Ожив", reward: "Нагорода", contributed: "Внесок", joined: "Вступ", left: "Вихід",
 };

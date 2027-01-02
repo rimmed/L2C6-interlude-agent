@@ -1540,6 +1540,7 @@ class Mind:
                       "own": line["own"]} for line in list(s.chat)[-10:]],
             **({"aims": aims} if (aims := c.leanings()) else {}),
             "persona": {**persona.traits, **persona.motives},
+            **({"pet": pet} if (pet := c.pet_brief()) else {}),
             "mood": {"tilt": round(mood.tilt, 2), "boredom": round(mood.boredom, 2), "fatigue": round(mood.fatigue, 2)},
         }
 

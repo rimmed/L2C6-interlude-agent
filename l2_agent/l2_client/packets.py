@@ -115,7 +115,10 @@ class GameServerPacket(IntEnum):
     TUTORIAL_ENABLE_CLIENT_EVENT = 0xA2
     TUTORIAL_CLOSE_HTML = 0xA3
     ASK_JOIN_ALLIANCE = 0xA8
+    RIDE = 0x86
     PET_INFO = 0xB1
+    PET_ITEM_LIST = 0xB2
+    PET_INVENTORY_UPDATE = 0xB3
     PET_STATUS_UPDATE = 0xB5
     PET_DELETE = 0xB6
     SET_SUMMON_REMAIN_TIME = 0xD1
@@ -259,6 +262,10 @@ class GameClientPacket(IntEnum):
     REQUEST_OUST_PLEDGE_MEMBER = 0x27
     REQUEST_JOIN_ALLY = 0x82
     REQUEST_ANSWER_JOIN_ALLY = 0x83
+    REQUEST_CHANGE_PET_NAME = 0x89
+    REQUEST_PET_USE_ITEM = 0x8A
+    REQUEST_GIVE_ITEM_TO_PET = 0x8B
+    REQUEST_GET_ITEM_FROM_PET = 0x8C
     REQUEST_PLEDGE_POWER = 0xC0
     REQUEST_PLEDGE_MEMBER_LIST = 0x3C
     REQUEST_PLEDGE_INFO = 0x66
@@ -460,6 +467,26 @@ def build_request_action_use(action_id: int, ctrl_pressed: bool = False, shift_p
     p = bytearray([GameClientPacket.REQUEST_ACTION_USE])
     p += struct.pack("<iiB", action_id, 1 if ctrl_pressed else 0, 1 if shift_pressed else 0)
     return pack(p)
+
+
+def build_change_pet_name(name: str) -> bytes:
+    """RequestChangePetName (0x89): name the own pet, once in its life; 1-8 letters and digits."""
+    return pack(bytes([GameClientPacket.REQUEST_CHANGE_PET_NAME]) + name.encode("utf-16-le") + b"\x00\x00")
+
+
+def build_pet_use_item(object_id: int) -> bytes:
+    """RequestPetUseItem (0x8A): the pet uses, puts on or takes off an item of its own bag."""
+    return pack(struct.pack("<Bi", GameClientPacket.REQUEST_PET_USE_ITEM, object_id))
+
+
+def build_give_item_to_pet(object_id: int, count: int = 1) -> bytes:
+    """RequestGiveItemToPet (0x8B). More than there is in the own bag counts as cheating on the server."""
+    return pack(struct.pack("<Bii", GameClientPacket.REQUEST_GIVE_ITEM_TO_PET, object_id, count))
+
+
+def build_get_item_from_pet(object_id: int, count: int = 1) -> bytes:
+    """RequestGetItemFromPet (0x8C). More than there is in the pet's bag counts as cheating on the server."""
+    return pack(struct.pack("<Biii", GameClientPacket.REQUEST_GET_ITEM_FROM_PET, object_id, count, 0))
 
 
 def build_use_skill(skill_id: int, ctrl_pressed: bool = False, shift_pressed: bool = False) -> bytes:
@@ -1394,7 +1421,8 @@ def parse_pet_info(body: bytes) -> dict:
 
     ``{summon_type (1 = servitor, 2 = pet), object_id, npc_id, x, y, z, in_combat, dead, cur_hp,
     max_hp, cur_mp, max_mp, level, left, lasts}``: ``left`` of ``lasts`` is the food of a pet, the life of a servitor
-    in game milliseconds.
+    in game milliseconds. Of a whole packet also ``name``, ``exp`` between ``exp_from`` and ``exp_to`` of its level,
+    ``load`` of ``max_load`` (the weight of its bag) and ``mountable``.
     """
     try:
         pos = 1
@@ -1402,29 +1430,81 @@ def parse_pet_info(body: bytes) -> dict:
         x, y, z, _heading, _ = struct.unpack_from("<iiiii", body, pos); pos += 20
         pos += 10 * 4 + 4 * 8 + 3 * 4  # speeds, multipliers and collision, weapon / armor
         _owner, _running, in_combat, dead, _value = struct.unpack_from("<BBBBB", body, pos); pos += 5
-        _, pos = _read_utf16le_string(body, pos)  # name
+        name, pos = _read_utf16le_string(body, pos)
         _, pos = _read_utf16le_string(body, pos)  # owner name
         pos += 4 * 3  # 1, pvp flag, karma
-        left, lasts, cur_hp, max_hp, cur_mp, max_mp, _sp, level = struct.unpack_from("<iiiiiiii", body, pos)
+        left, lasts, cur_hp, max_hp, cur_mp, max_mp, _sp, level = struct.unpack_from("<iiiiiiii", body, pos); pos += 32
     except struct.error:
         return {}
-    return {"summon_type": summon_type, "object_id": object_id, "npc_id": display_id - 1000000, "x": x, "y": y,
+    info = {"summon_type": summon_type, "object_id": object_id, "npc_id": display_id - 1000000, "x": x, "y": y,
             "z": z, "in_combat": bool(in_combat), "dead": bool(dead), "cur_hp": cur_hp, "max_hp": max_hp,
             "cur_mp": cur_mp, "max_mp": max_mp, "level": level, "left": left, "lasts": lasts}
+    try:
+        exp, exp_from, exp_to, load, max_load = struct.unpack_from("<qqqii", body, pos); pos += 32
+        pos += 11 * 4  # attack, defence, accuracy ... casting speed, visual effects
+        info.update(name=name, exp=exp, exp_from=exp_from, exp_to=exp_to, load=load, max_load=max_load,
+                    mountable=bool(struct.unpack_from("<H", body, pos)[0]))
+    except struct.error:
+        pass
+    return info
 
 
 def parse_pet_status_update(body: bytes) -> dict:
-    """Parse PetStatusUpdate (0xB5): ``{summon_type, object_id, x, y, z, cur_hp, max_hp, cur_mp, max_mp, level}``."""
+    """
+    Parse PetStatusUpdate (0xB5): ``{summon_type, object_id, x, y, z, left, lasts, cur_hp, max_hp, cur_mp, max_mp, level}``
+    and ``exp, exp_from, exp_to`` of a whole packet, see :func:`parse_pet_info`.
+    """
     try:
         pos = 1
         summon_type, object_id, x, y, z = struct.unpack_from("<iiiii", body, pos); pos += 20
         _, pos = _read_utf16le_string(body, pos)  # owner name
-        pos += 8  # current / max fed
-        cur_hp, max_hp, cur_mp, max_mp, level = struct.unpack_from("<iiiii", body, pos)
+        left, lasts, cur_hp, max_hp, cur_mp, max_mp, level = struct.unpack_from("<iiiiiii", body, pos); pos += 28
     except struct.error:
         return {}
-    return {"summon_type": summon_type, "object_id": object_id, "x": x, "y": y, "z": z, "cur_hp": cur_hp,
-            "max_hp": max_hp, "cur_mp": cur_mp, "max_mp": max_mp, "level": level}
+    status = {"summon_type": summon_type, "object_id": object_id, "x": x, "y": y, "z": z, "left": left, "lasts": lasts,
+              "cur_hp": cur_hp, "max_hp": max_hp, "cur_mp": cur_mp, "max_mp": max_mp, "level": level}
+    if len(body) >= pos + 24:
+        status["exp"], status["exp_from"], status["exp_to"] = struct.unpack_from("<qqq", body, pos)
+    return status
+
+
+def _parse_pet_item(body: bytes, pos: int) -> tuple[dict, int]:
+    """One item of a pet's bag (28 bytes): as in the owner's, without augmentation and mana."""
+    type1, object_id, item_id, count, type2, _, equipped, body_part, enchant, _ = struct.unpack_from("<HiiiHHHiHH", body, pos)
+    return {"type1": type1, "object_id": object_id, "item_id": item_id, "count": count, "type2": type2, "equipped": equipped,
+            "body_part": body_part, "enchant": enchant}, pos + 28
+
+
+def parse_pet_item_list(body: bytes) -> list[dict]:
+    """Parse PetItemList (0xB2): all there is in the pet's bag."""
+    items, pos = [], 3
+    for _ in range(struct.unpack_from("<H", body, 1)[0] if len(body) >= 3 else 0):
+        if pos + 28 > len(body):
+            break
+        item, pos = _parse_pet_item(body, pos)
+        items.append(item)
+    return items
+
+
+def parse_pet_inventory_update(body: bytes) -> list[dict]:
+    """Parse PetInventoryUpdate (0xB3): the changed items, each with ``change`` 1 = added, 2 = modified, 3 = removed."""
+    items, pos = [], 3
+    for _ in range(struct.unpack_from("<H", body, 1)[0] if len(body) >= 3 else 0):
+        if pos + 30 > len(body):
+            break
+        change = struct.unpack_from("<H", body, pos)[0]
+        item, pos = _parse_pet_item(body, pos + 2)
+        items.append({**item, "change": change})
+    return items
+
+
+def parse_ride(body: bytes) -> dict:
+    """Parse Ride (0x86): ``{object_id, mounted, mount_type (1 = strider, 2 = wyvern), npc_id}`` of a player who got on or off."""
+    if len(body) < 17:
+        return {}
+    object_id, mounted, mount_type, display_id = struct.unpack_from("<iiii", body, 1)
+    return {"object_id": object_id, "mounted": bool(mounted), "mount_type": mount_type if mounted else 0,
+            "npc_id": display_id - 1000000 if mounted else 0}
 
 
 def parse_set_summon_remain_time(body: bytes) -> dict:

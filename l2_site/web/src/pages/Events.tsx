@@ -5,7 +5,7 @@ import { when } from "../words";
 import { useBack, What } from "./Agent";
 
 const FILTERS: [string, string][] = [["", "Усе важливе"], ["death", "Смерті"], ["level", "Рівні"], ["class", "Зміна класу"], ["raid", "Рейди"], ["clan", "Клани"],
-  ["enchant", "Заточка"], ["deal", "Угоди"], ["craft", "Крафт"], ["party", "Паті"], ["store", "Крамниці"]];
+  ["enchant", "Заточка"], ["deal", "Угоди"], ["craft", "Крафт"], ["pet", "Улюбленці"], ["party", "Паті"], ["store", "Крамниці"]];
 
 /** The server the agents play on, if none is said. */
 export function useServer() {

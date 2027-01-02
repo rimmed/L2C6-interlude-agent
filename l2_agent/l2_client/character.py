@@ -30,6 +30,18 @@ from .radar import Radar
 from .tools.data import item_data, skill_data
 
 
+def changed_items(items: list[dict], changes: list[dict]) -> list[dict]:
+    """A bag after the changes of an InventoryUpdate or a PetInventoryUpdate."""
+    by_id = {item["object_id"]: item for item in items}
+    for change in changes:
+        item = {key: value for key, value in change.items() if key != "change"}
+        if change["change"] == 3:
+            by_id.pop(item["object_id"], None)
+        else:
+            by_id[item["object_id"]] = item
+    return list(by_id.values())
+
+
 class L2Character:
     """Holds all character data received from the server."""
 
@@ -191,14 +203,7 @@ class L2Character:
         Apply an InventoryUpdate (0x27): a used-up potion stack leaves the list, so its object id (which the
         server may give to a new item, e.g. a picked-up weapon) is never used again.
         """
-        by_id = {item["object_id"]: item for item in self.items}
-        for change in changes:
-            item = {key: value for key, value in change.items() if key != "change"}
-            if change["change"] == 3:
-                by_id.pop(item["object_id"], None)
-            else:
-                by_id[item["object_id"]] = item
-        self.items = list(by_id.values())
+        self.items = changed_items(self.items, changes)
 
     def apply_skill_list(self, sl: dict):
         """Store skills from a parsed SkillList (0x58) dict."""

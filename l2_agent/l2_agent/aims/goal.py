@@ -43,6 +43,7 @@ GOALS: tuple[GoalKind, ...] = (
     GoalKind("become_crafter", a.CRAFT, "стати крафтером", "became_crafter", lambda v: None if v.crafter else 1.0, 40.0),
     GoalKind("levels", a.GROWTH, "підняти рівень", "level_up", _levels, 16.0),
     GoalKind("gear", a.GROWTH, "краще спорядження", "gear", lambda v: 2.0, 16.0),
+    GoalKind("pet", a.FUN, "завести улюбленця", "pet_got", lambda v: 1.0 if v.pets else None, 14.0),
     GoalKind("quests", a.WORLD, "пройти нові квести", "quest_done", lambda v: 5.0, 12.0),
     GoalKind("places", a.WORLD, "побувати в нових місцях", "new_place", lambda v: 5.0, 12.0),
     GoalKind("lead", a.RENOWN, "водити паті", "led_hour", lambda v: 6.0, 14.0),
