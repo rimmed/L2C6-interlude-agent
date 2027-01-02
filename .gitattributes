@@ -1,6 +1,7 @@
 * linguist-vendored
 *.java linguist-detectable=false
 l2_playeractions/playeraction10018.log filter=lfs diff=lfs merge=lfs -text
+l2_playeractions/playeraction20011.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction20010.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction20009.log filter=lfs diff=lfs merge=lfs -text
 l2_playeractions/playeraction20003.log filter=lfs diff=lfs merge=lfs -text

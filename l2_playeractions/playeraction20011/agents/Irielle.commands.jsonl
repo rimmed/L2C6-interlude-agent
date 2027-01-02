@@ -1,0 +1,20 @@
+{"kind": "hold", "args": {"x": 104426, "y": 33746, "z": -3800}, "why": "until the friend is here", "id": "c1798827959-5c7dc7"}
+{"kind": "hold", "args": {"x": 104426, "y": 33746, "z": -3800}, "why": "until the friend is here", "id": "c1798827965-fdd060"}
+{"kind": "invite", "args": {"player": "Lysandriel"}, "why": "the owner's party", "id": "c1798828320-c966fa"}
+{"kind": "invite", "args": {"player": "Lysandriel"}, "why": "the owner's party", "id": "c1798828365-c463c6"}
+{"kind": "accept_invite", "args": {}, "why": "the owner's party", "id": "c1798828381-37dc2b"}
+{"kind": "accept_invite", "args": {}, "why": "the owner's party", "id": "c1798828384-eea62a"}
+{"kind": "hold", "args": {}, "why": "the owner's party", "id": "c1798828415-09ac16"}
+{"kind": "go_to", "args": {"x": 104676, "y": 35083, "z": -4248}, "why": "the owner's party", "id": "c1798828416-8bd686"}
+{"kind": "go_to", "args": {"x": 105306, "y": 36265, "z": -4600}, "why": "the owner's party", "id": "c1798828427-50b6b7"}
+{"kind": "go_to", "args": {"x": 106631, "y": 37012, "z": -4576}, "why": "the owner's party", "id": "c1798828439-db9738"}
+{"kind": "go_to", "args": {"x": 107384, "y": 39032, "z": -4488}, "why": "the owner's party", "id": "c1798828451-9d0fc6"}
+{"kind": "lead", "args": {"healer": "Lysandriel", "x": 107500, "y": 40500, "z": -4550, "radius": 4500}, "why": "the owner's party", "id": "c1798828467-ebfe87"}
+{"kind": "lead", "args": {"healer": "Lysandriel", "x": 108860, "y": 38980, "z": -4568, "radius": 4500}, "why": "a centre that can be reached", "id": "c1798828517-7b0610"}
+{"kind": "lead", "args": {"healer": "Lysandriel", "x": 108860, "y": 38980, "z": -4568, "radius": 4500}, "why": "the owner's party", "id": "c1798828550-f905d5"}
+{"kind": "party_play", "args": {"leader": "Lysandriel", "role": "dps", "healer": "Lysandriel"}, "why": "asked: follow me", "id": "c1798828661-f59453"}
+{"kind": "lead", "args": {"healer": "Lysandriel", "x": 113640, "y": 40968, "z": -4560, "radius": 3000}, "why": "the owner's party", "id": "c1798828746-d61572"}
+{"kind": "party_play", "args": {"leader": "Lysandriel", "role": "dps", "healer": "Lysandriel"}, "why": "the owner's party", "id": "c1798829799-b04b2e"}
+{"kind": "lead", "args": {"healer": "Lysandriel", "x": 106280, "y": 42024, "z": -4600, "radius": 3000}, "why": "the owner's party", "id": "c1798829878-74e989"}
+{"kind": "hold", "why": "the game is over", "id": "c1798830392-d61d4b"}
+{"kind": "log_out", "why": "the game is over", "id": "c1798830412-4bdf7c"}
