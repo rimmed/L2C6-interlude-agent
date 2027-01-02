@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..enchant.keys import DELUXE
 from ..knowledge import CRYSTAL_IDS
 
 ADENA = 57
@@ -65,7 +66,7 @@ class StockPolicy:
         return self.item(item_id)
 
     def kind(self, item_id: int) -> str:
-        """``keep``, ``material``, ``recipe``, ``gear``, ``dye``, ``scroll``, ``loot`` or ``junk`` (worth nothing to anybody)."""
+        """``keep``, ``material``, ``recipe``, ``gear``, ``dye``, ``scroll``, ``key`` (to a treasure chest), ``loot`` or ``junk`` (worth nothing to anybody)."""
         row = self._row(item_id)
         if item_id in self.keep or row is None:
             return "keep"
@@ -78,6 +79,8 @@ class StockPolicy:
             return "keep"
         if isinstance(etc, str) and etc in ENCHANT_KINDS:
             return "keep" if self.scrolls_kept is None else "scroll"
+        if item_id in DELUXE and self.scrolls_kept is not None:
+            return "key"
         if etc == "MATERIAL" or item_id in CRYSTAL_IDS:
             return "material"
         if etc == "RECIPE":

@@ -140,6 +140,12 @@ class KeyRing:
         count = min(CHESTS_AHEAD * TAKES[skill - 1] - have, int(self.session.adena * SPENDS / max(price, 1.0)))
         return {THIEF_KEY: count} if count >= TAKES[skill - 1] else {}
 
+    def calls(self) -> dict[int, int]:
+        """The order that is worth a visit to the merchant of its own: one the purse pays in full, so the next is not due at once."""
+        order, skill = self.order(), min(self.unlock(), len(TAKES))
+        enough = order and self.session.item_count(THIEF_KEY) + order[THIEF_KEY] >= CHESTS_LEFT * TAKES[skill - 1]
+        return order if enough else {}
+
     def key_worth(self, item_id: int) -> float:
         """What a Deluxe Chest Key is worth between players: a share of what its chests hold, 0 for anything else."""
         grade = DELUXE.get(int(item_id))
