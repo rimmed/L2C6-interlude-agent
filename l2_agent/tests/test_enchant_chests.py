@@ -90,6 +90,28 @@ class KeysTest(unittest.TestCase):
     def test_half_are_mimics(self):
         self.assertAlmostEqual(ring(Session()).chest_worth(25), 0.5 * (2400 + 180))
 
+    def test_unlock_finds_more_scrolls(self):
+        rows = {i: [*row, 3.0] for i, row in TABLE.items()}
+        session = Session(unlock=2, i1661=9, i6666=1)
+        session.knowledge.chests = lambda make: make(rows)
+        r = ring(session)
+        self.assertAlmostEqual(r.chest_worth(24), 0.5 * (2400 + 180))
+        self.assertAlmostEqual(r.chest_worth(24, unlock=True), 0.5 * (2400 + 540))
+        # two Thief Keys cost 199: more than half a chance of these scrolls, less than three times that
+        r.worth = lambda i: 8_000.0 if i == 956 else 0.0
+        self.assertEqual(r.best(24, lambda w: not w.item_id).item_id, 0)
+        rows = TABLE
+        self.assertIsNone(r.best(24, lambda w: not w.item_id))
+
+    def test_little_falls_for_who_is_far_over_the_chest(self):
+        r = ring(Session())
+        for over, things, adena in ((-3, 1.0, 1.0), (5, 1.0, 1.0), (8, 0.46, 1.0), (10, 0.1, 0.743), (30, 0.1, 0.1)):
+            self.assertAlmostEqual(r.chest_worth(24, over=over), 0.5 * (2400 * adena + 180 * things), delta=1, msg=over)
+        r = ring(Session(level=24, i6666=1))
+        self.assertIsNotNone(r.best(24))
+        r.session.char.level = 44
+        self.assertIsNone(r.best(24))
+
     def test_ways(self):
         r = ring(Session(unlock=1, **{"i1661": 2, "i6666": 1}))
         self.assertEqual([w.item_id for w in r.ways(23)], [0, G2])

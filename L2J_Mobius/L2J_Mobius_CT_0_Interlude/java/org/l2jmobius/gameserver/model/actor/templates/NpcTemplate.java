@@ -48,9 +48,11 @@ import org.l2jmobius.gameserver.model.actor.enums.player.Sex;
 import org.l2jmobius.gameserver.model.actor.holders.npc.DropGroupHolder;
 import org.l2jmobius.gameserver.model.actor.holders.npc.DropHolder;
 import org.l2jmobius.gameserver.model.actor.holders.npc.FakePlayerHolder;
+import org.l2jmobius.gameserver.model.actor.instance.Chest;
 import org.l2jmobius.gameserver.model.actor.stat.PlayerStat;
 import org.l2jmobius.gameserver.model.item.ItemTemplate;
 import org.l2jmobius.gameserver.model.item.holders.ItemHolder;
+import org.l2jmobius.gameserver.model.item.type.EtcItemType;
 import org.l2jmobius.gameserver.model.itemcontainer.Inventory;
 import org.l2jmobius.gameserver.model.skill.Skill;
 import org.l2jmobius.gameserver.util.MathUtil;
@@ -725,6 +727,34 @@ public class NpcTemplate extends CreatureTemplate
 		return null;
 	}
 	
+	/**
+	 * @param victim what drops the item
+	 * @param item the template of the item
+	 * @return {@link Chest#getEnchantScrollChanceRate()} for an enchant scroll in a chest, 1 for anything else
+	 */
+	private static double getEnchantScrollChanceRate(Creature victim, ItemTemplate item)
+	{
+		if (!(victim instanceof Chest chest) || !(item.getItemType() instanceof EtcItemType type))
+		{
+			return 1;
+		}
+		
+		switch (type)
+		{
+			case SCRL_ENCHANT_WP:
+			case SCRL_ENCHANT_AM:
+			case BLESS_SCRL_ENCHANT_WP:
+			case BLESS_SCRL_ENCHANT_AM:
+			{
+				return chest.getEnchantScrollChanceRate();
+			}
+			default:
+			{
+				return 1;
+			}
+		}
+	}
+	
 	private List<ItemHolder> calculateGroupDrops(Creature victim, Creature killer)
 	{
 		// level difference calculations
@@ -840,6 +870,24 @@ public class NpcTemplate extends CreatureTemplate
 					final ItemHolder drop = calculateGroupDrop(group, dropItem, victim, killer, groupItemChance);
 					if (drop == null)
 					{
+						// The additional chance of an enchant scroll in an opened chest. Such a scroll neither ends the group nor counts as an occurrence, so that the other items drop as without it.
+						final double scrollRate = getEnchantScrollChanceRate(victim, item);
+						if ((scrollRate > 1) && (groupItemChance < 100))
+						{
+							// The first roll has failed: this one is for the part of the whole chance that is still missing.
+							final double missingChance = Math.min(100, groupItemChance * scrollRate) - groupItemChance;
+							final ItemHolder scroll = calculateGroupDrop(group, dropItem, victim, killer, (missingChance * 100) / (100 - groupItemChance));
+							if (scroll != null)
+							{
+								if (calculatedDrops == null)
+								{
+									calculatedDrops = new ArrayList<>();
+								}
+								
+								calculatedDrops.add(scroll);
+							}
+						}
+						
 						continue GROUP_DROP;
 					}
 					

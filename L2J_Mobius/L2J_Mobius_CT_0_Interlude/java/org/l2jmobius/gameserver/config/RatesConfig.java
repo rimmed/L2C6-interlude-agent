@@ -96,6 +96,8 @@ public class RatesConfig
 	public static float RATE_SPOIL_DROP_CHANCE_MULTIPLIER;
 	public static float RATE_HERB_DROP_CHANCE_MULTIPLIER;
 	public static float RATE_RAID_DROP_CHANCE_MULTIPLIER;
+	public static float CHEST_ENCHANT_SCROLL_CHANCE_MULTIPLIER_UNLOCK = 1;
+	public static float CHEST_ENCHANT_SCROLL_CHANCE_MULTIPLIER_KEY = 1;
 	public static Map<Integer, Float> RATE_DROP_AMOUNT_BY_ID;
 	public static Map<Integer, Float> RATE_DROP_CHANCE_BY_ID;
 	public static int DROP_MAX_OCCURRENCES_NORMAL;
@@ -187,6 +189,8 @@ public class RatesConfig
 		RATE_SPOIL_DROP_CHANCE_MULTIPLIER = config.getFloat("SpoilDropChanceMultiplier", 1);
 		RATE_HERB_DROP_CHANCE_MULTIPLIER = config.getFloat("HerbDropChanceMultiplier", 1);
 		RATE_RAID_DROP_CHANCE_MULTIPLIER = config.getFloat("RaidDropChanceMultiplier", 1);
+		CHEST_ENCHANT_SCROLL_CHANCE_MULTIPLIER_UNLOCK = Math.max(1, config.getFloat("ChestEnchantScrollChanceMultiplierUnlock", 1));
+		CHEST_ENCHANT_SCROLL_CHANCE_MULTIPLIER_KEY = Math.max(1, config.getFloat("ChestEnchantScrollChanceMultiplierKey", 1));
 		final String[] dropAmountMultiplier = config.getString("DropAmountMultiplierByItemId", "").split(";");
 		RATE_DROP_AMOUNT_BY_ID = new HashMap<>(dropAmountMultiplier.length);
 		if (!dropAmountMultiplier[0].isEmpty())

@@ -62,6 +62,9 @@ class Rates:
     quest_adena: float = 1.0
     quest_kills: float = 1.0
     quest_one_kill: frozenset[int] = frozenset()
+    #: how many times more often an enchant scroll is in a chest opened with Unlock, and in one opened with a key
+    scrolls_unlock: float = 1.0
+    scrolls_key: float = 1.0
 
     @classmethod
     def load(cls, path: Path | str = RATES_INI) -> "Rates":
@@ -95,7 +98,8 @@ class Rates:
                    num("RaidDropChanceMultiplier"), num("RaidDropAmountMultiplier"),
                    by_item("DropChanceMultiplierByItemId"), by_item("DropAmountMultiplierByItemId"),
                    num("RateXp"), num("RateSp"), num("RateQuestRewardAdena"), max(num("QuestKillMultiplier"), 1.0),
-                   frozenset(int(i) for i in (r.get("QuestKillMultiplierExcludedQuests") or "").split(",") if i.strip().isdigit()))
+                   frozenset(int(i) for i in (r.get("QuestKillMultiplierExcludedQuests") or "").split(",") if i.strip().isdigit()),
+                   max(num("ChestEnchantScrollChanceMultiplierUnlock"), 1.0), max(num("ChestEnchantScrollChanceMultiplierKey"), 1.0))
 
     def multipliers(self, kind: str, raid: bool, item_id: int) -> tuple[float, float]:
         """(chance, amount) multipliers of one drop."""

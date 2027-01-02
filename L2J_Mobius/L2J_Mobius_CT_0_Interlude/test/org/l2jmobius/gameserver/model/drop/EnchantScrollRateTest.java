@@ -1,0 +1,198 @@
+/*
+ * Copyright (c) 2013 L2jMobius
+ * 
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ * 
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ * 
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+ * IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+package org.l2jmobius.gameserver.model.drop;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.l2jmobius.gameserver.config.RatesConfig;
+import org.l2jmobius.gameserver.data.xml.ItemData;
+import org.l2jmobius.gameserver.model.actor.Player;
+import org.l2jmobius.gameserver.model.actor.enums.npc.DropType;
+import org.l2jmobius.gameserver.model.actor.holders.npc.DropGroupHolder;
+import org.l2jmobius.gameserver.model.actor.holders.npc.DropHolder;
+import org.l2jmobius.gameserver.model.actor.instance.Chest;
+import org.l2jmobius.gameserver.model.actor.instance.Monster;
+import org.l2jmobius.gameserver.model.actor.templates.NpcTemplate;
+import org.l2jmobius.gameserver.model.item.holders.ItemHolder;
+
+/**
+ * The enchant scrolls of an opened chest counted over many kills, without a server. Compile it against the classes of the game server and run it in dist/game: it ends with an error when a case fails.
+ */
+public class EnchantScrollRateTest
+{
+	private static final int KILLS = 2_000_000;
+	private static final int SCROLL = 955;
+	private static final int BLESSED = 6575;
+	private static final int STONE = 1458;
+	private static final int ORE = 1785;
+	private static int _failed = 0;
+	
+	public static void main(String[] args) throws Exception
+	{
+		RatesConfig.load();
+		ItemData.getInstance();
+		System.out.println("Configured: Unlock " + RatesConfig.CHEST_ENCHANT_SCROLL_CHANCE_MULTIPLIER_UNLOCK + ", key " + RatesConfig.CHEST_ENCHANT_SCROLL_CHANCE_MULTIPLIER_KEY);
+		
+		final NpcTemplate mob = template();
+		final DropGroupHolder group = new DropGroupHolder(20);
+		group.addDrop(new DropHolder(DropType.DROP, BLESSED, 1, 1, 2));
+		group.addDrop(new DropHolder(DropType.DROP, STONE, 1, 1, 8));
+		group.addDrop(new DropHolder(DropType.DROP, SCROLL, 1, 1, 30));
+		group.addDrop(new DropHolder(DropType.DROP, ORE, 1, 1, 60));
+		mob.setDropGroups(new ArrayList<>(List.of(group)));
+		
+		final NpcTemplate boss = template();
+		final DropGroupHolder prize = new DropGroupHolder(90);
+		prize.addDrop(new DropHolder(DropType.DROP, SCROLL, 1, 1, 45));
+		prize.addDrop(new DropHolder(DropType.DROP, STONE, 1, 1, 55));
+		boss.setDropGroups(new ArrayList<>(List.of(prize)));
+		
+		for (int above : new int[]
+		{
+			0,
+			10
+		})
+		{
+			compare("drop, killer " + above + " levels above", mob, above);
+			compare("scroll in half of them, killer " + above + " levels above", boss, above);
+		}
+		
+		if (_failed > 0)
+		{
+			throw new AssertionError(_failed + " failed");
+		}
+		
+		System.out.println("OK");
+	}
+	
+	/** The scrolls fall three times as often, at most at every kill that the level gap allows; the other items as before. */
+	private static void compare(String what, NpcTemplate template, int above) throws Exception
+	{
+		final Map<Integer, Integer> before = count(template, 1, above);
+		final Map<Integer, Integer> after = count(template, 3, above);
+		final double most = above == 0 ? KILLS : KILLS * 0.1;
+		for (int item : before.keySet())
+		{
+			final boolean scroll = (item == SCROLL) || (item == BLESSED);
+			final double expected = scroll ? Math.min(3.0 * before.get(item), most) : before.get(item);
+			final double tolerance = 5 * (scroll ? 3 : 1.5) * Math.sqrt(before.get(item));
+			final boolean good = Math.abs(after.get(item) - expected) <= tolerance;
+			System.out.printf("%s %s, item %d: %.4f%% -> %.4f%%%n", good ? "ok    " : "FAILED", what, item, (100.0 * before.get(item)) / KILLS, (100.0 * after.get(item)) / KILLS);
+			if (!good)
+			{
+				_failed++;
+			}
+		}
+	}
+	
+	private static Map<Integer, Integer> count(NpcTemplate template, double rate, int above) throws Exception
+	{
+		final Box victim = bare(Box.class);
+		victim.setEnchantScrollChanceRate(rate);
+		final Killer killer = bare(Killer.class);
+		killer._above = above;
+		final Map<Integer, Integer> result = new HashMap<>();
+		for (int i = 0; i < KILLS; i++)
+		{
+			final var items = template.calculateDrops(DropType.DROP, victim, killer);
+			if (items != null)
+			{
+				for (ItemHolder item : items)
+				{
+					result.merge(item.getId(), 1, Integer::sum);
+				}
+			}
+		}
+		
+		return result;
+	}
+	
+	private static NpcTemplate template() throws Exception
+	{
+		return bare(NpcTemplate.class);
+	}
+	
+	/** An object without its constructor: a creature needs the whole server. */
+	private static <T> T bare(Class<T> type) throws Exception
+	{
+		final Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+		field.setAccessible(true);
+		return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
+	}
+	
+	private static class Box extends Chest
+	{
+		private Box()
+		{
+			super(null);
+		}
+		
+		@Override
+		public int getLevel()
+		{
+			return 30;
+		}
+		
+		@Override
+		public boolean isRaid()
+		{
+			return false;
+		}
+		
+		@Override
+		public boolean isChampion()
+		{
+			return false;
+		}
+		
+		@Override
+		public boolean isSeeded()
+		{
+			return false;
+		}
+	}
+	
+	private static class Killer extends Monster
+	{
+		private int _above;
+		
+		private Killer()
+		{
+			super(null);
+		}
+		
+		@Override
+		public int getLevel()
+		{
+			return 30 + _above;
+		}
+		
+		@Override
+		public Player asPlayer()
+		{
+			return null;
+		}
+	}
+}

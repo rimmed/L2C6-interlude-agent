@@ -91,6 +91,12 @@ class KBTest(unittest.TestCase):
         rates = Rates.load(path)
         self.assertEqual((rates.xp, rates.spoil_chance, rates.item_amount), (5.0, 2.0, {57: 5.0, 100: 2.0}))
 
+    def test_scrolls_in_chests(self):
+        path = Path(self.dir.name) / "Scrolls.ini"
+        path.write_text("ChestEnchantScrollChanceMultiplierUnlock = 3\nChestEnchantScrollChanceMultiplierKey = 0.5\n")
+        rates = Rates.load(path)
+        self.assertEqual((rates.scrolls_unlock, rates.scrolls_key), (3.0, 1.0))
+
     def test_names(self):
         self.assertEqual(self.kb.find_npc("goblin"), [1])
         self.assertEqual(self.kb.find_npc("goblin lord"), [2])
