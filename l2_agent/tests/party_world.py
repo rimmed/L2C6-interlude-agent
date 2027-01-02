@@ -71,7 +71,17 @@ class World:
                       "went": {"place": p["at"], "distance": 300} if p["at"] != "town" else None, "mood": p.get("mood", {}),
                       "adena": self.adena.get(name, 100_000), "market": self._market(name),
                       "dead": p.get("dead", False), "invited_by": p.get("invited_by"), "supplies": {"in_town": p["at"] == "town", "ready": True, "lacks": []}}
-            (self.mind / name / "status.json").write_text(json.dumps(status))
+            (self.mind / name / "status.json").write_text(json.dumps({**status, **self.more(name)}))
+
+    def more(self, name) -> dict:
+        """What a world of its own adds to a status."""
+        return {}
+
+    def finish(self, name, c):
+        """A command that took a while is done."""
+        self.people[name]["at"] = self.place(c["args"].get("place")) or c["args"].get("town") or (
+            "town" if c["kind"] in ("prepare", "town") else self.people[name]["at"])
+        self.event(name, "directive_done", id=c["id"], what=c["kind"], note="ready")
 
     def _market(self, name):
         at = self.people[name]["at"]
@@ -157,9 +167,7 @@ class World:
             self.now += step
             for job in [j for j in self.jobs if j[0] <= self.now]:
                 self.jobs.remove(job)
-                _, name, c = job
-                self.people[name]["at"] = self.place(c["args"].get("place")) or c["args"].get("town") or ("town" if c["kind"] in ("prepare", "town") else self.people[name]["at"])
-                self.event(name, "directive_done", id=c["id"], what=c["kind"], note="ready")
+                self.finish(*job[1:])
             self._statuses()
             with mock.patch("time.time", lambda: self.now):
                 self.society.step(self.now)

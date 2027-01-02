@@ -48,9 +48,9 @@ FUN, TOGETHER, PEOPLE, TALKING, TRADE, CRAFT, GROWTH, WORLD, RENOWN, CONTEST = (
 AIMS: dict[str, Aim] = {a.name: a for a in (
     Aim(FUN, "гарно провести час",
         {"progress": -0.35, "conscientiousness": -0.3, "status": -0.2, "stability": 0.15},
-        {"change": 0.12, "calm_hour": 0.25, "quest_done": 0.1, "talked": 0.03, "died": -0.15}),
+        {"change": 0.12, "calm_hour": 0.25, "quest_done": 0.1, "talked": 0.03, "raid_killed": 0.2, "died": -0.15}),
     Aim(TOGETHER, "грати разом", {"teamplay": 0.6, "agreeableness": 0.3, "social": 0.1},
-        {"party_hour": 0.3, "met_again": 0.15, "helped": 0.05, "party_broke": -0.08}, skill="team"),
+        {"party_hour": 0.3, "met_again": 0.15, "helped": 0.05, "raid_killed": 0.3, "party_broke": -0.08}, skill="team"),
     Aim(PEOPLE, "бути серед людей", {"social": 0.6, "extraversion": 0.4},
         {"talked": 0.05, "friend": 0.25, "clan_joined": 0.4, "clan_hour": 0.08, "party_hour": 0.08}, skill="talk"),
     Aim(TALKING, "навчитися спілкуватися", {"social": 0.4, "extraversion": -0.4, "openness": 0.3},
@@ -61,11 +61,11 @@ AIMS: dict[str, Aim] = {a.name: a for a in (
     Aim(CRAFT, "майструвати", {"economy": 0.45, "conscientiousness": 0.45, "exploration": -0.2},
         {"crafted": 0.06, "work_sold": 0.12, "work_worn": 0.2, "recipe": 0.2, "served": 0.15}, skill="craft"),
     Aim(GROWTH, "рости", {"progress": 0.8, "conscientiousness": 0.2},
-        {"xp_share": 0.6, "level_up": 0.2, "gear": 0.2, "career": 0.4, "died": -0.08}, skill="fight"),
+        {"xp_share": 0.6, "level_up": 0.2, "gear": 0.2, "raid_killed": 0.15, "career": 0.4, "died": -0.08}, skill="fight"),
     Aim(WORLD, "побачити світ", {"exploration": 0.7, "openness": 0.3},
         {"quest_done": 0.2, "new_place": 0.2}),
     Aim(RENOWN, "стати кимось", {"status": 0.6, "extraversion": 0.25, "conscientiousness": 0.15},
-        {"led_hour": 0.25, "clan_founded": 0.6, "clan_grew": 0.15, "work_worn": 0.1, "rare": 0.3}, skill="talk"),
+        {"led_hour": 0.25, "clan_founded": 0.6, "clan_grew": 0.15, "work_worn": 0.1, "rare": 0.3, "raid_killed": 0.35}, skill="talk"),
     Aim(CONTEST, "змагатися", {"pvp": 0.7, "risk": 0.3}, {"won": 0.2}, skill="fight", open=False),
 )}
 

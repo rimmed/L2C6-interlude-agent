@@ -31,6 +31,9 @@ from ..knowledge import NO_WAY, Point, find_place
 from ..market.deal import OFF, OK_RANGE, TRADE_RANGE
 from ..market.places import Landmark, landmark_in, nearest_market
 from ..navigation import Frozen
+from ..raid.book import boss as raid_boss
+from ..raid.road import RaidRoad
+from ..raid.scout import RaidScout
 from ..regions import is_mage
 from ..roles import role_of
 from ..rooms.table import dungeon_at
@@ -66,11 +69,11 @@ SUPPLIES_VIEW_S = 15.0
 #: a command name the mind may use for another
 ALIASES = {"stop": "hold", "follow": "party_play"}
 #: actions done at once, from the ticker, without waiting for the step to end (each sends one packet)
-FAST = ("invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
+FAST = ("raid_news", "invite", "attack", "accept_invite", "decline_invite", "trade_answer", "trade_confirm", "trade_cancel", "sit", "stand", "rest",
         "gesture", "choose_room", "clan_invite", "clan_answer", "clan_expel", "clan_rank", "ally_invite", "ally_answer",
         "clan_steer", "clan_call", "clan_put", "clan_errand")
 #: what a dead character cannot do: refused, not put off until it is raised
-LIVING = ("go_to", "travel", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item", "buff_player")
+LIVING = ("go_to", "travel", "scout", "prepare", "to_market", "sit", "stand", "rest", "attack", "trade_open", "use_item", "buff_player")
 #: an Attack's hit flag: the hit carried a soulshot
 HIT_SOULSHOT = 0x10
 #: this many of the character's own hits without a shot within SHOTS_WINDOW_S (with shots in the bag) turn the
@@ -91,7 +94,7 @@ GOODBYES = ("добре, мушу бігти, бувай", "ок, потім щ�
 #: ... but not a whisper that ends a talk ("сорі, вже в паті", "+, кидаю інвайт")
 CLOSES = re.compile(r"(\+|(ок|окей|добре|давай|го|так|ні|нє|сорі|дяк|дякую|бб|сек)\b)(?!.*\?)")
 #: actions that take the character elsewhere: the mode starts again from there
-MOVES = ("go_to", "travel", "prepare", "to_market", "town", "resupply")
+MOVES = ("go_to", "travel", "scout", "prepare", "to_market", "town", "resupply")
 #: how near one comes who is called: beside the player, not across the room (a tank 145 away did not move)
 BESIDE = 70
 #: a member behind the clan's party goes after its leader until it is so near, for so long at most, looking again where
@@ -965,8 +968,15 @@ class Mind:
         if k == "travel":
             if a.get("part"):
                 return self._to_clan_hunt(a["place"], str(a["part"]), str(a.get("leader") or ""))
+            if a.get("raid"):
+                return self._to_raid(int(a["raid"]), str(a.get("leader") or ""), bool(a.get("alone", True)))
             return self._travel(a["place"], a.get("level"), str(a.get("leader") or ""), bool(a.get("alone", True)),
                                 bool(a.get("elsewhere")))
+        if k == "scout":
+            ok, note = RaidScout(s, c.traveller, raid_boss(a["raid"]), c.raids.memory if c.raids is not None else None).go()
+            return ok, "dead" if not ok and s.world.dead else note
+        if k == "raid_news":
+            return c.raids is not None and c.raids.heard(a["raid"], a["state"], str(a.get("who") or "")), ""
         if k == "shop":  # in a town: sell the loot, buy potions, shots and scrolls, as the shop step does
             before = s.adena
             if not c.has_shopping(party=bool(s.party)):  # 48 potions in the bag, and it went to the grocer all the same
@@ -1058,7 +1068,18 @@ class Mind:
             return False, f"no other spot at {named}"
         if place is None:
             return False, f"{NO_WAY} to {named}"
-        place = self._where_it_hunts(leader, place) or place
+        return self._together(self._where_it_hunts(leader, place) or place, leader, alone, members)
+
+    def _to_raid(self, npc_id: int, leader: str = "", alone: bool = True) -> tuple[bool, str]:
+        """To the spot before a raid boss where the party meets, as to a hunting place."""
+        s, boss = self.session, raid_boss(npc_id)
+        place = RaidRoad(boss, self.character.traveller.nav.geomap).place(s.char.level)
+        if place is None:
+            return False, f"{NO_WAY} to {boss.name}"
+        return self._together(place, leader, alone, 1 + (len(s.party.members) if s.party is not None else 0))
+
+    def _together(self, place: dict, leader: str, alone: bool, members: int) -> tuple[bool, str]:
+        """To ``place``, past many monsters with the others."""
         spot = Point(place["x"], place["y"], place["z"])
         self._went = (place["place"], place["x"], place["y"])
         c = self.character
@@ -1212,6 +1233,13 @@ class Mind:
         """The mode, where and with whom: a player that goes on to another place or another party has something new."""
         mode, went = self.book.mode, self._went
         return f"{mode.kind} {went[0] if went is not None else ''} {(mode.args or {}).get('leader') or ''}".strip()
+
+    def _raid_trip(self) -> dict:
+        """The trip to a raid boss under way or just over, for the status."""
+        trip = getattr(self.session, "raid", None)
+        if trip is None:
+            return {}
+        return {"raid": {"boss": trip.boss.npc_id, "phase": trip.phase, "why": trip.why, "began": round(trip._began, 1)}}
 
     def _went_to(self) -> dict | None:
         """The place of the last journey and how far its middle is, for the status."""
@@ -1467,6 +1495,8 @@ class Mind:
             "time": now, "account": c.account, "agent": c.agent, "name": s.conn.character_name, "class_id": char.class_id,
             "level": char.level, "hp": [int(char.cur_hp), int(char.max_hp)], "mp": [int(char.cur_mp), int(char.max_mp)],
             "cp": [int(getattr(char, "cur_cp", 0)), int(getattr(char, "max_cp", 0))], "adena": s.adena, "items": items,
+            **({"raids": raids} if c.raids is not None and (raids := c.raids.status()) else {}),
+            **self._raid_trip(),
             "supplies": self._supplies(now), "places": self._places(),
             "went": self._went_to(),
             # another party was here first: whoever leads the fight takes its own elsewhere
