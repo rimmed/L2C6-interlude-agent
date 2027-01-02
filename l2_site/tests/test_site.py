@@ -74,6 +74,11 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(bor["step"], ["hunt", "Ruins of Agony"])
         self.assertEqual((vera["store"], vera["offline_shop"], bor["offline_shop"]), ("sell", True, False))
 
+    def test_an_agent_says_sooner_where_it_is(self):
+        world = self.site.worlds["one"]
+        world.roster()["Bor"]["at"] = (-42000, 122000, -3000)
+        self.assertEqual({r["name"]: r["place"]["name"] for r in world.online()}, {"Alia": "Giran", "Vera": "Giran", "Bor": "Ruins of Agony"})
+
     def test_the_exporter_wins_over_the_database(self):
         self.live(player(BOR, "Bor", partyId=5), player(CARL, "Carl", group="rl"))
         rows = {r["name"]: r for r in self.get("/api/online/one")["rows"]}
@@ -82,6 +87,11 @@ class SiteTest(unittest.TestCase):
         self.assertEqual((bor["level"], bor["hp"], bor["fights"], bor["party"], bor["live"]), (21, [10, 300], True, 5, True))
         self.assertEqual((bor["place"]["name"], bor["clan"]["name"]), ("Ruins of Agony", "Lions"))
         self.assertEqual(rows["Carl"]["group"], "rl")
+
+    def test_who_the_database_calls_offline_is_known_all_the_same(self):
+        self.live(player(CARL, "Carl", store="sell", offline=True))  # a store brought back by the server; the exporter does not know the account
+        carl = self.get("/api/online/one")["rows"][0]
+        self.assertEqual((carl["group"], carl["offline_shop"], carl["last"]), ("rl", True, 1_790_000_000))
 
     def test_filters_order_and_pages(self):
         def found(query):
@@ -167,8 +177,8 @@ class SiteTest(unittest.TestCase):
         self.assertEqual((a["needs"][0]["need"], a["needs"][0]["tried"][0]["remedy"]), ("healing", "party"))
         people = a["people"]
         self.assertEqual((people["total"], people["liked"][0]["name"], [p["name"] for p in people["disliked"]]), (3, "Alia", ["Stranger"]))
-        self.assertEqual((a["ids"], a["clans"][0]["recruiter"], a["crafters"][0]["town"]), ({"Alia": ALIA}, "Alia", "Giran"))
-        self.assertEqual(a["trade"]["week"], {"sold": {"adena": 1000, "deals": 1}, "bought": {"adena": 400, "deals": 1}})
+        self.assertEqual((a["ids"], a["clans"][0]["recruiter"], a["crafters"][0]["town"]), ({"Alia": ALIA, "Vera": VERA}, "Alia", "Giran"))
+        self.assertEqual(a["trade"]["week"], {"sold": {"adena": 1700, "deals": 2}, "bought": {"adena": 400, "deals": 1}})
         self.assertEqual((a["trade"]["wishes"][0]["name"], a["trade"]["shelf"][0]["marks"], a["enchants"]), ("Wooden Breastplate", 2, {"raised": 4, "broken": 1}))
         self.get("/api/agents/one/99", 404)
         self.get("/api/agents/other/1", 404)
@@ -204,10 +214,10 @@ class SiteTest(unittest.TestCase):
 
     def test_what_happens_to_all(self):
         rows = self.get("/api/events/one")["rows"]
-        self.assertEqual(sorted(r["kind"] for r in rows), ["death", "death", "death", "enchant", "level"])
+        self.assertEqual(sorted(r["kind"] for r in rows), ["clan_joined", "death", "death", "death", "enchant", "level", "raid", "raid"])
         self.assertEqual((rows[0]["name"], rows[0]["char_id"], rows[0]["agent"]), ("Bor", BOR, "aden001"))
         deal = self.get("/api/events/one?kind=deal")["rows"]
-        self.assertEqual([(d["thing"]["name"], d["person_id"]) for d in deal], [("Short Sword", ALIA)])  # not what a shop of the game sold
+        self.assertEqual([(d["thing"]["name"], d["person_id"]) for d in deal], [("Short Sword", who) for who in (BOR, VERA, ALIA)])  # not what a shop of the game sold
         self.assertEqual(self.get("/api/events/one?before=1000")["rows"], [])
 
     def test_who_needs_a_look(self):
@@ -224,6 +234,18 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(len(players._fallen()), 1)
         players.db.stops = lambda _hours: [now - 1] * 20
         self.assertEqual(players._fallen(), [])
+        fallen = players.db.fallen
+        players.db.fallen = lambda hours: [{**r, "runs": 1} for r in fallen(hours)]  # started again since
+        self.assertEqual(players._fallen(), [])
+
+    def test_who_has_just_been_started_is_not_silent(self):
+        players = self.site.players["one"]
+        for a in players.world.roster().values():
+            a["seen"] = time.time() - 9000
+        self.assertEqual(self.get("/api/attention/one")["silent"], [])
+        players.db.began = lambda _characters: {}
+        players.world.cache._kept.pop("attention")
+        self.assertEqual([r["name"] for r in self.get("/api/attention/one")["silent"]], ["Bor"])
 
     def test_work_for_a_client_is_named_by_its_recipe(self):
         rows = self.site.players["one"]._told([{"kind": "craft", "data": {"recipe": 5}}, {"kind": "craft", "data": {"recipe": "odd", "product": None}}])
@@ -291,6 +313,33 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(self.site.sampler.curve("one", 1)["rows"], [])
         self.assertEqual(self.get("/api/search?q=bor")["missing"], ["one"])
 
+    # -- the map -----------------------------------------------------------------------------------------------------------
+
+    def test_the_map(self):
+        said = self.get("/api/map/one")
+        rows = {r[1]: r for r in said["rows"]}
+        self.assertEqual((rows["Bor"][0], rows["Bor"][2], rows["Vera"][2], rows["Alia"][7]), (BOR, "agent", "offline_shop", CLAN))
+        self.assertEqual((said["clans"], said["feed"]), ({str(CLAN): ["Lions", 7]}, "away"))
+        self.assertEqual([(d["x"], d["y"], d["by"]) for d in self.get("/api/map/one/deaths")], [(-42000, 122000, "Gremlin")] * 3)
+        places = self.get("/api/map/one/places")
+        self.assertEqual((places["towns"][0][0], places["grounds"][0][0], places["tiles"]), ("Giran", "Ruins of Agony", None))
+        for path in ("/api/map/other", "/tiles/0/0/0.png", "/tiles/..%2F0/0/0.png"):
+            self.assertIn(self.http.get(path).status_code, (404, 422), path)
+        (self.folder / "data/tiles/3/1").mkdir(parents=True)
+        (self.folder / "data/tiles/3/1/2.png").write_bytes(b"tile")
+        (self.folder / "data/tiles/meta.json").write_text('{"origin": [15, 10], "zoom_max": 6}')
+        self.assertEqual(self.http.get("/tiles/3/1/2.png").content, b"tile")
+        self.assertEqual(self.get("/api/map/one/places")["tiles"], {"origin": [15, 10], "zoom": 6})
+
+    def test_the_way_of_a_character(self):
+        atlas = self.site.atlases["one"]
+        for x in (0, 300, 600, 600, 600, 90000):
+            self.live(player(BOR, "Bor", x=-42000 + x))
+            atlas.look()
+        parts = self.get(f"/api/map/one/track/{BOR}")["parts"]
+        self.assertEqual([[p[1] + 42000 for p in part] for part in parts], [[0, 300, 600, 600], [90000]])
+        self.assertEqual(self.get("/api/map/one/track/1")["parts"], [])
+
     # -- pictures and pages ------------------------------------------------------------------------------------------------
 
     def test_pictures_and_pages(self):
@@ -313,6 +362,85 @@ class SiteTest(unittest.TestCase):
             with self.assertRaises(Exception):
                 db.rows(sql)
         self.assertEqual(len(db.rows("SELECT charId FROM characters")), 4)
+
+    # -- clans, parties, the market and the world --------------------------------------------------------------------------------
+
+    def test_clans_and_one_of_them(self):
+        lions, wolves = self.get("/api/clans/one")
+        self.assertEqual((lions["name"], lions["castle"], lions["hall"], lions["war"], lions["online"], lions["leader"]["name"]), ("Lions", "Giran", "Moonstone Hall", True, 2, "Alia"))
+        self.assertEqual((wolves["name"], wolves["members"], wolves["war"]), ("Wolves", 0, True))
+        page = self.get(f"/api/clans/one/{CLAN}")
+        self.assertEqual([(u["unit"], [m["name"] for m in u["members"]]) for u in page["units"]], [("Основний склад", ["Alia"]), ("Академія", ["Bor"])])
+        self.assertEqual((page["units"][0]["members"][0]["leader"], page["wars"][0]["name"], page["wars"][0]["ours"], page["wars"][0]["theirs"]), (True, "Wolves", True, False))
+        self.assertEqual((page["skills"][0]["name"], page["warehouse"][0]["count"], page["history"][0]["name"]), ("Power Strike", 500, "Bor"))
+        self.get("/api/clans/one/5", 404)
+
+    def test_parties_are_known_from_the_live_picture_alone(self):
+        self.assertEqual(self.get("/api/parties/one"), {"known": False, "rows": [], "alone": 0})
+        self.live(player(ALIA, "Alia", partyId=ALIA, level=30), player(BOR, "Bor", partyId=ALIA, x=-41000), player(VERA, "Vera", offline=True, store="sell"), player(CARL, "Carl"))
+        self.site.worlds["one"].feed.detail = lambda number: {"party": {"loot": "RANDOM"}}
+        self.assertIsNone(self.get("/api/parties/one")["rows"][0]["loot"])  # asked for meanwhile
+        self.site.worlds["one"].cache._workers.shutdown()
+        answer = self.get("/api/parties/one")
+        self.assertEqual((answer["known"], answer["alone"], len(answer["rows"])), (True, 1, 1))
+        party = answer["rows"][0]
+        self.assertEqual(([m["name"] for m in party["members"]], party["levels"], party["spread"], party["loot"]), (["Alia", "Bor"], [21, 30], 1000, "RANDOM"))
+
+    def test_market_lists_offline_and_open_stores(self):
+        self.live(player(VERA, "Vera", offline=True, store="sell"), player(BOR, "Bor", store="buy"), player(CARL, "Carl", store="craft"))
+        goods = {BOR: {"kind": "buy", "title": "Куплю", "goods": [[1060, 0, 50, 45]]}}
+        self.site.worlds["one"].feed.detail = lambda number: {"store": goods[number]} if number in goods else None
+        self.assertEqual(self.get("/api/market/one")["silent"], 2)
+        cache = self.site.worlds["one"].cache
+        cache._workers.shutdown()
+        cache._kept.pop("market")
+        cache.soon = lambda key, _seconds, _make: cache._kept[key][1]
+        answer = self.get("/api/market/one")
+        self.assertEqual([(o["name"], o["kind"], o["price"], o["enchant"], o["who"]["name"]) for o in answer["rows"]],
+                         [("Lesser Healing Potion", "buy", 45, 0, "Bor"), ("Short Sword", "sell", 5000, 3, "Vera")])
+        self.assertEqual((answer["stores"], answer["silent"], answer["all"]), (3, 1, 2))
+        self.assertEqual([o["name"] for o in self.get("/api/market/one?q=sword&kind=sell")["rows"]], ["Short Sword"])
+        self.assertEqual(self.get("/api/market/one?q=sword&kind=buy")["total"], 0)
+
+    def test_a_thing_its_owners_and_its_price(self):
+        page = self.get("/api/items/one/1")
+        self.assertEqual({o["who"]["name"]: (o["count"], o["enchant"]) for o in page["owners"]}, {"Bor": (2, 4), "Vera": (1, 3)})
+        self.assertEqual((page["holders"], page["amount"], [o["who"]["name"] for o in page["sell"]]), (2, 3, ["Vera"]))
+        self.assertEqual(sorted((d["name"], d["side"], d["price"]) for d in page["deals"]), [("Bor", "sold", 500), ("Bor", "sold", 700)])  # both wrote one of them down
+        self.assertEqual({k: page["days"][0][k] for k in ("deals", "count", "low", "middle", "high")}, {"deals": 2, "count": 3, "low": 500, "middle": 600, "high": 700})
+        potion = self.get("/api/items/one/1060")
+        self.assertEqual((potion["npc"], [o.get("clan", {}).get("name") for o in potion["owners"]]), ({"bought": {"count": 10, "adena": 400}}, ["Lions", None]))
+        self.get("/api/items/one/999999", 404)
+
+    def test_a_quest_and_who_is_on_it(self):
+        page = self.get("/api/quests/one/1")
+        self.assertEqual((page["active"], page["done"], [(r["name"], r["step"], r["title"]) for r in page["rows"]]), (1, 0, [("Bor", 2, "Carry")]))
+        self.assertEqual([s["people"] for s in page["steps"]], [0, 1])
+        self.assertEqual(self.get("/api/quests/one/2")["done"], 1)
+        self.get("/api/quests/one/77", 404)
+
+    def test_the_world(self):
+        realm = self.get("/api/realm/one")
+        bosses = {b["name"]: b for b in realm["bosses"]}
+        self.assertEqual([bosses[n]["state"] for n in ("Greyclaw Kutus", "Turek Mercenary Captain", "Queen Ant")], ["dead", "alive", "dead"])
+        self.assertEqual(sorted(bosses["Greyclaw Kutus"]["won"]["who"]), ["Bor", "Vera"])
+        signs = realm["signs"]
+        self.assertEqual((signs["period"], signs["sides"]["dawn"]["score"], signs["sides"]["dusk"]["score"], signs["sides"]["dawn"]["people"]), (3, 435, 125, 1))
+        self.assertEqual([s["owner"] for s in signs["seals"]], ["dawn", None, None])
+        castles = {c["name"]: c for c in realm["castles"]}
+        self.assertEqual((castles["Giran"]["owner"]["name"], castles["Gludio"]["clans"][0]["name"], castles["Gludio"]["clans"][0]["side"]), ("Lions", "Wolves", "attacker"))
+        self.assertEqual(next(h for h in realm["halls"] if h["id"] == 22)["owner"]["name"], "Lions")
+        olympiad = realm["olympiad"]
+        self.assertEqual((olympiad["heroes"][0]["name"], olympiad["nobles"][0]["points"], olympiad["fights"][0]["two"]["name"]), ("Alia", 25, "Carl"))
+        self.assertEqual((realm["cursed"][0]["who"]["name"], realm["cursed"][0]["kills"]), ("Carl", 5))
+
+    def test_search_knows_things_quests_and_places(self):
+        self.assertEqual([t["item"] for t in self.get("/api/search?q=sword")["things"]], [1])
+        self.assertEqual([q["quest"] for q in self.get("/api/search?q=letters")["quests"]], [1])
+        self.assertEqual([p["name"] for p in self.get("/api/search?q=ruins")["places"]], ["Ruins of Agony"])
+        self.live(player(ALIA, "Alia", x=83000, y=148000), player(BOR, "Bor"))
+        self.assertEqual([r["name"] for r in self.get("/api/online/one?near=83400,148000,2000")["rows"]], ["Alia"])
+        self.assertEqual(self.get("/api/online/one?near=0,0,10")["total"], 0)
 
 
 if __name__ == "__main__":

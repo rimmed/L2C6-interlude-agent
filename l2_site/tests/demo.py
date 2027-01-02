@@ -2,6 +2,7 @@
 
 import math
 import random
+import threading
 import time
 from pathlib import Path
 
@@ -63,13 +64,52 @@ def fill(db: Databases, names: Names, many: int = 260) -> None:
                    exp_from=1000, exp_to=250000, adena_from=5000, adena_to=41000)
 
 
+def trade(db: Databases, names: Names) -> None:
+    """Offline stores and two weeks of deals."""
+    dice, hero = random.Random(2), 268435458
+    goods = [1463, 1458, 1539, 1060, 69, 352, 2378, 1864, 1865, 1867, 1870, 956, 955]
+    for n in range(60, 120):
+        who, kind = hero + 1000 + n, dice.choice((1, 1, 3, 5))
+        db.put("l2jdb.character_offline_trade", charId=who, time=int((time.time() - dice.randint(600, 90000)) * 1000), type=kind, title=dice.choice(("Дешево!", "D заряди", "")))
+        for m, item in enumerate(dice.sample(goods, 3)):
+            number = 310000000 + n * 10 + m
+            if kind == 1:
+                db.put("l2jdb.items", owner_id=who, object_id=number, item_id=item, count=500, loc="INVENTORY", loc_data=m, enchant_level=dice.choice((0, 0, 3)) if item in (69, 352, 2378) else 0)
+            db.put("l2jdb.character_offline_trade_items", charId=who, item=number if kind == 1 else item if kind == 3 else dice.choice(list(names.recipes)), count=dice.randint(1, 500), price=dice.randint(20, 90000))
+    for n in range(160):
+        at = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - dice.randint(0, 9 * 86400)))
+        db.put("aden_agents.deal", at=at, character_id=dice.randint(4, 200), side=dice.choice(("sold", "bought")), item_id=1463, count=dice.randint(50, 900), price=dice.randint(9, 26),
+               person_id=1 + n % 3, channel="store", town="Giran")
+
+
+def living(site: Site, names: Names) -> None:
+    """A made-up exporter: everybody is there, a part of them in parties."""
+    world, dice = site.worlds["interlude"], random.Random(3)
+    rows = [r for r in world.game.online()]
+    players = []
+    for n, r in enumerate(rows):
+        leader = rows[n - n % 7] if n % 7 < 5 and n < 180 else None
+        near = leader or r
+        players.append({"objectId": r["charId"], "name": r["char_name"], "classId": r["classid"], "level": r["level"], "x": near["x"] + dice.randint(-400, 400), "y": near["y"] + dice.randint(-400, 400),
+                        "z": near["z"], "hp": dice.randint(50, 900), "maxHp": 900, "mp": dice.randint(10, 400), "maxMp": 400, "dead": n % 29 == 3, "inCombat": n % 3 == 0, "sitting": n % 5 == 0,
+                        "group": "agent" if r["account_name"].startswith("aden") else "player", "clanId": r["clanid"], "title": r["title"], **({"partyId": leader["charId"]} if leader else {})})
+        stall = world.game.offline_stores().get(r["charId"]) if 60 <= n < 130 else None
+        if stall:
+            players[-1] |= {"offline": True, "store": {1: "sell", 3: "buy", 5: "craft"}[stall]}
+            players[-1].pop("partyId", None)
+    while True:
+        world.feed.take({"time": time.time() * 1000, "players": players})
+        time.sleep(1)
+
+
 def main() -> None:
     db, names = Databases(), Names.load(HERE / "data")
     try:
         db.start()
         fill(db, names)
+        trade(db, names)
         options = db.folder / "site.cnf"
-        site = Site(Config((ServerConfig("interlude", "Interlude", options),), (), options, agents_server="interlude",
+        site = Site(Config((ServerConfig("interlude", "Interlude", options, feed_url="http://127.0.0.1:9/"),), (), options, agents_server="interlude",
                            data=HERE / "data", web=HERE / "web/dist", state=db.folder / "state"), names)
         site.board.look()
         for minute in range(0, 1440, 2):
@@ -77,6 +117,7 @@ def main() -> None:
             site.board.board["servers"][0]["counts"] = {"online": sum(people.values()), **people}
             if not 500 < minute < 600:
                 site.sampler.take(time.time() - 86400 + minute * 60)
+        threading.Thread(target=living, args=(site, names), daemon=True).start()
         uvicorn.run(create_app(site), port=8080, log_level="warning")
     finally:
         db.stop()

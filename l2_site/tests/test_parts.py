@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from l2_site.atlas import Track
 from l2_site.config import load
 from l2_site.db import Cache
 from l2_site.feed import ServerFeed
@@ -77,6 +78,16 @@ class ConfigTest(unittest.TestCase):
             self.assertRaises(PermissionError, load, path)
             token.chmod(0o600)
             self.assertEqual(load(path).servers[0].feed_token, "t")
+
+
+class TrackTest(unittest.TestCase):
+    def test_it_keeps_the_last_hour_and_no_more(self):
+        track = Track()
+        for n in range(Track.SIZE + 50):
+            track.add(1000 + n * 10, n * 100, 0)
+        points = track.points(0)
+        self.assertEqual((len(points), points[0], points[-1]), (Track.SIZE, (1500, 5000, 0), (1000 + (Track.SIZE + 49) * 10, (Track.SIZE + 49) * 100, 0)))
+        self.assertEqual(len(track.points(points[-1][0] - 20)), 3)
 
 
 class WatchTest(unittest.TestCase):

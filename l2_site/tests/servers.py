@@ -38,6 +38,7 @@ REFERENCE = {
                "corners": [[80000, 145000], [86000, 145000], [86000, 151000], [80000, 151000]]}],
     "quests": {"1": {"name": "Letters of Love", "steps": {"1": ["Listen", "Go to Darin", []], "2": ["Carry", "Bring it", [[1084, 3]]]}},
                "2": {"name": "What Women Want", "steps": {}}},
+    "bosses": {"25001": ["Greyclaw Kutus", 23], "25004": ["Turek Mercenary Captain", 30], "29001": ["Queen Ant", 40]},
     "grounds": [["Ruins of Agony", -42000, 122000, -3000]],
 }
 
@@ -132,6 +133,28 @@ class Databases:
         put("l2jdb.character_offline_trade", charId=VERA, time=1_790_000_000_000, type=1, title="Дешево")
         put("l2jdb.character_offline_trade_items", charId=VERA, item=268700001, count=1, price=5000)
 
+        self._realm()
+
+    def _realm(self) -> None:
+        """The clan Lions at war, with a castle and a hall; a dead boss; the signs of the Dawn; a little Olympiad."""
+        put, later = self.put, (int(time.time()) + 7200) * 1000
+        put("l2jdb.clan_data", clan_id=CLAN + 1, clan_name="Wolves", clan_level=3, leader_id=CARL, crest_id=0, ally_id=0, hasCastle=0)
+        put("l2jdb.clan_wars", clan1=CLAN, clan2=CLAN + 1)
+        put("l2jdb.clan_skills", clan_id=CLAN, skill_id=3, skill_level=2, sub_pledge_id=-2)
+        put("l2jdb.siege_clans", castle_id=1, clan_id=CLAN + 1, type=1)
+        put("l2jdb.items", owner_id=CLAN, object_id=268800001, item_id=1060, count=500, loc="CLANWH", loc_data=0, enchant_level=0)
+        put("l2jdb.olympiad_nobles", charId=ALIA, class_id=2, olympiad_points=25, competitions_done=9, competitions_won=6, competitions_lost=3)
+        put("l2jdb.heroes", charId=ALIA, class_id=2, count=1, played=1)
+        put("l2jdb.olympiad_fights", charOneId=ALIA, charTwoId=CARL, winner=1, start=later - 9_000_000, time=61000, classed=0)
+        put("l2jdb.cursed_weapons", itemId=8190, charId=CARL, playerKarma=10, playerPkKills=1, nbKills=5, endTime=later)
+        with closing(self.connect(database="l2jdb")) as c, c.cursor() as cursor:
+            cursor.execute("UPDATE clan_data SET hasCastle = 3, reputation_score = 1200 WHERE clan_id = %s", [CLAN])
+            cursor.execute("UPDATE clanhall SET ownerId = %s, paidUntil = %s WHERE id = 22", [CLAN, later])
+            cursor.execute("UPDATE castle SET siegeDate = %s WHERE id = 1", [later])
+            cursor.execute("UPDATE raidboss_spawnlist SET respawn_time = %s WHERE boss_id = 25001", [later])
+            cursor.execute("UPDATE grandboss_data SET status = 1, respawn_time = %s WHERE boss_id = 29001", [later])
+            cursor.execute("UPDATE seven_signs_status SET dawn_stone_score = 300, dusk_stone_score = 100, dawn_festival_score = 60, avarice_owner = 2, active_period = 3")
+
     def _agents(self) -> None:
         put = self.put
         now = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
@@ -175,7 +198,14 @@ class Databases:
             put("aden_agents.chat_line", said_at=now[:-2] + f"0{n}", agent_id=1, person_id=1, character_id=1, mine=n == 2, channel="whisper", text=text)
         put("aden_agents.chat_line", said_at=now, agent_id=2, person_id=2, character_id=2, mine=1, channel="all", text="чужа розмова")
         for _ in range(3):
-            put("aden_agents.milestone", at=now, character_id=1, kind="death", value=20, data='{"by": "Gremlin"}')
+            put("aden_agents.milestone", at=now, character_id=1, kind="death", value=20, data='{"by": "Gremlin", "place": [-42000, 122000, -3000]}')
+        put("aden_agents.person", person_id=4, name="Vera")
+        put("aden_agents.person", person_id=5, name="Bor")
+        put("aden_agents.deal", at=now, character_id=1, side="sold", item_id=1, count=1, price=700, person_id=4, channel="store", town="Giran")
+        put("aden_agents.deal", at=now, character_id=2, side="bought", item_id=1, count=1, price=700, person_id=5, channel="store", town="Giran")  # the same deal
+        for n in (1, 2):
+            put("aden_agents.milestone", at=now, character_id=n, kind="raid", value=25001)
+        put("aden_agents.milestone", at=now, character_id=1, kind="clan_joined", clan_id=1)
         put("aden_agents.event", at=now, agent_id=1, character_id=1, source="journal", kind="quest", status="failed", reason="no path", data='{"times": 7}')
         put("aden_agents.event", at=now, agent_id=1, character_id=1, source="journal", kind="enchant", status="ok", data='{"item_id": 1, "to": 4}')
         put("aden_agents.play_session", character_id=2, host="l2-agents", started_at=now, ended_at=now)

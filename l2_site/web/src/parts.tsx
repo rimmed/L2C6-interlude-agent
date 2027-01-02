@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
-import type { Pair, Thing } from "./api";
-import { num } from "./words";
+import type { Head, Pair, Thing } from "./api";
+import { Go } from "./router";
+import { GROUPS, num } from "./words";
 
 export function Icon({ name, size = 32 }: { name?: string; size?: number }) {
   const [broken, setBroken] = useState("");
@@ -44,10 +45,10 @@ export const thingName = (t: Thing) => `${t.enchant ? `+${t.enchant} ` : ""}${t.
 
 export function ThingRow({ thing, more }: { thing: Thing; more?: ReactNode }) {
   return (
-    <li className="thing" title={`${thingName(thing)}\nid ${thing.item}${thing.object ? `, предмет ${thing.object}` : ""}`}>
+    <li className="thing" title={`${thingName(thing)}${thing.item ? `\nid ${thing.item}` : ""}${thing.object ? `, предмет ${thing.object}` : ""}`}>
       <Icon name={thing.icon} />
       <span className="what">
-        <b>{thingName(thing)}{thing.grade && thing.grade !== "NONE" && <em className="grade">{thing.grade}</em>}</b>
+        <b>{thing.item ? <Go to={`/item/${thing.item}`}>{thingName(thing)}</Go> : thingName(thing)}{thing.grade && thing.grade !== "NONE" && <em className="grade">{thing.grade}</em>}</b>
         {more ?? ((thing.count ?? 1) > 1 && <small>{num(thing.count)} шт.</small>)}
       </span>
     </li>
@@ -67,4 +68,30 @@ export function Pairs({ rows }: { rows: [string, ReactNode][] }) {
 export function Traits({ of, words }: { of?: Record<string, number>; words: Record<string, string> }) {
   return <ul className="traits">{Object.entries(of ?? {}).map(([k, v]) =>
     <li key={k}><span>{words[k] ?? k}</span><i><b style={{ width: `${Math.round(v * 100)}%` }} /></i><small>{Math.round(v * 100)}</small></li>)}</ul>;
+}
+
+/** A character in somebody else's list: its name, and whose it is. */
+export function Person({ r, server }: { r: Head; server: string }) {
+  return <><Go to={`/character/${server}/${r.id}`} className="name">{r.name}</Go> <Badge kind={r.group}>{r.agent ?? GROUPS[r.group]}</Badge></>;
+}
+
+type Column<T> = { name: string; show: (r: T) => ReactNode; sort?: (r: T) => string | number; n?: boolean };
+/** A table the reader can put in order. Until then it stays as it came. */
+export function Table<T>({ rows, columns, id, empty }: { rows: T[]; columns: Column<T>[]; id: (r: T) => string | number; empty?: string }) {
+  const [by, setBy] = useState<{ column: number; down: boolean } | null>(null);
+  const value = by && columns[by.column]?.sort;
+  const shown = value ? [...rows].sort((a, b) => {
+    const [x, y] = [value(a), value(b)];
+    return (typeof x === "string" && typeof y === "string" ? x.localeCompare(y) : Number(x) - Number(y)) * (by.down ? -1 : 1);
+  }) : rows;
+  return (
+    <>
+      <div className="scroll"><table>
+        <thead><tr>{columns.map((c, i) => <th key={c.name} className={c.n ? "n" : ""} aria-sort={by?.column === i ? (by.down ? "descending" : "ascending") : undefined}>{c.sort
+          ? <button type="button" onClick={() => setBy({ column: i, down: by?.column === i ? !by.down : !!c.n })}>{c.name}{by?.column === i && (by.down ? " ↓" : " ↑")}</button> : c.name}</th>)}</tr></thead>
+        <tbody>{shown.map((r) => <tr key={id(r)}>{columns.map((c) => <td key={c.name} className={c.n ? "n" : ""}>{c.show(r)}</td>)}</tr>)}</tbody>
+      </table></div>
+      {!rows.length && empty && <p className="empty">{empty}</p>}
+    </>
+  );
 }
