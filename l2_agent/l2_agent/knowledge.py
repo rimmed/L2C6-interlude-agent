@@ -447,6 +447,18 @@ class Knowledge:
         """The ids of the raid bosses of these levels, the lowest first."""
         return self._look_up(list, "raid_bosses", least=int(least), most=int(most)) or []
 
+    def rift(self, make):
+        """The Dimensional Rift as a whole: the waiting room, the times of a trip, the tiers."""
+        return self._look_up(make, "rift")
+
+    def rift_rooms(self, tier: int, make):
+        """The rooms of one tier and the monsters in them."""
+        return self._look_up(make, "rift_rooms", tier=int(tier))
+
+    def rift_loot(self, tier: int, make):
+        """What the monsters of one tier drop and give when spoiled."""
+        return self._look_up(make, "rift_loot", tier=int(tier))
+
     def gear_exchanges(self, make):
         """What the merchants of the first towns exchange, made by ``make`` of ``npcs`` and ``offers`` ([given, adena, got])."""
         return self._look_up(make, "gear_exchanges")

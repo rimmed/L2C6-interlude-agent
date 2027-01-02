@@ -46,8 +46,9 @@ def _bonus(stat: str) -> dict[int, float]:
 
 @lru_cache(maxsize=1)
 def templates() -> dict[int, tuple[str, str]]:
-    """Id -> (attributes, inside) of the monsters' templates; the guards named inside a boss's own have no level."""
-    text = "".join(p.read_text() for p in sorted((DATA / "stats/npcs").glob("2*.xml")))
+    """Id -> (attributes, inside) of the monsters' templates, the chests among them; the guards named inside a boss's own have no level."""
+    folder = DATA / "stats/npcs"
+    text = "".join(p.read_text() for p in [folder / "18200-18299.xml", *sorted(folder.glob("2*.xml"))])
     return {int(i): (head, body) for i, head, body in re.findall(r'<npc id="(\d+)" (level=[^>]*)>(.*?)</npc>\s', text, re.S)}
 
 

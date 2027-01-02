@@ -21,15 +21,21 @@ OUT = Path(__file__).resolve().parents[1] / "l2_agent/kbservice/bosses.json"
 ROW = re.compile(r"^\((\d+),(-?\d+),(-?\d+),(-?\d+),\d+,(\d+),(\d+),(\d+),", re.M)
 
 
-def _drops(body: str) -> list:
+def _drops(body: str, digits: int = 2) -> list:
     """Groups of the ``<drop>`` list: [chance of the group in percent, [[item, chance within it, least, most], ...]]."""
     out = []
     found = re.search(r"<drop>(.*?)</drop>", body, re.S)
     for chance, items in re.findall(r'<group chance="([\d.]+)">(.*?)</group>', found[1] if found else "", re.S):
         rows = [_attrs(i) for i in re.findall(r"<item ([^>]*)/>", items)]
-        out.append([round(float(chance), 2),
-                    [[int(r["id"]), round(float(r["chance"]), 2), int(r["min"]), int(r["max"])] for r in rows]])
+        out.append([round(float(chance), digits),
+                    [[int(r["id"]), round(float(r["chance"]), digits), int(r["min"]), int(r["max"])] for r in rows]])
     return out
+
+
+def evasion(npc_id: int) -> int:
+    """What the server counts: it leaves the template's own evasion out."""
+    head, body = templates()[npc_id]
+    return round(6 * int(_attrs(re.search(r"<stats ([^>]*)>", body)[1])["dex"]) ** 0.5 + int(_attrs(head)["level"]))
 
 
 def bosses() -> dict:
@@ -40,8 +46,7 @@ def bosses() -> dict:
                   for g in map(_attrs, re.findall(r"<npc ([^>]*)/>", m))] for b, body in bodies.items()}
     kinds = monsters({*bodies, *(g[0] for gs in guards.values() for g in gs)})
     for i, k in kinds.items():
-        dex = int(_attrs(re.search(r"<stats ([^>]*)>", templates()[i][1])[1])["dex"])
-        k["evasion"] = round(6 * dex ** 0.5 + k["level"])  # the server leaves the template's own evasion out
+        k["evasion"] = evasion(i)
     out = {}
     for boss, x, y, z, delay, more, _ in rows:
         boss = int(boss)
