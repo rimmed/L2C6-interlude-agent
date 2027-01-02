@@ -1,0 +1,20 @@
+# /etc/systemd/system/l2-site.service
+[Unit]
+Description=The site that shows the servers and the characters
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=site
+WorkingDirectory=/opt/l2-site
+ExecStart=/opt/l2-site/.venv/bin/python -m l2_site --config /opt/l2-site/site.toml
+Restart=always
+RestartSec=5
+MemoryMax=700M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/l2-site/state
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

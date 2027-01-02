@@ -830,13 +830,17 @@ class Character:
         for quest_id in s.knowledge.quests_starting_in(here, s.char.level):
             if quest_id in SKIPPED_QUESTS or quest_id == FRAGMENTS_QUEST and self.rift_wish is not None or quest_id in CLASS_QUESTS or quest_id in self.state.done_quests \
                     or self.state.failed.get(f"quest/{quest_id}", 0) >= 99 or self._quest_waits(quest_id) \
-                    or LoneDeaths(self.state.quest_deaths).put_off(quest_id, time.time()) \
-                    or self.quests.too_hard(quest_id) \
+                    or LoneDeaths(self.state.quest_deaths).put_off(quest_id, time.time()):
+                continue
+            try:
+                facts = self.quests.book.facts(quest_id)
+            except LookupError:
+                continue  # the knowledge service is late: this quest at another look
+            if self.quests.too_hard(quest_id) \
                     or s.char.level < self.state.quest_slow.get(str(quest_id), -SLOW_LEVELS) + SLOW_LEVELS \
                     or self._hard_way(quest_id):
                 continue
             started = quest_id in s.quests
-            facts = self.quests.book.facts(quest_id)
             if needs_party and facts.kill_npcs:
                 continue
             giver = self.traveller.nearest(facts.start_npcs)

@@ -1,0 +1,244 @@
+"""The site against both databases, asked as a browser asks it."""
+
+import dataclasses
+import io
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import pymysql
+from fastapi.testclient import TestClient
+
+from l2_site.api import Site, create_app
+from l2_site.config import Config, Probe, ServerConfig
+from l2_site.db import ReadDb
+
+from .servers import ALIA, BOR, CARL, CLAN, VERA, Databases, names
+
+DB = Databases()
+
+
+def setUpModule():
+    try:
+        DB.start()
+    except BaseException:
+        DB.stop()
+        raise
+
+
+def tearDownModule():
+    DB.stop()
+
+
+def player(number: int, name: str, **more) -> dict:
+    return {"objectId": number, "name": name, "classId": 1, "level": 21, "x": -42000, "y": 122000, "z": -3000, "heading": 0, "hp": 10, "maxHp": 300,
+            "mp": 5, "maxMp": 100, "dead": False, "inCombat": True, "sitting": False, "pvpFlag": 0, "karma": 0, "group": "player", **more}
+
+
+class SiteTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        (self.folder / "data/icons").mkdir(parents=True)
+        (self.folder / "data/icons/etc_adena_i00.png").write_bytes(b"png")
+        (self.folder / "secret.png").write_bytes(b"no")
+        options = DB.folder / "site.cnf"
+        self.site = Site(Config(
+            (ServerConfig("one", "One", options, feed_url="http://127.0.0.1:9/", probes=(Probe("game", "h", 7777),)),),
+            (Probe("login", "h", 2106),), options, agents_server="one",
+            data=self.folder / "data", web=self.folder / "web", state=self.folder / "state"), names())
+        self.addCleanup(self.site.stop)
+        self.site.board._look = lambda p: (p.name == "game", 1.0)
+        self.http = TestClient(create_app(self.site))  # without `with`: no threads
+
+    def get(self, path: str, code: int = 200):
+        answer = self.http.get(path)
+        self.assertEqual(answer.status_code, code, answer.text[:500])
+        return answer.json() if code == 200 else answer
+
+    def live(self, *players: dict) -> None:
+        self.site.worlds["one"].feed.take({"time": time.time() * 1000, "players": list(players)})
+
+    # -- who is online -----------------------------------------------------------------------------------------------------
+
+    def test_without_the_exporter_the_database_says_who_is_online(self):
+        said = self.get("/api/online/one?order=name&down=false")
+        self.assertEqual([r["name"] for r in said["rows"]], ["Alia", "Bor", "Vera"])
+        self.assertEqual(said["feed"], "away")
+        alia, bor, vera = said["rows"]
+        self.assertEqual((alia["group"], bor["group"], bor["agent"]), ("player", "agent", "aden001"))
+        self.assertEqual((alia["clan"]["name"], alia["place"]["name"], alia["live"]), ("Lions", "Giran", False))
+        self.assertEqual(bor["step"], ["hunt", "Ruins of Agony"])
+        self.assertEqual((vera["store"], vera["offline_shop"], bor["offline_shop"]), ("sell", True, False))
+
+    def test_the_exporter_wins_over_the_database(self):
+        self.live(player(BOR, "Bor", partyId=5), player(CARL, "Carl", group="rl"))
+        rows = {r["name"]: r for r in self.get("/api/online/one")["rows"]}
+        self.assertEqual(set(rows), {"Bor", "Carl"})
+        bor = rows["Bor"]
+        self.assertEqual((bor["level"], bor["hp"], bor["fights"], bor["party"], bor["live"]), (21, [10, 300], True, 5, True))
+        self.assertEqual((bor["place"]["name"], bor["clan"]["name"]), ("Ruins of Agony", "Lions"))
+        self.assertEqual(rows["Carl"]["group"], "rl")
+
+    def test_filters_order_and_pages(self):
+        def found(query):
+            return [r["name"] for r in self.get(f"/api/online/one?{query}")["rows"]]
+        self.assertEqual(found("order=level"), ["Vera", "Bor", "Alia"])
+        self.assertEqual(found("order=level&down=false"), ["Alia", "Bor", "Vera"])
+        self.assertEqual(found("group=agent"), ["Bor"])
+        self.assertEqual(found("group=offline_shop"), ["Vera"])
+        self.assertEqual(found("store=any"), ["Vera"])
+        self.assertEqual(found("q=LION"), ["Bor", "Alia"])
+        self.assertEqual(found("q=aden001"), ["Bor"])
+        self.assertEqual(found("clan=0"), ["Vera"])
+        self.assertEqual(found("level_from=20&level_to=39"), ["Bor"])
+        self.assertEqual(found("order=nonsense&page=2"), [])
+        self.get("/api/online/other", 404)
+        self.get("/api/online/one?page=0", 422)
+
+    # -- the card ----------------------------------------------------------------------------------------------------------
+
+    def test_the_card_of_an_agent(self):
+        c = self.get(f"/api/characters/one/{BOR}")
+        self.assertEqual(c["missing"], [])
+        self.assertEqual((c["name"], c["class"], c["about"]["race"], c["about"]["tier"], c["about"]["hours"]), ("Bor", "Warrior", "Human", 1, 2.0))
+        sword = c["worn"]["rhand"]
+        self.assertEqual((sword["name"], sword["enchant"], sword["augment"]), ("Short Sword", 4, 1234567))
+        self.assertTrue(c["set"])
+        self.assertEqual((c["adena"], [i["name"] for i in c["bag"]], [i["name"] for i in c["quest_bag"]]),
+                         (123456, ["Lesser Healing Potion"], ["Gallint's Oak Wand"]))
+        self.assertEqual([i["name"] for i in c["warehouse"]], ["Short Sword"])
+        quest = c["quests"]["active"][0]
+        self.assertEqual((quest["name"], quest["step"], quest["text"], quest["needs"][0]["need"], quest["needs"][0]["have"]),
+                         ("Letters of Love", 2, "Bring it", 3, 2))
+        self.assertEqual([q["quest"] for q in c["quests"]["done"]], [2, 3])
+        self.assertEqual((c["clan"]["rank"], c["clan"]["unit_name"], c["clan"]["sponsor"]), ("Heir", "Cubs", "Alia"))
+        self.assertEqual((c["skills"][0]["name"], c["skills"][0]["level"], c["recipes"][0]["name"]), ("Power Strike", 9, "Short Sword"))
+        self.assertEqual(([f["name"] for f in c["friends"]], [f["name"] for f in c["blocked"]]), (["Alia"], ["Carl"]))
+        self.assertEqual((c["signs"]["cabal"], c["raid_points"], c["dyes"][0]["stats"]), ("dawn", 12, {"str": 1}))
+        self.assertEqual((c["player"]["agent"], c["player"]["runs"], c["player"]["traits"]["risk"], c["history"][0]["kind"]), ("aden001", True, 0.5, "level"))
+
+    def test_the_running_server_tells_more(self):
+        self.live(player(BOR, "Bor", partyId=ALIA, store="sell"))
+        self.site.worlds["one"].feed._fetch = lambda url, timeout: {
+            "exp": 1168, "sp": 7, "load": 5, "maxLoad": 50, "slots": 80, "charges": 0, "stats": {"pAtk": 9}, "target": {"id": 1, "name": "Gremlin"},
+            "effects": [{"kind": "buff", "skill": 3, "level": 1, "left": 60}],
+            "party": {"leader": ALIA, "loot": "RANDOM", "channel": False, "members": [{"id": ALIA, "name": "Alia", "classId": 0, "level": 2, "hp": 1, "maxHp": 2, "dead": False}]},
+            "items": [{"object": 1, "item": 57, "count": 99, "enchant": 0, "loc": "INVENTORY", "slot": 0}, {"object": 2, "item": 1, "count": 1, "enchant": 9, "loc": "PAPERDOLL", "slot": 7}],
+            "store": {"kind": "craft", "title": "W", "goods": [[5, 0, 0, 700]]}}
+        c = self.get(f"/api/characters/one/{BOR}")
+        self.assertEqual((c["adena"], c["worn"]["rhand"]["enchant"], list(c["worn"]), c["bag"]), (99, 9, ["rhand"], []))
+        self.assertEqual([i["name"] for i in c["warehouse"]], ["Short Sword"])
+        self.assertEqual((c["now"]["effects"][0]["name"], c["now"]["party"]["members"][0]["class"], c["about"]["sp"]), ("Power Strike", "Fighter", 7))
+        self.assertEqual((c["store_goods"]["goods"][0]["name"], c["store_goods"]["goods"][0]["price"]), ("Short Sword", 700))
+
+    def test_an_exporter_without_details_is_no_loss(self):
+        self.live(player(BOR, "Bor"))  # nobody answers at the address of the feed
+        c = self.get(f"/api/characters/one/{BOR}")
+        self.assertEqual((c["now"], c["adena"], c["live"], c["missing"]), (None, 123456, True, []))
+
+    def test_the_card_of_a_player_and_of_a_store(self):
+        alia = self.get(f"/api/characters/one/{ALIA}")
+        self.assertIsNone(alia["player"])
+        self.assertEqual((alia["clan"]["leader"], alia["clan"]["rank"], alia["clan"]["apprentice"], alia["about"]["noble"]), (True, "Elder", "Bor", True))
+        store = self.get(f"/api/characters/one/{VERA}")["store_goods"]
+        self.assertEqual((store["kind"], store["title"], store["goods"][0]["name"], store["goods"][0]["enchant"], store["goods"][0]["price"]),
+                         ("sell", "Дешево", "Short Sword", 3, 5000))
+        self.get("/api/characters/one/1", 404)
+
+    def test_a_part_that_fails_does_not_take_the_card_with_it(self):
+        def broken(_number):
+            raise pymysql.err.ProgrammingError(1146, "no such table")
+        self.site.worlds["one"].game.quests = broken
+        c = self.get(f"/api/characters/one/{BOR}")
+        self.assertEqual((c["missing"], c["adena"]), (["quests"], 123456))
+
+    def test_nothing_secret_leaves_the_site(self):
+        for path in (f"/api/characters/one/{BOR}", "/api/online/one", "/api/search?q=aden"):
+            text = json.dumps(self.get(path)).lower()
+            for word in ("password", "secret", "email", "lastip", "192.168"):
+                self.assertNotIn(word, text)
+
+    # -- search ------------------------------------------------------------------------------------------------------------
+
+    def test_search(self):
+        def found(text):
+            return [r["name"] for r in self.http.get("/api/search", params={"q": text}).json()["characters"]]
+        self.assertEqual(found("bo"), ["Bor"])
+        self.assertEqual(found(str(ALIA)), ["Alia"])
+        self.assertEqual(found("268600001"), ["Bor"])  # the number of its sword
+        self.assertEqual(found("aden00"), ["Bor", "Vera"])
+        self.assertEqual(found("_100%"), ["Alia"])
+        self.assertEqual(found("%%"), [])
+        self.assertEqual(found("carl"), ["Carl"])
+        self.assertEqual(found("' OR 1=1 -- "), [])
+        self.assertEqual(self.get("/api/search?q=lion")["clans"][0]["id"], CLAN)
+
+    # -- status and curves -------------------------------------------------------------------------------------------------
+
+    def test_status_and_curves(self):
+        board = self.site.board.look()
+        self.assertEqual(self.get("/api/status")["servers"][0]["counts"], {"online": 3, "agent": 1, "player": 1, "rl": 0, "offline_shop": 1})
+        self.assertEqual((board["login"]["up"], board["servers"][0]["up"], board["servers"][0]["characters"]), (False, True, 4))
+        self.assertEqual(board["agents"]["hosts"][0]["runs"], 1)
+        now = 1_800_000_000
+        for minute in range(3):
+            self.site.sampler.take(now + minute * 60)
+        curve = self.site.sampler.curve("one", 1, now + 180)
+        self.assertEqual((len(curve["rows"]), curve["rows"][0][1:]), (3, (3.0, 1.0, 1.0, 0.0, 1.0)))
+
+    def test_without_probes_nothing_is_claimed(self):
+        w = self.site.worlds["one"]
+        w.config = dataclasses.replace(w.config, probes=())
+        w.feed.url, self.site.board.login = "", ()
+        board = self.site.board.look()
+        self.assertEqual((board["login"]["up"], board["servers"][0]["up"]), (None, None))
+        self.site.sampler.take(time.time())
+        self.assertEqual(self.site.sampler.curve("one", 1)["rows"][0][1], 3.0)
+
+    def test_a_connection_the_database_closed_is_opened_anew(self):
+        db = ReadDb(DB.folder / "site.cnf", "l2jdb", size=1)
+        number = db.row("SELECT CONNECTION_ID() AS n")["n"]
+        with DB.connect() as c, c.cursor() as cursor:
+            cursor.execute("KILL %s", [number])
+        self.assertNotEqual(db.row("SELECT CONNECTION_ID() AS n")["n"], number)
+
+    def test_a_dead_database_is_said(self):
+        for w in self.site.worlds.values():
+            w.game.db = ReadDb(None, "l2jdb", unix_socket="/nowhere", user="x")
+        self.get("/api/online/one", 503)
+        server = self.site.board.look()["servers"][0]
+        self.assertEqual((server["database"]["up"], server["counts"]), (False, None))
+        self.site.sampler.take(time.time())
+        self.assertEqual(self.site.sampler.curve("one", 1)["rows"], [])
+        self.assertEqual(self.get("/api/search?q=bor")["missing"], ["one"])
+
+    # -- pictures and pages ------------------------------------------------------------------------------------------------
+
+    def test_pictures_and_pages(self):
+        self.assertEqual(self.http.get("/icons/etc_adena_i00.png").content, b"png")
+        for bad in ("/icons/none.png", "/icons/..%2F..%2Fsecret.png", "/crests/one/7.png", "/api/nothing"):
+            self.assertEqual(self.http.get(bad).status_code, 404, bad)
+        self.assertEqual(self.http.post("/api/status").status_code, 405)
+
+    def test_a_crest(self):
+        from PIL import Image
+        raw = io.BytesIO()
+        Image.new("RGBA", (16, 16), "red").save(raw, "DDS", pixel_format="DXT1")
+        DB.put("l2jdb.crests", crest_id=8, data=raw.getvalue(), type=1)
+        answer = self.http.get("/crests/one/8.png")
+        self.assertEqual(Image.open(io.BytesIO(answer.content)).size, (16, 16))
+
+    def test_the_user_can_only_read(self):
+        db = self.site.worlds["one"].game.db
+        for sql in ("DELETE FROM characters", "SELECT password_enc FROM aden_agents.account"):
+            with self.assertRaises(Exception):
+                db.rows(sql)
+        self.assertEqual(len(db.rows("SELECT charId FROM characters")), 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

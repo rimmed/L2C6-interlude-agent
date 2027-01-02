@@ -1,0 +1,7 @@
+.venv/
+data/
+state/
+site.toml
+web/node_modules/
+web/dist/
+*.egg-info/
