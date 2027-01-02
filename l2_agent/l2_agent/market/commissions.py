@@ -54,7 +54,11 @@ class Commissions:
 
     def prices(self) -> dict[int, int]:
         """All that is asked for (item id -> the best price)."""
-        return {i: self.of(i).price for i in {o.item_id for o in self.orders.values() if self._open(o)}}
+        best: dict[int, int] = {}
+        for o in self.orders.values():  # the clock once per order: 2027-01-02 one ended between two looks and crashed
+            if self._open(o):
+                best[o.item_id] = max(o.price, best.get(o.item_id, 0))
+        return best
 
     def _open(self, order: Commission) -> bool:
         return self.clock() - order.at < KEPT_S
