@@ -56,6 +56,8 @@ class Ad:
     #: the roles asked for; empty: anybody
     wanted: frozenset[str] = frozenset()
     place: str = ""
+    #: what the party is for beside a hunt: the kind of outing (:mod:`.outing`), then ":" and its own mark ("raid:25001")
+    goal: str = ""
 
     def fits(self, level: int, role: str, spread: int) -> bool:
         """Whether a character of ``level`` and ``role`` is asked for."""
