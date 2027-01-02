@@ -175,6 +175,7 @@ class Server:
         self.journal = Journal()
         self.lines = []
         self.journal.write = self.lines.append
+        self.bag = ()
         self.npc, self.info, self.refuses, self.deaf, self.sent = npc, info, None, False, []
         self.system_messages, self.cast_broken_at, self.position = [], 0.0, (0, 0, 0)
         if out:
@@ -182,6 +183,7 @@ class Server:
 
     def _comes(self):
         self.world.handle(pet_info(self.npc, **self.info), time.time())
+        self.world.handle(pet_bag(*self.bag), time.time())
 
     def send(self, data):
         self.sent.append(data)
@@ -253,6 +255,19 @@ class ControlTest(unittest.TestCase):
         self.assertEqual(self.reason(s), ("refused", "there is one already"))
         self.assertTrue(pets.send_back())
         self.assertIsNone(pets.pet)
+
+    def test_the_bag_is_known_right_after_the_call(self):
+        s = Server(out=False)
+        s.bag = (item(5, WOLF_FOOD, 7),)
+        pets = PetControl(s)
+        self.assertTrue(pets.call(1))
+        self.assertEqual((pets.bag.count(WOLF_FOOD), pets.pet["bag_seen"]), (7, True))
+
+    def test_the_one_of_the_last_login_comes_instead(self):
+        s = Server(out=False)
+        s.npc = STRIDER
+        self.assertFalse(PetControl(s).call(1))
+        self.assertEqual(self.reason(s), ("refused", "another one came back"))
 
     def test_what_the_server_says_is_the_reason(self):
         s = Server(out=False)

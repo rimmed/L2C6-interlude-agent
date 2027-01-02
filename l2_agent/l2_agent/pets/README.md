@@ -29,6 +29,9 @@ Facts of the server:
 - Under 40 % it cannot be sent back, under 55 % nobody gets on or off.
 - It takes its share of the experience within 1500 units, dead as well, and then the share is lost.
 - Its corpse lies for 24 h, then the pet, its collar and all it carries are gone. A Scroll of Resurrection works on it.
+- All pets of one owner share one bag: what the wolf got, the strider has.
+- Who logs out with a pet out gets that one back at the first step or click after the login, and can call no other before.
+- Getting on takes the weapon off, and it stays off after getting off.
 - The order to follow is a switch. `PetControl.follow` remembers which way it stands; a pet that was just called follows.
 - To give or take more pieces than there are counts as cheating.
 - The enchantment of the collar is the level of the pet.

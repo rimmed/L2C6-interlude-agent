@@ -305,6 +305,8 @@ class WorldState:
 
         elif pid == GameServerPacket.PET_ITEM_LIST:
             char.pet_items = packets.parse_pet_item_list(body)
+            if char.pet:
+                char.pet["bag_seen"] = True  # it comes a moment after the pet
 
         elif pid == GameServerPacket.PET_INVENTORY_UPDATE:
             char.pet_items = changed_items(char.pet_items, packets.parse_pet_inventory_update(body))

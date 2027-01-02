@@ -55,8 +55,7 @@ def steps(s: Session, collar: int) -> bool:
     step("take potion", pets.take(POTION, 1))
     if not pets.pet.get("name"):
         step("name", pets.name(f"T{int(time.time()) % 1000000}"))
-    step("stay", pets.follow(False))
-    step("come", pets.follow(True))
+    print(json.dumps({"stay": pets.follow(False), "come": pets.follow(True)}), flush=True)  # sent only: nothing tells of it
     s.idle(3.0)
     if kind.rides:
         step("mount", pets.mount())

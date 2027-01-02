@@ -23,6 +23,8 @@ PET = 2
 FOLLOW, ATTACK, STOP, SEND_BACK, RIDE = 15, 16, 17, 19, 38
 #: the call is a cast of 5 s, asked for again no sooner than 1.6 s later (FloodProtector.ini)
 CALL_S, CALL_AGAIN_S = 9.0, 1.7
+#: the list of its bag comes this soon after the pet
+BAG_S = 2.0
 ANSWER_S = 4.0
 #: under so much percent of its food it does not go back into its collar
 SENT_BACK_FED = 40.0
@@ -104,12 +106,17 @@ class PetControl:
             return self._no("there is one already")
         if s.world.sitting:
             return self._no("sitting")
-        if not any(item["object_id"] == collar for item, _ in self.own()):
+        kind = next((k for item, k in self.own() if item["object_id"] == collar), None)
+        if kind is None:
             return self._no("no such collar")
         s.idle(max(0.0, self._called_at + CALL_AGAIN_S - time.time()))
         since = self._called_at = time.time()
         s.send(packets.build_use_item(collar))
-        return self._until(lambda: self.pet is not None, since, CALL_S, broken=True)
+        if not self._until(lambda: self.pet is not None, since, CALL_S, broken=True):
+            return False
+        s.wait_until(lambda: self.pet is None or self.pet.get("bag_seen"), BAG_S)
+        # who logged out with a pet gets it back at its first step or click, whatever was asked for
+        return self.kind == kind or self._no("another one came back")
 
     @_order("send back")
     def send_back(self) -> bool:

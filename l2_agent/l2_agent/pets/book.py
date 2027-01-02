@@ -69,7 +69,7 @@ class PetKind:
     foods: tuple[int, ...]
     #: under so many percent of its food it is hungry: it eats by itself, out of its own bag, and lets nobody on or off
     hungry: int
-    #: the weight its bag holds
+    #: the weight its bag holds, before the bonus of its CON (PetInfo tells the whole)
     carries: int
     skills: tuple[PetSkill, ...]
     gear: tuple[PetGear, ...]
