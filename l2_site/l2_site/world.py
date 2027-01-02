@@ -49,6 +49,11 @@ class World:
     def _in_db(self) -> list[dict]:
         return self.cache.get("online", ONLINE_S, self.game.online)
 
+    def _unmarked(self, ids: frozenset[int]) -> dict[int, dict]:
+        """Who is there though the database says offline: the stores the server brings back when it starts."""
+        rows = self.cache.get("unmarked", ONLINE_S, lambda: self.game.heads(sorted(ids)))
+        return {i: rows[i] for i in ids & rows.keys()}
+
     def _stores(self) -> dict[int, int]:
         return self.cache.get("stores", STORES_S, self.game.offline_stores)
 
@@ -62,6 +67,7 @@ class World:
         live = self.feed.live
         try:
             known = {r["charId"]: r for r in self._in_db()}
+            known |= self._unmarked(frozenset((live or {}).keys() - known.keys()))
             stores = self._stores()
         except DbAway:
             if live is None:

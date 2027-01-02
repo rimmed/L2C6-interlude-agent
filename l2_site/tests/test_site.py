@@ -88,6 +88,11 @@ class SiteTest(unittest.TestCase):
         self.assertEqual((bor["place"]["name"], bor["clan"]["name"]), ("Ruins of Agony", "Lions"))
         self.assertEqual(rows["Carl"]["group"], "rl")
 
+    def test_who_the_database_calls_offline_is_known_all_the_same(self):
+        self.live(player(CARL, "Carl", store="sell", offline=True))  # a store brought back by the server; the exporter does not know the account
+        carl = self.get("/api/online/one")["rows"][0]
+        self.assertEqual((carl["group"], carl["offline_shop"], carl["last"]), ("rl", True, 1_790_000_000))
+
     def test_filters_order_and_pages(self):
         def found(query):
             return [r["name"] for r in self.get(f"/api/online/one?{query}")["rows"]]
