@@ -45,6 +45,22 @@ def fill(db: Databases, names: Names, many: int = 260) -> None:
         db.put("aden_agents.account", account_id=n, agent_id=n, key_name=f"aden{n:03d}", login=f"aden{n:03d}", created_at=now)
         db.put("aden_agents.game_character", character_id=n, account_id=n, name=name)
         db.put("aden_agents.character_status", character_id=n, seen_at=now, level=30, class_id=1, step=dice.choice(('["hunt", "Cruma Marshlands"]', '["sell"]', '["rest"]', '["party"]')))
+    for n in range(900):
+        who, at = dice.randint(3, many - 1), time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - dice.randint(0, 80000)))
+        kind = dice.choice(("death", "level", "class", "raid"))
+        db.put("aden_agents.milestone", at=at, character_id=who if n % 9 else 5, kind=kind, value={"class": 2, "raid": 25001}.get(kind, 31), data='{"by": "Orc Shaman"}')
+    for n in range(140):
+        at = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - n * 400))
+        db.put("aden_agents.chat_line", said_at=at, agent_id=1, person_id=1 + n % 2, mine=n % 3 == 0, channel=dice.choice(("whisper", "all", "clan")), text=dice.choice(
+            ("привіт", "шукаю паті на Cruma, 30+", "дякую за меч, виручив", "хто продає заряди D?", "ага, іду", "почекай, здам квест і прийду до вас")))
+        db.put("aden_agents.event", at=at, agent_id=1, character_id=1, source="journal", kind=dice.choice(("quest", "craft", "party_joined", "store_open")), person_id=1 if n % 4 == 0 else None,
+               status=dice.choice(("ok", "failed")), reason=dice.choice(("no path", None)), data=dice.choice(('{"item_id": 1463}', '{"recipe": 21, "runs": 2, "asked": 3}')))
+        db.put("aden_agents.event", at=at, agent_id=1, character_id=1, source="market", kind="deal", status=dice.choice(("done", "cancelled")), person_id=1,
+               data='{"give": {"1463": 200}, "take": {"57": 9000}}')
+        if n < 30:
+            db.put("aden_agents.play_session", character_id=1, host="l2-agents", started_at=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - n * 9000 - 9000)),
+                   ended_at=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - n * 9000 - 2000)), end_reason=dice.choice(("stop", "lost")), level_from=18, level_to=19,
+                   exp_from=1000, exp_to=250000, adena_from=5000, adena_to=41000)
 
 
 def main() -> None:

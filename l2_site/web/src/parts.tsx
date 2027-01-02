@@ -57,3 +57,14 @@ export function ThingRow({ thing, more }: { thing: Thing; more?: ReactNode }) {
 export function Note({ children, kind = "" }: { children: ReactNode; kind?: string }) {
   return <p className={`note ${kind}`}>{children}</p>;
 }
+
+/** Names and values; those without a value are left out. */
+export function Pairs({ rows }: { rows: [string, ReactNode][] }) {
+  return <dl>{rows.filter(([, v]) => v !== null && v !== undefined && v !== "" && v !== false)
+    .map(([k, v]) => <div key={k} className="pair"><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+}
+
+export function Traits({ of, words }: { of?: Record<string, number>; words: Record<string, string> }) {
+  return <ul className="traits">{Object.entries(of ?? {}).map(([k, v]) =>
+    <li key={k}><span>{words[k] ?? k}</span><i><b style={{ width: `${Math.round(v * 100)}%` }} /></i><small>{Math.round(v * 100)}</small></li>)}</ul>;
+}

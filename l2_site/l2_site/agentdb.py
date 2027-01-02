@@ -27,13 +27,15 @@ class AgentDb:
     def roster(self) -> dict[str, dict]:
         """Name of the character -> whose it is and what it does now."""
         rows = self.db.rows(
-            "SELECT c.name, c.kind, c.character_id, g.agent_id, g.code, g.main_character_id, s.seen_at, s.area, s.step, s.result, "
+            "SELECT c.name, c.kind, c.character_id, g.agent_id, k.key_name, g.main_character_id, s.seen_at, s.area, s.step, s.result, s.x, s.y, s.z, s.exp, "
             "l.until_at > UTC_TIMESTAMP(3) AS runs FROM game_character c JOIN account a USING (account_id) JOIN agent g USING (agent_id) "
+            # an agent may be started under a nick: what it is called by everybody is its first account
+            "JOIN (SELECT agent_id, MIN(key_name) AS key_name FROM account GROUP BY agent_id) k USING (agent_id) "
             "LEFT JOIN character_status s USING (character_id) LEFT JOIN agent_lease l USING (agent_id) WHERE c.name IS NOT NULL")
         return {r["name"]: {
-            "agent": r["code"], "agent_id": r["agent_id"], "character": r["character_id"], "kind": r["kind"],
+            "agent": r["key_name"], "agent_id": r["agent_id"], "character": r["character_id"], "kind": r["kind"],
             "main": r["main_character_id"] in (None, r["character_id"]), "area": r["area"], "step": parse(r["step"]),
-            "result": r["result"], "seen": stamp(r["seen_at"]), "runs": bool(r["runs"])} for r in rows}
+            "result": r["result"], "seen": stamp(r["seen_at"]), "runs": bool(r["runs"]), "at": (r["x"], r["y"], r["z"]), "exp": r["exp"]} for r in rows}
 
     def health(self) -> dict:
         """How many agents a service holds, by machine: a lease lives 90 s without being renewed."""
@@ -42,7 +44,7 @@ class AgentDb:
         return {"agents": total, "hosts": [{"host": h["host"], "runs": int(h["runs"] or 0), "until": stamp(h["until_at"])} for h in hosts]}
 
     def agent(self, agent_id: int, character_id: int) -> dict:
-        """What the card of a character tells of its player in short; the rest has a page of its own (stage 3)."""
+        """What the card of a character tells of its player in short; the rest has a page of its own (``players.py``)."""
         persona = self.db.row("SELECT * FROM persona WHERE agent_id = %s", [agent_id])
         control = self.db.row("SELECT mode, why FROM character_control WHERE character_id = %s", [character_id])
         progress = self.db.row("SELECT deaths FROM character_progress WHERE character_id = %s", [character_id])
@@ -68,8 +70,8 @@ class AgentDb:
         return [{**r, "at": stamp(r["at"])} for r in rows]
 
     def find(self, text: str, limit: int) -> list[str]:
-        """The names of the characters whose agent has such a code, or whose account such a login."""
+        """The names of the characters whose agent has such a nick, or whose account such a name or login."""
         rows = self.db.rows("SELECT c.name FROM game_character c JOIN account a USING (account_id) JOIN agent g USING (agent_id) "
-                            "WHERE c.name IS NOT NULL AND (g.code LIKE %s OR a.login LIKE %s) ORDER BY g.code = %s DESC, g.code LIMIT %s",
-                            [like(text, False), like(text, False), text, limit])
+                            "WHERE c.name IS NOT NULL AND (g.code LIKE %s OR a.key_name LIKE %s OR a.login LIKE %s) ORDER BY a.key_name = %s DESC, a.key_name LIMIT %s",
+                            [*[like(text, False)] * 3, text, limit])
         return [r["name"] for r in rows]

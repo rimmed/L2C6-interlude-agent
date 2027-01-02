@@ -53,7 +53,7 @@ export type Card = Omit<Line, "clan"> & {
   noble: null | { olympiad_points: number; competitions_done: number; competitions_won: number; competitions_lost: number };
   pets: { name: string | null; level: number; fed: number; item: Thing }[];
   player: null | {
-    agent: string; main: boolean; kind: string; runs: boolean; area: string | null; step: Step; result: string | null; seen: number | null;
+    agent: string; agent_id: number; main: boolean; kind: string; runs: boolean; area: string | null; step: Step; result: string | null; seen: number | null;
     mode?: string | null; why?: string | null; deaths?: number; traits?: Record<string, number>; motives?: Record<string, number>;
     session?: null | {
       host: string; from: number; to: number | null; end: string | null; level_from: number | null; level_to: number | null;
@@ -68,7 +68,7 @@ export type Up = { up: boolean | null; since?: number };
 export type Port = Up & { name: string; port: number; ms: number };
 export type Counts = { online: number; agent: number; player: number; rl: number; offline_shop: number };
 export type Board = {
-  at: number;
+  at: number; agents_server: string;
   login: Up & { ports: Port[] };
   servers: (Up & {
     id: string; name: string; ports: Port[]; counts: Counts | null; characters: number | null; database: Up & { error: string };
@@ -135,3 +135,42 @@ export function usePoll<T>(path: string | null, seconds: number): { data: T | nu
   }, [path, seconds]);
   return { data: state.data, error: state.error };
 }
+
+export type Happening = {
+  id: string; at: number; character: number; kind: string; value?: number | null; class?: string; thing?: Thing; person?: string; clan?: string; status?: string;
+  reason?: string; seconds?: number; data?: Record<string, unknown>; side?: "bought" | "sold"; count?: number; price?: number | null; channel?: string; town?: string | null;
+};
+/** Whose it is, where many are listed. `char_id` and `person_id` are the numbers in the game, for links. */
+export type Whose = { name: string; char_id: number | null; agent?: string; agent_id?: number; person_id?: number | null };
+export type Told = Happening & Whose;
+export type Liked = { name: string; attitude: number; met: number | null; seen: number | null; facts: string[] };
+export type Session = { character: number; host: string; from: number; to: number | null; end: string | null; level: Pair; exp: Pair; adena: Pair };
+export type Agent = {
+  id: number; server: string; code: string; nick: string; state: string; runs: boolean; host: string | null; pid: number | null; seen: number | null; made: number; missing: string[];
+  characters: {
+    character: number; key: string; name: string | null; kind: string; main: boolean; area: string | null; result: string | null; mode: string | null; why: string | null;
+    goal_level: number | null; hours: number; reason: string | null; made: number | null; grown: boolean; given_up: boolean; seen: number | null; step: Step; deaths: number; line: Line | null;
+  }[];
+  persona: null | { traits: Record<string, number>; motives: Record<string, number>; reaction_s: number; break_every_min: number; break_min: number; stamina_h: number };
+  plan: null | {
+    hours: number; tonight: string; ways: string[]; skills: Record<string, number>; aims: { aim: string; weight: number; content?: number | null }[];
+    goal: null | { kind: string; much: number; done: number; left_h: number };
+  };
+  needs: { need: string; lost: number; now_lost: number; sessions: number; remedy: string; tried: { remedy: string; tries: number; helped: number }[] }[];
+  sessions: Session[]; pace: null | { hours: number; exp: number; adena: number };
+  people: { total: number; liked: Liked[]; disliked: Liked[] };
+  clans: { name: string; opinion: number; recruiter: string | null; heard: number | null; invited: number | null }[];
+  crafters: { name: string; town: string; seen: number }[];
+  trade: { deals: Happening[]; week: Partial<Record<"bought" | "sold", { adena: number; deals: number }>>; shelf: (Thing & { hours: number; marks: number })[]; wishes: Thing[] };
+  enchants: null | { raised: number; broken: number };
+  ids: Record<string, number>;
+};
+export type Partner = { person: number; name: string; lines: number; last: number };
+export type Said = { id: number; at: number; mine: boolean; channel: string; text: string; person: number; name: string };
+export type Case = Whose & { character: number; at: number };
+export type Attention = {
+  at: number; runs: number; watched_s: number; missing: string[];
+  limits: { still_min: number; deaths: number; death_h: number; failures: number; fail_h: number; fallen_h: number; silent_min: number };
+  still: (Case & { step: Step; result: string | null; place: string })[]; deaths: (Case & { n: number })[];
+  fallen: (Case & { host: string; n: number; runs: number })[]; failing: (Case & { n: number; kind: string; reason: string | null })[]; silent: Case[];
+};

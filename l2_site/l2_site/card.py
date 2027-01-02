@@ -185,7 +185,7 @@ class CharacterCard:
     def _player(self, agent: dict | None, player: dict | None) -> dict | None:
         if agent is None:
             return None
-        return {"agent": agent["agent"], "main": agent["main"], "kind": agent["kind"], "runs": agent["runs"], "area": agent["area"],
+        return {"agent": agent["agent"], "agent_id": agent["agent_id"], "main": agent["main"], "kind": agent["kind"], "runs": agent["runs"], "area": agent["area"],
                 "step": agent["step"], "result": agent["result"], "seen": agent["seen"],
                 **({k: v for k, v in player.items() if k not in ("done_quests", "others")} if player else {}),
                 "others": [{**o, "class": self.names.class_name(o["class_id"])} for o in (player or {}).get("others", [])]}

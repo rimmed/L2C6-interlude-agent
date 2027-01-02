@@ -36,7 +36,9 @@ class StatusBoard:
     def __init__(self, worlds: dict[str, World], login: tuple[Probe, ...], agents: AgentDb | None,
                  look: Callable[[Probe], tuple[bool, float]] = answers, clock: Callable[[], float] = time.time):
         self.worlds, self.login, self.agents, self._look, self._clock = worlds, login, agents, look, clock
-        self.board: dict = {"at": 0.0, "login": {"up": None, "ports": []}, "servers": [], "agents": None}
+        #: empty: none play here
+        self.agents_server = next((w.config.id for w in worlds.values() if w.agents), "")
+        self.board: dict = {"at": 0.0, "agents_server": self.agents_server, "login": {"up": None, "ports": []}, "servers": [], "agents": None}
         #: name of a thing -> (is it up, since when the site sees it so)
         self._since: dict[str, tuple[bool | None, float]] = {}
         self._stop = threading.Event()
@@ -73,6 +75,7 @@ class StatusBoard:
 
         login = ports(self.login, "login")
         self.board = {
+            "agents_server": self.agents_server,
             "at": self._clock(), "login": {**self._seen("login", all(p["up"] for p in login) if login else None), "ports": login},
             "servers": [self._server(w, ports(w.config.probes, w.config.id)) for w in self.worlds.values()],
             "agents": self._agents(),

@@ -1,8 +1,8 @@
 import { type ReactNode, useState } from "react";
 import { type Card, type Thing, usePoll } from "../api";
-import { Badge, Bar, Crest, Icon, Note, Panel, thingName, ThingRow } from "../parts";
+import { Badge, Bar, Crest, Icon, Note, Pairs, Panel, thingName, ThingRow, Traits } from "../parts";
 import { Go } from "../router";
-import { ago, CABALS, doing, EFFECTS, GROUPS, LOOT, milestone, MOTIVES, num, PARTS, place, plural, SEALS, SLOTS, span, state, STATS, STORES, TRAITS, when } from "../words";
+import { ago, CABALS, doing, EFFECTS, GROUPS, LOOT, milestone, MODES, MOTIVES, num, PARTS, place, plural, reason, SEALS, SLOTS, span, state, STATS, STATUS, STORES, TRAITS, when } from "../words";
 
 const DOLL = ["head", "chest", "legs", "gloves", "feet", "under", "rhand", "lhand", "neck", "rear", "lear", "rfinger", "lfinger", "cloak", "face", "hair", "hair2"];
 const ALWAYS = new Set(["head", "chest", "legs", "gloves", "feet", "rhand", "lhand", "neck", "rear", "lear", "rfinger", "lfinger"]);
@@ -46,11 +46,6 @@ export function Character({ server, id }: { server: string; id: string }) {
   );
 }
 
-function Pairs({ rows }: { rows: [string, ReactNode][] }) {
-  return <dl>{rows.filter(([, v]) => v !== null && v !== undefined && v !== "" && v !== false)
-    .map(([k, v]) => <div key={k} className="pair"><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
-}
-
 function Head({ c }: { c: Card }) {
   const a = c.about;
   return (
@@ -59,7 +54,7 @@ function Head({ c }: { c: Card }) {
         <h1>{c.clan && <Crest server={c.server} number={c.clan.crest} />}{c.name}{c.title && <small>{c.title}</small>}</h1>
         <p>{c.level} рівень, {c.class}, {a.race}, {a.female ? "жінка" : "чоловік"}</p>
         <p className="badges">
-          <Badge kind={c.group}>{c.agent ? `Агент ${c.agent}` : GROUPS[c.group]}</Badge>
+          {c.player ? <Go to={`/agent/${c.server}/${c.player.agent_id}`} className="tag"><Badge kind="agent">Агент {c.agent}</Badge></Go> : <Badge kind={c.group}>{GROUPS[c.group]}</Badge>}
           <Badge kind={c.online ? (c.dead ? "bad" : "good") : ""}>{state(c)}</Badge>
           {c.store && !c.offline_shop && <Badge>{STORES[c.store]}</Badge>}
           {c.party && <Badge>У паті</Badge>}
@@ -203,18 +198,13 @@ function Stats({ c }: { c: Card }) {
   );
 }
 
-function Traits({ of, words }: { of?: Record<string, number>; words: Record<string, string> }) {
-  return <ul className="traits">{Object.entries(of ?? {}).map(([k, v]) =>
-    <li key={k}><span>{words[k] ?? k}</span><i><b style={{ width: `${Math.round(v * 100)}%` }} /></i><small>{Math.round(v * 100)}</small></li>)}</ul>;
-}
-
 function Player({ c }: { c: Card }) {
   const p = c.player!, s = p.session;
   return (
-    <Panel title={`Агент ${p.agent}`}>
+    <Panel title={`Агент ${p.agent}`} tools={<Go to={`/agent/${c.server}/${p.agent_id}`}>Усе про агента</Go>}>
       <p className="big">{p.runs ? doing(p.step) || "У грі" : "Не запущений"}</p>
       <Pairs rows={[
-        ["Місце полювання", p.area], ["Персонаж", p.main ? "основний" : `помічник: ${p.kind}`], ["Режим", p.mode], ["Причина", p.why], ["Останній результат", p.result],
+        ["Місце полювання", p.area], ["Персонаж", p.main ? "основний" : `помічник: ${p.kind}`], ["Режим", p.mode && (MODES[p.mode] ?? p.mode)], ["Причина", reason(p.why)], ["Останній результат", p.result && (STATUS[p.result] ?? reason(p.result))],
         ["Сесія", s && (s.end ? `закінчилась ${ago(s.to)}` : `триває ${span(Date.now() / 1000 - s.from)}`)],
         ["За сесію", s && s.level_from != null && s.level_to != null && `${s.level_from} → ${s.level_to} рівень`],
         ["Адена за сесію", s && s.adena_from != null && s.adena_to != null && num(s.adena_to - s.adena_from)],
