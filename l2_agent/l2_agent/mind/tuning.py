@@ -30,7 +30,7 @@ DEFAULTS: dict[str, float] = {
     "room_radius": 1800.0,
     "pull_radius": 1100.0,
     # lead: pull only with this share of HP, the healer within healer_near and with healer_mp of its MP
-    "pull_hp": 0.5,
+    "pull_hp": 0.6,
     "healer_near": 1200.0,
     "healer_mp": 0.3,
     # follow: walk when farther from the leader than *_keep, stop at *_stop

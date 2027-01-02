@@ -15,12 +15,14 @@ from unittest import mock
 
 import pandas as pd
 
+from l2_agent.combat import HuntResult
 from l2_agent.density import DEEPER, FROM_LEVEL, Density, entries_of, most_fierce, of_the_level, place_for, worth
 from l2_agent.hunting import LAST_BELOW, Hunter
 from l2_agent.kbservice import mob_clans
 from l2_agent.kbservice.client import KbError
 from l2_agent.kbservice.tables import KbTables
 from l2_agent.knowledge import Knowledge, Point
+from l2_agent.mind.servitor import ServitorKeeper
 from l2_agent.quests import QuestRunner
 from l2_agent.society.party_finder import GATHERING, PLAYING
 from l2_agent.society.party_life import PARTY_DEATHS
@@ -315,6 +317,67 @@ class AloneTest(unittest.TestCase):
         self.assertTrue(q.too_hard(1))
         self.assertEqual([p.x for p, _ in q._spawns(facts, camps=True)], [CAMP], "one taken already goes there all the same")
         self.assertFalse(self.quests(self.hunter(members=5, loose=False)).too_hard(1))
+
+    def test_alone_it_does_not_follow_the_monsters_into_the_camp(self):
+        """2027-01-02: aden006 died at a quest 4 km from the spot it was sent to, 91 of 158 such deaths were in a camp."""
+        hunter, home = self.hunter(), Point(LOOSE, 0, 0)
+        seen = [{"object_id": 1, "x": 100, "y": 0, "z": 0}, {"object_id": 2, "x": LOOSE + 900, "y": 0, "z": 0}]
+        self.assertEqual([e["object_id"] for e in hunter._in_camps(home, seen)], [1])
+        asked = len(hunter.fighter.density.asked)
+        seen[1]["x"] = 300
+        self.assertEqual([e["object_id"] for e in hunter._in_camps(home, seen)], [1], "one that is hunted may run where it likes")
+        self.assertEqual(len(hunter.fighter.density.asked), asked, "each is asked for once")
+        self.assertEqual(hunter._in_camps(Point(CAMP, 0, 0), [{"object_id": 3, "x": 200, "y": 0, "z": 0}]), [],
+                         "sent into a camp (a class quest) it fights there")
+        hunter.session.party = SimpleNamespace(members={1: {}})
+        self.assertEqual(hunter._in_camps(home, [{"object_id": 4, "x": 100, "y": 0, "z": 0}]), [], "a party has its own rule")
+
+    def test_the_rule_holds_for_the_hunt_only(self):
+        hunter = self.hunter()
+        hunter.fighter.rooms, held = SimpleNamespace(own_rest=lambda on: None), []
+        hunter._hunt = lambda *a: held.append(hunter.fighter.off_limits)
+        Hunter.hunt.__wrapped__(hunter, Point(LOOSE, 0, 0), lambda: False)
+        self.assertEqual((callable(held[0]), hunter.fighter.off_limits), (True, None))
+
+    def test_how_long_it_stands_about(self):
+        """A target behind a wall, a treasure chest beside the camp: neither is a fight."""
+        hunter, now = self.hunter(), 1000.0
+        world = hunter.session.world = SimpleNamespace(dead=False, sitting=False, last_hit_at=0.0)
+        hunter.fighter.attackers = lambda _now: []
+        hunter._fought_at, hunter._camps = now, {1: False}
+        self.assertEqual([hunter._no_fight(now + s) for s in (100.0, 170.0, 190.0)], [False, False, True])
+        hunter._camps[2] = True
+        self.assertEqual([hunter._no_fight(now + s) for s in (80.0, 100.0)], [False, True])
+        world.last_hit_at = now + 60.0
+        self.assertFalse(hunter._no_fight(now + 100.0))
+        world.sitting = True
+        self.assertFalse(hunter._no_fight(now + 500.0))
+        world.sitting = False
+        self.assertFalse(hunter._no_fight(now + 580.0), "the rest does not count")
+
+    def test_a_ground_with_only_such_monsters_is_left(self):
+        hunter = self.hunter()
+        hunter.session.players_near = lambda *a: 0
+        hunter.cfg = SimpleNamespace(crowd_radius=1.0, crowd_share=1.0)
+        hunter.traveller.reach = lambda *a, **kw: True
+        hunter.fighter.deaths = 0
+        hunter.hunt = lambda *a, **kw: HuntResult(reason="no fight")
+        with mock.patch.object(ServitorKeeper, "of", lambda _s: SimpleNamespace(bring=lambda *a: None, pet=lambda: None)):
+            hunter.hunt_ground(30.0, False, lambda: False, 600.0)
+        self.assertIsNone(hunter.ground)
+        self.assertTrue(hunter._shut({"cx": LOOSE, "cy": 0}), "for a while")
+        self.assertEqual(hunter._eased, 0, "they are not too strong")
+
+    def test_a_quest_waits_when_its_monsters_stand_among_too_many(self):
+        q = self.quests(self.hunter())
+        q.levels, q.fullest, visited = 2, False, []
+        q.traveller = SimpleNamespace(reach=lambda *a, **kw: True, interrupted=False)
+        q.session.players_near, q.session.world = lambda *a: 0, SimpleNamespace(dead=False, target_alive=lambda: False)
+        q._spawns = lambda facts, **kw: [(Point(LOOSE, 0, 0), 3), (Point(-LOOSE, 0, 0), 3)]
+        q.hunter.hunt = lambda home, **kw: visited.append(home.x) or HuntResult(reason="no fight")
+        facts = SimpleNamespace(name="Q", kill_npcs=[1])
+        self.assertEqual(q._hunt_spread(facts, lambda: False, 1200.0, 3, 90.0, (), None).reason, "no way")
+        self.assertEqual(sorted(visited), [-LOOSE, LOOSE], "each spot once")
 
 
 class PartyTest(unittest.TestCase):

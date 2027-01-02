@@ -231,13 +231,19 @@ class Density:
             known.update(zip(new, found))
         return [known[c] for c in cells]
 
-    def too_much(self, points: list[tuple[float, float, float]], fewer: int = 0, passing: bool = False) -> list[bool]:
+    def too_much(self, points: list[tuple[float, float, float]], fewer: int = 0, passing: bool = False,
+                 home: tuple[float, float, float] | None = None) -> list[bool]:
         """
         Whether each of ``points`` has more of them than the character with its party can take (or ``fewer`` than that), or
         tougher ones. ``passing``: to go there and talk, not to hunt.
+        ``home``: where it hunts all the same with so many around (a class quest), as many will do elsewhere too, only not more.
         """
         most = most_fierce(self.members, self.session.char.level) if passing else self.most
         most, tough = max(most - fewer, 0), most_tough(self.members)
+        if home is not None:
+            most, tough = max(most, self.fierce([home])[0]), max(tough, self.tough([home])[0])
+            if self.swarmed([home])[0]:
+                return [n > most or hp > tough for n, hp in zip(self.fierce(points), self.tough(points))]
         return [n > most or hp > tough or swarm
                 for n, hp, swarm in zip(self.fierce(points), self.tough(points), self.swarmed(points))]
 
