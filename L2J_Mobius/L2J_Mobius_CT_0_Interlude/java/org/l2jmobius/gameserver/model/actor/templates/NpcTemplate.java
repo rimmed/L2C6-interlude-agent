@@ -814,7 +814,9 @@ public class NpcTemplate extends CreatureTemplate
 						totalChance = dropItem.getChance();
 					}
 					
-					final double groupItemChance = totalChance * (group.getChance() / 100) * rateChance;
+					// apart from rateChance: the scroll keeps its place in the group, where the x1 logic adds up the chances
+					final double scrollRate = item.isEnchantScroll() ? RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER : 1;
+					final double groupItemChance = totalChance * (group.getChance() / 100) * rateChance * scrollRate;
 					
 					// check if maximum drop occurrences have been reached
 					// items that have 100% drop chance without server rate multipliers drop normally
@@ -1144,6 +1146,11 @@ public class NpcTemplate extends CreatureTemplate
 					rateChance *= RatesConfig.RATE_DEATH_DROP_CHANCE_MULTIPLIER * (champion ? ChampionMonstersConfig.CHAMPION_REWARDS_CHANCE : 1);
 				}
 				
+				if (item.isEnchantScroll())
+				{
+					rateChance *= RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER;
+				}
+				
 				// premium chance
 				final Player player = killer.asPlayer();
 				if (player != null)
@@ -1239,6 +1246,10 @@ public class NpcTemplate extends CreatureTemplate
 			{
 				// chance
 				double rateChance = RatesConfig.RATE_SPOIL_DROP_CHANCE_MULTIPLIER;
+				if (ItemData.getInstance().getTemplate(dropItem.getItemId()).isEnchantScroll())
+				{
+					rateChance *= RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER;
+				}
 				
 				// premium chance
 				final Player player = killer.asPlayer();

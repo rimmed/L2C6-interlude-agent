@@ -551,6 +551,11 @@ public class NpcViewMod implements IBypassHandler
 				rateChance *= dropRateEffectBonus;
 			}
 			
+			if (item.isEnchantScroll())
+			{
+				rateChance *= RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER;
+			}
+			
 			// Do not display zero chance drops.
 			if (rateChance == 0d)
 			{

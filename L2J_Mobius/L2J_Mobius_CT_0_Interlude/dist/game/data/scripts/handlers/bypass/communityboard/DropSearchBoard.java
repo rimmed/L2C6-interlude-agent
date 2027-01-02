@@ -314,6 +314,11 @@ public class DropSearchBoard implements IParseBoardHandler
 						rateChance *= dropRateEffectBonus;
 					}
 					
+					if (ItemData.getInstance().getTemplate(cbDropHolder.itemId).isEnchantScroll())
+					{
+						rateChance *= RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER;
+					}
+					
 					builder.append("<tr>");
 					builder.append("<td width=30>").append(cbDropHolder.npcLevel).append("</td>");
 					builder.append("<td width=180>").append("<a action=\"bypass _bbs_npc_trace " + cbDropHolder.npcId + "\">").append("&@").append(cbDropHolder.npcId).append(";").append("</a>").append("</td>");

@@ -41,6 +41,10 @@ ADENA = 57
 LIMIT = 10
 
 
+#: the scrolls the server counts as such (``ItemTemplate.isEnchantScroll``): plain and crystal of grade A, B to S, blessed
+ENCHANT_SCROLLS = frozenset((*range(729, 733), *range(947, 963), *range(6569, 6579)))
+
+
 @dataclass
 class Rates:
     """
@@ -62,6 +66,8 @@ class Rates:
     quest_adena: float = 1.0
     quest_kills: float = 1.0
     quest_one_kill: frozenset[int] = frozenset()
+    #: enchant scrolls, dropped and spoiled, on top of the others
+    scroll_chance: float = 1.0
 
     @classmethod
     def load(cls, path: Path | str = RATES_INI) -> "Rates":
@@ -95,7 +101,8 @@ class Rates:
                    num("RaidDropChanceMultiplier"), num("RaidDropAmountMultiplier"),
                    by_item("DropChanceMultiplierByItemId"), by_item("DropAmountMultiplierByItemId"),
                    num("RateXp"), num("RateSp"), num("RateQuestRewardAdena"), max(num("QuestKillMultiplier"), 1.0),
-                   frozenset(int(i) for i in (r.get("QuestKillMultiplierExcludedQuests") or "").split(",") if i.strip().isdigit()))
+                   frozenset(int(i) for i in (r.get("QuestKillMultiplierExcludedQuests") or "").split(",") if i.strip().isdigit()),
+                   num("EnchantScrollDropChanceMultiplier"))
 
     def multipliers(self, kind: str, raid: bool, item_id: int) -> tuple[float, float]:
         """(chance, amount) multipliers of one drop."""
@@ -108,6 +115,8 @@ class Rates:
         if kind == "drop":
             chance = self.item_chance.get(item_id, chance)
             amount = self.item_amount.get(item_id, amount)
+        if item_id in ENCHANT_SCROLLS:
+            chance *= self.scroll_chance
         return chance, amount
 
 

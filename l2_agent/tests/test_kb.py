@@ -91,6 +91,14 @@ class KBTest(unittest.TestCase):
         rates = Rates.load(path)
         self.assertEqual((rates.xp, rates.spoil_chance, rates.item_amount), (5.0, 2.0, {57: 5.0, 100: 2.0}))
 
+    def test_enchant_scrolls_have_a_rate_of_their_own(self):
+        path = Path(self.dir.name) / "Scrolls.ini"
+        path.write_text("EnchantScrollDropChanceMultiplier = 3\nSpoilDropChanceMultiplier = 2\nDropChanceMultiplierByItemId = 956,2\n")
+        rates = Rates.load(path)
+        self.assertEqual([rates.multipliers(kind, False, i)[0] for kind, i in (("drop", 955), ("drop", 956), ("spoil", 6575), ("drop", 57))],
+                         [3.0, 6.0, 6.0, 1.0])
+        self.assertEqual(Rates.load(Path(self.dir.name) / "none.ini").multipliers("drop", False, 955), (1.0, 1.0))
+
     def test_names(self):
         self.assertEqual(self.kb.find_npc("goblin"), [1])
         self.assertEqual(self.kb.find_npc("goblin lord"), [2])
