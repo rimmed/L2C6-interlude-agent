@@ -17,6 +17,7 @@ import time
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 
+from ..enchant.mammon import MammonWish
 from ..knowledge import Point
 from ..session import Npc
 from ..trade import Trader
@@ -233,16 +234,29 @@ class MammonShop:
         self.trader = trader
         self.talker = talker
         self.journal = journal
+        #: which enchant scrolls are worth their price to a character that enchants (``None``: the armor scroll of its grade)
+        self.wish: MammonWish | None = None
 
     def wanted(self) -> list[int]:
-        """What the Merchant has that the character wants and can pay: an armor enchant of its grade."""
+        """What the Merchant has that the character wants and can pay: an enchant scroll."""
         s = self.session
+        if self.wish is not None:
+            return self.wish.buys()
         g = grade(s.char.level)
         item = ENCHANT_ARMOR.get(g) if g else None
         if item is None:
             return []
         aa, blank = ENCHANT_PRICE[item]
         return [item] if s.item_count(ANCIENT_ADENA) >= aa and s.item_count(BLANK_SCROLL) >= blank else []
+
+    def buy_all(self, most: int = 12) -> int:
+        """Buy what is wanted, the best first, until the purse or the wish is empty; how many scrolls."""
+        bought = 0
+        while bought < most and (wanted := self.wanted()) and self.buy(wanted[0]):
+            bought += 1
+            if self.wish is None:
+                break
+        return bought
 
     def buy(self, item_id: int) -> bool:
         """Buy ``item_id`` from the Merchant of Mammon (who must be in sight)."""

@@ -38,6 +38,7 @@ from .enchant.choice import EnchantChoice
 from .enchant.desk import EnchantDesk
 from .enchant.enchanter import Enchanter
 from .enchant.keys import THIEF_KEY, KeyRing
+from .enchant.mammon import MammonWish
 from .enchant.sources import ScrollSources
 from .enchant.taste import RiskTaste
 from .enchant.wish import ScrollWish, Wishes
@@ -342,6 +343,9 @@ class Character:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
                                    self.talker, self.trader, self.hunter, self.store.signs, rng=self.rng)
             self.signs.journal.events.store = self.store
+            if self.enchant is not None:  # the scrolls of the Merchant of Mammon
+                self.signs.shop.wish = MammonWish(s, self.enchant.sources.item_worth)
+                self.market.scrolls.parts += (self.signs.shop.wish,)
         if self.cfg.clans:
             self.clan_desk = ClanDesk(s, self.agent, self.persona, self.traveller, self.talker, self.trader,
                                       self.store.clan, reserve=self.cfg.reserve, rng=self.rng, plan=self.plan)
