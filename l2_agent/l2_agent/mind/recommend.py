@@ -10,7 +10,6 @@ rest - not in a fight, not one with karma, not an own character - is ours.
 
 from __future__ import annotations
 
-
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
 from l2_client.packets import SystemMessageId as M
