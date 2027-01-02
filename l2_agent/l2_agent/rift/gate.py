@@ -30,12 +30,14 @@ GUIDES = {DAWN: range(31127, 31132), DUSK: range(31137, 31142)}
 AROUND, HEIGHT = 12000.0, 1000.0
 #: the answer to a link that teleports comes within this long; the new surroundings after this
 JUMP_S, ARRIVE_S = 8.0, 2.0
+#: an NPC answers from this near
+TALKS = 120.0
 #: a way home is tried so many times (a scroll first, then the Rift Post)
 TRIES = 3
 #: what the Rift Post answers to who is not let in -> why
 REFUSALS = {"can't go alone": "no party", "not party leader": "not the leader", "is to weak": "too few",
             "located in the waiting room": "not all here", "do not have enough": "no fragments",
-            "only one teleportation": "changed already"}
+            "only one teleportation": "last room"}
 
 
 class RiftGate:
@@ -138,27 +140,40 @@ class RiftGate:
 
     # -- in a room --------------------------------------------------------------------------------------------------
 
-    def change_room(self) -> bool:
-        """The leader's one free change for another room."""
-        return self._ask_guardian(r"_ChangeRiftRoom") and not self.waits()
+    def change_room(self, hurried: bool = False) -> bool:
+        """
+        The leader gives up this room for the next one: it counts as one of the trip's. ``hurried``: under blows, without
+        fighting them off first.
+        """
+        return self._ask_guardian(r"_ChangeRiftRoom", hurried=hurried) and not self.waits()
 
-    def give_up(self) -> bool:
+    def give_up(self, hurried: bool = False) -> bool:
         """The leader takes all of the party back into the waiting room."""
-        return self._ask_guardian(r"_Chat 1\b", r"_ExitRift") and self.waits()
+        return self._ask_guardian(r"_Chat 1\b", r"_ExitRift", hurried=hurried) and self.waits()
 
-    def _ask_guardian(self, *patterns: str) -> bool:
+    def _ask_guardian(self, *patterns: str, hurried: bool = False) -> bool:
         self.refusal = ""
         room = self.room()
         if room is None:
             self.refusal = "in no room"
             return False
-        page = self.traveller.visit(room.guardian, by_foot=True)
+        page = self._run_to(room) if hurried else self.traveller.visit(room.guardian, by_foot=True)
         for pattern in patterns[:-1]:
             page = self._follow(page, pattern)
         if not self._jump(page, patterns[-1]):
             return self._refused("the guardian does not let go")
         self._write("left_room", room=room.number, how=patterns[-1].strip("_"))
         return True
+
+    def _run_to(self, room: Room):
+        """The guardian's first page, whoever is hitting us meanwhile."""
+        s = self.session
+        npc = s.find_npc(room.guardian)
+        if npc is None:
+            return None
+        if s.distance(npc.x, npc.y) > TALKS:
+            self.traveller.nav.move_to(Point(npc.x, npc.y, npc.z), arrive=TALKS * 0.7, timeout=8.0)
+        return self.talker.open(npc)
 
     # -- back -------------------------------------------------------------------------------------------------------
 

@@ -165,6 +165,17 @@ class RaidPlay:
             return self._covers(self._ticked)
         return self.fights and self.roles.main_tank() == self.session.char.object_id
 
+    #: no other monsters are looked for on the way (a trip through the Rift asks for them room by room)
+    hunts = False
+
+    def shuns(self, entry: dict) -> bool:
+        """Whether a monster is never to be hit."""
+        return False
+
+    def behind(self, spot) -> bool:
+        """Whether no way leads to a place."""
+        return False
+
     @property
     def leads(self) -> bool:
         return self.play.way == "lead"

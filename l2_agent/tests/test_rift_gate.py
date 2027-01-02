@@ -217,7 +217,7 @@ class RiftGateTest(unittest.TestCase):
         self.assertTrue(s.gate.change_room())
         self.assertEqual(s.gate.room().number, 7)
         self.assertFalse(s.gate.change_room())
-        self.assertEqual(s.gate.refusal, "changed already")
+        self.assertEqual(s.gate.refusal, "last room")
         self.assertTrue(s.gate.give_up())
         self.assertTrue(s.gate.waits())
 

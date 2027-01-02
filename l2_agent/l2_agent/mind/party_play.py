@@ -51,6 +51,8 @@ from ..raid.permit import forbidden
 from ..roles import heals, role_of, roots_caster, tanks, taunts
 from ..raid import play as _raid
 from ..raid import roles as _raid_roles
+from ..rift import play as _rift
+from ..rift import room as _rift_room
 from ..rooms.keeper import HURT, MATE_HP, MIND_MP, RESTED_HP, WORDS, Order
 from ..session import Session
 from ..sight.verdict import Verdicts
@@ -71,7 +73,7 @@ from .tuning import DEFAULTS
 
 if "PartyPlay" in globals():  # a hot reload of this file takes its parts along
     for _part in (_waiting, _supplies, _cubics, _servitors, _servitor, _view, _plan, _choice, _fight, _preparation, _runner,
-                  _strangers, _raid_roles, _raid):
+                  _strangers, _raid_roles, _raid, _rift_room, _rift):
         importlib.reload(_part)
 Cubics, Supplies, Waiting = _cubics.Cubics, _supplies.Supplies, _waiting.Waiting
 ServitorKeeper, Strangers = _servitor.ServitorKeeper, _strangers.Strangers
@@ -145,7 +147,8 @@ class PartyPlay:
 
     def __init__(self, session: Session, fighter: Fighter, nav: Navigator, way: str = "hold", leader: str = "",
                  role: str = "tank", healer: str = "", anchor: Point | None = None, radius: float | None = None,
-                 tuning: dict | None = None, auto: bool = False, persona=None, raid: int | None = None):
+                 tuning: dict | None = None, auto: bool = False, persona=None, raid: int | None = None,
+                 rift: int | None = None):
         if way not in ("follow", "lead", "hold"):
             raise ValueError(way)
         self.session = session
@@ -214,8 +217,10 @@ class PartyPlay:
         self.fight = PartyFight(self, persona)
         self._asked_heal_at = 0.0
         self.note = ""
-        #: the trip to a raid boss the directive names
-        self.raid = _raid.RaidPlay.of(self, raid) if raid else None
+        #: the trip to a raid boss the directive names, or the one to a tier of the Dimensional Rift
+        self.raid = _raid.RaidPlay.of(self, raid) if raid else _rift.RiftPlay.of(self, rift) if rift else None
+        #: the way into the Rift and out (set by the mind)
+        self.gate = None
 
     @property
     def radius(self) -> float:
@@ -246,6 +251,11 @@ class PartyPlay:
         return None
 
     def where(self, object_id: int | None) -> tuple[int, int, int] | None:
+        """Where another player is, ``None`` also when it is in another room of the Rift: no way leads there."""
+        at = self.place_of(object_id)
+        return None if at is not None and self.raid is not None and self.raid.behind(at) else at
+
+    def place_of(self, object_id: int | None) -> tuple[int, int, int] | None:
         """Where another player is: in sight, else the party's position update."""
         if object_id is None:
             return None
@@ -414,7 +424,7 @@ class PartyPlay:
             return
         if self.way == "lead" and not self.in_rooms:
             self._field_to_the_fight()
-        if self.way == "lead" and not guarding and self.raid is None:
+        if self.way == "lead" and not guarding and (self.raid is None or self.raid.hunts):
             self._keep_pull(now)
             if not self.in_rooms:
                 self._choose_pull(now)
@@ -478,7 +488,7 @@ class PartyPlay:
             self._hold(stop)
         elif self.in_rooms:
             self._by_rooms(now, stop)
-        elif self.raid is not None:
+        elif self.raid is not None and not self.raid.hunts:
             self.note = self.raid.note  # over: what comes next is for the mind to say
         elif self.waiting.why(now) != "healer_far" or not self._to_healer(stop):
             self.waiting.tick(now, idle=True)
@@ -1147,7 +1157,7 @@ class PartyPlay:
 
         for oid, e in list(s.char.radar.entries.items()) + list(s.world._ignored_entries.items()):
             npc = s.npcs.get(oid)
-            if npc is None or npc.dead or not npc.attackable:
+            if npc is None or npc.dead or not npc.attackable or self.raid is not None and self.raid.shuns(e):
                 continue
             taken = e.get("by_other_until", 0.0) > now or self.theirs(oid, now)
             if taken or by_raid(s, e, raid):
@@ -1285,7 +1295,7 @@ class PartyPlay:
         aggressive ones was the choice of who gave it; packs and tough ones are left alone there too.
         """
         density = getattr(self.fighter, "density", None)
-        if density is None or not candidates:
+        if density is None or not candidates or self.raid is not None:  # a room of the Rift was weighed as a whole
             return candidates
         spots = [(home.x, home.y, home.z), *((c[4]["x"], c[4]["y"], c[4].get("z", home.z)) for c in candidates)]
         around, packs = density.fierce(spots), density.packs(spots)

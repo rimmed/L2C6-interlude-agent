@@ -732,7 +732,8 @@ class Mind:
             self.play = kind_of_play(s, c.fighter, c.fighter.nav, way, leader=a.get("leader", ""),
                                   role=role, healer=healer, anchor=anchor,
                                   radius=float(a["radius"]) if "radius" in a else None, tuning=self.tuning,
-                                  auto=mode.id == "default", persona=c.persona, raid=a.get("raid"))
+                                  auto=mode.id == "default", persona=c.persona, raid=a.get("raid"), rift=a.get("rift"))
+            self.play.gate = getattr(c, "rift", None)
             if new_mode:
                 c.fighter.rooms.asked_rest = 0.0  # another word since
             self._play_for = mode.id
