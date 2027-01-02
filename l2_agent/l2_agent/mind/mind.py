@@ -1051,6 +1051,7 @@ class Mind:
             if not ok:
                 return False, note
         c.hunt_check.prepare(time.time(), **place, **c.supply_market())
+        c.stow_crystals()
         self._supplies_at = 0.0  # the status shows it at once
         brief = c.hunt_check.brief(**place)
         short = ", ".join(f"{lack['what']} {lack['have']}/{lack['need']}" for lack in brief["lacks"])
@@ -1594,7 +1595,7 @@ class Mind:
                 "town": c.market.town, "on_market": c.market.on_market,
                 "goods": c.market.goods(), "wares": round(c.market.craft.wares(), 2) if c.market.craft is not None else 0.0,
                 "crafts": c.market.crafts() if c.cfg.craft_service else [], "craft_open": c.market.craft_shop.is_open,
-                "seeks": c.market.seeks(), "missed": c.market.missed,
+                "seeks": c.market.seeks(), "swaps": c.market.swaps(), "missed": c.market.missed,
                 "work": c.market.craft is not None and c.market.craft.busy(c.market.on_market),
                 "sought": c.workday is not None and c.workday.calls(),
                 "wants": c.market.wants(shot, int(self.tuning["ss_buy_target"]), c.persona.economy, lacks)}

@@ -53,6 +53,7 @@ class KbStore:
     def __init__(self, tables: KbTables | None = None):
         self.t = tables or KbTables()
         self.bestiary = Bestiary()
+        self._soul_hours: list[int] | None = None
         self._loot = None
         self._costs: dict[tuple[int, ...], dict] = {}
         self._hunting_places: dict[tuple[int, int], list[dict]] = {}
@@ -241,6 +242,20 @@ class KbStore:
     def pet_levels(self, npc_id: int) -> list | None:
         return self.bestiary.pet_levels(npc_id)
 
+    def soul_book(self) -> dict:
+        """The book with ``hours``: what an hour of hunting brings where each next stage is grown (the last entry: a stage 9 to 10)."""
+        from ..market.prices import NPC_BUYS_AT  # noqa: PLC0415
+        from ..market.time_cost import TimeCost  # noqa: PLC0415
+
+        if self._soul_hours is None:
+            price = self.t.items["price"].to_dict()
+            time = TimeCost(self._all_loot().rows(), lambda i: (p if (p := price.get(i)) and p == p else 0.0) * NPC_BUYS_AT)
+            self._soul_hours = [round(time.hour(level)) for level in self.bestiary.soul_book()["from_level"]]
+        return {**self.bestiary.soul_book(), "hours": self._soul_hours}
+
+    def soul_variants(self, item_id: int) -> list[dict]:
+        return self.bestiary.soul_variants(item_id)
+
     def gear_exchanges(self) -> dict:
         return self.bestiary.gear_exchanges()
 
@@ -391,7 +406,7 @@ METHODS = frozenset({
     "signs_dungeons", "tool", "recipes", "cost_prices",
     "dungeon_places", "dungeon_spawns", "dungeon_kind", "raid_kind", "raid_boss", "raid_bosses", "gear_exchanges",
     "scroll_sources", "chests", "rift", "rift_rooms", "rift_loot",
-    "pets", "pet_levels",
+    "pets", "pet_levels", "soul_book", "soul_variants",
 })
 #: answers not kept in the server's cache (big ones are built once in the store anyway, or vary)
 UNCACHED = frozenset({"localref", "tool"})

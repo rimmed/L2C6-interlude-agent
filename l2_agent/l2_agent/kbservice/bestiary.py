@@ -22,6 +22,8 @@ EXCHANGES = Path(__file__).with_name("exchanges.json")
 RIFT = Path(__file__).with_name("rift.json")
 #: the pets, written by ``geo.pets``
 PETS = Path(__file__).with_name("pets.json")
+#: the soul crystals and the special abilities of weapons, written by ``geo.souls``
+SOULS = Path(__file__).with_name("souls.json")
 #: the repeatable quests whose tokens may turn into enchant scrolls
 SCROLL_SOURCES = Path(__file__).with_name("enchant_sources.json")
 #: the walls lie this much farther out than the spawn areas, the floor this much above and below their heights
@@ -49,6 +51,10 @@ class Bestiary:
         return json.loads(PETS.read_text())
 
     @cached_property
+    def _souls(self) -> dict:
+        return json.loads(SOULS.read_text())
+
+    @cached_property
     def _exchanges(self) -> dict:
         return json.loads(EXCHANGES.read_text())
 
@@ -69,10 +75,10 @@ class Bestiary:
     def version() -> str:
         """Changes with the books' content."""
         return hashlib.sha256(DUNGEONS.read_bytes() + BOSSES.read_bytes() + EXCHANGES.read_bytes()
-                              + SCROLL_SOURCES.read_bytes() + RIFT.read_bytes() + PETS.read_bytes()).hexdigest()[:16]
+                              + SCROLL_SOURCES.read_bytes() + RIFT.read_bytes() + PETS.read_bytes() + SOULS.read_bytes()).hexdigest()[:16]
 
     def preload(self) -> None:
-        _ = self._dungeons, self._raids, self._exchanges, self._scroll_sources, self._rift, self._pets
+        _ = self._dungeons, self._raids, self._exchanges, self._scroll_sources, self._rift, self._pets, self._souls
 
     # -- the dungeons ------------------------------------------------------------------------------------------------
 
@@ -148,6 +154,23 @@ class Bestiary:
         return next((p["levels"] for p in self._pets["kinds"] if p["npc_id"] == int(npc_id)), None)
 
     # -- the merchants' exchange -------------------------------------------------------------------------------------
+
+    # -- the soul crystals ---------------------------------------------------------------------------------------------
+
+    def soul_book(self) -> dict:
+        """
+        What everybody who has to do with soul crystals knows: ``crystals`` (colour -> the ids by stage), ``from_level``, ``monsters``
+        (npc id -> the highest stage it raises, percent), ``bosses``, ``smiths``, ``mammon``, ``trader``; ``takers``: crystal -> how
+        many weapons take it.
+        """
+        takers: dict[str, int] = {}
+        for v in self._souls["variants"]:
+            takers[str(v["crystal"])] = takers.get(str(v["crystal"]), 0) + 1
+        return {**{k: v for k, v in self._souls.items() if k != "variants"}, "takers": takers}
+
+    def soul_variants(self, item_id: int) -> list[dict]:
+        """The abilities a weapon can get; for a weapon with one: that one."""
+        return [v for v in self._souls["variants"] if int(item_id) in (v["weapon"], v["product"])]
 
     def gear_exchanges(self) -> dict:
         """``npcs``: the merchants who take gear of no grade for better; ``offers``: [piece given, adena, piece got]."""

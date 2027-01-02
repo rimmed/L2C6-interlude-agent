@@ -472,6 +472,14 @@ class Knowledge:
         """What one kind needs and is, level by level."""
         return self._look_up(make, "pet_levels", npc_id=int(npc_id))
 
+    def soul_book(self, make):
+        """What there is to know of soul crystals: their ids, the monsters, the smiths, made by ``make``."""
+        return self._look_up(make, "soul_book")
+
+    def soul_variants(self, item_id: int, make) -> tuple:
+        """The special abilities a weapon can get (for one that has one: that one), each made by ``make``."""
+        return self._look_up(lambda rows: tuple(make(r) for r in rows), "soul_variants", item_id=int(item_id)) or ()
+
     def gear_exchanges(self, make):
         """What the merchants of the first towns exchange, made by ``make`` of ``npcs`` and ``offers`` ([given, adena, got])."""
         return self._look_up(make, "gear_exchanges")

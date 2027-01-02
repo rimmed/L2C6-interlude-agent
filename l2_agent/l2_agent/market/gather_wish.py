@@ -53,6 +53,8 @@ class GatherWish:
         self.own = own
         #: things asked for by name (item id -> price), see :mod:`.commissions`
         self.asked: Callable[[], dict[int, int]] = dict
+        #: npc id -> what a kill brings besides its loot (a soul crystal that may grow)
+        self.besides: Callable[[int], float] = lambda _npc_id: 0.0
         self._own: tuple[float, dict[int, int]] = (-OWN_S, {})
         self.clock = clock
         self.orders: dict[int, Order] = {}
@@ -110,8 +112,8 @@ class GatherWish:
         return self._givers[1]
 
     def worth(self, npc_id: int) -> float:
-        """What the orders pay for the loot of one kill, the chance to meet the buyers counted."""
-        out, own, asked = 0.0, self._needs(), self.asked()
+        """What the orders pay for the loot of one kill, the chance to meet the buyers counted, and what else it brings."""
+        out, own, asked = self.besides(int(npc_id)), self._needs(), self.asked()
         for item_id, _, count in self._lists().get(int(npc_id), ()):
             order = self.order(item_id)
             out += count * max(own.get(item_id, 0), asked.get(item_id, 0) * ASKED_MET, order.price * self.met(order) if order is not None else 0.0)

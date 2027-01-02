@@ -259,6 +259,8 @@ class Fighter:
         self.keeps = 0
         #: called each round of every fight, those on the way as well (a quest's weapon for the last blow)
         self.each_round: Callable[[], object] | None = None
+        #: asked each round of every fight: whether it is at something that no blow may break off (a soul crystal on the monster)
+        self.catcher: Callable[[float], bool] | None = None
 
     @recorded("hunt", lambda self, *a, monsters=None, **k: {"home": list(self.session.position),
                                                           "monsters": sorted(monsters or [])}, judge_hunt)
@@ -299,6 +301,8 @@ class Fighter:
         if self.each_round is not None:
             self.each_round()
         if self.leave_raid(now):
+            return False
+        if self.catcher is not None and self.catcher(now):
             return False
         self.support.update()
         count_as_caster(s)
