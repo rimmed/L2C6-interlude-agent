@@ -16,6 +16,8 @@ from pathlib import Path
 
 from .dungeons import DATA
 
+#: what the parts of a pet are worth by: the slot -> the stat
+GEAR = {"rhand": "pAtk", "chest": "pDef"}
 OUT = Path(__file__).resolve().parents[1] / "l2_agent/kbservice/pets.json"
 #: the actions that order a pet's skill (``RequestActionUse.java``): name of the skill in the template -> (action, on its owner's side)
 SKILLS = {"PhysicalSpecial": (1003, False), "Buff": (1004, True), "DDMagic": (1005, False), "Heal": (1006, True)}
@@ -45,6 +47,28 @@ def _feed(item: int) -> int:
     return int(_entry("skills", "skill", int(skill.get("id"))).findtext(".//feed"))
 
 
+def _reuse(skill: int) -> int:
+    """After how many seconds a skill can be used again."""
+    return int(_entry("skills", "skill", skill).findtext("reuseDelay") or 0) // 1000
+
+
+@cache
+def _gear() -> dict[int, list[list[int]]]:
+    """Pet -> what it can wear, [item, 1 a weapon or 0 armour, its strength]."""
+    groups = {c.get("name"): [int(i.text) for i in c.iter("id")] for c in _tree(DATA / "CategoryData.xml").iter("category")}
+    out: dict[int, list[list[int]]] = {}
+    for path in sorted((DATA / "stats/items").glob("*.xml")):
+        for item in _tree(path).iter("item"):
+            sets = {s.get("name"): s.get("val") for s in item.findall("set")}
+            who, slot = item.find("conditions/player"), sets.get("bodypart")
+            if sets.get("for_npc") != "true" or slot not in GEAR or who is None or not who.get("categoryType"):
+                continue
+            strength = next(int(float(s.text)) for s in item.iter("stat") if s.get("type") == GEAR[slot])
+            for pet in {p for name in who.get("categoryType").split(",") for p in groups.get(name, ())}:
+                out.setdefault(pet, []).append([int(item.get("id")), int(slot == "rhand"), strength])
+    return out
+
+
 def _levels(pet: ET.Element, first: int) -> list[list[int]]:
     rows = []
     for stat in pet.iter("stat"):
@@ -59,12 +83,12 @@ def _kind(pet: ET.Element) -> dict:
     npc_id = int(pet.get("id"))
     template = _entry("npcs", "npc", npc_id)
     sets = {s.get("name"): s.get("val") for s in pet.findall("set")}
-    skills = [[int(s.get("id")), *SKILLS[s.get("name")]] for s in template.findall("parameters/skill") if s.get("name") in SKILLS]
+    skills = [[int(s.get("id")), *SKILLS[s.get("name")], _reuse(int(s.get("id")))] for s in template.findall("parameters/skill") if s.get("name") in SKILLS]
     first = int(template.get("level"))
     levels = _levels(pet, 1)
     return {"npc_id": npc_id, "name": template.get("name"), "item": int(pet.get("itemId")), "first_level": first,
             "foods": [int(i) for i in sets["food"].split(";")], "hungry": int(sets["hungry_limit"]), "carries": int(sets["load"]),
-            "skills": skills, "mends_owner": template.get("type") == "BabyPet", "rides": any(r[-1] for r in levels), "levels": levels}
+            "skills": skills, "gear": _gear().get(npc_id, []), "mends_owner": template.get("type") == "BabyPet", "rides": any(r[-1] for r in levels), "levels": levels}
 
 
 def pets() -> dict:

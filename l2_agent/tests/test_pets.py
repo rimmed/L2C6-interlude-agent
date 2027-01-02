@@ -18,12 +18,14 @@ from l2_agent.kbservice.bestiary import PETS
 from l2_agent.pets.bag import SLOTS
 from l2_agent.pets.book import PetBook
 from l2_agent.pets.control import PetControl
+from l2_agent.pets.keeper import PetKeeper, companion
 from l2_agent.testing.books import books_for_module
 from l2_client import packets
 
 WOLF, WIND, STRIDER, BABY = 12077, 12311, 12526, 12780
 COLLAR, BUGLE, WOLF_FOOD, POTION = 2375, 4422, 2515, 1060
 ME, PET = 77, 500
+GEAR = (2505, 3439)
 
 
 def setUpModule():
@@ -92,7 +94,13 @@ class BookTest(unittest.TestCase):
         self.assertTrue(self.book.kind(BABY).mends_owner)
 
     def test_only_the_actions_the_server_knows(self):
-        self.assertEqual([(k.skill_id, k.action, k.helps) for k in self.book.kind(WIND).skills], [(4710, 1003, False), (4711, 1004, True)])
+        self.assertEqual([(k.skill_id, k.action, k.helps, k.reuse_s) for k in self.book.kind(WIND).skills],
+                         [(4710, 1003, False, 12), (4711, 1004, True, 1200)])
+
+    def test_gear(self):
+        wolf = [g for g in self.book.kind(WOLF).gear if g.weapon]
+        self.assertIn((2505, 4), [(g.item, g.strength) for g in wolf])
+        self.assertFalse({g.item for g in wolf} & {g.item for g in self.book.kind(STRIDER).gear})
 
     def test_food(self):
         wolf = self.book.kind(WOLF)
@@ -182,7 +190,7 @@ class Server:
             return
         if self.refuses:
             self.system_messages.append((time.time(), self.refuses))
-        elif opcode == 0x14:
+        elif opcode == 0x14 and body[:4] == struct.pack("<i", 1):
             self.info["oid"] = self.info.get("oid", PET) + 1  # a new one on each call
             self._comes()
         elif opcode == 0x45:
@@ -194,9 +202,14 @@ class Server:
         elif opcode == 0x8B:
             oid, count = struct.unpack("<ii", body)
             mine = next(i for i in self.char.items if i["object_id"] == oid)
+            mine["count"] -= count
+            self.char.items = [i for i in self.char.items if i["count"]]
             self.world.handle(pet_change(1, item(oid, mine["item_id"], count)), time.time())
         elif opcode in (0x8A, 0x8C):
             its = next(i for i in self.char.pet_items if i["object_id"] == struct.unpack_from("<i", body)[0])
+            if opcode == 0x8A and its["item_id"] in GEAR:
+                self.world.handle(pet_change(2, item(its["object_id"], its["item_id"], 1, 1 - its["equipped"])), time.time())
+                return
             left = its["count"] - (1 if opcode == 0x8A else struct.unpack_from("<i", body, 4)[0])
             self.world.handle(pet_change(2 if left else 3, item(its["object_id"], its["item_id"], left)), time.time())
         elif opcode == 0x89:
@@ -333,6 +346,146 @@ class ControlTest(unittest.TestCase):
             s = Server(npc=STRIDER, **info)
             self.assertFalse(PetControl(s).mount())
             self.assertEqual(self.reason(s), ("refused", why))
+
+
+MOB = 900
+
+
+class KeeperTest(unittest.TestCase):
+    """What the keeper does by itself: :class:`Server` answers, the clock is the real one moved on by hand."""
+
+    def keeper(self, out=True, care=0.5, risk=0.6, npc=WOLF, **info):
+        s = Server(npc=npc, out=out, **info)
+        s.char.class_id, s.char.level, s.char.cur_mp, s.char.max_mp, s.char.skills = 1, 40, 100, 100, []
+        s.item_count = lambda i: sum(x["count"] for x in s.items_of(i))
+        s.encoder = SimpleNamespace(_cooldown_until={})
+        s.world.encoder = SimpleNamespace(note_pet_skill_used=lambda *a: None)
+        s.pet_keeper = k = PetKeeper(s, care, risk)
+        return s, k
+
+    def run_(self, k, seconds, calm=True, step=0.5, now=None):
+        now = now or time.time()
+        for i in range(int(seconds / step)):
+            k.tick(now + i * step, calm)
+        return now + seconds
+
+    def mob(self, s, far=100, hits=False):
+        s.world.target_id = MOB
+        s.char.radar.entries[MOB] = {"object_id": MOB, "x": far, "y": 0, "z": 0, "attacking_me_until": time.time() + 1e6 if hits else 0.0}
+
+    def test_calls_it_and_feeds_it(self):
+        s, k = self.keeper(out=False)
+        now = self.run_(k, 6)
+        self.assertIsNone(k.pet(), "right after login the server brings back the last one")
+        self.run_(k, 14, now=now)
+        self.assertIsNotNone(k.pet())
+        self.assertGreater(k.control.bag.count(WOLF_FOOD), 10)
+        self.assertEqual(sum(d[2] == 0x8B for d in s.sent), 1, "fed once")
+
+    def test_none_without_food_or_beside_servitors(self):
+        s, k = self.keeper(out=False)
+        s.char.items = [i for i in s.char.items if i["item_id"] != WOLF_FOOD]
+        self.run_(k, 20)
+        self.assertEqual(s.sent, [])
+        s, k = self.keeper(out=False)
+        s.char.class_id = 14
+        self.run_(k, 20)
+        self.assertEqual(s.sent, [])
+        keeper = object()
+        self.assertIs(companion(s, SimpleNamespace(of=lambda _: keeper)), keeper)
+
+    def test_not_in_a_fight_and_not_for_ever(self):
+        s, k = self.keeper(out=False)
+        self.run_(k, 20, calm=False)
+        self.assertEqual(s.sent, [])
+        s.refuses = 578
+        self.run_(k, 60)
+        self.assertEqual(len(s.sent), 3, "then it waits two minutes")
+
+    def test_sent_home_when_there_is_nothing_to_eat(self):
+        s, k = self.keeper(left=200)
+        s.char.items = [i for i in s.char.items if i["item_id"] != WOLF_FOOD]
+        self.run_(k, 5)
+        self.assertIsNone(k.control.pet)
+
+    def test_a_starved_one_is_fed_by_hand(self):
+        s, k = self.keeper(left=0)
+        self.run_(k, 8)
+        self.assertTrue(any(d[2] == 0x8A for d in s.sent))
+
+    def test_it_fights_its_owners_target(self):
+        s, k = self.keeper(npc=WIND)
+        self.mob(s, far=900)
+        self.run_(k, 3, calm=False)
+        self.assertEqual(s.orders(), [16])
+        s.char.pet.update(target_id=MOB, attacking_until=time.time() + 1e6, cur_mp=50, max_mp=50)
+        self.run_(k, 10, calm=False, now=time.time() + 3)
+        self.assertEqual(s.orders(), [16, 1003], "the stun can be used again after 12 s")
+
+    def test_a_careful_owner_waits_until_the_monster_is_near(self):
+        s, k = self.keeper(risk=0.2)
+        self.mob(s, far=900)
+        self.run_(k, 3, calm=False)
+        self.assertEqual(s.orders(), [])
+        self.mob(s, far=100)
+        self.run_(k, 1, calm=False, now=time.time() + 5)
+        self.assertEqual(s.orders(), [16])
+
+    def test_back_when_it_is_weak(self):
+        s, k = self.keeper()
+        self.mob(s)
+        self.run_(k, 1, calm=False)
+        s.char.pet.update(cur_hp=15, max_hp=100)
+        now = self.run_(k, 10, calm=False, now=time.time() + 2)
+        self.assertEqual(s.orders(), [16, 17])
+        s.char.pet.update(cur_hp=90)
+        self.run_(k, 1, calm=False, now=now)
+        self.assertEqual(s.orders(), [16, 17, 16])
+
+    def test_potions(self):
+        s, k = self.keeper()
+        s.char.items[2]["count"] = 20
+        self.run_(k, 8)
+        self.assertEqual(k.control.bag.count(POTION), 5, "its owner keeps the rest")
+        s.char.pet.update(cur_hp=45, max_hp=100)
+        self.run_(k, 20, calm=False, now=time.time() + 10)
+        self.assertEqual(k.control.bag.count(POTION), 3, "one in 15 s")
+
+    def test_raised_after_the_fight(self):
+        s, k = self.keeper(dead=1)
+        s.char.items.append({"object_id": 9, "item_id": 737, "count": 1})
+        self.assertFalse(k.tick(time.time(), False))
+        self.assertTrue(k.tick(time.time(), True))
+        self.assertEqual(s.sent[-2:], [packets.build_action(PET, 0, 0, 0), packets.build_use_item(9)])
+        s.world.handle(b"\x07" + struct.pack("<i", PET), time.time())
+        k.tick(time.time() + 1, True)
+        self.assertTrue(k.control.obeys)
+        self.assertEqual(sum(d == packets.build_use_item(9) for d in s.sent), 1)
+
+    def test_a_raise_that_does_not_work_is_not_read_for_ever(self):
+        s, k = self.keeper(dead=1)
+        s.char.items.append({"object_id": 9, "item_id": 737, "count": 9})
+        self.run_(k, 60)
+        self.assertEqual(s.sent.count(packets.build_use_item(9)), 3)
+
+    def test_it_is_dressed_in_the_better_piece(self):
+        s, k = self.keeper()
+        s.char.items += [{"object_id": 20, "item_id": 2505, "count": 1}, {"object_id": 21, "item_id": 3439, "count": 1}]
+        self.run_(k, 20)
+        self.assertEqual([i["item_id"] for i in k.control.bag.worn], [3439])
+        self.assertEqual(k.control.bag.count(2505), 0)
+
+    def test_what_is_bought_and_what_is_never_sold(self):
+        s, k = self.keeper(care=1.0)
+        s.char.items = s.char.items[:1]
+        self.assertTrue(k.short())
+        cost = {WOLF_FOOD: 120, 737: 2400, 2505: 16800, 3439: 40000}
+        got = k.order(200_000, lambda i: cost.get(i, 10**7), lambda i: i in cost)
+        self.assertEqual(set(got), {WOLF_FOOD, 737, 2505})
+        self.assertLessEqual(got[WOLF_FOOD] * 120, 50_000)
+        self.assertEqual(k.order(0, lambda i: cost.get(i, 10**7), lambda i: i in cost), {})
+        self.assertLessEqual({COLLAR, WOLF_FOOD, 737}, k.kept())
+        self.assertIn(BUGLE, k.things())
 
 
 if __name__ == "__main__":

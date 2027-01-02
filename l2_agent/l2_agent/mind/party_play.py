@@ -47,12 +47,13 @@ from ..combat import TOO_STRONG, CombatConfig, Fighter, by_raid, raid_spots
 from ..density import PACK, most_tough
 from ..knowledge import Point
 from ..navigation import Navigator
-from ..raid.permit import forbidden
-from ..roles import heals, role_of, roots_caster, tanks, taunts
+from ..pets.keeper import companion
 from ..raid import play as _raid
 from ..raid import roles as _raid_roles
+from ..raid.permit import forbidden
 from ..rift import play as _rift
 from ..rift import room as _rift_room
+from ..roles import heals, role_of, roots_caster, tanks, taunts
 from ..rooms.keeper import HURT, MATE_HP, MIND_MP, RESTED_HP, WORDS, Order
 from ..session import Session
 from ..sight.verdict import Verdicts
@@ -210,7 +211,7 @@ class PartyPlay:
         #: why a leader does not pull now; the shots of the character
         self.waiting = Waiting(self)
         self.supplies = Supplies(self)
-        self.preparation = Preparation(self, Cubics(self), ServitorKeeper.of(session))
+        self.preparation = Preparation(self, Cubics(self), companion(session, ServitorKeeper))
         #: the other parties around, and which monsters are theirs
         self.strangers = Strangers.of(session)
         #: whom to fight: the picture of the fight, the plan and the choice

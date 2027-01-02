@@ -207,6 +207,8 @@ class WorldState:
             if revived and revived["object_id"] == char.object_id and self.dead:
                 self.dead = False
                 return ["revive"]
+            if revived and char.pet and revived["object_id"] == char.pet["object_id"]:
+                char.pet["dead"] = False
 
         elif pid == GameServerPacket.TELEPORT_TO_LOCATION:
             tp = packets.parse_teleport_to_location(body)

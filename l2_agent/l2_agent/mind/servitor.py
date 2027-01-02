@@ -15,7 +15,8 @@ from l2_client import packets
 from l2_client.tools.data import npc_data
 
 from ..roles import mp_cost
-from ..servitors import BEAST_SHOTS, CLASSES, CRYSTAL_A, CRYSTAL_C, CRYSTAL_D, OWN, Servitor
+from ..servitors import CLASSES, CRYSTAL_A, CRYSTAL_C, CRYSTAL_D, OWN, Servitor
+from .companion import LOGIN_S, Companion
 
 log = logging.getLogger(__name__)
 
@@ -24,8 +25,6 @@ log = logging.getLogger(__name__)
 START_S, CORPSE_START_S, SHOWS_S = 3.0, 7.0, 3.0
 #: after a cast that brought nothing: soon again, from the third in a row on much later
 RETRY_S, RETRIES, RETRY_LONG_S = 2.0, 3, 60.0
-#: after login the server brings back the one that was out, and refuses a new one meanwhile
-LOGIN_S = 8.0
 #: a corpse lies for 7 s (NPC.ini DefaultCorpseTime): the way there must fit into it. Running, units a second
 CORPSE_S, RUN = 6.0, 120.0
 #: at most so long before a way (the cast takes 15 s)
@@ -34,37 +33,25 @@ BRING_S = 40.0
 RENEW_S = 90.0
 #: the server takes it away at once, or not at all (it is in a fight): asked again after ``RETRY_LONG_S``
 SENT_OFF_S = 2.0
-#: the one in front waits this long for the call to begin before a pull; when it does not, not for so long again
-HOLDS_S, NOT_AGAIN_S = 4.0, 30.0
 UNSUMMON = 52
-#: the shots of the servitor are asked for again this often while they are not on
-SHOTS_EVERY_S = 60.0
-#: says that the crystals last less than this many minutes, and that there are none, at the soonest after so long again
-LOW_MIN, TOLD_AGAIN_S = 60.0, 1800.0
+#: says that the crystals last less than this many minutes
+LOW_MIN = 60.0
 NAMES = {CRYSTAL_D: "кристалів D", CRYSTAL_C: "кристалів C", CRYSTAL_A: "кристалів A"}
 
 
-class ServitorKeeper:
+class ServitorKeeper(Companion):
     """The servitor of one character: one for a session, a play or a hunt only borrows it (:meth:`of`)."""
 
     def __init__(self, session):
-        self.session = session
-        #: says a line to the party (set by the play), ``None``: alone
-        self.say: Callable[[str], None] | None = None
+        super().__init__(session)
         #: the call under way: (skill, when it was asked for, it needs a corpse)
         self._asked: tuple[int, float, bool] = (0, 0.0, False)
         #: a quest wants a servitor now, also of a class that goes without one as a rule
         self.duty = False
         self._failed = 0
-        self._began = self._retry_at = self._shots_at = 0.0
-        #: the servitor the shots were asked for, and which
-        self._armed: tuple[int, frozenset[int]] = (0, frozenset())
         self._out = 0
         #: when the old one was sent away (0: it was not)
         self._sent_off = 0.0
-        #: since when a pull waits for the call, and until when none does
-        self._holds_since = self._holds_not = 0.0
-        self._said: dict[tuple[int, str], float] = {}
         #: dead monster -> when it was first seen dead
         self._fell: dict[int, float] = {}
 
@@ -76,11 +63,6 @@ class ServitorKeeper:
         return keeper
 
     # -- what there is ----------------------------------------------------------------------------------------------
-
-    def pet(self) -> dict | None:
-        """The living servitor (or pet), ``None``: none."""
-        pet = getattr(self.session.char, "pet", None)
-        return pet if pet and not pet.get("dead") else None
 
     def own(self) -> list[tuple[Servitor, int]]:
         """What the character can call, with the level of the skill, the best first."""
@@ -133,21 +115,6 @@ class ServitorKeeper:
         if servitor is None or not servitor.corpse:
             return servitor is not None
         return pet is None and self.corpse(now) is not None
-
-    def ready(self, now: float) -> bool:
-        """
-        Whether the one in front may go for the next monster: the servitor is called first. The next pull began in the
-        moment the last monster fell, with the last cast not yet over, and no moment was calm enough for the call
-        (2026-12-27: 2 min 42 s and 15 kills without a servitor).
-        """
-        if now < self._holds_not or not self.wants(now):
-            self._holds_since = 0.0
-            return True
-        self._holds_since = self._holds_since or now
-        if now - self._holds_since < HOLDS_S:
-            return False
-        self._holds_since, self._holds_not = 0.0, now + NOT_AGAIN_S
-        return True
 
     # -- the upkeep -------------------------------------------------------------------------------------------------
 
@@ -205,9 +172,6 @@ class ServitorKeeper:
             s.pump(0.1)
         return self.pet() is not None
 
-    def _hit(self, now: float) -> bool:
-        return any(e.get("attacking_me_until", 0.0) > now for e in self.session.char.radar.entries.values())
-
     def _call(self, now: float) -> bool:
         s = self.session
         servitor, short = self._next(now)
@@ -254,23 +218,6 @@ class ServitorKeeper:
         minutes = self.minutes_left(servitor.item) if servitor is not None else None
         if minutes is not None and minutes < LOW_MIN:
             self._tell(servitor.item, "low", f"{NAMES[servitor.item]} на сумона лишилось хв на {minutes:.0f}", now)
-
-    def _load(self, pet: dict, now: float) -> None:
-        """The server loads the servitor's shots by itself, once told to while the servitor is out."""
-        has = frozenset(i for i in BEAST_SHOTS if self.session.item_count(i))
-        if self._armed == (pet["object_id"], has) or now - self._shots_at < SHOTS_EVERY_S and self._armed[0] == pet["object_id"]:
-            return
-        self._armed, self._shots_at = (pet["object_id"], has), now
-        for item in sorted(has):
-            self.session.send(packets.build_auto_soulshot(item, True))
-
-    def _tell(self, item: int, what: str, text: str, now: float) -> None:
-        if now - self._said.get((item, what), -1e9) < TOLD_AGAIN_S:
-            return
-        self._said[item, what] = now
-        log.info("Servitor: %s", text)
-        if self.say is not None:
-            self.say(text)
 
     # -- the corpse -------------------------------------------------------------------------------------------------
 

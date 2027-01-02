@@ -72,6 +72,9 @@ class CharacterConfig:
     #: the character thinks of the Dimensional Rift, gathers its fragments and parties for it (:mod:`l2_agent.rift.wish`). Off
     #: until it has been tried on the live server; ``--rifts`` or ``L2_RIFTS=1`` turns it on
     rifts: bool = field(default_factory=lambda: os.environ.get("L2_RIFTS") == "1")
+    #: the character takes its pet along and sees to it (:mod:`l2_agent.pets`). Off until it has been tried on the live
+    #: server; ``--pets`` or ``L2_PETS=1`` turns it on
+    pets: bool = field(default_factory=lambda: os.environ.get("L2_PETS") == "1")
 
 
 @dataclass

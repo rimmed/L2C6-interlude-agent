@@ -183,6 +183,8 @@ class Equipment:
         self.wish = None
         #: (item id, the merchant's price) -> whether a player sold it one as good for less (``MarketDesk.before_merchant``)
         self.of_players: Callable[[int, int], bool] | None = None
+        #: its pets (``pets.keeper.PetKeeper``), ``None``: it keeps none
+        self.pets = None
         #: adena the shops must leave: the fare of the next journey
         self.kept = 0
         #: adena the gear must leave, e.g. a leader's for its clan's next level (shots and potions are bought all the same)
@@ -449,7 +451,7 @@ class Equipment:
     def not_for_sale(self) -> set[int]:
         """What no merchant gets now, beside :data:`KEEP`."""
         shadows = {int(i["item_id"]) for i in self.session.char.items if is_shadow(i)}  # nobody buys one, it is no reason for a shop
-        return self._skill_items() | self._own_weapons() | shadows | LENT
+        return self._skill_items() | self._own_weapons() | shadows | LENT | self._of_pets()
 
     def fetch_arms(self) -> None:
         """In a town anyway: the weapons it gets there for nothing, those that last first."""
@@ -475,15 +477,29 @@ class Equipment:
         return self.traveller is None or self.traveller.sold_here(item_id)
 
     def _buy_beast_shots(self) -> None:
-        """Soulshots for the servitor of who fights with one: for a tenth of the spare adena."""
+        """Soulshots for the servitor or pet of who fights with one: for a tenth of the spare adena."""
         s, item = self.session, servitors.BEAST_SOULSHOT
-        if s.char.class_id not in servitors.CLASSES and item not in self.wanted or s.item_count(item) >= BEAST_SHOTS_MIN:
+        if s.char.class_id not in servitors.CLASSES and item not in self.wanted and item not in self._of_pets() or s.item_count(item) >= BEAST_SHOTS_MIN:
             return
         price = max(int(self.session.knowledge.item_price(item) * 1.2), 1)
         count = min(BEAST_SHOTS_BUY, max(s.adena - self.cfg.reserve - self.kept, 0) // 10 // price)
         merchant = self.traveller.merchant(item) if count >= 50 else None
         if merchant is not None:
             self.trader.buy(merchant, {item: count})
+
+    def _of_pets(self) -> set[int]:
+        """What belongs to its pets (:class:`.pets.keeper.PetKeeper`)."""
+        return self.pets.kept() if self.pets is not None else set()
+
+    def _buy_for_pet(self) -> None:
+        """Food, a scroll to raise it and now and then a better weapon or armour for the pet."""
+        if self.pets is None:
+            return
+        k = self.session.knowledge
+        spare = max(self.session.adena - self.cfg.reserve - self.kept, 0)
+        wanted = self.pets.order(spare, lambda i: int(k.item_price(i) * TAX), lambda i: self.traveller.merchant(i) is not None)
+        if wanted:
+            self.stock(wanted)
 
     def auto_shots(self) -> None:
         """Let the server load the shots of the weapon by itself."""
@@ -542,6 +558,8 @@ class Equipment:
         shots = 0.0
         if shot and s.adena >= 5000 and shots_left(s, shot) < 100 and self.has_merchant(shot):  # without shots it hits much softer
             shots = 0.4 + 0.4 * care
+        if self.pets is not None and s.adena >= 5000 and self.pets.short():
+            shots = max(shots, 0.2 + 0.5 * care)
         if s.adena >= 5000 and self.out_of_arrows() and self.has_merchant(self._arrow_item()):
             shots = NEED_ARROWS
         if self.unarmed():
@@ -665,6 +683,7 @@ class Equipment:
         if s.char.death_penalty_buff_level and s.item_count(self._recovery()):
             self.recover()
         self._buy_beast_shots()
+        self._buy_for_pet()
         best = self.best_upgrade() if gear else None
         if best is not None and self._buy_piece(best):
             self.wear_best()

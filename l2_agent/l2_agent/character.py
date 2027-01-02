@@ -54,6 +54,7 @@ from .income import Income
 from .market.desk import ROUND, MarketDesk
 from .navigation import Navigator
 from .persona import Mood, Persona, clamp
+from .pets.keeper import PetKeeper
 from .profession import PROFESSIONS, Career, choices
 from .quest_advisor import QuestAdvisor
 from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
@@ -310,6 +311,8 @@ class Character:
         self.trader.no_warehouse = set(self.state.no_warehouse)
         self.trainer = SkillTrainer(s, self.traveller, self.talker)
         self.equipment = Equipment(s, self.traveller, self.trader, self.cfg)
+        if self.cfg.pets:
+            self.equipment.pets = s.pet_keeper = PetKeeper(s, self.persona.conscientiousness, self.persona.risk)
         self.savings = Savings()
         self.equipment.saved = self.savings.total
         self.arms = ShadowArms(s, self.equipment, self.trader, self.traveller)
@@ -324,6 +327,8 @@ class Character:
             self.market = MarketDesk(s, self.agent, self.persona.traits, self.persona.motives, self.trader,
                                      self.traveller, KEEP | self.equipment._skill_items(), self.cfg.state_dir / "market",
                                      rng=self.rng, files=(self.agent_store, self.store))
+            if s.pet_keeper is not None:
+                self.market.stock.keep |= s.pet_keeper.things()
             self.equipment.wish = self.market.dress(self.equipment.own, self.equipment.wear_best)
             self.equipment.of_players = self.market.before_merchant
             self.equipment.kept_back = self._kept_back

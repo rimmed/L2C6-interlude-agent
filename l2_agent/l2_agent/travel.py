@@ -28,6 +28,7 @@ from .journal import INTERRUPTED, REFUSED, recorded
 from .knowledge import TALKING_ISLAND, Area, Point
 from .mind.servitor import ServitorKeeper
 from .navigation import FAR_OFF, Frozen, Navigator, describe_walk, judge_walk, other_level
+from .pets.keeper import companion
 from .regions import StartRegion, is_mage, region_of, town_areas
 from .session import Dialog, Npc, Session
 from .waytaste import Trip, WayTaste
@@ -553,7 +554,7 @@ class Traveller:
             elif fighter.strike_first() or fighter.help_mate():
                 self._fights.append(spot)
             if not s.world.dead and not fighter.attackers():
-                ServitorKeeper.of(s).bring(self.nav.stand_up)  # it may have fallen in the fight: not on without it
+                companion(s, ServitorKeeper).bring(self.nav.stand_up)  # it may have fallen in the fight: not on without it
         if s.world.dead:
             fighter.revive()
             fighter.recover()

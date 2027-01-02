@@ -22,6 +22,18 @@ class PetSkill:
     action: int
     #: no blow at the target: a shield or a heal
     helps: bool
+    #: it can be used again after so many seconds
+    reuse_s: int
+
+
+@dataclass(frozen=True)
+class PetGear:
+    """A piece one kind can wear."""
+
+    item: int
+    weapon: bool
+    #: its P. Atk. or P. Def.
+    strength: int
 
 
 @dataclass(frozen=True)
@@ -60,6 +72,7 @@ class PetKind:
     #: the weight its bag holds
     carries: int
     skills: tuple[PetSkill, ...]
+    gear: tuple[PetGear, ...]
     #: it heals its owner by itself
     mends_owner: bool
     rides: bool
@@ -73,7 +86,8 @@ class _Pets:
 
 
 def _pets(raw: dict) -> _Pets:
-    kinds = tuple(PetKind(**{**k, "foods": tuple(k["foods"]), "skills": tuple(PetSkill(*s) for s in k["skills"])}) for k in raw["kinds"])
+    kinds = tuple(PetKind(**{**k, "foods": tuple(k["foods"]), "skills": tuple(PetSkill(*s) for s in k["skills"]),
+                              "gear": tuple(PetGear(i, bool(w), p) for i, w, p in k["gear"])}) for k in raw["kinds"])
     return _Pets(kinds, {int(item): fills for item, fills in raw["foods"]})
 
 

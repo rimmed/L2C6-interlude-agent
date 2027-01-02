@@ -163,7 +163,7 @@ class PetControl:
     def give(self, item_id: int, count: int = 1) -> bool:
         """Put so many pieces of an item into its bag, as many as one stack has of it."""
         s = self.session
-        if not self._can():
+        if not self._alive():
             return False
         s.pump(0.0)  # shots and potions go by themselves, and to offer more than there is counts as cheating
         mine = next((i for i in s.items_of(item_id) if not i.get("equipped")), None)
@@ -192,7 +192,7 @@ class PetControl:
     @_order("use")
     def use(self, item_id: int) -> bool:
         """It eats, drinks, puts on or takes off an item of its own bag."""
-        if not self._can():
+        if not self._alive():
             return False
         its = next(iter(self.bag.items_of(item_id)), None)
         if its is None:
@@ -205,6 +205,13 @@ class PetControl:
             return now is None or now["count"] < count or now["equipped"] != worn
 
         return self._until(used, since, ANSWER_S)
+
+    def drink(self, item_id: int) -> bool:
+        """A potion out of its bag in the middle of a fight: asked for, not waited for."""
+        its = next(iter(self.bag.items_of(item_id)), None) if self.obeys else None
+        if its is not None:
+            self.session.send(packets.build_pet_use_item(its["object_id"]))
+        return its is not None
 
     # -- its name ---------------------------------------------------------------------------------------------------
 
@@ -253,11 +260,15 @@ class PetControl:
         self.session.journal.hint(REFUSED, why)
         return False
 
+    def _alive(self) -> bool:
+        """Whether there is one to be given something: a starved one takes its food."""
+        if self.pet is not None and not self.pet.get("dead"):
+            return True
+        return self._no("no pet" if self.pet is None else "it is dead")
+
     def _can(self) -> bool:
         """Whether an order makes sense now."""
-        if self.obeys:
-            return True
-        return self._no("no pet" if self.pet is None else "it is dead" if self.pet.get("dead") else "it does not obey")
+        return self._alive() and (self.obeys or self._no("it does not obey"))
 
     def _act(self, action: int, done: Callable[[], bool]) -> bool:
         since = time.time()
