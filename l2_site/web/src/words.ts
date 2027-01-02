@@ -21,7 +21,7 @@ export function span(seconds: number) {
 }
 export const ago = (at: number | null | undefined) => (at ? `${span(Date.now() / 1000 - at)} тому` : "–");
 
-export const GROUPS: Record<string, string> = { agent: "Агент", player: "Людина", rl: "RL-актор", offline_shop: "Офлайн-крамниця" };
+export const GROUPS: Record<string, string> = { agent: "Агент", player: "Людина", rl: "Тестовий", offline_shop: "Офлайн-крамниця" };
 export const STORES: Record<string, string> = { sell: "Продає", buy: "Купує", craft: "Крафтить", buffs: "Продає бафи" };
 export const SLOTS: Record<string, string> = {
   head: "Голова", chest: "Верх", legs: "Низ", gloves: "Рукавиці", feet: "Взуття", rhand: "Права рука", lhand: "Ліва рука", neck: "Намисто",
