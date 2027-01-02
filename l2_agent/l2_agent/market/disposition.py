@@ -53,6 +53,9 @@ SELLS_SHOT_RECIPE = (0.5, 0.6)
 #: ... and a material some crafter was seen or heard to buy: 170 of the 185 recipes in the dwarves' books need what no merchant
 #: has, so it belongs on the shelves (an estimate: none was offered at a price the crafters pay before)
 SELLS_WANTED = (0.25, 0.35)
+#: small things no merchant pays for: one alone is not worth a sitting, so they gather in the bag for the next store.
+#: 2027-01-02 a single key went to the merchant for 100 adena, though another player opens chests with it
+GATHERED = ("key", "scroll")
 #: a thing somebody is known to buy, or that it needs itself from this need on, is not for the merchant
 NEEDED = 0.5
 #: with a smaller chance the thing is not put up at all; in an offline store, which costs nothing, a small one will do
@@ -169,7 +172,7 @@ class LootDisposition:
             return Decision(batch, "keep", {"keep": float(value)}, {"keep": float(value)}, {"keep": 0.0}, 0, "", "somebody asked for it",
                             {"value": round(value), "minute": round(minute), "npc": p.npc_buys(batch.item_id) * n, "talk": True, "timeless": "keep"})
         costed = batch.kind == "material" and p.cost_of(batch.item_id) is not None
-        waits = not view.pressed and costed
+        waits = not view.pressed and (costed or batch.kind in GATHERED)
         order = self.gather.order(batch.item_id) if self.gather is not None and not made else None
         if npc > 0 and not made and not waits and not self._for_crafters(batch) and \
                 (costed and batch.need < NEEDED or not self._wanted(batch, order is not None)):
