@@ -121,6 +121,25 @@ class SiteTest(unittest.TestCase):
         self.assertEqual((c["signs"]["cabal"], c["raid_points"], c["dyes"][0]["stats"]), ("dawn", 12, {"str": 1}))
         self.assertEqual((c["player"]["agent"], c["player"]["runs"], c["player"]["traits"]["risk"], c["history"][0]["kind"]), ("aden001", True, 0.5, "level"))
 
+    def test_the_running_server_tells_more(self):
+        self.live(player(BOR, "Bor", partyId=ALIA, store="sell"))
+        self.site.worlds["one"].feed._fetch = lambda url, timeout: {
+            "exp": 1168, "sp": 7, "load": 5, "maxLoad": 50, "slots": 80, "charges": 0, "stats": {"pAtk": 9}, "target": {"id": 1, "name": "Gremlin"},
+            "effects": [{"kind": "buff", "skill": 3, "level": 1, "left": 60}],
+            "party": {"leader": ALIA, "loot": "RANDOM", "channel": False, "members": [{"id": ALIA, "name": "Alia", "classId": 0, "level": 2, "hp": 1, "maxHp": 2, "dead": False}]},
+            "items": [{"object": 1, "item": 57, "count": 99, "enchant": 0, "loc": "INVENTORY", "slot": 0}, {"object": 2, "item": 1, "count": 1, "enchant": 9, "loc": "PAPERDOLL", "slot": 7}],
+            "store": {"kind": "craft", "title": "W", "goods": [[5, 0, 0, 700]]}}
+        c = self.get(f"/api/characters/one/{BOR}")
+        self.assertEqual((c["adena"], c["worn"]["rhand"]["enchant"], list(c["worn"]), c["bag"]), (99, 9, ["rhand"], []))
+        self.assertEqual([i["name"] for i in c["warehouse"]], ["Short Sword"])
+        self.assertEqual((c["now"]["effects"][0]["name"], c["now"]["party"]["members"][0]["class"], c["about"]["sp"]), ("Power Strike", "Fighter", 7))
+        self.assertEqual((c["store_goods"]["goods"][0]["name"], c["store_goods"]["goods"][0]["price"]), ("Short Sword", 700))
+
+    def test_an_exporter_without_details_is_no_loss(self):
+        self.live(player(BOR, "Bor"))  # nobody answers at the address of the feed
+        c = self.get(f"/api/characters/one/{BOR}")
+        self.assertEqual((c["now"], c["adena"], c["live"], c["missing"]), (None, 123456, True, []))
+
     def test_the_card_of_a_player_and_of_a_store(self):
         alia = self.get(f"/api/characters/one/{ALIA}")
         self.assertIsNone(alia["player"])

@@ -36,10 +36,19 @@ export const MOTIVES: Record<string, string> = {
   progress: "Розвиток", economy: "Торгівля", pvp: "PvP", status: "Слава", social: "Спілкування", teamplay: "Гра в паті", exploration: "Дослідження",
 };
 export const PARTS: Record<string, string> = {
-  store: "крамниця", items: "речі", extras: "додаткові відомості", quests: "квести", skills: "скіли", agent: "дані агента", names: "імена", history: "історія",
+  store: "крамниця", items: "речі", extras: "додаткові відомості", quests: "квести", skills: "скіли", agent: "дані агента", names: "імена", history: "історія", live: "живі дані",
 };
 export const SEALS = ["без печатки", "Avarice", "Gnosis", "Strife"];
 export const CABALS: Record<string, string> = { dawn: "Світанок", dusk: "Сутінки" };
+
+export const STATS: Record<string, string> = {
+  pAtk: "Фіз. атака", mAtk: "Маг. атака", pDef: "Фіз. захист", mDef: "Маг. захист", pAtkSpd: "Швидкість атаки", mAtkSpd: "Швидкість касту",
+  accuracy: "Точність", evasion: "Ухилення", critical: "Критичний удар", speed: "Швидкість",
+};
+export const EFFECTS: Record<string, string> = { buff: "баф", dance: "танець або пісня", toggle: "увімкнений скіл", debuff: "дебаф" };
+export const LOOT: Record<string, string> = {
+  FINDERS_KEEPERS: "хто підняв", RANDOM: "випадково", RANDOM_INCLUDING_SPOIL: "випадково, зі спойлом", BY_TURN: "по черзі", BY_TURN_INCLUDING_SPOIL: "по черзі, зі спойлом",
+};
 
 const STEPS: Record<string, string> = {
   hunt: "Полює", hunt_any: "Полює", quest: "Квест", sell: "Продає речі", rest: "Відпочиває", pause: "Перерва", party: "Паті", clan: "Справи клану",

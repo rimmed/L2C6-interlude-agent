@@ -18,6 +18,8 @@ log = logging.getLogger(__name__)
 
 EVERY_S = 15.0
 CONNECT_S = 2.0
+#: the exporter's first answer comes before the first look
+FIRST_S = 1.0
 
 
 def answers(probe: Probe) -> tuple[bool, float]:
@@ -46,6 +48,7 @@ class StatusBoard:
         self._stop.set()
 
     def _run(self) -> None:
+        self._stop.wait(FIRST_S)
         while True:
             try:
                 self.look()

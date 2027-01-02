@@ -14,7 +14,7 @@ from .gamedb import GameDb
 from .names import Names
 
 #: how long an answer of a database serves all who ask
-ONLINE_S, AGENTS_S, CLANS_S, STORES_S = 15.0, 15.0, 60.0, 20.0
+ONLINE_S, AGENTS_S, CLANS_S, STORES_S, DETAIL_S = 15.0, 15.0, 60.0, 20.0, 2.0
 #: private stores by the number the server gives them (``PrivateStoreType``)
 STORES = {1: "sell", 3: "buy", 5: "craft", 8: "sell", 9: "buffs"}
 DONE_STEPS = ("offline_shop", "finished")
@@ -51,6 +51,9 @@ class World:
 
     def _stores(self) -> dict[int, int]:
         return self.cache.get("stores", STORES_S, self.game.offline_stores)
+
+    def detail(self, number: int) -> dict | None:
+        return self.cache.get(("detail", number), DETAIL_S, lambda: self.feed.detail(number))
 
     # -- who is there ------------------------------------------------------------------------------------------------------
 

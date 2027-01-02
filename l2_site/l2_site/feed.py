@@ -19,6 +19,8 @@ SLOWEST_S = 15.0
 #: an older picture is no longer shown as live
 STALE_S = 10.0
 TIMEOUT_S = 5.0
+#: a card does not wait longer for the server
+DETAIL_S = 2.0
 
 
 @dataclass(frozen=True)
@@ -61,9 +63,9 @@ class ServerFeed:
         self._stop.set()
 
     def _run(self) -> None:
-        wait = POLL_S
+        wait = 0.0
         while not self._stop.wait(wait):
-            wait = POLL_S if self.ask() else min(wait * 2, SLOWEST_S)
+            wait = POLL_S if self.ask() else min(max(wait, POLL_S) * 2, SLOWEST_S)
 
     def ask(self) -> bool:
         try:
@@ -77,13 +79,24 @@ class ServerFeed:
         self.error = ""
         return True
 
+    def detail(self, number: int) -> dict | None:
+        """One character in full, asked for now; ``None`` when the server does not tell (it is offline, or an older exporter)."""
+        if self.state != "live" or number not in self.picture.players:
+            return None
+        try:
+            return self._fetch(f"{self.url.rstrip('/')}/{number}", DETAIL_S)
+        except (OSError, ValueError) as e:
+            if getattr(e, "code", 0) != 404:
+                log.warning("No detail of %d: %s", number, e)
+            return None
+
     def take(self, raw: dict) -> None:
         players = {int(p["objectId"]): p for p in raw["players"]}
         self.picture = Picture(float(raw["time"]) / 1000, self._clock(), players, raw.get("server") or {})
 
-    def _fetch(self, url: str) -> dict:
+    def _fetch(self, url: str, timeout: float = TIMEOUT_S) -> dict:
         request = urllib.request.Request(url, headers={"Authorization": f"Bearer {self._token}", "Accept-Encoding": "gzip"})
         # the game server stands in the same network: never through a proxy
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=TIMEOUT_S) as answer:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=timeout) as answer:
             body = answer.read()
             return json.loads(gzip.decompress(body) if answer.headers.get("Content-Encoding") == "gzip" else body)

@@ -38,6 +38,11 @@ export type Card = Omit<Line, "clan"> & {
   quests: { active: ActiveQuest[]; done: Quest[] };
   skills: Skill[];
   store_goods: null | { kind: string; title: string; since: number | null; goods: (Thing & { price: number; count: number; skill?: number })[] };
+  now: null | {
+    load: number; maxLoad: number; slots: number; charges: number; stats: Record<string, number>; target: { id: number; name: string } | null;
+    effects: (Omit<Skill, "levels"> & { kind: string; left?: number })[];
+    party: null | { leader: number; loot: string; channel: boolean; members: { id: number; name: string; class: string; level: number; hp: number; maxHp: number; dead: boolean }[] };
+  };
   subclasses: { class: string; level: number }[];
   dyes: (Thing & { stats: Record<string, number> })[];
   recipes: (Thing & { recipe: number; craft_level: number; dwarven: boolean })[];

@@ -38,8 +38,11 @@ class CharacterCard:
                 missing.append(name)
                 return empty
 
-        offline = part("store", lambda: w.game.store(number), None)
+        now = part("live", lambda: w.detail(number), None) if live else None
+        offline = None if now else part("store", lambda: w.game.store(number), None)
         things = part("items", lambda: [self._thing(i) for i in w.game.items(number)], [])
+        if now:  # what it carries the server knows best; the warehouse is in the database alone
+            things = [self._live_thing(i) for i in now["items"]] + [t for t in things if t["at"] not in ("INVENTORY", "PAPERDOLL")]
         extras = part("extras", lambda: w.game.extras(number), {})
         quests = part("quests", lambda: w.game.quests(number), {})
         skills = part("skills", lambda: w.game.skills(number), [])
@@ -51,7 +54,7 @@ class CharacterCard:
         worn = {SLOTS.get(t["slot_no"], str(t["slot_no"])): t for t in things if t["at"] == "PAPERDOLL"}
         return {
             **line, "missing": missing, "live_age": w.age() if live else None,
-            "about": self._about(row, extras), "state": {**self._state(row, live)},
+            "about": self._about({**row, **({"exp": now["exp"], "sp": now["sp"]} if now else {}), "level": line["level"]}, extras), "state": self._state(row, live),
             "clan": self._clan(row, people), "worn": worn, "set": self.names.whole_set({t["item"] for t in worn.values()}),
             "adena": sum(t["count"] for t in bag if t["item"] == ADENA),
             "bag": [t for t in bag if t["item"] != ADENA and not t.get("quest")], "quest_bag": [t for t in bag if t.get("quest")],
@@ -59,7 +62,7 @@ class CharacterCard:
             "pet_bag": [t for t in things if t["at"].startswith("PET")],
             "quests": self._quests(quests, {t["item"]: t["count"] for t in bag}, player),
             "skills": [{**self.names.skill(s["skill_id"]), "level": s["skill_level"]} for s in skills if s["class_index"] == 0],
-            "store_goods": self._store(offline) if offline else None, **self._extras(extras),
+            "store_goods": self._live_store(now.get("store")) if now else self._store(offline) if offline else None, "now": self._now(now), **self._extras(extras),
             "player": self._player(agent, player),
             "history": part("history", lambda: w.agents.milestones(agent["character"]), []) if agent else [],
         }
@@ -69,6 +72,31 @@ class CharacterCard:
         return {**self.names.item(i["item_id"]), "object": i["object_id"], "count": int(i["count"]), "enchant": i["enchant_level"] or 0,
                 "at": i["loc"], "slot_no": i["loc_data"], **({"augment": augment} if augment not in (None, -1) else {}),
                 **({"mana": int(i["mana_left"])} if i["mana_left"] is not None and i["mana_left"] >= 0 else {})}
+
+    def _live_thing(self, i: dict) -> dict:
+        return {**self.names.item(i["item"]), "object": i["object"], "count": i["count"], "enchant": i["enchant"], "at": i["loc"], "slot_no": i["slot"],
+                **{k: i[k] for k in ("augment", "mana") if k in i}}
+
+    def _now(self, now: dict | None) -> dict | None:
+        """What only the running server knows: stats, effects, party."""
+        if not now:
+            return None
+        party = now.get("party")
+        return {
+            **{k: now.get(k) for k in ("load", "maxLoad", "slots", "charges", "stats", "target")},
+            "effects": [{**self.names.skill(e["skill"]), **e} for e in now["effects"]],
+            "party": party and {**party, "members": [{**m, "class": self.names.class_name(m["classId"])} for m in party["members"]]},
+        }
+
+    def _good(self, kind: str, number: int) -> dict:
+        """What stands on the list of a store: a thing, a recipe or a buff."""
+        if kind == "craft":
+            return {**self.names.item(self.names.recipes.get(number, [0])[0]), "recipe": number}
+        return self.names.skill(number) if kind == "buffs" else self.names.item(number)
+
+    def _live_store(self, store: dict | None) -> dict | None:
+        return store and {"kind": store["kind"], "title": store["title"], "since": None, "goods": [
+            {**self._good(store["kind"], number), "enchant": enchant, "count": count, "price": price} for number, enchant, count, price in store["goods"]]}
 
     def _about(self, row: dict, extras: dict) -> dict:
         return {
@@ -133,12 +161,9 @@ class CharacterCard:
     def _store(self, store: dict) -> dict:
         kind, goods = STORES.get(store["type"], str(store["type"])), []
         for g in store["goods"]:
-            if kind == "craft":
-                thing = {**self.names.item(self.names.recipes.get(g["item"], [0])[0]), "recipe": g["item"]}
-            elif kind == "buffs":
-                thing = self.names.skill(g["item"])
-            else:  # what is sold is named by the thing, what is bought by its kind
-                thing = {**self.names.item(g["item_id"] if kind == "sell" and g["item_id"] else g["item"]), "enchant": g["enchant_level"] or 0}
+            # what is sold is named by the thing, what is bought by its kind
+            number = g["item_id"] if kind == "sell" and g["item_id"] else g["item"]
+            thing = {**self._good(kind, number), "enchant": g["enchant_level"] or 0}
             goods.append({**thing, "count": int(g["count"]), "price": int(g["price"])})
         return {"kind": kind, "title": store["title"] or "", "since": store["time"] / 1000 if store["time"] else None, "goods": goods}
 

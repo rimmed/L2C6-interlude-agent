@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { type Card, type Thing, usePoll } from "../api";
 import { Badge, Bar, Crest, Icon, Note, Panel, thingName, ThingRow } from "../parts";
 import { Go } from "../router";
-import { ago, CABALS, doing, GROUPS, milestone, MOTIVES, num, PARTS, place, plural, SEALS, SLOTS, span, state, STORES, TRAITS, when } from "../words";
+import { ago, CABALS, doing, EFFECTS, GROUPS, LOOT, milestone, MOTIVES, num, PARTS, place, plural, SEALS, SLOTS, span, state, STATS, STORES, TRAITS, when } from "../words";
 
 const DOLL = ["head", "chest", "legs", "gloves", "feet", "under", "rhand", "lhand", "neck", "rear", "lear", "rfinger", "lfinger", "cloak", "face", "hair", "hair2"];
 const ALWAYS = new Set(["head", "chest", "legs", "gloves", "feet", "rhand", "lhand", "neck", "rear", "lear", "rfinger", "lfinger"]);
@@ -18,6 +18,7 @@ export function Character({ server, id }: { server: string; id: string }) {
       <div className="columns">
         <div>
           <Gear c={c} />
+          {c.now && <Effects c={c} />}
           <Panel title="Квести" count={c.quests.active.length}><Quests c={c} /></Panel>
           {c.store_goods && <Store c={c} />}
           <Bag title="Інвентар" things={c.bag} first={<ThingRow thing={{ item: 57, name: "Adena", icon: "etc_adena_i00", count: c.adena }} more={<small>{num(c.adena)}</small>} />} />
@@ -31,6 +32,8 @@ export function Character({ server, id }: { server: string; id: string }) {
         </div>
         <div>
           <Where c={c} />
+          {c.now?.party && <PartyOf c={c} />}
+          {c.now && <Stats c={c} />}
           {c.player && <Player c={c} />}
           <Clan c={c} />
           <About c={c} />
@@ -154,9 +157,47 @@ function Where({ c }: { c: Card }) {
       <p className="big">{place(c.place)}</p>
       <Pairs rows={[
         ["Координати", `${c.x}, ${c.y}, ${c.z}`], ["Найближче місто", c.place?.town], ["Мирна зона", c.place?.peace ? "так" : "ні"],
-        ["Паті", c.live ? (c.party ? "так" : "ні або невідомо") : "невідомо: лише з живих даних"],
+        ["Паті", c.live ? (c.party ? "так" : "ні") : "невідомо: лише з живих даних"],
+        ["Ціль", c.now?.target?.name],
         ["Торгує", c.store ? STORES[c.store]?.toLowerCase() : "ні"],
         ["Дані", c.live ? "наживо" : c.online ? "з бази, можуть відставати на 15 хвилин і більше" : `останній вхід ${when(c.last)}`],
+      ]} />
+    </Panel>
+  );
+}
+
+function Effects({ c }: { c: Card }) {
+  const list = c.now!.effects;
+  return (
+    <Panel title="Ефекти" count={list.length}>
+      <ul className="things">{list.map((e) => (
+        <li key={`${e.kind}${e.skill}`} className="thing" title={`id ${e.skill}, рівень ${e.level}`}><Icon name={e.icon} />
+          <span className="what"><b>{e.name}</b><small>{EFFECTS[e.kind]}{e.left != null && `, ще ${span(e.left)}`}</small></span></li>))}</ul>
+      {!list.length && <p className="empty">Жодного.</p>}
+    </Panel>
+  );
+}
+
+function PartyOf({ c }: { c: Card }) {
+  const p = c.now!.party!;
+  return (
+    <Panel title="Паті" count={p.members.length}>
+      <ul className="party">{p.members.map((m) => (
+        <li key={m.id}><span>{m.id === c.id ? <b>{m.name}</b> : <Go to={`/character/${c.server}/${m.id}`}>{m.name}</Go>}
+          <small> {m.level}, {m.class}{m.id === p.leader && ", лідер"}{m.dead && ", мертвий"}</small></span><Bar kind="hp" value={[m.hp, m.maxHp]} /></li>))}</ul>
+      <small>Здобич: {LOOT[p.loot] ?? p.loot}{p.channel && "; у командному каналі"}</small>
+    </Panel>
+  );
+}
+
+function Stats({ c }: { c: Card }) {
+  const n = c.now!, s = n.stats;
+  return (
+    <Panel title="Характеристики">
+      <Pairs rows={[
+        ...Object.entries(STATS).map(([k, name]): [string, ReactNode] => [name, s[k] != null && num(s[k])]),
+        ["Базові", ["str", "dex", "con", "int", "wit", "men"].map((k) => `${k.toUpperCase()} ${s[k]}`).join(" ")],
+        ["Вага", n.maxLoad > 0 && `${num(Math.round((n.load / n.maxLoad) * 100))} %`], ["Місць у сумці", num(n.slots)], ["Заряди", n.charges || null],
       ]} />
     </Panel>
   );

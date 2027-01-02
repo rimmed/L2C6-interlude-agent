@@ -13,11 +13,11 @@ The line on top finds characters by name, title, account, agent code, id or the 
 
 | Source | What | How fresh |
 |---|---|---|
-| `WorldMapExporter` of the game server (`config/Custom/WorldMap.ini`, off by default) | who is online, place, HP, MP, fight | a second |
+| `MonitorServer` of the game server (`config/Custom/WorldMap.ini`, off by default) | who is online, place, HP, MP, fight, title, clan, party, store; on request one character's stats, effects, party, inventory, store | a second |
 | the game's database | all the rest of the game | things and quests at once; place, HP, level every 15 minutes or later |
 | `aden_agents` | whose character it is, what the agent does | a minute |
 
-Without the exporter the site works from the database and says so. Without the agents' database every agent looks like a player.
+Set `WorldMapShowGMs = True` there, or the GMs are not seen. Without the exporter the site works from the database and says so. Without the agents' database every agent looks like a player.
 
 ## Classes
 

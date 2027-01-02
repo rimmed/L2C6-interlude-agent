@@ -153,3 +153,4 @@ summary { cursor: pointer; color: var(--soft); }
   .search { max-width: none; }
   .bars { flex: 1 1 100%; }
 }
+.party { display: grid; gap: 8px; margin-bottom: 8px; }

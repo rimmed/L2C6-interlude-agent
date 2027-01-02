@@ -25,7 +25,7 @@ class ServerConfig:
     #: MariaDB option file (``[client]``: host, user, password) and the schema
     db_options: Path | None
     db_schema: str = "l2jdb"
-    #: the exporter of the server (``WorldMapExporter``); empty: only the database is read
+    #: the exporter of the server (``MonitorServer``); empty: only the database is read
     feed_url: str = ""
     feed_token: str = field(default="", repr=False)
     probes: tuple[Probe, ...] = ()
