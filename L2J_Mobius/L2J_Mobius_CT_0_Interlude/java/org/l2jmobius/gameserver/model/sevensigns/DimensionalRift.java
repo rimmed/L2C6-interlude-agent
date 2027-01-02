@@ -94,6 +94,7 @@ public class DimensionalRift
 			p.teleToLocation(coords);
 		}
 		
+		checkBossRoom(_choosenRoom);
 		createSpawnTimer(_choosenRoom);
 		createTeleporterTimer(true);
 	}
@@ -342,6 +343,13 @@ public class DimensionalRift
 		
 		DimensionalRiftManager.getInstance().getRoom(_type, _choosenRoom).setPartyInside(true);
 		checkBossRoom(_choosenRoom);
+		
+		// Who revived in the waiting room is back with the party.
+		if (!player.isDead())
+		{
+			memberRessurected(player);
+		}
+		
 		player.teleToLocation(getRoomCoord(_choosenRoom));
 	}
 	

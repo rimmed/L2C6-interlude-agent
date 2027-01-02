@@ -63,7 +63,11 @@ public class RespawnTaskManager implements Runnable
 				entry = iterator.next();
 				if (currentTime > entry.getValue())
 				{
-					iterator.remove();
+					// Taken by cancel() in the meantime.
+					if (!PENDING_RESPAWNS.remove(entry.getKey(), entry.getValue()))
+					{
+						continue;
+					}
 					
 					final Npc npc = entry.getKey();
 					final Spawn spawn = npc.getSpawn();
@@ -82,6 +86,21 @@ public class RespawnTaskManager implements Runnable
 	public void add(Npc npc, long time)
 	{
 		PENDING_RESPAWNS.put(npc, time);
+	}
+	
+	/**
+	 * Forgets the respawns a spawn still waits for.
+	 * @param spawn the spawn
+	 */
+	public void cancel(Spawn spawn)
+	{
+		for (Entry<Npc, Long> entry : PENDING_RESPAWNS.entrySet())
+		{
+			if ((entry.getKey().getSpawn() == spawn) && PENDING_RESPAWNS.remove(entry.getKey(), entry.getValue()))
+			{
+				spawn._scheduledCount--;
+			}
+		}
 	}
 	
 	public static RespawnTaskManager getInstance()
