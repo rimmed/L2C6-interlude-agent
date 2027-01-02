@@ -220,6 +220,15 @@ class KbStore:
     def raid_bosses(self, least: int = 1, most: int = 99) -> list[int]:
         return self.bestiary.raid_bosses(int(least), int(most))
 
+    def rift(self) -> dict:
+        return self.bestiary.rift()
+
+    def rift_rooms(self, tier: int) -> dict | None:
+        return self.bestiary.rift_rooms(tier)
+
+    def rift_loot(self, tier: int) -> list | None:
+        return self.bestiary.rift_loot(tier)
+
     def gear_exchanges(self) -> dict:
         return self.bestiary.gear_exchanges()
 
@@ -369,7 +378,7 @@ METHODS = frozenset({
     "quests_starting_in", "quest", "quest_html", "skill_tree", "trainers", "teleports_of", "gatekeepers",
     "signs_dungeons", "tool", "recipes", "cost_prices",
     "dungeon_places", "dungeon_spawns", "dungeon_kind", "raid_kind", "raid_boss", "raid_bosses", "gear_exchanges",
-    "scroll_sources", "chests",
+    "scroll_sources", "chests", "rift", "rift_rooms", "rift_loot",
 })
 #: answers not kept in the server's cache (big ones are built once in the store anyway, or vary)
 UNCACHED = frozenset({"localref", "tool"})

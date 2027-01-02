@@ -211,6 +211,8 @@ class Traveller:
     _ignored_at: Point | None = None
     #: (gatekeeper, destination) it was not sent to though it asked: until when it does not ask again
     _refused: Mapping[tuple[int, str], float] = MappingProxyType({})
+    #: a place no road and no scroll leads out of, with a way of its own (:class:`.rift.gate.RiftGate`)
+    island = None
     #: how the player likes to walk (:mod:`.waytaste`), ``None``: the shortest way, always
     taste: WayTaste | None = None
     #: the journey under way: where to, when it was walked last
@@ -434,6 +436,11 @@ class Traveller:
         shots.
         """
         s = self.session
+        if self.island is not None and self.island.inside():
+            if not self.island.home(unstuck):
+                return False
+            if self.in_a_town(*s.position[:2]):
+                return True
         if s.items_of(SCROLL_OF_ESCAPE) and self.escape():
             return True
         if s.world.dead:
@@ -1000,6 +1007,9 @@ class Traveller:
         whoever sent the character decides whether it needs gear, buffs or another level before it tries again.
         """
         s = self.session
+        if self.island is not None and self.island.inside() and not self.island.holds(goal) and not self.island.home():
+            s.journal.hint(REFUSED, "no way off the island")
+            return False
         deaths = self.fighter.deaths
         on_foot, walked, jumped, arrival, cut_off = True, False, False, None, False
         self.held_back = False

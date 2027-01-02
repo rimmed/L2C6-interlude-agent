@@ -18,6 +18,8 @@ from pathlib import Path
 DUNGEONS = Path(__file__).with_name("dungeons.json")
 BOSSES = Path(__file__).with_name("bosses.json")
 EXCHANGES = Path(__file__).with_name("exchanges.json")
+#: the Dimensional Rift, written by ``geo.rift``
+RIFT = Path(__file__).with_name("rift.json")
 #: the repeatable quests whose tokens may turn into enchant scrolls
 SCROLL_SOURCES = Path(__file__).with_name("enchant_sources.json")
 #: the walls lie this much farther out than the spawn areas, the floor this much above and below their heights
@@ -35,6 +37,10 @@ class Bestiary:
     @cached_property
     def _raids(self) -> dict:
         return json.loads(BOSSES.read_text())
+
+    @cached_property
+    def _rift(self) -> dict:
+        return json.loads(RIFT.read_text())
 
     @cached_property
     def _exchanges(self) -> dict:
@@ -57,10 +63,10 @@ class Bestiary:
     def version() -> str:
         """Changes with the books' content."""
         return hashlib.sha256(DUNGEONS.read_bytes() + BOSSES.read_bytes() + EXCHANGES.read_bytes()
-                              + SCROLL_SOURCES.read_bytes()).hexdigest()[:16]
+                              + SCROLL_SOURCES.read_bytes() + RIFT.read_bytes()).hexdigest()[:16]
 
     def preload(self) -> None:
-        _ = self._dungeons, self._raids, self._exchanges, self._scroll_sources
+        _ = self._dungeons, self._raids, self._exchanges, self._scroll_sources, self._rift
 
     # -- the dungeons ------------------------------------------------------------------------------------------------
 
@@ -102,6 +108,28 @@ class Bestiary:
         kinds = self._raids["kinds"]
         found = sorted((kinds[i]["level"], int(i)) for i in self._raids["bosses"])
         return [i for level, i in found if least <= level <= most]
+
+    # -- the Dimensional Rift ----------------------------------------------------------------------------------------
+
+    def rift(self) -> dict:
+        """The Rift as a whole: ``waiting`` (the room before it), ``trip`` (party, rooms, times), ``tiers`` without their rooms."""
+        r = self._rift
+        return {"waiting": r["waiting"], "trip": r["trip"],
+                "tiers": [{k: v for k, v in t.items() if k != "rooms"} for t in r["tiers"]]}
+
+    def rift_rooms(self, tier: int) -> dict | None:
+        """One tier: ``rooms`` as in the file, ``kinds`` (the monsters in them: [npc id, its kind]) and the ids of the ``chests``."""
+        found = next((t for t in self._rift["tiers"] if t["tier"] == int(tier)), None)
+        if found is None:
+            return None
+        ids = sorted({n[0] for room in found["rooms"] for n in room["npcs"]})
+        return {"rooms": found["rooms"], "kinds": [[i, self._rift["kinds"][str(i)]] for i in ids],
+                "chests": [i for i in self._rift["chests"] if i in ids]}
+
+    def rift_loot(self, tier: int) -> list | None:
+        """What the monsters of a tier give, as the datapack has it: [npc id, ``drop`` and ``spoil``]."""
+        rooms = self.rift_rooms(tier)
+        return rooms and [[i, self._rift["loot"][str(i)]] for i, _ in rooms["kinds"]]
 
     # -- the merchants' exchange -------------------------------------------------------------------------------------
 

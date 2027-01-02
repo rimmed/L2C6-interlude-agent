@@ -59,6 +59,7 @@ from .quest_advisor import QuestAdvisor
 from .questneeds import PUT_OFF_S, SLOW_LEVELS, LoneDeaths
 from .quests import PLANS, QuestRunner, run_generic, run_plan
 from .regions import FISTS
+from .rift.gate import RiftGate
 from .roles import hunts_alone
 from .rooms.comfort import Comfort
 from .rooms.table import dungeon_at
@@ -254,6 +255,7 @@ class Character:
         self.arms: ShadowArms | None = None
         self.guild_arms: GuildArms | None = None
         self.signs: SignsDesk | None = None
+        self.rift: RiftGate | None = None
         self.clan_desk: ClanDesk | None = None
         self.watch = None
         self.need_watch = None
@@ -343,6 +345,7 @@ class Character:
             self.signs = SignsDesk(s, self.agent, self.persona.traits, self.persona.motives, self.traveller,
                                    self.talker, self.trader, self.hunter, self.store.signs, rng=self.rng)
             self.signs.journal.events.store = self.store
+            self.rift = self.traveller.island = RiftGate(s, self.traveller, self.talker, self.signs.priest)
             if self.enchant is not None:  # the scrolls of the Merchant of Mammon
                 self.signs.shop.wish = MammonWish(s, self.enchant.sources.item_worth)
                 self.market.scrolls.parts += (self.signs.shop.wish,)
@@ -575,6 +578,8 @@ class Character:
             self.mind.feed.emit("step_started", step=list(step))
         started = time.time()
         with s.journal.action("step", step=list(step), adena=s.adena, exp=getattr(s.char, "exp", 0)) as action:
+            if self.rift is not None and step[0] != "mind" and self.rift.inside() and not self.rift.home():
+                log.warning("Still in the Dimensional Rift: %s", self.rift.refusal)
             if self.signs is not None and step[0] not in ("signs", "mind") and not self.signs.surface():
                 log.warning("Stuck underground: %s", self.signs.dungeons.refusal)
             ok = getattr(self, "_do_" + step[0])(*step[1:])

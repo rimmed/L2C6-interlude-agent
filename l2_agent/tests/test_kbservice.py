@@ -60,6 +60,7 @@ CALLS = [
     ("dungeon_places", {}), ("dungeon_spawns", {"name": "CatacombOfTheBranded"}), ("dungeon_spawns", {"name": "Nowhere"}),
     ("dungeon_kind", {"npc_id": 21139}), ("dungeon_kind", {"npc_id": 1}), ("raid_kind", {"npc_id": 25001}),
     ("raid_boss", {"npc_id": 25001}), ("raid_boss", {"npc_id": 1}), ("raid_bosses", {"least": 20, "most": 29}),
+    ("rift", {}), ("rift_rooms", {"tier": 1}), ("rift_rooms", {"tier": 7}), ("rift_loot", {"tier": 2}), ("rift_loot", {"tier": 7}),
     ("gear_exchanges", {}),
     ("scroll_sources", {}), ("chests", {}),
 ]

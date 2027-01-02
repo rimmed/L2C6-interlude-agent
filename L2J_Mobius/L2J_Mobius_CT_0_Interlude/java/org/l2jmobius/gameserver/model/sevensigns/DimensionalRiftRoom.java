@@ -23,7 +23,9 @@ import java.util.List;
 
 import org.l2jmobius.commons.util.Rnd;
 import org.l2jmobius.gameserver.model.Location;
+import org.l2jmobius.gameserver.model.actor.Npc;
 import org.l2jmobius.gameserver.model.spawns.Spawn;
+import org.l2jmobius.gameserver.taskmanagers.RespawnTaskManager;
 
 /**
  * Dimensional Rift Room.
@@ -126,9 +128,12 @@ public class DimensionalRiftRoom
 		for (Spawn spawn : _roomSpawns)
 		{
 			spawn.stopRespawn();
-			if (spawn.getLastSpawn() != null)
+			
+			// A monster that waits for its time would come to the next party beside the new one.
+			RespawnTaskManager.getInstance().cancel(spawn);
+			for (Npc npc : new ArrayList<>(spawn.getSpawnedNpcs()))
 			{
-				spawn.getLastSpawn().deleteMe();
+				npc.deleteMe();
 			}
 		}
 		

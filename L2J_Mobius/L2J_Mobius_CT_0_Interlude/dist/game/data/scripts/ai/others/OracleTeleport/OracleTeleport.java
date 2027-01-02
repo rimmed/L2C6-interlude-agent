@@ -168,6 +168,7 @@ public class OracleTeleport extends Script
 			{
 				player.teleToLocation(RETURN_LOCS[qs.getInt("id")]);
 				htmltext = "rift_back.htm";
+				player.setIn7sDungeon(false);
 				qs.exitQuest(true);
 			}
 			else
