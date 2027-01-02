@@ -10,7 +10,6 @@ rest - not in a fight, not one with karma, not an own character - is ours.
 
 from __future__ import annotations
 
-import time
 
 from l2_client import packets
 from l2_client.packets import GameServerPacket as G
@@ -122,7 +121,7 @@ class HelpWatch:
         elif kind == G.CONFIRM_DLG:  # the session has read it already
             asked = s.confirm
             if asked and asked["message_id"] == RESURRECTION_ASKED and asked["received"] == now and s.world.dead:
-                self._raiser = (self._stranger(asked["requester"]), now)
+                self._raiser = (self._outsider(asked["name"]), now)
         elif kind == G.REVIVE and packets.parse_int(body) == s.char.object_id:
             name, asked_at = self._raiser
             self._raiser = ("", 0.0)
@@ -140,9 +139,13 @@ class HelpWatch:
 
     def _stranger(self, oid: int) -> str:
         """The name of a player who is neither of the party nor an own character, ``""``."""
+        return self._outsider(str((self.session.player_info.get(oid) or {}).get("name") or ""))
+
+    def _outsider(self, name: str) -> str:
+        """``name``, or ``""`` for one of the party and for an own character."""
         s = self.session
-        name = str((s.player_info.get(oid) or {}).get("name") or "")
-        return "" if s.party and oid in s.party.members or name.lower() in s.own_windows else name
+        mates = (m.get("name") or "" for m in s.party.members.values()) if s.party else ()
+        return "" if name.lower() in s.own_windows or name.lower() in map(str.lower, mates) else name
 
     def _helped(self, name: str, how: str, now: float) -> None:
         self._told = {k: t for k, t in self._told.items() if now - t < ONE_HELP_S}

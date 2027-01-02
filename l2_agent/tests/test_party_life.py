@@ -44,7 +44,7 @@ class RaiseTest(unittest.TestCase):
         self.assertEqual((s.sent, s.raise_due), ([], now + 2.0), "it reads it first")
         s._take_raise(now + 2.1)
         self.assertEqual((s.sent, s.raise_due), ([packets.build_dlg_answer(RESURRECTION_ASKED, 1, 77)], 0.0))
-        self.assertEqual(s.confirm["requester"], 77)
+        self.assertEqual((s.confirm["requester"], s.confirm["name"]), (77, "Mirena"))
 
     def test_other_dialogs_and_the_living_are_left_alone(self):
         s = self._session(dead=False)

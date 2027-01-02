@@ -506,7 +506,7 @@ class Session:
         self.raise_due = 0.0
         if self.confirm and self.confirm["message_id"] == RESURRECTION_ASKED and self.world.dead:
             self.send(packets.build_dlg_answer(RESURRECTION_ASKED, 1, self.confirm["requester"]))
-            self.journal.write({"kind": "raise_accepted", "status": "note", "by": self.confirm["requester"]})
+            self.journal.write({"kind": "raise_accepted", "status": "note", "by": self.confirm["name"]})
 
     def _handle(self, body: bytes, now: float) -> None:
         pid = body[0]
@@ -514,7 +514,10 @@ class Session:
         if pid == G.CONFIRM_DLG and len(body) >= 13:
             message = struct.unpack_from("<i", body, 1)[0]
             requester = struct.unpack_from("<i", body, len(body) - 4)[0]
-            self.confirm = {"message_id": message, "requester": requester, "received": now}
+            # the server leaves the requester of a raise at 0: who it is stands in the text alone
+            texts = [p for p in packets.parse_system_message(body).get("params", ()) if isinstance(p, str)]
+            self.confirm = {"message_id": message, "requester": requester, "name": texts[0] if texts else "",
+                            "received": now}
             if message == RESURRECTION_ASKED and self.world.dead:  # a raise is always taken, as a player does
                 self.raise_due = now + self.answers_in()
                 self._take_raise(now)
