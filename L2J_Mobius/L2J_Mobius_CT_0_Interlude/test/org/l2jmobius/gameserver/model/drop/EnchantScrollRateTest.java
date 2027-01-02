@@ -37,7 +37,7 @@ import org.l2jmobius.gameserver.model.actor.templates.NpcTemplate;
 import org.l2jmobius.gameserver.model.item.holders.ItemHolder;
 
 /**
- * EnchantScrollDropChanceMultiplier counted over many kills, without a server. Compile it against the classes of the game server and run it in dist/game: it ends with an error when a case fails.
+ * ChestEnchantScrollDropChanceMultiplier counted over many kills, without a server. Compile it against the classes of the game server and run it in dist/game: it ends with an error when a case fails.
  */
 public class EnchantScrollRateTest
 {
@@ -52,19 +52,19 @@ public class EnchantScrollRateTest
 	{
 		RatesConfig.load();
 		ItemData.getInstance();
-		System.out.println("Configured: " + RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER);
+		System.out.println("Configured: " + RatesConfig.RATE_CHEST_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER);
 		
-		final NpcTemplate mob = template();
+		final NpcTemplate chest = template("Chest");
 		final DropGroupHolder group = new DropGroupHolder(20);
 		group.addDrop(new DropHolder(DropType.DROP, BLESSED, 1, 1, 2));
 		group.addDrop(new DropHolder(DropType.DROP, STONE, 1, 1, 8));
 		group.addDrop(new DropHolder(DropType.DROP, SCROLL, 1, 1, 30));
 		group.addDrop(new DropHolder(DropType.DROP, ORE, 1, 1, 60));
-		mob.setDropGroups(new ArrayList<>(List.of(group)));
-		mob.addSpoil(new DropHolder(DropType.SPOIL, SCROLL, 1, 1, 2));
-		mob.addSpoil(new DropHolder(DropType.SPOIL, ORE, 1, 1, 25));
+		chest.setDropGroups(new ArrayList<>(List.of(group)));
+		chest.addSpoil(new DropHolder(DropType.SPOIL, SCROLL, 1, 1, 2));
+		chest.addSpoil(new DropHolder(DropType.SPOIL, ORE, 1, 1, 25));
 		
-		final NpcTemplate boss = template();
+		final NpcTemplate boss = template("RaidBoss");
 		final DropGroupHolder prize = new DropGroupHolder(90);
 		prize.addDrop(new DropHolder(DropType.DROP, SCROLL, 1, 1, 45));
 		prize.addDrop(new DropHolder(DropType.DROP, STONE, 1, 1, 55));
@@ -76,9 +76,9 @@ public class EnchantScrollRateTest
 			10
 		})
 		{
-			compare("drop, killer " + above + " levels above", mob, DropType.DROP, above);
-			compare("spoil, killer " + above + " levels above", mob, DropType.SPOIL, above);
-			compare("raid-like group, killer " + above + " levels above", boss, DropType.DROP, above);
+			compare("chest, killer " + above + " levels above", chest, DropType.DROP, above, 3);
+			compare("spoil, killer " + above + " levels above", chest, DropType.SPOIL, above, 1);
+			compare("raid boss, killer " + above + " levels above", boss, DropType.DROP, above, 1);
 		}
 		
 		if (_failed > 0)
@@ -89,18 +89,18 @@ public class EnchantScrollRateTest
 		System.out.println("OK");
 	}
 	
-	/** The scrolls fall three times as often, at most at every kill that the level gap allows; the other items as before. */
-	private static void compare(String what, NpcTemplate template, DropType type, int above) throws Exception
+	/** The scrolls fall so many times as often, at most at every kill that the level gap allows; the other items as before. */
+	private static void compare(String what, NpcTemplate template, DropType type, int above, int times) throws Exception
 	{
-		RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER = 1;
+		RatesConfig.RATE_CHEST_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER = 1;
 		final Map<Integer, Integer> before = count(template, type, above);
-		RatesConfig.RATE_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER = 3;
+		RatesConfig.RATE_CHEST_ENCHANT_SCROLL_DROP_CHANCE_MULTIPLIER = 3;
 		final Map<Integer, Integer> after = count(template, type, above);
 		final double most = above == 0 ? KILLS : KILLS * 0.1;
 		for (int item : before.keySet())
 		{
 			final boolean scroll = (item == SCROLL) || (item == BLESSED);
-			final double expected = scroll ? Math.min(3.0 * before.get(item), most) : before.get(item);
+			final double expected = scroll ? Math.min((double) times * before.get(item), most) : before.get(item);
 			final double tolerance = 5 * (scroll ? 3 : 1.5) * Math.sqrt(before.get(item));
 			final boolean good = Math.abs(after.get(item) - expected) <= tolerance;
 			System.out.printf("%s %s, item %d: %.4f%% -> %.4f%%%n", good ? "ok    " : "FAILED", what, item, (100.0 * before.get(item)) / KILLS, (100.0 * after.get(item)) / KILLS);
@@ -132,9 +132,13 @@ public class EnchantScrollRateTest
 		return result;
 	}
 	
-	private static NpcTemplate template() throws Exception
+	private static NpcTemplate template(String type) throws Exception
 	{
-		return bare(NpcTemplate.class);
+		final NpcTemplate template = bare(NpcTemplate.class);
+		final Field field = NpcTemplate.class.getDeclaredField("_type");
+		field.setAccessible(true);
+		field.set(template, type);
+		return template;
 	}
 	
 	/** An object without its constructor: a creature needs the whole server. */

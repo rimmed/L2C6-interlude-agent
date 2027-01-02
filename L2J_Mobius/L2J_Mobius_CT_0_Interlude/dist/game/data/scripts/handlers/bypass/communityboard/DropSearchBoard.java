@@ -314,8 +314,8 @@ public class DropSearchBoard implements IParseBoardHandler
 						rateChance *= dropRateEffectBonus;
 					}
 					
-					// enchant scrolls
-					rateChance *= NpcTemplate.getEnchantScrollChanceRate(ItemData.getInstance().getTemplate(cbDropHolder.itemId));
+					// enchant scrolls of treasure chests
+					rateChance *= NpcData.getInstance().getTemplate(cbDropHolder.npcId).getEnchantScrollChanceRate(ItemData.getInstance().getTemplate(cbDropHolder.itemId));
 					
 					builder.append("<tr>");
 					builder.append("<td width=30>").append(cbDropHolder.npcLevel).append("</td>");

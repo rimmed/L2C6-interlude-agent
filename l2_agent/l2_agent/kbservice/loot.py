@@ -26,7 +26,7 @@ class Loot:
         for npc in npcs[(npcs["type"] == "Chest") & npcs["id"].isin(spawned)].itertuples():
             gives = []
             for entry in npc.drop_list if npc.drop_list is not None else ():
-                chance, amount = rates.multipliers("drop", False, int(entry["item_id"]))
+                chance, amount = rates.multipliers("drop", False, int(entry["item_id"]), True)
                 gives.append([int(entry["item_id"]), round(
                     self._share(entry, "drop", chance) * amount * (float(entry["min"]) + float(entry["max"])) / 2.0, 5)])
             if npc.name == TREASURE:
