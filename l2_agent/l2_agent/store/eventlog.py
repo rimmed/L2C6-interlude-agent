@@ -30,7 +30,7 @@ TEXT, LIST = 200, 12
 
 #: what is told whenever it happens. Of any other action of the journal only a failure is (the links clicked in dialogs alone
 #: would be more than all the rest)
-JOURNAL = frozenset(("class_change", "class_quest", "craft", "crystallize", "death", "exchange", "finished", "learn",
+JOURNAL = frozenset(("class_change", "class_quest", "craft", "crystallize", "death", "enchant", "exchange", "finished", "learn",
                      "quest_abort", "quest_log", "raid", "raise_accepted", "raise_scroll", "recipe", "revive"))
 MIND = frozenset(("ally_invite", "clan_invite", "clan_joined", "clan_left", "clan_level_up", "directive_failed", "party_joined",
                   "party_left"))
